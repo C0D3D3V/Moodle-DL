@@ -1,0 +1,101 @@
+"""Drive the PySide6 GUI headless against the fake Moodle site.
+
+Runs on the `offscreen` Qt platform. Set MOODLE_DL_UI_SHOTS=<dir> to write a PNG of every checked state.
+"""
+
+import os
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip('PySide6')
+
+from PySide6.QtCore import QStandardPaths, Qt  # noqa: E402
+
+from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from tests.conftest import make_opts, write_config  # noqa: E402
+from tests.fake_moodle import resource_module, section  # noqa: E402
+
+pytestmark = pytest.mark.gui
+
+PDF = b'%PDF-1.4 gui test\n'
+WAIT_MS = 30_000
+
+
+@pytest.fixture(autouse=True)
+def isolated_qt_settings():
+    "Keep QSettings (window geometry, language) out of the developer's real profile."
+    QStandardPaths.setTestModeEnabled(True)
+    yield
+    QStandardPaths.setTestModeEnabled(False)
+
+
+@pytest.fixture
+def window(qtbot, workdir):
+    def open_window():
+        main_window = MainWindow(make_opts(workdir))
+        qtbot.addWidget(main_window)
+        main_window.show()
+        return main_window
+
+    return open_window
+
+
+def shot(widget, name: str) -> None:
+    target = os.environ.get('MOODLE_DL_UI_SHOTS')
+    if target:
+        Path(target).mkdir(parents=True, exist_ok=True)
+        widget.grab().save(str(Path(target) / f'{name}.png'))
+
+
+def add_course(site):
+    url = site.add_file('9/mod_resource/content/1/intro.pdf', PDF)
+    site.add_course(
+        303, 'Databases', [section(31, 'Intro', [resource_module(701, 'Intro', url, 'intro.pdf', len(PDF), 1)])]
+    )
+
+
+def test_without_config_the_login_page_shows_and_navigation_is_locked(window):
+    main_window = window()
+
+    assert main_window.stack.currentIndex() == MainWindow.PAGE_LOGIN
+    assert not main_window.act_config.isEnabled()
+    assert not main_window.act_download.isEnabled()
+    shot(main_window, 'login-empty')
+
+
+def test_password_login_saves_the_token_and_lists_courses(window, qtbot, fake_moodle, workdir):
+    add_course(fake_moodle)
+    main_window = window()
+    page = main_window.login_page
+
+    page.url_input.setText(fake_moodle.base_url)
+    page.username_input.setText(fake_moodle.username)
+    page.password_input.setText(fake_moodle.password)
+    qtbot.mouseClick(page.login_btn, Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: main_window.stack.currentIndex() == MainWindow.PAGE_CONFIG, timeout=WAIT_MS)
+    assert '"token"' in (workdir / 'config.json').read_text(encoding='utf-8')
+    qtbot.waitUntil(lambda: 303 in main_window.config_page._course_checkboxes, timeout=WAIT_MS)
+    assert 'Databases' in main_window.config_page._course_checkboxes[303].text()
+    shot(main_window, 'courses-after-login')
+
+
+def test_existing_config_scans_and_downloads_from_the_download_page(window, qtbot, fake_moodle, workdir):
+    add_course(fake_moodle)
+    write_config(workdir, fake_moodle)
+    main_window = window()
+
+    assert main_window.stack.currentIndex() == MainWindow.PAGE_DOWNLOAD
+    page = main_window.download_page
+    qtbot.waitUntil(lambda: page.start_btn.isEnabled(), timeout=WAIT_MS)
+    assert page._preview_model.rowCount() == 1
+    shot(main_window, 'download-preview')
+
+    qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+
+    target = workdir / 'Databases' / 'Intro' / 'intro.pdf'
+    qtbot.waitUntil(target.exists, timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: page._download_service is None, timeout=WAIT_MS)
+    assert target.read_bytes() == PDF
+    shot(main_window, 'download-done')

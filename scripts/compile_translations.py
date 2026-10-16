@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """Pre-commit hook: recompile the GUI .qm catalogs and warn about missing strings.
 
-This intentionally does NOT modify any ``.ts`` file — those are the human-owned
+This intentionally does NOT modify any ``.ts`` file: those are the human-owned
 source of truth. It only:
 
   1. recompiles every ``moodledl_<lang>.qm`` from its committed ``.ts`` (so the
      runtime catalog always matches the source), and
   2. checks whether the code contains ``tr()`` source strings that are missing
      from the ``.ts``; if so it prints a big warning and asks (on the terminal)
-     whether to continue the commit anyway. Answering no — or having no terminal
-     available (IDE/GUI git clients, CI) — aborts the commit.
+     whether to continue the commit anyway. Answering no, or having no terminal
+     available (IDE/GUI git clients, CI), aborts the commit.
 
 Adding the new strings to the ``.ts`` is a deliberate manual step:
 ``python scripts/update_translations.py`` (then translate them). Completeness is
 enforced separately by ``scripts/check_translations.py`` in CI.
 
 If the Qt tools are not on PATH this warns and exits 0 (never blocks a commit on
-a machine without the GUI toolchain — CI is the real gate).
+a machine without the GUI toolchain: CI is the real gate).
 """
 
 import shutil

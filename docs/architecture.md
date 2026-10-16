@@ -1,0 +1,143 @@
+# Architecture
+
+> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-10-16
+
+Section 1 describes the code as it is. Section 2 describes where it is going; tickets refer to it.
+
+## 1. Today
+
+### 1.1 Packages and layers
+
+```text
+moodle_dl/
+  types.py, utils.py      L0  data classes (File, Course, MoodleURL, MoodleDlOpts, TaskStatus...), path and SSL helpers
+  config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
+  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5), change detection
+  moodle/                 L1  Moodle web service client and content discovery
+    request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
+    core_handler.py           site info, enrolled courses, course contents
+    cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
+    mods/                     one class per activity type (assign, book, calendar, data, folder,
+                              forum, lesson, page, quiz, workshop), registered in mods/__init__.py
+    result_builder.py         merges course contents and mod results into Course.files
+    moodle_service.py         login, token extraction, fetch_state(), course and file filters
+  downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp)
+  notifications/          L2  console, mail, telegram, discord, ntfy, xmpp
+  cli/                    L3  interactive wizards (config, notifications, database, token)
+  gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n
+  main.py                 L3  argparse entry point, logging, process lock, run_main()
+```
+
+`lint-imports` enforces that L0 to L2 never import `cli`, `gui`, `main` or Qt, and that `cli` never
+imports `gui`. Known leak: `utils.py` contains the terminal prompt (`Cutie`, `readchar`) used by the
+wizards.
+
+### 1.2 One sync run
+
+1. `main.py` parses options into `MoodleDlOpts`, loads `config.json` (`ConfigHelper`), takes the
+   process lock in the misc files folder.
+2. `MoodleService.fetch_state()`:
+   - `core_webservice_get_site_info` -> user id and Moodle version (or taken from the config);
+   - optionally `tool_mobile_get_autologin_key` -> session cookie;
+   - `core_enrol_get_users_courses` (+ `core_course_get_courses_by_field` for public courses), course
+     filter (whitelist or blacklist);
+   - `core_course_get_contents` per course, in parallel;
+   - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
+     details per instance (attempts, submissions, discussions...), skipping work when the mod is
+     switched off and using the last known timestamp per module to load only newer content;
+   - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
+     a flat `Course.files` list of `File` objects;
+   - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
+     deleted;
+   - option and filter passes (per course options, excluded extensions, max file size, sections).
+3. `DownloadService` creates one `Task` per changed file and runs them with bounded parallelism. A
+   task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
+   writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
+   program. Every finished task is saved to the database.
+4. Notifications for the changes and the failed tasks; process lock released.
+
+The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a
+`QThread` with its own event loop, partly re-implementing what `main.py` does.
+
+### 1.3 Data model
+
+- `File` (one row in the `files` table) is identified by course, section, module, content path and
+  name, and carries `module_modname` and `content_type` strings (`description`, `html`, `file`,
+  `assign_file`, `database_file`, `cookie_mod-...`, `index_mod-...`). These strings are the only typing
+  of "what part of which module" a file belongs to, which is why granular options (#210) and reliable
+  move detection (#186) are hard today.
+- `Course` holds the files and the per course options (`overwrite_name_with`,
+  `create_directory_structure`, excluded sections).
+- The config is a free form JSON object; defaults live in the getters of `ConfigHelper`.
+
+### 1.4 Known structural debt
+
+| Debt | Effect | Ticket |
+|---|---|---|
+| Logic duplicated between `main.py` and `gui/workers.py` | fixes land in one front end only | T-001 |
+| Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
+| `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
+| Mods registered by `globals()` scan | no metadata for coverage docs, options or GUI | T-001 |
+| Global `PathTools.restricted_filenames` | hidden state between runs and tests | T-001 |
+| Terminal prompt code in `utils.py` | core depends on `readchar` | T-001 |
+
+## 2. Target
+
+### 2.1 Layers
+
+```text
+L0  types, utils, config schema            pure data and helpers, no I/O beyond files
+L1  moodle (client + content providers),   talks to Moodle; reads and writes local state
+    database, library (local index)
+L2  downloader, notifications              does the work
+L3  core: Session + operations             the only API front ends use
+L4  cli, gui, mcp                          presentation only
+```
+
+Front ends never import each other, and only L4 may import argparse prompts, Qt or the MCP SDK.
+
+### 2.2 Operations
+
+`moodle_dl.core` exposes one `Session` (config, database, Moodle client) and a registry of
+operations. An operation has an id (`sync.plan`, `sync.run`, `courses.list`, `config.set`...), a
+typed parameter schema, a result type, progress events and cancellation. The CLI maps options to
+operations, the GUI calls them from workers and renders their progress events, and the MCP server
+exposes them as tools. A new capability is one new operation plus thin front end code, and the
+registry is what docs, MCP tool lists and tests enumerate.
+
+### 2.3 Content providers
+
+Each Moodle content kind (an activity type like `mod_glossary`, a course level kind like grades or
+blocks, an external source like Opencast) is a provider module that declares:
+
+- the `modname` values or course level kind it handles and the minimum Moodle version;
+- the web service functions it calls (checked by a test against the read only rule, and used to
+  generate the function table in [coverage.md](coverage.md));
+- the typed content kinds it produces (for example `glossary.entry`, `glossary.attachment`), each of
+  which is a configuration switch, globally and per course;
+- how to fetch and how to turn the result into files.
+
+The Moodle app's module prefetch handlers (`src/addons/mod/*/services/handlers/prefetch.ts`) are the
+reference for what "download this activity completely" means.
+
+### 2.4 Login
+
+Login lives in the core as one service that offers every method of the Moodle app: site check
+(`tool_mobile_get_public_config`), password, browser SSO, embedded browser SSO, identity providers,
+QR code, and the token lifecycle (expiry, re-login). Front ends only render the steps (a browser
+window in the GUI, a loopback callback or pasted URL in the CLI, URLs in MCP, a web page in server
+mode). Ticket T-025.
+
+### 2.5 Platforms
+
+Today: CLI and Qt GUI on Linux, Windows and macOS, and a Docker image. Long term: a server mode with a
+web UI that students open on their phone (ticket T-036). This is a rule for every change now: **the core
+runs headless, without a desktop, a terminal or a display, and behind a server.** No core code may
+prompt, open a browser, assume a single local user at a keyboard, or block on interactive input; such
+steps are events or callbacks that the front end handles.
+
+### 2.6 Local library
+
+After a sync the student's archive is indexed (course, section, module, kind, dates, text extracted
+from PDFs, slides and HTML) so the GUI and agents can search and read it without going back to Moodle.
+The MCP server's study tools ([mcp.md](mcp.md)) work on this index.

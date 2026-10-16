@@ -59,11 +59,9 @@ class NtfyService(NotificationService):
         Sends out an error message if configured to do so.
         @param error_description: The error object.
         """
-        pass
 
     def notify_about_failed_downloads(self, failed_downloads: List[Task]):
         """
         Sends out an message about failed download if configured to send out error messages.
         @param failed_downloads: A list of failed Tasks.
         """
-        pass

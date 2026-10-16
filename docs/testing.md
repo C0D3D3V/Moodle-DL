@@ -1,0 +1,77 @@
+# Testing
+
+```sh
+uv run python scripts/ci.py                     # all gates
+uv run pytest -q                                # all tests
+uv run pytest -q -p no:pytest-qt -m "not gui"   # core and CLI without the GUI extra (as CI does)
+QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui -q
+```
+
+## 1. Kinds of tests
+
+| Kind | Where | Proves |
+|---|---|---|
+| Unit | `tests/core/test_path_tools.py`, `tests/core/test_moodle_service.py` | file name sanitising and truncation, token extraction from SSO callbacks, course filters, URL splitting |
+| Sync against the fake site | `tests/core/test_sync.py` | `fetch_state` finds new files, downloads land in course and section folders, a second sync downloads nothing, the sync calls only read only functions |
+| CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
+| GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
+
+Known bugs are `xfail(strict=True)` tests that name their ticket. They turn red when the bug is fixed, so
+the fixer removes the marker.
+
+## 2. The fake Moodle site
+
+`tests/fake_moodle.py` is a real HTTP server (pytest-httpserver) that speaks the web service protocol:
+
+- `login/token.php`: username and password -> token and private token, or Moodle's error JSON;
+- `webservice/rest/server.php`: dispatches on `wsfunction` to an answer in `FakeMoodle.ws` (a value or a
+  function of the request form), records every call in `FakeMoodle.calls`, rejects a wrong token and
+  answers unknown functions with Moodle's `invalidrecord` error, all with HTTP 200 like Moodle;
+- `webservice/pluginfile.php/...`: serves registered files when the token is right and records each
+  download in `FakeMoodle.downloads`.
+
+Every mod listing call answers "no instances" by default, so a scenario only describes what it tests:
+
+```python
+def test_something(configured, fake_moodle, workdir):
+    config, opts = configured                              # config.json pointing at the fake site
+    url = fake_moodle.add_file('42/mod_resource/content/1/slides.pdf', b'%PDF...')
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [resource_module(...)])])
+    fake_moodle.ws['mod_forum_get_forums_by_courses'] = [...]       # override any function
+```
+
+Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `configured` (loaded
+`ConfigHelper` and opts), and the helpers `make_opts()` and `write_config()`.
+
+### Adding a scenario from a real site
+
+1. Run `moodle-dl --log-responses` against the site and pick the responses you need.
+2. Anonymise them: names, emails, user ids, course names, hostnames, tokens, file names that identify a
+   person ([AGENTS.md](../AGENTS.md) section 2).
+3. Put them into the test (small) or under `tests/fixtures/<scenario>/<wsfunction>.json` (large) and
+   load them into `fake_moodle.ws`.
+
+## 3. What every content provider needs
+
+- the happy path: the expected files, names and folders on disk;
+- the second run downloads nothing (no `_old` copies, no "modified" files);
+- hostile input: missing fields, `null`, empty lists, a Moodle error object instead of the list, an
+  exception for one instance (the others still download);
+- the version guard: an older `site_version` that lacks the function does not call it;
+- the read only rule: `test_sync_only_calls_read_only_web_service_functions` with the provider's
+  scenario.
+
+## 4. GUI tests
+
+Use `qtbot` from pytest-qt. Create the window through the `window` fixture (it isolates `QSettings`),
+interact with real widgets (`qtbot.mouseClick`, `setText`), wait for workers with `qtbot.waitUntil`,
+and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>')` for each state; with
+`MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.
+
+## 5. Planned
+
+- **Real Moodle oracle** (nightly): moodle-docker with the supported LTS and latest versions, a
+  generated course with every standard activity, and a sync whose download tree is compared with a
+  golden listing. This is what "verified" in [coverage.md](coverage.md) will mean for a content kind.
+- **Database migrations**: a fixture database per historic schema version, migrated and checked.
+- **Hostile response fuzzing**: every provider fed with mutated responses must not raise.

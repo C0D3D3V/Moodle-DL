@@ -53,6 +53,12 @@ Tracker = "https://github.com/C0D3D3V/Moodle-DL/issues"
 dev = [
     "ruff>=0.15.0",
     "pre-commit>=3.5.0",
+    "pytest>=8.3.5",
+    "pytest-asyncio>=0.24.0",
+    "pytest-qt>=4.4.0",
+    "pytest-httpserver>=1.1.1",
+    "pytest-cov>=5.0.0",
+    "import-linter>=2.0",
 ]
 
 [tool.hatch.version]
@@ -81,9 +87,11 @@ extend-exclude = ["moodle_dl/moodle/moodle_constants.py"]
 [tool.ruff.lint]
 # E/W: pycodestyle, F: pyflakes (covers the old flake8 + pylint unused/wildcard
 # import checks), I: isort, UP: pyupgrade, B: flake8-bugbear.
-select = ["E", "W", "F", "I", "UP", "B"]
+# C4: comprehensions, A: shadowed builtins, PIE: needless code, G: logging format.
+# Further families are enabled one at a time (see docs/code-guidelines.md).
+select = ["E", "W", "F", "I", "UP", "B", "C4", "A", "PIE", "G"]
 # E203/E266 were ignored under flake8; E203 is also recommended off for the formatter.
-# (flake8's W503 has no Ruff equivalent — Ruff never warns on line breaks before operators.)
+# (flake8's W503 has no Ruff equivalent: Ruff never warns on line breaks before operators.)
 ignore = ["E203", "E266"]
 
 [tool.ruff.lint.flake8-bugbear]
@@ -94,3 +102,34 @@ extend-immutable-calls = ["PySide6.QtCore.QModelIndex"]
 [tool.ruff.format]
 # Matches the previous Black setting `skip-string-normalization`.
 quote-style = "preserve"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "gui: needs PySide6 and a Qt platform (offscreen works)",
+]
+
+[tool.importlinter]
+root_package = "moodle_dl"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Core never imports a front end (CLI, GUI) or Qt"
+type = "forbidden"
+source_modules = [
+    "moodle_dl.config",
+    "moodle_dl.database",
+    "moodle_dl.downloader",
+    "moodle_dl.moodle",
+    "moodle_dl.notifications",
+    "moodle_dl.types",
+    "moodle_dl.utils",
+]
+forbidden_modules = ["moodle_dl.cli", "moodle_dl.gui", "moodle_dl.main", "PySide6"]
+
+[[tool.importlinter.contracts]]
+name = "The CLI never imports the GUI"
+type = "forbidden"
+source_modules = ["moodle_dl.cli"]
+forbidden_modules = ["moodle_dl.gui", "PySide6"]

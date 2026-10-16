@@ -21,14 +21,14 @@
 Discussions about the development take place mainly on [Github](https://github.com/C0D3D3V/Moodle-DL/issues), but also on [Discord](https://discord.gg/HNg7CsqEnZ).
 
 ## 🚀 Setup
-[![Deploy with Docker](https://img.shields.io/badge/deploy%20with-docker-0db7ed)](https://github.com/C0D3D3V/Moodle-DL/wiki/Run-with-Docker)
+[![Deploy with Docker](https://img.shields.io/badge/deploy%20with-docker-0db7ed)](docs/user/docker.md)
 [![latest packaged version(s)](https://repology.org/badge/latest-versions/moodle-dl.svg)](https://repology.org/project/moodle-dl/versions)
 [![Packaging status](https://repology.org/badge/tiny-repos/moodle-dl.svg)](https://repology.org/project/moodle-dl/versions)
 [![Discord Shield](https://discordapp.com/api/guilds/969140782655242281/widget.png?style=shield)](https://discord.gg/HNg7CsqEnZ)
 [![Homebrew](https://img.shields.io/badge/homebrew-%23FBB040.svg?style=for-the-badge&logo=homebrew&logoColor=black)](https://formulae.brew.sh/formula/moodle-dl#default)
 
 1. Install [Python](https://www.python.org/) >=3.8
-2. Install [ffmpeg](https://github.com/C0D3D3V/Moodle-DL/wiki/Installing-ffmpeg)
+2. Install [ffmpeg](docs/user/ffmpeg.md)
 3. Run `pip install moodle-dl` as administrator. </br>
     <sup>(To upgrade from an older Version use `pip install -U moodle-dl` instead)</sup>
 4. **[Windows only]** 
@@ -39,7 +39,7 @@ Discussions about the development take place mainly on [Github](https://github.c
 You may need to install [Visual C++ compiler for Python](https://wiki.python.org/moin/WindowsCompilers#Microsoft_Visual_C.2B-.2B-_14.2_standalone:_Build_Tools_for_Visual_Studio_2019_.28x86.2C_x64.2C_ARM.2C_ARM64.29) to build all the dependencies successfully: 
 
   - Download and Install Microsoft [Build Tools for Visual Studio 2019 from here](https://aka.ms/vs/16/release/vs_buildtools.exe)
-  - In Build tools, install C++ build tools and ensure the latest versions of MSVCv142 - VS 2019 C++ x64/x86 build tools and Windows 10 SDK are checked.
+  - In Build tools, install C++ build tools and ensure the latest versions of MSVC v142 (VS 2019 C++ x64/x86 build tools) and Windows 10 SDK are checked.
   - In some very edge cases, you may also need [Visual C++ 14.0 Redistrubution Packages](https://aka.ms/vs/17/release/vc_redist.x64.exe)
 </details>
 
@@ -49,7 +49,7 @@ If you run the program on **Windows**, please use [Powershell or CMD](https://ww
 
 ### GUI (optional)
 
-A graphical interface is available for login, course configuration, download management, and settings — no command line needed.
+A graphical interface is available for login, course configuration, download management, and settings, no command line needed.
 
 1. Install the GUI dependency: `pip install "moodle-dl[gui]"`
 2. Launch with: `moodle-dl --gui`
@@ -82,17 +82,17 @@ If you don't want moodle-dl to use the current working directory, then you shoul
       - set whether submissions (files uploaded to assignments by yourself or a teacher), descriptions, links inside descriptions, databases, quizzes, lessons, workshops and forum discussions should be downloaded
       - set if external files should be downloaded (files like Youtube videos)
       - set if files on moodle that require a cookie should be downloaded
-      - to add extra courses to your download list which you can see but you are not enrolled in, check out [this wiki entry](https://github.com/C0D3D3V/Moodle-DL/wiki/Download-public-courses)
-    - Not all moodle-dl settings are available in the CLI configuration wizard for configuration, see [the wiki](https://github.com/C0D3D3V/Moodle-DL/wiki/Example-Config.json-and-Options) for more available options.
+      - to add extra courses to your download list which you can see but you are not enrolled in, check out [this guide](docs/user/public-courses.md)
+    - Not all moodle-dl settings are available in the CLI configuration wizard for configuration, see [the configuration guide](docs/user/configuration.md) for more available options.
 
 By default a private token is stored in the initial configuration, this is only needed for special Moodle modules that cannot be queried via the Moodle API. If no such module is available in your Moodle you are welcome to delete this token.
 
-If you need help configuring telegram notifications [click here](https://github.com/C0D3D3V/Moodle-DL/wiki/Telegram-Notification)
+If you need help configuring telegram notifications [click here](docs/user/telegram.md)
 
 
 
 ### Notes
-- Use a separate E-Mail/XMPP - Account for sending out the notifications, as its login data is saved in cleartext.
+- Use a separate e-mail or XMPP account for sending out the notifications, as its login data is saved in cleartext.
 - The Login-Information for your Moodle-Account is secure, it isn't saved in any way. Only a Login-Token is saved.
 - Your Moodle token is stored in the configuration file (`config.json`). Be careful that no unauthorized person reads this file, especially the token must not be given to an unauthorized person, this can cause a lot of trouble.
 - The `privatetoken` can be used to create a cookie for your Moodle account. A Cookie is what is used to tell Moodle that you are logged in. The `cookie.txt` always keeps a valid cookie for you, take great care of this file, if it falls into the wrong hands someone can take over your entire Moodle account. This feature is only important for Moodles with plugins installed that are not supported by the Moodle app. If you do not want to generate cookies, remove the `privatetoken` from the `config.json`.
@@ -143,6 +143,8 @@ You would like to become a maintainer of this project? Then contact me!
 
 Do you have a great new feature idea or just want to be part of the project? Awesome! Every contribution is welcome! If you want to find out more about how to contribute to the project, please check out our [CONTRIBUTING.md](CONTRIBUTING.md)!
 
+All documentation lives in [docs/](docs/README.md): the [user guide](docs/user/README.md), the Moodle API notes, the architecture and the roadmap. AI coding agents start with [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
+
 
 ## ⚖️ License
-This project is licensed under the GPL-3.0 License - see the [LICENSE](LICENSE) file for details
+This project is licensed under the GPL-3.0 License. See the [LICENSE](LICENSE) file for details

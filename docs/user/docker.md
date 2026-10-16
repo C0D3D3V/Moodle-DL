@@ -1,0 +1,9 @@
+# Run with Docker
+
+### Setup
+
+1. Install [Git](https://git-scm.com/download/win) and [clone](https://docs.github.com/en/enterprise/2.13/user/articles/cloning-a-repository) the master branch
+2. Install [Docker](https://docs.docker.com/get-docker/)
+3. Open a terminal in the cloned project and execute:  `docker build -t md .`
+4. Create a configuration file (`config.json`) in a folder where you want to download your Moodle, use [the wiki](configuration.md) for this
+5. Open a terminal in this folder and execute: `docker run --rm -it --net=host -v $(pwd):/files:Z md` or if you use bash: `docker run --rm -it -v $(pwd)/files:/files md`

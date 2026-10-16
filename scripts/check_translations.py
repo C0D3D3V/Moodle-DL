@@ -3,12 +3,12 @@
 
 Fails (exit 1) if any of the following is true for the PySide6 GUI:
 
-1. Stale extraction  — the code contains tr() source strings that are not present
+1. Stale extraction: the code contains tr() source strings that are not present
    in a committed ``moodle_dl/gui/i18n/moodledl_<lang>.ts`` (or the .ts lists
    strings no longer in the code).
-2. Untranslated      — a committed .ts has an empty or ``type="unfinished"``
+2. Untranslated: a committed .ts has an empty or ``type="unfinished"``
    translation.
-3. Stale .qm         — the committed ``moodledl_<lang>.qm`` does not contain every
+3. Stale .qm: the committed ``moodledl_<lang>.qm`` does not contain every
    translation from its .ts (i.e. lrelease was not re-run after editing the .ts).
 
 Run locally:  python scripts/check_translations.py
@@ -94,11 +94,11 @@ def check_qm_in_sync(ts_path: Path, qm_path: Path) -> list:
     from PySide6.QtCore import QTranslator  # imported lazily so step 1/2 work without a GUI build
 
     if not qm_path.exists():
-        return [f'  {qm_path.name} is missing — run lrelease on {ts_path.name}']
+        return [f'  {qm_path.name} is missing: run lrelease on {ts_path.name}']
 
     translator = QTranslator()
     if not translator.load(str(qm_path)):
-        return [f'  {qm_path.name} could not be loaded — regenerate it with lrelease']
+        return [f'  {qm_path.name} could not be loaded: regenerate it with lrelease']
 
     problems = []
     for ctx, src, trans in _live_messages(ts_path):

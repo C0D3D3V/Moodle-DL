@@ -1,0 +1,43 @@
+# Moodle-DL roadmap
+
+**Stage: stable downloader, agent workflow in place** · next: one core for CLI, GUI and MCP (M1)
+
+> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-10-16 · **Change:** first version
+
+The one page summary. Detail: [coverage](docs/coverage.md) (every content kind), [gaps](docs/gaps.md)
+(the ranked work list), [roadmap](docs/roadmap.md) (milestones, current focus),
+[architecture](docs/architecture.md), [MCP design](docs/mcp.md).
+
+**Goal:** download everything a student can see in Moodle, fast and incrementally, configurable down to
+the single item, and make it usable for learning through the CLI, the GUI and AI agents (MCP). Logging in
+is as comfortable as in the Moodle app. In the long run Moodle-DL also runs as a server that students
+use from their phone.
+
+## Headline numbers
+
+| | Value | Kind |
+|---|---|---|
+| Content breadth | ~46 % (18 of 53 kinds done, 13 partial) | measured: [coverage.md](docs/coverage.md) |
+| Verified by tests | 3 of 53 kinds | measured: fake Moodle tests |
+| Front ends | CLI (interactive setup), GUI (login, courses, download, settings, notifications), MCP planned | |
+| Remaining to the goal | ~310 to 530 agent hours | estimated: [roadmap.md](docs/roadmap.md) |
+
+## By area
+
+| Area | State | Next |
+|---|---|---|
+| Core architecture | works, but logic is duplicated between CLI and GUI and the config is untyped | T-001, T-002 |
+| Robustness | one failing item can abort a part of the run (#240) | T-005, T-006 |
+| Content coverage | files, folders, pages, books, assignments, forums, quizzes, lessons, workshops, databases, calendar, external media | glossary, wiki, H5P, SCORM, grades, blocks (T-014 to T-017) |
+| Configuration | per activity type switches, course filters, domain lists | granular options per content kind and course (T-010) |
+| GUI | login incl. SSO, course selection, download preview and progress, settings, notifications, German | every option, library browser (T-027, T-029) |
+| Login | password, browser SSO (GUI), token paste | every Moodle app login method, site check, re-login (T-025) |
+| Agents | CLI only | MCP server and local library (T-020 to T-023) |
+| Platforms | Linux, Windows, macOS, Docker | server mode with a web UI for phones (T-036) |
+| Quality | ruff, layers, writing style, 37 tests (core, CLI, GUI) on Linux, Windows, macOS | real Moodle oracle (T-007) |
+
+## What's next
+
+1. T-000: evaluate which further features help students most and add them as tickets.
+2. T-035: a local Moodle instance for agents.
+3. M1 robust core (T-001, then T-025 login), then M2 content model, then M3 to M5 in parallel.

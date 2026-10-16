@@ -79,5 +79,3 @@ class TelegramShooter:
 class RequestRejectedError(Exception):
     """An Exception which gets thrown if the Telegram-System answered with an
     Error to our Request"""
-
-    pass

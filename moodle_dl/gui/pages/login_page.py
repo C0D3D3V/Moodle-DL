@@ -24,7 +24,7 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
 
 # Custom QWebEnginePage that intercepts moodledl:// navigations.
-# This replaces the broken QWebEngineUrlSchemeHandler approach — Qt's URL
+# This replaces the broken QWebEngineUrlSchemeHandler approach. Qt's URL
 # parser strips token data from custom-scheme URLs, but
 # acceptNavigationRequest() receives the QUrl before scheme-specific parsing.
 try:
@@ -41,7 +41,7 @@ try:
         if s and 'token=' in s:
             return s
 
-        # Method 2: toEncoded() — raw bytes may survive when QUrl is "invalid"
+        # Method 2: toEncoded(): raw bytes may survive when QUrl is "invalid"
         try:
             raw = url.toEncoded()
             if raw:
@@ -51,12 +51,12 @@ try:
         except Exception:
             pass
 
-        # Method 3: path() — with Syntax.Path, data may land here as //token=...
+        # Method 3: path(): with Syntax.Path, data may land here as //token=...
         path = url.path()
         if path and 'token=' in path:
             return path
 
-        # Method 4: authority()/host() — Qt may misparse token=... as authority
+        # Method 4: authority()/host(): Qt may misparse token=... as authority
         for accessor in (url.authority, url.host, url.userInfo, url.fragment, url.query):
             try:
                 val = accessor()
@@ -96,7 +96,7 @@ try:
                     logging.info('SSO callback intercepted (nav): %s...', extracted[:80])
                     self.token_received.emit(extracted)
                     return False  # Block navigation, token captured
-                # Extraction failed — let navigation proceed to scheme handler
+                # Extraction failed, let navigation proceed to scheme handler
                 logging.info('SSO nav intercept: URL empty, deferring to scheme handler')
                 return True
             return super().acceptNavigationRequest(url, nav_type, is_main_frame)
@@ -114,7 +114,7 @@ try:
                 self.token_received.emit(extracted)
                 request.fail(QWebEngineUrlRequestJob.Error.RequestDenied)
                 return
-            # QUrl extraction failed — serve HTML that reports URL via JavaScript
+            # QUrl extraction failed, serve HTML that reports URL via JavaScript
             logging.info('SSO scheme handler: QUrl empty, serving JS title probe')
             html = (
                 b'<html><head><script>'
@@ -487,7 +487,7 @@ class LoginPage(QWidget):
         self._sso_worker.start()
 
     def cleanup(self) -> None:
-        """Public cleanup method — call before the application exits."""
+        """Public cleanup method. Call before the application exits."""
         if self._worker is not None and self._worker.isRunning():
             self._worker.quit()
             self._worker.wait(2000)

@@ -363,7 +363,7 @@ class MoodleDLCookieJar(http.cookiejar.MozillaCookieJar):
                     if f'{line.strip()} '[0] in '[{"':
                         raise http.cookiejar.LoadError(
                             'Cookies file must be Netscape formatted, not JSON. See  '
-                            'https://github.com/C0D3D3V/Moodle-DL/wiki/Use-cookies-when-downloading'
+                            'https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/cookies.md'
                         ) from cookie_err
                     logging.info('WARNING: Skipping cookie file entry due to %s: %r', cookie_err, line)
                     continue
@@ -507,7 +507,7 @@ class PathTools:
             if PathTools.restricted_filenames:
                 max_len_adjusted -= 3
             else:
-                max_len_adjusted -= 2  # Size of '…'
+                max_len_adjusted -= 2  # UTF-8 size of the ellipsis character
             for char in name:
                 ret += char
                 if len(ret.encode('utf8')) >= max_len_adjusted:
@@ -566,7 +566,7 @@ class PathTools:
             while '__' in result:
                 result = result.replace('__', '_')
             result = result.strip('_')
-            # Common case of "Foreign band name - English song title"
+            # Common case of `Foreign band name - English song title`
             if restricted and result.startswith('-_'):
                 result = result[2:]
             if result.startswith('-'):
@@ -762,7 +762,7 @@ class PathTools:
     @staticmethod
     def get_path_parts(file_path: str) -> PathParts:
         """
-        @return: PathParts - File extension is without a dot!
+        @return: PathParts. The file extension has no leading dot.
         """
         destination = os.path.dirname(file_path)
         filename, file_extension = os.path.splitext(os.path.basename(file_path))
@@ -885,8 +885,6 @@ class ProcessLock:
 
     class LockError(Exception):
         """An Exception which gets thrown if a Downloader is already running."""
-
-        pass
 
     @staticmethod
     def lock(dir_path: str):
@@ -1133,11 +1131,11 @@ class Cutie:
             # (bottom-indicator)
             # empty line
 
-            #  Darstellbaren Einträge =  view_hight - top-indicator
+            # Visible entries: view height minus the top indicator
             if shift > (max_lines - 1) - (view_hight - 2):
                 shift = (max_lines - 1) - (view_hight - 2)
 
-            # Darstellbaren Einträge normal =  view_hight - top-indicator - bottom-indicator - empty line
+            # Visible entries: view height minus top indicator, bottom indicator and empty line
             data_bottom = shift + (view_hight - 3)
             if shift == 0:
                 # we do not need to print "x more lines above...", so we have one more entry line
@@ -1268,11 +1266,11 @@ class Cutie:
             # (bottom-indicator / error / confirm)
             # empty line
 
-            #  Darstellbaren Einträge =  view_hight - bottom-indicator/confirm/error - top-indicator
+            # Visible entries: view height minus the bottom line (indicator, confirm or error) and the top indicator
             if shift > (max_lines - 1) - (view_hight - 2):
                 shift = (max_lines - 1) - (view_hight - 2)
 
-            # Darstellbaren Einträge normal =  view_hight - top-indicator - bottom-indicator/confirm/error - empty line
+            # Visible entries: view height minus top indicator, bottom line and empty line
             data_bottom = shift + (view_hight - 3)
             if shift == 0:
                 # we do not need to print "x more lines above...", so we have one more entry line
@@ -1359,7 +1357,7 @@ class Cutie:
                 else:
                     break
             elif keypress in Cutie.DefaultKeys.select_all:
-                for i in range(0, len(options)):
+                for i in range(len(options)):
                     if i not in ticked_indices:
                         ticked_indices.append(i)
             elif keypress in Cutie.DefaultKeys.interrupt:

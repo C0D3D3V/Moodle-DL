@@ -22,7 +22,7 @@ _SETTINGS_KEY = 'gui/language'
 
 # Languages the GUI can be displayed in. The first element of each tuple is the
 # code stored in settings (``'system'`` follows the OS locale); the second is the
-# label shown in the language picker (kept untranslated — endonyms).
+# label shown in the language picker (kept untranslated: endonyms).
 AVAILABLE_LANGUAGES = [
     ('system', 'System default'),
     ('en', 'English'),

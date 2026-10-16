@@ -2,7 +2,7 @@ def gui_main(opts):
     "Entry point for the GUI. Called from main.py when --gui is passed."
     import sys
 
-    from PySide6.QtWidgets import (  # noqa: F401 - validates PySide6 availability
+    from PySide6.QtWidgets import (  # noqa: F401 (validates PySide6 availability)
         QApplication,
     )
 

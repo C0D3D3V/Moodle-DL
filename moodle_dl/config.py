@@ -15,8 +15,6 @@ class ConfigHelper:
     class NoConfigError(ValueError):
         """An Exception which gets thrown if config could not be loaded."""
 
-        pass
-
     def __init__(self, opts: MoodleDlOpts):
         self._whole_config = {}
         self._lock = threading.RLock()

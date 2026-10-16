@@ -27,6 +27,8 @@ We use GitHub to manage reviews of pull requests.
 
   Run the linter and formatter manually with `uv run ruff check --fix` and `uv run ruff format`.
 
+* Before you open a pull request, run every quality gate the CI runs: `uv run python scripts/ci.py`. Read [docs/code-guidelines.md](docs/code-guidelines.md) for how code is written here and [docs/testing.md](docs/testing.md) for the test harness. AI agents follow [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
+
 ## Steps to Contribute
 
 Should you wish to work on an issue, please claim it first by commenting on the GitHub issue that you want to work on. This is to prevent duplicated efforts from other contributors on the same issue.
@@ -63,7 +65,7 @@ The following rule governs documentation contributions:
 
 * Pull requests must not contain compiled sources (already set by the default .gitignore) or binary files
 
-* Test your changes as thoroughly as possible before you commit them. Preferably, automate your test by unit/integration tests. If tested manually, provide information about the test scope in the PR description (e.g. “Test passed: Upgrade version from 0.42 to 0.42.23.”).
+* Test your changes as thoroughly as possible before you commit them. Preferably, automate your test by unit/integration tests. If tested manually, provide information about the test scope in the PR description (e.g. "Test passed: Upgrade version from 0.42 to 0.42.23.").
 
 * Create _Work In Progress [WIP]_ pull requests only if you need clarification or an explicit review before you can continue your work item.
 

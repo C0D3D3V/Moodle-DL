@@ -396,10 +396,6 @@ class RequestRejectedError(Exception):
     """An Exception which gets thrown if the Moodle-System answered with an
     Error to our Request"""
 
-    pass
-
 
 class RetryableRequestError(RequestRejectedError):
     """A Moodle error that is transient and should be retried."""
-
-    pass

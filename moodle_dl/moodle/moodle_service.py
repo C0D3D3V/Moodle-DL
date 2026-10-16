@@ -53,7 +53,7 @@ class MoodleService:
             else:
                 logging.error(
                     'This might not be the correct url. The token was not found in the input.'
-                    + ' Have you perhaps only inserted the token instead of the whole URL?'
+                    ' Have you perhaps only inserted the token instead of the whole URL?'
                 )
                 return None
         else:

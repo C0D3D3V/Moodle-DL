@@ -20,7 +20,6 @@ class NotificationService(metaclass=ABCMeta):
         successful.
         @param changes: The detected changes per course.
         """
-        pass
 
     @abstractmethod
     def notify_about_error(self, error_description: str) -> None:
@@ -30,7 +29,6 @@ class NotificationService(metaclass=ABCMeta):
         The caller shouldn't care about if the sending was successful.
         @param error_description: The error text.
         """
-        pass
 
     @abstractmethod
     def notify_about_failed_downloads(self, failed_downloads: List[Task]) -> None:
@@ -40,4 +38,3 @@ class NotificationService(metaclass=ABCMeta):
         The caller shouldn't care about if the sending was successful.
         @param failed_downloads: A list of failed Tasks.
         """
-        pass

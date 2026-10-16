@@ -9,7 +9,7 @@ For every ``moodle_dl/gui/i18n/moodledl_<lang>.ts`` this:
 
 Used both manually and by the pre-commit hook. If the Qt tools are not on PATH
 it prints a warning and exits 0 (so it never blocks a commit on machines without
-the GUI toolchain — the CI check is the real gate).
+the GUI toolchain: the CI check is the real gate).
 
 The .ts files are the source of truth for translations: edit them with Qt
 Linguist (or by hand). Strings that are genuinely new stay ``unfinished`` until

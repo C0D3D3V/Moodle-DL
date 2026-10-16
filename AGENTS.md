@@ -1,0 +1,135 @@
+# Moodle-DL: rules for agents and contributors
+
+These rules apply to every human and AI contributor. `CLAUDE.md` holds the working instructions; this
+file holds the rules that must never be broken. When the two disagree, this file wins.
+
+**The goal.** Moodle-DL downloads everything a student can see in their Moodle courses (ideally 100% of
+it), quickly and incrementally, configurable down to the single item, and makes it available to the
+student and to AI agents (CLI, GUI, MCP) so they can learn with it. Logging in must be as comfortable
+as in the official Moodle app, with every login method it supports. In the long run Moodle-DL also runs
+as a server application that students use from their phone. Every rule below serves that goal without
+putting the student's account, data or university at risk.
+
+## 0. Never crash, never lose data
+
+Students run Moodle-DL unattended (cron, Docker, the GUI in the background) and trust it with their
+course archive. A Moodle error, an unknown module, a malformed response, a broken external link, a
+corrupt config or database, a full disk or a bad MCP parameter must produce an error the user (or
+agent) can act on, and the run must go on with everything else. **This outranks feature work:** fix a
+crash before building on top of it.
+
+1. **One bad item never aborts the run.** Wrap the work per course, per module and per file. Report
+   the failure (log, failed tasks list, notification, MCP result) and continue. A Moodle exception for
+   one forum discussion (#240) must cost that discussion, not the sync.
+2. **Treat every Moodle response as hostile.** Fields can be missing, `null`, the wrong type, HTML
+   where text is expected, or a Moodle error object instead of the expected list. Use `.get()` with a
+   correct default, check types before iterating, and never index into lists without checking.
+3. **Never destroy a student's files.** Downloads go to a temporary name and are moved into place when
+   complete. A changed file keeps its previous version (the `_old` copy) unless the user configured
+   otherwise. Moodle-DL never deletes anything the user did not ask it to delete.
+4. **The database is the user's history.** `moodle_state.db` migrations are forward only, run in a
+   transaction, are covered by a test that migrates a database from every older schema version, and
+   never drop data the old version could read.
+5. **Config must survive every version.** Unknown keys are kept, missing keys get defaults, a wrong
+   type gets a clear error that names the key. Writes are atomic.
+6. **Prove it.** Every crash fix comes with a regression test that failed before the fix.
+
+## 1. Read-only towards Moodle
+
+Moodle-DL never changes anything on a Moodle site. It must not submit, post, reply, enrol, unenrol,
+start or finish attempts, mark activities as viewed or completed, change preferences or send messages.
+
+- Do not call web service functions that write or log events: in practice anything with `_view_`,
+  `_submit`, `_save`, `_add`, `_create`, `_update`, `_delete`, `_start_attempt`, `_process_attempt`,
+  `_launch_attempt`, `_enrol_` or `core_completion_update_` in its name. Many `*_view_*` functions
+  look harmless but trigger completion and appear in the teacher's activity logs.
+- If a feature seems to need a writing call (for example temporary self enrolment in #236), stop and
+  record it as a decision for the maintainer in the ticket. Do not implement it.
+- `tests/core/test_sync.py::test_sync_only_calls_read_only_web_service_functions` enforces this for the
+  sync path; extend its scenario when you add a content provider.
+
+## 2. Secrets and personal data
+
+Tokens, private tokens, passwords, session cookies, autologin keys and SSO callback URLs are
+credentials for the student's university account.
+
+- They never appear in logs (`log_failed_request` censors them; keep it that way for every new call),
+  test fixtures, screenshots, commits, issues, PR texts, MCP results or MCP resources. Config output to
+  agents is redacted.
+- Tests never use a real Moodle account. Fixtures recorded from a real site (`--log-responses`) are
+  anonymised before they are committed: no real names, emails, user ids, course names that identify a
+  person, tokens or URLs of a real site.
+- Course material belongs to its authors. Moodle-DL downloads it for the student's personal use only.
+  Never commit downloaded course material, and never upload it anywhere.
+- When you fetch anything for research, send no personal details (no names or emails in user agents,
+  headers or URLs).
+
+## 3. Be a good citizen on Moodle servers
+
+University servers are shared and sometimes slow. Respect `max_parallel_api_calls` and
+`max_parallel_downloads`, retry only retryable errors with backoff, prefer incremental calls
+(`core_course_get_updates_since`, `core_course_check_updates`) over full rescans when they exist,
+and use a web service function instead of scraping HTML whenever one exists.
+
+## 4. Licences and references
+
+- Moodle-DL is GPL-3.0. Every dependency must be GPL-3.0 compatible (MIT, BSD, Apache-2.0, LGPL,
+  GPL-3.0, MPL-2.0, Unlicense, PSF...). If a licence is unclear, leave the dependency out and ask.
+- Moodle itself is GPL-3.0 or later and the Moodle app is Apache-2.0. Both are our primary references
+  and may be read and ported (see [docs/references.md](docs/references.md)). When you port logic, name
+  the source file and the commit or tag in a short comment so the next agent can compare.
+- Assets (icons, images) must be openly licensed and listed with author, source and licence in the
+  same change. Screenshots in the repository show only Moodle-DL with fake course data.
+
+## 5. Engineering rules
+
+1. **Layering.** The core (`config`, `database`, `downloader`, `moodle`, `notifications`, `types`,
+   `utils`) never imports a front end (`cli`, `gui`, `main`, later `mcp`) or Qt. Front ends never import
+   each other. `lint-imports` enforces this (contracts in `pyproject.toml`); a new package gets a
+   contract in the same change.
+2. **One implementation, many front ends.** Business logic lives in the core and is called the same way
+   by the CLI, the GUI and the MCP server. No logic in Qt widgets, wizards or MCP handlers beyond
+   argument parsing and presentation. Code that exists twice (for example in `gui/workers.py` and
+   `main.py`) is a gap to close, not a pattern to copy.
+3. **Everything is agent drivable.** Every user visible capability is reachable without a human: from
+   the CLI with machine readable output and from MCP. Every GUI widget an agent may need gets a stable
+   `objectName`.
+4. **Tests are the gate.** Every change comes with tests. `uv run python scripts/ci.py` must pass
+   before a change is done. Never weaken, skip or delete a test to get green; fix the code, or mark a
+   known bug with `xfail(strict=True)` and a ticket id.
+5. **Configurable, with good defaults.** Every new content kind can be switched on and off globally and
+   per course, and the default is what most students want.
+
+## 6. Git: branches, commits, merges, nothing leaves the machine
+
+The maintainer allows agents working on a ticket in this repository to create branches, commit and
+merge locally, as follows. This is a standing permission for ticket work; it covers nothing else.
+
+1. **One branch per ticket.** Start every ticket on a new branch from the current local `main`:
+   `git switch -c t-025-login main` (ticket id plus a short slug). Never work on `main` directly.
+2. **Commit properly.** Small, coherent commits, each one green (`uv run python scripts/ci.py` or at
+   least `--fast` while iterating; the full gate before the last commit). Message: `T-025: <what changed>`,
+   one ticket id per commit, plus the attribution line the environment requires. Stage files by name;
+   never commit `plan/`, `log/`, `reference/`, downloaded material, config files with tokens or
+   screenshots of real data.
+3. **Merge into `main` when the ticket is done** (Definition of Done met): if `main` moved, merge `main`
+   into the ticket branch first and run the full gate again; then `git switch main` and
+   `git merge --no-ff t-025-login`, run the full gate on `main`, and delete the merged branch
+   (`git branch -d t-025-login`). The merge commit keeps each ticket visible as one unit.
+4. **Unfinished work stays on its branch.** If a session ends before the ticket is done, leave the branch
+   unmerged with green commits and note its name in the ticket log and `plan/STATUS.md`. The next agent
+   continues on that branch.
+5. **Never rewrite or discard history:** no `push`, no force, no `reset --hard`, no rebase of `main`, no
+   amending of commits already merged, no deleting unmerged branches, no `git clean` of untracked files
+   you did not create.
+6. **Nothing goes to GitHub.** Agents never push, never open, comment on or close issues and PRs, and never
+   release or publish. The maintainer pushes `main`.
+
+## See also
+
+- [CLAUDE.md](CLAUDE.md): session start and working instructions
+- [docs/agents.md](docs/agents.md): driving Moodle-DL as an agent, the autonomous work loop, Definition of Done
+- [docs/code-guidelines.md](docs/code-guidelines.md): clean architecture, services, naming, comments, writing style
+- [docs/architecture.md](docs/architecture.md): how the code is built and where it is going
+- [docs/development.md](docs/development.md), [docs/testing.md](docs/testing.md): setup, gates, test harness
+- [ROADMAP.md](ROADMAP.md), [docs/coverage.md](docs/coverage.md), [docs/gaps.md](docs/gaps.md): where we stand and what to work on

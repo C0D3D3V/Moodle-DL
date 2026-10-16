@@ -172,7 +172,7 @@ class DownloadPage(QWidget):
         self._fetch_worker.start()
 
     def _on_fetch_finished(self, courses, database) -> None:
-        """Scan complete — populate preview table."""
+        """Scan complete: populate the preview table."""
         self._fetched_courses = courses
         self._fetched_database = database
         self.progress_bar.setRange(0, 100)
@@ -210,7 +210,7 @@ class DownloadPage(QWidget):
         self._reset_to_idle()
 
     def _on_start_download(self) -> None:
-        """User clicked Start Download — begin downloading remaining files."""
+        """User clicked Start Download: download the remaining files."""
         remaining_courses = self._preview_model.get_remaining_courses()
         if not remaining_courses or all(len(c.files) == 0 for c in remaining_courses):
             QMessageBox.information(self, self.tr('Nothing to Download'), self.tr('All files have been skipped.'))

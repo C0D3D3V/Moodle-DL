@@ -1,0 +1,71 @@
+# Development
+
+## 1. Setup
+
+Moodle-DL is managed with [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync --all-extras          # Python env with the GUI (PySide6) and all dev tools
+uv run pre-commit install     # ruff and translation hooks on every commit
+uv run moodle-dl --version
+```
+
+Supported Python: 3.9 and newer for the core and CLI (CI tests 3.9, 3.12, 3.14), the GUI with the
+versions PySide6 supports. `pyproject.toml` still declares 3.8; raising it is a ticket.
+
+Optional tools: `ffmpeg` (yt-dlp merges audio and video with it, see [user/ffmpeg.md](user/ffmpeg.md)),
+Qt Linguist for translations ([../moodle_dl/gui/i18n/README.md](../moodle_dl/gui/i18n/README.md)).
+
+## 2. Running
+
+```sh
+uv run moodle-dl --path /tmp/md --init        # interactive setup against a real or local Moodle
+uv run moodle-dl --path /tmp/md               # sync
+uv run moodle-dl --path /tmp/md --gui         # GUI
+uv run moodle-dl --path /tmp/md --verbose --log-to-file --log-responses
+```
+
+`--path` holds `config.json`, `moodle_state.db`, logs and (unless `download_path` says otherwise) the
+downloads. Use a scratch folder while developing. `--log-responses` writes every JSON reply to
+`responses.log`: the starting point for a new fake Moodle scenario (anonymise it first).
+
+## 3. Quality gates
+
+```sh
+uv run python scripts/ci.py           # everything CI runs
+uv run python scripts/ci.py --fast    # while iterating: no GUI tests, no translation check
+uv run python scripts/ci.py --fix     # format and autofix first
+```
+
+The gates: `ruff check`, `ruff format --check`, `lint-imports` (layers), `check_style.py` (writing
+style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`. CI
+(`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.9, 3.12, 3.14), Windows
+and macOS, and the GUI tests on all three systems, and uploads the GUI screenshots as artifacts.
+
+## 4. Faster loops
+
+```sh
+uv run pytest tests/core -q                          # one area
+uv run pytest -k second_sync -q                      # one behaviour
+uv run pytest -x --lf -q                             # stop at the first failure, rerun failures first
+QT_QPA_PLATFORM=offscreen uv run pytest tests/gui -q
+```
+
+## 5. Debugging against a real site
+
+- `--verbose --log-to-file` writes `MoodleDL.log` with every task and request (credentials censored).
+- `--log-responses` plus a fake Moodle scenario reproduces most bugs offline. Turn the anonymised
+  responses into a test before you fix the bug.
+- A local Moodle via moodle-docker ([references.md](references.md) section 5) is the oracle for
+  behaviour that the fake site does not model.
+
+## 6. Translations
+
+GUI strings go through `self.tr(...)`. After changing them run `uv run python scripts/update_translations.py`,
+translate the new entries in `moodle_dl/gui/i18n/moodledl_<lang>.ts` and commit `.ts` and `.qm`.
+Details: [../moodle_dl/gui/i18n/README.md](../moodle_dl/gui/i18n/README.md).
+
+## 7. Releasing
+
+Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
+`docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`.

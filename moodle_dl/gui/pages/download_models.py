@@ -268,7 +268,7 @@ class PreviewTableModel(QAbstractTableModel):
         self.endResetModel()
 
     def mark_always_skipped(self, rows) -> None:
-        """Mark rows as always-skipped (visual only — config persistence is caller's job)."""
+        """Mark rows as always-skipped (visual only; the caller persists the config)."""
         for row in rows:
             entry = self.get_entry(row)
             if entry:

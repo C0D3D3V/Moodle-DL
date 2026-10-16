@@ -48,7 +48,6 @@ class MoodleMod(metaclass=ABCMeta):
         """
         # TODO: Make module download conditions more granular and more generally
         # (do not only filter "deleted" mod files but all?)
-        pass
 
     async def fetch_mod_entries(
         self, courses: List[Course], core_contents: Dict[int, List[Dict]]
@@ -87,7 +86,6 @@ class MoodleMod(metaclass=ABCMeta):
         Fetches the mod entries for all courses
         @return: Dictionary of all course modules of that mod type, indexed by course id, then course module id
         """
-        pass
 
     @staticmethod
     def set_props_of_file(file_dict: Dict, **props):
