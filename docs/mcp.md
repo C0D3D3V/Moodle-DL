@@ -33,15 +33,21 @@ Every tool has a `title` and the four hints (`readOnlyHint`, `destructiveHint`, 
 | | `sync_run` | download (all, or a subset from `sync_plan`); progress notifications, cancellable |
 | | `sync_status`, `sync_failures` | running job, last result, failed items with their errors |
 | Library | `library_tree` | the downloaded archive as course > section > module > files |
+| | `library_outline` | one course in course page order: sections, modules, files, page counts, new markers; the basis for exam preparation |
 | | `library_search` | full text search over downloaded material (titles, PDFs, slides, HTML, forum posts) |
-| | `library_read` | the text of one file (extracted), paginated, with its Moodle origin |
-| | `library_whats_new` | everything that appeared or changed since a date or the last sync |
-| Study | `study_deadlines` | assignments, quizzes and calendar events with due dates and submission status |
+| | `library_read` | the text of one file (extracted), by page range, with page or slide numbers and the Moodle URL of its module |
+| Changes | `changes_since` | the structured change set since the last sync, a sync id or a date: new, changed with a diff summary, moved, deleted, newly available, deadline old and new, new grade |
+| | `changes_diff` | the full text diff of one changed item (page, description, assignment instructions) |
+| Study | `study_deadlines` | assignments, quizzes and calendar events with due dates and submission status, from the data stored at the last sync with its `as_of` time; `refresh: true` asks Moodle again |
 | | `study_grades` | grades and feedback per course and activity |
 | | `study_course_overview` | the structure of a course with completion state, for planning |
+| | `study_calendar_ics` | writes or returns the local ICS file of open deadlines; never the Moodle feed URL |
+| Notes | `notes_save`, `notes_list` | save what the agent produces (summaries, flashcards as Markdown or Anki CSV) into `notes/` beside the archive, never into it; no overwrite without `overwrite: true` |
 
-Tool sets beyond this (flashcards, summaries) are agent work on top of `library_*`, not server features.
-The planning ticket T-000 decides the final list.
+Tools without `refresh` in the `library_*`, `changes_*` and `study_*` groups read only local data
+(`readOnlyHint: true`, `openWorldHint: false`). `notes_save` is the only local write besides sync and
+config. Flashcards, summaries and quizzes are agent work on top of these tools; the server only stores
+the result. Not offered: the Moodle notification bell and personal messages (docs/coverage.md COV-46).
 
 Bridge mode adds `ui_elements`, `ui_click`, `ui_type`, `ui_key`, `ui_screenshot` and `ui_inspect`,
 addressing widgets by `objectName`.
@@ -49,9 +55,12 @@ addressing widgets by `objectName`.
 ## 3. Resources and prompts
 
 - `moodle-dl://config` (redacted), `moodle-dl://courses`, `moodle-dl://course/{id}/tree`,
+  `moodle-dl://course/{id}/outline`, `moodle-dl://changes/latest`, `moodle-dl://deadlines`,
   `moodle-dl://file/{path}` (`application/json` or the file's type).
-- Prompts: `study_plan` (deadlines and new material of the next weeks), `summarise_new_material`,
-  `prepare_exam` (a course's material in reading order).
+- Prompts: `study_plan` (deadlines and new material of the next weeks), `whats_new_digest` (what
+  changed and what to do now, from `changes_since`), `prepare_exam` (a course's material in reading
+  order, from `library_outline`), `flashcards` (cards from chosen files, saved with `notes_save`),
+  `weekly_review` (deadlines of the next 14 days, new material, grade changes).
 
 ## 4. Conventions
 
@@ -71,8 +80,16 @@ addressing widgets by `objectName`.
   submits, posts, enrols or marks anything on Moodle.
 - **Paths stay inside the archive.** `library_read` and `moodle-dl://file/` reject paths outside the
   download folder.
+- **Calendar feed.** The Moodle calendar export URL is a permanent credential; no tool returns it.
 
-## 5. Registering the server
+## 5. Remote use
+
+In server mode (T-036, [roadmap.md](roadmap.md) M7) the same tools can be served over streamable
+HTTP at `/mcp`: opt in, behind the server's authentication, with the login and config tools not offered
+remotely by default. Phone clients reach remote MCP servers only over public HTTPS, which needs a tunnel or a
+reverse proxy and strong authentication (the MCP authorization spec); the T-036 spike decides how.
+
+## 6. Registering the server
 
 ```sh
 claude mcp add moodle-dl -- moodle-dl mcp --path ~/moodle
@@ -85,7 +102,7 @@ claude mcp add moodle-dl -- moodle-dl mcp --path ~/moodle
 The repository's `.mcp.json` will register a headless server on a scratch working directory with the
 fake Moodle site for development.
 
-## 6. Tests
+## 7. Tests
 
 Every tool gets a test through an in process MCP client session against the fake Moodle site: its
 annotations, strict argument errors, the happy path, a Moodle error, and, for `sync_run`, progress and

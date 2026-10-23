@@ -1,12 +1,15 @@
 # Content coverage
 
-> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-10-16 · **Change:** first assessment · **Target:** everything a student can see in Moodle 4.5 LTS to 5.x
+> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-10-23 · **Change:** T-000 systematic walk, every row decided · **Target:** everything a student can see in Moodle 4.5 LTS to 5.x
 
 Every kind of content a student can see in a Moodle course, one row each, with what Moodle-DL does
 with it today. This is the "parity" list: the goal is that every row is **done** and **verified**.
 
 - **Status:** done (downloaded completely), partial (some parts, or only through a workaround such as
-  yt-dlp or a cookie), missing, n/a (nothing for a student to keep).
+  yt-dlp or a cookie), missing (planned in the named ticket), won't do (decided against, the reason is in
+  the row), n/a (nothing for a student to keep).
+- The rows come from a walk through every standard plugin of Moodle 4.5 and 5.x, the Moodle app addons
+  and the most installed third party plugins (T-000, 2026-10-23).
 - **Verified:** a test proves the row against a Moodle response. Today only rows covered by the fake
   site tests count; the real Moodle oracle (T-007) will verify rows against real Moodle versions.
 - Ticket ids (`T-...`) are local plan tickets, `#n` are GitHub issues.
@@ -15,8 +18,8 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 
 | | Value | Kind |
 |---|---|---|
-| Content breadth | 18 of 53 rows done, 13 partial, 22 missing: ~46 % (partial counts half) | measured: rows below |
-| Verified | 3 of 53 rows (COV-01 enrolled courses, COV-03 section folders, COV-10 files) | measured: tests in `tests/core`, `tests/cli`, `tests/gui` |
+| Content breadth | 18 of 61 rows done, 13 partial, 30 missing: ~40 % (partial counts half; 4 won't do and 1 n/a rows not counted) | measured: rows below; the drop from 46 % comes from 16 new rows, not from a regression |
+| Verified | 3 of 61 rows (COV-01 enrolled courses, COV-03 section folders, COV-10 files) | measured: tests in `tests/core`, `tests/cli`, `tests/gui` |
 
 ## Course structure
 
@@ -30,7 +33,9 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-06 | Order of sections and activities | missing | names only; the order on the course page is lost | T-012, #217 |
 | COV-07 | Course categories as folders | missing | | T-012, #65 |
 | COV-08 | Course summary and overview files (course image, summary attachments) | missing | not requested from `core_course_get_courses_by_field` | T-017 |
-| COV-09 | Restricted or hidden activities shown to the student | partial | listed when Moodle returns them; no availability info is kept | T-000 |
+| COV-09 | Restricted or hidden activities shown to the student | partial | listed when Moodle returns them; `availabilityinfo` and `uservisible` are thrown away; decided: keep them and write a note for locked modules | T-039 |
+| COV-17 | Stealth activities (available, not shown on the course page) | partial | `includestealthmodules` is not passed, so stealth resources are missed; mod providers catch some | T-039 |
+| COV-18 | Activity dates and restriction text | missing | `dates` and `availabilityinfo` of `core_course_get_contents` | T-039 |
 
 ## Resources
 
@@ -42,7 +47,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-13 | Page (`page`) with its files | done | `mod_page_get_pages_by_courses`, HTML file | |
 | COV-14 | Book (`book`) with chapters and files | done | `mod_book_get_books_by_courses`, optional | |
 | COV-15 | Text and media area (`label`) | partial | as description file; identical labels are downloaded again on every run | T-011, #206 |
-| COV-16 | IMS content package (`imscp`) | missing | | T-015 |
+| COV-16 | IMS content package (`imscp`) | missing | files are already in `core_course_get_contents`, the module is ignored | T-041 |
 
 ## Activities
 
@@ -51,7 +56,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-20 | Assignment: description and attachments | done | `mod_assign_get_assignments` | |
 | COV-21 | Assignment: own submissions, feedback files, grade and comments | done | `mod_assign_get_submission_status`, optional | |
 | COV-22 | Forum: posts and attachments | partial | optional; one broken discussion aborts the forum load | T-005, #240 |
-| COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML; question media not checked | T-019 |
+| COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML; question media not checked; `mod_quiz_get_user_attempts` is deprecated since 5.0 | T-019, T-040 |
 | COV-24 | Lesson: pages and own attempts | partial | content pages; feedback missing | T-019, #148 |
 | COV-25 | Workshop: instructions, own submissions, assessments | done | `mod_workshop_*`, optional | |
 | COV-26 | Database (`data`): entries and files | done | `mod_data_get_entries`, optional | |
@@ -60,10 +65,12 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-29 | H5P activity (`h5pactivity`) | missing | package and media not downloaded | T-015, #223 |
 | COV-30 | SCORM package | missing | | T-015 |
 | COV-31 | BigBlueButton recordings | partial | only through `external_file_downloaders` (for example `bbb-dl`) | T-016 |
-| COV-32 | External tool (LTI): Kaltura, Helix, Opencast | partial | cookie mods through yt-dlp extractors | T-016 |
+| COV-32 | External tool (LTI): Kaltura, Helix, Opencast | partial | cookie mods through yt-dlp extractors; they fetch `mod/*/view.php`, which logs a view (read only rule violated) | T-038, T-016 |
 | COV-33 | External tool (LTI): other tools | missing | logged as unhandled | T-016 |
-| COV-34 | Choice, feedback, survey: own answers | missing | low value, decided in T-000 | T-000 |
-| COV-35 | Chat logs (removed in Moodle 5.0) | missing | | T-000 |
+| COV-34 | Choice: own answer and published results | missing | `mod_choice_get_choice_options`, `get_choice_results`; low value | T-055 |
+| COV-35 | Chat logs (removed in Moodle 5.0) | missing | `mod_chat_get_session_messages`, only for sites before 5.0; the data disappears on upgrade | T-056 |
+| COV-36 | Feedback: own answers and published analysis | missing | `mod_feedback_get_finished_responses`, `get_analysis`; low value | T-055 |
+| COV-37 | Survey (removed in Moodle 5.0) | n/a | description only; no web service returns the student's own answers | |
 
 ## Course and site level
 
@@ -74,8 +81,11 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-42 | Activity completion state | missing | | T-017 |
 | COV-43 | Course blocks (HTML, Panopto, ...) | missing | | T-017, #235 |
 | COV-44 | The student's private files | missing | | T-017 |
-| COV-45 | Badges and certificates | missing | | T-000 |
-| COV-46 | Notifications and messages | missing | privacy sensitive, decided in T-000 | T-000 |
+| COV-45 | Badges | missing | `core_badges_get_user_badges`; certificates are COV-66 | T-053 |
+| COV-46 | Notifications and personal messages | won't do | notifications repeat course events that are archived anyway; messages hold other people's data, a maintainer decision (T-000 recommends no, at most an explicit opt in) | |
+| COV-47 | Course completion status and criteria | missing | `core_completion_get_course_completion_status` | T-017 |
+| COV-48 | Competencies and learning plans | won't do | rarely used; every `core_competency_*_viewed` logs; revisit on user request | |
+| COV-49 | Blog entries | won't do | rarely used; `core_blog_view_entries` logs; revisit on user request | |
 
 ## Embedded and external content
 
@@ -89,17 +99,23 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-55 | Embedded videos in pages and descriptions | missing | | T-018, #147 |
 | COV-56 | Links behind Microsoft Safe Links | missing | HTTP 500 | T-018, #243 |
 | COV-57 | Hosts that need legacy TLS renegotiation | partial | Moodle files yes, yt-dlp no | T-018, #232 |
-| COV-58 | Moodle links inside descriptions (to other activities) | partial | downloaded with cookies only | T-018, #149 |
-| COV-59 | Panopto | missing | | T-017, #235 |
+| COV-58 | Moodle links inside descriptions (to other activities) | partial | downloaded with cookies only; fetching `view.php` logs a view | T-038, T-018, #149 |
+| COV-59 | Panopto | missing | the block gives only a placeholder through `core_block_get_course_blocks` | T-060, #235 |
 
 ## Third party activity plugins
 
 | Id | Content | Status | How / evidence | Ticket |
 |---|---|---|---|---|
-| COV-60 | `pdfannotator` | partial | treated like a resource; user report says files are missed, unverified | T-016, #239 |
+| COV-60 | `pdfannotator` | missing | treated like a resource, but Moodle returns no contents for it (#239); `core_files_get_files` lists the PDF | T-041, #239 |
 | COV-61 | `videolecture` | missing | | T-016, #238 |
 | COV-62 | `moodecvideo`, `akarifolder` | partial | index page or file list | T-016 |
-| COV-63 | Plugins with mobile support (site plugins) | missing | `tool_mobile_get_content` gives a generic path | T-016 |
+| COV-63 | Plugins with mobile support (site plugins) | missing | `tool_mobile_get_content`, only with a per plugin allow list (some handlers write) | T-016 |
+| COV-64 | Site home content and site announcements | missing | `core_course_get_contents` for the site course | T-057 |
+| COV-65 | Dashboard blocks | missing | `core_block_get_dashboard_blocks`; low value | T-017 |
+| COV-66 | Certificates (`mod_customcert`, 32k sites) | missing | mobile view; only certificates already issued | T-053 |
+| COV-67 | Interactive content of the H5P plugin (`mod_hvp`, 27k sites) | missing | its mobile view writes; spike first | T-054 |
+| COV-68 | `mod_attendance`, `mod_questionnaire`, `mod_checklist`, `mod_zoom` | missing | through the site plugin allow list | T-016 |
+| COV-69 | `mod_scheduler`, `mod_board`, `mod_game`, `mod_studentquiz` | won't do | no mobile support, most sites do not expose their functions, low value | |
 
 ## Sync quality
 
@@ -111,9 +127,11 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | COV-91 | Moved and renamed items are detected | partial | T-011, #186 |
 | COV-92 | Size known before download | partial (Moodle files only) | T-013, #209 |
 | COV-93 | Incremental check instead of full rescan | missing | T-034 |
+| COV-94 | No request logs a view or completes an activity | missing (violated by cookie mods and cookie links) | T-038 |
 
 ## Revision history
 
 | Date | Change |
 |---|---|
 | 2026-10-16 | First assessment from the code and the open GitHub issues. |
+| 2026-10-23 | T-000: every open row decided; 16 rows added from the walk through Moodle 4.5 and 5.x, the Moodle app and third party plugins; pdfannotator corrected to missing. |
