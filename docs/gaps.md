@@ -1,6 +1,6 @@
 # Where Moodle-DL falls short
 
-> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-10-16 · **Change:** first assessment
+> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-10-23 · **Change:** T-000 research: new gaps G14 and G15, measured speed numbers, new tickets
 
 Every known shortfall, one entry each, ranked by how much it holds back the goal: everything a student
 can see, downloaded fast and configurably, and usable by agents for learning. This is the work list:
@@ -14,19 +14,42 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 
 | # | Gap | Kind | Impact | Estimate | Tickets |
 |---|---|---|---|---:|---|
+| G14 | Read only rule and settings that silently do nothing | rule violation, bug | very high | 6 to 12 h | T-038, T-037, T-004 |
 | G1 | One core for all front ends | architecture | blocks MCP and the GUI expansion | 25 to 40 h | T-001, T-002 |
 | G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-024, T-030 |
-| G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023 |
-| G4 | Missing content kinds | coverage | high | 60 to 100 h | T-014 to T-019 |
-| G5 | Granular download options | configuration | high | 15 to 25 h | T-010 |
+| G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023, T-050 |
+| G15 | Learning support: deadlines, what changed, calendar, reminders | learning | high | 45 to 75 h | T-042 to T-046 |
+| G4 | Missing content kinds | coverage | high | 90 to 145 h | T-014 to T-019, T-039 to T-041, T-053 to T-057, T-060 |
+| G5 | Granular download options | configuration | high | 30 to 50 h | T-010, T-047, T-048, T-058 |
 | G6 | Change detection | correctness | medium high | 10 to 18 h | T-011 |
-| G7 | Folder layout and naming | usability | medium high | 10 to 16 h | T-012 |
+| G7 | Folder layout and naming | usability | medium high | 16 to 26 h | T-012, T-049 |
 | G8 | GUI completeness | usability | medium high | 30 to 50 h | T-027, T-028, T-029 |
 | G9 | Login as comfortable as the Moodle app | access | high | 15 to 25 h | T-025 |
 | G10 | Verification against real Moodle | quality | high | 20 to 35 h | T-035, T-004, T-007 |
-| G11 | Large downloads and incremental sync | performance | medium | 12 to 20 h | T-013, T-034 |
-| G12 | Distribution and languages | platforms | low medium | 10 to 20 h + human | T-009, T-031 |
-| G13 | Phones and server mode | platforms | medium (long term) | spike 6 to 10 h | T-036 |
+| G11 | Large downloads and incremental sync | performance | medium high | 16 to 26 h | T-013, T-034, T-061 |
+| G12 | Distribution and languages | platforms | low medium | 14 to 26 h + human | T-009, T-031, T-051, T-059 |
+| G13 | Phones and server mode | platforms | medium (long term) | 2 to 3 h, then spike 6 to 10 h | T-052, T-036 |
+
+## G14. Read only rule and settings that silently do nothing
+- **Missing:** `lti`, `kalvidres` and `helixmedia` are downloaded as `cookie_mod` from
+  `mod/<mod>/view.php`, and Moodle links in descriptions are fetched with cookies; both log a view and
+  can complete the activity ([AGENTS.md](../AGENTS.md) section 1). Several functions typed `read` in
+  `db/services.php` also log views, so a check by type alone is not enough. Telegram and Discord set up
+  in the GUI never send, `always_skip_files` only works in the GUI, and parallelism saved in the GUI is
+  ignored by CLI runs.
+- **Evidence:** `moodle_dl/moodle/result_builder.py` (`_handle_cookie_mod`);
+  `gui/pages/notifications_page.py` writes `telegram_token`, the services read `telegram`
+  (checked 2026-10-23).
+- **Impact:** teachers see views the student never made; students believe notifications are set up.
+
+## G15. Learning support
+- **Missing:** a list of open deadlines with submission state, change reports that say what changed
+  (old and new due date, revised instructions, new grade), a calendar file for the phone, reminders,
+  digests and notification rules per channel, a built in scheduler. Other tools are built around
+  exactly these (T-000 compared 16 of them).
+- **Evidence:** calendar events are stored only as HTML files (`moodle_dl/moodle/mods/calendar.py`);
+  notifications say "modified: X" without a diff.
+- **Impact:** the archive helps a student learn only if they also learn what is due and what changed.
 
 ## G1. One core for all front ends
 - **Missing:** a `Session` with operations that the CLI, the GUI and MCP share. Today `gui/workers.py`
@@ -52,13 +75,18 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G4. Missing content kinds
 - **Missing:** glossary, wiki, H5P, SCORM, IMS packages, BigBlueButton recordings, generic LTI tools,
   grades, completion, course blocks, private files, embedded videos, plugin activities
-  (videolecture, pdfannotator verification). See [coverage.md](coverage.md): 22 rows missing,
-  13 partial.
+  (videolecture, pdfannotator gets no files, #239), stealth activities and restriction info,
+  certificates (`mod_customcert`) and badges, Panopto, `mod_hvp`, choice and feedback answers, chat logs
+  before 5.0, site home. `mod_quiz_get_user_attempts` is deprecated since Moodle 5.0. See
+  [coverage.md](coverage.md): 30 rows missing, 13 partial (measured 2026-10-23).
 - **Impact:** students miss material; the 100 % goal.
 
 ## G5. Granular download options
 - **Missing:** switches per content kind, globally, per course and per module (#210), "submissions
   only" (#135), regex filters for URLs (#183), blocking single external URLs (#237).
+  Also (T-000): rules over file names, sections and modification dates, course selection rules
+  (category, favourites, past courses), what happens when a file changes or the student edited it
+  locally, presets for a quick start.
 - **Evidence:** `content_type` strings are the only typing ([architecture.md](architecture.md) 1.3).
 
 ## G6. Change detection
@@ -85,16 +113,24 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Missing:** a nightly sync against real Moodle versions (moodle-docker) and a check that every web
   service function we call is `read` in Moodle's `db/services.php`.
 - **Missing:** a local Moodle instance agents can start, seed, snapshot and reset (T-035).
-- **Evidence:** 3 of 53 coverage rows are verified, all against the fake site.
+- **Evidence:** 3 of 61 coverage rows are verified, all against the fake site.
 
 ## G11. Large downloads and incremental sync
 - **Missing:** size preflight for external media and a confirmation or limit for huge playlists and
-  channels (#209, #237); incremental checks with `core_course_check_updates` instead of a full rescan.
+  channels (#209, #237); incremental checks with `core_course_get_updates_since` instead of a full
+  rescan; connection reuse.
+- **Evidence (measured 2026-10-23, `scripts/bench_sync.py`, 50 courses, 2000 files, 200 external
+  links):** first sync 21.3 s at 0 ms latency, 44.5 s at 50 ms; 67.8 s at 50 ms plus 100 ms per new
+  connection (no links), because 2911 requests open 2751 TCP connections. The second sync makes 161 web
+  service calls (a full rescan). Each external HTML link costs a HEAD and two GETs and a new `YoutubeDL`
+  (9.6 s in constructors for 150 links). One database commit per file costs about 5 s on ext4.
 
 ## G12. Distribution and languages
 - **Missing:** standalone builds that survive Python upgrades (#222); more GUI languages (#123, German
   exists). **Human:** translations need native speakers; signing installers needs the maintainer.
 
 ## G13. Phones and server mode
-- **Missing:** a way to use Moodle-DL from a phone. Direction: a server mode with a web UI (T-036, design
-  spike first). Until then the core must stay headless capable ([architecture.md](architecture.md) 2.5).
+- **Missing:** a way to use Moodle-DL from a phone. Direction (T-000): first the archive in a synced
+  folder with a phone friendly index and the calendar file (T-052, T-049, T-044), then a single user
+  server mode with a web UI (T-036, design spike first). Until then the core must stay headless capable
+  ([architecture.md](architecture.md) 2.5).

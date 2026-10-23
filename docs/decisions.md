@@ -4,6 +4,21 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-10-23: What else to build, from the T-000 research
+
+- **Rule violations and silent failures before features.** Requests that log a view on Moodle (cookie
+  mods, links fetched with cookies) and settings that never reach the sync are fixed before M1 feature
+  work (T-038, T-037).
+- **Learning support is local first.** Deadlines, change reports, the calendar file and the reading
+  order are built from data stored at the last sync and answered offline with an `as_of` time, not by
+  live calls from MCP or the GUI. The Moodle calendar feed URL is treated as a credential.
+- **"Won't do" is a coverage status.** Notifications (they repeat archived course events), personal
+  messages (other people's data), competencies and blogs (rarely used, their view functions log) and
+  plugins without mobile support are not downloaded unless users ask again. Plugin content through
+  `tool_mobile_get_content` only with a per plugin allow list, because some handlers write.
+- **Phones:** the synced folder path first, then a single user server with a web UI (T-036); no iOS
+  app and no rewrite.
+
 ## 2026-10-16: Local branch per ticket, merged into main, no pushing
 
 Agents start every ticket on a branch from `main`, commit green steps with the ticket id and merge the

@@ -51,6 +51,15 @@ uv run pytest -x --lf -q                             # stop at the first failure
 QT_QPA_PLATFORM=offscreen uv run pytest tests/gui -q
 ```
 
+Measuring sync speed: `scripts/bench_sync.py` runs a first and a repeated sync against a large fake
+site and reports wall time per phase, web service calls per function, HTTP requests, TCP connections
+and a cProfile top list. Use it before and after a speed change and quote both numbers.
+
+```sh
+uv run python scripts/bench_sync.py --courses 50 --files 2000 --latency-ms 50
+uv run python scripts/bench_sync.py --courses 50 --files 2000 --latency-ms 50 --handshake-ms 100 --no-external-links
+```
+
 ## 5. Debugging against a real site
 
 - `--verbose --log-to-file` writes `MoodleDL.log` with every task and request (credentials censored).
