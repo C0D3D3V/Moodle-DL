@@ -1,4 +1,5 @@
 SECONDS_FOR_WORKERS_AT_EXIT = 5
+SECONDS_FOR_CANCELLED_WORKERS = 2
 
 
 def gui_main(opts):
@@ -7,6 +8,7 @@ def gui_main(opts):
     import os
     import sys
 
+    import sentry_sdk
     from PySide6.QtWidgets import (  # noqa: F401 (validates PySide6 availability)
         QApplication,
     )
@@ -18,7 +20,10 @@ def gui_main(opts):
     exit_status = app.exec()
     if not AsyncWorker.wait_for_running(SECONDS_FOR_WORKERS_AT_EXIT):
         logging.warning('A background task did not end in time and is stopped')
+        AsyncWorker.cancel_running()
+        AsyncWorker.wait_for_running(SECONDS_FOR_CANCELLED_WORKERS)
+        sentry_sdk.flush(timeout=1)
         logging.shutdown()
-        # A normal exit destroys the running thread, and then Qt aborts the process.
+        # A normal exit waits for the threads of yt-dlp and destroys running workers, and then Qt aborts the process.
         os._exit(exit_status)
     sys.exit(exit_status)

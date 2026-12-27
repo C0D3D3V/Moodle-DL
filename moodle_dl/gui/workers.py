@@ -1,7 +1,9 @@
 import asyncio
+import contextlib
 import logging
 import time
 import traceback
+from collections.abc import Callable
 from typing import ClassVar
 
 from PySide6.QtCore import QThread, Signal
@@ -25,6 +27,7 @@ class AsyncWorker(QThread):
 
     def __init__(self) -> None:
         super().__init__()
+        self._cancel_work: Callable[[], None] | None = None
         self.finished.connect(self._on_finished)
 
     def start(self) -> None:
@@ -40,17 +43,41 @@ class AsyncWorker(QThread):
         deadline = time.monotonic() + timeout_seconds
         return all(worker.wait(max(0, int((deadline - time.monotonic()) * 1000))) for worker in list(cls._running))
 
+    @classmethod
+    def silence_running(cls) -> None:
+        "The window is about to close, so nobody must react to a result with a message box or a new worker."
+        for worker in cls._running:
+            worker.blockSignals(True)
+
+    @classmethod
+    def cancel_running(cls) -> None:
+        "Has no effect on a worker that waits in blocking code."
+        for worker in list(cls._running):
+            if worker._cancel_work is not None:
+                worker._cancel_work()
+
+    async def _do_cancellable_work(self) -> None:
+        loop = asyncio.get_running_loop()
+        work = asyncio.current_task()
+
+        def cancel() -> None:
+            # The loop is closed when the work has just ended.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(work.cancel)
+
+        self._cancel_work = cancel
+        await self.do_work()
+
     def run(self) -> None:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
         try:
-            loop.run_until_complete(self.do_work())
+            # At its end it also cancels the tasks that do_work() has started, and waits for them.
+            asyncio.run(self._do_cancellable_work())
+        except asyncio.CancelledError:
+            logging.debug('%s was cancelled', type(self).__name__)
         except Exception as e:
             logging.error('Worker error (%s): %s', type(e).__name__, e)
             logging.debug(traceback.format_exc())
             self.error_occurred.emit(str(e))
-        finally:
-            loop.close()
 
     async def do_work(self) -> None:
         raise NotImplementedError
