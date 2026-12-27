@@ -4,6 +4,13 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: CI tests macOS only on main
+
+macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished
+pull requests from being merged. macOS stays tested, because it is supported and has code of its own (names,
+shortcuts), and nobody develops on it. A fault that only macOS has is therefore found after the merge, not before
+it, and no release is made without a green macOS run.
+
 ## 2026-12-27: A file has moved only if it is gone from its old place
 
 A stored file explains at most one current file, and only if Moodle no longer lists it at its old path. The address on

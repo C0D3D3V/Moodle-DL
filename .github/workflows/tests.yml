@@ -31,8 +31,6 @@ jobs:
         include:
           - os: windows-latest
             python: "3.13"
-          - os: macos-latest
-            python: "3.13"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -52,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     env:
       QT_QPA_PLATFORM: offscreen
       MOODLE_DL_UI_SHOTS: ui-shots
@@ -68,5 +66,31 @@ jobs:
         if: always()
         with:
           name: ui-shots-${{ matrix.os }}
+          path: ui-shots
+          if-no-files-found: ignore
+
+  macos:
+    # Runners are scarce: a job often waits longer than it runs, or gets no runner at all.
+    if: github.event_name == 'push'
+    name: Core, CLI and GUI (macos-latest)
+    runs-on: macos-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      MOODLE_DL_UI_SHOTS: ui-shots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - run: uv sync
+      - run: uv run pytest -p no:pytest-qt -m "not gui"
+      - run: uv sync --all-extras
+        if: ${{ !cancelled() }}
+      - run: uv run pytest -m gui
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-shots-macos-latest
           path: ui-shots
           if-no-files-found: ignore
