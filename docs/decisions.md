@@ -21,6 +21,13 @@ because every user of the computer can see its arguments, and pages that need co
 A wrong entry fails the links of its host, and a wrong value of the whole option fails all links to web pages. This
 rules out ignoring it with a log line, because the links would then be stored as downloaded.
 
+## 2026-12-27: CI tests macOS only on main
+
+macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished
+pull requests from being merged. macOS stays tested, because it is supported and has code of its own (names,
+shortcuts), and nobody develops on it. A fault that only macOS has is therefore found after the merge, not before
+it, and no release is made without a green macOS run.
+
 ## 2026-12-27: A file has moved only if it is gone from its old place
 
 A stored file explains at most one current file, and only if Moodle no longer lists it at its old path. The address on
