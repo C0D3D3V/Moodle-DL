@@ -19,6 +19,8 @@ moodle_dl/
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
+    page_guard.py             which URLs may be requested, so that no request logs a view
+    view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     mods/                     one class per activity type (assign, book, calendar, data, folder,
                               forum, lesson, page, quiz, workshop), registered in mods/__init__.py
@@ -26,7 +28,8 @@ moodle_dl/
     always_skip.py            files the user chose to never download
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
-                              existing_folders.py (reuses folders whose long names older versions cut later)
+                              guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
+                              redirect), existing_folders.py (reuses folders whose long names older versions cut later)
   notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them
   cli/                    L3  interactive wizards (config, notifications, database, token)
   gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n

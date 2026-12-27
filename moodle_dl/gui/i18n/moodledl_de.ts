@@ -140,6 +140,26 @@
         <translation>Auch Dateien herunterladen, die für den Zugriff Browser-Cookies benötigen.</translation>
     </message>
     <message>
+        <source>Teachers see a view, and the activity may count as completed (page opened once per activity)</source>
+        <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (Seite wird pro Aktivität einmal geöffnet)</translation>
+    </message>
+    <message>
+        <source>Download Videos of External Tools (LTI, for example Opencast)</source>
+        <translation>Videos externer Tools herunterladen (LTI, zum Beispiel Opencast)</translation>
+    </message>
+    <message>
+        <source>Download Kaltura Videos</source>
+        <translation>Kaltura-Videos herunterladen</translation>
+    </message>
+    <message>
+        <source>Download Helix Media Videos</source>
+        <translation>Helix-Media-Videos herunterladen</translation>
+    </message>
+    <message>
+        <source>Moodle offers these videos only through the page of the activity. Opening it is logged as if you had looked at the activity yourself.</source>
+        <translation>Moodle bietet diese Videos nur über die Seite der Aktivität an. Das Öffnen wird protokolliert, als hättest du die Aktivität selbst angesehen.</translation>
+    </message>
+    <message>
         <source>Save Configuration</source>
         <translation>Konfiguration speichern</translation>
     </message>

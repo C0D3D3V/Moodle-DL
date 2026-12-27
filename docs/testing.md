@@ -14,6 +14,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Unit | `tests/core/test_path_tools.py`, `tests/core/test_moodle_service.py` | file name sanitising and truncation, token extraction from SSO callbacks, course filters, URL splitting |
 | Sync against the fake site | `tests/core/test_sync.py` | `fetch_state` finds new files, downloads land in course and section folders, a second sync downloads nothing, the sync calls only read only functions |
 | Sync into an older archive | `tests/core/test_existing_archive.py` | long names that an older version cut a few bytes later: nothing is moved, duplicated or downloaded again, and new files join the old ones in their folder |
+| Read only page requests | `tests/core/test_page_guard.py`, `tests/core/test_view_logging.py` | no request of a sync opens a Moodle page that logs a view, also not through a redirect; the opt in opens a page once |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, a video through yt-dlp, no import that yt-dlp has deprecated |
 | The cookie file | `tests/core/test_cookie_file.py` | odd lines are repaired or skipped, a file that can not be read costs no normal download, values are censored |
 | CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
@@ -33,7 +34,9 @@ the fixer removes the marker.
   function of the request form), records every call in `FakeMoodle.calls`, rejects a wrong token and
   answers unknown functions with Moodle's `invalidrecord` error, all with HTTP 200 like Moodle;
 - `webservice/pluginfile.php/...`: serves registered files when the token is right and records each
-  download in `FakeMoodle.downloads`.
+  download in `FakeMoodle.downloads`;
+- `enable_web_login()` adds the autologin and web pages for a browser session (`FakeMoodle.pages`).
+  `FakeMoodle.requests` records every request, `requests_that_log_a_view` those that log a view in Moodle.
 
 Every mod listing call answers "no instances" by default, so a scenario only describes what it tests:
 

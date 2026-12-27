@@ -65,7 +65,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-29 | H5P activity (`h5pactivity`) | missing | package and media not downloaded | T-015, #223 |
 | COV-30 | SCORM package | missing | | T-015 |
 | COV-31 | BigBlueButton recordings | partial | only through `external_file_downloaders` (for example `bbb-dl`) | T-016 |
-| COV-32 | External tool (LTI): Kaltura, Helix, Opencast | partial | cookie mods through yt-dlp extractors; they fetch `mod/*/view.php`, which logs a view (read only rule violated) | T-038, T-016 |
+| COV-32 | External tool (LTI): Kaltura, Helix, Opencast | partial | opt in per activity type (`download_<mod>_and_log_view`), because the page logs a view; opened once per activity; yt-dlp extractors; Opencast flow verified, Kaltura and Helix only up to the request | T-062, T-016 |
 | COV-33 | External tool (LTI): other tools | missing | logged as unhandled | T-016 |
 | COV-34 | Choice: own answer and published results | missing | `mod_choice_get_choice_options`, `get_choice_results`; low value | T-055 |
 | COV-35 | Chat logs (removed in Moodle 5.0) | missing | `mod_chat_get_session_messages`, only for sites before 5.0; the data disappears on upgrade | T-056 |
@@ -99,7 +99,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-55 | Embedded videos in pages and descriptions | missing | | T-018, #147 |
 | COV-56 | Links behind Microsoft Safe Links | missing | HTTP 500 | T-018, #243 |
 | COV-57 | Hosts that need legacy TLS renegotiation | partial | Moodle files yes, yt-dlp no | T-018, #232 |
-| COV-58 | Moodle links inside descriptions (to other activities) | partial | downloaded with cookies only; fetching `view.php` logs a view | T-038, T-018, #149 |
+| COV-58 | Moodle links inside descriptions (to other activities) | partial | links to pages are skipped, because opening them logs a view; files need the cookie option, but links to a Moodle without a port in its address are not found at all | T-018, #149 |
 | COV-59 | Panopto | missing | the block gives only a placeholder through `core_block_get_course_blocks` | T-060, #235 |
 
 ## Third party activity plugins
@@ -127,11 +127,12 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | COV-91 | Moved and renamed items are detected | partial | T-011, #186 |
 | COV-92 | Size known before download | partial (Moodle files only) | T-013, #209 |
 | COV-93 | Incremental check instead of full rescan | missing | T-034 |
-| COV-94 | No request logs a view or completes an activity | missing (violated by cookie mods and cookie links) | T-038 |
+| COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site, and the event log and completion table of a real Moodle 4.5 and 5.3; exception: the opt in of COV-32). Two web service functions still log one on every sync, if submissions or lessons are switched on | T-065, T-004 |
 
 ## Revision history
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | COV-94 partial: no page request logs a view, two web service functions still do; COV-32 is an opt in per activity type; COV-58 corrected |
 | 2026-10-16 | First assessment from the code and the open GitHub issues. |
 | 2026-10-23 | T-000: every open row decided; 16 rows added from the walk through Moodle 4.5 and 5.x, the Moodle app and third party plugins; pdfannotator corrected to missing. |

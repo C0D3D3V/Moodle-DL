@@ -12,6 +12,7 @@ import time
 import traceback
 import urllib
 import urllib.parse as urlparse
+import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import unquote
@@ -22,10 +23,13 @@ from urllib.error import ContentTooShortError
 import aiofiles
 import aiohttp
 import html2text
-import yt_dlp
+from yarl import URL
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
+from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
+from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
+from moodle_dl.moodle.view_logging import RETRY_ADVICE
 from moodle_dl.types import (
     Course,
     DlEvent,
@@ -53,6 +57,7 @@ class Task:
 
     CHUNK_SIZE = 102400  # default: 1024 * 100 = 100kb; will be overwritten with download_chunk_size
     MAX_DL_RETRIES = 3
+    MISSING_COOKIES = 'Moodle cookies are missing. Set a private token so that moodle-dl can obtain moodle cookies'
 
     RQ_HEADER = {
         'User-Agent': (
@@ -82,6 +87,9 @@ class Task:
         self.destination = self.gen_path(options.download_path, course, file)
         self.filename = PT.to_valid_name(self.file.content_filename, is_file=True)
         self.status = TaskStatus()
+
+        # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
+        self._created_files: set[str] = set()
 
     @classmethod
     def gen_path(cls, storage_path: str, course: Course, file: File) -> str:
@@ -136,7 +144,14 @@ class Task:
         """
         target_path = PT.get_unused_file_path(target_path)
         PT.touch_file(target_path)
+        self._created_files.add(target_path)
         return target_path
+
+    def _remove_created_file(self, path: str):
+        "Remove a file this task created. Afterwards another task can use the path, so it is no longer ours."
+        if path in self._created_files:
+            self._created_files.remove(path)
+            PT.remove_file(path)
 
     def rename_old_file(self) -> bool:
         """
@@ -331,12 +346,7 @@ class Task:
             self.opts.global_opts.allow_insecure_ssl,
             self.opts.global_opts.use_all_ciphers,
         )
-        connector = aiohttp.TCPConnector(
-            resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
-        )
-        async with aiohttp.ClientSession(
-            connector=connector, cookie_jar=self.get_cookie_jar(), raise_for_status=True
-        ) as session:
+        async with self._open_client_session() as session:
             try:
                 async with session.request("HEAD", dl_url, headers=self.RQ_HEADER, ssl=ssl_context, timeout=20) as resp:
                     if resp.url != dl_url:
@@ -390,11 +400,7 @@ class Task:
                 logging.warning('[%d] Head request for external file failed with unexpected error', self.task_id)
                 raise head_err from None
 
-    async def download_using_yt_dlp(self, dl_url: str, infos: HeadInfo, delete_if_successful: bool):
-        """
-        @param delete_if_successful: Deletes the tmp file if download was successful
-        @return: False if the page should be downloaded anyway; True if yt-dlp has processed the URL and we are done
-        """
+    def _create_youtube_dl(self) -> GuardedYoutubeDL:
         # We try to limit the filename to < 250 chars
         if self.file.content_type == 'description-url':
             filename_template = '%(title).180B (%(id).32B).%(ext)s'
@@ -422,45 +428,55 @@ class Task:
         if self.opts.cookies_text is not None:
             ydl_opts.update({'cookiefile': StringIO(self.opts.cookies_text)})
 
-        ydl = yt_dlp.YoutubeDL(ydl_opts)
+        ydl = GuardedYoutubeDL(
+            ydl_opts, self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None)
+        )
         add_additional_extractors(ydl)
 
-        password_list = self.opts.video_passwords.get(infos.host, [None])
-        if not isinstance(password_list, list):
-            password_list = [password_list]
-        if len(password_list) == 0:
-            # Try at least once with no password
-            password_list = [None]
+        return ydl
 
-        for password in password_list:
-            if password is not None:
-                # We allow to set videopassword via yt_dlp_options, so do not overwrite it with None
-                ydl.params['videopassword'] = password
+    def _video_passwords_of(self, host: str | None) -> list[str | None]:
+        "At least one entry. None stands for a try without a password."
+        passwords = self.opts.video_passwords.get(host, [None])
+        if not isinstance(passwords, list):
+            passwords = [passwords]
+        return passwords or [None]
 
-            # We restart yt-dlp, so we need to reset the return code
-            self.status.yt_dlp_failed_with_error = False
-            self.status.yt_dlp_used_generic_extractor = False
-            ydl._download_retcode = 0  # pylint: disable=protected-access
-            try:
-                loop = asyncio.get_running_loop()
-                ydl_result = await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url))
-                # We set the saved_to path in yt_hook_after_move
-                if ydl_result == 0:
-                    if self.file.module_name == 'index_mod-page':
-                        # We want to download legacy moodle pages
-                        return False
-                    # yt-dlp has an extractor for this URL so we do not want to download the URL extra
-                    # only if yt-dlp used a generic extractor
-                    return not self.status.yt_dlp_used_generic_extractor
-            except Exception as yt_err:
-                logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
-                self.status.yt_dlp_failed_with_error = True
+    async def _run_yt_dlp(self, ydl: GuardedYoutubeDL, dl_url: str, password: str | None) -> bool:
+        "Run yt-dlp once and return whether it succeeded. yt_hook_after_move sets the path of each finished file."
+        if password is not None:
+            # We allow to set videopassword via yt_dlp_options, so do not overwrite it with None
+            ydl.params['videopassword'] = password
+
+        # We restart yt-dlp, so we need to reset the return code
+        self.status.yt_dlp_failed_with_error = False
+        self.status.yt_dlp_used_generic_extractor = False
+        ydl._download_retcode = 0  # pylint: disable=protected-access
+        try:
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
+        except Exception as yt_err:
+            logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
+            self.status.yt_dlp_failed_with_error = True
+            return False
+
+    async def download_using_yt_dlp(self, dl_url: str, infos: HeadInfo):
+        """
+        @return: False if the page should be downloaded anyway; True if yt-dlp has processed the URL and we are done
+        """
+        ydl = self._create_youtube_dl()
+        for password in self._video_passwords_of(infos.host):
+            if await self._run_yt_dlp(ydl, dl_url, password):
+                if self.file.module_name == 'index_mod-page':
+                    # We want to download legacy moodle pages
+                    return False
+                # yt-dlp has an extractor for this URL so we do not want to download the URL extra
+                # only if yt-dlp used a generic extractor
+                return not self.status.yt_dlp_used_generic_extractor
 
         # If we want we could save ydl.cookiejar (Also the cookiejar of moodle-dl)
 
         if self.status.yt_dlp_failed_with_error and not self.opts.global_opts.ignore_ytdl_errors:
-            if not delete_if_successful:
-                PT.remove_file(self.file.saved_to)
             raise RuntimeError(
                 'yt-dlp could not download the URL.'
                 + ' You can ignore this error by running `moodle-dl --ignore-ytdl-errors` once.'
@@ -469,7 +485,7 @@ class Task:
         # We want to download the URL because yt-dlp has no extractor for it
         return False
 
-    async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str, delete_if_successful: bool):
+    async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str):
         cmd = external_dl_cmd.replace('%U', dl_url)
         logging.debug(
             '[%d] Run external downloader using the following command: `%s`',
@@ -499,12 +515,51 @@ class Task:
 
         if external_dl_failed_with_error:
             logging.error('[%d] External downloader error: %s', self.task_id, stderr)
-            if not delete_if_successful:
-                # cleanup the url-link file
-                PT.remove_file(self.file.saved_to)
             raise RuntimeError('The external downloader could not download the URL')
 
         self.file.saved_to = str(Path(self.destination) / self.filename)
+
+    async def _download_activity_that_logs_view(self):
+        """
+        Download an activity the user opted in to. Its page is opened by exactly one run of yt-dlp, never by a head
+        request or a second password, and the database knows about it before.
+        """
+        if self.opts.cookies_text is None:
+            raise ValueError(self.MISSING_COOKIES)
+
+        url = self.file.content_fileurl
+        # Empty until yt_hook_after_move reports a finished file
+        self.file.saved_to = ''
+        ydl = self._create_youtube_dl()
+        password = self._video_passwords_of(urlparse.urlsplit(url).hostname)[0]
+
+        self.callback(DlEvent.WILL_LOG_VIEW, self)
+        if not await self._run_yt_dlp(ydl, url, password):
+            if self.file.saved_to == '':
+                raise RuntimeError(f'yt-dlp could not download the activity. {RETRY_ADVICE}')
+            self.callback(DlEvent.PARTLY_FINISHED, self)
+            raise RuntimeError(
+                'yt-dlp could not download all videos of the activity. The others are kept. To try again, move them'
+                f' away first. {RETRY_ADVICE}'
+            )
+        self.report_success()
+
+    def _move_activity_that_logs_view(self):
+        "Move the file on disk and store its new path, because the page may not be opened to download it again."
+        old_path = Path(self.file.old_file.saved_to)
+        # Moodle does not know the name yt-dlp chose, so the file keeps it.
+        new_path = Path(self.destination) / old_path.name
+        if new_path != old_path:
+            new_path = Path(PT.get_unused_file_path(str(new_path)))
+            shutil.move(old_path, new_path)
+        self.file.saved_to = str(new_path)
+        try:
+            self.report_success()
+        except Exception:
+            # The database still has the old path.
+            if new_path != old_path:
+                shutil.move(new_path, old_path)
+            raise
 
     async def external_download_url(self, add_token: bool, delete_if_successful: bool, needs_moodle_cookies: bool):
         """
@@ -525,17 +580,20 @@ class Task:
 
         if delete_if_successful:
             # If temporary file is not needed delete it as soon as possible
-            PT.remove_file(self.file.saved_to)
+            self._remove_created_file(self.file.saved_to)
 
         if needs_moodle_cookies and self.opts.cookies_text is None:
             # Without Moodle cookies we should not continue
             # We assume that there are Moodle cookies in the cookie file, if one exists.
             # TODO: Perhaps explicitly check if Moodle cookies are set
-            raise ValueError(
-                'Moodle cookies are missing. Set a private token so that moodle-dl can obtain moodle cookies'
-            )
+            raise ValueError(self.MISSING_COOKIES)
 
-        infos = await self.get_head_infos(url_to_download)
+        try:
+            infos = await self.get_head_infos(url_to_download)
+        except MoodlePageRefusedError as err:
+            # Like a broken link: there is nothing to download, and a later run would not change that.
+            logging.warning('[%d] Link in %r skipped: %s', self.task_id, self.file.module_name, err)
+            return
         if infos is None:
             # Head request failed but we declare it as success (because URL is broken)
             return
@@ -545,14 +603,12 @@ class Task:
             await self.download_using_external_downloader(
                 dl_url=url_to_download,
                 external_dl_cmd=external_dl_cmd,
-                delete_if_successful=delete_if_successful,
             )
             return
         if infos.is_html and not self.is_blocked_for_yt_dlp(url_to_download):
             yt_dlp_processed = await self.download_using_yt_dlp(
                 dl_url=url_to_download,
                 infos=infos,
-                delete_if_successful=delete_if_successful,
             )
             if yt_dlp_processed:
                 return
@@ -605,7 +661,7 @@ class Task:
     async def create_shortcut(self):
         "Create a Shortcut to a URL"
         logging.debug('[%d] Creating a shortcut', self.task_id)
-        PT.remove_file(self.file.saved_to)
+        self._remove_created_file(self.file.saved_to)
         for link_type, should_write in self.opts.write_links.items():
             if should_write:
                 self.set_path(True, link_type)
@@ -649,7 +705,7 @@ class Task:
 
         if md_content == '':
             logging.debug('[%d] Remove target file because description file would be empty', self.task_id)
-            os.remove(self.file.saved_to)
+            self._remove_created_file(self.file.saved_to)
             return
 
         async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as md_file:
@@ -665,7 +721,7 @@ class Task:
 
         if html_content == '':
             logging.debug('[%d] Remove target file because html file would be empty', self.task_id)
-            os.remove(self.file.saved_to)
+            self._remove_created_file(self.file.saved_to)
             return
 
         async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as html_file:
@@ -689,6 +745,8 @@ class Task:
             # On Windows, the temporary file must be deleted first.
             os.remove(self.file.saved_to)
             shutil.move(old_path, self.file.saved_to)
+            # This is now the only copy of the student's file.
+            self._created_files.discard(self.file.saved_to)
             return True
         except OSError as e:
             logging.warning('[%d] Moving the old file %s failed unexpectedly!  Error: %s', self.task_id, old_path, e)
@@ -697,7 +755,7 @@ class Task:
     async def create_data_url_file(self):
         url_to_download = self.file.content_fileurl
         logging.debug('[%d] Creating a Data-URL file', self.task_id)
-        PT.remove_file(self.file.saved_to)
+        self._remove_created_file(self.file.saved_to)
         self.set_path(True)
         with urllib.request.urlopen(url_to_download) as response:
             data = response.read()
@@ -725,6 +783,13 @@ class Task:
         try:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
             PT.make_dirs(self.destination)
+
+            if self.file.view_logging_mod is not None:
+                if self.file.moved:
+                    self._move_activity_that_logs_view()
+                else:
+                    await self._download_activity_that_logs_view()
+                return True
 
             # If file was modified try rename the old file, before create new one
             if self.file.modified:
@@ -795,19 +860,44 @@ class Task:
 
             # TODO: Do this in the error handlers of download functions
             # TODO: See download_url; remove only if not recoverable
-            PT.remove_file(self.file.saved_to)
+            for path in list(self._created_files):
+                try:
+                    self._remove_created_file(path)
+                except OSError as err:
+                    logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
             self.report_received_bytes(-self.status.bytes_downloaded)
             self.report_failure()
 
         return False
 
-    def get_cookie_jar(self) -> aiohttp.CookieJar:
+    def get_cookie_jar(self) -> aiohttp.CookieJar | None:
         # TODO: Since we currently do not modify the cookieJar we could just use a deep copied instance.
         if self.opts.cookies_text is not None:
             cookie_jar = MoodleDLCookieJar(StringIO(self.opts.cookies_text))
             cookie_jar.load(ignore_discard=True, ignore_expires=True)
             return convert_to_aiohttp_cookie_jar(cookie_jar)
         return None
+
+    def _page_guard(self, sends_cookies_to: Callable[[str], bool]) -> MoodlePageGuard:
+        mod = self.file.view_logging_mod
+        return MoodlePageGuard(
+            self.opts.moodle_url, sends_cookies_to, mod if mod in self.opts.view_logging_mods else None
+        )
+
+    def _open_client_session(self) -> aiohttp.ClientSession:
+        cookie_jar = self.get_cookie_jar()
+
+        def sends_cookies_to(url: str) -> bool:
+            return cookie_jar is not None and bool(cookie_jar.filter_cookies(URL(url)))
+
+        return aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(
+                resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
+            ),
+            cookie_jar=cookie_jar,
+            raise_for_status=True,
+            trace_configs=[trace_config_of_guard(self._page_guard(sends_cookies_to))],
+        )
 
     async def check_range_download_opt(self, url, session):
         try:
@@ -850,12 +940,7 @@ class Task:
             self.opts.global_opts.use_all_ciphers,
         )
         with Timer() as watch:
-            connector = aiohttp.TCPConnector(
-                resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
-            )
-            async with aiohttp.ClientSession(
-                connector=connector, cookie_jar=self.get_cookie_jar(), raise_for_status=True
-            ) as session:
+            async with self._open_client_session() as session:
                 while done_tries < self.MAX_DL_RETRIES:
                     try:
                         if done_tries > 0:
@@ -892,7 +977,6 @@ class Task:
                                     logging.info('[%d] Download skipped by user', self.task_id)
                                     if file_obj is not None and not file_obj.closed:
                                         await file_obj.close()
-                                    PT.remove_file(dest_path)
                                     self.report_received_bytes(-total_bytes_received)
                                     raise RuntimeError('Download skipped by user')
                                 bytes_received = len(chunk)
@@ -932,7 +1016,6 @@ class Task:
                             # TODO: If download can be continued and size > 0,
                             #  remember that the file started downloading, and continue downloading
                             #  on next run instead of deleting it.
-                            PT.remove_file(dest_path)
                             self.report_received_bytes(-total_bytes_received)
                             total_bytes_received = 0
 

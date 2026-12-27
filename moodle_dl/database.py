@@ -1,6 +1,7 @@
 import logging
 import sqlite3
-from collections.abc import Iterator
+import time
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from sqlite3 import Error
 
@@ -277,6 +278,8 @@ class StateRecorder:
             and cls.files_have_same_type(current_file, stored_file)
             and not cls.files_have_same_path(current_file, stored_file)
             and cls.files_are_moveable(current_file, stored_file)
+            # These activities have no size and no time, so all of one type look the same.
+            and (current_file.view_logging_mod is None or current_file.module_id == stored_file.module_id)
         ):
             return True
         return False
@@ -331,11 +334,15 @@ class StateRecorder:
         return stored_courses
 
     def get_old_files(self) -> list[Course]:
-        # get all stored files (that are not yet deleted)
+        # get the replaced files, except those that are still the current file under a new name
         conn = sqlite3.connect(self.db_file)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         stored_courses = []
+
+        # Entries deleted on Moodle count too, because their files stay on disk.
+        cursor.execute('SELECT saved_to FROM files WHERE moved = 0 AND modified = 0;')
+        current_paths = {row['saved_to'] for row in cursor.fetchall()}
 
         cursor.execute(
             """SELECT DISTINCT course_id, course_fullname
@@ -368,10 +375,11 @@ class StateRecorder:
 
                 old_file = cursor.fetchone()
 
-                notify_file = File.fromRow(old_file)
-                course.files.append(notify_file)
+                if old_file['saved_to'] not in current_paths:
+                    course.files.append(File.fromRow(old_file))
 
-            stored_courses.append(course)
+            if course.files:
+                stored_courses.append(course)
 
         conn.close()
         return stored_courses
@@ -648,14 +656,60 @@ class StateRecorder:
             conn.close()
 
     def save_file(self, file: File, course_id: int, course_fullname: str):
-        if file.deleted:
-            self.delete_file(file, course_id, course_fullname)
-        elif file.modified:
+        if file.modified:
             self.modifie_file(file, course_id, course_fullname)
         elif file.moved:
             self.move_file(file, course_id, course_fullname)
         else:
             self.new_file(file, course_id, course_fullname)
+
+    def get_ids_of_modules_with_logged_view(self) -> set[int]:
+        "The course module ids whose page was opened, also if the download failed."
+        with self._transaction() as cursor:
+            # The entry that replaced a moved or modified one counts instead, so removing it allows another try.
+            cursor.execute(
+                """SELECT DISTINCT module_id FROM files
+                WHERE content_type = 'cookie_mod' AND moved = 0 AND modified = 0;"""
+            )
+            return {row[0] for row in cursor.fetchall()}
+
+    def restore_reappeared_activities(self, online_module_ids: Iterable[int]):
+        """
+        An activity whose page was opened and that a teacher hid and shows again counts as stored again. Otherwise it
+        would be a new activity, and its page would be opened once more.
+        """
+        with self._transaction() as cursor:
+            # Older versions downloaded such an activity again, so it can have several deleted entries and a stored one.
+            cursor.executemany(
+                """UPDATE files SET deleted = 0, notified = 1
+                WHERE file_id = (
+                    SELECT MAX(file_id) FROM files
+                    WHERE content_type = 'cookie_mod' AND moved = 0 AND modified = 0 AND module_id = :module_id
+                    GROUP BY module_id HAVING MIN(deleted) = 1
+                );""",
+                [{'module_id': module_id} for module_id in online_module_ids],
+            )
+
+    def start_logged_view(self, file: File, course_id: int, course_fullname: str):
+        """
+        Store the file before its page is opened, so that no later run opens the page again, whatever happens next.
+        It counts as notified, because there is nothing to report until finish_logged_view().
+        """
+        with self._transaction() as cursor:
+            data = {'course_id': course_id, 'course_fullname': course_fullname, **file.getMap()}
+            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 1, 'time_stamp': int(time.time())})
+            cursor.execute(File.INSERT, data)
+            file.file_id = cursor.lastrowid
+
+    def finish_logged_view(self, file: File):
+        "The download that began with start_logged_view() has a result that can be reported."
+        with self._transaction() as cursor:
+            cursor.execute(
+                'UPDATE files SET saved_to = ?, time_stamp = ?, notified = 0 WHERE file_id = ?;',
+                (file.saved_to, int(time.time()), file.file_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError(f'{file.module_name!r} has no entry from start_logged_view()')
 
     def new_file(self, file: File, course_id: int, course_fullname: str):
         # saves a file to index
@@ -675,10 +729,13 @@ class StateRecorder:
                     if file.deleted:
                         data = {'course_id': course.id, 'course_fullname': course.fullname}
                         data.update(file.getMap())
+                        # A download that never succeeded is no deleted file worth a message.
+                        is_known_to_user = file.view_logging_mod is None or file.saved_to != ''
+                        data['notified'] = 0 if is_known_to_user else 1
 
                         cursor.execute(
                             """UPDATE files
-                            SET notified = 0, deleted = 1, time_stamp = :time_stamp
+                            SET notified = :notified, deleted = 1, time_stamp = :time_stamp
                             WHERE file_id = :file_id;
                             """,
                             data,
@@ -704,19 +761,6 @@ class StateRecorder:
                     """,
                     data,
                 )
-
-    def delete_file(self, file: File, course_id: int, course_fullname: str):
-        with self._transaction() as cursor:
-            data = {'course_id': course_id, 'course_fullname': course_fullname}
-            data.update(file.getMap())
-
-            cursor.execute(
-                """UPDATE files
-                SET notified = 0, deleted = 1, time_stamp = :time_stamp
-                WHERE file_id = :file_id;
-                """,
-                data,
-            )
 
     def move_file(self, file: File, course_id: int, course_fullname: str):
         with self._transaction() as cursor:

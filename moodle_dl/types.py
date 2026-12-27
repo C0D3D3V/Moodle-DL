@@ -5,6 +5,16 @@ from typing import Any
 
 from moodle_dl.utils import PathTools as PT
 
+# Activity types (modname) that can only be downloaded through a page that logs a view, and what they contain.
+VIEW_LOGGING_MODS = {
+    'lti': 'videos of external tools (LTI, for example Opencast)',
+    'kalvidres': 'Kaltura videos',
+    'helixmedia': 'Helix Media videos',
+}
+
+# The label of every option whose downloads log a view.
+VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
+
 
 class File:
     def __init__(
@@ -145,6 +155,11 @@ class File:
             file_hash=row['hash'],
             old_file_id=row['old_file_id'],
         )
+
+    @property
+    def view_logging_mod(self) -> str | None:
+        "The modname of an activity whose download opens a Moodle page that logs a view, None for all other files."
+        return self.module_modname[len('cookie_mod-') :] if self.content_type == 'cookie_mod' else None
 
     INSERT = """INSERT INTO files
             (course_id, course_fullname, module_id, section_name, section_id,
@@ -329,11 +344,15 @@ class DlEvent(Enum):
     RECEIVED = 'RECEIVED'
     TOTAL_SIZE = 'TOTAL_SIZE'
     TOTAL_SIZE_UPDATE = 'TOTAL_SIZE_UPDATE'
+    WILL_LOG_VIEW = 'WILL_LOG_VIEW'
+    PARTLY_FINISHED = 'PARTLY_FINISHED'
 
 
 @dataclass
 class DownloadOptions:
     token: str
+    moodle_url: MoodleURL
+    view_logging_mods: list[str]
     download_linked_files: bool
     download_domains_whitelist: list
     download_domains_blacklist: list
