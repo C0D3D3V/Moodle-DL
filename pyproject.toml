@@ -132,6 +132,8 @@ source_modules = [
     "moodle_dl.logging_setup",
     "moodle_dl.moodle",
     "moodle_dl.notifications",
+    "moodle_dl.old_files",
+    "moodle_dl.path_identity",
     "moodle_dl.run_options",
     "moodle_dl.sqlite_transaction",
     "moodle_dl.types",

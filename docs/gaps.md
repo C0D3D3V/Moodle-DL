@@ -65,7 +65,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   SIGINT/SIGTERM with a persistent list of failed items (#209 comments), blocking HTTP inside async
   download code (`downloader/task.py`, ruff `ASYNC210`). Error messages of Moodle in JSON that older versions saved as
   files are replaced, but HTML pages saved under the name of a file are not recognised, and neither are new messages
-  that an older version saves after the archive was searched once.
+  that an older version saves after the archive was searched once. An attachment or picture of a forum post that failed
+  once is never tried again, whatever the reason, because the next run asks Moodle only for newer posts.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

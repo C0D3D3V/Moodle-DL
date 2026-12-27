@@ -14,6 +14,7 @@ from moodle_dl.file_comparison import (
     ignore_deleted,
     take_over_stored_versions,
 )
+from moodle_dl.path_identity import PathsInUse
 from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
 from moodle_dl.utils import PathTools as PT
@@ -30,6 +31,13 @@ class StoredMove(NamedTuple):
     move_id: int
     old_path: str
     new_path: str
+
+
+class SavedErrorAnswer(NamedTuple):
+    # A run began to replace the message and did not finish.
+    is_being_replaced: bool = False
+    # Moodle did not have the file, so a file that is not listed is not requested yet.
+    waits: bool = False
 
 
 class StateRecorder:
@@ -287,22 +295,24 @@ class StateRecorder:
                     course.files.append(File.fromRow(row))
         return list(courses.values())
 
-    def get_saved_error_answers(self) -> dict[int, bool] | None:
+    def get_saved_error_answers(self) -> dict[int, SavedErrorAnswer] | None:
         """
-        @return: The file_id of current entries whose saved file is an error message of Moodle, except those that wait
-                 for a later try, and whether a run began to replace the message and did not finish. None if the archive
-                 was not searched for them yet
+        @return: The current entries whose saved file is an error message of Moodle, by their file_id. None if the
+                 archive was not searched for them yet
         """
         with self._transaction() as cursor:
             cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'saved_error_answers';")
             if cursor.fetchone() is None:
                 return None
             cursor.execute(
-                """SELECT file_id, is_being_replaced FROM saved_error_answers JOIN files USING (file_id)
-                WHERE deleted = 0 AND modified = 0 AND moved = 0 AND next_try <= ?;""",
+                """SELECT file_id, is_being_replaced, next_try > ? FROM saved_error_answers JOIN files USING (file_id)
+                WHERE deleted = 0 AND modified = 0 AND moved = 0;""",
                 (int(time.time()),),
             )
-            return {file_id: bool(is_being_replaced) for file_id, is_being_replaced in cursor.fetchall()}
+            return {
+                file_id: SavedErrorAnswer(bool(is_being_replaced), bool(waits))
+                for file_id, is_being_replaced, waits in cursor.fetchall()
+            }
 
     def store_saved_error_answers(self, file_ids: Iterable[int]):
         with self._transaction() as cursor:
@@ -329,11 +339,9 @@ class StateRecorder:
 
     def postpone_error_answer(self, file: File):
         "Moodle does not have the file now, but a hidden activity can come back."
+        next_try = int(time.time()) + self.SECONDS_BETWEEN_TRIES_OF_GONE_FILES
         with self._transaction() as cursor:
-            cursor.execute(
-                'UPDATE saved_error_answers SET next_try = ? WHERE file_id = ?;',
-                (int(time.time()) + self.SECONDS_BETWEEN_TRIES_OF_GONE_FILES, file.file_id),
-            )
+            cursor.execute('UPDATE saved_error_answers SET next_try = ? WHERE file_id = ?;', (next_try, file.file_id))
 
     def replace_link_with_file(self, link: File, file: File):
         """
@@ -378,7 +386,7 @@ class StateRecorder:
 
         # Entries deleted on Moodle count too, because their files stay on disk.
         cursor.execute('SELECT saved_to FROM files WHERE moved = 0 AND modified = 0;')
-        current_paths = {row['saved_to'] for row in cursor.fetchall()}
+        paths_in_use = PathsInUse(row['saved_to'] for row in cursor.fetchall() if row['saved_to'] != '')
 
         cursor.execute(
             """SELECT DISTINCT course_id, course_fullname
@@ -411,7 +419,7 @@ class StateRecorder:
 
                 old_file = cursor.fetchone()
 
-                if old_file is not None and old_file['saved_to'] not in current_paths:
+                if old_file is not None and not paths_in_use.contain(old_file['saved_to']):
                     course.files.append(File.fromRow(old_file))
 
             if course.files:

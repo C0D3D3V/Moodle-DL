@@ -47,11 +47,14 @@ an external file. If in doubt, the file is reported as failed and tried again, a
 
 Only an error that Moodle checks before it looks at the file (token, account, maintenance) stops the requests for the
 rest of the run, with one message, and only if the request had the token. A missing database connection can pass in
-seconds, so each file is tried three times, and the run stops after ten such files in a row. Stopping at once would cost
+seconds, so each file is tried three times within ten seconds, and the run stops when three files in a row fail, each
+started after the one before had failed. This does not depend on the number of parallel downloads. Stopping at once would cost
 all other files of a run at a busy hour, and never stopping would send thousands of requests to a server in trouble.
 
 A link to a file of the site counts as saved if Moodle asks for a login or does not have the file, because a later run
-would not change that. After any other error the link is a failure and is tried again.
+would not change that. After any other error the link is a failure and is tried again. A web page
+instead of the file counts as a login, although it can also come from a firewall, because otherwise each link to such a
+page would fail in every run and lose its shortcut.
 
 Error messages that older versions saved are found by one search of the archive and downloaded again. Only
 telling the user would leave hundreds of files to repair by hand. The message stays as an old version, because

@@ -16,8 +16,8 @@ from moodle_dl.utils import calc_speed, format_bytes, format_speed
 class DownloadService:
     "Manages jobs to download, delete or create files of courses"
 
-    # Moodle has tried each of these files several times before.
-    MAX_FAILURES_IN_A_ROW = 10
+    # Each of these files started after the one before had failed, and was tried several times.
+    MAX_FAILURES_IN_A_ROW = 3
     # More failures with the same error are reported as one.
     MAX_REPORTS_PER_ERROR = 5
 
@@ -29,6 +29,9 @@ class DownloadService:
 
         self.status = DownloadStatus()
         self._failures_in_a_row = 0
+        # Seconds of time.monotonic()
+        self._last_counted_failure = 0.0
+        self._refusal_of_all_files: MoodleErrorAnswer | None = None
         self.all_tasks = self.gen_all_tasks()
 
     def gen_all_tasks(self) -> list:
@@ -76,6 +79,7 @@ class DownloadService:
                     self.database.save_file(task.file, task.course.id, task.course.fullname, task.moved_file)
                 self.status.files_downloaded += 1
             elif event == DlEvent.NOT_AVAILABLE:
+                self._failures_in_a_row = 0
                 # Without an entry in the database, the next run tries again.
                 self.status.files_not_available += 1
                 if task.file.replaces_error_answer:
@@ -97,13 +101,24 @@ class DownloadService:
 
     def _stop_if_moodle_refuses_all_files(self, failed_task: Task) -> None:
         error = failed_task.status.error
-        if not failed_task.sends_token or not isinstance(error, MoodleErrorAnswer):
+        if (
+            self._refusal_of_all_files is not None
+            or not failed_task.sends_token
+            or not isinstance(error, MoodleErrorAnswer)
+        ):
             return
-        self._failures_in_a_row = self._failures_in_a_row + 1 if error.can_pass_in_seconds else 0
+        if not error.can_pass_in_seconds:
+            self._failures_in_a_row = 0
+        elif failed_task.status.started_at >= self._last_counted_failure:
+            # Files that are loaded at the same time fail in the same moment and count as one.
+            self._failures_in_a_row += 1
+            self._last_counted_failure = time.monotonic()
+
         if error.concerns_all_files or self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW:
+            logging.error('No more files are requested from Moodle in this run. %s', error)
+            self._refusal_of_all_files = error
             for task in self.all_tasks:
-                if task.status.refusal_of_all_files is None:
-                    task.status.refusal_of_all_files = error
+                task.status.refusal_of_all_files = error
 
     def run(self):
         asyncio.run(self.real_run())
@@ -135,7 +150,8 @@ class DownloadService:
 
         for error in self._get_error_answers(self.get_failed_tasks()):
             if error.concerns_all_files or error.other_affected_files > 0:
-                logging.error('%s', error)
+                was_logged = self._refusal_of_all_files is not None and error.code == self._refusal_of_all_files.code
+                logging.log(logging.INFO if was_logged else logging.ERROR, '%s', error)
 
     def _link_documents_to_local_files(self):
         try:

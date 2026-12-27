@@ -115,6 +115,10 @@ class File:
         self.may_be_gone = False
         # The old version is an error message of Moodle that was saved under the name of the file.
         self.replaces_error_answer = False
+        # For an entry whose saved file is such a message: another entry has its own file at the same path.
+        self.is_other_file_at_path = False
+        # For the same entry: Moodle did not have the file lately.
+        self.waits_for_moodle = False
 
         # To manage the corresponding moved or changed files
         self.old_file = None
@@ -378,6 +382,8 @@ class TaskStatus:
     yt_dlp_total_size_per_file: dict[str, int] = field(init=False, default_factory=dict)
     yt_dlp_bytes_downloaded_per_file: dict[str, int] = field(init=False, default_factory=dict)
     skip_requested: bool = field(init=False, default=False)
+    # Seconds of time.monotonic()
+    started_at: float = field(init=False, default=0)
     # Why Moodle refuses all files at the moment, so that no file has to ask again
     refusal_of_all_files: Exception | None = field(init=False, default=None)
 

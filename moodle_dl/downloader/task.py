@@ -73,6 +73,8 @@ class Task:
 
     CHUNK_SIZE = 102400  # default: 1024 * 100 = 100kb; will be overwritten with download_chunk_size
     MAX_DL_RETRIES = 3
+    # After an error of Moodle that can pass, before the second and the third try
+    SECONDS_BEFORE_RETRIES = (2, 8)
     SECONDS_BETWEEN_MOVES = (0.2, 0.5, 1, 2, 3, 3.5)
     # Timeout, conflict, too many requests
     RETRYABLE_STATUSES = (408, 409, 429)
@@ -1003,6 +1005,7 @@ class Task:
             self.report_failure()
             return
         self.status.state = TaskState.STARTED
+        self.status.started_at = time.monotonic()
 
         await self.real_run()
 
@@ -1024,7 +1027,10 @@ class Task:
 
     @property
     def sends_token(self) -> bool:
-        return self._get_download_method() in (self._download_page_with_token, self._download_moodle_file)
+        return not self.is_local_move and self._get_download_method() in (
+            self._download_page_with_token,
+            self._download_moodle_file,
+        )
 
     async def real_run(self) -> None:
         try:
@@ -1069,12 +1075,14 @@ class Task:
         except Exception as dl_err:
             self.status.error = dl_err
 
-            # The download service logs these once for all files.
+            # The download service logs these errors once for all files.
             is_logged_later = dl_err is self.status.refusal_of_all_files or (
                 isinstance(dl_err, MoodleErrorAnswer) and dl_err.concerns_all_files
             )
-            log_level = logging.DEBUG if is_logged_later else logging.ERROR
-            logging.log(log_level, '[%d] Error while trying to download file: %r', self.task_id, dl_err)
+            log_level = logging.INFO if is_logged_later else logging.ERROR
+            logging.log(
+                log_level, '[%d] Error while trying to download file %r: %r', self.task_id, self.filename, dl_err
+            )
 
             if os.path.isfile(self.file.saved_to):
                 file_size = 0
@@ -1285,7 +1293,7 @@ class Task:
 
                         if done_tries < self.MAX_DL_RETRIES:
                             logging.debug('[%d] Download error occurred: %s', self.task_id, err)
-                            await asyncio.sleep(1)
+                            await asyncio.sleep(self.SECONDS_BEFORE_RETRIES[done_tries - 1] if is_error_answer else 1)
                             continue
 
                         # No more tries

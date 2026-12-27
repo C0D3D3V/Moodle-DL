@@ -11,7 +11,9 @@ To enable downloading of linked files, you must set `download_linked_files` in t
 
     "download_linked_files": true,
 
-If a link leads to a file on your Moodle site that needs a login, only the shortcut is saved.
+If a link leads to a file on your Moodle site that needs a login or does not exist, only the shortcut is saved. After
+any other error of Moodle, the link is reported as failed, and neither the shortcut nor the file is there until a run
+succeeds.
 
 ## Whitelist and Blacklist
 

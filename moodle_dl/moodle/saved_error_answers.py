@@ -4,7 +4,7 @@ import copy
 import logging
 import os
 
-from moodle_dl.database import StateRecorder
+from moodle_dl.database import SavedErrorAnswer, StateRecorder
 from moodle_dl.file_comparison import files_have_same_path
 from moodle_dl.moodle.error_answers import is_saved_error_answer
 from moodle_dl.moodle.pluginfile import find_copied_file
@@ -59,26 +59,37 @@ def _find_entries_with_error(database: StateRecorder) -> dict[int, list[File]]:
         entries_on_disk = [
             entry for entries in entries_of_courses.values() for entry in entries if os.path.isfile(entry.saved_to)
         ]
-        known_errors = {entry.file_id: False for entry in entries_on_disk if has_error_instead_of_file(entry)}
+        known_errors = {
+            entry.file_id: SavedErrorAnswer() for entry in entries_on_disk if has_error_instead_of_file(entry)
+        }
         # Without any file, the drive with the download folder may not be connected.
         if entries_on_disk:
             database.store_saved_error_answers(known_errors)
-    # What is at these paths is no file of the student: an unfinished file, or the file of another entry.
-    other_paths = {
+    all_entries = [entry for entries in entries_of_courses.values() for entry in entries]
+    paths_of_unfinished_repairs = {
         PT.absolute_path(entry.saved_to)
-        for entries in entries_of_courses.values()
-        for entry in entries
-        if known_errors.get(entry.file_id, True)
+        for entry in all_entries
+        if entry.file_id in known_errors and known_errors[entry.file_id].is_being_replaced
     }
-    return {
-        course_id: [
-            entry
-            for entry in entries
-            if entry.file_id in known_errors
-            and (PT.absolute_path(entry.saved_to) in other_paths or not _was_replaced_by_student(entry.saved_to))
-        ]
-        for course_id, entries in entries_of_courses.items()
+    paths_of_other_files = {
+        PT.absolute_path(entry.saved_to) for entry in all_entries if entry.file_id not in known_errors
     }
+
+    entries_with_error = {}
+    for course_id, entries in entries_of_courses.items():
+        for entry in entries:
+            if entry.file_id not in known_errors:
+                continue
+            path = PT.absolute_path(entry.saved_to)
+            entry.is_other_file_at_path = path in paths_of_other_files
+            if (
+                entry.is_other_file_at_path
+                or path in paths_of_unfinished_repairs
+                or not _was_replaced_by_student(entry.saved_to)
+            ):
+                entry.waits_for_moodle = known_errors[entry.file_id].waits
+                entries_with_error.setdefault(course_id, []).append(entry)
+    return entries_with_error
 
 
 def _was_replaced_by_student(path: str) -> bool:
@@ -107,10 +118,10 @@ def _add_files(change: Course, course: Course, entries: list[File]) -> int:
     for entry in entries:
         if entry.file_id in deleted_ids:
             continue
+        file = known_changes.get(entry.file_id) or _find_listed_file(course, entry)
+        if file is None and entry.waits_for_moodle:
+            continue
         count += 1
-        file = known_changes.get(entry.file_id)
-        if file is None:
-            file = _find_listed_file(course, entry)
         if file is None:
             # For example the attachment of an old forum post, because Moodle lists only new posts
             file = copy.copy(entry)

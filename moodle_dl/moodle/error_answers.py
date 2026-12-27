@@ -96,6 +96,7 @@ class MoodleErrorAnswer(Exception):
 
     @property
     def can_pass_in_seconds(self) -> bool:
+        "Such an error is tried again after a longer time."
         return self.code == 'dbconnectionfailed'
 
     @property
@@ -112,7 +113,10 @@ class MoodleErrorAnswer(Exception):
         if self.code:
             text += f' ({self.code})'
         if self.other_affected_files > 0:
-            text += f'. Other files with the same problem: {self.other_affected_files}. The next run tries again'
+            text += (
+                f'. Other files with the same problem: {self.other_affected_files}.'
+                ' The log names them, and the next run tries again'
+            )
         if self.code in _ADVICE:
             text += f'. {_ADVICE[self.code]}'
         return text
@@ -151,13 +155,13 @@ def load_saved_error_answer(path: str) -> MoodleErrorAnswer | None:
 
 def check_for_maintenance(url: str, moodle_url: MoodleURL, status: int, reason: str | None) -> None:
     """
-    Raise MoodleErrorAnswer if a file script of the site is under maintenance.
+    Raise MoodleErrorAnswer if the site is under maintenance. Answers of other sites are not checked.
     @param reason: The text after the HTTP status
     """
     if (
         status == HTTPStatus.SERVICE_UNAVAILABLE
         and 'maintenance' in (reason or '').lower()
-        and is_file_script(find_path_on_moodle(url, moodle_url))
+        and find_path_on_moodle(url, moodle_url) is not None
     ):
         raise MoodleErrorAnswer('The site is under maintenance', 'sitemaintenance', status)
 

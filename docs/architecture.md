@@ -39,6 +39,8 @@ moodle_dl/
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
+  old_files.py            L2  deletes replaced versions, never a file that a current entry names
+  path_identity.py        L0  whether two spellings of a path lead to the same file
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
