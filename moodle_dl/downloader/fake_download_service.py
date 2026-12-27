@@ -6,7 +6,7 @@ from pathlib import Path
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
-from moodle_dl.types import Course, MoodleDlOpts
+from moodle_dl.types import Course, DownloadStatus, MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
 
 
@@ -22,12 +22,18 @@ class FakeDownloadService:
         self.config = config
         self.database = database
 
+        self.status = DownloadStatus()
+        self.all_tasks: list[Task] = []
+
     def get_failed_tasks(self):
         """
         Return a list of failed downloads.
         No download can fail, so this is only a dummy function.
         """
         return []
+
+    async def real_run(self):
+        self.run()
 
     def run(self):
         # delete files, that should be deleted

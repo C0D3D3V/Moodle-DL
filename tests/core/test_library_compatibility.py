@@ -137,7 +137,7 @@ def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_mood
     caplog.set_level(logging.INFO)
     (workdir / 'Cookies.txt').write_text(COOKIES_TXT, encoding='utf-8')
     video = b'\x00\x00\x00\x18ftypmp42' + b'v' * 5000
-    with HTTPServer() as video_site:
+    with HTTPServer(host='127.0.0.1') as video_site:
         video_site.expect_request('/lecture').respond_with_data(
             '<html><title>Lecture</title><video src="/lecture.mp4"></video></html>', content_type='text/html'
         )
@@ -153,11 +153,12 @@ def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_mood
 
 
 def test_linked_file_is_requested_with_the_cookies_of_the_cookie_file(workdir, fake_moodle):
-    with HTTPServer(host='127.0.0.1') as file_site:
+    # Another host than that of Moodle
+    with HTTPServer(host='localhost') as file_site:
         file_site.expect_request('/files/script.pdf').respond_with_data(b'%PDF', content_type='application/pdf')
         add_link(fake_moodle, file_site.url_for('/files/script.pdf'))
         (workdir / 'Cookies.txt').write_text(
-            '# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/files/\tFALSE\t2147483647\tSession\tYWJj/ZA==\n'
+            '# Netscape HTTP Cookie File\nlocalhost.local\tFALSE\t/files/\tFALSE\t2147483647\tSession\tYWJj/ZA==\n'
         )
 
         _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))

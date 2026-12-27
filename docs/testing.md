@@ -24,6 +24,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
 | Settings from the GUI in a CLI run | `tests/gui/test_settings_reach_cli.py` | what the settings, notifications and download pages save applies to a `moodle-dl` subprocess, with a fake Telegram and Discord endpoint |
 | Notifications of a CLI run | `tests/cli/test_notifications.py` | a dead or incomplete channel never stops the run or the other channels, no bot token or webhook in the log |
+| Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
 Known bugs are `xfail(strict=True)` tests that name their ticket. They turn red when the bug is fixed, so
@@ -63,6 +64,10 @@ Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `co
    person ([AGENTS.md](../AGENTS.md) section 2).
 3. Put them into the test (small) or under `tests/fixtures/<scenario>/<wsfunction>.json` (large) and
    load them into `fake_moodle.ws`.
+
+Address test servers as `127.0.0.1`. On Windows each connection of requests or urllib to `localhost` takes about
+two seconds, because `::1` is tried first. Use `localhost` only for a second site that must not share cookies with
+the first one: cookies know hosts, but not ports.
 
 ## 3. What every content provider needs
 

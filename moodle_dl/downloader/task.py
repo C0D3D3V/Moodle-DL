@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import errno
 import functools
 import logging
@@ -9,6 +10,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import urllib
@@ -25,6 +27,7 @@ import aiofiles
 import aiohttp
 import html2text
 from yarl import URL
+from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
@@ -191,6 +194,13 @@ class Task:
             self._created_files.remove(path)
             PT.remove_file(path)
 
+    def _remove_unfinished_files(self) -> None:
+        for path in list(self._created_files):
+            try:
+                self._remove_created_file(path)
+            except OSError as err:
+                logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+
     def rename_old_file(self) -> None:
         "Try to rename an existing modified file. Add the extension '_old' to the filename if possible."
         old_path = self._previous.current_path
@@ -280,6 +290,8 @@ class Task:
         """
         if data['status'] == 'error':
             return
+        if data['status'] == 'downloading' and self.status.skip_requested:
+            raise DownloadCancelled
 
         tmp_file_name = data.get('tmpfilename')
         if tmp_file_name is None or tmp_file_name == '':
@@ -484,6 +496,8 @@ class Task:
         try:
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
+        except DownloadCancelled:
+            raise RuntimeError('Download skipped by user') from None
         except Exception as yt_err:
             logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
             self.status.yt_dlp_failed_with_error = True
@@ -604,7 +618,18 @@ class Task:
 
     async def _move_old_file_to_another_drive(self, old_path: str, wanted_path: str):
         self.file.saved_to = self.create_target_file(wanted_path)
-        await asyncio.to_thread(_copy_to_disk, old_path, self.file.saved_to)
+        should_stop = threading.Event()
+        # No task, because asyncio.run() cancels all tasks at its end, and the thread would go on alone.
+        copying = asyncio.get_running_loop().run_in_executor(
+            None, _copy_to_disk, old_path, self.file.saved_to, should_stop
+        )
+        try:
+            await asyncio.shield(copying)
+        except asyncio.CancelledError:
+            should_stop.set()
+            # A copy that is still open can not be deleted on Windows, and elsewhere it could be created again.
+            await asyncio.gather(copying, return_exceptions=True)
+            raise
         self.report_success()
         self._created_files.discard(self.file.saved_to)
         try:
@@ -804,8 +829,7 @@ class Task:
             self._remove_created_file(self.file.saved_to)
             return
 
-        async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as md_file:
-            await md_file.write(md_content)
+        await self._write_text_unchanged(md_content)
 
     async def create_html_file(self):
         "Create a HTML file"
@@ -820,8 +844,12 @@ class Task:
             self._remove_created_file(self.file.saved_to)
             return
 
-        async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as html_file:
-            await html_file.write(html_content)
+        await self._write_text_unchanged(html_content)
+
+    async def _write_text_unchanged(self, text: str) -> None:
+        # Without newline='' Windows writes every \r\n as \r\r\n.
+        async with aiofiles.open(self.file.saved_to, 'w', encoding='utf-8', newline='') as text_file:
+            await text_file.write(text)
 
     async def create_data_url_file(self):
         url_to_download = self.file.content_fileurl
@@ -903,6 +931,9 @@ class Task:
             logging.debug('[%d] Download finished', self.task_id)
             self.set_utime()
             self.report_success()
+        except asyncio.CancelledError:
+            self._remove_unfinished_files()
+            raise
         except Exception as dl_err:
             self.status.error = dl_err
 
@@ -925,11 +956,7 @@ class Task:
 
             # TODO: Do this in the error handlers of download functions
             # TODO: See download_url; remove only if not recoverable
-            for path in list(self._created_files):
-                try:
-                    self._remove_created_file(path)
-                except OSError as err:
-                    logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+            self._remove_unfinished_files()
             self.report_received_bytes(-self.status.bytes_downloaded)
             self.report_failure()
 
@@ -1004,7 +1031,8 @@ class Task:
             self.opts.global_opts.use_all_ciphers,
         )
         with Timer() as watch:
-            async with self._open_client_session() as session:
+            # Closes the file on every way out, because Windows does not delete an open file.
+            async with self._open_client_session() as session, contextlib.AsyncExitStack() as open_files:
                 while done_tries < self.MAX_DL_RETRIES:
                     try:
                         if done_tries > 0:
@@ -1035,12 +1063,11 @@ class Task:
                                     f"[{self.task_id}] Server did not response with requested range data"
                                 )
 
-                            file_obj = file_obj or await aiofiles.open(dest_path, "wb")
+                            if file_obj is None:
+                                file_obj = await open_files.enter_async_context(aiofiles.open(dest_path, "wb"))
                             async for chunk in resp.content.iter_chunked(self.CHUNK_SIZE):
                                 if self.status.skip_requested:
                                     logging.info('[%d] Download skipped by user', self.task_id)
-                                    if file_obj is not None and not file_obj.closed:
-                                        await file_obj.close()
                                     self.report_received_bytes(-total_bytes_received)
                                     raise RuntimeError('Download skipped by user')
                                 bytes_received = len(chunk)
@@ -1117,10 +1144,11 @@ def _is_same_file(path: str, other_path: str) -> bool:
         return False
 
 
-def _copy_to_disk(source: str, target: str) -> None:
+def _copy_to_disk(source: str, target: str, should_stop: threading.Event) -> None:
     "The copy is safe from a power failure, so source can be removed afterwards."
     with open(source, 'rb') as source_file, open(target, 'wb') as target_file:
-        shutil.copyfileobj(source_file, target_file)
+        while not should_stop.is_set() and (chunk := source_file.read(1024 * 1024)):
+            target_file.write(chunk)
         PT.flush_to_disk(target_file)
     shutil.copystat(source, target)
 
