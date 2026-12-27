@@ -78,8 +78,13 @@ pick a [gaps.md](gaps.md) entry or a GitHub issue.
    merge the branch into `main` with `--no-ff`, run the full gate on `main` and delete the branch. Never
    push. Then move on to the next ticket.
 
+Steps 5 to 7 are what the `ticket-finish` skill in `.claude/skills/` does, including a review by a fresh
+agent that does not know your session, before the merge.
+
 To run this loop unattended, one fresh agent per ticket, with waiting for usage limits and a health
-check after each agent, use `tools/agent_loop.py` ([../tools/README.md](../tools/README.md)).
+check after each agent, use `tools/agent_loop.py` ([../tools/README.md](../tools/README.md)). To work on
+several tickets in parallel, each in its own git worktree with independent review rounds, use the
+`orchestrate` skill in `.claude/skills/`.
 
 ## 6. Decision rules
 
@@ -113,6 +118,8 @@ A ticket is done when:
       error objects, old Moodle versions), and the second run that must download nothing;
 - [ ] a GUI change has a `tests/gui` test and you looked at its screenshots;
 - [ ] all gates pass (`uv run python scripts/ci.py`);
+- [ ] a fresh agent reviewed the branch (`ticket-review`); Blocker and Important findings are fixed or
+      answered with an argument in the ticket log;
 - [ ] user docs, [coverage.md](coverage.md), [gaps.md](gaps.md) and the ticket are updated;
 - [ ] it is committed on its ticket branch with the ticket id and merged into `main` with `--no-ff`,
       and the full gate passes on `main` after the merge.

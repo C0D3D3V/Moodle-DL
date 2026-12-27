@@ -7,6 +7,8 @@ Tooling for developing Moodle-DL. Nothing here is part of the installed package.
 | `agent_loop.py` | Runs Claude Code agents one after another on the tickets in `plan/` |
 | `moodle-instance/` | Planned (T-035): a local Moodle in Docker with seeded data and snapshots |
 
+For parallel agents in git worktrees see the `orchestrate` and `worktree` skills in `.claude/skills/`.
+
 ## agent_loop.py
 
 Starts one headless Claude Code agent per ticket. Each agent follows CLAUDE.md and the autonomous

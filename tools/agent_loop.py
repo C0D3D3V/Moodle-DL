@@ -71,8 +71,9 @@ autonomous operation protocol in plan/execution-plan.md section 7.
 (docs/agents.md section 7) are met, or until you are blocked. Mark it in progress in the ticket and in
 plan/STATUS.md when you start.
 
-Before you finish: run `uv run python scripts/ci.py` and make it pass; update the ticket (status, decision,
-log), plan/STATUS.md, the public progress docs and log/devlog.md.
+Before you finish: run the ticket-finish skill (.claude/skills/ticket-finish/SKILL.md): the full gate
+`uv run python scripts/ci.py`, the ticket (status, decision, log), plan/STATUS.md, the public progress
+docs and log/devlog.md, a review by a fresh subagent, and the merge.
 
 {UNATTENDED_RULES}
 

@@ -19,7 +19,8 @@ don't have them.
    summary: [docs/agents.md](docs/agents.md) sections 4 to 7). Don't stop to ask unless the decision
    rules list the decision as the maintainer's.
 4. Before you stop, append to `log/devlog.md` (what landed, what's still open) and update
-   `plan/STATUS.md`. Sessions end abruptly; the dev log plus a green tree is how the next agent picks up.
+   `plan/STATUS.md` (under the `orchestrate` skill only the orchestrator writes both). `plan/` is its own
+   local git repository: commit your changes there (`git -C plan add -A && git -C plan commit -m "..."`). Sessions end abruptly; the dev log plus a green tree is how the next agent picks up.
 
 ## Non-negotiables
 
@@ -63,12 +64,26 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/md-shots uv run pytest tests/g
 Open the PNGs and check them. Add a `shot(...)` call for every state your change affects. CI uploads
 the screenshots of every GUI job as an artifact.
 
+## Skills
+
+Project skills live in `.claude/skills/`:
+
+| Skill | Use |
+|---|---|
+| `ticket-finish` | end of every ticket: gates, record step, independent review, merge |
+| `ticket-review` | independent review of a ticket branch, in a fresh subagent; changes nothing |
+| `orchestrate` | several tickets in parallel with review rounds (only when the user calls `/orchestrate`) |
+| `worktree` | one worktree per ticket with its own `.venv`; `plan/`, `log/`, `reference/` linked |
+| `plan-check` | plan, ticket states, branches and progress docs agree with each other and the code |
+| `record-answer` | a maintainer answer goes into the ticket, STATUS.md and decisions, nowhere twice |
+
 ## Parallel agents
 
-Today one agent works at a time, in the main checkout, on its ticket branch. When several agents run:
-one git worktree per agent on its own ticket branch (`uv` creates a separate `.venv` per worktree);
-merges into `main` happen one at a time, each followed by the full gate. `plan/` is not in a
-worktree: read and update it in the main checkout. Own your files; shared files
-(`moodle_dl/moodle/mods/__init__.py`, `moodle_dl/types.py`, `moodle_dl/config.py`, the GUI
-`main_window.py`, `pyproject.toml`) get small, surgical edits; re-read before editing. New content
+By default one agent works at a time, in the main checkout, on its ticket branch (`tools/agent_loop.py`);
+until M1 has landed, prefer that. For parallel work use the `orchestrate` skill: one worktree per agent
+on its own ticket branch (`.claude/skills/worktree/worktree.sh new T-xxx`), merges into `main` one at a
+time, each followed by the full gate. `plan/`, `log/` and `reference/` are symlinked into each worktree;
+only the orchestrator writes STATUS.md, the ticket index, new tickets and the dev log. Own your files;
+shared files (`moodle_dl/moodle/mods/__init__.py`, `moodle_dl/types.py`, `moodle_dl/config.py`, the GUI
+`main_window.py`, `pyproject.toml`, the progress docs and the GUI catalogs) get small, surgical edits; re-read before editing. New content
 types go into a new module, not into a growing shared file.

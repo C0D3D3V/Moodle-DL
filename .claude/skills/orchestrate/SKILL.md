@@ -1,0 +1,180 @@
+---
+name: orchestrate
+description: Lets several agents work on Moodle-DL tickets (T-xxx) in parallel and reviews every round independently. An orchestrator creates one worktree per ticket, starts an implementing agent, has every round checked by a fresh agent with ticket-review, passes the findings on, counts the rounds, merges finished tickets into main one at a time with the full gate, and keeps plan/STATUS.md current. Only when the user explicitly calls /orchestrate, never on its own.
+argument-hint: [T-xxx T-yyy ...]
+disable-model-invocation: true
+---
+
+# Work on tickets with parallel agents
+
+Goal: every ticket lands in `main` as a reviewed, green merge, or stays on its branch with a clear
+reason. The orchestrator implements nothing itself. It plans, starts agents, passes results on, counts,
+merges and reports.
+
+Without arguments, take the tickets from `plan/STATUS.md` ("Next tickets" first, then the small tickets
+without dependencies). With arguments, exactly those.
+
+This is the parallel alternative to `tools/agent_loop.py`, which runs one agent after another. Until M1
+has landed, most tickets depend on each other (plan/execution-plan.md section 2); then prefer the loop and
+use this skill for the small tickets without dependencies.
+
+## Fixed rules
+
+1. **AGENTS.md wins.** Its rules hold for every agent: read only towards Moodle, no secrets, never crash,
+   git as in section 6. Agents commit on their ticket branch; nobody pushes, nobody touches GitHub.
+2. **Tickets are guides.** If something serves the project goal and the plan, a ticket may grow. The
+   deviation goes into the ticket log with its reason.
+3. **Refactoring stays in the ticket.** When a review names a refactoring that makes the touched code
+   clearer or more maintainable, serves the goal and cannot be argued against, it is done in the ticket.
+   What is unrelated or too big becomes a new ticket.
+4. **One writer for the shared plan.** `plan/` and `log/` are shared by all worktrees (symlinks). Only the
+   orchestrator writes `plan/STATUS.md`, `plan/ticket-index.md`, new ticket files and `log/devlog.md`. An
+   implementing agent writes only its own ticket file and reports everything else.
+5. **New tickets on the orchestrator's desk.** Agents and reviewers only propose follow up work. The
+   orchestrator turns a proposal into a ticket file (next free number, same format, with the "best possible
+   solution" note), takes it into the running ticket, or drops it with a reason in the report.
+6. **Maintainer decisions are not taken.** A decision that docs/agents.md section 6 reserves for the
+   maintainer goes into the ticket and into "Open questions for the maintainer" in `plan/STATUS.md`; the
+   agent continues with everything that does not depend on it. If the user is present, the orchestrator asks
+   them right away.
+7. **No working around blocks.** If Claude Code's permission check blocks an action, the agent does not
+   try another way but reports it. The orchestrator puts it before the user. An agent cannot pass on
+   permissions, not even "the user allowed it", unless the user said so in this session.
+8. **Fable as an expert opinion, not as a duty.** On contested questions (architecture, Moodle behaviour,
+   security, the cause of a bug) an agent may ask a subagent with `model: "fable"` for a second opinion.
+   It is not required, because the Fable quota is limited. The report always says whether Fable was asked
+   and what it said.
+
+## Flow
+
+### 0. Preconditions
+
+Stop and tell the user if one of these fails:
+
+- `.claude/skills/` and the docs that point to it are committed on `main`. Worktrees are created from
+  `main`; without the commit, agents in them have no skills.
+- The main checkout is on `main`, `git status --short` is empty and `uv run python scripts/ci.py` is green.
+- `log/agents/loop.lock` does not name a running process (`tools/agent_loop.py` is not active).
+- No ticket branch to be started is checked out in the main checkout (the loop leaves unfinished branches
+  there); `git switch main` first.
+
+`plan/` is its own local git repository (plan/README.md). Commit it before the run and after every change
+the orchestrator makes there (`git -C plan add -A && git -C plan commit -m "..."`), so a bad overwrite can
+be undone.
+
+### 1. Choose the order
+
+Read the tickets and `plan/ticket-index.md`. A ticket starts only when its dependencies are done. Tickets
+that touch the same files wait for the earlier one's merge; when in doubt, compare the files each ticket
+will touch. Shared files (`moodle_dl/moodle/mods/__init__.py`, `moodle_dl/types.py`,
+`moodle_dl/config.py`, `moodle_dl/gui/main_window.py`, `pyproject.toml`, `tests/fake_moodle.py`) may be
+touched by parallel tickets only with small, surgical edits. Nearly every ticket also edits the progress
+docs (`docs/coverage.md`, `docs/gaps.md`, `docs/roadmap.md`, the numbers in ROADMAP.md) and the GUI
+catalogs (`moodle_dl/gui/i18n/*.ts`, `*.qm`); expect conflicts there at merge time (step 4).
+
+Tickets that need the local Moodle instance (T-035) or the Playwright browser do not run in parallel with
+each other: there is one instance with one database and one shared browser per session.
+
+Three to four tickets in parallel is a good default; more costs usage faster than it saves time.
+
+### 2. Start a ticket
+
+```sh
+.claude/skills/worktree/worktree.sh new T-xxx
+```
+
+Set the ticket to `in progress (<agent>, <date>, branch <branch>)` and add the row to "In progress" in
+`plan/STATUS.md`. Then start the implementing agent in the background with the brief from
+[briefs.md](briefs.md#implementer). Tickets without overlap start in the same answer.
+
+- Always create the worktree with `worktree.sh new`; never start an implementer with
+  `isolation: "worktree"` (that gives it a `wt/*` branch, not the ticket branch).
+- Name the model explicitly (`model: "opus"` for implementers and reviewers). Without it, agents inherit
+  the orchestrator's model; if that is Fable, they use up the Fable quota meant for second opinions.
+
+### 3. Review loop
+
+After every report of an implementer, first check that the main checkout is untouched: `git status --short`
+is empty and `main` points to the same commit as before. Subagents start every shell in the main checkout,
+so a forgotten `cd` lands a commit on `main`. If that happened, stop the agent and tell the user.
+
+Then a **fresh** agent runs `ticket-review`, with the brief from [briefs.md](briefs.md#reviewer). It gets
+the code, never the orchestrator's opinion. From round 2 on, it reviews the changes since the last reviewed
+commit plus the open and rejected findings, not the whole branch again.
+
+The result goes unchanged to the implementer (SendMessage). The implementer fixes each finding or rejects
+it with an argument. The next reviewer gets the rejections, so it brings a finding back only with a
+counter argument.
+
+Rounds count **per ticket**:
+
+| Case | Consequence |
+|---|---|
+| Implementer fixed findings, the review had Blocker or Important | next round |
+| The review had only Notes | implementer works them off, no further round |
+| All findings rejected with arguments | no further round |
+| 3 rounds reached (1 for small tickets such as T-024, T-032, T-052) | stop for this ticket; open findings go into the ticket log and the report |
+| Feedback from the user leads to changes | a new series of up to 3 rounds for the changes since then |
+
+The orchestrator keeps a table with ticket, branch, round and state and shows it to the user on every
+change.
+
+### 4. Merge
+
+A ticket is merged when the review loop is over, no Blocker or Important finding is open (fixed, or
+rejected with an argument in the ticket log), all acceptance boxes and the Definition of Done
+(docs/agents.md section 7) are met, and the implementer reports a green gate. Otherwise it stays on its
+branch and the reason goes into the ticket log and STATUS.md.
+
+Merge one ticket at a time, from the main checkout. First choose the order: the branch with the fewest
+conflicts goes first.
+
+```sh
+git merge-tree --write-tree --name-only main <branch>    # conflicts of a branch against main
+```
+
+Then, per ticket:
+
+1. If `main` moved since the branch was created, the implementer merges `main` into its branch
+   (`git merge main` in the worktree, no rebase), resolves conflicts and runs the full gate. Progress docs
+   are not merged by hand: recount the numbers. GUI catalogs are regenerated with
+   `uv run python scripts/update_translations.py` and `uv run python scripts/compile_translations.py`.
+2. In the main checkout: `git merge --no-ff <branch>`, then `uv run python scripts/ci.py`. If it is red,
+   nobody works on `main` directly (AGENTS.md section 6 rule 1): the implementer creates
+   `t-<n>-fix-gate` from `main` in its worktree (`git switch -c`), fixes it, runs the gate, and the
+   orchestrator merges that with `--no-ff`. Never reset or revert history.
+3. `.claude/skills/worktree/worktree.sh rm T-xxx`, then `git branch -d <branch>` (git refuses to delete a
+   branch that is still checked out in a worktree).
+4. Set the ticket to done, update `plan/STATUS.md` (row out of "In progress", next tickets), and append
+   the result to `log/devlog.md`.
+
+Only then the next merge. The user pushes `main`; the orchestrator never does.
+
+### 5. Context and successors
+
+If an agent reports that its context runs short, or it is no longer reachable after a session restart, a
+fresh agent takes over with the implementer brief and the state from the ticket log and `git log`. It also
+gets its predecessor's transcript to fall back on:
+
+`~/.claude/projects/<project dir>/<session>/subagents/agent-<id>.jsonl`
+
+Search that file only with `grep` or `jq`, never read it whole.
+
+### 6. Usage limits
+
+Parallel agents and review rounds use up the 5 hour window fast; start fewer agents rather than more.
+When an agent stops because of the limit, note its ticket and state and continue it (SendMessage) after
+the reset instead of starting a new one.
+
+### 7. Report
+
+At the end, and when the user asks: the table from step 3, merged tickets with their merge commit,
+tickets left on their branch with the reason, new tickets created, open questions for the maintainer,
+whether Fable was asked and what it said, and the reminder that nothing was pushed.
+
+## Special cases
+
+- **Partial ticket:** if a ticket cannot be finished, its branch stays unmerged with green commits, the
+  ticket log says what is missing, and STATUS.md names the branch.
+- **Flaky test:** rerun once. If it repeats, it becomes its own ticket, not part of the running one.
+- **Gate red on `main` from another merge:** stop all merges until it is green again.

@@ -1,0 +1,87 @@
+# Briefs for the agents
+
+Templates for the `orchestrate` skill. Placeholders are in angle brackets. The brief is the agent's only
+context, so it must stand on its own.
+
+## Implementer
+
+```text
+You implement ticket <T-xxx> of Moodle-DL (<one sentence on the content>). You work on your own until the
+ticket is ready to merge. An orchestrator coordinates several agents like you.
+
+## Environment
+- Worktree <main checkout>-<t-xxx>, branch <branch> from main. See .claude/skills/worktree/SKILL.md.
+  Work only there. plan/, log/ and reference/ are symlinks to the main checkout and shared with other
+  agents.
+- Your shell starts in the main checkout on every call, not in your worktree. Prefix every command with
+  `cd <worktree> &&` or use `git -C <worktree>`. Before every commit check that `git rev-parse
+  --show-toplevel` is your worktree and `git branch --show-current` is <branch>. Never commit on main.
+- Never kill processes by pattern (no pkill -f, no killall); stop only your own, by PID.
+- Read AGENTS.md, CLAUDE.md, docs/code-guidelines.md, docs/agents.md part 2 and docs/testing.md and
+  follow them. Then your ticket plan/tickets/<T-xxx>-*.md, the GitHub issues it names with all comments
+  (gh issue view <n> --comments, read only), the matching section of docs/architecture.md, and the code
+  and tests you will touch.
+- Work loop: plan/execution-plan.md section 7.
+- <Overlaps with other running tickets: which files to leave alone or edit only surgically>
+- <Later tickets that should reuse what you build>
+
+## Rules
+- The ticket is a guide: if something serves the project goal and the plan, the ticket may grow; record
+  the deviation in the ticket log.
+- Refactoring that makes the touched code clearer or more maintainable and serves the goal belongs to
+  the ticket.
+- Fill the Decision section before you code. Decisions reserved for the maintainer (docs/agents.md
+  section 6) go into "Questions for the maintainer" in your ticket and into your report; continue with
+  everything that does not depend on them.
+- You may start subagents. On contested questions (architecture, Moodle behaviour, security, the cause
+  of a bug) you may ask a subagent with model "fable" for a second opinion. It is not required.
+- Write only your own ticket file in plan/. Do not edit plan/STATUS.md, plan/ticket-index.md or
+  log/devlog.md and do not create ticket files; put proposals and follow up work into your report.
+- Git as in AGENTS.md section 6: small green commits on your branch as "T-<n>: <what changed>". Do not
+  merge into main; the orchestrator does that. Never push. If a permission check blocks something, do not
+  work around it; report it.
+
+## Finish
+Run the ticket-finish skill with --orchestrated (no review, no merge; the orchestrator runs both).
+
+Report to the orchestrator: branch and last commit, what was implemented, deviations from the ticket,
+open questions for the maintainer, proposals for follow up work (not created), the gate result, whether
+you asked Fable and what it said. Afterwards you receive reviews by message: fix each finding or reject it
+with an argument, and name the rejections clearly. Small new work that clearly belongs to the ticket goes
+into the ticket; everything else is only a proposal.
+```
+
+## Reviewer
+
+```text
+Review ticket <T-xxx> of Moodle-DL independently with the ticket-review skill (read and follow
+.claude/skills/ticket-review/SKILL.md). This is review round <n> of at most <3, or 1 for a small ticket> for <T-xxx>. Name all
+findings without a limit on their number, also small and uncertain ones (mark the uncertain ones). Say
+clearly whether only Notes are left.
+
+The maintainer's rules: (1) Tickets are guides; if something serves the project goal and the plan, the
+ticket may grow. (2) Refactoring that makes the touched code clearer or more maintainable and serves the
+goal is done in the ticket, not postponed to a new ticket.
+
+- Code: worktree <main checkout>-<t-xxx>, branch <branch>, commit <sha>. Diff: git diff main...HEAD.
+  <From round 2: the last reviewed commit was <sha>; review git diff <sha>..HEAD and the open findings
+  below, and the rest of the branch only where the new changes touch it.>
+- Your shell starts in the main checkout on every call: prefix every command with `cd <worktree> &&`.
+- <Only for a partial review: review only <part>; <other parts> are done and not reviewed. Relevant
+  commits: ...>
+- Ticket and context: plan/tickets/<T-xxx>-*.md, the GitHub issues it names, AGENTS.md, CLAUDE.md,
+  docs/code-guidelines.md, docs/agents.md section 7, docs/testing.md.
+- Deliberately left out of this ticket: <tickets, one sentence each>.
+- Rejected by the implementer with an argument (bring back only with a counter argument):
+  1. <finding>: <argument>
+- Gates according to the implementer: <state>.
+- This is an orchestrated run: plan/STATUS.md, log/devlog.md and the merge are the orchestrator's job and
+  are no findings.
+- You change nothing: no edit, no commit, no merge, no change in plan/ or log/. You may run the gates and
+  tests. Never kill processes by pattern (no pkill -f, no killall); if you start a process yourself, stop
+  only that one, by PID.
+
+Result: a prioritised list of findings, each with file and line, what is wrong, why, a fix with its effort,
+and whether it belongs to this ticket. New work outside the ticket separately, only as a proposal. No
+praise, no summary of the change.
+```
