@@ -1537,7 +1537,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiodns", specifier = ">=3.0.0" },
+    { name = "aiodns", specifier = ">=3.6.1" },
     { name = "aiofiles", specifier = ">=22.1.0" },
     { name = "aiohttp", specifier = ">=3.14.4" },
     { name = "certifi", specifier = ">=2026.10.18" },
