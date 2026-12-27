@@ -12,10 +12,11 @@ concurrency:
 env:
   # The same coverage with much less overhead. Python 3.11 lacks it and uses the default.
   COVERAGE_CORE: sysmon
-  TEST_WORKERS: -n auto --dist worksteal -p tests.worker_exits
+  TEST_WORKERS: -v -n auto --dist worksteal -p tests.worker_exits -o faulthandler_timeout=60
 
 jobs:
   static:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     name: Import layers and writing style
     steps:
@@ -27,6 +28,7 @@ jobs:
 
   core-and-cli:
     name: Core and CLI (${{ matrix.os }}, Python ${{ matrix.python }})
+    timeout-minutes: 10
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -54,6 +56,7 @@ jobs:
 
   gui:
     name: GUI (${{ matrix.os }})
+    timeout-minutes: 10
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -81,6 +84,7 @@ jobs:
     # Runners are scarce: a job often waits longer than it runs, or gets no runner at all.
     if: github.event_name == 'push'
     name: Core, CLI and GUI (macos-latest)
+    timeout-minutes: 10
     runs-on: macos-latest
     env:
       QT_QPA_PLATFORM: offscreen
@@ -103,24 +107,30 @@ jobs:
           path: ui-shots
           if-no-files-found: ignore
 
-  measure:
-    name: Measure (Windows, ${{ matrix.drive }})
+  windows-hang:
+    name: Windows hang (${{ matrix.name }})
+    timeout-minutes: 10
     runs-on: windows-latest
-    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        drive: ["C", "D"]
+        include:
+          - name: workers without coverage
+            coverage: ""
+            core: sysmon
+          - name: workers with the default coverage core
+            coverage: --cov=moodle_dl
+            core: ctrace
+          - name: one process with the fast coverage core
+            coverage: --cov=moodle_dl -n 0
+            core: sysmon
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
       - run: uv sync
-      - run: uv run python scripts/measure_drives.py "$env:TEMP" "$env:RUNNER_TEMP"
-      - if: matrix.drive == 'C'
-        run: uv run pytest -p no:pytest-qt -m "not gui" --durations=40
-      - if: matrix.drive == 'D'
-        run: uv run pytest -p no:pytest-qt -m "not gui" --durations=40
+      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} ${{ matrix.coverage }}
         env:
           TMPDIR: ${{ runner.temp }}
+          COVERAGE_CORE: ${{ matrix.core }}
