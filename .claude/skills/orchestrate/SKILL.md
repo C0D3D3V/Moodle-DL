@@ -127,12 +127,15 @@ Rounds count **per ticket**:
 | Implementer fixed findings, the review had Blocker or Important | next round |
 | The review had only Notes | implementer works them off, no further round |
 | All findings rejected with arguments | no further round |
-| 3 rounds reached | the implementer fixes the open findings; the orchestrator checks the diff against each finding and merges; if the fixes are large (new logic, new files, more than a few lines per finding), one extra round with a fresh reviewer first |
+| 3 rounds reached | the implementer fixes the open findings; the orchestrator checks the diff against each finding |
+| The fixes after the last round bring new logic, new files or more than a few lines per finding, or decide what is deleted, moved or sent to a server | an extra round with a fresh reviewer, for these commits only; repeat until the fixes are small |
 | Feedback from the user leads to changes | a new series of up to 3 rounds for the changes since then |
 
 Small tickets (for example T-024, T-032, T-052) get one round, unless the change creates a new module
 or touches user data (downloaded files, the config, the database); then the normal limit holds. The
-heaviest bug often sits in a fix of a review finding, so do not cut rounds where data is at stake.
+heaviest bug often sits in a fix of a review finding, so do not cut rounds where data is at stake. Tell the
+implementer to keep fixes small, to look for the same fault in other places, and to give each fix a test that
+fails without it. Tell the reviewer to look for new faults in the fixes first.
 
 The report names every fix that only the orchestrator checked, without an independent reviewer.
 
@@ -165,6 +168,9 @@ Then, per ticket:
    `gh pr merge <n> --merge`, then in the main checkout `git pull --ff-only` and `uv run python scripts/ci.py`. If it
    is red, nobody works on `main` directly (AGENTS.md section 6 rule 1): the implementer fixes it on a new branch
    `t-<n>-fix-gate` from `main`, with a pull request of its own. Never reset or revert history.
+   Clean up (points 3 and 5) only after `gh pr view <n> --json state` says `MERGED` and `main` contains the
+   branch (`git merge-base --is-ancestor <branch> main`). A merge can fail although the CI is green, for example
+   because of a conflict with the ticket merged before.
 3. `python3 tools/moodle_instance.py --instance t-xxx down --delete-data` if the ticket had a Moodle instance
    (`status --all` lists them), `.claude/skills/worktree/worktree.sh rm T-xxx`, then `git branch -d <branch>` (git refuses to delete a
    branch that is still checked out in a worktree).
@@ -216,6 +222,10 @@ branches under AGENTS.md section 6 rule 7; implementers and reviewers never do.
 
 - Open a draft pull request when a ticket branch is pushed for the first time (`gh pr create --draft`). A ticket
   is merged only when the CI of its pull request is green and the user agreed (step 4).
+- The text of a pull request says only what changes for the reader and why. Review rounds, work in progress, the
+  order of merges and failures that come from elsewhere are internal: they go into the ticket log or the report to
+  the user. The draft state shows that work is unfinished. If a review leads to corrections or additions, add what
+  changed to the text or as a comment, without mentioning the review.
 - After a merge that makes a Dependabot PR superfluous: close it with a comment that names the
   commit (`gh pr close <n> --comment "..."`).
 - A ticket that comes from an issue: after its merge, comment on the issue what changed and that it comes
