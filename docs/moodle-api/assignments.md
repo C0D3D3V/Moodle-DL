@@ -275,5 +275,7 @@ Example output:
 `mod_assign_get_submission_status` triggers the event `feedback_viewed` when its answer contains `feedback`
 (`get_assign_feedback_status_renderable()` in `mod/assign/locallib.php`). `core_course_check_updates` (3.2) logs nothing
 and tells whether a new call is worth it. For an assignment it reports `submissions`, `grades` and `gradeitems` of the
-student. It does not report that a hidden grade becomes visible, or that another member of the group changed the
-submission.
+student. It does not report that a hidden grade becomes visible. If another member of the group hands in, Moodle touches
+the submission of the student only if not all members have to submit, and the grade item only if the assignment has a
+grade. `lastattempt.teamsubmission` is missing until somebody of the group has handed in; whether it is a group
+assignment tells `teamsubmission` in `mod_assign_get_assignments`.

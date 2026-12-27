@@ -155,3 +155,5 @@ To finally download all pages as a single html file you need to merge all pages 
 `mod_lesson_get_page_data` triggers `content_page_viewed` or `question_viewed` for each page, `mod_lesson_get_user_attempt`
 triggers nothing. `core_course_check_updates` (3.2) logs nothing either and reports changed `pages` and `answers`.
 Moodle checks deadline, password and time limit before it triggers the event, so a rejected call logs nothing.
+For a lesson the student never started it answers with the error `cannotfindtimer`. In a started lesson it also returns
+the pages the student has not reached yet. Pages without answers trigger no event.

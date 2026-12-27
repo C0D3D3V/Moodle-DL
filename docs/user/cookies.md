@@ -39,7 +39,15 @@ the feedback of an assignment, or at a page of a lesson. Both options are off by
 
 - Moodle-DL remembers what it read and asks again only when Moodle reports a change of the activity, for example a new
   grade or a corrected page. A run without changes logs nothing.
-- A change shortly before a run can be read twice.
+- If something changed less than a minute before a run, the next run reads it again.
+- A graded assignment and a group assignment without visible feedback are asked on every run, because Moodle does not
+  report when a teacher shows a hidden grade. Moodle logs a view only when there is feedback to see.
+- Not noticed until something else changes: feedback without a grade that was hidden and is shown later, and files that
+  another member of your group changes after you got feedback.
+- A lesson is read only if you have started it, but then with all its pages, also those you have not reached yet.
+- What Moodle-DL remembers is stored in `moodle_state.db`: **texts of your submissions, feedback, grades and lesson
+  pages.** This also holds if `download_descriptions` is off and these texts are not in the download folder. Remember
+  that before you share this file. Answers that were not used for a year are removed.
 - If your Moodle can not say whether an activity changed (before Moodle 3.2, or if the site does not allow the question),
   it is read only once, and later feedback does not arrive. The log then lists the ids of these activities.
 

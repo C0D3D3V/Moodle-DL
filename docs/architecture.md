@@ -16,13 +16,16 @@ moodle_dl/
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
   logging_setup.py        L0  log handlers, verbosity, censoring of secrets in everything that is logged
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5), change detection
+  answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
+  sqlite_transaction.py   L0  commit, roll back and close, for both
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
     page_guard.py             which URLs may be requested, so that no request logs a view
     pluginfile.py             recognises a file of Moodle by its address
     activity_updates.py       asks Moodle which activities changed since a time
-    remembered_answers.py     keeps the answers of web service functions that log a view, calls them only after a change
+    answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
+    remembered_answers.py     calls web service functions that log a view only after a change
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     mods/                     one class per activity type (assign, book, calendar, data, folder,
