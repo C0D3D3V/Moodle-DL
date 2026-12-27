@@ -1,5 +1,3 @@
-from typing import List
-
 from moodle_dl.downloader.task import Task
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.types import Course
@@ -8,7 +6,7 @@ from moodle_dl.utils import PathTools as PT
 
 
 class ConsoleService(NotificationService):
-    def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
+    def notify_about_changes_in_moodle(self, changes: list[Course]) -> None:
         """
         Creates a terminal output about the downloaded changes.
         @param changes: A list of changed courses with changed files.
@@ -51,7 +49,7 @@ class ConsoleService(NotificationService):
     def notify_about_error(self, error_description: str):
         Log.error(f'The following error occurred during execution:\n{error_description}')
 
-    def notify_about_failed_downloads(self, failed_downloads: List[Task]):
+    def notify_about_failed_downloads(self, failed_downloads: list[Task]):
         if len(failed_downloads) > 0:
             print('')
             Log.warning(

@@ -1,5 +1,3 @@
-from typing import Dict, List
-
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
 from moodle_dl.types import Course, File
@@ -16,8 +14,8 @@ class FolderMod(MoodleMod):
         return True
 
     async def real_fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
         folders = (
             await self.client.async_post(
                 'mod_folder_get_folders_by_courses', self.get_data_for_mod_entries_endpoint(courses)

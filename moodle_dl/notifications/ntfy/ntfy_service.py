@@ -1,5 +1,4 @@
 import logging
-from typing import List
 
 import moodle_dl.notifications.ntfy.ntfy_formatter as NF
 from moodle_dl.downloader.task import Task
@@ -12,7 +11,7 @@ class NtfyService(NotificationService):
     CHANNEL = 'ntfy'
     REQUIRED_KEYS = ('topic',)
 
-    def _send_messages(self, messages: List[str]):
+    def _send_messages(self, messages: list[str]):
         """
         Sends an message
         """
@@ -20,7 +19,7 @@ class NtfyService(NotificationService):
         ntfy_shooter = NtfyShooter(self.channel_config["topic"], self.channel_config.get("server"))
         self._send_each(lambda message: ntfy_shooter.send(**message), messages)
 
-    def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
+    def notify_about_changes_in_moodle(self, changes: list[Course]) -> None:
         """
         Sends out a notification about the downloaded changes.
         @param changes: A list of changed courses with changed files.
@@ -38,7 +37,7 @@ class NtfyService(NotificationService):
         @param error_description: The error object.
         """
 
-    def notify_about_failed_downloads(self, failed_downloads: List[Task]):
+    def notify_about_failed_downloads(self, failed_downloads: list[Task]):
         """
         Sends out an message about failed download if configured to send out error messages.
         @param failed_downloads: A list of failed Tasks.

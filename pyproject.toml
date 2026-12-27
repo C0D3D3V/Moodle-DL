@@ -94,9 +94,7 @@ extend-exclude = ["moodle_dl/moodle/moodle_constants.py"]
 select = ["E", "W", "F", "I", "UP", "B", "C4", "A", "PIE", "G"]
 # E203/E266 were ignored under flake8; E203 is also recommended off for the formatter.
 # (flake8's W503 has no Ruff equivalent: Ruff never warns on line breaks before operators.)
-# UP006, UP007, UP035 and UP045 (annotations as list[str] and X | None) are off until their cleanup, which
-# touches most modules, lands as its own change.
-ignore = ["E203", "E266", "UP006", "UP007", "UP035", "UP045"]
+ignore = ["E203", "E266"]
 
 [tool.ruff.lint.flake8-bugbear]
 # QModelIndex() is the mandatory default in PySide6 model overrides (rowCount, etc.);

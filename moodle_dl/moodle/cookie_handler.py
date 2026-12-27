@@ -1,6 +1,5 @@
 import logging
 import os
-from typing import Dict
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
@@ -22,7 +21,7 @@ class CookieHandler:
 
         self.moodle_test_url = self.client.url_base
 
-    def fetch_autologin_key(self, privatetoken: str) -> Dict[str, str]:
+    def fetch_autologin_key(self, privatetoken: str) -> dict[str, str]:
         if self.version < 2016120500:  # 3.2
             return None
 

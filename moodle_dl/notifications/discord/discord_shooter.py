@@ -1,5 +1,4 @@
 import json
-from typing import Dict, List
 from urllib.parse import urlsplit
 
 from requests.exceptions import RequestException
@@ -31,7 +30,7 @@ class DiscordShooter:
             }
         )
 
-    def send(self, embeds: List):
+    def send(self, embeds: list):
         self.send_data(
             {
                 'embeds': embeds,
@@ -40,7 +39,7 @@ class DiscordShooter:
             }
         )
 
-    def send_data(self, data: Dict):
+    def send_data(self, data: dict):
 
         session = SslHelper.custom_requests_session(
             skip_cert_verify=False, allow_insecure_ssl=False, use_all_ciphers=False

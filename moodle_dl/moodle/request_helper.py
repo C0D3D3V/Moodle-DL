@@ -5,7 +5,7 @@ import os
 import sys
 import urllib
 from time import sleep
-from typing import Any, Dict
+from typing import Any
 
 import aiohttp
 import requests
@@ -65,7 +65,7 @@ class RequestHelper:
             with open(self.log_responses_to, 'w', encoding='utf-8') as response_log_file:
                 response_log_file.write('JSON Log:\n\n')
 
-    def post_URL(self, url: str, data: Dict[str, str] = None, cookie_jar_path: str = None):
+    def post_URL(self, url: str, data: dict[str, str] = None, cookie_jar_path: str = None):
         """
         Sends a POST request to a specific URL, including saving of cookies in cookie jar.
         @param url: The url to which the request is sent. (the moodle base url is not added to the given URL)
@@ -129,7 +129,7 @@ class RequestHelper:
 
         return response, session
 
-    async def async_post(self, function: str, data: Dict[str, str] = None, timeout: int = 60) -> Dict:
+    async def async_post(self, function: str, data: dict[str, str] = None, timeout: int = 60) -> dict:
         """
         Sends async a POST request to the REST endpoint of the Moodle system
         @param function: The Web service function to be called.
@@ -192,7 +192,7 @@ class RequestHelper:
 
         return resp_json
 
-    def post(self, function: str, data: Dict[str, str] = None, timeout: int = 60) -> Dict:
+    def post(self, function: str, data: dict[str, str] = None, timeout: int = 60) -> dict:
         """
         Sends a POST request to the REST endpoint of the Moodle system
         @param function: The Web service function to be called.
@@ -239,7 +239,7 @@ class RequestHelper:
 
         return json_result
 
-    def log_response(self, function: str, data: Dict[str, str], url: str, json_result: Dict):
+    def log_response(self, function: str, data: dict[str, str], url: str, json_result: dict):
         if self.opts.log_responses and function not in ['tool_mobile_get_autologin_key']:
             with open(self.log_responses_to, 'a', encoding='utf-8') as response_log_file:
                 response_log_file.write(f'URL: {url}\n')
@@ -275,7 +275,7 @@ class RequestHelper:
 
         return data
 
-    def get_login(self, data: Dict[str, str]) -> object:
+    def get_login(self, data: dict[str, str]) -> object:
         """
         Sends a POST request to the login endpoint of the Moodle system to
         obtain a token in JSON format.
@@ -310,7 +310,7 @@ class RequestHelper:
                 + f'\nResponse: {response.text}'
             )
 
-    def _initial_parse(self, response, url: str, data: Dict) -> object:
+    def _initial_parse(self, response, url: str, data: dict) -> object:
         """
         The first time parsing the result of a REST request.
         It is checked for known errors.
@@ -335,7 +335,7 @@ class RequestHelper:
         self.check_json_for_moodle_error(resp_json, url, data)
         return resp_json
 
-    def log_failed_request(self, url: str, data: Dict):
+    def log_failed_request(self, url: str, data: dict):
         if data is not None and isinstance(data, dict):
             data = data.copy()
             for censor in ['privatetoken', 'password', 'wstoken']:
@@ -343,7 +343,7 @@ class RequestHelper:
                     data[censor] = 'censored'
         logging.debug('Details about the failed request:\nURL: %s\nBody: %s', url, data)
 
-    def check_json_for_moodle_error(self, resp_json: Dict, url: str, data: Dict):
+    def check_json_for_moodle_error(self, resp_json: dict, url: str, data: dict):
         # Check for known errors
         if 'error' in resp_json:
             self.log_failed_request(url, data)

@@ -29,7 +29,6 @@ import urllib.request
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
 
 import yt_dlp
 from werkzeug import Request, Response
@@ -54,10 +53,10 @@ EXTERNAL_HTML = b'<html><head><title>Article</title></head><body><p>No video her
 @dataclass
 class Scenario:
     resource_files: int = 0
-    pages: List[Dict] = field(default_factory=list)
-    forums: List[Dict] = field(default_factory=list)
-    assignments_by_course: Dict[int, List[Dict]] = field(default_factory=dict)
-    submission_urls: Dict[int, str] = field(default_factory=dict)
+    pages: list[dict] = field(default_factory=list)
+    forums: list[dict] = field(default_factory=list)
+    assignments_by_course: dict[int, list[dict]] = field(default_factory=dict)
+    submission_urls: dict[int, str] = field(default_factory=dict)
     external_links: int = 0
 
     def summary(self) -> str:
@@ -110,7 +109,7 @@ def build_scenario(
     return scenario
 
 
-def page_module(scenario: Scenario, course_id: int, module_id: int, instance_id: int, external_base: str) -> Dict:
+def page_module(scenario: Scenario, course_id: int, module_id: int, instance_id: int, external_base: str) -> dict:
     links = (
         f'<p>See <a href="{external_base}/external/c{course_id}/article.html">the article</a>'
         f' and <a href="{external_base}/external/c{course_id}/handout.pdf">the handout</a>.</p>'
@@ -131,7 +130,7 @@ def page_module(scenario: Scenario, course_id: int, module_id: int, instance_id:
     return {'id': module_id, 'name': 'Reading list', 'modname': 'page', 'url': '', 'contents': []}
 
 
-def url_module(module_id: int, external_url: str) -> Dict:
+def url_module(module_id: int, external_url: str) -> dict:
     return {
         'id': module_id,
         'name': 'Reading',
@@ -141,14 +140,14 @@ def url_module(module_id: int, external_url: str) -> Dict:
     }
 
 
-def forum_module(scenario: Scenario, course_id: int, module_id: int, instance_id: int) -> Dict:
+def forum_module(scenario: Scenario, course_id: int, module_id: int, instance_id: int) -> dict:
     scenario.forums.append(
         {'id': instance_id, 'cmid': module_id, 'course': course_id, 'name': 'Announcements', 'intro': ''}
     )
     return {'id': module_id, 'name': 'Announcements', 'modname': 'forum', 'url': '', 'contents': []}
 
 
-def assign_module(site: FakeMoodle, scenario: Scenario, course_id: int, module_id: int, instance_id: int) -> Dict:
+def assign_module(site: FakeMoodle, scenario: Scenario, course_id: int, module_id: int, instance_id: int) -> dict:
     scenario.assignments_by_course.setdefault(course_id, []).append(
         {'id': instance_id, 'cmid': module_id, 'name': 'Exercise 1', 'intro': '', 'introattachments': []}
     )
@@ -237,10 +236,10 @@ class RequestCounter:
     handshake_seconds: float = 0.0
     site: FakeMoodle = None
     requests: Counter = field(default_factory=Counter)
-    connections: Set[Tuple[str, int]] = field(default_factory=set)
+    connections: set[tuple[str, int]] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def take_stats(self) -> Dict:
+    def take_stats(self) -> dict:
         with self.lock:
             stats = {
                 'ws_calls': Counter(call.get('wsfunction', '') for call in self.site.calls),
@@ -288,7 +287,7 @@ def external_response(path: str) -> Response:
     return Response(EXTERNAL_HTML, content_type='text/html; charset=utf-8')
 
 
-def serve_fake_site(settings: Dict, ready) -> None:
+def serve_fake_site(settings: dict, ready) -> None:
     """Build the scenario and serve it until the process is terminated.
 
     The IPv6 wildcard also accepts 127.0.0.1, which gives two host names on one port: 127.0.0.1 for Moodle
@@ -317,7 +316,7 @@ def serve_fake_site(settings: Dict, ready) -> None:
     server.serve_forever()
 
 
-def take_server_stats(base_url: str) -> Dict:
+def take_server_stats(base_url: str) -> dict:
     "Return what the server counted since the last call and reset its counters."
     with urllib.request.urlopen(base_url.rstrip('/') + STATS_PATH, timeout=30) as response:
         return json.loads(response.read())
@@ -360,7 +359,7 @@ class SyncResult:
         return self.fetch_seconds + self.download_seconds
 
 
-def run_sync(workdir: Path, base_url: str, usage: YoutubeDlUsage, extra_args: List[str], profile_top: int):
+def run_sync(workdir: Path, base_url: str, usage: YoutubeDlUsage, extra_args: list[str], profile_top: int):
     take_server_stats(base_url)
     usage.instances, usage.construct_seconds = 0, 0.0
     opts = make_opts(workdir, *extra_args)
@@ -402,8 +401,8 @@ def run_sync(workdir: Path, base_url: str, usage: YoutubeDlUsage, extra_args: Li
 
 
 def run_first_and_second_sync(
-    base_url: str, usage: YoutubeDlUsage, extra_args: List[str], parent_dir: str, profile_top: int
-) -> Tuple[SyncResult, SyncResult]:
+    base_url: str, usage: YoutubeDlUsage, extra_args: list[str], parent_dir: str, profile_top: int
+) -> tuple[SyncResult, SyncResult]:
     with tempfile.TemporaryDirectory(prefix='moodle-dl-bench-', dir=parent_dir) as temp_dir:
         workdir = Path(temp_dir)
         write_config(

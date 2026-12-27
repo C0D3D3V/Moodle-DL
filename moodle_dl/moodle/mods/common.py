@@ -2,7 +2,6 @@ import asyncio
 import logging
 import math
 from abc import ABCMeta, abstractmethod
-from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.request_helper import RequestHelper
@@ -25,7 +24,7 @@ class MoodleMod(metaclass=ABCMeta):
         request_helper: RequestHelper,
         moodle_version: int,
         user_id: int,
-        last_timestamps: Dict[str, Dict[int, int]],
+        last_timestamps: dict[str, dict[int, int]],
         config: ConfigHelper,
     ):
         """
@@ -50,8 +49,8 @@ class MoodleMod(metaclass=ABCMeta):
         # (do not only filter "deleted" mod files but all?)
 
     async def fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
         if self.version < self.MOD_MIN_VERSION:
             return {}
 
@@ -59,7 +58,7 @@ class MoodleMod(metaclass=ABCMeta):
         logging.info('Loaded all %s', self.MOD_PLURAL_NAME)
         return result
 
-    def get_indexed_ids_of_mod_instances(self, mod_instances: Dict[int, Dict[int, Dict]]):
+    def get_indexed_ids_of_mod_instances(self, mod_instances: dict[int, dict[int, dict]]):
         """
         @param mod_instances: Dictionary of all mod instanced, indexed by courses, then module id
         """
@@ -71,7 +70,7 @@ class MoodleMod(metaclass=ABCMeta):
                 idx += 1
         return mod_instances_ids
 
-    def get_data_for_mod_entries_endpoint(self, courses: List[Course]):
+    def get_data_for_mod_entries_endpoint(self, courses: list[Course]):
         # Create a dictionary with all the courses we want to request
         course_ids = {}
         for idx, course in enumerate(courses):
@@ -80,15 +79,15 @@ class MoodleMod(metaclass=ABCMeta):
 
     @abstractmethod
     async def real_fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
         """
         Fetches the mod entries for all courses
         @return: Dictionary of all course modules of that mod type, indexed by course id, then course module id
         """
 
     @staticmethod
-    def set_props_of_file(file_dict: Dict, **props):
+    def set_props_of_file(file_dict: dict, **props):
         for prop, value in props.items():
             if (
                 file_dict.get(prop) is not None
@@ -100,12 +99,12 @@ class MoodleMod(metaclass=ABCMeta):
             file_dict[prop] = value
 
     @classmethod
-    def set_props_of_files(cls, files: List[Dict], **props):
+    def set_props_of_files(cls, files: list[dict], **props):
         for file_dict in files:
             cls.set_props_of_file(file_dict, **props)
 
     @staticmethod
-    def set_base_file_path_of_file(file_dict: Dict, base_file_path: str):
+    def set_base_file_path_of_file(file_dict: dict, base_file_path: str):
         old_file_path = file_dict.get('filepath')
         if old_file_path is not None and old_file_path != '/':
             file_dict['filepath'] = PT.make_path(base_file_path, old_file_path.strip('/'))
@@ -113,12 +112,12 @@ class MoodleMod(metaclass=ABCMeta):
             file_dict['filepath'] = base_file_path
 
     @classmethod
-    def set_base_file_path_of_files(cls, files: List[Dict], base_file_path: str):
+    def set_base_file_path_of_files(cls, files: list[dict], base_file_path: str):
         for file_dict in files:
             cls.set_base_file_path_of_file(file_dict, base_file_path)
 
     @classmethod
-    async def run_async_load_function_on_mod_entries(cls, entries: Dict[int, Dict[int, Dict]], load_function):
+    async def run_async_load_function_on_mod_entries(cls, entries: dict[int, dict[int, dict]], load_function):
         """
         Runs a load function on every module in a given entries list
         @param entries: Dictionary of all module entries, indexed by courses, then module id
@@ -164,11 +163,11 @@ class MoodleMod(metaclass=ABCMeta):
     @classmethod
     async def run_async_collect_function_on_list(
         cls,
-        entries: List[Dict],
+        entries: list[dict],
         collect_function,
         collect_kind: str,
-        format_mapping: Dict,
-    ) -> List[Dict]:
+        format_mapping: dict,
+    ) -> list[dict]:
         "Runs a collect function on every entry in a given entries list"
         total_entries = len(entries)
         if total_entries == 0:
@@ -208,7 +207,7 @@ class MoodleMod(metaclass=ABCMeta):
         return result
 
     @staticmethod
-    def get_module_in_core_contents(course_id: int, module_id: int, core_contents: Dict[int, List[Dict]]) -> Dict:
+    def get_module_in_core_contents(course_id: int, module_id: int, core_contents: dict[int, list[dict]]) -> dict:
         course_section = core_contents.get(course_id, [])
         for section in course_section:
             for module in section.get('modules', []):
@@ -217,7 +216,7 @@ class MoodleMod(metaclass=ABCMeta):
         return {}
 
     @staticmethod
-    def add_module(result: Dict, course_id: int, module_id: int, module: Dict):
+    def add_module(result: dict, course_id: int, module_id: int, module: dict):
         if course_id not in result:
             result[course_id] = {}
         if module_id in result[course_id]:

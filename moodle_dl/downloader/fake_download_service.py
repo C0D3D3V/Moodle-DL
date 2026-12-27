@@ -2,7 +2,6 @@ import logging
 import os
 import platform
 from pathlib import Path
-from typing import List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
@@ -17,7 +16,7 @@ class FakeDownloadService:
     This way a local database of Moodle's current files can be created without actually downloading the files.
     """
 
-    def __init__(self, courses: List[Course], config: ConfigHelper, opts: MoodleDlOpts, database: StateRecorder):
+    def __init__(self, courses: list[Course], config: ConfigHelper, opts: MoodleDlOpts, database: StateRecorder):
         self.courses = courses
         self.opts = opts
         self.config = config
