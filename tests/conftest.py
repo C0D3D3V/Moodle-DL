@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +26,20 @@ def _serve_until_stopped(server: HTTPServer) -> None:
 
 # By default a server needs up to half a second to stop, and many tests start one of their own.
 HTTPServer.thread_target = _serve_until_stopped
+
+_connect_to_database = sqlite3.connect
+
+
+def _connect_without_waiting_for_the_disk(*args, **kwargs) -> sqlite3.Connection:
+    connection = _connect_to_database(*args, **kwargs)
+    # A damaged or locked database fails in the code under test, not here.
+    with contextlib.suppress(sqlite3.Error):
+        connection.execute('PRAGMA synchronous = OFF')
+    return connection
+
+
+# Waiting only protects from a power failure. On Windows the tests would spend most of their time on it.
+sqlite3.connect = _connect_without_waiting_for_the_disk
 
 
 @pytest.fixture(scope='session')
