@@ -127,7 +127,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | COV-91 | Moved and renamed items are detected | partial | T-011, #186 |
 | COV-92 | Size known before download | partial (Moodle files only) | T-013, #209 |
 | COV-93 | Incremental check instead of full rescan | missing | T-034 |
-| COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site; exception: the opt in of COV-32). Two web service functions still log one on every sync, if submissions or lessons are switched on | T-065, T-004 |
+| COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site, and the event log and completion table of a real Moodle 4.5 and 5.3; exception: the opt in of COV-32). Two web service functions still log one on every sync, if submissions or lessons are switched on | T-065, T-004 |
 
 ## Revision history
 
