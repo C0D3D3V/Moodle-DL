@@ -644,19 +644,27 @@ class StateRecorder:
     def store_updated_links(self, saved_to_paths: Iterable[str], last_move_id: int):
         "The links of these documents are current up to the move."
         with self._transaction() as cursor:
-            cursor.executemany(
-                'INSERT OR REPLACE INTO documents_with_updated_links (saved_to, move_id) VALUES (?, ?);',
-                [(saved_to, last_move_id) for saved_to in saved_to_paths],
-            )
+            self._store_updated_links(cursor, saved_to_paths, last_move_id)
 
-    def forget_moves_known_to_all_documents(self, first_needed_move_id: int | None):
-        "@param first_needed_move_id: The oldest move that a document does not know yet, None if there is none"
+    @contextmanager
+    def updating_links(self, saved_to: str, last_move_id: int) -> Iterator[None]:
+        "Change the document inside. A locked database fails before, and an error inside stores nothing."
         with self._transaction() as cursor:
-            if first_needed_move_id is None:
-                cursor.execute('DELETE FROM moves_with_outdated_links;')
-                cursor.execute('DELETE FROM documents_with_updated_links;')
-            else:
-                cursor.execute('DELETE FROM moves_with_outdated_links WHERE move_id < ?;', (first_needed_move_id,))
+            self._store_updated_links(cursor, [saved_to], last_move_id)
+            yield
+
+    @staticmethod
+    def _store_updated_links(cursor: sqlite3.Cursor, saved_to_paths: Iterable[str], last_move_id: int):
+        cursor.executemany(
+            'INSERT OR REPLACE INTO documents_with_updated_links (saved_to, move_id) VALUES (?, ?);',
+            [(saved_to, last_move_id) for saved_to in saved_to_paths],
+        )
+
+    def forget_moves_with_outdated_links(self):
+        "Only if the links of all documents are current"
+        with self._transaction() as cursor:
+            cursor.execute('DELETE FROM moves_with_outdated_links;')
+            cursor.execute('DELETE FROM documents_with_updated_links;')
 
     def get_ids_of_modules_with_logged_view(self) -> set[int]:
         "The course module ids whose page was opened, also if the download failed."
@@ -790,15 +798,18 @@ class StateRecorder:
 
     def modifie_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         with self._transaction() as cursor:
+            known_move = None
             if file.old_file is not None:
-                # The renamed old version has the links of the document at the path before.
                 cursor.execute(
-                    """INSERT OR REPLACE INTO documents_with_updated_links (saved_to, move_id)
-                    SELECT ?, move_id FROM documents_with_updated_links
+                    """SELECT move_id FROM documents_with_updated_links
                     WHERE saved_to = (SELECT saved_to FROM files WHERE file_id = ?);""",
-                    (file.old_file.saved_to, file.old_file.file_id),
+                    (file.old_file.file_id,),
                 )
+                known_move = cursor.fetchone()
             self._remember_outdated_links(cursor, moved_file)
+            if known_move is not None:
+                # The old version keeps its links, also if it could not be renamed and the new one has another path.
+                self._store_updated_links(cursor, [file.old_file.saved_to], known_move[0])
             data_new = {'course_id': course_id, 'course_fullname': course_fullname}
             data_new.update(file.getMap())
 

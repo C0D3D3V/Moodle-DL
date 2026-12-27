@@ -23,13 +23,14 @@ it is.
 
 Archives of older versions, where the move is missing in the database, are repaired when the file is found at its new
 path with the size and time Moodle lists. For generated pages, such as quiz attempts, the time and the name decide,
-because Moodle lists no size for them. If two files of one name moved to one folder, or the student changed the file, it
-is downloaded again. Copies that older versions downloaded twice stay, because nothing is deleted unasked.
+because Moodle lists no size for them. If two files of one name moved to one folder, or the student changed the moved
+file, it is downloaded again. Copies that older versions downloaded twice stay, because nothing is deleted unasked.
 
 Links in saved pages are updated at the end of a run. `moves_with_outdated_links` keeps the moves that at least one page
 lacks, and `documents_with_updated_links` up to which move a page is current. So an interrupted run or a page that is
 open in another program gets its links later, and no link follows a move twice. This rules out a repair from the paths
-alone, because a new file can be at the old path of a moved one.
+alone, because a new file can be at the old path of a moved one. A page that is missing during the sync, for example on
+a drive that is not connected, counts as removed and gets no links for the moves of that time.
 
 ## 2026-12-27: Saved pages lead to the downloaded files
 

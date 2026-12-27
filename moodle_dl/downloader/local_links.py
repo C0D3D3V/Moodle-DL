@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
@@ -79,11 +80,7 @@ class LocalLinks:
         outdated_documents = []
         for document in documents:
             try:
-                if self._update(document):
-                    changed += 1
-                    if self._all_moves:
-                        # At once, because a second update could follow a move that the new addresses already know.
-                        self._database.store_updated_links([document.saved_to], self._all_moves[-1].move_id)
+                changed += self._update(document)
             except _WriteProtectedError:
                 logging.debug('%r is write protected and keeps its addresses', document.path)
                 outdated_documents.append(document)
@@ -93,20 +90,19 @@ class LocalLinks:
                 logging.warning('The addresses in %r could not be changed to local files: %s', document.path, err)
                 outdated_documents.append(document)
         if self._all_moves:
-            self._forget_known_moves(documents, outdated_documents)
+            self._forget_moves_or_keep_for(outdated_documents, documents)
         return changed
 
-    def _forget_known_moves(self, documents: list[_Document], outdated_documents: list[_Document]) -> None:
+    def _forget_moves_or_keep_for(self, outdated_documents: list[_Document], documents: list[_Document]) -> None:
         if not outdated_documents:
-            self._database.forget_moves_known_to_all_documents(None)
+            self._database.forget_moves_with_outdated_links()
             return
+        # The others do not need to be parsed again while the moves are kept.
         outdated_paths = {document.saved_to for document in outdated_documents}
         self._database.store_updated_links(
             [document.saved_to for document in documents if document.saved_to not in outdated_paths],
             self._all_moves[-1].move_id,
         )
-        first_needed = min(self._last_known_moves.get(saved_to, 0) for saved_to in outdated_paths) + 1
-        self._database.forget_moves_known_to_all_documents(first_needed)
 
     def _get_moves_since(self, last_known_move_id: int) -> _Moves:
         if last_known_move_id not in self._moves_since:
@@ -146,7 +142,13 @@ class LocalLinks:
             return False
         if not os.access(_path_for_access(document.path), os.W_OK):
             raise _WriteProtectedError(document.path)
-        _replace_content(_path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
+        # Stored together, because a second update could follow a move that the new addresses already know.
+        with (
+            self._database.updating_links(document.saved_to, self._all_moves[-1].move_id)
+            if self._all_moves
+            else nullcontext()
+        ):
+            _replace_content(_path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
         return True
 
     def _may_name_a_copy(self, text: str) -> bool:

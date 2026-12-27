@@ -786,24 +786,16 @@ class PathTools:
         return str(config_dir)
 
     @classmethod
-    def get_numbered_path(cls, file_path: str, number: int) -> str:
-        "The name a file gets if the names with smaller numbers are taken. The number 0 is not visible."
+    def get_path_as_saved(cls, file_path: str) -> str:
+        "A file without an extension is saved with a dot at the end."
         destination, filename, file_extension = cls.get_path_parts(file_path)
-        suffix = f'_{number:02d}' if number > 0 else ''
-        return str(Path(destination) / f'{filename}{suffix}.{file_extension}')
+        return str(Path(destination) / f'{filename}.{file_extension}')
 
-    @staticmethod
-    def get_unused_filename(destination: str, filename: str, file_extension: str, start_clear=True):
-        count = 0
-        if start_clear:
-            new_file_path = str(Path(destination) / f'{filename}.{file_extension}')
-        else:
-            new_file_path = str(Path(destination) / f'{filename}_{count:02d}.{file_extension}')
-        while os.path.exists(new_file_path):
-            count += 1
-            new_file_path = str(Path(destination) / f'{filename}_{count:02d}.{file_extension}')
-
-        return new_file_path
+    @classmethod
+    def get_numbered_path(cls, file_path: str, number: int) -> str:
+        "The name a file gets if the names with smaller numbers are taken."
+        destination, filename, file_extension = cls.get_path_parts(file_path)
+        return str(Path(destination) / f'{filename}_{number:02d}.{file_extension}')
 
     @staticmethod
     def get_path_parts(file_path: str) -> PathParts:
@@ -817,9 +809,13 @@ class PathTools:
         return PathParts(destination, filename, file_extension)
 
     @classmethod
-    def get_unused_file_path(cls, file_path: str, start_clear=True):
-        destination, filename, file_extension = cls.get_path_parts(file_path)
-        return cls.get_unused_filename(destination, filename, file_extension, start_clear)
+    def get_unused_file_path(cls, file_path: str) -> str:
+        unused_path = cls.get_path_as_saved(file_path)
+        number = 0
+        while os.path.exists(unused_path):
+            number += 1
+            unused_path = cls.get_numbered_path(file_path, number)
+        return unused_path
 
     @classmethod
     def touch_file(cls, file_path: str):

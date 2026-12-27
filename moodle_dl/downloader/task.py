@@ -29,7 +29,7 @@ from yarl import URL
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
-from moodle_dl.downloader.stored_paths import StoredPaths
+from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
 from moodle_dl.types import (
@@ -99,7 +99,7 @@ class Task:
         # Asked before any task runs, because later another file can be at the old path.
         self._previous = stored_paths.claim_previous_place(
             file,
-            PT.get_numbered_path(str(Path(self.destination) / self._name_from_moodle()), 0)
+            PT.get_path_as_saved(str(Path(self.destination) / self._name_from_moodle()))
             if self._has_name_from_moodle()
             else None,
         )
@@ -604,7 +604,7 @@ class Task:
 
     async def _move_old_file_to_another_drive(self, old_path: str, wanted_path: str):
         self.file.saved_to = self.create_target_file(wanted_path)
-        await asyncio.to_thread(shutil.copy2, old_path, self.file.saved_to)
+        await asyncio.to_thread(_copy_to_disk, old_path, self.file.saved_to)
         self.report_success()
         self._created_files.discard(self.file.saved_to)
         try:
@@ -614,10 +614,9 @@ class Task:
 
     def _is_at_its_place(self, old_path: str, wanted_path: str) -> bool:
         "The section is not part of every path. A number that made the name unique stays."
-        if _is_same_file(old_path, PT.get_numbered_path(wanted_path, 0)):
-            return True
-        return self.file.old_file.content_filename == self.file.content_filename and _is_same_file(
-            os.path.dirname(old_path), self.destination
+        return is_same_folder(os.path.dirname(old_path), self.destination) and (
+            self.file.old_file.content_filename == self.file.content_filename
+            or _is_same_file(old_path, PT.get_path_as_saved(wanted_path))
         )
 
     def _name_after_move(self, old_path: str) -> str:
@@ -649,11 +648,13 @@ class Task:
         name = self._old_name_on_moodle()
         first_path = str(Path(old_path).parent / f'{name}.{link_type}')
         own_number = re.match(re.escape(name) + r'_(\d{2,})\.', os.path.basename(old_path))
+        # A shortcut with a smaller number can be gone, when its link has moved before.
         paths = [PT.get_numbered_path(first_path, int(own_number[1]))] if own_number else []
-        number = 0
-        while os.path.isfile(path := PT.get_numbered_path(first_path, number)):
+        path, number = PT.get_path_as_saved(first_path), 0
+        while os.path.isfile(path):
             paths.append(path)
             number += 1
+            path = PT.get_numbered_path(first_path, number)
 
         template_line = next(line for line in LINK_TEMPLATES[link_type].splitlines() if '%(url)s' in line)
         address_line = template_line % {'url': self.file.content_fileurl}
@@ -1124,6 +1125,15 @@ def _is_same_file(path: str, other_path: str) -> bool:
         return os.path.samefile(path, other_path)
     except OSError:
         return False
+
+
+def _copy_to_disk(source: str, target: str) -> None:
+    "The copy is safe from a power failure, so source can be removed afterwards."
+    with open(source, 'rb') as source_file, open(target, 'wb') as target_file:
+        shutil.copyfileobj(source_file, target_file)
+        target_file.flush()
+        os.fsync(target_file.fileno())
+    shutil.copystat(source, target)
 
 
 class ContentRangeError(ConnectionError):

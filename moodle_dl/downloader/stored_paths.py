@@ -8,6 +8,19 @@ from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
 
+def is_same_folder(folder: str, other_folder: str) -> bool:
+    return _identify_folder(PT.absolute_path(folder)) == _identify_folder(PT.absolute_path(other_folder))
+
+
+def _identify_folder(absolute_path: str) -> tuple[int, int] | str:
+    try:
+        found = os.stat(absolute_path)
+    except (OSError, ValueError):
+        return os.path.normcase(absolute_path)
+    # Some network drives on Windows have no file ids and report 0 for every folder.
+    return (found.st_dev, found.st_ino) if found.st_ino else os.path.normcase(absolute_path)
+
+
 @dataclass(frozen=True)
 class PreviousPlace:
     # Saved pages can link to this path, also if the student removed the file.
@@ -51,6 +64,10 @@ class StoredPaths:
             # is at the old path then can be a part of another file.
             if not is_unchanged_at_old_path and self._claim_moved_file(file, new_path):
                 return PreviousPlace('' if others else path, new_path)
+            is_other_file_at_new_path = os.path.isfile(new_path) and not self.is_stored(new_path)
+            if not is_unchanged_at_old_path and is_other_file_at_new_path and self._can_be_incomplete(path, file):
+                # The file at the new path can be the moved one with changes of the student.
+                return PreviousPlace('' if others else path)
 
         if others:
             # yt-dlp saves the same video only once.
@@ -101,6 +118,14 @@ class StoredPaths:
             and (file.content_type == 'html' or file.content_filesize == found.st_size > 0)
         )
 
+    @staticmethod
+    def _can_be_incomplete(path: str, file: File) -> bool:
+        return (
+            os.path.isfile(path)
+            and isinstance(file.content_filesize, int)
+            and os.path.getsize(path) < file.content_filesize
+        )
+
     def _get_entries_at(self, path: str) -> list[File]:
         if self._entries_at is None:
             self._entries_at = {}
@@ -112,9 +137,5 @@ class StoredPaths:
         "Equal for all spellings of a folder, because not every file system tells upper and lower case apart."
         folder, name = os.path.split(PT.absolute_path(path))
         if folder not in self._ids_of_folders:
-            try:
-                found = os.stat(folder)
-                self._ids_of_folders[folder] = (found.st_dev, found.st_ino)
-            except (OSError, ValueError):
-                self._ids_of_folders[folder] = os.path.normcase(folder)
+            self._ids_of_folders[folder] = _identify_folder(folder)
         return self._ids_of_folders[folder], os.path.normcase(name)

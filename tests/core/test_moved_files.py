@@ -3,6 +3,7 @@
 import asyncio
 import errno
 import os
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -432,6 +433,7 @@ def test_database_without_the_table_of_moves_is_extended(configured, fake_moodle
     sync(config, opts)
     connection = sqlite3.connect(StateRecorder(config, opts).db_file)
     connection.execute('DROP TABLE moves_with_outdated_links')
+    connection.execute('DROP TABLE documents_with_updated_links')
     connection.commit()
     connection.close()
     set_course(fake_moodle, Introduction=[slides])
@@ -569,7 +571,7 @@ def test_links_are_not_moved_twice_if_a_run_is_killed_before_the_moves_are_forgo
         raise RuntimeError('killed')
 
     with monkeypatch.context() as patch:
-        patch.setattr(StateRecorder, 'forget_moves_known_to_all_documents', killed)
+        patch.setattr(StateRecorder, 'forget_moves_with_outdated_links', killed)
         sync(config, opts)
 
     sync(config, opts)
@@ -671,6 +673,46 @@ def test_changed_file_whose_path_two_entries_share_is_not_renamed(configured, fa
     sync(config, opts)
 
     assert files_on_disk(workdir) == {'Week 1/slides.pdf': b'red', 'Week 1/slides_01.pdf': b'dark green'}
+
+
+def share_file_of_first_entry(config, opts):
+    "As if two activities had the same address, for which yt-dlp saves only one file."
+    connection = sqlite3.connect(StateRecorder(config, opts).db_file)
+    connection.execute(
+        """UPDATE files SET (saved_to, content_fileurl) =
+        (SELECT saved_to, content_fileurl FROM files WHERE module_id = 501) WHERE module_id = 502"""
+    )
+    connection.commit()
+    connection.close()
+
+
+def test_moved_file_that_another_entry_needs_too_stays(configured, fake_moodle, workdir):
+    config, opts = configured
+    first, second = resource(fake_moodle, 501), resource(fake_moodle, 502)
+    set_course(fake_moodle, Week_1=[first, second], Week_2=[])
+    sync(config, opts)
+    (workdir / 'Linear Algebra' / 'Week 1' / 'slides_01.pdf').unlink()
+    share_file_of_first_entry(config, opts)
+    set_course(fake_moodle, Week_1=[second], Week_2=[first])
+
+    sync(config, opts)
+
+    assert files_on_disk(workdir) == {'Week 1/slides.pdf': b'slides'}
+    assert stored_paths(config, opts) == ['Week 1/slides.pdf'] * 2
+
+
+def test_changed_file_that_another_entry_needs_too_is_not_renamed(configured, fake_moodle, workdir):
+    config, opts = configured
+    first, second = resource(fake_moodle, 501), resource(fake_moodle, 502)
+    set_course(fake_moodle, Week_1=[first, second])
+    sync(config, opts)
+    (workdir / 'Linear Algebra' / 'Week 1' / 'slides_01.pdf').unlink()
+    share_file_of_first_entry(config, opts)
+    set_course(fake_moodle, Week_1=[resource(fake_moodle, 501, b'new slides', timemodified=MODIFIED + 9), second])
+
+    sync(config, opts)
+
+    assert files_on_disk(workdir) == {'Week 1/slides.pdf': b'slides', 'Week 1/slides_01.pdf': b'new slides'}
 
 
 # Interrupted runs and other states on disk
@@ -777,6 +819,32 @@ def test_move_to_another_drive_copies_the_file(configured, fake_moodle, workdir,
     assert_next_syncs_do_nothing(config, opts, fake_moodle)
 
 
+def test_copy_on_another_drive_is_on_disk_before_the_old_file_is_removed(configured, fake_moodle, workdir, monkeypatch):
+    config, opts = configured
+    slides = resource(fake_moodle, 501)
+    set_course(fake_moodle, Week_1=[slides])
+    sync(config, opts)
+    set_course(fake_moodle, Introduction=[slides])
+    old_path = workdir / 'Linear Algebra' / 'Week 1' / 'slides.pdf'
+    old_file_existed = []
+    fsync = os.fsync
+
+    def is_another_drive(*_):
+        raise OSError(errno.EXDEV, 'Invalid cross-device link')
+
+    def record_fsync(descriptor):
+        old_file_existed.append(old_path.exists())
+        fsync(descriptor)
+
+    monkeypatch.setattr(os, 'replace', is_another_drive)
+    monkeypatch.setattr(os, 'fsync', record_fsync)
+
+    sync(config, opts)
+
+    assert old_file_existed == [True]
+    assert not old_path.exists()
+
+
 def test_copy_on_another_drive_is_removed_if_it_can_not_be_stored(configured, fake_moodle, workdir, monkeypatch):
     config, opts = configured
     slides = resource(fake_moodle, 501)
@@ -837,6 +905,22 @@ def test_moved_link_takes_only_its_own_shortcuts_along(workdir, fake_moodle, mov
     assert sorted(name for name in files if name.startswith('Week 2')) == ['Week 2/Link.desktop', 'Week 2/Link.url']
 
 
+def test_second_link_of_a_name_takes_its_numbered_shortcut_along_after_the_first_one_left(workdir, fake_moodle):
+    config, opts = load_configured(workdir, fake_moodle, write_url_link=True, write_desktop_link=True)
+    first = url_activity(501, 'Link', 'https://example.invalid/1')
+    second = url_activity(502, 'Link', 'https://example.invalid/2', MODIFIED + 1)
+    for week_1, week_2, week_3 in (([first, second], [], []), ([second], [first], []), ([], [first], [second])):
+        set_course(fake_moodle, Week_1=week_1, Week_2=week_2, Week_3=week_3)
+        sync(config, opts)
+
+    assert sorted(files_on_disk(workdir)) == [
+        'Week 2/Link.desktop',
+        'Week 2/Link.url',
+        'Week 3/Link.desktop',
+        'Week 3/Link.url',
+    ]
+
+
 def test_page_and_text_of_the_same_name_are_told_apart():
     def file(section_name, content_type):
         return File(
@@ -861,3 +945,162 @@ def test_page_and_text_of_the_same_name_are_told_apart():
 
     assert comparison.new_place_of(stored) is moved
     assert comparison.is_new(text)
+
+
+# Pages while the links of another one are outdated
+
+
+def set_pages_and_slides(site, new_slides=False, version_of_first=0):
+    "Two pages link to the slides of both activities. With new_slides, these have the name and place of the first ones."
+    old, new = resource(site, 602), resource(site, 603, b'brand new')
+    links = ''.join(
+        f'<a href="{site.base_url}pluginfile.php/{context}/mod_resource/content/9/slides.pdf">x</a>'
+        for context in (1602, 1603)
+    )
+    versions = {501: version_of_first, 502: 0}
+    pages = [
+        {
+            'id': page_id,
+            'coursemodule': page_id,
+            'course': 101,
+            'name': f'Notes{page_id}',
+            'content': links + 'v' * version,
+            'timemodified': MODIFIED + version,
+        }
+        for page_id, version in versions.items()
+    ]
+    site.ws['mod_page_get_pages_by_courses'] = lambda _form: {'pages': [dict(page) for page in pages]}
+    modules = [{'id': page_id, 'name': f'Notes{page_id}', 'modname': 'page'} for page_id in versions]
+    if new_slides:
+        set_course(site, Week_1=[*modules, new], Week_2=[old])
+    else:
+        set_course(site, Week_1=[*modules, old], Week_2=[])
+
+
+@pytest.fixture
+def second_page_is_blocked(monkeypatch):
+    replace_content = local_links._replace_content
+
+    def replace_unless_blocked(path, content):
+        if 'Notes502' in path:
+            raise PermissionError('the page is open in another program')
+        replace_content(path, content)
+
+    monkeypatch.setattr(local_links, '_replace_content', replace_unless_blocked)
+
+
+@pytest.mark.parametrize('can_be_renamed', [True, False])
+def test_old_version_of_a_page_keeps_its_links_while_another_page_is_blocked(
+    configured, fake_moodle, workdir, monkeypatch, second_page_is_blocked, can_be_renamed
+):
+    config, opts = configured
+    set_pages_and_slides(fake_moodle)
+    sync(config, opts)
+    set_pages_and_slides(fake_moodle, new_slides=True)
+    sync(config, opts)
+    (page,) = workdir.rglob('Notes501.html')
+    text = page.read_text(encoding='utf-8')
+    assert '"../slides.pdf"' in text and '"../../Week%202/slides.pdf"' in text
+    set_pages_and_slides(fake_moodle, new_slides=True, version_of_first=1)
+
+    def fail(*_):
+        raise PermissionError('the page is open in another program')
+
+    with monkeypatch.context() as patch:
+        if not can_be_renamed:
+            patch.setattr(shutil, 'move', fail)
+        sync(config, opts)
+    sync(config, opts)
+
+    old_version = page.with_name('Notes501_old.html') if can_be_renamed else page
+    assert old_version.read_text(encoding='utf-8') == text
+
+
+def test_only_the_blocked_page_is_parsed_again(configured, fake_moodle, workdir, monkeypatch, second_page_is_blocked):
+    config, opts = configured
+    set_pages_and_slides(fake_moodle)
+    # This page has no link that the move changes.
+    pages = fake_moodle.ws['mod_page_get_pages_by_courses']({})['pages']
+    pages[0]['content'] = 'text'
+    fake_moodle.ws['mod_page_get_pages_by_courses'] = lambda _form: {'pages': [dict(page) for page in pages]}
+    sync(config, opts)
+    set_course(
+        fake_moodle,
+        Week_1=[{'id': page['id'], 'name': page['name'], 'modname': 'page'} for page in pages],
+        Week_2=[resource(fake_moodle, 602)],
+    )
+    sync(config, opts)
+    parsed = []
+    replace_addresses = local_links.replace_addresses_in_html
+
+    def record(text, new_address):
+        parsed.append(text)
+        return replace_addresses(text, new_address)
+
+    monkeypatch.setattr(local_links, 'replace_addresses_in_html', record)
+
+    sync(config, opts)
+
+    assert len(parsed) == 1 and parsed[0] != 'text'
+
+
+def test_write_protected_page_gets_its_links_when_it_can_be_written(configured, fake_moodle, workdir, monkeypatch):
+    config, opts = configured
+    set_page_with_slides(fake_moodle, 'Week_1', 'Week_1')
+    sync(config, opts)
+    set_page_with_slides(fake_moodle, 'Week_1', 'Week_2')
+    (page,) = workdir.rglob('Notes.html')
+    with monkeypatch.context() as patch:
+        # Also for root, who can write to every file
+        patch.setattr(os, 'access', lambda *_: False)
+        sync(config, opts)
+    assert '"../slides.pdf"' in page.read_text(encoding='utf-8')
+
+    sync(config, opts)
+
+    assert '"../../Week%202/slides.pdf"' in page.read_text(encoding='utf-8')
+
+
+def test_page_does_not_change_if_its_state_can_not_be_stored(configured, fake_moodle, workdir, monkeypatch):
+    config, opts = configured
+    set_page_with_slides(fake_moodle, 'Week_1', 'Week_1')
+    sync(config, opts)
+    set_page_with_slides(fake_moodle, 'Week_1', 'Week_2')
+    (page,) = workdir.rglob('Notes.html')
+
+    def is_locked(*_):
+        raise sqlite3.OperationalError('database is locked')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(StateRecorder, '_store_updated_links', is_locked)
+        sync(config, opts)
+    assert '"../slides.pdf"' in page.read_text(encoding='utf-8')
+
+    sync(config, opts)
+
+    assert '"../../Week%202/slides.pdf"' in page.read_text(encoding='utf-8')
+
+
+def test_file_of_the_student_at_the_old_path_of_a_page_is_not_changed(configured, fake_moodle, workdir):
+    config, opts = configured
+    lesson_time = {'timemodified': MODIFIED}
+    quiz = {'id': 501, 'name': 'Test', 'modname': 'quiz'}
+    config.set_property('download_quizzes', True)
+    fake_moodle.ws['mod_quiz_get_quizzes_by_courses'] = {
+        'quizzes': [{'id': 1, 'coursemodule': 501, 'course': 101, 'name': 'Test'}]
+    }
+    fake_moodle.ws['mod_quiz_get_user_attempts'] = {'attempts': [{'id': 1, 'state': 'finished', **lesson_time}]}
+    fake_moodle.ws['mod_quiz_get_attempt_review'] = {'questions': [{'html': '<p>1 + 1</p>'}]}
+    slides = resource(fake_moodle, 502)
+    set_course(fake_moodle, Week_1=[quiz, slides])
+    sync(config, opts)
+    (attempt,) = workdir.rglob('*.html')
+    set_course(fake_moodle, Introduction=[quiz], Week_1=[slides])
+    sync(config, opts)
+    assert not attempt.exists()
+    own_text = f'<a href="{fake_moodle.base_url}pluginfile.php/1502/mod_resource/content/9/slides.pdf">x</a>'
+    attempt.write_text(own_text, encoding='utf-8')
+
+    sync(config, opts)
+
+    assert attempt.read_text(encoding='utf-8') == own_text

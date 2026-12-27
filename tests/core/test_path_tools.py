@@ -98,6 +98,13 @@ def test_to_valid_name_never_returns_an_empty_name():
     assert PT.to_valid_name('???', is_file=True) != ''
 
 
-def test_get_unused_filename_appends_a_counter(tmp_path):
-    (tmp_path / 'notes.pdf').write_bytes(b'')
-    assert PT.get_unused_filename(str(tmp_path), 'notes', '.pdf') != 'notes.pdf'
+@pytest.mark.parametrize(
+    ('name', 'saved_names'), [('a.pdf', ['a.pdf', 'a_01.pdf', 'a_02.pdf']), ('A', ['A.', 'A_01.'])]
+)
+def test_unused_file_path_gets_a_counter(tmp_path, name, saved_names):
+    paths = []
+    for _ in saved_names:
+        paths.append(PT.get_unused_file_path(str(tmp_path / name)))
+        PT.touch_file(paths[-1])
+
+    assert paths == [str(tmp_path / saved_name) for saved_name in saved_names]
