@@ -42,7 +42,7 @@ style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`.
 (`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14), Windows
 and macOS, and the GUI tests on all three systems, and uploads the GUI screenshots as artifacts.
 The tests, ruff and the translation check run in CI for every pull request and for every push of `main`. A push of
-a branch without a pull request starts none of them.
+a branch without a pull request starts none of them, and neither does a pull request with a merge conflict.
 
 ### Dependencies and advisories
 

@@ -26,8 +26,12 @@ for event in streams[min(len(calls), len(streams)) - 1]:
 """
 
 
+def with_python(command):
+    return [sys.executable, *command] if command[0].endswith('.py') else command
+
+
 class SubprocessWithPythonScripts:
-    "Windows cannot start a script by its path, so Python gets it as an argument."
+    "Windows cannot start a script by its path, so Python gets it as an argument. Other programs start as usual."
 
     PIPE = subprocess.PIPE
     STDOUT = subprocess.STDOUT
@@ -35,11 +39,11 @@ class SubprocessWithPythonScripts:
 
     @staticmethod
     def Popen(command, **options):
-        return subprocess.Popen([sys.executable, *command], **options)
+        return subprocess.Popen(with_python(command), **options)
 
     @staticmethod
     def run(command, **options):
-        return subprocess.run([sys.executable, *command], **options)
+        return subprocess.run(with_python(command), **options)
 
 
 def usage_event(status, five_hour, resets_at):
