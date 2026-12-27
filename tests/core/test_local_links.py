@@ -399,6 +399,39 @@ def test_change_of_one_of_two_pictures_with_the_same_name_replaces_only_this_one
     assert shown_files(folder / 'Page intro.md') == [b'intro']
 
 
+def test_removal_of_one_of_two_pictures_with_the_same_name_keeps_the_other_one(config_and_opts, fake_moodle, workdir):
+    intro, content = pictures_with_the_same_name(fake_moodle)
+    set_page_with_same_names(fake_moodle, intro, content)
+    sync(*config_and_opts)
+    before = state_of(workdir / 'Linear Algebra')
+    fake_moodle.downloads.clear()
+    text = f'<img src="{content_url(fake_moodle, "a.png")}">'
+    set_page(fake_moodle, text, intro=f'<img src="{intro["fileurl"]}">', introfiles=[intro])
+
+    changes, _ = sync(*config_and_opts)
+
+    assert [(file.content_fileurl, file.deleted) for file in changed_files(changes)] == [(content['fileurl'], True)]
+    assert fake_moodle.downloads == []
+    assert state_of(workdir / 'Linear Algebra') == before
+
+
+def test_first_of_several_files_with_a_new_address_replaces_the_stored_one(config_and_opts, fake_moodle):
+    set_page(fake_moodle, 'text', [stored_file(fake_moodle, '42/mod_x/submission/1/a.pdf', b'first')])
+    sync(*config_and_opts)
+    # A set of these positions is not in ascending order
+    names = {1: 'a.pdf', 8: 'a.pdf'}
+    files = [
+        stored_file(fake_moodle, f'42/mod_x/submission/{10 + index}/{names.get(index, f"{index}.pdf")}', b'new file')
+        for index in range(9)
+    ]
+    set_page(fake_moodle, 'text', files)
+
+    changes, _ = sync(*config_and_opts)
+
+    (replacement,) = (file for file in changed_files(changes) if file.modified)
+    assert replacement.content_fileurl == files[1]['fileurl']
+
+
 def test_archive_with_other_site_address_downloads_nothing_again(config_and_opts, fake_moodle, workdir):
     set_page_with_same_names(fake_moodle, *pictures_with_the_same_name(fake_moodle))
     sync(*config_and_opts)
@@ -581,22 +614,31 @@ def test_every_file_type_of_the_content_providers_counts_as_a_local_copy():
 def test_page_whose_addresses_have_no_local_copy_is_not_parsed(config_and_opts, fake_moodle, workdir, monkeypatch):
     picture = stored_file(fake_moodle, '42/mod_page/intro/a.png', b'picture')
     set_page(fake_moodle, f'<img src="{content_url(fake_moodle, "a.png")}">', introfiles=[picture])
+    parsed_texts = []
 
-    def fail(*_):
-        raise AssertionError('the page was parsed')
+    def record(text, _find_new_address):
+        parsed_texts.append(text)
+        return text
 
-    monkeypatch.setattr(local_links, 'replace_addresses_in_html', fail)
+    monkeypatch.setattr(local_links, 'replace_addresses_in_html', record)
 
-    _, failed = sync(*config_and_opts)
+    sync(*config_and_opts)
 
-    assert failed == []
-    assert addresses_in(notes_folder(workdir) / 'Notes.html') == [content_url(fake_moodle, 'a.png')]
+    assert (notes_folder(workdir) / 'Notes.html').exists()
+    assert parsed_texts == []
 
 
-def test_address_without_slash_arguments_is_linked(config_and_opts, fake_moodle, workdir):
+@pytest.mark.parametrize(
+    'address',
+    [
+        'pluginfile.php?file=%2F42%2Fmod_page%2Fcontent%2F2%2Fa.png',
+        'pluginfile.php?forcedownload=1&amp;file=/42/mod_page/content/2/a.png',
+        'pluginfile.php&#47;42/mod_page/content/2/a.png',
+    ],
+)
+def test_address_in_an_unusual_form_is_linked(config_and_opts, fake_moodle, workdir, address):
     picture = stored_file(fake_moodle, '42/mod_page/content/0/a.png', b'picture')
-    path = '%2F42%2Fmod_page%2Fcontent%2F2%2Fa.png'
-    set_page(fake_moodle, f'<img src="{fake_moodle.base_url}pluginfile.php?file={path}">', [picture])
+    set_page(fake_moodle, f'<img src="{fake_moodle.base_url}{address}">', [picture])
 
     sync(*config_and_opts)
 

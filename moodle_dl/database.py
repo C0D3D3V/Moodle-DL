@@ -28,7 +28,7 @@ class _FilesAtSamePath:
 
     def __init__(self, stored_files: list[File], current_files: list[File]):
         moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
-        candidates_of = self._find_files_with_same_path(stored_files, current_files)
+        candidates_of = self._find_candidates(stored_files, current_files)
 
         self._current_file_of: dict[int, File] = {}
         found_moodle_paths = set()
@@ -62,11 +62,11 @@ class _FilesAtSamePath:
         }
 
     @staticmethod
-    def _find_files_with_same_path(stored_files: list[File], current_files: list[File]) -> dict[int, list[File]]:
+    def _find_candidates(stored_files: list[File], current_files: list[File]) -> dict[int, list[File]]:
         "@return: The current files at the path of each stored file, by the id() of the stored file."
         positions_of_paths: dict[tuple, list[int]] = {}
         # Only these can have a stored name that is another one, see StateRecorder.files_have_same_path
-        positions_of_cut_names: dict[int, list[int]] = {}
+        positions_of_cut_names: dict[str, list[int]] = {}
         for position, file in enumerate(current_files):
             # str(), because Moodle can send values of any type
             path = (str(file.module_id), str(file.content_filepath), str(file.content_filename))
@@ -497,7 +497,7 @@ class StateRecorder:
             return [SavedFile(*row) for row in cursor.fetchall()]
 
     @staticmethod
-    def _find_files_at_same_path(
+    def _compare_paths_per_course(
         stored_courses: list[Course], current_courses: list[Course]
     ) -> dict[int, _FilesAtSamePath]:
         "@return: The comparison of each current course that is stored, by the id() of the current course."
@@ -508,7 +508,7 @@ class StateRecorder:
             if course.id in stored_files_of
         }
 
-    def get_modified_files(
+    def _get_modified_files(
         self,
         stored_courses: list[Course],
         current_courses: list[Course],
@@ -581,7 +581,7 @@ class StateRecorder:
 
         return changed_courses
 
-    def get_new_files(
+    def _get_new_files(
         self,
         changed_courses: list[Course],
         stored_courses: list[Course],
@@ -641,13 +641,13 @@ class StateRecorder:
 
         # first get all stored files (that are not yet deleted)
         stored_courses = self.get_stored_files()
-        files_at_same_path = self._find_files_at_same_path(stored_courses, current_courses)
+        files_at_same_path = self._compare_paths_per_course(stored_courses, current_courses)
 
-        changed_courses = self.get_modified_files(stored_courses, current_courses, files_at_same_path)
+        changed_courses = self._get_modified_files(stored_courses, current_courses, files_at_same_path)
         # ----------------------------------------------------------
 
         # check for new files
-        changed_courses = self.get_new_files(changed_courses, stored_courses, current_courses, files_at_same_path)
+        changed_courses = self._get_new_files(changed_courses, stored_courses, current_courses, files_at_same_path)
 
         return changed_courses
 

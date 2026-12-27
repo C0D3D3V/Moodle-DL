@@ -156,6 +156,28 @@ def test_file_address_of_a_wrong_type_costs_only_this_file(configured, fake_mood
     assert (workdir / 'Linear Algebra' / 'Week 1' / 'new.pdf').read_bytes() == PDF
 
 
+def test_filename_of_a_wrong_type_can_be_compared():
+    current, stored = (
+        File(
+            module_id=1,
+            section_name='Week 1',
+            section_id=11,
+            module_name='Notes',
+            content_filepath='/',
+            content_filename=filename,
+            content_fileurl='',
+            content_filesize=1,
+            content_timemodified=1,
+            module_modname='resource',
+            content_type='file',
+            content_isexternalfile=False,
+        )
+        for filename in (17, '17')
+    )
+
+    assert not StateRecorder.files_have_same_path(current, stored)
+
+
 def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fake_moodle, workdir):
     config, opts = load_configured(workdir, fake_moodle, download_books=True)
     toc = json.dumps([{'title': 'Chapter \ud800', 'href': '1/index.html', 'level': 0, 'subitems': []}])
