@@ -9,8 +9,12 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  TEST_WORKERS: -n auto --dist worksteal -p tests.worker_exits
+
 jobs:
   static:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     name: Import layers and writing style
     steps:
@@ -22,6 +26,7 @@ jobs:
 
   core-and-cli:
     name: Core and CLI (${{ matrix.os }}, Python ${{ matrix.python }})
+    timeout-minutes: 10
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -37,15 +42,39 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync
-      - run: uv run pytest -p no:pytest-qt -m "not gui" --cov=moodle_dl --cov-report=term --cov-report=xml
+      - if: runner.os == 'Windows'
+        # The tests open a connection per request, and Windows blocks each used port for two minutes.
+        # The default folder for temporary files is on a much slower drive.
+        run: |
+          netsh int ipv4 set dynamicport tcp start=10000 num=55536
+          "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl --cov-report=term --cov-report=xml
+        env:
+          # sysmon measures the same with much less overhead, but Python 3.11 lacks it.
+          COVERAGE_CORE: ${{ matrix.python == '3.11' && 'ctrace' || 'sysmon' }}
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with:
           name: coverage-xml
           path: coverage.xml
 
+  core-and-cli-in-one-process:
+    # Workers can hide state that leaks from one test to the next.
+    if: github.event_name == 'push'
+    name: Core and CLI in one process (ubuntu-latest)
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync
+      - run: uv run pytest -p no:pytest-qt -m "not gui"
+
   gui:
     name: GUI (${{ matrix.os }})
+    timeout-minutes: 10
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -73,6 +102,7 @@ jobs:
     # Runners are scarce: a job often waits longer than it runs, or gets no runner at all.
     if: github.event_name == 'push'
     name: Core, CLI and GUI (macos-latest)
+    timeout-minutes: 10
     runs-on: macos-latest
     env:
       QT_QPA_PLATFORM: offscreen
@@ -83,7 +113,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync
-      - run: uv run pytest -p no:pytest-qt -m "not gui"
+      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }}
       - run: uv sync --all-extras
         if: ${{ !cancelled() }}
       - run: uv run pytest -m gui
