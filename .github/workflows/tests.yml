@@ -9,6 +9,11 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The same coverage with much less overhead. Python 3.11 lacks it and uses the default.
+  COVERAGE_CORE: sysmon
+  TEST_WORKERS: -n auto --dist worksteal -p tests.worker_exits
+
 jobs:
   static:
     runs-on: ubuntu-latest
@@ -37,7 +42,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync
-      - run: uv run pytest -p no:pytest-qt -m "not gui" --cov=moodle_dl --cov-report=term --cov-report=xml
+      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl --cov-report=term --cov-report=xml --durations=25
+        env:
+          # On Windows the default is on a much slower drive.
+          TMPDIR: ${{ runner.temp }}
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with:
@@ -83,7 +91,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync
-      - run: uv run pytest -p no:pytest-qt -m "not gui"
+      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --durations=25
       - run: uv sync --all-extras
         if: ${{ !cancelled() }}
       - run: uv run pytest -m gui
@@ -94,3 +102,25 @@ jobs:
           name: ui-shots-macos-latest
           path: ui-shots
           if-no-files-found: ignore
+
+  measure:
+    name: Measure (Windows, ${{ matrix.drive }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        drive: ["C", "D"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - run: uv sync
+      - run: uv run python scripts/measure_drives.py "$env:TEMP" "$env:RUNNER_TEMP"
+      - if: matrix.drive == 'C'
+        run: uv run pytest -p no:pytest-qt -m "not gui" --durations=40
+      - if: matrix.drive == 'D'
+        run: uv run pytest -p no:pytest-qt -m "not gui" --durations=40
+        env:
+          TMPDIR: ${{ runner.temp }}

@@ -18,6 +18,14 @@ from moodle_dl.types import File, MoodleDlOpts
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, FakeMoodle
 
 
+def _serve_until_stopped(server: HTTPServer) -> None:
+    server.server.serve_forever(poll_interval=0.01)
+
+
+# By default a server needs up to half a second to stop, and many tests start one of their own.
+HTTPServer.thread_target = _serve_until_stopped
+
+
 @pytest.fixture(scope='session')
 def httpserver_listen_address():
     # Windows tries ::1 first for localhost, which costs requests and urllib about two seconds per connection.
