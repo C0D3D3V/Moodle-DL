@@ -13,6 +13,8 @@ This page lists the options by hand. It does not yet cover every key the code re
 
 The GUI saves these settings in `config.json`, and they apply to every run: GUI, command line, cron and Docker.
 A flag on the command line wins over the saved value for that run. Without both, the default is used.
+Saved numbers are limited to what the GUI offers: 50 API calls, 50 downloads, 32 yt-dlp downloads and a chunk
+size of 10485760 bytes.
 
 | Key | Flag | Default |
 |---|---|---|
@@ -29,7 +31,9 @@ A flag on the command line wins over the saved value for that run. Without both,
 
 "Always Skip Selected" on the Download page of the GUI adds a file to `always_skip_files`. No run downloads
 these files. The Download page shows them greyed out, and a right click restores them. Each entry has the form
-`<course id>::<module id>::<folder in the module>::<file name>`, for example `202::601::/::sheet01.pdf`.
+`<course id>::<module id>::<content type>::<folder in the module>::<file name>`, for example
+`202::601::file::/::sheet01.pdf`. Older entries without the content type keep working. If a description and a
+file of the same module share such an entry, it skips the file and not the description.
 
 ## Example
 
@@ -259,7 +263,7 @@ The following snippet provides the above config file with comments for each opti
     "yt_dlp_options": { # further options for the YouTube downloader. 
         "noplaylist": true # can be true or false. If a link points to a YouTube playlist, this option determines whether to download the whole playlist. 
     },
-    "exclude_file_extensions": [ # specifies which files to be not downloaded by the moodle downloader
+    "exclude_file_extensions": [ # specifies which files to be not downloaded by the moodle downloader, with or without a leading dot, upper and lower case are the same
         "png",
         "mkv"
     ],

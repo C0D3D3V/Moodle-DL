@@ -60,8 +60,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Missing:** isolation per item for Moodle errors (#240 aborts the forum load), a graceful stop on
   SIGINT/SIGTERM with a persistent list of failed items (#209 comments), blocking HTTP inside async
   download code (`downloader/task.py`, ruff `ASYNC210`), file names up to 3 bytes over the limit on
-  Linux (`tests/core/test_path_tools.py`, xfail). A notification channel that fails (wrong token, service
-  down) ends a CLI run with an error, and all channels get the same changes again on the next run.
+  Linux (`tests/core/test_path_tools.py`, xfail).
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

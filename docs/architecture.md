@@ -14,6 +14,7 @@ moodle_dl/
   config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
   config_migrations.py    L0  moves renamed config keys to their current place when config.json is loaded
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
+  logging_setup.py        L0  log handlers, verbosity, censoring of secrets in everything that is logged
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5), change detection
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
@@ -25,10 +26,10 @@ moodle_dl/
     always_skip.py            files the user chose to never download
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp)
-  notifications/          L2  console, mail, telegram, discord, ntfy, xmpp
+  notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them
   cli/                    L3  interactive wizards (config, notifications, database, token)
   gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n
-  main.py                 L3  argparse entry point, logging, process lock, run_main()
+  main.py                 L3  argparse entry point, process lock, run_main()
 ```
 
 `lint-imports` enforces that L0 to L2 never import `cli`, `gui`, `main` or Qt, and that `cli` never
