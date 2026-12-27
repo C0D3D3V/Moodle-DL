@@ -57,7 +57,8 @@ wizards.
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
      switched off and using the last known timestamp per module to load only newer content;
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
-     a flat `Course.files` list of `File` objects;
+     a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
+     `embedded_file`, unless an activity lists it anyway;
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
      deleted;
    - option and filter passes (per course options, excluded extensions, max file size, sections).

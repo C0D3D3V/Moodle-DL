@@ -4,6 +4,14 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: A file of Moodle in a text is a file, not a link
+
+A file at a `pluginfile.php` address of the own site is downloaded with the token and saved next to its text, like the
+Moodle app does for offline use. It is identified by its address on Moodle, so each course gets it once, and an
+activity that lists it comes first. It follows the options of its text, so there is no new option. Links to other
+pages of the own site create nothing, because opening them can log a view and the text keeps the link. A file that
+Moodle does not have (HTTP 404) is recorded without a message, because old courses contain many dead pictures.
+
 ## 2026-12-27: Saved pages lead to the downloaded files
 
 Moodle's addresses in a saved page need the token, so they show nothing in a browser. At the end of every download
