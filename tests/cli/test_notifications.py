@@ -233,6 +233,14 @@ def test_sentry_events_contain_no_autologin_key(run_with_channels, fake_moodle):
     assert 'fakeautologinkey' not in result.stdout
 
 
+@pytest.mark.parametrize('dsn', [42, True, {'dsn': 'value'}, 'no dsn'])
+def test_an_unusable_sentry_dsn_is_reported_and_the_run_goes_on(run_with_channels, dsn):
+    result = run_with_channels(sentry_dsn=dsn)
+
+    assert result.returncode == 0, result.stderr
+    assert 'The option "sentry_dsn" in config.json' in result.stderr
+
+
 def test_skipped_cookie_lines_reach_neither_the_log_nor_sentry(run_with_channels, fake_moodle, workdir):
     fake_moodle.files.clear()
     (workdir / 'Cookies.txt').write_text(

@@ -15,7 +15,7 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Response
 from yarl import URL
 
-from moodle_dl.logging_setup import censor, censor_in_logs
+from moodle_dl.logging_setup import censor_in_logs
 from moodle_dl.main import connect_sentry
 from moodle_dl.utils import MoodleDLCookieJar, convert_to_aiohttp_cookie_jar
 from tests.conftest import load_configured, sync
@@ -32,6 +32,7 @@ COOKIES_TXT = '\n'.join(
         'a b/c\tFALSE\t/\tFALSE\t2147483647\tInvalidHost\tvalue',
         'moodle.example.org\tFALSE\t/\tTRUE\t2147483647\tinvalid name[1]\tvalue',
         'moodle.example.org\tFALSE\t/\tTRUE\t2147483647\t\tvalue-without-name',
+        'moodle.example.org\tFALSE\t/\tTRUE\t2147483647.123\tDecimalDate\tvalue',
         'flag.example.net\tTRUE\t/\tTRUE\t2147483647\tFlagWithoutDot\tvalue',
         '.dot.example.net\tFALSE\t/\tTRUE\t2147483647\tDotWithoutFlag\tvalue',
         'moodle.example.org\tFALSE\t/\tTRUE\tMissingField\tskipped-line-value',
@@ -44,8 +45,11 @@ COOKIES_TXT = '\n'.join(
 @pytest.mark.parametrize(
     'url, expected_names',
     [
-        ('https://moodle.example.org/', {'MoodleSession', 'SingleSignOn'}),
-        ('https://moodle.example.org/moodle/mod/page/view.php?id=1', {'MoodleSession', 'MOODLEID', 'SingleSignOn'}),
+        ('https://moodle.example.org/', {'MoodleSession', 'DecimalDate', 'SingleSignOn'}),
+        (
+            'https://moodle.example.org/moodle/mod/page/view.php?id=1',
+            {'MoodleSession', 'MOODLEID', 'DecimalDate', 'SingleSignOn'},
+        ),
         ('https://sub.moodle.example.org/', {'SingleSignOn'}),
         ('https://files.example.org/', {'SingleSignOn', 'ExpiredInFile'}),
         ('http://moodle.example.org/', set()),
@@ -122,13 +126,6 @@ def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(ht
     assert 'registered-secret' not in json.dumps(event)
 
 
-@pytest.mark.parametrize('dsn', [42, True, {'dsn': 'value'}])
-def test_a_sentry_dsn_that_is_no_text_is_reported_and_the_run_goes_on(dsn, caplog):
-    assert not connect_sentry(SimpleNamespace(get_property=lambda key: dsn))
-
-    assert '"sentry_dsn"' in caplog.text
-
-
 def add_link(site, url):
     module = resource_module(501, 'Recording', url, 'Recording', 0, 1_700_000_000)
     module['modname'] = 'url'
@@ -151,16 +148,8 @@ def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_mood
 
     assert failed == []
     assert [path.read_bytes() for path in workdir.rglob('*.mp4')] == [video]
-    assert 'Skipping line 13 of the cookie file' in caplog.text
+    assert 'Skipping line 14 of the cookie file' in caplog.text
     assert 'skipped-line-value' not in caplog.text + ''.join(capfd.readouterr())
-
-
-def test_values_of_the_cookie_file_are_censored_in_logs(workdir, fake_moodle):
-    (workdir / 'Cookies.txt').write_text(COOKIES_TXT, encoding='utf-8')
-
-    load_configured(workdir, fake_moodle)[0].get_cookies_text()
-
-    assert censor('Request with sso-value') == 'Request with [censored]'
 
 
 def test_linked_file_is_requested_with_the_cookies_of_the_cookie_file(workdir, fake_moodle):

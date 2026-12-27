@@ -225,7 +225,7 @@ def convert_to_aiohttp_cookie_jar(mozilla_cookie_jar: http.cookiejar.MozillaCook
     Convert an http.cookiejar.MozillaCookieJar that uses a Netscape HTTP Cookie File to an aiohttp.cookiejar.CookieJar.
     Cookies that aiohttp can not represent are left out.
     """
-    # unsafe = Allow also cookies for IPs. Values are sent as they stand in the file, like requests does.
+    # unsafe = Allow also cookies for IPs. Unquoted, values from the file are sent as they stand there.
     aiohttp_cookie_jar = CookieJar(unsafe=True, quote_cookie=False)
 
     for cookie in mozilla_cookie_jar:
@@ -282,7 +282,7 @@ class MoodleDLCookieJar(http.cookiejar.MozillaCookieJar):
     @contextlib.contextmanager
     def open(self, file, *, write=False):
         if is_path_like(file):
-            with open(file, 'w' if write else 'r', encoding='utf-8') as f:
+            with open(file, 'w' if write else 'r', encoding='utf-8' if write else 'utf-8-sig') as f:
                 yield f
         else:
             if write:
@@ -300,32 +300,39 @@ class MoodleDLCookieJar(http.cookiejar.MozillaCookieJar):
         if len(cookie_list) != cls._ENTRY_LEN:
             raise http.cookiejar.LoadError(f'it has {len(cookie_list)} instead of {cls._ENTRY_LEN} fields')
         cookie = cls._CookieFileEntry(*cookie_list)
-        if cookie.expires_at and not re.fullmatch('[0-9]{1,20}', cookie.expires_at):
+        if cookie.expires_at and not re.fullmatch(r'[0-9]{1,20}(\.[0-9]+)?', cookie.expires_at):
             raise http.cookiejar.LoadError('its expiration date is not a number')
         # http.cookiejar rejects the whole file if the flag and the leading dot of one line disagree.
-        includes_subdomains = cookie.include_subdomains.upper() == 'TRUE'
+        includes_subdomains = cookie.include_subdomains.strip().upper() == 'TRUE'
         host = cookie.domain_name.lstrip('.')
         return '\t'.join(
             cookie._replace(
                 domain_name=f'.{host}' if includes_subdomains else host,
                 include_subdomains=cls._true_or_false(includes_subdomains),
+                https_only=cls._true_or_false(cookie.https_only.strip().upper() == 'TRUE'),
             )
         )
 
     @classmethod
     def clean_text(cls, text: str) -> str:
-        "Return the text of a cookie file without the lines that can not be read. Raises LoadError for a JSON file."
+        "Return the text of a cookie file without the lines that can not be read. Raises LoadError for another format."
+        if text.lstrip().startswith(('[', '{', '"')):
+            raise http.cookiejar.LoadError(f'It must be Netscape formatted, not JSON. {cls._FORMAT_HELP}')
         lines = []
         for number, line in enumerate(io.StringIO(text), start=1):
             try:
                 lines.append(cls._repair_line(line))
             except http.cookiejar.LoadError as cookie_err:
-                if line.lstrip().startswith(('[', '{', '"')):
-                    raise http.cookiejar.LoadError(
-                        f'Cookies file must be Netscape formatted, not JSON. {cls._FORMAT_HELP}'
-                    ) from cookie_err
                 # Never log the line itself: it contains the value of the cookie.
-                logging.info('WARNING: Skipping line %d of the cookie file: %s', number, cookie_err)
+                logging.info(
+                    'WARNING: Skipping line %d of the cookie file: %s. It is removed when Moodle-DL saves the file.',
+                    number,
+                    cookie_err,
+                )
+        if not lines or not re.match('#( Netscape)? HTTP Cookie File', lines[0]):
+            raise http.cookiejar.LoadError(
+                f'It must start with the line "# Netscape HTTP Cookie File". {cls._FORMAT_HELP}'
+            )
         return ''.join(lines)
 
     @classmethod
@@ -393,7 +400,7 @@ class MoodleDLCookieJar(http.cookiejar.MozillaCookieJar):
             self._really_load(io.StringIO(text), filename, ignore_discard, ignore_expires)
         except http.cookiejar.LoadError:
             # The original message can contain a whole line, with the value of the cookie.
-            raise http.cookiejar.LoadError(f'Cookies file must be Netscape formatted. {self._FORMAT_HELP}') from None
+            raise http.cookiejar.LoadError(f'It must be Netscape formatted. {self._FORMAT_HELP}') from None
         # Session cookies are denoted by either `expires` field set to
         # an empty string or 0. MozillaCookieJar only recognizes the former
         # (see [1]). So we need force the latter to be recognized as session

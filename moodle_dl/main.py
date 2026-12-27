@@ -101,7 +101,9 @@ def connect_sentry(config: ConfigHelper) -> bool:
                 before_send=lambda event, _hint: censor_nested(event),
             )
             return True
-    except (ValueError, sentry_sdk.utils.BadDsn, sentry_sdk.utils.ServerlessTimeoutWarning):
+    except sentry_sdk.utils.BadDsn:
+        logging.error('The option "sentry_dsn" in config.json is no valid DSN. Errors are not reported to Sentry.')
+    except (ValueError, sentry_sdk.utils.ServerlessTimeoutWarning):
         pass
     return False
 
