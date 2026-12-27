@@ -4,6 +4,7 @@ import asyncio
 import errno
 import os
 import sqlite3
+import sys
 import threading
 
 import aiofiles.threadpool
@@ -45,6 +46,21 @@ def test_failed_link_does_not_delete_a_file_that_took_its_name(workdir, fake_moo
 
     assert len(failed) == 1
     assert script.read_bytes() == PDF
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
+def test_download_does_not_write_through_a_link_to_a_missing_drive(workdir, fake_moodle):
+    url = fake_moodle.add_file('42/mod_resource/content/1/notes.pdf', PDF)
+    add_module(fake_moodle, resource_module(501, 'Notes', url, 'notes.pdf', len(PDF), 1))
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+    folder.mkdir(parents=True)
+    target = workdir / 'notes on another drive.pdf'
+    (folder / 'notes.pdf').symlink_to(target)
+
+    sync(*load_configured(workdir, fake_moodle))
+
+    assert not target.exists()
+    assert (folder / 'notes_01.pdf').read_bytes() == PDF
 
 
 def test_failed_download_leaves_no_incomplete_file(workdir, fake_moodle):

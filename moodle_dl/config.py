@@ -6,6 +6,7 @@ import sys
 import threading
 from http.cookiejar import LoadError
 from pathlib import Path
+from typing import Any
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.config_migrations import move_flat_notification_keys
@@ -257,8 +258,8 @@ class ConfigHelper:
         # return dict with passwords that get passed to yt-dlp
         return self.get_property_or('video_passwords', {})
 
-    def get_external_file_downloaders(self) -> dict:
-        # return dict with configured external downloaders
+    def get_external_file_downloaders(self) -> Any:
+        # A wrong value is reported for each link it concerns, so that no link counts as downloaded.
         return self.get_property_or('external_file_downloaders', {})
 
     def get_exclude_file_extensions(self) -> list[str]:

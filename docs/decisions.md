@@ -4,6 +4,28 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: External programs run in a thread and in a folder of their own
+
+A program of `external_file_downloaders` starts in a new folder inside the target folder. After success its content
+moves to the target folder under free names, otherwise the folder is deleted. So Moodle-DL knows what the program
+wrote, and nothing of the student is overwritten or deleted. This rules out comparing the target folder before and
+after, because other downloads write there at the same time. The database stores the largest file. A part that can not
+be moved stays in the folder of the program, and the link counts as downloaded, because a failure would cost the whole
+recording in every run.
+
+A program that shows no sign of life is reported again and again, but never ended. Moodle-DL can not tell a program that
+hangs from one that works silently, so the user decides.
+
+The program is started with `subprocess` in a thread, because the selector event loop that Windows needs for the
+downloads can not start processes. The address comes from the course: it must start with http or https, is put into
+the command after it was split, and Moodle-DL starts no shell. A user can still name a shell as the program, and the
+user docs show how to do that safely. Batch files and cmd.exe are refused on Windows, because cmd.exe would read a part
+of the address as a command, and Python can not quote for it. An address with the token is not given to a program,
+because every user of the computer can see its arguments, and pages that need cookies would only give the login page.
+
+A wrong entry fails the links of its host, and a wrong value of the whole option fails all links to web pages. This
+rules out ignoring it with a log line, because the links would then be stored as downloaded.
+
 ## 2026-12-27: A file of Moodle in a text is a file, not a link
 
 A file at a `pluginfile.php` address of the own site is downloaded with the token and saved next to its text, like the

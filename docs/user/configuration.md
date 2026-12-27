@@ -26,7 +26,7 @@ size of 10485760 bytes.
 |---|---|---|
 | `max_parallel_api_calls` | `--max-parallel-api-calls` | 10 |
 | `max_parallel_downloads` | `--max-parallel-downloads` | 5 |
-| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32) |
+| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32), also limits [external programs](external-downloaders.md) |
 | `download_chunk_size` (bytes) | `--download-chunk-size` | 102400 |
 | `allow_insecure_ssl` | `--allow-insecure-ssl`, `--no-allow-insecure-ssl` | false |
 | `use_all_ciphers` | `--use-all-ciphers`, `--no-use-all-ciphers` | false |
@@ -165,7 +165,7 @@ A complete `config.json` can look like this:
     },
     "external_file_downloaders" : {
         "bbb.rub.de" : "bbb-dl --add-webcam %U",
-        "bbb-cluster.di.unito.it": "curl -L -O %U"
+        "bbb-cluster.di.unito.it": "curl -L -O --globoff %U"
     }
 }
 ```
@@ -290,9 +290,9 @@ The following snippet provides the above config file with comments for each opti
         ],
         "secret.service.fbi": "12345"
     },
-    "external_file_downloaders" : { # for a given domain, you can specify a cmd / shell command here that is executed if the moodle downloader encounters this domain. %U is a placeholder for the url which the moodle downloader will inject accordingly. 
+    "external_file_downloaders" : { # for a given domain, you can specify a command here that downloads the links to web pages of this domain. %U is a placeholder for the url. No shell runs the command. See external-downloaders.md
         "bbb.rub.de" : "bbb-dl --add-webcam %U",
-        "bbb-cluster.di.unito.it": "curl -L -O %U"
+        "bbb-cluster.di.unito.it": "curl -L -O --globoff %U"
     }
 }
 ```

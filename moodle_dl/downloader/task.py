@@ -6,9 +6,7 @@ import logging
 import os
 import posixpath
 import re
-import shlex
 import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -30,6 +28,7 @@ from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
+from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
@@ -40,6 +39,7 @@ from moodle_dl.types import (
     Course,
     DlEvent,
     DownloadOptions,
+    DownloadSkippedError,
     File,
     HeadInfo,
     MovedFile,
@@ -64,6 +64,7 @@ class Task:
 
     CHUNK_SIZE = 102400  # default: 1024 * 100 = 100kb; will be overwritten with download_chunk_size
     MAX_DL_RETRIES = 3
+    SECONDS_BETWEEN_MOVES = (0.2, 0.5, 1, 2, 3, 3.5)
     # Timeout, conflict, too many requests
     RETRYABLE_STATUSES = (408, 409, 429)
     MISSING_COOKIES = 'Moodle cookies are missing. Set a private token so that moodle-dl can obtain moodle cookies'
@@ -100,6 +101,8 @@ class Task:
 
         # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
         self._created_files: set[str] = set()
+        # A folder comes before the folders in it.
+        self._created_folders: list[str] = []
 
         self._path_before_rename = ''
 
@@ -205,6 +208,14 @@ class Task:
                 self._remove_created_file(path)
             except OSError as err:
                 logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+
+        for path in reversed(self._created_folders):
+            try:
+                # Fails if there are also files of the student or of another task.
+                os.rmdir(path)
+            except OSError as err:
+                logging.warning('[%d] The folder %r stays: %s', self.task_id, path, err)
+        self._created_folders.clear()
 
     def _withdraw_new_version(self) -> None:
         "The new version did not arrive, so the old one gets its name back."
@@ -397,6 +408,10 @@ class Task:
         if not os.path.isfile(self.file.saved_to):
             return
         try:
+            if os.stat(self.file.saved_to).st_nlink > 1:
+                # All names of a file share its time, and an external program can link to a file outside its folder.
+                return
+
             if last_modified_header is not None:
                 server_modified_time = timeconvert(last_modified_header)
                 if server_modified_time is not None and server_modified_time > 0:
@@ -530,7 +545,7 @@ class Task:
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
         except DownloadCancelled:
-            raise RuntimeError('Download skipped by user') from None
+            raise DownloadSkippedError() from None
         except Exception as yt_err:
             logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
             self.status.yt_dlp_failed_with_error = True
@@ -562,38 +577,54 @@ class Task:
         return False
 
     async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str):
-        cmd = external_dl_cmd.replace('%U', dl_url)
-        logging.debug(
-            '[%d] Run external downloader using the following command: `%s`',
-            self.task_id,
-            cmd,
-        )
-        external_dl_failed_with_error = False
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                shlex.split(cmd),
-                cwd=str(self.destination),
-                stderr=subprocess.PIPE,
-                stdout=subprocess.PIPE,
+        logging.debug('[%d] Using an external program for %s', self.task_id, dl_url)
+        program = ExternalProgram(external_dl_cmd, dl_url, _TaskLog(logging.getLogger(), {'task_id': self.task_id}))
+        async with program.run_in_new_folder(
+            self.destination, self.thread_pool, lambda: self.status.skip_requested
+        ) as result:
+            await self._keep_result_of_program(result)
+
+    async def _keep_result_of_program(self, result: ProgramResult) -> None:
+        """
+        Move everything to the destination. The program succeeded, so what can not be moved stays in its folder, and
+        the link still counts as downloaded. The database can store one file only, the largest one.
+        """
+        new_paths: dict[str, str] = {}
+        waiting = list(result.parts)
+        for seconds in (*self.SECONDS_BETWEEN_MOVES, None):
+            waiting = [name for name in waiting if not self._move_from_program(result, name, new_paths)]
+            if not waiting or seconds is None:
+                break
+            # Windows can keep a file in use after a process has ended, for example for a virus scanner.
+            await asyncio.sleep(seconds)
+
+        if waiting:
+            logging.warning(
+                '[%d] %s could not be moved and stays in %r. You can move it yourself',
+                self.task_id,
+                ', '.join(map(repr, waiting)),
+                result.folder,
             )
+        if result.largest_file is not None:
+            name, *path_inside = Path(result.largest_file).parts
+            self.file.saved_to = str(Path(new_paths.get(name, Path(result.folder) / name), *path_inside))
 
-            for lines in await proc.stdout.readline():
-                # line = line.decode('utf-8', 'replace')
-                logging.debug('[%d] Ext-Dl: %s', self.task_id, lines.splitlines()[-1])
-
-            _, stderr = await proc.communicate()
-
-            if proc.returncode != 0:
-                external_dl_failed_with_error = True
-        except (subprocess.SubprocessError, ValueError, TypeError) as e:
-            stderr = str(e)
-            external_dl_failed_with_error = True
-
-        if external_dl_failed_with_error:
-            logging.error('[%d] External downloader error: %s', self.task_id, stderr)
-            raise RuntimeError('The external downloader could not download the URL')
-
-        self.file.saved_to = str(Path(self.destination) / self.filename)
+    def _move_from_program(self, result: ProgramResult, name: str, new_paths: dict[str, str]) -> bool:
+        path = Path(result.folder) / name
+        part = result.parts[name]
+        new_path = PT.get_unused_path_without_added_dot(
+            str(Path(self.destination) / name), is_folder=name in part.folders
+        )
+        try:
+            os.rename(path, new_path)
+        except OSError as err:
+            logging.debug('[%d] %r can not be moved: %s', self.task_id, str(path), err)
+            return False
+        new_paths[name] = new_path
+        # Noted at once, because other tasks can save files in a moved folder while the next part has to wait.
+        self._created_files.update(new_path + file.removeprefix(name) for file in part.files)
+        self._created_folders.extend(new_path + folder.removeprefix(name) for folder in part.folders)
+        return True
 
     async def _download_activity_that_logs_view(self):
         """
@@ -749,8 +780,13 @@ class Task:
             # Head request failed but we declare it as success (because URL is broken)
             return
 
-        external_dl_cmd = self.opts.external_file_downloaders.get(infos.host, "")
-        if infos.is_html and external_dl_cmd != "":
+        # Every user of the computer can see the arguments of a program, so none gets a URL with the token. Without
+        # the cookies it would only get the login page.
+        if infos.is_html and not add_token and not needs_moodle_cookies:
+            external_dl_cmd = find_command(self.opts.external_file_downloaders, infos.host)
+        else:
+            external_dl_cmd = None
+        if external_dl_cmd is not None:
             await self.download_using_external_downloader(
                 dl_url=url_to_download,
                 external_dl_cmd=external_dl_cmd,
@@ -1127,7 +1163,7 @@ class Task:
                                 if self.status.skip_requested:
                                     logging.info('[%d] Download skipped by user', self.task_id)
                                     self.report_received_bytes(-total_bytes_received)
-                                    raise RuntimeError('Download skipped by user')
+                                    raise DownloadSkippedError()
                                 bytes_received = len(chunk)
                                 total_bytes_received += bytes_received
                                 self.report_received_bytes(bytes_received)
@@ -1196,6 +1232,11 @@ class Task:
 
     def __str__(self):
         return f'Task ({self.task_id}, {self.file}, {self.course}, {self.status})'
+
+
+class _TaskLog(logging.LoggerAdapter):
+    def process(self, msg, kwargs):
+        return f'[{self.extra["task_id"]}] {msg}', kwargs
 
 
 def _is_same_file(path: str, other_path: str) -> bool:

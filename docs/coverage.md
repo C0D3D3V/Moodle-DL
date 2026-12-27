@@ -64,7 +64,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-28 | Wiki: pages and files | missing | | T-014 |
 | COV-29 | H5P activity (`h5pactivity`) | missing | package and media not downloaded | T-015, #223 |
 | COV-30 | SCORM package | missing | | T-015 |
-| COV-31 | BigBlueButton recordings | partial | only through `external_file_downloaders` (for example `bbb-dl`) | T-016 |
+| COV-31 | BigBlueButton recordings | partial | only with a program the user installs and names in `external_file_downloaders` (for example `bbb-dl`); its files end up in the folder of the link | T-016 |
 | COV-32 | External tool (LTI): Kaltura, Helix, Opencast | partial | opt in per activity type (`download_<mod>_and_log_view`), because the page logs a view; opened once per activity; yt-dlp extractors; Opencast flow verified, Kaltura and Helix only up to the request | T-062, T-016 |
 | COV-33 | External tool (LTI): other tools | missing | logged as unhandled | T-016 |
 | COV-34 | Choice: own answer and published results | missing | `mod_choice_get_choice_options`, `get_choice_results`; low value | T-055 |
