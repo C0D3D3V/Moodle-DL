@@ -187,6 +187,7 @@ class ConfigWizard:
 
         if use_whitelist:
             Log.blue('Which of the courses should be downloaded?')
+            Log.info('If you select no course, none of these courses is downloaded.')
         else:
             Log.blue('Which of the courses should NOT be downloaded?')
             Log.info('If you select no course, all courses are downloaded.')
@@ -255,7 +256,6 @@ class ConfigWizard:
         )
         print('')
 
-        has_opened_course_settings = False
         while True:
             choices = []
             choices_courses = []
@@ -296,20 +296,18 @@ class ConfigWizard:
                     choices_courses.append(course)
 
             print('')
-            Log.blue('For which of the following course do you want to change the settings?')
+            Log.blue('For which of the following courses do you want to change the settings?')
             print('[Confirm your selection with the Enter key]')
             print('')
 
             selected_course = Cutie.select(options=choices)
             if selected_course == 0:
                 break
-            else:
-                sel = choices_courses[selected_course - 1]
-                self._change_settings_of(sel, options_of_courses)
-                has_opened_course_settings = True
+            sel = choices_courses[selected_course - 1]
+            self._change_settings_of(sel, options_of_courses)
 
         self.section_seperator()
-        Log.success(f'Settings for single courses {"finished" if has_opened_course_settings else "skipped"}.')
+        Log.success('No further changes to single courses. Their saved settings are kept.')
         Log.info('All following questions apply to all courses that are downloaded.')
 
     def _change_settings_of(self, course: Course, options_of_courses: dict):

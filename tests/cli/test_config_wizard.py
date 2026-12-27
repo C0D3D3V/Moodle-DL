@@ -9,6 +9,15 @@ from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.types import VIEW_LOGGING_WARNING
 from moodle_dl.utils import Cutie
 
+ENTER, SPACE, UP, DOWN = readchar.key.ENTER, readchar.key.SPACE, readchar.key.UP, readchar.key.DOWN
+KEEP_BLACKLIST = [ENTER]
+SWITCH_TO_WHITELIST = [UP, ENTER]
+UNTICK_BOTH_COURSES = [SPACE, DOWN, SPACE, ENTER]
+EXCLUDE_FIRST_COURSE = [SPACE, ENTER]
+NO_COURSE_SETTINGS = [ENTER]
+OPEN_FIRST_COURSE_SETTINGS = [DOWN, ENTER]
+KEEP_DIRECTORIES_AND_SECTIONS = [ENTER, ENTER]
+
 
 @pytest.mark.parametrize('answer', [True, False])
 def test_downloads_that_log_a_view_are_asked_one_by_one(configured, workdir, monkeypatch, capsys, answer):
@@ -70,22 +79,21 @@ def run_wizard(config, opts, monkeypatch, keys, new_course_name=''):
     ConfigWizard(config, opts).interactively_acquire_config()
 
 
-ENTER, SPACE, DOWN = readchar.key.ENTER, readchar.key.SPACE, readchar.key.DOWN
-KEEP_BLACKLIST = [ENTER]
-EXCLUDE_FIRST_COURSE = [SPACE, ENTER]
-NO_COURSE_SETTINGS = [ENTER]
-OPEN_FIRST_COURSE_SETTINGS = [DOWN, ENTER]
-KEEP_DIRECTORIES_AND_SECTIONS = [ENTER, ENTER]
-
-
 @pytest.fixture
 def two_courses(fake_moodle):
     fake_moodle.add_course(101, 'Linear Algebra', [])
     fake_moodle.add_course(102, 'Analysis', [])
 
 
-def text_between(output, start, end):
-    return output.split(start)[-1].split(end)[0]
+def text_after_course_settings(output):
+    start = output.rindex('do you want to change the settings?')
+    return output[start : output.index('Submissions are files', start)]
+
+
+def assert_rest_is_announced_for_all_courses(output):
+    announcement = text_after_course_settings(output)
+    assert 'No further changes to single courses. Their saved settings are kept.' in announcement
+    assert 'All following questions apply to all courses that are downloaded.' in announcement
 
 
 def test_none_skips_the_course_settings_and_says_that_the_rest_is_for_all_courses(
@@ -94,10 +102,9 @@ def test_none_skips_the_course_settings_and_says_that_the_rest_is_for_all_course
     run_wizard(*configured, monkeypatch, KEEP_BLACKLIST + EXCLUDE_FIRST_COURSE + NO_COURSE_SETTINGS)
 
     output = capsys.readouterr().out
-    transition = text_between(output, 'do you want to change the settings?', 'Submissions are files')
-    assert 'Settings for single courses skipped.' in transition
-    assert 'All following questions apply to all courses that are downloaded.' in transition
-    assert 'courses you have selected?' not in output
+    assert_rest_is_announced_for_all_courses(output)
+    assert 'Would you like to download descriptions of your courses?' in output
+    assert 'Would you like to download linked files of your courses?' in output
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['dont_download_course_ids'] == [101]
@@ -117,10 +124,7 @@ def test_none_after_changing_a_course_keeps_the_change_and_says_the_same(
 
     run_wizard(*configured, monkeypatch, keys, new_course_name='Calculus')
 
-    output = capsys.readouterr().out
-    transition = text_between(output, 'do you want to change the settings?', 'Submissions are files')
-    assert 'Settings for single courses finished.' in transition
-    assert 'All following questions apply to all courses that are downloaded.' in transition
+    assert_rest_is_announced_for_all_courses(capsys.readouterr().out)
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert list(saved['options_of_courses']) == ['102']
@@ -136,3 +140,16 @@ def test_blacklist_without_a_course_downloads_all_courses_and_says_so(
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['course_filter_mode'] == 'blacklist'
     assert saved['dont_download_course_ids'] == []
+
+
+def test_whitelist_without_a_course_downloads_none_of_them_and_says_so(
+    configured, two_courses, workdir, monkeypatch, capsys
+):
+    run_wizard(*configured, monkeypatch, SWITCH_TO_WHITELIST + UNTICK_BOTH_COURSES + NO_COURSE_SETTINGS)
+
+    output = capsys.readouterr().out
+    assert 'If you select no course, none of these courses is downloaded.' in output
+    assert_rest_is_announced_for_all_courses(output)
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['course_filter_mode'] == 'whitelist'
+    assert saved['download_course_ids'] == []
