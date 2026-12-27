@@ -22,6 +22,7 @@ from tests.gui.test_main_window import (  # noqa: E402, F401
     add_course,
     isolated_qt_settings,
     shot,
+    wait_for_the_end_of_the_download,
 )
 
 pytestmark = pytest.mark.gui
@@ -306,8 +307,10 @@ def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot,
 
     qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
 
-    qtbot.waitUntil(lambda: page._download_service is None and any(workdir.rglob('*.pdf')), timeout=WAIT_MS)
-    assert all(path.name.isascii() for path in (workdir / 'Algebra').rglob('*.pdf'))
+    wait_for_the_end_of_the_download(qtbot, page)
+    names = [path.name for path in (workdir / 'Algebra').rglob('*.pdf')]
+    assert len(names) == 1
+    assert names[0].isascii()
 
 
 def test_a_small_chunk_size_survives_saving_other_settings(open_page, workdir):

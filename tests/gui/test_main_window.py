@@ -57,6 +57,11 @@ def shot(widget, name: str) -> None:
         widget.grab().save(str(Path(target) / f'{name}.png'))
 
 
+def wait_for_the_end_of_the_download(qtbot, page) -> None:
+    "The file on disk is no sign of the end: it exists, still empty, from the start of its download."
+    qtbot.waitUntil(lambda: 'Download complete' in page.stats_label.text(), timeout=WAIT_MS)
+
+
 def add_course(site):
     url = site.add_file('9/mod_resource/content/1/intro.pdf', PDF)
     site.add_course(
@@ -103,10 +108,8 @@ def test_existing_config_scans_and_downloads_from_the_download_page(window, qtbo
 
     qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
 
-    target = workdir / 'Databases' / 'Intro' / 'intro.pdf'
-    qtbot.waitUntil(target.exists, timeout=WAIT_MS)
-    qtbot.waitUntil(lambda: page._download_service is None, timeout=WAIT_MS)
-    assert target.read_bytes() == PDF
+    wait_for_the_end_of_the_download(qtbot, page)
+    assert (workdir / 'Databases' / 'Intro' / 'intro.pdf').read_bytes() == PDF
     shot(main_window, 'download-done')
 
 
