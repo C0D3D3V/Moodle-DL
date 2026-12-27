@@ -760,6 +760,86 @@ def test_archive_without_forums_gets_no_tables_for_them(workdir, fake_moodle):
     assert not tables & {'listed_forums', 'discussion_queue'}
 
 
+@pytest.mark.parametrize('error, days', [('sitemaintenance', 1), ('dmlreadexception', 1), ('invaliduser', 7)])
+def test_sync_that_starts_a_little_earlier_each_day_misses_no_day(
+    workdir, fake_moodle, configured, monkeypatch, error, days
+):
+    forum = Forum(fake_moodle, 1)
+    make_old_archive(fake_moodle, configured)
+    answer = fake_moodle.ws[READING]
+    fake_moodle.ws[READING] = moodle_error(error, 'It failed')
+    sync(*configured)
+    fake_moodle.ws[READING] = answer
+
+    let_days_pass(monkeypatch, days - 0.01)
+    sync(*configured)
+
+    assert names(workdir) == complete(forum)
+
+
+def test_overloaded_database_is_not_asked_for_every_discussion(fake_moodle, configured, monkeypatch):
+    monkeypatch.setattr(MissedForumFiles, 'DISCUSSIONS_PER_BATCH', 2)
+    Forum(fake_moodle, 6)
+    make_old_archive(fake_moodle, configured)
+    fake_moodle.ws[READING] = moodle_error('dmlreadexception', 'Error reading from database')
+
+    sync(*configured)
+
+    assert len(fake_moodle.calls_of(READING)) == 2
+
+
+@pytest.mark.parametrize('name, time_of_text', [('1. Forum', 1), ('[1] Someone', 0)])
+def test_other_saved_text_is_not_taken_for_the_post(workdir, fake_moodle, configured, name, time_of_text):
+    "The description of a forum in 2.2, and the placeholder of a post that was hidden"
+    Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    execute(
+        configured,
+        f"UPDATE files SET content_filename = '{name}', content_timemodified = {time_of_text}"
+        " WHERE content_filename = '[1] Unknown'",
+    )
+
+    changes, _ = sync(*configured)
+
+    assert '[1] Unknown' in [file.content_filename for file in changed_files(changes)]
+
+
+@pytest.mark.parametrize('address', [['x'], {'x': 1}, 2**70])
+def test_damaged_address_of_a_post_gets_into_no_note(workdir, fake_moodle, configured, monkeypatch, address):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured, missing=['[1] Unknown'])
+    build_post = forum._post
+    forum._post = lambda number: {**build_post(number), 'urls': {'view': address}}
+    _, failed = sync(*configured)
+    forum._post = build_post
+    let_days_pass(monkeypatch, 8)
+
+    sync(*configured)
+
+    assert failed == []
+    assert names(workdir) == complete(forum)
+
+
+@pytest.mark.parametrize('damage', [{'filename': None}, {'filename': ''}, {'url': 'x'}])
+def test_attachment_that_can_not_be_fetched_is_named_in_the_log(workdir, fake_moodle, configured, caplog, damage):
+    forum = Forum(fake_moodle, 1)
+    make_old_archive(fake_moodle, configured)
+    build_post = forum._post
+
+    def build_damaged_post(number):
+        post = build_post(number)
+        post['attachments'][0].update(damage)
+        return post
+
+    forum._post = build_damaged_post
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert names(workdir) == ['1.png', '[1] Unknown.md']
+    assert "An attachment of '[1] Unknown' has no name" in caplog.text
+
+
 @pytest.fixture
 def old_moodle(fake_moodle):
     "Answers like mod/forum/externallib.php of Moodle 3.6, which has no addresses of posts"

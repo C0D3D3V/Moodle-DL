@@ -43,6 +43,11 @@ _CODES_FOR_ALL_FILES = frozenset(
     }
 )
 
+_CODE_WITHOUT_DATABASE = 'dbconnectionfailed'
+
+# An overloaded database also fails while it reads.
+_CODES_FOR_ALL_CALLS = _CODES_FOR_ALL_FILES | {_CODE_WITHOUT_DATABASE, 'dmlreadexception'}
+
 _CODES_OF_FILES_NOT_THERE = frozenset(
     {
         'activityisscheduledfordeletion',
@@ -78,8 +83,8 @@ _ADVICE = {
 
 
 def refuses_all_requests(code: str) -> bool:
-    "Whether the errorcode of a web service or a file says that no other request has a chance now"
-    return code in _CODES_FOR_ALL_FILES or code == 'dbconnectionfailed'
+    "Whether the errorcode of a web service says that most likely no other call has a chance now"
+    return code in _CODES_FOR_ALL_CALLS
 
 
 class MoodleErrorAnswer(Exception):
@@ -102,7 +107,7 @@ class MoodleErrorAnswer(Exception):
     @property
     def can_pass_in_seconds(self) -> bool:
         "Such an error is tried again after a longer time."
-        return self.code == 'dbconnectionfailed'
+        return self.code == _CODE_WITHOUT_DATABASE
 
     @property
     def says_file_is_not_there(self) -> bool:

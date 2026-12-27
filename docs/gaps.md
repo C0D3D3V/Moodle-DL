@@ -68,10 +68,11 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   that an older version saves after the archive was searched once. The same holds for
   files of forum posts that an older version misses after this version read the forum.
   Missed files of a forum that is not on the course page are reported as new, because its posts are stored under the
-  id of the forum and looked up under that of the course module.
+  id of the forum and looked up under that of the course module (T-080). The same happens if somebody replies in a discussion
+  while it waits because it could not be read.
   If Moodle names its files with another host than `config.json`, failed and missed files of forums are not tried
   again. A sync stops reading the list of a forum at the first old discussion, but Moodle lists pinned and starred
-  ones first, so a pinned old discussion hides all newer posts below it (seen on 4.5).
+  ones first, so a pinned old discussion hides all newer posts below it (seen on 4.5, T-078).
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

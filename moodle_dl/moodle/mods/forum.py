@@ -234,7 +234,7 @@ class ForumMod(MoodleMod):
             self.set_props_of_files(post_files, type='forum_file')
             self.set_base_file_path_of_files(post_files, post_path)
 
-            # From 3.7 on, a placeholder has no time. Before, only deleted posts have one.
+            # A placeholder has no time. Before 3.7, hidden posts are left out, and deleted ones have a time and a mark.
             is_placeholder = post_modified == 0 or bool(post.get('deleted'))
             result.append(ForumPost(post.get('id', 0), post_modified, is_placeholder, [post_text, *post_files]))
 

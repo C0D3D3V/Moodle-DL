@@ -76,7 +76,7 @@ Older versions left out pictures in forum posts and gave up attachments that fai
 them, because Moodle lists files only with their discussion. It happens by itself, since a student does not know
 that something is missing. The list of discussions to read is stored first and worked off in batches. The missing files of
 a batch are noted before its discussions leave the list, so a stopped run repeats one batch at most. A discussion that
-Moodle refuses is tried again after a week, and one that failed with the connection or the site after a day. Those never
+Moodle refuses is tried again after about a week, and one that failed with the connection or the site in the sync of the next day. Those never
 tried come first, so broken ones block no others. A batch in which only the connection or the site failed ends the reading for
 this run. If Moodle lists no discussion of a forum that has saved posts, the list is asked for again in the next sync, because
 the student may have lost access for a while.

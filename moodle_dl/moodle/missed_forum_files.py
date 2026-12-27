@@ -11,17 +11,17 @@ from typing import NamedTuple
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.discussion_queue import DiscussionQueue, QueuedDiscussion
-from moodle_dl.moodle.answer_fields import MalformedAnswerError, select_files
+from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_text, select_files
 from moodle_dl.moodle.error_answers import refuses_all_requests
 from moodle_dl.moodle.mods import MoodleMod
 from moodle_dl.moodle.mods.forum import Discussion, ForumMod, ForumPost
-from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, find_copied_file, find_path_of_copy
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, find_copied_file, find_path_of_copy, parse_pluginfile_url
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.types import File
 
 # The name of a saved post begins with "[<post id>]". Restricted file names have no brackets, some only the number.
-_ID_OF_SAVED_POST = re.compile(r'\[?([0-9]+)')
+_ID_OF_SAVED_POST = re.compile(r'\[?([0-9]+)(?:[\]_]|$)')
 
 
 async def note_missed_forum_files(
@@ -41,10 +41,11 @@ async def note_missed_forum_files(
 class MissedForumFiles:
     # A run that is stopped loses the answers of one batch at most.
     DISCUSSIONS_PER_BATCH = 50
+    # Both are a little shorter than a day and a week, because a daily sync does not start at the exact second.
     # The connection or the whole site failed, so the discussion itself can be fine.
-    SECONDS_AFTER_TROUBLE = 24 * 60 * 60
+    SECONDS_AFTER_TROUBLE = 20 * 60 * 60
     # Moodle refuses this discussion or it is gone, which seldom changes.
-    SECONDS_AFTER_REFUSAL = 7 * 24 * 60 * 60
+    SECONDS_AFTER_REFUSAL = 7 * 24 * 60 * 60 - 4 * 60 * 60
 
     def __init__(
         self,
@@ -173,8 +174,7 @@ class MissedForumFiles:
                 file
                 for file in self._build_files(discussion.module_id, post)
                 # A saved text stays as it is, and so do the links in it.
-                if find_copied_file(file) is not None
-                or (not is_saved and file.content_type in ('description', 'description-url'))
+                if not is_saved or find_copied_file(file) is not None
             ]
         missed_files = archive.take_missing(files)
         for file in missed_files:
@@ -184,12 +184,16 @@ class MissedForumFiles:
     def _build_files(self, module_id: int, post: ForumPost) -> list[File]:
         forum = self._forums[module_id]
         text, *attachments = post.files
-        # A damaged file must not get into a note, because the note would stop the next runs too.
+        # Nothing damaged must get into a note, because the note would fail or stop the next runs too.
+        get_text(text, 'fileurl')
+        listed_files = select_files({'attachments': attachments}, 'attachments')
         attachments = [
             {**file, 'type': 'forum_file'}
-            for file in select_files({'attachments': attachments}, 'attachments')
-            if file.get('filename')
+            for file in listed_files
+            if file.get('filename') and parse_pluginfile_url(file.get('fileurl')) is not None
         ]
+        if len(attachments) < len(listed_files):
+            logging.warning('An attachment of %r has no name or no address of a file', text['filename'])
         return self._result_builder.get_files_of_mod_entry(
             self._core_contents.get(self._course_id_of[module_id], []),
             ForumMod.MOD_NAME,
@@ -229,6 +233,8 @@ class _ArchivedPosts:
             for entry in entries
             if entry.module_modname == ForumMod.MOD_NAME
             and entry.content_type == 'description'
+            # Without a time it is the placeholder of a post that was hidden.
+            and entry.content_timemodified != 0
             and (match := _ID_OF_SAVED_POST.match(entry.content_filename))
         }
 
