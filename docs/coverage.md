@@ -44,7 +44,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-10 | File (`resource`) | done | module contents; verified | |
 | COV-11 | Folder (`folder`) incl. subfolders | done | `mod_folder_get_folders_by_courses` + contents | |
 | COV-12 | URL (`url`) | done | link shortcut; target downloaded with `download_linked_files` | |
-| COV-13 | Page (`page`) with its files | done | `mod_page_get_pages_by_courses`, HTML file | |
+| COV-13 | Page (`page`) with its files | done | `mod_page_get_pages_by_courses`, HTML file that shows the local copies of its files (tests, and Moodle 4.5 in a browser without network) | |
 | COV-14 | Book (`book`) with chapters and files | done | `mod_book_get_books_by_courses`, optional | |
 | COV-15 | Text and media area (`label`) | partial | as description file; identical labels are downloaded again on every run | T-011, #206 |
 | COV-16 | IMS content package (`imscp`) | missing | files are already in `core_course_get_contents`, the module is ignored | T-041 |
@@ -133,6 +133,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | COV-13: saved pages show their downloaded files offline; the breadth numbers do not change |
 | 2026-12-27 | COV-94 partial: no page request logs a view, two web service functions still do; COV-32 is an opt in per activity type; COV-58 corrected |
 | 2026-10-16 | First assessment from the code and the open GitHub issues. |
 | 2026-10-23 | T-000: every open row decided; 16 rows added from the walk through Moodle 4.5 and 5.x, the Moodle app and third party plugins; pdfannotator corrected to missing. |

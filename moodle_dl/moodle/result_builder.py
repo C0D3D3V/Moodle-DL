@@ -215,7 +215,11 @@ class ResultBuilder:
             url = html.unescape(url)
             url = urlparse.unquote(url)
 
-            url_parts = urlparse.urlparse(url)
+            try:
+                url_parts = urlparse.urlparse(url)
+            except ValueError as err:
+                logging.debug('Skipped an invalid URL in %r: %s', location['module_name'], err)
+                continue
             if (
                 url_parts.hostname == self.moodle_domain
                 or url_parts.netloc == self.moodle_domain
