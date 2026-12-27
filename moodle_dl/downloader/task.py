@@ -726,8 +726,7 @@ class Task:
             self._remove_created_file(self.file.saved_to)
             return
 
-        async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as md_file:
-            await md_file.write(md_content)
+        await self._write_text_with_line_ends_of_moodle(md_content)
 
     async def create_html_file(self):
         "Create a HTML file"
@@ -742,8 +741,12 @@ class Task:
             self._remove_created_file(self.file.saved_to)
             return
 
-        async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as html_file:
-            await html_file.write(html_content)
+        await self._write_text_with_line_ends_of_moodle(html_content)
+
+    async def _write_text_with_line_ends_of_moodle(self, text: str) -> None:
+        # Without newline='' Windows writes every \r\n as \r\r\n.
+        async with aiofiles.open(self.file.saved_to, 'w', encoding='utf-8', newline='') as text_file:
+            await text_file.write(text)
 
     def move_old_file(self) -> bool:
         """

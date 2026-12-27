@@ -105,6 +105,16 @@ def test_page_shows_its_pictures_from_the_local_copies(config_and_opts, fake_moo
     assert TOKEN not in page.read_text(encoding='utf-8')
 
 
+def test_saved_texts_keep_the_line_ends_of_moodle(config_and_opts, fake_moodle, workdir):
+    content = '<p>a</p>\r\n<p>b</p>\n<p>c</p>'
+    set_page(fake_moodle, content, intro='<pre>x\r\ny\nz</pre>')
+
+    sync(*config_and_opts)
+
+    assert (notes_folder(workdir) / 'Notes.html').read_bytes() == content.encode()
+    assert b'x\r\n    y\n    z' in (notes_folder(workdir) / 'Page intro.md').read_bytes()
+
+
 def test_changed_page_still_shows_pictures_that_did_not_change(config_and_opts, fake_moodle, workdir):
     picture = stored_file(fake_moodle, '42/mod_page/content/0/a.png', b'picture')
     set_page(fake_moodle, f'<img src="{content_url(fake_moodle, "a.png", 1)}">', [picture])
