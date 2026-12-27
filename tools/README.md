@@ -38,8 +38,8 @@ so it continues with its full context.
 - Agents run with `--permission-mode auto` and `--permission-prompts none`: whatever would need a
   human's approval is denied, never waited for. Run the loop only in a checkout you trust.
 - One loop per checkout (`log/agents/loop.lock`).
-- Agents push their ticket branch and, after a merge with a green gate, `main` (AGENTS.md section 6).
-  They never force push, tag or release.
+- Agents push only their ticket branch and merge into the local `main`; the maintainer pushes `main`
+  (AGENTS.md section 6). They never force push, tag or release.
 
 **Logs.** `log/agents/<time>-<n>.jsonl` holds each run's full event stream; `log/agents/runs.tsv` one row
 per run (outcome, ticket, minutes, cost, usage, summary). Both are gitignored.

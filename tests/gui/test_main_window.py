@@ -4,14 +4,12 @@ Runs on the `offscreen` Qt platform. Set MOODLE_DL_UI_SHOTS=<dir> to write a PNG
 """
 
 import json
-import os
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QStandardPaths, Qt  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
 from moodle_dl.config import view_logging_option  # noqa: E402
@@ -19,46 +17,11 @@ from moodle_dl.database import StateRecorder  # noqa: E402
 from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
-from tests.conftest import load_configured, make_opts, write_config  # noqa: E402
-from tests.fake_moodle import resource_module, section  # noqa: E402
+from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
+from tests.fake_moodle import section  # noqa: E402
+from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
-
-PDF = b'%PDF-1.4 gui test\n'
-WAIT_MS = 30_000
-
-
-@pytest.fixture(autouse=True)
-def isolated_qt_settings():
-    "Keep QSettings (window geometry, language) out of the developer's real profile."
-    QStandardPaths.setTestModeEnabled(True)
-    yield
-    QStandardPaths.setTestModeEnabled(False)
-
-
-@pytest.fixture
-def window(qtbot, workdir):
-    def open_window():
-        main_window = MainWindow(make_opts(workdir))
-        qtbot.addWidget(main_window)
-        main_window.show()
-        return main_window
-
-    return open_window
-
-
-def shot(widget, name: str) -> None:
-    target = os.environ.get('MOODLE_DL_UI_SHOTS')
-    if target:
-        Path(target).mkdir(parents=True, exist_ok=True)
-        widget.grab().save(str(Path(target) / f'{name}.png'))
-
-
-def add_course(site):
-    url = site.add_file('9/mod_resource/content/1/intro.pdf', PDF)
-    site.add_course(
-        303, 'Databases', [section(31, 'Intro', [resource_module(701, 'Intro', url, 'intro.pdf', len(PDF), 1)])]
-    )
 
 
 def test_without_config_the_login_page_shows_and_navigation_is_locked(window):
@@ -100,10 +63,8 @@ def test_existing_config_scans_and_downloads_from_the_download_page(window, qtbo
 
     qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
 
-    target = workdir / 'Databases' / 'Intro' / 'intro.pdf'
-    qtbot.waitUntil(target.exists, timeout=WAIT_MS)
-    qtbot.waitUntil(lambda: page._download_service is None, timeout=WAIT_MS)
-    assert target.read_bytes() == PDF
+    wait_for_the_end_of_the_download(qtbot, page)
+    assert (workdir / 'Databases' / 'Intro' / 'intro.pdf').read_bytes() == PDF
     shot(main_window, 'download-done')
 
 
@@ -124,6 +85,24 @@ def test_picture_that_moodle_does_not_have_is_shown_as_not_available(window, qtb
     states = {model.index(row, model.COL_STATUS).data() for row in range(model.rowCount())}
     assert states == {'FINISHED', 'Not available'}
     shot(main_window, 'download-not-available')
+
+
+def test_window_with_a_run_that_downloads_no_files_saves_the_state_and_closes(qtbot, fake_moodle, workdir):
+    add_course(fake_moodle)
+    config, _ = load_configured(workdir, fake_moodle)
+    opts = make_opts(workdir, '--without-downloading-files')
+    main_window = MainWindow(opts)
+    qtbot.addWidget(main_window)
+    page = main_window.download_page
+    qtbot.waitUntil(page.start_btn.isEnabled, timeout=WAIT_MS)
+
+    qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: 'Download complete' in page.stats_label.text(), timeout=WAIT_MS)
+    main_window.close()
+
+    stored_files = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert [file.content_filename for file in stored_files] == ['intro.pdf']
+    assert not (workdir / 'Databases').exists()
 
 
 def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot, fake_moodle, workdir, monkeypatch):

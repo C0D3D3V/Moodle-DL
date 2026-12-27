@@ -534,6 +534,40 @@ def test_old_link_whose_name_was_taken_during_a_failed_download_is_still_found(
     assert Path(old_file.saved_to).read_bytes() == b'[Desktop Entry]'
 
 
+def test_picture_that_leaves_one_text_and_stays_in_another_exists_once(config_and_opts, fake_moodle, workdir):
+    add_picture(fake_moodle, LABEL_PICTURE)
+    other_label = label(fake_moodle, LABEL_PICTURE, module_id=502)
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE), second_section=[other_label])
+    sync(*config_and_opts)
+    other_text = workdir / 'Linear Algebra' / 'Week 2' / 'Label 502.md'
+    before = other_text.read_text(encoding='utf-8')
+    set_course(fake_moodle, label(fake_moodle, text='No picture'), second_section=[other_label])
+
+    sync(*config_and_opts)
+    changes, _ = sync(*config_and_opts)
+
+    assert changed_files(changes) == []
+    assert len(fake_moodle.downloads) == 1
+    assert pictures(workdir) == {'Linear Algebra/Week 2/banner.png': b'picture'}
+    assert before == '![](../Week%201/banner.png)'
+    assert other_text.read_text(encoding='utf-8') == '![](banner.png)'
+
+
+def test_old_link_keeps_its_name_when_the_download_is_cancelled(config_and_opts, fake_moodle, workdir, monkeypatch):
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    address = f'{fake_moodle.base_url}pluginfile.php/{LABEL_PICTURE}'
+    store_link(*config_and_opts, workdir, address, 'banner.png', b'[Desktop Entry]')
+
+    async def is_cancelled(_task, *_args, **_kwargs):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(Task, 'download_url', is_cancelled)
+
+    sync(*config_and_opts)
+
+    assert pictures(workdir) == {'Linear Algebra/Week 1/banner.png': b'[Desktop Entry]'}
+
+
 def test_file_that_is_not_available_does_not_count_as_downloaded(config_and_opts, fake_moodle):
     set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
     sync(*config_and_opts)
@@ -640,6 +674,21 @@ def test_another_picture_is_downloaded_and_not_confused_with_the_removed_one(con
     assert pictures(workdir) == {f'{folder}/banner.png': b'old', f'{folder}/new.png': b'new'}
 
 
+def test_another_file_with_the_same_name_replaces_the_old_one(config_and_opts, fake_moodle, workdir):
+    add_picture(fake_moodle, '98/mod_page/content/0/plan.png', b'plan of 2025')
+    add_picture(fake_moodle, '99/mod_page/content/0/plan.png', b'plan of 2026')
+    set_course(fake_moodle, label(fake_moodle, '98/mod_page/content/0/plan.png'))
+    sync(*config_and_opts)
+    set_course(fake_moodle, label(fake_moodle, '99/mod_page/content/0/plan.png'))
+
+    sync(*config_and_opts)
+    changes, _ = sync(*config_and_opts)
+
+    folder = 'Linear Algebra/Week 1'
+    assert pictures(workdir) == {f'{folder}/plan.png': b'plan of 2026', f'{folder}/plan_old.png': b'plan of 2025'}
+    assert changed_files(changes) == []
+
+
 def test_picture_moves_with_its_section(config_and_opts, fake_moodle, workdir):
     add_picture(fake_moodle, LABEL_PICTURE)
     set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
@@ -659,14 +708,15 @@ def test_picture_moves_with_its_section(config_and_opts, fake_moodle, workdir):
         '{base}pluginfile.php/%2e%2e/%2E%2E/other/1/a/b/c.png',
         '{base}pluginfile.php?file=/../../other/1/a/b/c.png',
         '{base}webservice/rest/server.php?wsfunction=core_message_send_instant_messages',
-        'http://127.0.0.1:{port}/pluginfile.php/1/a/b/c.png',
+        'http://{other_host}/pluginfile.php/1/a/b/c.png',
     ],
 )
 def test_token_is_sent_only_for_files_of_the_site(workdir, fake_moodle, address):
-    port = fake_moodle.domain.partition(':')[2]
-    set_course(
-        fake_moodle, label(fake_moodle, text=f'<img src="{address.format(base=fake_moodle.base_url, port=port)}">')
-    )
+    # The same server under another name, so it records the request
+    other_host = fake_moodle.domain.replace('127.0.0.1', 'localhost')
+    assert other_host != fake_moodle.domain
+    url = address.format(base=fake_moodle.base_url, other_host=other_host)
+    set_course(fake_moodle, label(fake_moodle, text=f'<img src="{url}">'))
     config, opts = load_configured(
         workdir, fake_moodle, download_links_in_descriptions=True, download_linked_files=True
     )

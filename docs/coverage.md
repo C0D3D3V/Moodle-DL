@@ -124,7 +124,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | Id | Property | Status | Ticket |
 |---|---|---|---|
 | COV-90 | Second run downloads nothing | done (verified for files) | T-011 for labels |
-| COV-91 | Moved and renamed items are detected | partial | T-011, #186 |
+| COV-91 | Moved and renamed items are detected | partial: moved files (T-064); renames and texts are open | T-011, #186 |
 | COV-92 | Size known before download | partial (Moodle files only) | T-013, #209 |
 | COV-93 | Incremental check instead of full rescan | missing | T-034 |
 | COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site, and the event log and completion table of a real Moodle 4.5 and 5.3; exception: the opt in of COV-32). Two web service functions still log one on every sync, if submissions or lessons are switched on | T-065, T-004 |
@@ -134,6 +134,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | Date | Change |
 |---|---|
 | 2026-12-27 | COV-04, COV-13, COV-15, COV-22, COV-58: files embedded in texts are downloaded once, on every site; the breadth numbers do not change |
+| 2026-12-27 | COV-91: a moved file moves once on disk, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-13: saved pages show their downloaded files offline; the breadth numbers do not change |
 | 2026-12-27 | COV-94 partial: no page request logs a view, two web service functions still do; COV-32 is an opt in per activity type; COV-58 corrected |
 | 2026-10-16 | First assessment from the code and the open GitHub issues. |

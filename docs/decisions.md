@@ -15,6 +15,49 @@ create nothing, because opening them can log a view and the text keeps the link.
 many dead pictures. The cost is one small request per run, and the file arrives when it exists. The log and the GUI name
 it as not available. If a file already arrived for a text and an activity lists it later, for example because an excluded
 section is included again, it arrives a second time: the listed file has a size and a time and can be newer.
+## 2026-12-27: A file has moved only if it is gone from its old place
+
+A stored file explains at most one current file, and only if Moodle no longer lists it at its old path. The address on
+Moodle decides first, because it stays when an activity changes its section or the section its name. Then the place
+inside the activity decides. Without both, size and time must be equal, the name or the activity must be the same, and
+exactly one file on each side may fit. A second download costs little, but a wrong match hides a new file for good.
+Files that arrive together often have the same time, and the calls for forums and calendars list only what is new, so
+similar size and time alone rule nothing in. Links are the exception: one that is already stored in the course is not
+downloaded a second time for another description.
+
+A move is stored right after the file moved on disk, and undone on disk if it can not be stored. If the file can not
+be moved, for example because it is open on Windows, the task fails and the next run tries again. This rules out a
+second copy next to a blocked one. If several database entries name one path, nothing tells whose file is there, so it
+is neither moved nor renamed. An entry deleted on Moodle does not count when a later download took its path, because
+downloads only take free paths. Two entries with the same address, such as one video in two links, keep the file where
+it is.
+
+Archives of older versions, where the move is missing in the database, are repaired when the file is found at its new
+path with the size and time Moodle lists. For generated pages, such as quiz attempts, the time and the name decide,
+because Moodle lists no size for them. If two files of one name moved to one folder, or the student changed the moved
+file, it is downloaded again. Copies that older versions downloaded twice stay, because nothing is deleted unasked.
+
+Links in saved pages are updated at the end of a run. `moves_with_outdated_links` keeps the moves that at least one page
+lacks, and `documents_with_updated_links` up to which move a page is current. So an interrupted run or a page that is
+open in another program gets its links later, and no link follows a move twice. This rules out a repair from the paths
+alone, because a new file can be at the old path of a moved one. A page that is missing during the sync, for example on
+a drive that is not connected, counts as removed and gets no links for the moves of that time.
+
+## 2026-12-27: The GUI ends its background threads in one place
+
+Qt aborts the process when a `QThread` is destroyed while it runs. So `AsyncWorker` keeps every running worker
+referenced, and only `gui_main` waits for them after the window is closed: first for a normal end, then for
+the cancelled coroutines, which delete their unfinished files. A thread in blocking code can still run then, and
+the process ends with `os._exit`. This rules out waiting in pages and dialogs, `QThread.terminate`, which can stop
+in the middle of a write to the database, and waiting without a limit for a Moodle that does not answer.
+
+## 2026-12-27: Saved pages and descriptions keep the line ends of Moodle
+
+A saved page is written as Moodle sends it, on every platform. A description is Markdown, whose line
+breaks are `\n`, and only code blocks keep the line ends of Moodle. Windows does not get its own line
+ends, because the conversion doubled the line ends Moodle already sends and gave different files for the
+same course. Files that are already saved stay as they are, so an archive on Windows can hold both kinds.
+This rules out text files without `newline=''` for content of Moodle.
 
 ## 2026-12-27: Saved pages lead to the downloaded files
 
@@ -120,15 +163,16 @@ content kinds. It rules out any opt in for requests that write.
 - **Phones:** the synced folder path first, then a single user server with a web UI (T-036); no iOS
   app and no rewrite.
 
-## 2026-12-27: Agents push their ticket branches and main
+## 2026-12-27: Agents push ticket branches, pull requests are merged after the maintainer's ok
 
-Implementing agents push their ticket branch, and whoever merges a ticket pushes `main` after the full
-gate is green, then checks the CI run. Waiting for the maintainer to push let `main` drift 61 commits
-ahead of GitHub, so CI, Dependabot and contributors saw an old state. The orchestrator may also comment
-on and close issues and pull requests: superseded Dependabot PRs, issues after the release that fixes
-them, and anything the maintainer names; each comment says that an AI agent wrote it. Force pushes, tags,
-releases, merges of pull requests, workflows and settings stay with the maintainer (AGENTS.md section 6,
-enforced by `.claude/settings.json`). This replaces the "no pushing" part of the entry from 2026-10-16.
+Implementing agents push only their ticket branch, never `main`. The orchestrator opens a pull request for
+it, so that CI checks Windows and macOS before the code reaches `main`: the local gate runs on one platform
+and did not see that `main` was red on the others. The orchestrator merges a pull request with a merge
+commit, only after the maintainer's ok for that one. It may also comment on, edit and close issues and pull
+requests: superseded Dependabot PRs, issues after the release that fixes them, and anything the maintainer
+names; each comment says that an AI agent wrote it. Force pushes, tags, releases, workflows and settings
+stay with the maintainer (AGENTS.md section 6, enforced by the maintainer's local `.claude/settings.json`,
+which is not in the repository). This replaces the "no pushing" part of the entry from 2026-10-16.
 
 ## 2026-10-16: Local branch per ticket, merged into main, no pushing
 

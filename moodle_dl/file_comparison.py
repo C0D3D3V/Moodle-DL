@@ -1,0 +1,348 @@
+"""Compares the stored files of a course with those that Moodle lists now: same, moved or new."""
+
+import re
+from collections.abc import Callable, Hashable
+
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, parse_pluginfile_url
+from moodle_dl.types import File
+from moodle_dl.utils import PathTools as PT
+
+
+class _FilesAtSamePath:
+    """
+    Finds each stored file of a course in the current files by its path. Several files of an activity can have the same
+    path, for example pictures of the intro and of the content. Then the address on Moodle tells which one it is.
+    """
+
+    def __init__(self, stored_files: list[File], current_files: list[File]):
+        moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
+        candidates_of = self._find_candidates(stored_files, current_files)
+
+        self._current_file_of: dict[int, File] = {}
+        found_moodle_paths = set()
+        for stored_file in stored_files:
+            moodle_path = moodle_paths[id(stored_file)]
+            for file in candidates_of[id(stored_file)]:
+                if moodle_path is not None and moodle_paths[id(file)] == moodle_path:
+                    self._current_file_of[id(stored_file)] = file
+                    found_moodle_paths.add(moodle_path)
+                    break
+
+        # The address of a replaced file can be new. A file that belongs to another entry can not be the replacement.
+        for stored_file in stored_files:
+            if id(stored_file) in self._current_file_of:
+                continue
+            for file in candidates_of[id(stored_file)]:
+                moodle_path = moodle_paths[id(file)]
+                if moodle_path not in found_moodle_paths:
+                    self._current_file_of[id(stored_file)] = file
+                    if moodle_path is not None:
+                        found_moodle_paths.add(moodle_path)
+                    break
+
+        # Moodle can list a file twice. Then both belong to the entry.
+        self._stored_current_files = {
+            id(file)
+            for stored_file in stored_files
+            if (found_file := self.current_file_of(stored_file)) is not None
+            for file in candidates_of[id(stored_file)]
+            if moodle_paths[id(file)] in (None, moodle_paths[id(found_file)])
+        }
+
+    @staticmethod
+    def _find_candidates(stored_files: list[File], current_files: list[File]) -> dict[int, list[File]]:
+        "@return: The current files at the path of each stored file, by the id() of the stored file."
+        positions_of_paths: dict[tuple, list[int]] = {}
+        # Only these can have a stored name that is another one, see files_have_same_path
+        positions_of_cut_names: dict[str, list[int]] = {}
+        for position, file in enumerate(current_files):
+            # str(), because Moodle can send values of any type
+            path = (str(file.module_id), str(file.content_filepath), str(file.content_filename))
+            positions_of_paths.setdefault(path, []).append(position)
+            if any(PT.ELLIPSIS in name for name in path):
+                positions_of_cut_names.setdefault(path[0], []).append(position)
+
+        result = {}
+        for stored_file in stored_files:
+            path = (str(stored_file.module_id), str(stored_file.content_filepath), str(stored_file.content_filename))
+            positions = {*positions_of_paths.get(path, []), *positions_of_cut_names.get(path[0], [])}
+            result[id(stored_file)] = [
+                current_files[position]
+                for position in sorted(positions)
+                if files_have_same_path(current_files[position], stored_file)
+            ]
+        return result
+
+    def current_file_of(self, stored_file: File) -> File | None:
+        return self._current_file_of.get(id(stored_file))
+
+    def is_stored(self, current_file: File) -> bool:
+        return id(current_file) in self._stored_current_files
+
+
+class _MovedFiles:
+    """
+    Finds the new place of stored files that are gone from their old one. Each stored file explains only one current
+    file, and a current file that no stored file explains is new.
+    """
+
+    def __init__(self, gone_files: list[File], arrived_files: list[File]):
+        "Both are the files of one course that were not found at the same path in the other state."
+        self._new_place_of: dict[int, File] = {}
+        self._gone = list(gone_files)
+        self._arrived = list(arrived_files)
+
+        # The address on Moodle stays when an activity moves to another section or the section gets a new name.
+        self._match(lambda file: _with_address(file, file.module_id, file.content_filepath, file.content_filename))
+        self._match(_address_key_if_gone_for_sure)
+        self._match(lambda file: _key(file.module_id, file.content_filepath, file.content_filename))
+
+        # Everything below is only a similar file, so there must be no choice.
+        self._match(lambda file: _content_key(file, file.content_filepath, file.content_filename), only_if_unique=True)
+        self._match(lambda file: _content_key(file, file.content_filename), only_if_unique=True)
+        self._match(lambda file: _content_key(file, file.module_id), only_if_unique=True)
+
+        # Moodle can list a file twice.
+        self._places = {self._place(file) for file in self._new_place_of.values()}
+
+    def _match(self, key_of: Callable[[File], Hashable | None], only_if_unique: bool = False) -> None:
+        if not self._gone or not self._arrived:
+            return
+        gone_by_key: dict[Hashable, list[File]] = {}
+        for stored_file in self._gone:
+            gone_by_key.setdefault(key_of(stored_file), []).append(stored_file)
+        arrived_by_key: dict[Hashable, list[File]] = {}
+        for current_file in self._arrived:
+            arrived_by_key.setdefault(key_of(current_file), []).append(current_file)
+
+        matched = set()
+        for key, current_files in arrived_by_key.items():
+            stored_files = gone_by_key.get(key, [])
+            if key is None or (only_if_unique and (len(current_files) > 1 or len(stored_files) > 1)):
+                continue
+            for current_file in current_files:
+                for stored_file in stored_files:
+                    if id(stored_file) not in matched and file_was_moved(current_file, stored_file):
+                        self._new_place_of[id(stored_file)] = current_file
+                        matched.update((id(stored_file), id(current_file)))
+                        break
+        self._gone = [file for file in self._gone if id(file) not in matched]
+        self._arrived = [file for file in self._arrived if id(file) not in matched]
+
+    @staticmethod
+    def _place(file: File) -> Hashable:
+        return _key(
+            file.section_name,
+            file.module_id,
+            file.content_type,
+            file.content_filepath,
+            file.content_filename,
+            _address(file),
+        )
+
+    def new_place_of(self, stored_file: File) -> File | None:
+        return self._new_place_of.get(id(stored_file))
+
+    def has_arrived(self, current_file: File) -> bool:
+        "Whether the current file is the new place of a stored file."
+        return self._place(current_file) in self._places
+
+
+class CourseComparison:
+    def __init__(self, stored_files: list[File], current_files: list[File]):
+        self._at_same_path = _FilesAtSamePath(stored_files, current_files)
+        self._moved = _MovedFiles(
+            [file for file in stored_files if self._at_same_path.current_file_of(file) is None],
+            [file for file in current_files if not self._at_same_path.is_stored(file)],
+        )
+        self._stored_urls = {
+            str(file.content_fileurl)
+            for file in stored_files
+            if self.current_file_at_same_path(file) is not None
+            or self.new_place_of(file) is not None
+            or ignore_deleted(file)
+        }
+
+    def current_file_at_same_path(self, stored_file: File) -> File | None:
+        return self._at_same_path.current_file_of(stored_file)
+
+    def new_place_of(self, stored_file: File) -> File | None:
+        return self._moved.new_place_of(stored_file)
+
+    def is_new(self, current_file: File) -> bool:
+        # A link that several descriptions share is downloaded once, see MoodleService.filter_courses.
+        is_stored_link = (
+            current_file.content_type == 'description-url' and str(current_file.content_fileurl) in self._stored_urls
+        )
+        return not (
+            is_stored_link or self._at_same_path.is_stored(current_file) or self._moved.has_arrived(current_file)
+        )
+
+
+def _moodle_path(file: File) -> str | None:
+    # Without the site, because its address can change.
+    moodle_file = parse_pluginfile_url(file.content_fileurl)
+    return moodle_file.path if moodle_file is not None else None
+
+
+def _key(*values) -> tuple[str, ...]:
+    # str(), because Moodle can send values of any type
+    return tuple(str(value) for value in values)
+
+
+def _address(file: File) -> str:
+    "What identifies the file on Moodle, empty if nothing does."
+    if file.view_logging_mod is not None:
+        # Each of these activities is one file.
+        return f'activity {file.module_id}'
+    return _moodle_path(file) or str(file.content_fileurl or '')
+
+
+def _with_address(file: File, *values) -> tuple[str, ...] | None:
+    address = _address(file)
+    return _key(address, *values) if address else None
+
+
+def _address_key_if_gone_for_sure(file: File) -> tuple[str, ...] | None:
+    # Moodle lists only new posts, so an old post that is not listed keeps its link when a new one has the same link.
+    if ignore_deleted(file) and _moodle_path(file) is None:
+        return None
+    return _with_address(file)
+
+
+def _content_key(file: File, *values) -> tuple[str, ...] | None:
+    """
+    Together with the name or the activity, size and time tell that two files have the same content. That is not enough
+    for files without a size or time, and not for kinds that Moodle does not list completely in each sync.
+    """
+    has_size_and_time = all(
+        isinstance(value, int) and value > 0 for value in (file.content_filesize, file.content_timemodified)
+    )
+    if not has_size_and_time or _moodle_path(file) is None or ignore_deleted(file):
+        return None
+    return _key(file.content_filesize, file.content_timemodified, *values)
+
+
+def _module_with_link(link: File) -> str:
+    "The prefix only tells how the link is downloaded, for example `cookie_mod-description-label`."
+    return re.sub(r'^(url|index_mod|cookie_mod)-description-', '', link.module_modname)
+
+
+def files_have_same_type(file1: File, file2: File) -> bool:
+    # Returns True if the files have the same type attributes
+
+    if file1.content_type == file2.content_type and file1.module_modname == file2.module_modname:
+        return True
+
+    elif (
+        file1.content_type == 'description-url'
+        and file1.content_type == file2.content_type
+        and (
+            file1.module_modname.startswith(file2.module_modname)
+            or file2.module_modname.startswith(file1.module_modname)
+            or _module_with_link(file1) == _module_with_link(file2)
+        )
+    ):
+        # stop redownloading old description urls. Sorry the  module_modname structure has changed
+        return True
+
+    return False
+
+
+def _is_same_path_or_was_cut_longer(current_path: str, stored_path: str) -> bool:
+    if current_path == stored_path:
+        return True
+    # Only a name that is cut today can differ. This skips the costly check for all other files of a module.
+    if not isinstance(current_path, str) or PT.ELLIPSIS not in current_path:
+        return False
+    current_names, stored_names = current_path.split('/'), stored_path.split('/')
+    return len(current_names) == len(stored_names) and all(
+        current == stored or PT.is_longer_cut_of(stored, current)
+        for current, stored in zip(current_names, stored_names, strict=True)
+    )
+
+
+def files_have_same_path(current_file: File, stored_file: File) -> bool:
+    # Returns True if the files have the same path attributes
+
+    if (
+        current_file.module_id == stored_file.module_id
+        and current_file.section_name == stored_file.section_name
+        and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
+        and _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+        and files_have_same_type(current_file, stored_file)
+        and (current_file.content_type != 'description' or current_file.module_name == stored_file.module_name)
+    ):
+        return True
+    return False
+
+
+def files_are_different(file1: File, file2: File) -> bool:
+    # Returns True if these files differ from each other
+
+    # Not sure if this would be a good idea
+    #  or file1.module_name != file2.module_name)
+    if file1.content_filesize != file2.content_filesize or (
+        file1.content_fileurl != file2.content_fileurl and file1.content_timemodified != file2.content_timemodified
+    ):
+        return True
+    if (
+        file1.content_type in ('description', 'html')
+        and file1.content_type == file2.content_type
+        and (file1.hash != file2.hash or file1.content_timemodified != file2.content_timemodified)
+    ):
+        return True
+
+    if (
+        file1.content_type == 'description-url'
+        and file1.content_type == file2.content_type
+        and file1.content_fileurl != file2.content_fileurl
+        # One consideration: or file1.section_name != file2.section_name)
+        # But useless if description-links in the course must be unique anyway
+    ):
+        return True
+
+    # Moodle gives neither size nor time of an embedded file, so without the address all would look the same.
+    return file1.content_type == file2.content_type == EMBEDDED_FILE_TYPE and _moodle_path(file1) != _moodle_path(file2)
+
+
+def files_are_moveable(file1: File, file2: File) -> bool:
+    # Descriptions are not not movable at all
+    if file1.content_type == 'description' or file2.content_type == 'description':
+        return False
+    # HTMLs with no hash are not moveable
+    if (file1.content_type == 'html' and file1.hash is None) or (file2.content_type == 'html' and file2.hash is None):
+        return False
+    return True
+
+
+def file_was_moved(current_file: File, stored_file: File) -> bool:
+    # Returns True if the file was moved to an other path
+
+    if (
+        not files_are_different(current_file, stored_file)
+        and files_have_same_type(current_file, stored_file)
+        and not files_have_same_path(current_file, stored_file)
+        and files_are_moveable(current_file, stored_file)
+        and _have_same_source(current_file, stored_file)
+    ):
+        return True
+    return False
+
+
+def _have_same_source(current_file: File, stored_file: File) -> bool:
+    if current_file.view_logging_mod is not None:
+        # These activities have no size and no time, so all of one type look the same.
+        return current_file.module_id == stored_file.module_id
+    # The address is all that tells links apart. A file on Moodle can get another address when it is moved.
+    return current_file.content_fileurl == stored_file.content_fileurl or (
+        _moodle_path(current_file) is not None and _moodle_path(stored_file) is not None
+    )
+
+
+def ignore_deleted(file: File):
+    # Returns true if the deleted file should be ignored.
+    if file.module_modname.endswith(('forum', 'calendar')):
+        return True
+
+    return False

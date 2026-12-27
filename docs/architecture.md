@@ -16,7 +16,8 @@ moodle_dl/
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
   censoring.py            L0  replaces secrets in everything that is logged or reported
   logging_setup.py        L0  log handlers, verbosity
-  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5), change detection
+  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
+  file_comparison.py      L1  which files of a course are the same, changed, moved or new
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
@@ -34,6 +35,7 @@ moodle_dl/
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
+                              stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
                               which address_replacer.py finds in HTML and Markdown)
   notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them
@@ -70,8 +72,9 @@ wizards.
 3. `DownloadService` creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
    writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
-   program. Every finished task is saved to the database. At the end, addresses in saved HTML and Markdown
-   files are pointed to the downloaded copies (`local_links.py`).
+   program. A moved file only changes its place on disk. Every finished task is saved to the database. At
+   the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
+   (`local_links.py`).
 4. Notifications for the changes and the failed tasks; process lock released.
 
 The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a

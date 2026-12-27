@@ -88,9 +88,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Evidence:** `content_type` strings are the only typing ([architecture.md](architecture.md) 1.3).
 
 ## G6. Change detection
-- **Missing:** reliable move and rename detection (#186); identical labels downloaded again on every
-  run (#206); a file embedded in a text that is replaced under the same name, because Moodle gives neither its
-  size nor its time with the text.
+- **Missing:** reliable rename detection (#186); descriptions and pages of a moved activity are created again and
+  the old ones stay; identical labels downloaded again on every run (#206); a file embedded in a text that is
+  replaced under the same name, because Moodle gives neither its size nor its time with the text.
 
 ## G7. Folder layout and naming
 - **Missing:** order prefixes matching the course page (#217), subsections as subfolders without HTML in

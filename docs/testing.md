@@ -16,6 +16,8 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Sync into an older archive | `tests/core/test_existing_archive.py` | long names that an older version cut a few bytes later: nothing is moved, duplicated or downloaded again, and new files join the old ones in their folder |
 | Saved pages offline | `tests/core/test_local_links.py` | pages, descriptions and book chapters lead to the downloaded files, also after a change, a move or a late download, and never to a wrong one; files with the same name stay apart |
 | Embedded files | `tests/core/test_embedded_files.py` | files shown or linked in labels, section summaries, pages and forum posts arrive once, also in an older archive; the token goes only to files of the site |
+| Moved files | `tests/core/test_moved_files.py` | a file that moved on Moodle moves once on disk, similar files are told apart, nothing of the student is overwritten, archives of older versions are repaired |
+| Files of database entries | `tests/core/test_stored_paths.py` | which file on disk belongs to an entry, and that a file is left alone when nothing can tell |
 | Addresses of Moodle files | `tests/core/test_pluginfile.py`, `tests/core/test_html_addresses.py`, `tests/core/test_address_replacer.py` | all addresses of one file are recognised; only addresses in tags and Markdown links change, never text or code |
 | Read only page requests | `tests/core/test_page_guard.py`, `tests/core/test_view_logging.py` | no request of a sync opens a Moodle page that logs a view, also not through a redirect; the opt in opens a page once |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, a video through yt-dlp, no import that yt-dlp has deprecated |
@@ -23,7 +25,17 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
 | Settings from the GUI in a CLI run | `tests/gui/test_settings_reach_cli.py` | what the settings, notifications and download pages save applies to a `moodle-dl` subprocess, with a fake Telegram and Discord endpoint |
 | Notifications of a CLI run | `tests/cli/test_notifications.py` | a dead or incomplete channel never stops the run or the other channels, no bot token or webhook in the log |
+| The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
+| Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
+
+The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same
+time. A test therefore shares nothing with others: servers listen on port 0 (the system picks a free port), files
+live in `tmp_path`, no test depends on the order, and time limits have a wide margin. The neighbours of a test
+change with every run, so state that leaks from one test to the next can stay hidden in the gate. CI runs the tests
+without workers. Repeat a red CI run with the same command: `uv run pytest -p no:pytest-qt -m "not gui"` or
+`QT_QPA_PLATFORM=offscreen uv run pytest -m gui`. pytest-xdist does not notice a worker that crashes after its last
+test; the plugin `tests/worker_exits.py`, which the gate loads, turns such a run red.
 
 Known bugs are `xfail(strict=True)` tests that name their ticket. They turn red when the bug is fixed, so
 the fixer removes the marker.
@@ -63,6 +75,10 @@ Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `co
 3. Put them into the test (small) or under `tests/fixtures/<scenario>/<wsfunction>.json` (large) and
    load them into `fake_moodle.ws`.
 
+Address test servers as `127.0.0.1`. On Windows each connection of requests or urllib to `localhost` takes about
+two seconds, because `::1` is tried first. Use `localhost` only for a second site that must not share cookies with
+the first one: cookies know hosts, but not ports.
+
 ## 3. What every content provider needs
 
 - the happy path: the expected files, names and folders on disk;
@@ -75,7 +91,8 @@ Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `co
 
 ## 4. GUI tests
 
-Use `qtbot` from pytest-qt. Create the window through the `window` fixture (it isolates `QSettings`),
+Use `qtbot` from pytest-qt. Create the window through the `window` fixture. Every GUI test has its own
+`QSettings` file (`tests/gui/conftest.py`); GUI code opens the settings only with `open_gui_settings()`. In the test,
 interact with real widgets (`qtbot.mouseClick`, `setText`), wait for workers with `qtbot.waitUntil`,
 and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>')` for each state; with
 `MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.

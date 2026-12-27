@@ -1,6 +1,6 @@
 import logging
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QMainWindow,
@@ -11,11 +11,13 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.gui.gui_settings import open_gui_settings
 from moodle_dl.gui.pages.config_page import ConfigPage
 from moodle_dl.gui.pages.download_page import DownloadPage
 from moodle_dl.gui.pages.login_page import LoginPage
 from moodle_dl.gui.pages.notifications_page import NotificationsPage
 from moodle_dl.gui.pages.settings_page import SettingsPage
+from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.version import __version__
 
 
@@ -36,7 +38,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(800, 600)
 
         # Restore window geometry
-        self._settings = QSettings('Moodle-DL', 'Moodle-DL')
+        self._settings = open_gui_settings()
         geometry = self._settings.value('window/geometry')
         if geometry is not None:
             self.restoreGeometry(geometry)
@@ -270,7 +272,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         """Save geometry, stop downloads, and clean up WebEngine on close."""
         self._settings.setValue('window/geometry', self.saveGeometry())
-        # Stop any running downloads
+        AsyncWorker.silence_running()
         self.download_page.cancel_all()
         # Clean up SSO WebEngine resources to avoid profile/page teardown warning
         self.login_page.cleanup()

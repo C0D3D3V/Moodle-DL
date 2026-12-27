@@ -40,15 +40,15 @@ explain, comments only for what the code cannot say, plain ASCII prose without d
 - **Quality gate before every commit:** `uv run python scripts/ci.py` (ruff, format, import layers,
   all tests incl. GUI on the offscreen platform, translation catalogs).
 - **Git ([AGENTS.md](AGENTS.md) section 6):** every ticket on its own branch from `main`
-  (`t-025-login`), green commits as `T-025: ...`, merged into `main` with `--no-ff` when done, all local.
-  Agents push their ticket branch and, after the merge and a green gate, `main`; no force, no tags,
-  no releases.
+  (`t-025-login`), green commits as `T-025: ...`, merged into `main` with `--no-ff` when done.
+  Agents push only their ticket branch, never `main`; a pull request is merged only after the maintainer's
+  ok for it; no force, no tags, no releases.
 
 ## Commands
 
 ```sh
 uv sync --all-extras                      # dev environment (GUI and test tools included)
-uv run python scripts/ci.py               # all gates, as CI runs them
+uv run python scripts/ci.py               # all gates, close to what CI runs
 uv run python scripts/ci.py --fast        # without GUI tests and translations, while iterating
 uv run pytest tests/core -q               # one area
 uv run moodle-dl --path /tmp/md --gui     # the GUI against a scratch folder
@@ -58,10 +58,10 @@ python3 tools/agent_loop.py               # run agents ticket after ticket (tool
 
 ## GitHub
 
-`gh` is logged in with the maintainer's account. Everyone may read. Only the orchestrator comments on and
-closes issues and pull requests, under the conditions of [AGENTS.md](AGENTS.md) section 6 rule 7; nobody
-merges, reviews, labels, reruns or releases (rule 8, enforced by `.claude/settings.json`). Pushing goes
-through `git push` (rule 5), never through `gh`.
+`gh` is logged in with the maintainer's account. Everyone may read. Only the orchestrator comments on,
+edits and closes issues and pull requests and opens pull requests for ticket branches, under the conditions
+of [AGENTS.md](AGENTS.md) section 6 rule 7; nobody merges without the maintainer's ok, reviews, reruns or releases
+(rule 8, enforced by the maintainer's local `.claude/settings.json`). Pushing goes through `git push` (rule 5), never through `gh`.
 
 ```sh
 gh issue view 262 --comments              # the issue behind a ticket, with every comment

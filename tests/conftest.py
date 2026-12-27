@@ -18,6 +18,12 @@ from moodle_dl.types import File, MoodleDlOpts
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, FakeMoodle
 
 
+@pytest.fixture(scope='session')
+def httpserver_listen_address():
+    # Windows tries ::1 first for localhost, which costs requests and urllib about two seconds per connection.
+    return '127.0.0.1', 0
+
+
 @pytest.fixture
 def fake_moodle(httpserver) -> FakeMoodle:
     site = FakeMoodle(base_url=httpserver.url_for('/'))
@@ -149,5 +155,5 @@ class FakeMessenger:
 
 @pytest.fixture
 def messenger():
-    with HTTPServer(host='localhost', port=0) as server:
+    with HTTPServer(host='127.0.0.1', port=0) as server:
         yield FakeMessenger(server)
