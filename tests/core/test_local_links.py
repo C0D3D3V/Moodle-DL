@@ -153,6 +153,24 @@ def test_addresses_of_files_that_were_not_downloaded_stay_as_they_are(config_and
     assert (notes_folder(workdir) / 'Notes.html').read_text(encoding='utf-8') == content
 
 
+def test_error_message_saved_under_the_name_of_a_linked_picture_is_not_shown(fake_moodle, workdir):
+    url = stored_file(fake_moodle, '42/course/section/2/a.png', b'picture')['fileurl']
+    fake_moodle.add_course(101, 'Linear Algebra', [{**section(11, 'Week 1', []), 'summary': f'<img src="{url}">'}])
+    config, opts = load_configured(
+        workdir,
+        fake_moodle,
+        download_descriptions=True,
+        download_links_in_descriptions=True,
+        download_linked_files=True,
+    )
+
+    sync(config, opts)
+
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+    assert b'missingparam' in (folder / 'a.png').read_bytes()
+    assert addresses_in(folder / 'Section summary.md') == [url]
+
+
 def test_picture_that_arrives_later_is_shown_by_the_unchanged_page(config_and_opts, fake_moodle, workdir):
     picture = stored_file(fake_moodle, '42/mod_page/content/0/a.png', b'picture')
     served = dict(fake_moodle.files)

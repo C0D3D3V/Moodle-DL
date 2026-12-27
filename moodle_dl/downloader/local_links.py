@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.utils import LINK_TEMPLATES
 
 _PLUGINFILE_PATH = re.compile(r'(?P<site_path>.*?)/(?:webservice/)?pluginfile\.php(?P<arguments>/.*)?')
 
@@ -29,8 +28,6 @@ _HTML_ADDRESS = re.compile(
 # html2text escapes parentheses with a backslash. Older versions let it break a line after a hyphen of an address.
 _MARKDOWN_LINE_BREAK = re.compile(r'-\r?\n')
 _MARKDOWN_ADDRESS = re.compile(r'\]\((?P<address>(?:-\r?\n|\\.|[^\s()\\])+)')
-
-_SHORTCUT_EXTENSIONS = tuple(f'.{link_type}' for link_type in LINK_TEMPLATES)
 
 
 def pluginfile_key(url: str) -> str | None:
@@ -171,7 +168,7 @@ class LocalLinks:
         copies: dict[str, list[str]] = {}
         for url, saved_to in self._database.get_downloaded_moodle_files():
             key = pluginfile_key(url)
-            if key is not None and not saved_to.lower().endswith(_SHORTCUT_EXTENSIONS):
+            if key is not None:
                 path = _absolute(saved_to)
                 # The database does not know the new path if the file was only moved.
                 copies.setdefault(key, []).append(self._moved_paths.get(path, path))

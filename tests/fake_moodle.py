@@ -160,7 +160,9 @@ class FakeMoodle:
         return self._json(answer)
 
     def _handle_file(self, request: Request) -> Response:
-        if request.args.get('token') != TOKEN:
+        if 'token' not in request.args:
+            return self._json({'error': 'A required parameter (token) was missing', 'errorcode': 'missingparam'})
+        if request.args['token'] != TOKEN:
             return Response('Forbidden', status=403)
         self.downloads.append(request.path)
         fake_file = self.files[request.path]

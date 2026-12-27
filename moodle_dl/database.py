@@ -402,17 +402,19 @@ class StateRecorder:
 
     def get_downloaded_moodle_files(self) -> list[tuple[str, str]]:
         """
-        @return: URL and path of each file from a file area of Moodle. If there are several of one URL, a file of an
-        activity comes before a file found through a link, a file that still exists on Moodle before a deleted one, and
-        a new one before an old one.
+        Without files found through a link in a text: they are requested without a token, and Moodle answers with an
+        error message that is saved like the file.
+        @return: URL and path of each file that Moodle lists for an activity. If there are several of one URL, a file
+        that still exists on Moodle comes before a deleted one, and a new one before an old one.
         """
         with self._transaction() as cursor:
             cursor.execute(
                 """SELECT content_fileurl, saved_to
                 FROM files
                 WHERE modified = 0 AND moved = 0 AND saved_to != ''
-                AND content_type NOT IN ('description', 'html') AND content_fileurl LIKE '%pluginfile.php%'
-                ORDER BY content_type = 'description-url', deleted, file_id DESC;"""
+                AND content_type NOT IN ('description', 'html', 'description-url')
+                AND content_fileurl LIKE '%pluginfile.php%'
+                ORDER BY deleted, file_id DESC;"""
             )
             return cursor.fetchall()
 

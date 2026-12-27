@@ -11,8 +11,9 @@ addresses in all saved HTML and Markdown files that name a downloaded file of th
 to it. The files are matched by Moodle's file address and the stored path, never by name. Checking all saved
 texts each time (0.1 s for 5000) also links files that arrive later and archives of older versions, and
 repairs an interrupted run. Only the address changes, in place and without an `_old` copy; text and modification
-time stay. Addresses without a local copy, links to other sites and HTML files uploaded by teachers stay
-untouched. This rules out linking while a page is written, when the final names of its files are not known yet.
+time stay. These stay untouched: addresses without a local copy, files that were only found through a link, links
+to other sites, and HTML files uploaded by teachers. This rules out linking while a page is written, when the
+final names of its files are not known yet.
 
 ## 2026-12-27: Logged errors create Sentry events, the log stream stays off
 
