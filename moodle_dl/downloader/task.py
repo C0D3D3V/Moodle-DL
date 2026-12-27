@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import functools
 import logging
 import os
@@ -24,6 +25,7 @@ import aiofiles
 import aiohttp
 import html2text
 from yarl import URL
+from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
@@ -168,6 +170,13 @@ class Task:
             self._created_files.remove(path)
             PT.remove_file(path)
 
+    def _remove_unfinished_files(self) -> None:
+        for path in list(self._created_files):
+            try:
+                self._remove_created_file(path)
+            except OSError as err:
+                logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+
     def rename_old_file(self) -> bool:
         """
         Try to rename an existing modified file. Add the extension '_old' to the filename if possible.
@@ -266,6 +275,8 @@ class Task:
         """
         if data['status'] == 'error':
             return
+        if data['status'] == 'downloading' and self.status.skip_requested:
+            raise DownloadCancelled
 
         tmp_file_name = data.get('tmpfilename')
         if tmp_file_name is None or tmp_file_name == '':
@@ -470,6 +481,8 @@ class Task:
         try:
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
+        except DownloadCancelled:
+            raise RuntimeError('Download skipped by user') from None
         except Exception as yt_err:
             logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
             self.status.yt_dlp_failed_with_error = True
@@ -726,8 +739,7 @@ class Task:
             self._remove_created_file(self.file.saved_to)
             return
 
-        async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as md_file:
-            await md_file.write(md_content)
+        await self._write_text_unchanged(md_content)
 
     async def create_html_file(self):
         "Create a HTML file"
@@ -742,8 +754,12 @@ class Task:
             self._remove_created_file(self.file.saved_to)
             return
 
-        async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as html_file:
-            await html_file.write(html_content)
+        await self._write_text_unchanged(html_content)
+
+    async def _write_text_unchanged(self, text: str) -> None:
+        # Without newline='' Windows writes every \r\n as \r\r\n.
+        async with aiofiles.open(self.file.saved_to, 'w', encoding='utf-8', newline='') as text_file:
+            await text_file.write(text)
 
     def move_old_file(self) -> bool:
         """
@@ -856,6 +872,9 @@ class Task:
             logging.debug('[%d] Download finished', self.task_id)
             self.report_success()
             return True
+        except asyncio.CancelledError:
+            self._remove_unfinished_files()
+            raise
         except Exception as dl_err:
             self.status.error = dl_err
 
@@ -878,11 +897,7 @@ class Task:
 
             # TODO: Do this in the error handlers of download functions
             # TODO: See download_url; remove only if not recoverable
-            for path in list(self._created_files):
-                try:
-                    self._remove_created_file(path)
-                except OSError as err:
-                    logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+            self._remove_unfinished_files()
             self.report_received_bytes(-self.status.bytes_downloaded)
             self.report_failure()
 
@@ -958,7 +973,8 @@ class Task:
             self.opts.global_opts.use_all_ciphers,
         )
         with Timer() as watch:
-            async with self._open_client_session() as session:
+            # Closes the file on every way out, because Windows does not delete an open file.
+            async with self._open_client_session() as session, contextlib.AsyncExitStack() as open_files:
                 while done_tries < self.MAX_DL_RETRIES:
                     try:
                         if done_tries > 0:
@@ -989,12 +1005,11 @@ class Task:
                                     f"[{self.task_id}] Server did not response with requested range data"
                                 )
 
-                            file_obj = file_obj or await aiofiles.open(dest_path, "wb")
+                            if file_obj is None:
+                                file_obj = await open_files.enter_async_context(aiofiles.open(dest_path, "wb"))
                             async for chunk in resp.content.iter_chunked(self.CHUNK_SIZE):
                                 if self.status.skip_requested:
                                     logging.info('[%d] Download skipped by user', self.task_id)
-                                    if file_obj is not None and not file_obj.closed:
-                                        await file_obj.close()
                                     self.report_received_bytes(-total_bytes_received)
                                     raise RuntimeError('Download skipped by user')
                                 bytes_received = len(chunk)

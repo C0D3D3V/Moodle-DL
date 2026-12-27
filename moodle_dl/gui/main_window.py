@@ -17,6 +17,7 @@ from moodle_dl.gui.pages.download_page import DownloadPage
 from moodle_dl.gui.pages.login_page import LoginPage
 from moodle_dl.gui.pages.notifications_page import NotificationsPage
 from moodle_dl.gui.pages.settings_page import SettingsPage
+from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.version import __version__
 
 
@@ -271,7 +272,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         """Save geometry, stop downloads, and clean up WebEngine on close."""
         self._settings.setValue('window/geometry', self.saveGeometry())
-        # Stop any running downloads
+        AsyncWorker.silence_running()
         self.download_page.cancel_all()
         # Clean up SSO WebEngine resources to avoid profile/page teardown warning
         self.login_page.cleanup()

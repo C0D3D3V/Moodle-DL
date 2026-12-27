@@ -3,6 +3,7 @@
 import pytest
 
 from tests.conftest import make_opts
+from tests.gui.helpers import WAIT_MS
 
 
 @pytest.fixture(autouse=True)
@@ -17,6 +18,14 @@ def isolated_qt_settings(tmp_path, monkeypatch):
     QStandardPaths.setTestModeEnabled(True)
     yield
     QStandardPaths.setTestModeEnabled(False)
+
+
+@pytest.fixture(autouse=True)
+def no_thread_outlives_its_test(isolated_qt_settings):
+    from moodle_dl.gui.workers import AsyncWorker
+
+    yield
+    assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
 
 
 @pytest.fixture
