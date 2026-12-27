@@ -1,0 +1,36 @@
+# Started only through tools/moodle_instance.py, which sets every variable and the project name.
+services:
+  webserver:
+    image: moodlehq/moodle-php-apache:8.3
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MOODLE_INSTANCE_PORT:?}:${MOODLE_INSTANCE_CONTAINER_PORT:?}"
+    environment:
+      MOODLE_INSTANCE_WWWROOT: ${MOODLE_INSTANCE_WWWROOT:?}
+    volumes:
+      - ${MOODLE_INSTANCE_SOURCE:?}:/var/www/html:ro
+      - ./php:/instance:ro
+      - ./enable-https.sh:/docker-entrypoint.d/50-enable-https.sh:ro
+      - moodledata:/var/www/moodledata
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: moodle
+      POSTGRES_PASSWORD: moodle
+      POSTGRES_DB: moodle
+    # Throwaway data: skipping durability makes installing and restoring several times faster.
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+    healthcheck:
+      # pg_isready over TCP, because the server that initialises the database listens only on the socket.
+      test: pg_isready -h 127.0.0.1 -U moodle
+      interval: 1s
+      retries: 60
+    volumes:
+      - database:/var/lib/postgresql/data
+
+volumes:
+  database:
+  moodledata:
