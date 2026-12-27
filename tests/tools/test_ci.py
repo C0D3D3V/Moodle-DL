@@ -118,6 +118,8 @@ def run_tests_like_the_gate(tmp_path: Path, options: list[str], **files: str) ->
     for name, content in files.items():
         (tmp_path / f'{name}.py').write_text(content, encoding='utf-8')
     (tmp_path / 'pytest.ini').write_text('[pytest]\n')
+    # pytest-qt refuses to start without PySide6.
+    options = [*options, '-p', 'no:pytest-qt']
     return subprocess.run(
         [*ci.PYTEST, *options, '--rootdir', str(tmp_path), '-c', str(tmp_path / 'pytest.ini'), str(tmp_path)],
         cwd=REPO,
