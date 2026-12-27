@@ -141,6 +141,7 @@ A complete `config.json` can look like this:
     ],
     "download_databases": true,
     "download_lessons": true,
+    "download_all_lesson_pages": false,
     "download_forums": true,
     "download_quizzes": true,
     "download_workshops": true,
@@ -266,7 +267,8 @@ The following snippet provides the above config file with comments for each opti
          "twitch.tv"
     ],
     "download_databases": true,  # can be true or false. Determines whether databases are being downloaded. 
-    "download_lessons": true, # can be true or false, default false. Determines whether lessons are being downloaded: all pages of each lesson you have started, also pages you have not reached yet. The grade also needs "download_descriptions". Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
+    "download_lessons": true, # can be true or false, default false. Determines whether lessons are being downloaded: of each lesson you have started, the pages you have reached. The grade also needs "download_descriptions". Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
+    "download_all_lesson_pages": false, # can be true or false, default false. Only has an effect if "download_lessons" is true. Example: you started a lesson with 10 pages and stopped at page 4. With false, only the pages you have reached are saved, and the others follow as you go on. With true, the whole lesson is saved. Teachers then also see views of pages you never opened, the activity may count as completed, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way. See cookies.md
     "download_forums": true,
     "download_quizzes": true,
     "download_workshops": true,

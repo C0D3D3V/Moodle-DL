@@ -158,5 +158,14 @@ Moodle checks deadline, password and time limit before it triggers the event, so
 For a lesson the student never started it answers with the error `cannotfindtimer`. In a started lesson it also returns
 the pages the student has not reached yet. Pages without answers trigger no event.
 
+### Which pages the student has reached
+
+`mod_lesson_get_questions_attempts` lists the answered questions and `mod_lesson_get_content_pages_viewed` the content
+pages that were left through a button, with the page behind it (`nextpageid`). Both want the number of the attempt,
+from 0 to `attemptscount` of `mod_lesson_get_lesson_access_information`. A student who only opened the first page is in
+neither list, but has an entry in `mod_lesson_get_user_timers`. None of these functions logs a view. Do not use
+`lastpageseen`: after a question it is the page that would come next, and Moodle calculates it anew for each call, at
+random in a cluster or in flash card mode.
+
 While a lesson is closed, needs a password or depends on another lesson, `mod_lesson_get_lessons_by_courses` leaves out
 `intro`, `introfiles` and `mediafiles`.

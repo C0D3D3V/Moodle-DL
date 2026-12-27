@@ -99,6 +99,18 @@ These calls log no view, except the one that brings the feedback. Where Moodle c
 changed (before 3.2, or if the function is not allowed), the activity is not read again. This rules out reading them
 on every sync.
 
+Moodle 5.1 and later log `feedback_downloaded` when a feedback file is downloaded. There is no other way to the file,
+so this belongs to `download_submissions`.
+
+## 2026-12-27: Of a lesson, only the pages the student has reached are read
+
+Reading a page logs a view, and a view of a page the student never opened is wrong. So only pages that Moodle
+records as reached are read, and the others follow on the next sync after the student went on. The page behind an
+answered question is not recorded; it arrives when it is answered or left. If Moodle does not say which pages were
+reached, no new page is read. `download_all_lesson_pages` (off by default) reads all pages of a started lesson. A
+whole lesson that an older version saved is never replaced by a shorter one: it stays as it is, also without later
+corrections, until all pages are reached or the option is on.
+
 ## 2026-12-27: On the Moodle site only files are requested, and an opened page is remembered first
 
 An allow list of scripts that serve files decides which URLs of the Moodle site may be requested, with or

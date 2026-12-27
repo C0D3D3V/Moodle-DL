@@ -45,7 +45,6 @@ the feedback of an assignment, or at a page of a lesson. Both options are off by
   report when a teacher shows a hidden grade. Moodle logs a view only when there is feedback to see.
 - Not noticed until something else changes: feedback without a grade that was hidden and is shown later, and files that
   another member of your group changes after you got feedback.
-- A lesson is read only if you have started it, but then with all its pages, also those you have not reached yet.
 - From Moodle 5.1 on, Moodle also logs each download of a file that a teacher attached to the feedback. Moodle-DL
   downloads such a file once, and again if it changes or if the teacher hides the feedback and shows it again.
 - What Moodle-DL remembers is stored in `moodle_state.db`: **texts of your submissions, feedback, grades and lesson
@@ -53,6 +52,20 @@ the feedback of an assignment, or at a page of a lesson. Both options are off by
   that before you share this file. Answers that were not used for a year are removed.
 - If your Moodle can not say whether an activity changed (before Moodle 3.2, or if the site does not allow the question),
   it is read only once, and later feedback does not arrive. The log then lists the ids of these activities.
+
+### Lesson pages you have not reached yet
+
+A lesson is a series of pages, and Moodle often shows the next one only after you answered a question. Say you started a
+lesson with 10 pages and stopped at page 4.
+
+- **Default:** only the pages you have reached are saved. The others follow with the next run after you went on. Moodle
+  does not record that a page behind a question was opened, so such a page arrives when you have answered or left it.
+- **`download_all_lesson_pages`:** all 10 pages are saved, so your archive is complete. But teachers then see views of
+  pages you never opened, and these pages can give away answers to questions you have not worked on yet.
+
+Lessons you never started are not saved either way. If an older version of Moodle-DL already saved a whole lesson, it
+stays as it is, also if the teacher corrects a page. It is updated again when you have reached all pages, or with
+`download_all_lesson_pages`.
 
 ## Your own cookies
 

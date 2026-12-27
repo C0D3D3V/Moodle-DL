@@ -55,7 +55,9 @@ start or finish attempts, mark activities as viewed or completed, change prefere
   functions that log a view (`mod_assign_get_submission_status`, `mod_lesson_get_page_data`). They keep their
   options with the label. A call that can log a view of something already read is made only after Moodle reported
   a change of the activity. An assignment that showed no feedback yet may be asked again, because that call logs
-  no view until there is feedback to see.
+  no view until there is feedback to see. Of a lesson, only pages the student has reached are read; others only
+  with an option of their own, off by default. `download_submissions` also covers `feedback_downloaded`, which
+  Moodle 5.1 and later log for each download of a feedback file.
 - `tests/core/test_sync.py::test_sync_only_calls_read_only_web_service_functions` enforces this for the
   sync path; extend its scenario when you add a content provider.
 
