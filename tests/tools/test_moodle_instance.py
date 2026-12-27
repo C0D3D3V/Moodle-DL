@@ -76,8 +76,13 @@ def failing_start(instance):
     raise InstanceError('no Docker')
 
 
+def refuse_docker(_compose, command, **_streams):
+    pytest.fail(f'A test must not start Docker, many computers have none: {command}')
+
+
 @pytest.fixture
 def home(tmp_path, monkeypatch):
+    monkeypatch.setattr(moodle_instance.Compose, '_run_docker', refuse_docker)
     monkeypatch.setattr(moodle_instance.Compose, 'exists', lambda self: False)
     data_home = DataHome(tmp_path / 'home')
     data_home.source(moodle_instance.VERSIONS['4.5']).mkdir(parents=True)
@@ -350,6 +355,7 @@ def test_another_version_needs_an_instance_without_data(home, capsys):
 
 def test_a_failed_first_start_does_not_lock_the_version(home, monkeypatch, capsys):
     monkeypatch.setattr(moodle_instance, 'is_port_free', lambda port: True)
+    monkeypatch.setattr(Instance, 'is_running', lambda self: False)
     monkeypatch.setattr(Instance, 'start', failing_start)
     assert run(home, 'up', '--version', '4.5') == 1
 

@@ -27,9 +27,21 @@ def test_to_valid_name_truncates_long_file_names_but_keeps_the_extension():
     assert len(result.encode('utf-8')) <= 255
 
 
-def test_to_valid_name_respects_max_length_in_bytes():
+units_of_platforms = pytest.mark.parametrize(
+    ('platform', 'encoding', 'bytes_per_unit'),
+    [('linux', 'utf-8', 1), ('freebsd14', 'utf-8', 1), ('win32', 'utf-16-le', 2), ('darwin', 'utf-32-le', 4)],
+)
+
+
+@units_of_platforms
+def test_to_valid_name_uses_the_whole_max_length_in_the_units_of_the_platform(
+    monkeypatch, platform, encoding, bytes_per_unit
+):
+    monkeypatch.setattr(sys, 'platform', platform)
+
     result = PT.to_valid_name('x' * 400 + '.pdf', is_file=True, max_length=200)
-    assert len(result.encode('utf-8')) <= 200
+
+    assert len(result.encode(encoding)) == 200 * bytes_per_unit
 
 
 on_linux = pytest.mark.skipif(not sys.platform.startswith('linux'), reason='only Linux limits names in bytes')
@@ -77,15 +89,13 @@ def test_truncate_filename_leaves_a_name_at_the_limit_alone():
     assert PT.truncate_filename('x' * 196 + '.pdf', is_file=True, max_length=200) == 'x' * 196 + '.pdf'
 
 
-@pytest.mark.parametrize(
-    'platform, encoding, limit_in_bytes',
-    [('win32', 'utf-16-le', 400), ('darwin', 'utf-32-le', 800), ('freebsd14', 'utf-8', 200)],
-)
-def test_names_are_cut_in_the_unit_of_the_platform(monkeypatch, platform, encoding, limit_in_bytes):
+@units_of_platforms
+def test_names_are_cut_in_the_unit_of_the_platform(monkeypatch, platform, encoding, bytes_per_unit):
     monkeypatch.setattr(sys, 'platform', platform)
 
     result = PT.truncate_filename('📚' * 300, is_file=False, max_length=200)
 
+    limit_in_bytes = 200 * bytes_per_unit
     assert limit_in_bytes - 8 < len(result.encode(encoding)) <= limit_in_bytes
 
 
