@@ -601,9 +601,11 @@ def command_snapshots(args: argparse.Namespace, home: DataHome) -> None:
 
 
 def command_delete_snapshot(args: argparse.Namespace, home: DataHome) -> None:
-    folder = home.snapshots(VERSIONS[args.version]) / checked_name(args.name, 'Snapshot name')
+    saved = home.load_settings(args.instance)
+    version = VERSIONS[args.version or (saved.version if saved else DEFAULT_VERSION)]
+    folder = home.snapshots(version) / checked_name(args.name, 'Snapshot name')
     if not folder.is_dir():
-        raise InstanceError(f'There is no snapshot {args.name} for Moodle {args.version}.')
+        raise InstanceError(f'There is no snapshot {args.name} for Moodle {version.name}. Choose with --version.')
     shutil.rmtree(folder)
 
 
@@ -689,7 +691,7 @@ def parse_arguments(argv: Optional[List[str]]) -> argparse.Namespace:
 
     delete_snapshot = add('delete-snapshot', command_delete_snapshot, 'delete a snapshot')
     delete_snapshot.add_argument('name')
-    delete_snapshot.add_argument('--version', choices=list(VERSIONS), default=DEFAULT_VERSION)
+    delete_snapshot.add_argument('--version', choices=list(VERSIONS), help='default: the version of the instance')
 
     token = add('token', command_token, 'log in through login/token.php and print the token')
     token.add_argument('--user', choices=TEST_USERS, default=TEST_USERS[0])

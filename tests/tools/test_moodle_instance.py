@@ -177,6 +177,18 @@ def test_a_failed_snapshot_leaves_the_old_one(instance):
     assert (target / 'database.dump').read_bytes() == before
 
 
+def test_a_snapshot_is_deleted_for_the_version_of_the_instance(home):
+    home.save_settings('t-035', Settings('5.3', 18035, False))
+    snapshots = [home.snapshots(version) / 'mine' for version in moodle_instance.VERSIONS.values()]
+    for snapshot in snapshots:
+        snapshot.mkdir(parents=True)
+
+    status = moodle_instance.main(['--instance', 't-035', '--home', str(home.path), 'delete-snapshot', 'mine'])
+
+    assert status == 0
+    assert [snapshot.parent.name for snapshot in snapshots if snapshot.exists()] == ['v4.5.17']
+
+
 @pytest.mark.parametrize('name', ['../escape', 'UPPER', '', 'seeded', 'seeded-old'])
 def test_bad_and_reserved_snapshot_names_are_rejected(instance, name):
     with pytest.raises(InstanceError):
