@@ -4,6 +4,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -55,7 +56,8 @@ def loop_env(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_loop, 'RESET_MARGIN_SECONDS', 0)
     monkeypatch.setattr(agent_loop, 'checkout_problem', lambda: (None, ''))
     sleeps = []
-    monkeypatch.setattr(agent_loop.time, 'sleep', lambda seconds: sleeps.append(seconds))
+    # subprocess also calls time.sleep() while it waits for a child, so only the clock of agent_loop is replaced.
+    monkeypatch.setattr(agent_loop, 'time', SimpleNamespace(time=time.time, sleep=sleeps.append))
     state = tmp_path / 'calls.json'
 
     def make_loop(streams, *args):
