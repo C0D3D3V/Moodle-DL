@@ -12,7 +12,7 @@ concurrency:
 env:
   # The same coverage with much less overhead. Python 3.11 lacks it and uses the default.
   COVERAGE_CORE: sysmon
-  TEST_WORKERS: -v -n auto --dist worksteal -p tests.worker_exits -o faulthandler_timeout=60
+  TEST_WORKERS: -n auto --dist worksteal -p tests.worker_exits -o faulthandler_timeout=60
 
 jobs:
   static:
@@ -44,6 +44,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync
+      - if: runner.os == 'Windows'
+        # The tests open a connection per request, and Windows blocks each used port for two minutes.
+        run: netsh int ipv4 set dynamicport tcp start=10000 num=55536
       - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl --cov-report=term --cov-report=xml --durations=25
         env:
           # On Windows the default is on a much slower drive.
@@ -107,30 +110,25 @@ jobs:
           path: ui-shots
           if-no-files-found: ignore
 
-  windows-hang:
-    name: Windows hang (${{ matrix.name }})
+  repeat:
+    name: Repeat (Windows, ${{ matrix.number }})
     timeout-minutes: 10
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: workers without coverage
-            coverage: ""
-            core: sysmon
-          - name: workers with the default coverage core
-            coverage: --cov=moodle_dl
-            core: ctrace
-          - name: one process with the fast coverage core
-            coverage: --cov=moodle_dl -n 0
-            core: sysmon
+        number: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
       - run: uv sync
-      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} ${{ matrix.coverage }}
+      - if: runner.os == 'Windows'
+        # The tests open a connection per request, and Windows blocks each used port for two minutes.
+        run: netsh int ipv4 set dynamicport tcp start=10000 num=55536
+      - run: uv run pytest -v -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl
         env:
           TMPDIR: ${{ runner.temp }}
-          COVERAGE_CORE: ${{ matrix.core }}
+      - if: always()
+        run: (Get-NetTCPConnection -State TimeWait).Count
