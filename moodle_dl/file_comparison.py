@@ -1,8 +1,9 @@
 """Compares the stored files of a course with those that Moodle lists now: same, moved or new."""
 
+import re
 from collections.abc import Callable, Hashable
 
-from moodle_dl.moodle.pluginfile import parse_pluginfile_url
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, parse_pluginfile_url
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
@@ -199,7 +200,7 @@ class CourseComparison:
 
 def _moodle_path(file: File) -> str | None:
     # Without the site, because its address can change.
-    moodle_file = parse_pluginfile_url(file.content_fileurl) if isinstance(file.content_fileurl, str) else None
+    moodle_file = parse_pluginfile_url(file.content_fileurl)
     return moodle_file.path if moodle_file is not None else None
 
 
@@ -247,6 +248,11 @@ def _content_key(file: File, *values) -> tuple[str, ...] | None:
     return _key(file.content_filesize, file.content_timemodified, *values)
 
 
+def _module_with_link(link: File) -> str:
+    "The prefix only tells how the link is downloaded, for example `cookie_mod-description-label`."
+    return re.sub(r'^(url|index_mod|cookie_mod)-description-', '', link.module_modname)
+
+
 def files_have_same_type(file1: File, file2: File) -> bool:
     # Returns True if the files have the same type attributes
 
@@ -259,6 +265,7 @@ def files_have_same_type(file1: File, file2: File) -> bool:
         and (
             file1.module_modname.startswith(file2.module_modname)
             or file2.module_modname.startswith(file1.module_modname)
+            or _module_with_link(file1) == _module_with_link(file2)
         )
     ):
         # stop redownloading old description urls. Sorry the  module_modname structure has changed
@@ -319,7 +326,9 @@ def files_are_different(file1: File, file2: File) -> bool:
         # But useless if description-links in the course must be unique anyway
     ):
         return True
-    return False
+
+    # Moodle gives neither size nor time of an embedded file, so without the address all would look the same.
+    return file1.content_type == file2.content_type == EMBEDDED_FILE_TYPE and _moodle_path(file1) != _moodle_path(file2)
 
 
 def files_are_moveable(file1: File, file2: File) -> bool:

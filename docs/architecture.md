@@ -14,7 +14,8 @@ moodle_dl/
   config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
   config_migrations.py    L0  moves renamed config keys to their current place when config.json is loaded
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
-  logging_setup.py        L0  log handlers, verbosity, censoring of secrets in everything that is logged
+  censoring.py            L0  replaces secrets in everything that is logged or reported
+  logging_setup.py        L0  log handlers, verbosity
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
@@ -24,6 +25,8 @@ moodle_dl/
     core_handler.py           site info, enrolled courses, course contents
     page_guard.py             which URLs may be requested, so that no request logs a view
     pluginfile.py             recognises a file of Moodle by its address
+    html_addresses.py         finds the addresses in the tags of a text
+    embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
     remembered_answers.py     calls web service functions that log a view only after a change
@@ -65,10 +68,13 @@ wizards.
      switched off and using the last known timestamp per module to load only newer content; submissions and
      lesson pages come from `remembered_answers.py` unless Moodle reports a change;
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
-     a flat `Course.files` list of `File` objects;
+     a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
+     `embedded_file`;
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
      deleted;
-   - option and filter passes (per course options, excluded extensions, max file size, sections).
+   - option and filter passes (per course options, excluded extensions, max file size, sections);
+   - `settle_embedded_files()` drops embedded files that an activity lists or the archive has. It runs after the
+     filters, because only a file that is downloaded can replace another one.
 3. `DownloadService` creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
    writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external

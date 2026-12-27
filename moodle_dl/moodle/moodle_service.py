@@ -9,6 +9,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
@@ -173,8 +174,10 @@ class MoodleService:
         )
         if view_logging_mods:
             log_activities_without_file(database, {course.id for course in courses}, view_logging_mods)
+        always_skip_files = self.config.get_always_skip_files()
+        changes = settle_embedded_files(changes, database, moodle_url, always_skip_files)
         if not keep_always_skipped:
-            changes = remove_always_skipped_files(changes, self.config.get_always_skip_files())
+            changes = remove_always_skipped_files(changes, always_skip_files)
 
         return changes
 
@@ -254,15 +257,9 @@ class MoodleService:
                 if (
                     modules_conditions_met
                     # Filter Description Files (except the forum posts)
-                    and (
-                        download_descriptions
-                        or file.content_type != 'description'
-                        or (
-                            file.module_modname == 'forum'
-                            and file.content_type == 'description'
-                            and file.content_filename != 'Forum intro'
-                        )
-                    )
+                    and (download_descriptions or not file.is_optional_description)
+                    # Filter embedded files like the text they belong to
+                    and (download_descriptions or download_links_in_descriptions or not file.has_optional_text)
                     # Filter Files that requiere a Cookie
                     and (
                         download_also_with_cookie

@@ -13,7 +13,8 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader import local_links
 from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.moodle import mods
-from tests.conftest import changed_files, load_configured, sync
+from moodle_dl.moodle.pluginfile import FILE_TYPES_OF_COPIES
+from tests.conftest import changed_files, load_configured, store_link, sync
 from tests.fake_moodle import TOKEN, resource_module, section
 
 MODIFIED = 1_700_000_000
@@ -168,20 +169,16 @@ def test_addresses_of_files_that_were_not_downloaded_stay_as_they_are(config_and
 
 
 def test_error_message_saved_under_the_name_of_a_linked_picture_is_not_shown(fake_moodle, workdir):
-    url = stored_file(fake_moodle, '42/course/section/2/a.png', b'picture')['fileurl']
+    url = f'{fake_moodle.base_url}webservice/pluginfile.php/42/course/section/2/a.png'
     fake_moodle.add_course(101, 'Linear Algebra', [{**section(11, 'Week 1', []), 'summary': f'<img src="{url}">'}])
-    config, opts = load_configured(
-        workdir,
-        fake_moodle,
-        download_descriptions=True,
-        download_links_in_descriptions=True,
-        download_linked_files=True,
-    )
+    config, opts = load_configured(workdir, fake_moodle, download_descriptions=True)
+    error_message = b'{"error": "A required parameter (token) was missing", "errorcode": "missingparam"}'
+    store_link(config, opts, workdir, url, 'a.png', error_message)
 
     sync(config, opts)
 
     folder = workdir / 'Linear Algebra' / 'Week 1'
-    assert b'missingparam' in (folder / 'a.png').read_bytes()
+    assert (folder / 'a.png').read_bytes() == error_message
     assert addresses_in(folder / 'Section summary.md') == [url]
 
 
@@ -618,7 +615,7 @@ def test_every_file_type_of_the_content_providers_counts_as_a_local_copy():
     file_types = {name for source in sources for name in re.findall(r"""type=['"](\w*file)['"]""", source)}
 
     assert 'page_file' in file_types
-    assert file_types - local_links._LISTED_FILE_TYPES == set()
+    assert file_types - set(FILE_TYPES_OF_COPIES) == set()
 
 
 def test_page_whose_addresses_have_no_local_copy_is_not_parsed(config_and_opts, fake_moodle, workdir, monkeypatch):

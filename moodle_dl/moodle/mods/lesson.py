@@ -396,7 +396,6 @@ class LessonMod(MoodleMod):
                     'html': lesson_html,
                     'hash_input': '' if is_complete else '\n'.join(parts_of_incomplete_lesson),
                     'oldest_omitted_part': min((page['created'] for page in omitted_pages), default=None),
-                    'filter_urls_during_search_containing': ['/mod_lesson/page_contents/'],
                     'type': 'html',
                     'no_search_for_urls': True,
                 }

@@ -12,7 +12,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper
 from tests.conftest import changed_files, load_configured, sync
-from tests.fake_moodle import moodle_error, section
+from tests.fake_moodle import TOKEN, moodle_error, section
 
 ASSIGNMENT, LESSON = 501, 502
 SUBMISSION_STATUS = 'mod_assign_get_submission_status'
@@ -1110,4 +1110,64 @@ def test_lesson_stays_when_its_attempts_were_deleted(workdir, site):
 
     changes, _ = sync(*config_and_opts)
 
+    assert changed_files(changes) == []
+
+
+def picture_in_text(site, address):
+    site.add_file(address, b'picture')
+    return f'<img src="{site.base_url}pluginfile.php/{address}">'
+
+
+def test_pictures_in_texts_that_moodle_did_not_send_are_not_deleted(config_and_opts, site, workdir):
+    [lesson] = site.ws['mod_lesson_get_lessons_by_courses']['lessons']
+    lesson['intro'] = picture_in_text(site, '70/mod_lesson/intro/intro.png')
+    comment = picture_in_text(site, '60/assignfeedback_comments/feedback/1/comment.png')
+    site.ws[SUBMISSION_STATUS]['feedback']['plugins'] = [
+        {'editorfields': [{'description': 'Feedback comments', 'text': comment}]}
+    ]
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    files_on_disk = sorted(workdir.rglob('*.*'))
+    del lesson['intro']
+    site.ws[SUBMISSION_STATUS] = moodle_error('dmlreadexception', 'Error reading from database')
+
+    changes, _ = sync(*config_and_opts)
+
+    assert {'intro.png', 'comment.png'} <= {path.name for path in files_on_disk}
+    assert changed_files(changes) == []
+    assert sorted(workdir.rglob('*.*')) == files_on_disk
+
+
+def test_picture_in_a_text_can_be_deleted_while_another_part_is_refused(config_and_opts, site):
+    [course] = site.ws['mod_assign_get_assignments']['courses']
+    course['assignments'][0]['intro'] = picture_in_text(site, '71/mod_assign/intro/sheet.png')
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    course['assignments'][0]['intro'] = 'No picture'
+    site.ws[SUBMISSION_STATUS] = moodle_error('dmlreadexception', 'Error reading from database')
+
+    changes, _ = sync(*config_and_opts)
+
+    assert [file.content_filename for file in changed_files(changes) if file.deleted] == ['sheet.png']
+
+
+def test_remembered_answers_do_not_hold_the_token(config_and_opts, site):
+    site.add_file('60/a/b/1/x.png', b'picture')
+    address = f'{site.base_url}webservice/pluginfile.php/60/a/b/1/x.png?token={TOKEN}'
+    status = submission_status(site, grade='80 / 100')
+    status['feedback']['plugins'] = [
+        {'fileareas': [{'files': [{'filename': 'x.png', 'fileurl': address}]}]},
+        {'editorfields': [{'description': 'Feedback comments', 'text': f'<img src="{address}">'}]},
+    ]
+    site.ws[SUBMISSION_STATUS] = status
+    page_data = site.ws[PAGE_DATA]
+    site.ws[PAGE_DATA] = lambda form: {**page_data(form), 'pagecontent': f'<img src="{address}">'}
+
+    sync(*config_and_opts)
+    changes, _ = sync(*config_and_opts)
+
+    with sqlite3.connect(StateRecorder(*config_and_opts).db_file) as conn:
+        answers = conn.execute('SELECT answer, request FROM remembered_answers').fetchall()
+    assert any('x.png' in answer for answer, _ in answers)
+    assert TOKEN not in str(answers)
     assert changed_files(changes) == []

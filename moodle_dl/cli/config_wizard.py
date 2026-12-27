@@ -572,7 +572,7 @@ class ConfigWizard:
             + ' know it from context. However, there are situations where'
             + ' it might be interesting to download these descriptions. The'
             + ' descriptions are created as Markdown files and can be'
-            + ' deleted as desired.'
+            + ' deleted as desired. Pictures and files inside a description are saved next to it.'
         )
         Log.debug(
             'Creating the description files does not take extra time, but they can be annoying'
@@ -598,6 +598,7 @@ class ConfigWizard:
         Log.info(
             'In the descriptions of files, sections, assignments or courses the teacher can add links to webpages,'
             + ' files or videos. That links can point to a internal page on moodle or to an external webpage.'
+            + ' Pictures and files of Moodle inside a description are downloaded too.'
         )
         print('')
 

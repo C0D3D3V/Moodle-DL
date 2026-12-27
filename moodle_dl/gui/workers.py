@@ -8,6 +8,7 @@ from typing import ClassVar
 
 from PySide6.QtCore import QThread, Signal
 
+from moodle_dl.censoring import censor
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
@@ -80,7 +81,7 @@ class AsyncWorker(QThread):
         except Exception as e:
             logging.error('Worker error (%s): %s', type(e).__name__, e)
             logging.debug(traceback.format_exc())
-            self.error_occurred.emit(str(e))
+            self.error_occurred.emit(censor(str(e)))
 
     async def do_work(self) -> None:
         raise NotImplementedError
@@ -108,9 +109,9 @@ class LoginWorker(AsyncWorker):
             self.config.set_tokens(token, privatetoken)
             self.login_successful.emit()
         except (RuntimeError, ValueError, ConnectionError) as e:
-            self.login_failed.emit(str(e))
+            self.login_failed.emit(censor(str(e)))
         except Exception as e:
-            self.login_failed.emit(f'{type(e).__name__}: {e}')
+            self.login_failed.emit(censor(f'{type(e).__name__}: {e}'))
 
 
 class SSOTokenWorker(AsyncWorker):
@@ -137,9 +138,9 @@ class SSOTokenWorker(AsyncWorker):
             self.config.set_tokens(token, privatetoken)
             self.login_successful.emit()
         except (RuntimeError, ValueError) as e:
-            self.login_failed.emit(str(e))
+            self.login_failed.emit(censor(str(e)))
         except Exception as e:
-            self.login_failed.emit(f'{type(e).__name__}: {e}')
+            self.login_failed.emit(censor(f'{type(e).__name__}: {e}'))
 
 
 class FetchCoursesWorker(AsyncWorker):
@@ -168,9 +169,9 @@ class FetchCoursesWorker(AsyncWorker):
                 result.append({'id': c.id, 'fullname': c.fullname})
             self.courses_fetched.emit(result)
         except (ConnectionError, ValueError, RuntimeError) as e:
-            self.error_occurred.emit(str(e))
+            self.error_occurred.emit(censor(str(e)))
         except Exception as e:
-            self.error_occurred.emit(f'{type(e).__name__}: {e}')
+            self.error_occurred.emit(censor(f'{type(e).__name__}: {e}'))
 
 
 class FetchWorker(AsyncWorker):
@@ -233,9 +234,9 @@ class DownloadWorker(AsyncWorker):
 
             self.download_finished.emit(failed)
         except (ConnectionError, ValueError, RuntimeError) as e:
-            self.error_occurred.emit(str(e))
+            self.error_occurred.emit(censor(str(e)))
         except Exception as e:
-            self.error_occurred.emit(f'{type(e).__name__}: {e}')
+            self.error_occurred.emit(censor(f'{type(e).__name__}: {e}'))
 
     def request_cancel(self) -> None:
         """Request cancellation of all downloads."""
@@ -268,7 +269,7 @@ class TestTelegramWorker(AsyncWorker):
             shooter.send('Moodle-DL GUI: Test message')
             self.test_successful.emit()
         except Exception as e:
-            self.test_failed.emit(str(e))
+            self.test_failed.emit(censor(str(e)))
 
 
 class TestDiscordWorker(AsyncWorker):
@@ -289,7 +290,7 @@ class TestDiscordWorker(AsyncWorker):
                 DiscordShooter(webhook_url).send_msg('Moodle-DL GUI: Test message')
             self.test_successful.emit()
         except Exception as e:
-            self.test_failed.emit(str(e))
+            self.test_failed.emit(censor(str(e)))
 
 
 class TestMailWorker(AsyncWorker):
@@ -315,7 +316,7 @@ class TestMailWorker(AsyncWorker):
             shooter.send(self.target, 'Moodle-DL GUI: Test', '<p>This is a test message from Moodle-DL GUI.</p>', {})
             self.test_successful.emit()
         except Exception as e:
-            self.test_failed.emit(str(e))
+            self.test_failed.emit(censor(str(e)))
 
 
 class TestNtfyWorker(AsyncWorker):
@@ -337,7 +338,7 @@ class TestNtfyWorker(AsyncWorker):
             shooter.send('Moodle-DL GUI: Test', 'This is a test message from Moodle-DL GUI.')
             self.test_successful.emit()
         except Exception as e:
-            self.test_failed.emit(str(e))
+            self.test_failed.emit(censor(str(e)))
 
 
 class TestXmppWorker(AsyncWorker):
@@ -360,7 +361,7 @@ class TestXmppWorker(AsyncWorker):
             shooter.send('Moodle-DL GUI: Test message')
             self.test_successful.emit()
         except Exception as e:
-            self.test_failed.emit(str(e))
+            self.test_failed.emit(censor(str(e)))
 
 
 class NotifyWorker(AsyncWorker):

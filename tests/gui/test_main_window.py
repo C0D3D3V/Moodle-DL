@@ -12,12 +12,15 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
+from moodle_dl.censoring import register_secret  # noqa: E402
 from moodle_dl.config import view_logging_option  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
 from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
+from tests.fake_moodle import section  # noqa: E402
 from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -65,6 +68,49 @@ def test_existing_config_scans_and_downloads_from_the_download_page(window, qtbo
     wait_for_the_end_of_the_download(qtbot, page)
     assert (workdir / 'Databases' / 'Intro' / 'intro.pdf').read_bytes() == PDF
     shot(main_window, 'download-done')
+
+
+def test_picture_that_moodle_does_not_have_is_shown_as_not_available(window, qtbot, fake_moodle, workdir, monkeypatch):
+    picture = f'<img src="{fake_moodle.base_url}pluginfile.php/17/mod_label/intro/gone.png">'
+    label = {'id': 501, 'name': 'Label', 'modname': 'label', 'description': picture}
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [label])])
+    write_config(workdir, fake_moodle, download_descriptions=True)
+    main_window = window()
+    page = main_window.download_page
+    qtbot.waitUntil(lambda: page.start_btn.isEnabled(), timeout=WAIT_MS)
+    show_preview_again = page._reset_to_idle
+    finished = []
+
+    def shot_of_the_results():
+        shot(main_window, 'download-not-available')
+        show_preview_again()
+        finished.append(True)
+
+    monkeypatch.setattr(page, '_reset_to_idle', shot_of_the_results)
+
+    qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: finished != [], timeout=WAIT_MS)
+
+    assert '1 succeeded, 0 failed. 1 missing on Moodle' in page.stats_label.text()
+    model = page._task_model
+    states = {model.index(row, model.COL_STATUS).data() for row in range(model.rowCount())}
+    assert states == {'FINISHED', 'Not available'}
+
+
+def test_error_of_a_worker_does_not_show_the_token(qtbot):
+    register_secret('token-of-a-worker-0123')
+
+    class FailingWorker(AsyncWorker):
+        async def do_work(self):
+            raise RuntimeError('Failed: https://moodle.invalid/?token=token-of-a-worker-0123')
+
+    worker = FailingWorker()
+    messages = []
+    worker.error_occurred.connect(messages.append)
+
+    worker.run()
+
+    assert messages == ['Failed: https://moodle.invalid/?token=[censored]']
 
 
 def test_window_with_a_run_that_downloads_no_files_saves_the_state_and_closes(qtbot, fake_moodle, workdir):

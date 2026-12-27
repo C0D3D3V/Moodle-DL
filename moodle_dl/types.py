@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from moodle_dl.censoring import censor
 from moodle_dl.utils import PathTools as PT
 
 # Activity types (modname) that can only be downloaded through a page that logs a view, and what they contain.
@@ -108,6 +109,8 @@ class File:
         self.oldest_omitted_part = None
         # Whether another time with the same text is no change
         self.ignores_time = False
+        # An embedded file belongs to a text that is saved only if the user wants descriptions
+        self.has_optional_text = False
 
         # To manage the corresponding moved or changed files
         self.old_file = None
@@ -175,6 +178,11 @@ class File:
     def view_logging_mod(self) -> str | None:
         "The modname of an activity whose download opens a Moodle page that logs a view, None for all other files."
         return self.module_modname[len('cookie_mod-') :] if self.content_type == 'cookie_mod' else None
+
+    @property
+    def is_optional_description(self) -> bool:
+        is_forum_post = self.module_modname == 'forum' and self.content_filename != 'Forum intro'
+        return self.content_type == 'description' and not is_forum_post
 
     INSERT = """INSERT INTO files
             (course_id, course_fullname, module_id, section_name, section_id,
@@ -346,6 +354,7 @@ class TaskState(Enum):
     STARTED = 'STARTED'
     FAILED = 'FAILED'
     FINISHED = 'FINISHED'
+    NOT_AVAILABLE = 'NOT_AVAILABLE'
 
 
 @dataclass
@@ -362,10 +371,8 @@ class TaskStatus:
     skip_requested: bool = field(init=False, default=False)
 
     def get_error_text(self) -> str:
-        str_error = str(self.error).strip()
-        if str_error != '':
-            return str_error
-        return repr(self.error)
+        "@return: The message for the user. Errors of the HTTP client contain the address with the token."
+        return censor(str(self.error).strip() or repr(self.error))
 
 
 @dataclass
@@ -375,6 +382,7 @@ class DownloadStatus:
 
     files_downloaded: int = field(init=False, default=0)
     files_failed: int = field(init=False, default=0)
+    files_not_available: int = field(init=False, default=0)
     files_to_download: int = field(init=False, default=0)
 
     lock: threading.Lock = field(init=False, default_factory=threading.Lock)
@@ -388,6 +396,8 @@ class DlEvent(Enum):
     TOTAL_SIZE_UPDATE = 'TOTAL_SIZE_UPDATE'
     WILL_LOG_VIEW = 'WILL_LOG_VIEW'
     PARTLY_FINISHED = 'PARTLY_FINISHED'
+    NOT_AVAILABLE = 'NOT_AVAILABLE'
+    OLD_FILE_RENAMED = 'OLD_FILE_RENAMED'
 
 
 @dataclass
@@ -406,6 +416,8 @@ class DownloadOptions:
     write_links: dict
     download_path: str
     global_opts: MoodleDlOpts
+    # Bytes, 0 for no limit
+    max_file_size: int = 0
 
 
 @dataclass

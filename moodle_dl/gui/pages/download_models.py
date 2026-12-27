@@ -379,6 +379,8 @@ class TaskTableModel(QAbstractTableModel):
             elif col == self.COL_STATUS:
                 if task.status.skip_requested:
                     return self.tr('Skipped')
+                if task.status.state == TaskState.NOT_AVAILABLE:
+                    return self.tr('Not available')
                 return task.status.state.value
             elif col == self.COL_SIZE:
                 total = task.file.content_filesize + task.status.external_total_size

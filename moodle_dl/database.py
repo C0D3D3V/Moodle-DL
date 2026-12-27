@@ -1,4 +1,5 @@
 import logging
+import os
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
@@ -262,6 +263,61 @@ class StateRecorder:
 
         conn.close()
         return stored_courses
+
+    def get_deleted_moodle_files_on_disk(self) -> list[Course]:
+        """
+        Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk. If a current
+        entry has the same path, the file there belongs to that one.
+        """
+        courses: dict[int, Course] = {}
+        with self._transaction() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute(
+                """SELECT * FROM files
+                WHERE deleted = 1 AND modified = 0 AND moved = 0 AND content_fileurl LIKE '%pluginfile.php%'
+                AND saved_to NOT IN (
+                    SELECT saved_to FROM files WHERE deleted = 0 AND modified = 0 AND moved = 0
+                );"""
+            )
+            for row in cursor.fetchall():
+                if os.path.isfile(row['saved_to']):
+                    course = courses.setdefault(row['course_id'], Course(row['course_id'], row['course_fullname']))
+                    course.files.append(File.fromRow(row))
+        return list(courses.values())
+
+    def replace_link_with_file(self, link: File, file: File):
+        """
+        The file that was saved for a link in a text is the file itself. It stays where it is.
+        @param link: Its old_file, if there is one, becomes an old version of the file
+        """
+        with self._transaction() as cursor:
+            cursor.execute(
+                """UPDATE files SET deleted = 0, notified = 1, module_id = :module_id, section_name = :section_name,
+                section_id = :section_id, module_name = :module_name, module_modname = :module_modname,
+                content_filepath = :content_filepath, content_filename = :content_filename,
+                content_fileurl = :content_fileurl, content_type = :content_type,
+                content_isexternalfile = :content_isexternalfile
+                WHERE file_id = :link_id;""",
+                {**file.getMap(), 'link_id': link.file_id},
+            )
+            self._add_older_versions(cursor, link)
+
+    def store_new_path(self, file: File):
+        with self._transaction() as cursor:
+            cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))
+
+    @staticmethod
+    def _add_older_versions(cursor: sqlite3.Cursor, file: File):
+        "One new file can replace several entries. Each one points to the next, so get_old_files() finds them all."
+        last_id = file.file_id
+        while file.old_file is not None:
+            file = file.old_file
+            # An entry can already have an older version, which must not get lost.
+            while (row := cursor.execute('SELECT old_file_id FROM files WHERE file_id = ?;', (last_id,)).fetchone())[0]:
+                last_id = row[0]
+            cursor.execute('UPDATE files SET old_file_id = ? WHERE file_id = ?;', (file.file_id, last_id))
+            cursor.execute('UPDATE files SET modified = 1, notified = 1 WHERE file_id = ?;', (file.file_id,))
+            last_id = file.file_id
 
     def get_old_files(self) -> list[Course]:
         # get the replaced files. A moved file has only one copy, and at its old path can be a file of the student.
@@ -858,6 +914,7 @@ class StateRecorder:
                 """,
                     data_old,
                 )
+                self._add_older_versions(cursor, file.old_file)
             else:
                 # this should never happen, but the old file is not saved in the
                 # file descriptor, so we need to inform about the new file

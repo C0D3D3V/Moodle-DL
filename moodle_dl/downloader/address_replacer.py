@@ -3,16 +3,11 @@
 import html
 import re
 from collections.abc import Callable, Iterator
-from html.parser import HTMLParser
+
+from moodle_dl.moodle.html_addresses import find_addresses
 
 # Gets a decoded address and returns the new one, encoded with quote(), or None if the address must stay.
 FindNewAddress = Callable[[str], str | None]
-
-_ADDRESS_ATTRIBUTES = frozenset({'src', 'href', 'poster', 'data', 'background'})
-_ATTRIBUTE = re.compile(
-    r"""(?<![^\s"'/])(?P<name>[^\s"'>/=]+)\s*=\s*"""
-    r"""(?:"(?P<in_double_quotes>[^"]*)"|'(?P<in_single_quotes>[^']*)'|(?P<unquoted>[^\s"'>]+))"""
-)
 
 # html2text escapes parentheses with a backslash. Older versions let it break a line after a hyphen of an address, and
 # write <address> for a link whose text is the address.
@@ -29,35 +24,12 @@ _LIST_MARKER = re.compile(r'\s*(?:[*+-]|\d+\.)\s')
 def replace_addresses_in_html(text: str, find_new_address: FindNewAddress) -> str:
     result = []
     position = 0
-    for start, tag in _start_tags(text):
-        for attribute in _ATTRIBUTE.finditer(tag):
-            if attribute['name'].lower() not in _ADDRESS_ATTRIBUTES:
-                continue
-            value_start, value_end = attribute.span(attribute.lastgroup)
-            address = find_new_address(html.unescape(attribute[attribute.lastgroup]).strip())
-            if address is not None:
-                result += [text[position : start + value_start], html.escape(address)]
-                position = start + value_end
+    for address in find_addresses(text):
+        new_address = find_new_address(address.value)
+        if new_address is not None:
+            result += [text[position : address.start], html.escape(new_address)]
+            position = address.end
     return ''.join([*result, text[position:]])
-
-
-class _StartTagParser(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.tags: list[tuple[int, int, str]] = []
-
-    def handle_starttag(self, tag, attrs):
-        self.tags.append((*self.getpos(), self.get_starttag_text()))
-
-
-def _start_tags(text: str) -> Iterator[tuple[int, str]]:
-    "@return: Position and source of each start tag, without those in comments and scripts."
-    parser = _StartTagParser()
-    # Without close(), because an unfinished tag or comment at the end has no address to replace.
-    parser.feed(text)
-    line_starts = [0, *(match.end() for match in re.finditer('\n', text))]
-    for line, column, tag in parser.tags:
-        yield line_starts[line - 1] + column, tag
 
 
 def replace_addresses_in_markdown(text: str, find_new_address: FindNewAddress) -> str:

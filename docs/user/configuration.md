@@ -250,8 +250,8 @@ The following snippet provides the above config file with comments for each opti
         }
     },
     "download_submissions": true, # can be true or false. Determines whether the files of your submissions and feedback files are being downloaded. Submitted texts, feedback comments and the grade also need "download_descriptions". Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
-    "download_descriptions": true, # can be true or false. Determines whether descriptions of moodle sections are being downloaded.
-    "download_links_in_descriptions": true, # can be true or false. Determines whether links in the descriptions of moodle sections are being downloaded.
+    "download_descriptions": true, # can be true or false. Determines whether descriptions of moodle sections are being downloaded, with the pictures and files inside.
+    "download_links_in_descriptions": true, # can be true or false. Determines whether links in the descriptions of moodle sections are being downloaded, also the pictures and files of Moodle inside.
     "download_linked_files": true, # can be true or false. If there is a link to an external file, this option determines whether this file is downloaded.
     "download_also_with_cookie": true, # can be true of false. Whether to download files that require a browser cookie from links in descriptions. Links to Moodle pages are never opened.
     "download_lti_and_log_view": false, # can be true or false, default false. Downloads videos of external tools (LTI, for example Opencast). Teachers see a view, and the activity may count as completed. See cookies.md
