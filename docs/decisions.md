@@ -4,6 +4,15 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: Names cut by older versions keep matching, folders are not renamed
+
+On Linux a long name is now cut to the exact limit in bytes; older versions cut it 1 to 4 bytes later.
+Some content providers store the cut name in the database, so the comparison with Moodle also accepts a
+stored name that gives the current name when it is cut again. That avoids a database migration and
+downloads nothing twice. Files keep their saved path. New files of a course, section or module whose
+folder name is cut go into a folder with the slightly shorter name; moving existing folders belongs to
+the folder layout work.
+
 ## 2026-12-27: Downloads that log a view are an explicit opt in
 
 Kaltura and Helix media videos (and LTI tools until T-062) can only be downloaded through

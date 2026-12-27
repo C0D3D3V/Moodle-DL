@@ -200,17 +200,27 @@ class StateRecorder:
 
         return False
 
+    @staticmethod
+    def _is_same_path_or_was_cut_longer(current_path: str, stored_path: str) -> bool:
+        # Databases can hold names that were cut a few bytes above the name length limit.
+        # Cutting such a name again gives the name that is generated today.
+        if current_path == stored_path:
+            return True
+        return '…' in stored_path and current_path == '/'.join(
+            PT.truncate_filename(name, is_file=False) for name in stored_path.split('/')
+        )
+
     @classmethod
-    def files_have_same_path(cls, file1: File, file2: File) -> bool:
+    def files_have_same_path(cls, current_file: File, stored_file: File) -> bool:
         # Returns True if the files have the same path attributes
 
         if (
-            file1.module_id == file2.module_id
-            and file1.section_name == file2.section_name
-            and file1.content_filepath == file2.content_filepath
-            and file1.content_filename == file2.content_filename
-            and cls.files_have_same_type(file1, file2)
-            and (file1.content_type != 'description' or file1.module_name == file2.module_name)
+            current_file.module_id == stored_file.module_id
+            and current_file.section_name == stored_file.section_name
+            and cls._is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
+            and cls._is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+            and cls.files_have_same_type(current_file, stored_file)
+            and (current_file.content_type != 'description' or current_file.module_name == stored_file.module_name)
         ):
             return True
         return False
@@ -255,14 +265,14 @@ class StateRecorder:
         return True
 
     @classmethod
-    def file_was_moved(cls, file1: File, file2: File) -> bool:
+    def file_was_moved(cls, current_file: File, stored_file: File) -> bool:
         # Returns True if the file was moved to an other path
 
         if (
-            not cls.files_are_diffrent(file1, file2)
-            and cls.files_have_same_type(file1, file2)
-            and not cls.files_have_same_path(file1, file2)
-            and cls.files_are_moveable(file1, file2)
+            not cls.files_are_diffrent(current_file, stored_file)
+            and cls.files_have_same_type(current_file, stored_file)
+            and not cls.files_have_same_path(current_file, stored_file)
+            and cls.files_are_moveable(current_file, stored_file)
         ):
             return True
         return False
