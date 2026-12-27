@@ -11,6 +11,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import load_saved_error_answer
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, find_copied_file, parse_pluginfile_url
+from moodle_dl.moodle.saved_error_answers import has_error_instead_of_file
 from moodle_dl.types import Course, File, MoodleURL
 
 
@@ -41,8 +42,18 @@ def settle_embedded_files(
 
 
 def _remove_known_files(course: Course, archive: list[File], skipped_ids: Collection[int]) -> None:
-    listed_files = [file for file in course.files if not _is_new_embedded_file(file) and id(file) not in skipped_ids]
-    known_paths = {_path_on_moodle(file) for file in [*archive, *listed_files]}
+    listed_files = [
+        file
+        for file in course.files
+        if not (file.deleted or _is_new_embedded_file(file)) and id(file) not in skipped_ids
+    ]
+    new_paths = {_path_on_moodle(file) for file in course.files if _is_new_embedded_file(file)}
+    known_paths = {_path_on_moodle(file) for file in listed_files}
+    known_paths.update(
+        path
+        for entry in archive
+        if (path := _path_on_moodle(entry)) in new_paths and not has_error_instead_of_file(entry)
+    )
     kept_files = []
     for file in course.files:
         if _is_new_embedded_file(file) and id(file) not in skipped_ids:

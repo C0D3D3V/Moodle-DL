@@ -11,6 +11,8 @@ To enable downloading of linked files, you must set `download_linked_files` in t
 
     "download_linked_files": true,
 
+If a link leads to a file on your Moodle site that needs a login, only the shortcut is saved.
+
 ## Whitelist and Blacklist
 
 The whitelist `download_domains_whitelist` and the blacklist `download_domains_blacklist` are both lists of domains. These lists are used to filter the external links. This has nothing to do with the normal Moodle files, only with the linked files.

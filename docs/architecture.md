@@ -83,9 +83,9 @@ wizards.
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
    writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
    program. An error that Moodle sends instead of a file is a failure. If it concerns all files, like an invalid
-   token, the other files are not requested and one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to the database. At
-   the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
-   (`local_links.py`).
+   token, the other files are not requested and one failure stands for all. A moved file only changes its
+   place on disk. Every finished task is saved to the database. At the end, addresses in saved HTML and
+   Markdown files are pointed to the downloaded copies (`local_links.py`).
 4. Notifications for the changes and the failed tasks; process lock released.
 
 The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a

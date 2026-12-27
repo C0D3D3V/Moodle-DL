@@ -113,6 +113,8 @@ class File:
         self.has_optional_text = False
         # Moodle did not list the file, so it can be gone. Then this is no failure.
         self.may_be_gone = False
+        # The old version is an error message of Moodle that was saved under the name of the file.
+        self.replaces_error_answer = False
 
         # To manage the corresponding moved or changed files
         self.old_file = None
@@ -407,6 +409,8 @@ class DlEvent(Enum):
     PARTLY_FINISHED = 'PARTLY_FINISHED'
     NOT_AVAILABLE = 'NOT_AVAILABLE'
     OLD_FILE_RENAMED = 'OLD_FILE_RENAMED'
+    WILL_REPLACE_ERROR_ANSWER = 'WILL_REPLACE_ERROR_ANSWER'
+    ERROR_ANSWER_STAYS = 'ERROR_ANSWER_STAYS'
 
 
 @dataclass

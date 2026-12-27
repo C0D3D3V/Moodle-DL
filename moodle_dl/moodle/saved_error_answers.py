@@ -6,55 +6,97 @@ import os
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_comparison import files_have_same_path
-from moodle_dl.moodle.error_answers import load_saved_error_answer
+from moodle_dl.moodle.error_answers import is_saved_error_answer
 from moodle_dl.moodle.pluginfile import find_copied_file
 from moodle_dl.types import Course, File
+from moodle_dl.utils import PathTools as PT
 
 
 def add_files_with_saved_error(changes: list[Course], courses: list[Course], database: StateRecorder) -> list[Course]:
     """
-    The archive is searched only once, because this version saves no error messages.
     @param courses: What Moodle lists now
     @return: The changes with the files whose saved content is an error message. It becomes their old version.
     """
-    file_ids = database.get_ids_of_saved_error_answers()
-    if file_ids is None:
-        stored_courses = database.get_stored_files()
-        entries = [file for course in stored_courses for file in course.files]
-        file_ids = {entry.file_id for entry in entries if _has_error_instead_of_file(entry)}
-        # The download folder can be on a drive that is not connected.
-        if any(os.path.isfile(entry.saved_to) for entry in entries):
-            database.store_ids_of_saved_error_answers(file_ids)
-    elif file_ids:
-        stored_courses = database.get_stored_files()
-
-    if not file_ids:
-        return changes
-
-    count = 0
+    entries_of_courses = _find_entries_with_error(database)
     course_of = {course.id: course for course in courses}
     change_of = {course.id: course for course in changes}
-    for stored_course in stored_courses:
-        course = course_of.get(stored_course.id)
-        # The student can have replaced the message with the file.
-        entries = [
-            entry
-            for entry in stored_course.files
-            if entry.file_id in file_ids and (not os.path.isfile(entry.saved_to) or _is_error_answer(entry.saved_to))
-        ]
-        if course is None or not entries:
+    count = 0
+    for course_id, entries in entries_of_courses.items():
+        course = course_of.get(course_id)
+        if course is None:
             continue
-        change = change_of.get(course.id)
-        if change is None:
-            change = Course(course.id, course.fullname)
+        change = change_of.get(course_id) or Course(course.id, course.fullname)
+        count += _add_files(change, course, _chain_entries_of_same_file(entries))
+        if change.files and course_id not in change_of:
             changes.append(change)
-        count += _add_files(change, course, entries)
-        if not change.files:
-            changes.remove(change)
 
     if count > 0:
         logging.info('%d saved files hold an error message of Moodle and are downloaded again', count)
     return changes
+
+
+def has_error_instead_of_file(entry: File) -> bool:
+    if find_copied_file(entry) is None:
+        return False
+    try:
+        size = os.path.getsize(entry.saved_to)
+    except (OSError, ValueError):
+        return False
+    listed_size = entry.content_filesize
+    if isinstance(listed_size, int) and listed_size > 0:
+        return size != listed_size and is_saved_error_answer(entry.saved_to)
+    # Without a size, nothing tells a real JSON file with the same text from an error message.
+    return not entry.content_filename.lower().endswith('.json') and is_saved_error_answer(entry.saved_to)
+
+
+def _find_entries_with_error(database: StateRecorder) -> dict[int, list[File]]:
+    "@return: The entries by the id of their course. The archive is searched once, as this version saves no messages."
+    known_errors = database.get_saved_error_answers()
+    if known_errors == {}:
+        return {}
+    entries_of_courses = {course.id: course.files for course in database.get_stored_files()}
+    if known_errors is None:
+        entries_on_disk = [
+            entry for entries in entries_of_courses.values() for entry in entries if os.path.isfile(entry.saved_to)
+        ]
+        known_errors = {entry.file_id: False for entry in entries_on_disk if has_error_instead_of_file(entry)}
+        # Without any file, the drive with the download folder may not be connected.
+        if entries_on_disk:
+            database.store_saved_error_answers(known_errors)
+    # What is at these paths is no file of the student: an unfinished file, or the file of another entry.
+    other_paths = {
+        PT.absolute_path(entry.saved_to)
+        for entries in entries_of_courses.values()
+        for entry in entries
+        if known_errors.get(entry.file_id, True)
+    }
+    return {
+        course_id: [
+            entry
+            for entry in entries
+            if entry.file_id in known_errors
+            and (PT.absolute_path(entry.saved_to) in other_paths or not _was_replaced_by_student(entry.saved_to))
+        ]
+        for course_id, entries in entries_of_courses.items()
+    }
+
+
+def _was_replaced_by_student(path: str) -> bool:
+    return os.path.isfile(path) and not is_saved_error_answer(path)
+
+
+def _chain_entries_of_same_file(entries: list[File]) -> list[File]:
+    "Older versions could store a file several times with one path. The others become old versions of the first entry."
+    last_entry_of: dict[tuple, File] = {}
+    first_entries = []
+    for entry in entries:
+        key = (PT.absolute_path(entry.saved_to), find_copied_file(entry))
+        if key in last_entry_of:
+            last_entry_of[key].old_file = entry
+        else:
+            first_entries.append(entry)
+        last_entry_of[key] = entry
+    return first_entries
 
 
 def _add_files(change: Course, course: Course, entries: list[File]) -> int:
@@ -66,20 +108,19 @@ def _add_files(change: Course, course: Course, entries: list[File]) -> int:
         if entry.file_id in deleted_ids:
             continue
         count += 1
-        known_change = known_changes.get(entry.file_id)
-        if known_change is not None:
-            known_change.moved = False
-            known_change.modified = True
-            continue
-        listed_file = _find_listed_file(course, entry)
-        if listed_file is None:
+        file = known_changes.get(entry.file_id)
+        if file is None:
+            file = _find_listed_file(course, entry)
+        if file is None:
             # For example the attachment of an old forum post, because Moodle lists only new posts
-            listed_file = copy.copy(entry)
-            listed_file.may_be_gone = True
-        listed_file.modified = True
-        listed_file.old_file = entry
-        if listed_file not in change.files:
-            change.files.append(listed_file)
+            file = copy.copy(entry)
+            file.may_be_gone = True
+        file.moved = False
+        file.modified = True
+        file.replaces_error_answer = True
+        file.old_file = entry
+        if file not in change.files:
+            change.files.append(file)
     return count
 
 
@@ -92,24 +133,3 @@ def _find_listed_file(course: Course, entry: File) -> File | None:
         ):
             return file
     return None
-
-
-def _has_error_instead_of_file(entry: File) -> bool:
-    if find_copied_file(entry) is None:
-        return False
-    try:
-        size = os.path.getsize(entry.saved_to)
-    except (OSError, ValueError):
-        return False
-    listed_size = entry.content_filesize
-    if isinstance(listed_size, int) and listed_size > 0:
-        return size != listed_size and _is_error_answer(entry.saved_to)
-    # Without a size, nothing tells a real JSON file with the same text from an error message.
-    return not entry.content_filename.lower().endswith('.json') and _is_error_answer(entry.saved_to)
-
-
-def _is_error_answer(path: str) -> bool:
-    try:
-        return load_saved_error_answer(path) is not None
-    except (OSError, ValueError):
-        return False

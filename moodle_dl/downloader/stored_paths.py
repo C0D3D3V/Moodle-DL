@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.error_answers import is_saved_error_answer
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
@@ -56,6 +57,8 @@ class StoredPaths:
             return PreviousPlace()
         path = old_file.saved_to
         others = self._other_entries_at(path, old_file)
+        if file.replaces_error_answer:
+            return self._claim_place_of_error_answer(path, is_shared=bool(others))
         is_at_old_path = os.path.isfile(path)
 
         if file.moved and new_path is not None:
@@ -76,6 +79,14 @@ class StoredPaths:
             )
             return PreviousPlace(current_path=path if is_at_old_path and is_same_content else '', is_shared=True)
         return PreviousPlace(path, path if is_at_old_path else '')
+
+    def _claim_place_of_error_answer(self, path: str, is_shared: bool) -> PreviousPlace:
+        "Nobody needs the message, so the first file gets its name. If it is gone, another entry has its file there."
+        place = self._place_of(path)
+        if place in self._claimed_places or (is_shared and not is_saved_error_answer(path)):
+            return PreviousPlace()
+        self._claimed_places.add(place)
+        return PreviousPlace(path, path if os.path.isfile(path) else '')
 
     def is_stored(self, path: str) -> bool:
         return bool(self._get_entries_at(path))

@@ -1,8 +1,11 @@
 """An error that Moodle sends instead of a file is a failure and never becomes the file."""
 
+import asyncio
 import json
 import logging
 import sqlite3
+import time
+from pathlib import Path
 
 import pytest
 from werkzeug import Response
@@ -10,7 +13,7 @@ from werkzeug.utils import redirect
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.error_answers import parse_error_answer
-from tests.conftest import changed_files, load_configured, sync
+from tests.conftest import changed_files, load_configured, run_cli, sync
 from tests.fake_moodle import TOKEN, FakeMoodle, file_error, resource_module, section, unreadable_file_error
 
 PDF = b'%PDF-1.4 notes\n'
@@ -27,6 +30,14 @@ def add_resource(site, path=NOTES, content=PDF, content_type='application/pdf', 
     url = site.add_file(path, content, content_type)
     name = path.rpartition('/')[2]
     return resource_module(module_id, name, url, name, len(content), modified)
+
+
+def many_resources(site, count):
+    return [add_resource(site, f'{n}/mod_resource/content/1/{n}.pdf', module_id=n) for n in range(100, 100 + count)]
+
+
+async def sleep_shortly(_seconds, _sleep=asyncio.sleep):
+    await _sleep(0.01)
 
 
 def saved(workdir):
@@ -136,8 +147,7 @@ def test_refusal_of_all_files_gives_one_message_and_stops_the_requests(
 ):
     config, opts = load_configured(workdir, fake_moodle)
     opts.max_parallel_downloads = 2
-    modules = [add_resource(fake_moodle, f'{n}/mod_resource/content/1/{n}.pdf', module_id=n) for n in range(100, 130)]
-    set_modules(fake_moodle, *modules)
+    set_modules(fake_moodle, *many_resources(fake_moodle, 30))
     fake_moodle.file_errors[''] = error
 
     with caplog.at_level(logging.INFO):
@@ -146,7 +156,7 @@ def test_refusal_of_all_files_gives_one_message_and_stops_the_requests(
     (text,) = error_texts(failed)
     assert 'Other files with the same problem: 29' in text
     assert len([request for request in fake_moodle.requests if 'pluginfile.php' in request]) <= 3
-    assert len([record for record in caplog.records if record.levelno >= logging.ERROR]) <= 4
+    assert len([record for record in caplog.records if record.levelno >= logging.ERROR]) == 1
     assert saved(workdir) == {}
 
     fake_moodle.file_errors.clear()
@@ -156,18 +166,25 @@ def test_refusal_of_all_files_gives_one_message_and_stops_the_requests(
     assert len(saved(workdir)) == 30
 
 
+@pytest.mark.parametrize('has_length', [True, False])
 def test_error_that_the_server_cuts_into_ranges_does_not_complete_a_started_file(
-    workdir, fake_moodle, configured, monkeypatch
+    workdir, fake_moodle, configured, monkeypatch, has_length
 ):
     content = PDF * 1000
     set_modules(fake_moodle, add_resource(fake_moodle, content=content))
     headers = {'Content-Disposition': 'inline; filename="notes.pdf"', 'Content-Length': str(len(content))}
+    first_part = content[:50]
+    if not has_length:
+        del headers['Content-Length']
+        headers['Transfer-Encoding'] = 'chunked'
+        # The last chunk, which has the length 0, never arrives.
+        first_part = b'32\r\n' + content[:50] + b'\r\n'
     range_requests = []
 
     def break_off_and_fail(_site, request):
         wanted = request.headers.get('Range')
         if wanted is None:
-            return Response(content if range_requests else iter([content[:50]]), headers=headers)
+            return Response(content) if range_requests else Response(iter([first_part]), headers=headers)
         range_requests.append(wanted)
         first = int(wanted.removeprefix('bytes=').partition('-')[0])
         length = len(ERROR_TEXT)
@@ -191,6 +208,7 @@ def test_error_that_the_server_cuts_into_ranges_does_not_complete_a_started_file
         # The same answer of Moodle 5.3
         (file_error('invalidrecordunknown'), False),
         (file_error('requireloginerror'), False),
+        (file_error('nopermissions'), False),
         (unreadable_file_error('a.png'), True),
     ],
 )
@@ -204,6 +222,86 @@ def test_file_in_a_text_that_does_not_exist_is_no_failure(workdir, fake_moodle, 
 
     assert len(failed) == is_reported
     assert list(saved(workdir)) == ['Label.md']
+
+
+def test_one_missing_database_connection_costs_no_file(workdir, fake_moodle, configured, monkeypatch):
+    set_modules(fake_moodle, *many_resources(fake_moodle, 20))
+    answer, errors = FakeMoodle._handle_file, [file_error('dbconnectionfailed')]
+    monkeypatch.setattr(FakeMoodle, '_handle_file', lambda *args: errors.pop() if errors else answer(*args))
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert len(saved(workdir)) == 20
+
+
+def test_missing_database_stops_the_run_after_several_files(workdir, fake_moodle, configured, monkeypatch):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    set_modules(fake_moodle, *many_resources(fake_moodle, 60))
+    fake_moodle.file_errors[''] = file_error('dbconnectionfailed')
+
+    _, failed = sync(*configured)
+
+    (text,) = error_texts(failed)
+    assert 'Other files with the same problem: 59' in text
+    assert len([request for request in fake_moodle.requests if 'pluginfile.php' in request]) <= 60
+
+
+def test_link_without_a_token_does_not_stop_the_files(workdir, fake_moodle):
+    configured = load_configured(
+        workdir, fake_moodle, download_links_in_descriptions=True, download_also_with_cookie=True
+    )
+    fake_moodle.enable_web_login()
+    link = f'<a href="{fake_moodle.base_url}webservice/pluginfile.php/12/x">x</a>'
+    label = {'id': 500, 'name': 'Label', 'modname': 'label', 'description': link}
+    set_modules(fake_moodle, label, *many_resources(fake_moodle, 40))
+    fake_moodle.file_errors['12/x'] = file_error('invalidtoken')
+
+    _, failed = sync(*configured)
+
+    assert len(failed) == 1
+    assert len([name for name in saved(workdir) if name.endswith('.pdf')]) == 40
+
+
+@pytest.mark.parametrize(('count', 'reports'), [(3, 3), (30, 1)])
+def test_same_error_of_many_files_is_reported_once(workdir, fake_moodle, configured, count, reports):
+    set_modules(fake_moodle, *many_resources(fake_moodle, count))
+    fake_moodle.file_errors[''] = Response('<html>Request rejected</html>', mimetype='text/html')
+
+    _, failed = sync(*configured)
+
+    assert len(failed) == reports
+    assert ('Other files with the same problem' in error_texts(failed)[0]) == (reports == 1)
+
+
+@pytest.mark.parametrize(
+    'error',
+    [
+        file_error('sitemaintenance'),
+        file_error('dbconnectionfailed'),
+        unreadable_file_error('notes.pdf'),
+        Response('down', '503 Moodle under maintenance'),
+    ],
+)
+def test_linked_file_arrives_after_an_error_that_passes(workdir, fake_moodle, monkeypatch, error):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    configured = load_configured(workdir, fake_moodle, download_linked_files=True, write_link=True)
+    link = resource_module(501, 'Link', f'{fake_moodle.base_url}webservice/pluginfile.php/{NOTES}', 'Link', 0, 1)
+    link['modname'] = 'url'
+    set_modules(fake_moodle, link)
+    fake_moodle.file_errors[NOTES] = error
+
+    _, failed = sync(*configured)
+
+    assert len(failed) == 1
+    assert saved(workdir) == {}
+
+    fake_moodle.file_errors[NOTES] = Response(PDF, mimetype='application/pdf')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert PDF in saved(workdir).values()
+    assert len(saved(workdir)) == 2
 
 
 @pytest.mark.parametrize('script', ['pluginfile.php', 'webservice/pluginfile.php'])
@@ -367,3 +465,155 @@ def test_error_of_an_old_moodle_has_no_code():
     error = parse_error_answer(b'{"error":"Gone\\n away","stacktrace":null,"debuginfo":null}')
 
     assert str(error) == 'Moodle sent an error instead of the file: Gone away'
+
+
+def test_message_is_plain_text_without_html():
+    error = parse_error_answer(b'{"error":"<b>Can not</b> open &quot;a&quot;","errorcode":"x"}')
+
+    assert error.reason == 'Can not open "a"'
+
+
+KILL = 'import os, signal; from moodle_dl.downloader.task import Task; from moodle_dl.database import StateRecorder\n'
+KILL += 'def kill(*_, **__): os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))\n'
+KILL_AT_SECOND_CHUNK = """
+report, chunks = Task.report_received_bytes, []
+def kill_at_second_chunk(task, count):
+    chunks.append(count)
+    kill() if len(chunks) == 2 else report(task, count)
+Task.report_received_bytes = kill_at_second_chunk
+"""
+
+
+@pytest.mark.parametrize(
+    'kill_at',
+    [
+        'Task.rename_old_file = kill',
+        'Task.set_path = kill',
+        'Task.download_url = kill',
+        KILL_AT_SECOND_CHUNK,
+        'StateRecorder.save_file = kill',
+    ],
+    ids=['before the rename', 'after the rename', 'empty file', 'incomplete file', 'complete file'],
+)
+def test_repair_that_was_killed_is_repeated(workdir, fake_moodle, configured, kill_at):
+    content = PDF * 20_000
+    set_modules(fake_moodle, add_resource(fake_moodle, content=content))
+    sync(*configured)
+    save_error_texts_like_older_versions(configured, workdir, 'notes.pdf')
+
+    killed = run_cli('--path', str(workdir), prepare=KILL + kill_at)
+    # The next run fails in the normal way, and the one after it gets the file.
+    fake_moodle.file_errors[NOTES] = unreadable_file_error('notes.pdf')
+    _, failed = sync(*configured)
+    fake_moodle.file_errors.clear()
+    sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert killed.returncode not in (0, 1)
+    assert len(failed) == 1
+    assert changes == []
+    (entry,) = stored(configured)
+    assert Path(entry.saved_to).name == 'notes.pdf'
+    assert Path(entry.saved_to).read_bytes() == content
+    assert ERROR_TEXT in saved(workdir).values()
+
+
+def test_error_text_of_a_file_that_is_gone_is_not_requested_in_every_sync(
+    workdir, fake_moodle, configured, monkeypatch
+):
+    others = add_resource(fake_moodle, 'x/y/z/other.pdf', module_id=502)
+    set_modules(fake_moodle, add_resource(fake_moodle), others)
+    sync(*configured)
+    save_error_texts_like_older_versions(configured, workdir, 'notes.pdf')
+    with sqlite3.connect(StateRecorder(*configured).db_file) as connection:
+        connection.execute(
+            "UPDATE files SET module_modname = 'forum', module_name = 'Forum' WHERE content_filename = 'notes.pdf'"
+        )
+    connection.close()
+    set_modules(fake_moodle, others)
+    fake_moodle.file_errors[NOTES] = file_error('filenotfound', status=404)
+    sync(*configured)
+
+    changes, _ = sync(*configured)
+
+    assert changes == []
+
+    fake_moodle.file_errors.clear()
+    monkeypatch.setattr(StateRecorder, 'get_saved_error_answers', at_time(StateRecorder.get_saved_error_answers, 8))
+    sync(*configured)
+
+    assert saved(workdir) == {'notes.pdf': PDF, 'notes_old.pdf': ERROR_TEXT, 'other.pdf': PDF}
+
+
+def at_time(method, days):
+    def call_later(*args):
+        now = time.time()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(time, 'time', lambda: now + days * 24 * 60 * 60)
+            return method(*args)
+
+    return call_later
+
+
+@pytest.mark.parametrize('is_same_file', [True, False])
+def test_entries_with_one_path_get_their_files(workdir, fake_moodle, configured, is_same_file):
+    other = NOTES if is_same_file else '43/mod_resource/content/1/notes.pdf'
+    set_modules(fake_moodle, add_resource(fake_moodle), add_resource(fake_moodle, other, content=PDF, module_id=502))
+    sync(*configured)
+    (workdir / 'Linear Algebra' / 'Week 1' / 'notes_01.pdf').unlink()
+    save_error_texts_like_older_versions(configured, workdir, 'notes.pdf')
+    path = str(workdir / 'Linear Algebra' / 'Week 1' / 'notes.pdf')
+    with sqlite3.connect(StateRecorder(*configured).db_file) as connection:
+        connection.execute('UPDATE files SET saved_to = ?', (path,))
+        if is_same_file:
+            connection.execute('UPDATE files SET module_id = 501')
+    connection.close()
+    if is_same_file:
+        set_modules(fake_moodle, add_resource(fake_moodle))
+
+    _, failed = sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert failed == []
+    assert changes == []
+    expected = {'notes.pdf': PDF, 'notes_old.pdf': ERROR_TEXT}
+    assert saved(workdir) == (expected if is_same_file else {**expected, 'notes_01.pdf': PDF})
+
+
+def test_second_entry_with_one_path_arrives_after_the_first(workdir, fake_moodle, configured):
+    other = '43/mod_resource/content/1/notes.pdf'
+    set_modules(fake_moodle, add_resource(fake_moodle), add_resource(fake_moodle, other, module_id=502))
+    sync(*configured)
+    (workdir / 'Linear Algebra' / 'Week 1' / 'notes_01.pdf').unlink()
+    save_error_texts_like_older_versions(configured, workdir, 'notes.pdf')
+    path = str(workdir / 'Linear Algebra' / 'Week 1' / 'notes.pdf')
+    with sqlite3.connect(StateRecorder(*configured).db_file) as connection:
+        connection.execute('UPDATE files SET saved_to = ?', (path,))
+    connection.close()
+    fake_moodle.file_errors[other] = unreadable_file_error('notes.pdf')
+    sync(*configured)
+    fake_moodle.file_errors.clear()
+
+    _, failed = sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert failed == []
+    assert changes == []
+    assert saved(workdir) == {'notes.pdf': PDF, 'notes_01.pdf': PDF, 'notes_old.pdf': ERROR_TEXT}
+
+
+def test_error_text_of_a_removed_activity_does_not_keep_a_picture_away(workdir, fake_moodle):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True)
+    picture = '17/mod_label/intro/a.png'
+    set_modules(fake_moodle, add_resource(fake_moodle, picture))
+    sync(*configured)
+    save_error_texts_like_older_versions(configured, workdir, 'a.png')
+    text = f'<img src="{fake_moodle.base_url}pluginfile.php/{picture}">'
+    set_modules(fake_moodle, {'id': 777, 'name': 'Label', 'modname': 'label', 'description': text})
+
+    _, failed = sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert failed == []
+    assert changes == []
+    assert {ERROR_TEXT, PDF} <= set(saved(workdir).values())

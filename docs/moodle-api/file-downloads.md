@@ -35,6 +35,10 @@ It has `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store
 | activity was deleted | 200 | `invalidrecord` (4.5), `invalidrecordunknown` (5.3 without debugging) |
 | course the user can not open | 200 | `requireloginerror` |
 | content of the file is gone from the server | 200 | `storedfilecannotreadfile` |
+| Moodle can not reach its database | 200 | `dbconnectionfailed` |
+
+Read in the source of 4.5, not measured: `nopermissions` (missing capability, for example in a wiki), `noguest` and
+`redirecterrordetected` (a user without a picture).
 
 Traps:
 
@@ -44,7 +48,8 @@ Traps:
 - With a `Range` header, Apache cuts the range out of the error and answers 206. The full length in `Content-Range` is
   then not that of the file.
 - An error before the session starts (`bootstrap_renderer::early_error()`, for example without a database) has no
-  header except the type. This was read in the source, not measured.
+  special header except the type.
+- `error` is written for a web page, so it can hold tags like `<p>`.
 - `pluginfile.php` without a login redirects to `login/index.php`, which answers 200 with HTML. Its other errors, and
   those of `tokenpluginfile.php`, are HTML pages with status 404.
 

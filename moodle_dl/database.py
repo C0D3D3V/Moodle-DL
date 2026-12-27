@@ -38,6 +38,8 @@ class StateRecorder:
     state against the previous.
     """
 
+    SECONDS_BETWEEN_TRIES_OF_GONE_FILES = 7 * 24 * 60 * 60
+
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts):
         """
         Initiates the database.
@@ -285,26 +287,52 @@ class StateRecorder:
                     course.files.append(File.fromRow(row))
         return list(courses.values())
 
-    def get_ids_of_saved_error_answers(self) -> set[int] | None:
+    def get_saved_error_answers(self) -> dict[int, bool] | None:
         """
-        @return: The file_id of current entries whose saved file is an error message of Moodle, None if the archive was
-                 not searched for them yet
+        @return: The file_id of current entries whose saved file is an error message of Moodle, except those that wait
+                 for a later try, and whether a run began to replace the message and did not finish. None if the archive
+                 was not searched for them yet
         """
         with self._transaction() as cursor:
             cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'saved_error_answers';")
             if cursor.fetchone() is None:
                 return None
             cursor.execute(
-                """SELECT file_id FROM saved_error_answers JOIN files USING (file_id)
-                WHERE deleted = 0 AND modified = 0 AND moved = 0;"""
+                """SELECT file_id, is_being_replaced FROM saved_error_answers JOIN files USING (file_id)
+                WHERE deleted = 0 AND modified = 0 AND moved = 0 AND next_try <= ?;""",
+                (int(time.time()),),
             )
-            return {row[0] for row in cursor.fetchall()}
+            return {file_id: bool(is_being_replaced) for file_id, is_being_replaced in cursor.fetchall()}
 
-    def store_ids_of_saved_error_answers(self, file_ids: Iterable[int]):
+    def store_saved_error_answers(self, file_ids: Iterable[int]):
         with self._transaction() as cursor:
-            cursor.execute('CREATE TABLE IF NOT EXISTS saved_error_answers (file_id INTEGER PRIMARY KEY);')
+            cursor.execute(
+                """CREATE TABLE IF NOT EXISTS saved_error_answers (
+                file_id INTEGER PRIMARY KEY,
+                is_being_replaced integer DEFAULT 0 NOT NULL,
+                next_try integer DEFAULT 0 NOT NULL
+                );"""
+            )
             cursor.executemany(
                 'INSERT OR IGNORE INTO saved_error_answers (file_id) VALUES (?);', [(file_id,) for file_id in file_ids]
+            )
+
+    def set_error_answer_being_replaced(self, file: File, is_being_replaced: bool):
+        "Until the new file is stored, a run that is killed leaves an unfinished file at the path of the message."
+        with self._transaction() as cursor:
+            while file is not None:
+                cursor.execute(
+                    'UPDATE saved_error_answers SET is_being_replaced = ? WHERE file_id = ?;',
+                    (is_being_replaced, file.file_id),
+                )
+                file = file.old_file
+
+    def postpone_error_answer(self, file: File):
+        "Moodle does not have the file now, but a hidden activity can come back."
+        with self._transaction() as cursor:
+            cursor.execute(
+                'UPDATE saved_error_answers SET next_try = ? WHERE file_id = ?;',
+                (int(time.time()) + self.SECONDS_BETWEEN_TRIES_OF_GONE_FILES, file.file_id),
             )
 
     def replace_link_with_file(self, link: File, file: File):

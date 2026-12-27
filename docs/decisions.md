@@ -45,8 +45,15 @@ errors a date no file has. Only a text in the exact form of a Moodle error count
 arrives unchanged. The same holds for a web page without a name, unless it has the size that Moodle lists or belongs to
 an external file. If in doubt, the file is reported as failed and tried again, and nothing on disk is lost.
 
-An error that concerns all files (token, maintenance) stops the requests to Moodle for the rest of the run, with one
-message. Error messages that older versions saved are found by one search of the archive and downloaded again. Only
+Only an error that Moodle checks before it looks at the file (token, account, maintenance) stops the requests for the
+rest of the run, with one message, and only if the request had the token. A missing database connection can pass in
+seconds, so each file is tried three times, and the run stops after ten such files in a row. Stopping at once would cost
+all other files of a run at a busy hour, and never stopping would send thousands of requests to a server in trouble.
+
+A link to a file of the site counts as saved if Moodle asks for a login or does not have the file, because a later run
+would not change that. After any other error the link is a failure and is tried again.
+
+Error messages that older versions saved are found by one search of the archive and downloaded again. Only
 telling the user would leave hundreds of files to repair by hand. The message stays as an old version, because
 Moodle-DL deletes nothing by itself.
 
