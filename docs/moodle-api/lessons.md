@@ -162,10 +162,14 @@ the pages the student has not reached yet. Pages without answers trigger no even
 
 `mod_lesson_get_questions_attempts` lists the answered questions and `mod_lesson_get_content_pages_viewed` the content
 pages that were left through a button, with the page behind it (`nextpageid`). Both want the number of the attempt,
-from 0 to `attemptscount` of `mod_lesson_get_lesson_access_information`. A student who only opened the first page is in
-neither list, but has an entry in `mod_lesson_get_user_timers`. None of these functions logs a view. Do not use
-`lastpageseen`: after a question it is the page that would come next, and Moodle calculates it anew for each call, at
-random in a cluster or in flash card mode.
+from 0 to `attemptscount` of `mod_lesson_get_lesson_access_information`. The numbers are not final: when a teacher
+deletes an attempt, all later ones move down. `mod_lesson_get_user_timers` tells that a lesson was started, but not which
+page was shown. None of these functions logs a view. Do not use `lastpageseen`: after a question it is the page that
+would come next, and Moodle calculates it anew for each call, at random in a cluster or in flash card mode.
+
+`nextpageid` can be a cluster (page type 30), the end of a cluster (31) or the end of a branch (21).
+`mod_lesson_get_page_data` answers with another page for these: for a cluster with a random question that is not
+answered yet, and it logs `question_viewed` for that question.
 
 While a lesson is closed, needs a password or depends on another lesson, `mod_lesson_get_lessons_by_courses` leaves out
 `intro`, `introfiles` and `mediafiles`.

@@ -149,8 +149,10 @@ so this belongs to `download_submissions`.
 ## 2026-12-27: Of a lesson, only the pages the student has reached are read
 
 Reading a page logs a view, and a view of a page the student never opened is wrong. So only pages that Moodle
-records as reached are read, and the others follow on the next sync after the student went on. The page behind an
-answered question is not recorded; it arrives when it is answered or left. If Moodle does not say which pages were
+records as opened are read, and the others follow on the next sync after the student went on. The first page and the
+page behind an answered question are not recorded; they arrive when they are answered or left. A cluster, its end and
+the end of a branch are never read by default: Moodle shows another page instead, for a cluster a random question, and
+logs a view of that one. If Moodle does not say which pages were
 reached, no new page is read. `download_all_lesson_pages` (off by default) reads all pages of a started lesson. A
 whole lesson that an older version saved is never replaced by a shorter one: it stays as it is, also without later
 corrections, until all pages are reached or the option is on.

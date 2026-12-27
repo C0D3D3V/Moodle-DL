@@ -59,7 +59,8 @@ A lesson is a series of pages, and Moodle often shows the next one only after yo
 lesson with 10 pages and stopped at page 4.
 
 - **Default:** only the pages you have reached are saved. The others follow with the next run after you went on. Moodle
-  does not record that a page behind a question was opened, so such a page arrives when you have answered or left it.
+  does not record that you opened the first page or a page behind a question, so such a page arrives when you have
+  answered or left it. The same holds for questions that Moodle shows in random order.
 - **`download_all_lesson_pages`:** all 10 pages are saved, so your archive is complete. But teachers then see views of
   pages you never opened, and these pages can give away answers to questions you have not worked on yet.
 
