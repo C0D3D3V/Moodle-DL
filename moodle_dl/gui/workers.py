@@ -136,7 +136,7 @@ class FetchWorker(AsyncWorker):
         database = StateRecorder(self.config, self.opts)
 
         logging.info('Checking for changes...')
-        changed_courses = await moodle.fetch_state(database)
+        changed_courses = await moodle.fetch_state(database, keep_always_skipped=True)
 
         self.fetch_finished.emit(changed_courses, database)
 
@@ -230,8 +230,8 @@ class TestDiscordWorker(AsyncWorker):
         try:
             from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
 
-            shooter = DiscordShooter(self.webhook_urls)
-            shooter.send_msg('Moodle-DL GUI: Test message')
+            for webhook_url in self.webhook_urls:
+                DiscordShooter(webhook_url).send_msg('Moodle-DL GUI: Test message')
             self.test_successful.emit()
         except Exception as e:
             self.test_failed.emit(str(e))
@@ -320,20 +320,9 @@ class NotifyWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         from moodle_dl.notifications import get_all_notify_services
+        from moodle_dl.notifications.notifier import notify_about_pending_changes
 
-        services = get_all_notify_services(self.config)
-        changes = self.database.changes_to_notify()
-        if not changes:
-            self.notify_finished.emit()
-            return
-
-        for service in services:
-            try:
-                service.notify_about_changes_in_moodle(changes)
-            except Exception as e:
-                logging.warning('Notification service %s failed: %s', type(service).__name__, e)
-
-        self.database.notified(changes)
+        notify_about_pending_changes(get_all_notify_services(self.config), self.database)
         self.notify_finished.emit()
 
 

@@ -4,13 +4,9 @@ import logging
 import os
 import sys
 import traceback
-from logging.handlers import RotatingFileHandler
-from shutil import which
 
-import colorlog
 import requests  # noqa: F401 pylint: disable=unused-import
 import sentry_sdk
-import urllib3
 
 try:
     # In unix readline needs to be loaded so that arrow keys work in input
@@ -31,20 +27,29 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.logging_setup import (
+    censor_in_logs,
+    censor_nested,
+    log_environment,
+    set_log_verbosity,
+    setup_logger,
+)
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications import get_all_notify_services
+from moodle_dl.notifications.notifier import (
+    notify_about_error,
+    notify_about_failed_downloads,
+    notify_about_pending_changes,
+)
+from moodle_dl.run_options import (
+    RUN_OPTION_DEFAULTS,
+    use_command_line_run_options,
+    use_saved_run_options,
+)
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import ProcessLock, check_debug
 from moodle_dl.version import __version__
-
-
-class ReRaiseOnError(logging.StreamHandler):
-    "A logging-handler class which allows the exception-catcher of i.e. PyCharm to intervene"
-
-    def emit(self, record):
-        if hasattr(record, 'exception'):
-            raise record.exception
 
 
 def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
@@ -77,7 +82,15 @@ def connect_sentry(config: ConfigHelper) -> bool:
     try:
         sentry_dsn = config.get_property('sentry_dsn')
         if sentry_dsn:
-            sentry_sdk.init(sentry_dsn)
+            # An event also carries the URLs of earlier requests.
+            for key in ('token', 'privatetoken'):
+                censor_in_logs(str(config.get_property_or(key) or ''))
+            sentry_sdk.init(
+                sentry_dsn,
+                # Local variables hold cookies, passwords and the autologin key.
+                include_local_variables=False,
+                before_send=lambda event, _hint: censor_nested(event),
+            )
             return True
     except (ValueError, sentry_sdk.utils.BadDsn, sentry_sdk.utils.ServerlessTimeoutWarning):
         pass
@@ -87,9 +100,6 @@ def connect_sentry(config: ConfigHelper) -> bool:
 def run_main(config: ConfigHelper, opts: MoodleDlOpts):
     sentry_connected = connect_sentry(config)
     notify_services = get_all_notify_services(config)
-
-    # TODO: Change this
-    PT.restricted_filenames = config.get_restricted_filenames()
 
     try:
         moodle = MoodleService(config, opts)
@@ -111,20 +121,9 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
         downloader.run()
         failed_downloads = downloader.get_failed_tasks()
 
-        changed_courses_to_notify = database.changes_to_notify()
-
-        if len(changed_courses_to_notify) > 0:
-            for service in notify_services:
-                service.notify_about_changes_in_moodle(changed_courses_to_notify)
-
-            database.notified(changed_courses_to_notify)
-
-        else:
+        if not notify_about_pending_changes(notify_services, database):
             logging.info('No changes found for the configured Moodle-Account.')
-
-        if len(failed_downloads) > 0:
-            for service in notify_services:
-                service.notify_about_failed_downloads(failed_downloads)
+        notify_about_failed_downloads(notify_services, failed_downloads)
 
     except BaseException as base_err:
         if sentry_connected:
@@ -134,67 +133,37 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
         if not short_error or short_error.isspace():
             short_error = traceback.format_exc(limit=1)
 
-        for service in notify_services:
-            service.notify_about_error(short_error)
+        notify_about_error(notify_services, short_error)
 
         raise base_err
 
 
-def setup_logger(opts: MoodleDlOpts):
-    file_log_handler = RotatingFileHandler(
-        PT.make_path(opts.log_file_path, 'MoodleDL.log'),
-        mode='a',
-        maxBytes=1 * 1024 * 1024,
-        backupCount=2,
-        encoding='utf-8',
-        delay=0,
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError(f'{value!r} is not a whole number above 0')
+    return number
+
+
+def _add_number(parser: argparse.ArgumentParser, short_flag: str, long_flag: str, dest: str, help_text: str):
+    "Add a flag for a whole number above 0. The value stays None if it is not given, so config.json can decide."
+    help_text += f' (default: {RUN_OPTION_DEFAULTS[dest]})'
+    parser.add_argument(short_flag, long_flag, dest=dest, default=None, type=_positive_int, help=help_text)
+
+
+def _add_switch(parser: argparse.ArgumentParser, short_flag: str, long_flag: str, dest: str, help_text: str):
+    "Add a flag and its --no- form. The value stays None if neither is given, so config.json can decide."
+    parser.add_argument(short_flag, long_flag, dest=dest, default=None, action='store_true', help=help_text)
+    parser.add_argument(
+        long_flag.replace('--', '--no-', 1),
+        dest=dest,
+        action='store_false',
+        default=None,
+        help=f'Turn {long_flag} off, even if it is saved in config.json.',
     )
-    file_log_handler.setFormatter(
-        logging.Formatter('%(asctime)s  %(levelname)s  {%(module)s}  %(message)s', '%Y-%m-%d %H:%M:%S')
-    )
-    stdout_log_handler = colorlog.StreamHandler()
-    if sys.stdout.isatty() and not opts.verbose:
-        stdout_log_handler.setFormatter(colorlog.ColoredFormatter('%(log_color)s%(asctime)s %(message)s', '%H:%M:%S'))
-    else:
-        stdout_log_handler.setFormatter(
-            colorlog.ColoredFormatter(
-                '%(log_color)s%(asctime)s  %(levelname)s  {%(module)s}  %(message)s', '%Y-%m-%d %H:%M:%S'
-            )
-        )
-
-    app_log = logging.getLogger()
-    if opts.quiet:
-        file_log_handler.setLevel(logging.ERROR)
-        app_log.setLevel(logging.ERROR)
-        stdout_log_handler.setLevel(logging.ERROR)
-    elif opts.verbose:
-        file_log_handler.setLevel(logging.DEBUG)
-        app_log.setLevel(logging.DEBUG)
-        stdout_log_handler.setLevel(logging.DEBUG)
-    else:
-        file_log_handler.setLevel(logging.INFO)
-        app_log.setLevel(logging.INFO)
-        stdout_log_handler.setLevel(logging.INFO)
-
-    app_log.addHandler(stdout_log_handler)
-    if opts.log_to_file:
-        app_log.addHandler(file_log_handler)
-
-    if opts.verbose:
-        logging.debug('moodle-dl version: %s', __version__)
-        logging.debug('python version: %s', ".".join(map(str, sys.version_info[:3])))
-        ffmpeg_available = which('ffmpeg') is not None
-        logging.debug('Is ffmpeg available: %s', ffmpeg_available)
-
-    if check_debug():
-        logging.info('Debug-Mode detected. Errors will be re-risen.')
-        app_log.addHandler(ReRaiseOnError())
-
-    if not opts.verbose:
-        logging.getLogger("requests").setLevel(logging.WARNING)
-        logging.getLogger("urllib3").setLevel(logging.WARNING)
-        logging.getLogger('asyncio').setLevel(logging.WARNING)
-        urllib3.disable_warnings()
 
 
 def get_parser():
@@ -387,40 +356,36 @@ def get_parser():
         ),
     )
 
-    parser.add_argument(
+    _add_number(
+        parser,
         '-mpac',
         '--max-parallel-api-calls',
         dest='max_parallel_api_calls',
-        default=10,
-        type=int,
-        help=('Sets the number of max parallel Moodle Mobile API calls. (default: %(default)s)'),
+        help_text='Sets the number of max parallel Moodle Mobile API calls.',
     )
 
-    parser.add_argument(
+    _add_number(
+        parser,
         '-mpd',
         '--max-parallel-downloads',
         dest='max_parallel_downloads',
-        default=5,
-        type=int,
-        help=('Sets the number of max parallel downloads. (default: %(default)s)'),
+        help_text='Sets the number of max parallel downloads.',
     )
 
-    parser.add_argument(
+    _add_number(
+        parser,
         '-mpyd',
         '--max-parallel-yt-dlp',
         dest='max_parallel_yt_dlp',
-        default=5,
-        type=int,
-        help=('Sets the number of max parallel downloads using yt-dlp. (default: %(default)s)'),
+        help_text='Sets the number of max parallel downloads using yt-dlp.',
     )
 
-    parser.add_argument(
+    _add_number(
+        parser,
         '-dcs',
         '--download-chunk-size',
         dest='download_chunk_size',
-        default=102400,
-        type=int,
-        help=('Sets the chunk size in bytes used when downloading files. (default: %(default)s)'),
+        help_text='Sets the chunk size in bytes used when downloading files.',
     )
 
     parser.add_argument(
@@ -462,41 +427,37 @@ def get_parser():
         ),
     )
 
-    parser.add_argument(
+    _add_switch(
+        parser,
         '-ais',
         '--allow-insecure-ssl',
         dest='allow_insecure_ssl',
-        default=False,
-        action='store_true',
-        help='Allow connections to unpatched servers. Use this option if your server uses a very old SSL version.',
+        help_text='Allow connections to unpatched servers. Use this option if your server uses a very old SSL version.',
     )
-    parser.add_argument(
+    _add_switch(
+        parser,
         '-uac',
         '--use-all-ciphers',
         dest='use_all_ciphers',
-        default=False,
-        action='store_true',
-        help=(
+        help_text=(
             'Allow connections to servers that use insecure ciphers.'
             + ' Use this option if your server uses an insecure cipher.'
         ),
     )
-    parser.add_argument(
+    _add_switch(
+        parser,
         '-scv',
         '--skip-cert-verify',
         dest='skip_cert_verify',
-        default=False,
-        action='store_true',
-        help='Don\'t verify TLS certificates. This option should only be used in non production environments.',
+        help_text='Don\'t verify TLS certificates. This option should only be used in non production environments.',
     )
 
-    parser.add_argument(
+    _add_switch(
+        parser,
         '-v',
         '--verbose',
         dest='verbose',
-        default=False,
-        action='store_true',
-        help='Print various debugging information',
+        help_text='Print various debugging information',
     )
 
     parser.add_argument(
@@ -547,8 +508,7 @@ def post_process_opts(opts: MoodleDlOpts):
     if opts.max_path_length_workaround:
         opts.path = PT.win_max_path_length_workaround(opts.path)
 
-    # Max 32 yt-dlp threads
-    opts.max_parallel_yt_dlp = min(opts.max_parallel_downloads, min(32, opts.max_parallel_yt_dlp))
+    use_command_line_run_options(opts)
     return opts
 
 
@@ -560,7 +520,21 @@ def main(args=None):
     opts = post_process_opts(MoodleDlOpts(**vars(get_parser().parse_args(args))))
     setup_logger(opts)
 
+    config = ConfigHelper(opts)
+    config_error = None
+    if not opts.init:
+        try:
+            config.load()
+            use_saved_run_options(opts, config)
+            set_log_verbosity(opts)
+        except ConfigHelper.NoConfigError as err_config:
+            config_error = err_config
+    log_environment()
+
     if opts.gui:
+        if config_error is not None and config.is_present():
+            logging.error('Error: %s', config_error)
+
         try:
             from moodle_dl.gui import gui_main
 
@@ -570,17 +544,14 @@ def main(args=None):
             sys.exit(1)
         sys.exit(0)
 
-    config = ConfigHelper(opts)
     if opts.init:
         init_config(config, opts)
         sys.exit(0)
-    else:
-        try:
-            config.load()
-        except ConfigHelper.NoConfigError as err_config:
-            logging.error('Error: %s', err_config)
+    if config_error is not None:
+        logging.error('Error: %s', config_error)
+        if not config.is_present():
             logging.warning('You can create a configuration with the --init option')
-            sys.exit(-1)
+        sys.exit(-1)
 
     try:
         if not check_debug():

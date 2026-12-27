@@ -4,6 +4,34 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: Flag, then config.json, then default, for every front end
+
+Parallelism, chunk size, TLS switches and verbosity can be given as a flag and saved in `config.json`.
+A flag wins for that run, a saved value applies to every run including cron and Docker, and a switch can
+be turned off with its `--no-...` form. Saving in the GUI never writes a flag of the session. An invalid
+saved value is reported and replaced by the default, because an unattended run must go on. Renamed config
+keys are moved in memory when the file is loaded and written with the next saved setting. This rules out
+runs that rewrite `config.json` by themselves.
+
+## 2026-12-27: A failing notification channel is reported and the run goes on
+
+Each channel is called on its own. The changes count as sent as soon as one remote channel worked, so
+working channels never repeat a message because another one is broken. If every configured remote channel
+fails, the changes stay pending for the next run. The same holds inside a channel: it only counts as failed
+if none of its webhooks or messages got through, and what was lost is reported. This rules out a retry per
+channel until the database stores the state per channel.
+
+## 2026-12-27: Archives with names cut by older versions stay as they are
+
+On Linux a long name is now cut to the exact limit in bytes; older versions cut it 1 to 4 bytes later.
+On Windows the limit now counts UTF-16 units instead of characters, so a long name with emoji is cut
+earlier than before.
+Existing files and folders are not renamed. Some content providers store the cut name in the database,
+so the comparison with Moodle also accepts a stored name that gives the current name when it is cut
+again. New files of a course, section, module, discussion or submission go into the existing folder if
+there is one with the longer cut name. That rules out a database migration and a second folder with
+almost the same name.
+
 ## 2026-12-27: Downloads that log a view are an explicit opt in
 
 Kaltura and Helix media videos (and LTI tools until T-062) can only be downloaded through

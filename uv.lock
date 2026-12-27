@@ -2580,7 +2580,7 @@ requires-dist = [
     { name = "pyside6", marker = "extra == 'gui'", specifier = ">=6.5.0" },
     { name = "readchar", specifier = ">=4.0.3" },
     { name = "requests", specifier = ">=2.24.0" },
-    { name = "sentry-sdk", specifier = ">=0.13.5" },
+    { name = "sentry-sdk", specifier = ">=2.0.0" },
     { name = "xmpppy", specifier = ">=0.7.1" },
     { name = "yt-dlp", specifier = ">=2024.3.10" },
 ]

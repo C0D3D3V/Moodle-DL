@@ -18,18 +18,13 @@ import time
 import unicodedata
 from functools import cache
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import readchar
 import requests
 import urllib3
 from aiohttp.cookiejar import CookieJar
 from requests.utils import DEFAULT_CA_BUNDLE_PATH, extract_zipped_paths
-
-
-def check_verbose() -> bool:
-    """Return if the verbose mode is active"""
-    return '-v' in sys.argv or '--verbose' in sys.argv
 
 
 def check_debug() -> bool:
@@ -424,15 +419,19 @@ class PathTools:
 
     restricted_filenames = False
 
+    # Most file systems allow 255; the rest is left for extensions and suffixes like "_old"
+    MAX_NAME_LENGTH = 200
+
+    ELLIPSIS = '…'
+
     @staticmethod
-    def to_valid_name(name: str, is_file: bool, max_length: int = 200) -> str:
+    def to_valid_name(name: str, is_file: bool, max_length: int = MAX_NAME_LENGTH) -> str:
         """
         Filtering invalid characters in filenames and paths.
 
         @param name: The string that will go through the filtering
         @param is_file: If true, it is tried to keep the extension of the file name
-        @param max_length: Most filesystems allow a max filename length of 255 chars,
-                            we default use a shorter name to allow long extensions
+        @param max_length: In the units of length_in_file_system
         @return: The filtered string, that can be used as a filename.
         """
 
@@ -460,63 +459,58 @@ class PathTools:
         return name
 
     @staticmethod
-    def truncate_filename(name: str, is_file: bool, max_length: int):
-        bytestr = False
-        name_len = 0
-        if sys.platform == 'linux' or sys.platform == 'linux2':
-            # Most Linux filesystems define max path element in bytes or ASCII chars
-            bytestr = True
-            name_len = len(name.encode('utf8'))
-        else:
-            # Both NTFS on Windows and APFS on MacOS define max size of a path element
-            #  in UTF16 and UTF8 codepoints respectively
-            bytestr = False
-            name_len = len(name)
-        if name_len > max_length:
-            if not is_file:
-                name = PathTools.truncate_name(name, max_length, bytestr)
-            else:
-                # Extension almost always uses ASCII chars
-                stem, ext = PathTools.get_file_stem_and_ext(name)
-                ext_len = 0
-                if not bytestr:
-                    ext_len = len(ext) if ext is not None else 0
-                else:
-                    ext_len = len(ext.encode('utf8')) if ext is not None else 0
-                if ext is None or ext_len == 0 or ext_len > 20:
-                    # extensions longer then 20 characters are probably no extensions
-                    name = PathTools.truncate_name(name, max_length, bytestr)
-                else:
-                    stem = PathTools.truncate_name(stem, max_length - ext_len - 1, bytestr)
-                    name = f'{stem}.{ext}'
-        return name
+    def _file_system_encoding() -> Tuple[str, int]:
+        "@return: The encoding whose units the name limit of the file system counts, and the bytes per unit."
+        if sys.platform in ('win32', 'cygwin'):
+            return 'utf-16-le', 2
+        if sys.platform == 'darwin':
+            return 'utf-32-le', 4
+        return 'utf-8', 1
 
     @staticmethod
-    def truncate_name(name: str, max_length: int, bytestr: bool):
-        if not bytestr:
-            if PathTools.restricted_filenames:
-                name = name[: max_length - 3] + '...'
-            else:
-                name = name[: max_length - 1] + '…'
+    def length_in_file_system(name: str) -> int:
+        encoding, unit_size = PathTools._file_system_encoding()
+        return len(name.encode(encoding, errors='replace')) // unit_size
+
+    @staticmethod
+    def cut_to_length(name: str, max_length: int) -> str:
+        "@param max_length: In the units of length_in_file_system"
+        encoding, unit_size = PathTools._file_system_encoding()
+        # errors='ignore' drops a character that the cut has split
+        return name.encode(encoding, errors='replace')[: max_length * unit_size].decode(encoding, errors='ignore')
+
+    @staticmethod
+    def truncate_filename(name: str, is_file: bool, max_length: int = MAX_NAME_LENGTH) -> str:
+        """
+        @param is_file: If true, the extension is kept
+        @param max_length: In the units of length_in_file_system
+        @return: The name, shortened with an ellipsis if it is longer than max_length.
+        """
+        if PathTools.length_in_file_system(name) <= max_length:
             return name
-        else:
-            # This will work with max_length up to 252, more will require proper utf8 parsing
-            #  or lower limits (we can overshoot by up to 3 bytes on utf8)
-            ret = ""
-            max_len_adjusted = max_length
-            if PathTools.restricted_filenames:
-                max_len_adjusted -= 3
-            else:
-                max_len_adjusted -= 2  # UTF-8 size of the ellipsis character
-            for char in name:
-                ret += char
-                if len(ret.encode('utf8')) >= max_len_adjusted:
-                    break
-            if PathTools.restricted_filenames:
-                ret += '...'
-            else:
-                ret += '…'
-            return ret
+
+        stem, ext = PathTools.get_file_stem_and_ext(name) if is_file else (name, None)
+        ext_length = PathTools.length_in_file_system(ext or '')
+        # Extensions longer than 20 are probably no extensions
+        if 0 < ext_length <= 20:
+            return f'{PathTools._cut_with_ellipsis(stem, max_length - ext_length - 1)}.{ext}'
+        return PathTools._cut_with_ellipsis(name, max_length)
+
+    @staticmethod
+    def _cut_with_ellipsis(name: str, max_length: int) -> str:
+        ellipsis = '...' if PathTools.restricted_filenames else PathTools.ELLIPSIS
+        kept_length = max_length - PathTools.length_in_file_system(ellipsis)
+        if kept_length < 1:
+            raise ValueError('max_length must leave room for one unit of the name, the ellipsis and the extension')
+        return PathTools.cut_to_length(name, kept_length) + ellipsis
+
+    @staticmethod
+    def is_longer_cut_of(archive_name: str, name: str) -> bool:
+        """
+        Archives of older versions hold names above MAX_NAME_LENGTH, cut a little later or not at all.
+        Cutting such a name again gives the name that is generated today.
+        """
+        return archive_name != name and PathTools.truncate_filename(archive_name, is_file=False) == name
 
     @staticmethod
     def remove_start(s, start):

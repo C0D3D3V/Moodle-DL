@@ -164,7 +164,17 @@ class MainWindow(QMainWindow):
                 self._navigate(self.PAGE_DOWNLOAD)
                 self.status_bar.showMessage(self.tr('Loaded existing configuration.'))
                 return
-        except (ConfigHelper.NoConfigError, ValueError):
+        except ConfigHelper.NoConfigError as error:
+            if self.config.is_present():
+                QMessageBox.warning(
+                    self,
+                    self.tr('Configuration Not Readable'),
+                    self.tr(
+                        'Your settings could not be loaded. If you log in, new settings are created'
+                        ' and the old file is kept as a copy next to config.json.\n\n{}'
+                    ).format(error),
+                )
+        except ValueError:
             pass
 
     def _on_login_success(self) -> None:

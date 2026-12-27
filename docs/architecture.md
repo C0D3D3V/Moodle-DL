@@ -12,6 +12,9 @@ Section 1 describes the code as it is. Section 2 describes where it is going; ti
 moodle_dl/
   types.py, utils.py      L0  data classes (File, Course, MoodleURL, MoodleDlOpts, TaskStatus...), path and SSL helpers
   config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
+  config_migrations.py    L0  moves renamed config keys to their current place when config.json is loaded
+  run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
+  logging_setup.py        L0  log handlers, verbosity, censoring of secrets in everything that is logged
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5), change detection
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
@@ -20,12 +23,14 @@ moodle_dl/
     mods/                     one class per activity type (assign, book, calendar, data, folder,
                               forum, lesson, page, quiz, workshop), registered in mods/__init__.py
     result_builder.py         merges course contents and mod results into Course.files
+    always_skip.py            files the user chose to never download
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
-  downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp)
-  notifications/          L2  console, mail, telegram, discord, ntfy, xmpp
+  downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
+                              existing_folders.py (reuses folders whose long names older versions cut later)
+  notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them
   cli/                    L3  interactive wizards (config, notifications, database, token)
   gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n
-  main.py                 L3  argparse entry point, logging, process lock, run_main()
+  main.py                 L3  argparse entry point, process lock, run_main()
 ```
 
 `lint-imports` enforces that L0 to L2 never import `cli`, `gui`, `main` or Qt, and that `cli` never
@@ -68,7 +73,8 @@ The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWo
   move detection (#186) are hard today.
 - `Course` holds the files and the per course options (`overwrite_name_with`,
   `create_directory_structure`, excluded sections).
-- The config is a free form JSON object; defaults live in the getters of `ConfigHelper`.
+- The config is a free form JSON object; defaults live in the getters of `ConfigHelper` and in
+  `run_options.py`.
 
 ### 1.4 Known structural debt
 
