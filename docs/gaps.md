@@ -16,7 +16,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 |---|---|---|---|---:|---|
 | G14 | Read only rule and settings that silently do nothing | rule violation, bug | very high | 6 to 12 h | T-038, T-037, T-004 |
 | G1 | One core for all front ends | architecture | blocks MCP and the GUI expansion | 25 to 40 h | T-001, T-002 |
-| G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-024, T-030 |
+| G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-030 |
 | G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023, T-050 |
 | G15 | Learning support: deadlines, what changed, calendar, reminders | learning | high | 45 to 75 h | T-042 to T-046 |
 | G4 | Missing content kinds | coverage | high | 90 to 145 h | T-014 to T-019, T-039 to T-041, T-053 to T-057, T-060 |
@@ -63,8 +63,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G2. Robustness of a sync run
 - **Missing:** isolation per item for Moodle errors (#240 aborts the forum load), a graceful stop on
   SIGINT/SIGTERM with a persistent list of failed items (#209 comments), blocking HTTP inside async
-  download code (`downloader/task.py`, ruff `ASYNC210`), file names up to 3 bytes over the limit on
-  Linux (`tests/core/test_path_tools.py`, xfail).
+  download code (`downloader/task.py`, ruff `ASYNC210`).
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

@@ -13,6 +13,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 |---|---|---|
 | Unit | `tests/core/test_path_tools.py`, `tests/core/test_moodle_service.py` | file name sanitising and truncation, token extraction from SSO callbacks, course filters, URL splitting |
 | Sync against the fake site | `tests/core/test_sync.py` | `fetch_state` finds new files, downloads land in course and section folders, a second sync downloads nothing, the sync calls only read only functions |
+| Sync into an older archive | `tests/core/test_existing_archive.py` | long names that an older version cut a few bytes later: nothing is moved, duplicated or downloaded again, and new files join the old ones in their folder |
 | CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 

@@ -1,13 +1,36 @@
 """Fetch and download against the fake Moodle site, the way `moodle-dl` runs without a GUI."""
 
 import asyncio
+import json
+import threading
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.types import DownloadStatus, File
+from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
 
 PDF = b'%PDF-1.4 lecture slides\n'
+
+
+class LockThatNeverWaits:
+    "Raises after a second where a real lock would wait forever, so a test ends instead of hanging."
+
+    def __init__(self):
+        self.lock = threading.Lock()
+
+    def __enter__(self):
+        if not self.lock.acquire(timeout=1):
+            raise RuntimeError('The lock was never released')
+
+    def __exit__(self, *_):
+        self.lock.release()
+
+
+def status_with_lock_that_never_waits():
+    status = DownloadStatus()
+    status.lock = LockThatNeverWaits()
+    return status
 
 
 def add_lecture_course(site):
@@ -17,18 +40,6 @@ def add_lecture_course(site):
         'Linear Algebra',
         [section(11, 'Week 1', [resource_module(501, 'Lecture 01', url, 'slides01.pdf', len(PDF), 1_700_000_000)])],
     )
-
-
-def sync(config, opts):
-    database = StateRecorder(config, opts)
-    changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
-    downloader = DownloadService(changes, config, opts, database)
-    downloader.run()
-    return changes, downloader.get_failed_tasks()
-
-
-def changed_files(changes):
-    return [file for course in changes for file in course.files]
 
 
 def test_fetch_state_reports_a_new_file(configured, fake_moodle):
@@ -71,3 +82,63 @@ def test_sync_only_calls_read_only_web_service_functions(configured, fake_moodle
     called = {call['wsfunction'] for call in fake_moodle.calls}
     writing = {name for name in called if '_view_' in name or name.split('_')[-1] in {'view', 'submit', 'save'}}
     assert writing == set()
+
+
+def test_file_that_can_not_be_saved_in_the_database_does_not_stop_the_others(
+    configured, fake_moodle, workdir, monkeypatch
+):
+    config, opts = configured
+    modules = []
+    for number in (1, 2):
+        filename = f'slides{number}.pdf'
+        url = fake_moodle.add_file(f'42/mod_resource/content/{number}/{filename}', PDF)
+        modules.append(resource_module(500 + number, 'Lecture', url, filename, len(PDF), 1_700_000_000 + number))
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', modules)])
+    get_map = File.getMap
+    # The database rejects a missing URL
+    monkeypatch.setattr(
+        File,
+        'getMap',
+        lambda file: {**get_map(file), **({'content_fileurl': None} if file.content_filename == 'slides1.pdf' else {})},
+    )
+    monkeypatch.setattr('moodle_dl.downloader.download_service.DownloadStatus', status_with_lock_that_never_waits)
+
+    _, failed = sync(config, opts)
+
+    assert [task.file.content_filename for task in failed] == ['slides1.pdf']
+    assert [path.name for path in (workdir / 'Linear Algebra' / 'Week 1').iterdir()] == ['slides2.pdf']
+    stored = [
+        file.content_filename for course in StateRecorder(config, opts).get_stored_files() for file in course.files
+    ]
+    assert stored == ['slides2.pdf']
+
+
+def test_lone_surrogates_in_a_moodle_response_do_not_stop_the_sync(configured, fake_moodle):
+    config, opts = configured
+    url = fake_moodle.add_file('42/mod_resource/content/1/slides.pdf', PDF)
+    module = resource_module(501, 'Lecture', url, 'slides \ud800.pdf', len(PDF), 1_700_000_000)
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week \ud800 1', [module])])
+
+    changes, failed = sync(config, opts)
+    second_changes, _ = sync(config, opts)
+
+    assert failed == []
+    assert [file.section_name for file in changed_files(changes)] == ['Week ? 1']
+    assert changed_files(second_changes) == []
+
+
+def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fake_moodle, workdir):
+    config, opts = load_configured(workdir, fake_moodle, download_books=True)
+    toc = json.dumps([{'title': 'Chapter \ud800', 'href': '1/index.html', 'level': 0, 'subitems': []}])
+    structure = {'type': 'content', 'filename': 'structure', 'filepath': '/', 'filesize': 0, 'content': toc}
+    book = {'id': 700, 'instance': 1, 'name': 'Book', 'modname': 'book', 'contents': [structure]}
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [book])])
+    fake_moodle.ws['mod_book_get_books_by_courses'] = {
+        'books': [{'id': 1, 'course': 101, 'coursemodule': 700, 'name': 'Book', 'intro': ''}]
+    }
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    (toc_path,) = workdir.rglob('Table of Contents.html')
+    assert 'Chapter ?' in toc_path.read_text(encoding='utf-8')

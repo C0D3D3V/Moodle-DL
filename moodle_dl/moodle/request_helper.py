@@ -5,7 +5,7 @@ import os
 import sys
 import urllib
 from time import sleep
-from typing import Dict
+from typing import Any, Dict
 
 import aiohttp
 import requests
@@ -15,6 +15,21 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
 from moodle_dl.utils import PathTools as PT
+
+
+def replace_lone_surrogates(value: Any) -> Any:
+    """
+    JSON can escape half of a surrogate pair. Python accepts that, but file names and SQLite do not.
+    @param value: Parsed JSON
+    @return: The same structure, with a question mark for each lone surrogate.
+    """
+    if isinstance(value, str):
+        return value.encode('utf-8', errors='replace').decode('utf-8')
+    if isinstance(value, list):
+        return [replace_lone_surrogates(item) for item in value]
+    if isinstance(value, dict):
+        return {replace_lone_surrogates(key): replace_lone_surrogates(item) for key, item in value.items()}
+    return value
 
 
 class RequestHelper:
@@ -147,7 +162,7 @@ class RequestHelper:
                         ssl=ssl_context,
                         raise_for_status=True,
                     ) as resp:
-                        resp_json = await resp.json()
+                        resp_json = replace_lone_surrogates(await resp.json())
                     self.check_json_for_moodle_error(resp_json, url, data)
                     self.log_response(function, data, str(resp.url), resp_json)
                     break
@@ -307,7 +322,7 @@ class RequestHelper:
 
         # Try to parse the JSON
         try:
-            resp_json = response.json()
+            resp_json = replace_lone_surrogates(response.json())
         except ValueError:
             raise RequestRejectedError('The Moodle Mobile API does not appear to be available at this time.') from None
         except Exception as error:
