@@ -24,6 +24,7 @@ import aiohttp
 import html2text
 import yt_dlp
 
+from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.types import (
     Course,
@@ -82,9 +83,13 @@ class Task:
         self.filename = PT.to_valid_name(self.file.content_filename, is_file=True)
         self.status = TaskStatus()
 
-    @staticmethod
-    def gen_path(storage_path: str, course: Course, file: File):
+    @classmethod
+    def gen_path(cls, storage_path: str, course: Course, file: File) -> str:
         "Generate the directory path where a file should be stored"
+        return reuse_folders_cut_longer(storage_path, cls._gen_path_from_names(storage_path, course, file))
+
+    @staticmethod
+    def _gen_path_from_names(storage_path: str, course: Course, file: File) -> str:
         course_name = course.fullname
         if course.overwrite_name_with is not None:
             course_name = course.overwrite_name_with

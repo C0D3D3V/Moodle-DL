@@ -18,7 +18,7 @@ import time
 import unicodedata
 from functools import cache
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import readchar
 import requests
@@ -434,12 +434,15 @@ class PathTools:
 
         @param name: The string that will go through the filtering
         @param is_file: If true, it is tried to keep the extension of the file name
-        @param max_length: In bytes on Linux, in characters elsewhere
+        @param max_length: In the units of length_in_file_system
         @return: The filtered string, that can be used as a filename.
         """
 
         if name is None:
             return None
+
+        # JSON can carry lone surrogates, which no UTF-8 file name can hold
+        name = name.encode('utf-8', errors='replace').decode('utf-8')
 
         # Moodle saves the title of a section in HTML-Format,
         # so we need to unescape the string
@@ -462,15 +465,31 @@ class PathTools:
         return name
 
     @staticmethod
+    def _file_system_encoding() -> Tuple[str, int]:
+        "@return: The encoding whose units the name limit of the file system counts, and the bytes per unit."
+        if sys.platform in ('win32', 'cygwin'):
+            return 'utf-16-le', 2
+        if sys.platform == 'darwin':
+            return 'utf-32-le', 4
+        return 'utf-8', 1
+
+    @staticmethod
     def length_in_file_system(name: str) -> int:
-        # Linux file systems limit a name in bytes, NTFS and APFS in characters
-        return len(name.encode('utf-8')) if sys.platform.startswith('linux') else len(name)
+        encoding, unit_size = PathTools._file_system_encoding()
+        return len(name.encode(encoding, errors='replace')) // unit_size
+
+    @staticmethod
+    def cut_to_length(name: str, max_length: int) -> str:
+        "@param max_length: In the units of length_in_file_system"
+        encoding, unit_size = PathTools._file_system_encoding()
+        # errors='ignore' drops a character that the cut has split
+        return name.encode(encoding, errors='replace')[: max_length * unit_size].decode(encoding, errors='ignore')
 
     @staticmethod
     def truncate_filename(name: str, is_file: bool, max_length: int = MAX_NAME_LENGTH) -> str:
         """
         @param is_file: If true, the extension is kept
-        @param max_length: In bytes on Linux, in characters elsewhere
+        @param max_length: In the units of length_in_file_system
         @return: The name, shortened with an ellipsis if it is longer than max_length.
         """
         if PathTools.length_in_file_system(name) <= max_length:
@@ -487,10 +506,9 @@ class PathTools:
     def _cut_with_ellipsis(name: str, max_length: int) -> str:
         ellipsis = '...' if PathTools.restricted_filenames else '…'
         kept_length = max_length - PathTools.length_in_file_system(ellipsis)
-        if sys.platform.startswith('linux'):
-            # errors='ignore' drops a character that the cut has split
-            return name.encode('utf-8')[:kept_length].decode('utf-8', errors='ignore') + ellipsis
-        return name[:kept_length] + ellipsis
+        if kept_length < 1:
+            raise ValueError('max_length must leave room for one unit of the name, the ellipsis and the extension')
+        return PathTools.cut_to_length(name, kept_length) + ellipsis
 
     @staticmethod
     def remove_start(s, start):

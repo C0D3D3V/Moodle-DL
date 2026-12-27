@@ -4,14 +4,14 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
-## 2026-12-27: Names cut by older versions keep matching, folders are not renamed
+## 2026-12-27: Archives with names cut by older versions stay as they are
 
 On Linux a long name is now cut to the exact limit in bytes; older versions cut it 1 to 4 bytes later.
-Some content providers store the cut name in the database, so the comparison with Moodle also accepts a
-stored name that gives the current name when it is cut again. That avoids a database migration and
-downloads nothing twice. Files keep their saved path. New files of a course, section or module whose
-folder name is cut go into a folder with the slightly shorter name; moving existing folders belongs to
-the folder layout work.
+Existing files and folders are not renamed. Some content providers store the cut name in the database,
+so the comparison with Moodle also accepts a stored name that gives the current name when it is cut
+again. New files of a course, section, module, discussion or submission go into the existing folder if
+there is one with the longer cut name. That rules out a database migration and a second folder with
+almost the same name.
 
 ## 2026-12-27: Downloads that log a view are an explicit opt in
 

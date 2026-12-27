@@ -77,6 +77,30 @@ def test_truncate_filename_leaves_a_name_at_the_limit_alone():
     assert PT.truncate_filename('x' * 196 + '.pdf', is_file=True, max_length=200) == 'x' * 196 + '.pdf'
 
 
+@pytest.mark.parametrize(
+    'platform, encoding, limit_in_bytes',
+    [('win32', 'utf-16-le', 400), ('darwin', 'utf-32-le', 800), ('freebsd14', 'utf-8', 200)],
+)
+def test_names_are_cut_in_the_unit_of_the_platform(monkeypatch, platform, encoding, limit_in_bytes):
+    monkeypatch.setattr(sys, 'platform', platform)
+
+    result = PT.truncate_filename('📚' * 300, is_file=False, max_length=200)
+
+    assert limit_in_bytes - 8 < len(result.encode(encoding)) <= limit_in_bytes
+
+
+def test_to_valid_name_replaces_lone_surrogates():
+    result = PT.to_valid_name('week \ud800 1', is_file=False)
+
+    assert result.encode('utf-8')
+    assert result.startswith('week')
+
+
+def test_truncate_filename_rejects_a_limit_without_room_for_the_name():
+    with pytest.raises(ValueError, match='max_length'):
+        PT.truncate_filename('lecture.pdf', is_file=True, max_length=5)
+
+
 def test_to_valid_name_never_returns_an_empty_name():
     assert PT.to_valid_name('???', is_file=True) != ''
 

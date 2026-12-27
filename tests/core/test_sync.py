@@ -3,8 +3,8 @@
 import asyncio
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.moodle.moodle_service import MoodleService
+from tests.conftest import changed_files, sync
 from tests.fake_moodle import resource_module, section
 
 PDF = b'%PDF-1.4 lecture slides\n'
@@ -17,18 +17,6 @@ def add_lecture_course(site):
         'Linear Algebra',
         [section(11, 'Week 1', [resource_module(501, 'Lecture 01', url, 'slides01.pdf', len(PDF), 1_700_000_000)])],
     )
-
-
-def sync(config, opts):
-    database = StateRecorder(config, opts)
-    changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
-    downloader = DownloadService(changes, config, opts, database)
-    downloader.run()
-    return changes, downloader.get_failed_tasks()
-
-
-def changed_files(changes):
-    return [file for course in changes for file in course.files]
 
 
 def test_fetch_state_reports_a_new_file(configured, fake_moodle):
