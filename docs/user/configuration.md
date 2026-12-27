@@ -26,7 +26,7 @@ size of 10485760 bytes.
 |---|---|---|
 | `max_parallel_api_calls` | `--max-parallel-api-calls` | 10 |
 | `max_parallel_downloads` | `--max-parallel-downloads` | 5 |
-| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32) |
+| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32), also limits [external programs](external-downloaders.md) |
 | `download_chunk_size` (bytes) | `--download-chunk-size` | 102400 |
 | `allow_insecure_ssl` | `--allow-insecure-ssl`, `--no-allow-insecure-ssl` | false |
 | `use_all_ciphers` | `--use-all-ciphers`, `--no-use-all-ciphers` | false |

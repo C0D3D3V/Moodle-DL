@@ -14,7 +14,6 @@ import traceback
 import urllib
 import urllib.parse as urlparse
 import urllib.request
-import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import unquote
@@ -29,7 +28,7 @@ from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
-from moodle_dl.downloader.external_program import ExternalProgram, ExternalProgramError
+from moodle_dl.downloader.external_program import ExternalProgram, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
@@ -529,56 +528,26 @@ class Task:
         return False
 
     async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str):
-        "The program works in a folder of its own, so it can not overwrite files, and what it wrote is known."
-        program = ExternalProgram(external_dl_cmd, dl_url)
-        logging.debug('[%d] Running the external program %r for %s', self.task_id, program.name, dl_url)
-
-        def report_line(line: str) -> None:
-            logging.debug('[%d] %s: %s', self.task_id, program.name, line)
-
-        folder = PT.make_path(self.destination, f'.moodle-dl-{uuid.uuid4().hex[:8]}')
-        os.mkdir(folder)
-        try:
-            if not await program.run(
-                PT.absolute_path(folder), self.thread_pool, lambda: self.status.skip_requested, report_line
-            ):
-                raise RuntimeError('Download skipped by user')
+        logging.debug('[%d] Using an external program for %s', self.task_id, dl_url)
+        program = ExternalProgram(external_dl_cmd, dl_url, _TaskLog(logging.getLogger(), {'task_id': self.task_id}))
+        async with program.run_in_new_folder(
+            self.destination, self.thread_pool, lambda: self.status.skip_requested
+        ) as folder:
             self._keep_files_of_program(folder, program.name)
-        except ExternalProgramError:
-            if program.last_lines:
-                logging.error('[%d] Last output of %r:\n%s', self.task_id, program.name, '\n'.join(program.last_lines))
-            raise
-        finally:
-            self._remove_working_folder(folder)
-
-    def _remove_working_folder(self, folder: str) -> None:
-        for tries_left in reversed(range(5)):
-            try:
-                shutil.rmtree(folder)
-                return
-            except OSError as err:
-                if tries_left == 0:
-                    logging.warning('[%d] The folder %r could not be removed: %s', self.task_id, folder, err)
-                else:
-                    # Windows can keep a folder in use for a moment after a process has ended.
-                    time.sleep(0.1)
 
     def _keep_files_of_program(self, folder: str, program_name: str) -> None:
         "Move everything to the destination. The database can store one file only, the largest one."
         largest_size = -1
         # Files first, because only they are removed again if something can not be moved.
         for entry in sorted(Path(folder).iterdir(), key=lambda path: (path.is_dir(), path.name)):
-            wanted_path = str(Path(self.destination) / entry.name)
-            if entry.is_dir() and not entry.is_symlink():
-                new_path = _unused_folder_path(wanted_path)
-                os.rename(entry, new_path)
-                files = Path(new_path).rglob('*')
-            else:
-                new_path = self.create_target_file(wanted_path)
-                os.replace(entry, new_path)
-                files = [Path(new_path)]
-            for path in files:
-                if path.is_file() and path.stat().st_size > largest_size:
+            is_folder = entry.is_dir() and not entry.is_symlink()
+            new_path = PT.get_free_path(str(Path(self.destination) / entry.name), is_folder)
+            if not is_folder:
+                self._created_files.add(new_path)
+            os.rename(entry, new_path)
+            for path in Path(new_path).rglob('*') if is_folder else [Path(new_path)]:
+                # The target of a link can be a file that the program did not write.
+                if path.is_file() and not path.is_symlink() and path.stat().st_size > largest_size:
                     largest_size = path.stat().st_size
                     self.file.saved_to = str(path)
         if largest_size < 0:
@@ -742,9 +711,13 @@ class Task:
             # Head request failed but we declare it as success (because URL is broken)
             return
 
-        external_dl_cmd = self.opts.external_file_downloaders.get(infos.host, "")
-        # Every user of the computer can see the arguments of a program, so none gets a URL with the token.
-        if infos.is_html and external_dl_cmd != "" and not add_token:
+        # Every user of the computer can see the arguments of a program, so none gets a URL with the token. Without
+        # the cookies it would only get the login page.
+        if infos.is_html and not add_token and not needs_moodle_cookies:
+            external_dl_cmd = find_command(self.opts.external_file_downloaders, infos.host)
+        else:
+            external_dl_cmd = None
+        if external_dl_cmd is not None:
             await self.download_using_external_downloader(
                 dl_url=url_to_download,
                 external_dl_cmd=external_dl_cmd,
@@ -1163,21 +1136,17 @@ class Task:
         return f'Task ({self.task_id}, {self.file}, {self.course}, {self.status})'
 
 
+class _TaskLog(logging.LoggerAdapter):
+    def process(self, msg, kwargs):
+        return f'[{self.extra["task_id"]}] {msg}', kwargs
+
+
 def _is_same_file(path: str, other_path: str) -> bool:
     "Also for two spellings of one path, on file systems that do not tell them apart."
     try:
         return os.path.samefile(path, other_path)
     except OSError:
         return False
-
-
-def _unused_folder_path(path: str) -> str:
-    unused_path = path
-    number = 0
-    while os.path.lexists(unused_path):
-        number += 1
-        unused_path = f'{path}_{number:02d}'
-    return unused_path
 
 
 def _copy_to_disk(source: str, target: str, should_stop: threading.Event) -> None:

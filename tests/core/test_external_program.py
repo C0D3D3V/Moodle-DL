@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import sys
 import threading
@@ -14,11 +15,12 @@ from pytest_httpserver import HTTPServer
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader import external_program
 from moodle_dl.downloader.download_service import DownloadService
-from moodle_dl.downloader.external_program import ExternalProgram, ExternalProgramError
+from moodle_dl.downloader.external_program import ExternalProgram, ExternalProgramError, find_command
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import changed_files, load_configured, run_cli, sync, write_config
 from tests.fake_moodle import TOKEN, resource_module, section
 
+LOG = logging.getLogger()
 PDF = b'%PDF-1.4 notes\n'
 VIDEO = 'video' * 100
 RECORD_CALL = f"""
@@ -180,7 +182,7 @@ def test_address_stays_one_argument(workdir, fake_moodle, program, recording_url
 )
 def test_only_web_addresses_reach_a_program(url):
     with pytest.raises(ExternalProgramError, match='Only http and https'):
-        ExternalProgram(f'"{sys.executable}" %U', url)
+        ExternalProgram(f'"{sys.executable}" %U', url, LOG)
 
 
 @pytest.mark.parametrize(
@@ -207,12 +209,52 @@ def test_wrong_command_names_the_option_and_the_run_goes_on(workdir, fake_moodle
     assert 'external_file_downloaders' in error
 
 
-@pytest.mark.parametrize('value', [['bbb-dl %U'], {'127.0.0.1': ['bbb-dl', '%U']}, 'bbb-dl %U', None])
-def test_option_of_the_wrong_type_is_ignored(workdir, fake_moodle, caplog, value):
-    config, _ = load_configured(workdir, fake_moodle, external_file_downloaders=value)
+@pytest.mark.parametrize('wrong_entry', [['tool', '%U'], 5, None, 'no-such-program-for-moodle-dl %U'])
+def test_wrong_entry_fails_only_its_links_until_it_is_corrected(
+    workdir, fake_moodle, program, recording_url, wrong_entry
+):
+    command = program("save('meeting.mp4')")
+    with HTTPServer(host='localhost') as other_server:
+        other_server.expect_request('/other').respond_with_data('<html></html>', content_type='text/html')
+        other_url = other_server.url_for('/other')
+        set_modules(fake_moodle, link_module(recording_url), link_module(other_url, 502, 'Other'))
+        config, opts = configure(
+            workdir,
+            fake_moodle,
+            command,
+            external_file_downloaders={'127.0.0.1': command, 'localhost': wrong_entry},
+        )
 
-    assert config.get_external_file_downloaders() == {}
-    assert 'external_file_downloaders in config.json must' in caplog.text
+        _, first_failed = sync(config, opts)
+        config.set_property('external_file_downloaders', {'127.0.0.1': command, 'localhost': command})
+        _, second_failed = sync(config, opts)
+
+    assert [task.file.module_name for task in first_failed] == ['Other']
+    assert 'external_file_downloaders' in first_failed[0].status.get_error_text()
+    assert second_failed == []
+    assert program.calls == [[recording_url], [other_url]]
+
+
+def test_option_of_the_wrong_type_fails_each_link(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, '', external_file_downloaders=['tool %U'])
+
+    _, failed = sync(config, opts)
+    config.set_property('external_file_downloaders', {'127.0.0.1': program("save('meeting.mp4')")})
+    _, failed_after_correction = sync(config, opts)
+
+    assert 'must be an object' in failed[0].status.get_error_text()
+    assert failed_after_correction == []
+    assert 'meeting.mp4' in files_below(workdir)
+
+
+@pytest.mark.parametrize('commands', [None, {}, {'a.invalid': ''}, {'b.invalid': 'tool %U'}])
+def test_host_without_a_program(commands):
+    assert find_command(commands, 'a.invalid') is None
+
+
+def test_host_in_capital_letters_is_found():
+    assert find_command({'BBB.Example.org': 'tool %U'}, 'bbb.example.org') == 'tool %U'
 
 
 def test_failing_program_leaves_nothing_and_its_output_is_logged(workdir, fake_moodle, program, recording_url, caplog):
@@ -243,14 +285,45 @@ def test_page_that_needs_the_token_is_not_given_to_a_program(workdir, fake_moodl
     assert program.calls == []
 
 
-def run_program(command, folder, should_stop=lambda: False):
-    lines = []
-    external = ExternalProgram(command, 'https://a.invalid/')
+def test_page_that_needs_cookies_is_not_given_to_a_program(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url, modname='url'))
+    config, opts = configure(workdir, fake_moodle, program("save('page.html')"), download_also_with_cookie=True)
+    (workdir / 'Cookies.txt').write_text('# Netscape HTTP Cookie File\n', encoding='utf-8')
+    database = StateRecorder(config, opts)
+    changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
+    for file in changed_files(changes):
+        file.module_modname = 'cookie_mod-description-url'
+
+    DownloadService(changes, config, opts, database).run()
+
+    assert files_below(workdir) != []
+    assert program.calls == []
+
+
+async def run_and_list_files(command, folder, thread_pool, is_skipped=lambda: False):
+    async with ExternalProgram(command, 'https://a.invalid/', LOG).run_in_new_folder(
+        str(folder), thread_pool, is_skipped
+    ) as files:
+        return sorted(os.listdir(files))
+
+
+def run_program(command, folder, is_skipped=lambda: False):
     with ThreadPoolExecutor(max_workers=1) as thread_pool:
-        return asyncio.run(external.run(str(folder), thread_pool, should_stop, lines.append)), lines
+        return asyncio.run(run_and_list_files(command, folder, thread_pool, is_skipped))
 
 
-def test_long_output_does_not_block(tmp_path, program):
+@pytest.fixture
+def output(caplog):
+    "Gives the lines a program has written."
+    caplog.set_level(logging.DEBUG)
+
+    def lines():
+        return [record.args[1] for record in caplog.records if record.levelname == 'DEBUG' and record.msg == '%s: %s']
+
+    return lines
+
+
+def test_long_output_does_not_block(tmp_path, program, output):
     code = """
 for number in range(20_000):
     print('error', number, file=sys.stderr)
@@ -259,9 +332,9 @@ for percent in range(3):
     sys.stdout.write(f'\\r{percent} %')
 """
 
-    is_done, lines = run_program(program(code), tmp_path)
+    run_program(program(code), tmp_path)
 
-    assert is_done
+    lines = output()
     assert 'error 19999' in lines
     assert lines[-2:] == ['1 %', '2 %']
     assert max(len(line) for line in lines) <= 1000
@@ -269,12 +342,18 @@ for percent in range(3):
 
 START_CHILD = """
 import subprocess
-code = "import time\\nwhile True:\\n    open('alive', 'a').write('.'); time.sleep(0.02)"
-subprocess.Popen([sys.executable, '-c', code])
-while not os.path.exists('alive'):
+code = "import sys, time\\nwhile True:\\n    open(sys.argv[1], 'a').write('.'); time.sleep(0.02)"
+subprocess.Popen([sys.executable, '-c', code, {alive!r}])
+while not os.path.exists({alive!r}):
     time.sleep(0.01)
 print('child runs', flush=True)
 """
+
+
+@pytest.fixture
+def alive(tmp_path):
+    "A child of the program writes to this file as long as it lives."
+    return tmp_path / 'alive'
 
 
 def assert_nothing_writes_to(path):
@@ -286,42 +365,155 @@ def assert_nothing_writes_to(path):
 @pytest.mark.skipif(
     sys.platform == 'win32', reason='Windows does not tell which processes an ended program has started'
 )
-def test_process_that_the_program_leaves_behind_is_ended(tmp_path, program):
-    is_done, _ = run_program(program(START_CHILD), tmp_path)
+def test_process_that_the_program_leaves_behind_is_ended(tmp_path, program, alive):
+    run_program(program(START_CHILD.format(alive=str(alive))), tmp_path)
 
-    assert is_done
-    assert_nothing_writes_to(tmp_path / 'alive')
-
-
-def test_stopped_program_ends_with_its_children(tmp_path, program):
-    alive = tmp_path / 'alive'
-
-    is_done, _ = run_program(program(START_CHILD + 'time.sleep(60)'), tmp_path, should_stop=alive.exists)
-
-    assert not is_done
     assert_nothing_writes_to(alive)
 
 
+def test_stopped_program_ends_with_its_children(tmp_path, program, alive):
+    code = START_CHILD.format(alive=str(alive)) + 'time.sleep(60)'
+
+    with pytest.raises(RuntimeError, match='skipped'):
+        run_program(program(code), tmp_path, is_skipped=alive.exists)
+
+    assert_nothing_writes_to(alive)
+    assert working_folders(tmp_path) == []
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='taskkill gives a program no chance to refuse')
-def test_program_that_ignores_the_request_to_end_is_killed(tmp_path, program):
-    code = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); save('ready'); time.sleep(60)"
+def test_program_that_ignores_the_request_to_end_is_killed(tmp_path, program, alive):
+    code = f'import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); save({str(alive)!r}); time.sleep(60)'
     started = time.monotonic()
 
-    is_done, _ = run_program(program(code), tmp_path, should_stop=(tmp_path / 'ready').exists)
+    with pytest.raises(RuntimeError, match='skipped'):
+        run_program(program(code), tmp_path, is_skipped=alive.exists)
 
-    assert not is_done
     assert time.monotonic() - started < 30
 
 
-def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording_url):
+def test_silent_program_is_named_again_and_again(tmp_path, program, monkeypatch, caplog):
+    monkeypatch.setattr(external_program, '_SECONDS_BETWEEN_SILENCE_WARNINGS', 0.3)
+
+    def is_warned_twice():
+        return caplog.text.count('still runs') >= 2
+
+    with pytest.raises(RuntimeError, match='skipped'):
+        run_program(program('time.sleep(60)'), tmp_path, is_skipped=is_warned_twice)
+
+
+@pytest.mark.parametrize('sign', ["print('.', flush=True)", "open('part', 'a').write('.')"])
+def test_program_with_signs_of_life_is_not_called_silent(tmp_path, program, monkeypatch, caplog, sign):
+    monkeypatch.setattr(external_program, '_SECONDS_BETWEEN_SILENCE_WARNINGS', 2)
+    monkeypatch.setattr(external_program, '_SECONDS_BETWEEN_LOOKS', 0.1)
+
+    run_program(program(f'for _ in range(60):\n    {sign}; time.sleep(0.05)'), tmp_path)
+
+    assert 'still runs' not in caplog.text
+
+
+def test_start_of_a_program_is_reported(tmp_path, program, caplog):
+    caplog.set_level(logging.INFO)
+
+    run_program(program(''), tmp_path)
+
+    assert 'Starting the external program' in caplog.text
+
+
+def test_programs_share_the_threads_of_the_pool(tmp_path, program):
+    code = """
+with open('../running', 'x'):
+    time.sleep(0.3)
+os.remove('../running')
+save('done')
+"""
+    command = program(code)
+
+    async def run_two(thread_pool):
+        return await asyncio.gather(*(run_and_list_files(command, tmp_path, thread_pool) for _ in range(2)))
+
+    with ThreadPoolExecutor(max_workers=1) as thread_pool:
+        assert asyncio.run(run_two(thread_pool)) == [['done'], ['done']]
+
+
+def test_cancelled_program_that_waits_for_a_thread_never_starts(tmp_path, program):
+    is_free = threading.Event()
+
+    async def cancel_while_waiting(thread_pool):
+        thread_pool.submit(is_free.wait, 30)
+        waiting = asyncio.create_task(run_and_list_files(program(''), tmp_path, thread_pool))
+        await asyncio.sleep(0.1)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+
+    with ThreadPoolExecutor(max_workers=1) as thread_pool:
+        asyncio.run(asyncio.wait_for(cancel_while_waiting(thread_pool), 20))
+        is_free.set()
+
+    assert program.calls == []
+    assert working_folders(tmp_path) == []
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
+def test_links_of_the_program_are_kept_but_not_stored(workdir, fake_moodle, program, recording_url, tmp_path):
+    outside = tmp_path / 'outside.mp4'
+    outside.write_text(VIDEO * 10)
+    os.utime(outside, (1, 1))
     set_modules(fake_moodle, link_module(recording_url))
-    config, opts = configure(workdir, fake_moodle, program(START_CHILD + 'time.sleep(60)'))
+    code = f"save('video.mp4'); os.symlink('video.mp4', 'latest.mp4'); os.symlink({str(outside)!r}, 'big.mp4')"
+    config, opts = configure(workdir, fake_moodle, program(code))
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert {'big.mp4', 'latest.mp4', 'video.mp4'} <= set(files_below(workdir))
+    assert outside.stat().st_mtime == 1
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert os.path.basename(stored.saved_to) == 'video.mp4'
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
+def test_link_of_the_student_to_a_missing_drive_is_not_replaced(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+    folder.mkdir(parents=True)
+    (folder / 'meeting.mp4').symlink_to(workdir / 'drive' / 'meeting.mp4')
+    config, opts = configure(workdir, fake_moodle, program("save('meeting.mp4')"))
+
+    sync(config, opts)
+
+    assert (folder / 'meeting.mp4').is_symlink()
+    assert (folder / 'meeting_01.mp4').read_text() == VIDEO
+
+
+def test_names_without_an_extension_stay(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('README'); save('.hidden')"))
+
+    sync(config, opts)
+
+    assert {'README', '.hidden'} <= set(files_below(workdir))
+
+
+def test_read_only_files_of_a_failed_program_are_deleted(tmp_path, program):
+    code = "save('a/b.mp4'); os.chmod('a/b.mp4', 0o400); os.chmod('a', 0o500); sys.exit(1)"
+
+    with pytest.raises(ExternalProgramError):
+        run_program(program(code), tmp_path)
+
+    assert working_folders(tmp_path) == []
+
+
+def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording_url, alive):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program(START_CHILD.format(alive=str(alive)) + 'time.sleep(60)'))
     database = StateRecorder(config, opts)
     service = DownloadService(asyncio.run(MoodleService(config, opts).fetch_state(database)), config, opts, database)
     (task,) = service.all_tasks
     download = threading.Thread(target=service.run)
     download.start()
-    wait_until(lambda: list(workdir.rglob('alive')))
+    wait_until(alive.exists)
 
     task.status.skip_requested = True
     download.join(30)
@@ -332,15 +524,15 @@ def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording
     assert working_folders(workdir) == []
 
 
-def test_cancelled_run_stops_the_program_and_deletes_its_files(workdir, fake_moodle, program, recording_url):
+def test_cancelled_run_stops_the_program_and_deletes_its_files(workdir, fake_moodle, program, recording_url, alive):
     set_modules(fake_moodle, link_module(recording_url))
-    config, opts = configure(workdir, fake_moodle, program(START_CHILD + 'time.sleep(60)'))
+    config, opts = configure(workdir, fake_moodle, program(START_CHILD.format(alive=str(alive)) + 'time.sleep(60)'))
 
     async def cancel_while_the_program_runs():
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
         download = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
-        await asyncio.to_thread(wait_until, lambda: list(workdir.rglob('alive')))
+        await asyncio.to_thread(wait_until, alive.exists)
         # asyncio.run() cancels all other tasks too, as it does after Ctrl+C.
         download.cancel()
 
@@ -361,7 +553,7 @@ def wait_until(condition):
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows does not start scripts directly')
-def test_relative_program_is_not_searched_in_the_download_folder(tmp_path, monkeypatch, program):
+def test_relative_program_is_not_searched_in_the_download_folder(tmp_path, monkeypatch, output):
     own_folder, course_folder = tmp_path / 'own', tmp_path / 'course'
     for folder in (own_folder, course_folder):
         folder.mkdir()
@@ -369,9 +561,24 @@ def test_relative_program_is_not_searched_in_the_download_folder(tmp_path, monke
         (folder / 'tool').chmod(0o755)
     monkeypatch.chdir(own_folder)
 
-    _, lines = run_program('./tool %U', course_folder)
+    run_program('./tool %U', course_folder)
 
-    assert lines == ['own']
+    assert output() == ['own']
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Needs a POSIX shell')
+def test_shell_command_of_the_user_docs_is_safe(tmp_path, output):
+    url = 'https://a.invalid/?a=$(echo${IFS}pwned)`id`"\''
+
+    async def run():
+        with ThreadPoolExecutor(max_workers=1) as thread_pool:
+            program = ExternalProgram('sh -c \'printf "%s" "$1" | cat\' sh %U', url, LOG)
+            async with program.run_in_new_folder(str(tmp_path), thread_pool, lambda: False):
+                pass
+
+    asyncio.run(run())
+
+    assert output() == [url]
 
 
 @pytest.fixture
@@ -379,21 +586,24 @@ def as_on_windows(monkeypatch):
     monkeypatch.setattr(external_program, '_ON_WINDOWS', True)
 
 
-def test_command_with_windows_paths(as_on_windows, monkeypatch):
-    monkeypatch.setattr(external_program.shutil, 'which', lambda program: program)
-    monkeypatch.setattr(external_program.os.path, 'abspath', lambda path: path)
+@pytest.mark.skipif(sys.platform != 'win32', reason='A backslash is part of a path only on Windows')
+def test_backslashes_of_windows_paths_stay(tmp_path, program):
+    code = program('', r'-o D:\Videos\ %U').replace('my program.py', 'tool.py').replace('"', '')
+    (tmp_path / 'my program.py').rename(tmp_path / 'tool.py')
 
-    external = ExternalProgram(r'"C:\Program Files\bbb-dl.exe" -o D:\Videos\ %U', 'https://a.invalid/')
+    run_program(code, tmp_path)
 
-    assert external._arguments == [r'C:\Program Files\bbb-dl.exe', '-o', 'D:\\Videos\\', 'https://a.invalid/']
+    assert program.calls == [['-o', 'D:\\Videos\\', 'https://a.invalid/']]
 
 
-@pytest.mark.parametrize('name', ['tool.bat', 'tool.CMD', 'tool.bat. '])
-def test_batch_files_are_refused_on_windows(as_on_windows, monkeypatch, name):
+@pytest.mark.parametrize(
+    'name', ['tool.bat', 'tool.CMD', 'tool.bat. ', 'cmd', r'C:\Windows\System32\cmd.exe', 'C:/Windows/CMD.EXE']
+)
+def test_programs_that_cmd_runs_are_refused_on_windows(as_on_windows, monkeypatch, name):
     monkeypatch.setattr(external_program.shutil, 'which', lambda _program: name)
 
-    with pytest.raises(ExternalProgramError, match='batch file'):
-        ExternalProgram('tool %U', 'https://a.invalid/?a&calc')
+    with pytest.raises(ExternalProgramError, match=r'batch file or cmd\.exe'):
+        ExternalProgram('tool %U', 'https://a.invalid/?a&calc', LOG)
 
 
 def test_program_that_can_not_be_started(tmp_path, monkeypatch):

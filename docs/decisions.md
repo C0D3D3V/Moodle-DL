@@ -13,9 +13,13 @@ after, because other downloads write there at the same time. The database stores
 
 The program is started with `subprocess` in a thread, because the selector event loop that Windows needs for the
 downloads can not start processes. The address comes from the course: it must start with http or https, is put into
-the command after it was split, and never reaches a shell. Batch files are refused on Windows, where cmd.exe
-would read a part of the address as a command. An address with the token is not given to a program, because every user
-of the computer can see its arguments.
+the command after it was split, and Moodle-DL starts no shell. A user can still name a shell as the program, and the
+user docs show how to do that safely. Batch files and cmd.exe are refused on Windows, because cmd.exe would read a part
+of the address as a command, and Python can not quote for it. An address with the token is not given to a program,
+because every user of the computer can see its arguments, and pages that need cookies would only give the login page.
+
+A wrong entry fails the links of its host, and a wrong value of the whole option fails all links to web pages. This
+rules out ignoring it with a log line, because the links would then be stored as downloaded.
 
 ## 2026-12-27: A file has moved only if it is gone from its old place
 

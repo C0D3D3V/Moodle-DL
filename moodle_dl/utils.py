@@ -813,10 +813,21 @@ class PathTools:
     def get_unused_file_path(cls, file_path: str) -> str:
         unused_path = cls.get_path_as_saved(file_path)
         number = 0
-        while os.path.exists(unused_path):
+        while os.path.lexists(unused_path):
             number += 1
             unused_path = cls.get_numbered_path(file_path, number)
         return unused_path
+
+    @staticmethod
+    def get_free_path(path: str, is_folder: bool) -> str:
+        "Like get_unused_file_path, but a name without an extension gets no dot."
+        stem, extension = (path, '') if is_folder else os.path.splitext(path)
+        free_path = path
+        number = 0
+        while os.path.lexists(free_path):
+            number += 1
+            free_path = f'{stem}_{number:02d}{extension}'
+        return free_path
 
     @classmethod
     def touch_file(cls, file_path: str):

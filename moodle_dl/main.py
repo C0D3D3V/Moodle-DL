@@ -388,7 +388,7 @@ def get_parser():
         '-mpyd',
         '--max-parallel-yt-dlp',
         dest='max_parallel_yt_dlp',
-        help_text='Sets the number of max parallel downloads using yt-dlp.',
+        help_text='Sets the number of max parallel downloads using yt-dlp or an external program.',
     )
 
     _add_number(
