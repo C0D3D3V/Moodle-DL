@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import urllib
+from email.utils import parsedate_to_datetime
 from time import sleep
 from typing import Any
 
@@ -31,6 +32,10 @@ def replace_lone_surrogates(value: Any) -> Any:
     if isinstance(value, dict):
         return {replace_lone_surrogates(key): replace_lone_surrogates(item) for key, item in value.items()}
     return value
+
+
+# Time limit of a web service call.
+CALL_TIMEOUT_SECONDS = 60
 
 
 class RequestHelper:
@@ -143,12 +148,22 @@ class RequestHelper:
 
         return response, session
 
-    async def async_post(self, function: str, data: dict[str, str] = None, timeout: int = 60) -> dict:
+    async def async_post(self, function: str, data: dict[str, str] = None, timeout: int = CALL_TIMEOUT_SECONDS) -> dict:
         """
         Sends async a POST request to the REST endpoint of the Moodle system
         @param function: The Web service function to be called.
         @param data: The optional data is added to the POST body.
         @return: The JSON response returned by the Moodle system, already checked for errors..
+        """
+        answer, _ = await self.async_post_with_server_time(function, data, timeout)
+        return answer
+
+    async def async_post_with_server_time(
+        self, function: str, data: dict[str, str] = None, timeout: int = CALL_TIMEOUT_SECONDS
+    ) -> tuple[dict, int | None]:
+        """
+        Like async_post(), and also returns when the server answered (Unix seconds of its own clock), None if the
+        server does not say it.
         """
 
         if self.token is None:
@@ -177,6 +192,7 @@ class RequestHelper:
                         raise_for_status=True,
                     ) as resp:
                         resp_json = replace_lone_surrogates(await resp.json())
+                        server_time = self._parse_server_time(resp.headers.get('Date'))
                     self.check_json_for_moodle_error(resp_json, url, data)
                     self.log_response(function, data, str(resp.url), resp_json)
                     break
@@ -204,7 +220,14 @@ class RequestHelper:
                         continue
                     raise ConnectionError(f"Connection error: {req_err}") from None
 
-        return resp_json
+        return resp_json, server_time
+
+    @staticmethod
+    def _parse_server_time(date_header: str | None) -> int | None:
+        try:
+            return int(parsedate_to_datetime(date_header).timestamp())
+        except (TypeError, ValueError, OverflowError):
+            return None
 
     def post(self, function: str, data: dict[str, str] = None, timeout: int = 60) -> dict:
         """
@@ -370,7 +393,7 @@ class RequestHelper:
             )
             if error_code in self.RETRYABLE_MOODLE_ERRORS:
                 raise RetryableRequestError(error_msg)
-            raise RequestRejectedError(error_msg)
+            raise RequestRejectedError(error_msg, error_code)
 
         if 'exception' in resp_json:
             self.log_failed_request(url, data)
@@ -389,7 +412,7 @@ class RequestHelper:
             )
             if error_code in self.RETRYABLE_MOODLE_ERRORS:
                 raise RetryableRequestError(error_msg)
-            raise RequestRejectedError(error_msg)
+            raise RequestRejectedError(error_msg, error_code)
 
     @staticmethod
     def recursive_urlencode(data):
@@ -424,6 +447,11 @@ class RequestHelper:
 class RequestRejectedError(Exception):
     """An Exception which gets thrown if the Moodle-System answered with an
     Error to our Request"""
+
+    def __init__(self, message: str, error_code: str = ''):
+        "@param error_code: The error code of Moodle, empty if the answer has none"
+        super().__init__(message)
+        self.error_code = error_code
 
 
 class RetryableRequestError(RequestRejectedError):

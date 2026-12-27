@@ -140,6 +140,18 @@
         <translation>Auch Dateien herunterladen, die für den Zugriff Browser-Cookies benötigen.</translation>
     </message>
     <message>
+        <source>Teachers see a view, and the activity may count as completed (logged again only after the activity changed)</source>
+        <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (erneut nur, wenn sie sich geändert hat)</translation>
+    </message>
+    <message>
+        <source>Also Download Lesson Pages You Have Not Reached Yet</source>
+        <translation>Auch Lektionsseiten herunterladen, die du noch nicht erreicht hast</translation>
+    </message>
+    <message>
+        <source>Example: you started a lesson with 10 pages and stopped at page 4. Without this option, only the pages you have reached are saved, and the others follow as you go on. With it, the whole lesson is saved. Teachers then also see views of pages you never opened, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way.</source>
+        <translation>Beispiel: Du hast eine Lektion mit 10 Seiten begonnen und bei Seite 4 aufgehört. Ohne diese Option werden nur die Seiten gespeichert, die du erreicht hast, und die anderen folgen, wenn du weitermachst. Mit ihr wird die ganze Lektion gespeichert. Lehrende sehen dann auch Aufrufe von Seiten, die du nie geöffnet hast, und diese Seiten können Antworten auf Fragen verraten, die du noch nicht bearbeitet hast. Lektionen, die du nie begonnen hast, werden in keinem Fall gespeichert.</translation>
+    </message>
+    <message>
         <source>Teachers see a view, and the activity may count as completed (page opened once per activity)</source>
         <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (Seite wird pro Aktivität einmal geöffnet)</translation>
     </message>

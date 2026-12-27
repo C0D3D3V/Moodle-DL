@@ -83,15 +83,44 @@ def test_second_sync_without_changes_downloads_nothing(configured, fake_moodle):
     assert failed == []
 
 
-def test_sync_only_calls_read_only_web_service_functions(configured, fake_moodle):
-    config, opts = configured
+def add_assignment_with_feedback_and_lesson(site):
+    modules = [
+        {'id': 502, 'name': 'Essay', 'modname': 'assign'},
+        {'id': 503, 'name': 'Vectors', 'modname': 'lesson'},
+    ]
+    site.course_contents[101][0]['modules'] += modules
+    site.ws['mod_assign_get_assignments'] = {
+        'courses': [{'id': 101, 'assignments': [{'id': 3, 'cmid': 502, 'name': 'Essay', 'intro': ''}]}]
+    }
+    site.ws['mod_assign_get_submission_status'] = {'feedback': {'gradefordisplay': '80 / 100', 'gradeddate': 1}}
+    site.ws['mod_assign_get_submissions'] = {'assignments': []}
+    site.ws['mod_lesson_get_lessons_by_courses'] = {
+        'lessons': [{'id': 4, 'course': 101, 'coursemodule': 503, 'name': 'Vectors', 'intro': ''}]
+    }
+    site.ws['mod_lesson_get_user_attempt'] = {'answerpages': [{'page': {'id': 1, 'lessonid': 4, 'qtype': 20}}]}
+    site.ws['mod_lesson_get_page_data'] = {'pagecontent': 'First page'}
+    site.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': 0}
+    site.ws['mod_lesson_get_questions_attempts'] = {'attempts': [{'pageid': 1}]}
+    site.ws['mod_lesson_get_content_pages_viewed'] = {'pages': []}
+
+
+def test_sync_only_calls_read_only_web_service_functions(workdir, fake_moodle):
+    config, opts = load_configured(workdir, fake_moodle, download_submissions=True, download_lessons=True)
     add_lecture_course(fake_moodle)
+    add_assignment_with_feedback_and_lesson(fake_moodle)
 
     sync(config, opts)
+    first_calls = [call['wsfunction'] for call in fake_moodle.calls]
+    fake_moodle.calls.clear()
+    sync(config, opts)
+    second_calls = [call['wsfunction'] for call in fake_moodle.calls]
 
-    called = {call['wsfunction'] for call in fake_moodle.calls}
+    called = {*first_calls, *second_calls}
     writing = {name for name in called if '_view_' in name or name.split('_')[-1] in {'view', 'submit', 'save'}}
     assert writing == set()
+    allowed_once = {'mod_assign_get_submission_status', 'mod_lesson_get_page_data'}
+    assert allowed_once <= set(first_calls)
+    assert allowed_once.isdisjoint(second_calls)
 
 
 def test_file_that_can_not_be_saved_in_the_database_does_not_stop_the_others(

@@ -157,6 +157,36 @@ def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot,
     assert saved['download_helixmedia_and_log_view'] is False
 
 
+def test_submissions_and_lessons_are_labelled_as_logging_a_view(window, qtbot, fake_moodle, workdir, monkeypatch):
+    add_course(fake_moodle)
+    write_config(workdir, fake_moodle, download_course_ids=[303], course_filter_mode='whitelist')
+    monkeypatch.setattr('moodle_dl.gui.pages.config_page.QMessageBox.information', lambda *_: None)
+    main_window = window()
+    main_window.act_config.trigger()
+    page = main_window.config_page
+    qtbot.waitUntil(lambda: 303 in page._course_checkboxes, timeout=WAIT_MS)
+    options = ('download_submissions', 'download_lessons', 'download_all_lesson_pages')
+    checkboxes = [page.findChild(QCheckBox, option) for option in options]
+    all_pages_checkbox = checkboxes[-1]
+    was_all_pages_enabled = all_pages_checkbox.isEnabled()
+    were_checked = [checkbox.isChecked() for checkbox in checkboxes]
+
+    for checkbox in checkboxes:
+        checkbox.setChecked(True)
+    page.options_scroll.ensureWidgetVisible(all_pages_checkbox, 0, 120)
+    shot(main_window, 'courses-submissions-and-lessons')
+    qtbot.mouseClick(page.save_btn, Qt.MouseButton.LeftButton)
+
+    assert were_checked == [False, False, False]
+    assert not was_all_pages_enabled
+    assert all_pages_checkbox.isEnabled()
+    assert all(VIEW_LOGGING_WARNING in checkbox.parentWidget().title() for checkbox in checkboxes)
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['download_submissions'] is True
+    assert saved['download_lessons'] is True
+    assert saved['download_all_lesson_pages'] is True
+
+
 def test_activity_whose_download_failed_is_listed_under_missing_files(qtbot, fake_moodle, workdir):
     config, opts = load_configured(workdir, fake_moodle)
     file = File(

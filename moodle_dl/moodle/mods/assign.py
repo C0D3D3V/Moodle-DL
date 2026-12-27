@@ -1,16 +1,37 @@
 import logging
+from functools import partial
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.answer_fields import (
+    get_number,
+    get_object,
+    get_objects,
+    get_text,
+    select_files,
+)
 from moodle_dl.moodle.mods import MoodleMod
+from moodle_dl.moodle.remembered_answers import ActivityNotReadError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
+
+# ASSIGN_GRADING_STATUS_NOT_GRADED and ASSIGN_MARKING_WORKFLOW_STATE_NOTMARKED, mod/assign/locallib.php, Moodle v4.5.0
+STATES_WITHOUT_GRADE = (None, '', 'notgraded', 'notmarked')
+
+
+def _is_in_folder(folder: str, file: File) -> bool:
+    # On Windows, the path was stored with backslashes.
+    return file.content_filepath.replace('\\', '/').startswith(folder)
 
 
 class AssignMod(MoodleMod):
     MOD_NAME = 'assign'
     MOD_PLURAL_NAME = 'assignments'
     MOD_MIN_VERSION = 2012120300  # 2.4
+    # The changes that matter for a submission, its feedback and its grade. The names come from
+    # course_check_module_updates_since() in course/lib.php and assign_check_updates_since() in mod/assign/lib.php,
+    # Moodle v4.5.0.
+    SUBMISSION_AREAS = ('configuration', 'submissions', 'grades', 'gradeitems', 'outcomes')
 
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
@@ -54,6 +75,8 @@ class AssignMod(MoodleMod):
 
             result[assign.get('cmid', 0)] = {
                 'id': assign.get('id', 0),
+                'module_id': assign.get('cmid', 0),
+                'is_group_assignment': bool(assign.get('teamsubmission')),
                 'name': assign.get('name', ''),
                 'timemodified': assign.get('timemodified', 0),
                 'files': assign_files,
@@ -71,6 +94,7 @@ class AssignMod(MoodleMod):
         if self.version < 2016052300:  # 3.1
             return
 
+        await self.remembered_answers.fetch_changes(assignments, self.SUBMISSION_AREAS)
         await self.run_async_load_function_on_mod_entries(assignments, self.load_submissions)
 
     async def add_foreign_submissions(self, assignments: dict[int, dict[int, dict]]):
@@ -112,7 +136,11 @@ class AssignMod(MoodleMod):
                 course_users = await self.client.async_post('core_enrol_get_enrolled_users', {'courseid': course_id})
             except RequestRejectedError:
                 logging.debug("No access rights for enrolled users list of course %d", course_id)
-                return
+                assignment_ids = {assignment.get('assignmentid') for assignment in assignments_with_all_submissions}
+                for module in modules.values():
+                    if module['id'] in assignment_ids:
+                        self.add_unread_part(module, partial(_is_in_folder, '/all_submissions/'))
+                continue
 
             for assignment in assignments_with_all_submissions:
                 found_module = None
@@ -167,20 +195,74 @@ class AssignMod(MoodleMod):
     async def load_submissions(self, assign: dict):
         "Fetches for a given assign module the submissions"
         data = {'userid': self.user_id, 'assignid': assign.get('id', 0)}
-        submission = await self.client.async_post('mod_assign_get_submission_status', data)
+
+        def can_change_unreported(submission: dict) -> bool:
+            # Moodle reports neither that a hidden grade becomes visible nor that another member of the group changed
+            # the submission. Without feedback in the answer, the call logs no view.
+            is_graded = submission['lastattempt']['gradingstatus'] not in STATES_WITHOUT_GRADE
+            return not submission['feedback'] and (is_graded or assign['is_group_assignment'])
+
+        try:
+            # Logs a view if the answer contains feedback
+            submission, _ = await self.remembered_answers.fetch(
+                assign['module_id'],
+                assign.get('name', ''),
+                'mod_assign_get_submission_status',
+                data,
+                select=self._select_submission,
+                can_change_unreported=can_change_unreported,
+            )
+        except ActivityNotReadError as err:
+            logging.warning('The submission of assignment "%s" could not be loaded: %s', assign.get('name', ''), err)
+            self.add_unread_part(assign, partial(_is_in_folder, '/submissions/'))
+            return
         assign['files'] += self._get_files_of_submission(submission)
+
+    @classmethod
+    def _select_submission(cls, answer: dict) -> dict:
+        last_attempt = get_object(answer, 'lastattempt')
+        feedback = get_object(answer, 'feedback')
+        return {
+            'lastattempt': {
+                'gradingstatus': get_text(last_attempt, 'gradingstatus'),
+                'submission': cls._select_plugins(get_object(last_attempt, 'submission')),
+                'teamsubmission': cls._select_plugins(get_object(last_attempt, 'teamsubmission')),
+            },
+            'feedback': {
+                **cls._select_plugins(feedback),
+                'gradefordisplay': get_text(feedback, 'gradefordisplay'),
+                'gradeddate': get_number(feedback, 'gradeddate'),
+            }
+            if feedback
+            else {},
+        }
+
+    @staticmethod
+    def _select_plugins(submission: dict) -> dict:
+        return {
+            'plugins': [
+                {
+                    'fileareas': [{'files': select_files(area, 'files')} for area in get_objects(plugin, 'fileareas')],
+                    'editorfields': [
+                        {'description': get_text(field, 'description') or '', 'text': get_text(field, 'text') or ''}
+                        for field in get_objects(plugin, 'editorfields')
+                    ],
+                }
+                for plugin in get_objects(submission, 'plugins')
+            ]
+        }
 
     def _get_files_of_submission(self, submission: dict) -> list[dict]:
         result = []
         # get own submission
-        last_attempt = submission.get('lastattempt', {})
-        last_submission = last_attempt.get('submission', {})
-        last_team_submission = last_attempt.get('teamsubmission', {})
+        last_attempt = submission['lastattempt']
+        last_submission = last_attempt['submission']
+        last_team_submission = last_attempt['teamsubmission']
         # We could also extract previous attempts, but for now we are only interested in last attempt
         # Multiple attempts on assignments are very raw and therefore not implemented yet
 
         # get teachers feedback
-        feedback = submission.get('feedback', {})
+        feedback = submission['feedback']
 
         base_file_path = '/submissions/'
         result += self._get_files_of_plugins(last_submission, base_file_path)

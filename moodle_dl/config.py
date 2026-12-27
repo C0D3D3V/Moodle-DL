@@ -143,6 +143,10 @@ class ConfigHelper:
         # return a stored boolean if lessons should be downloaded
         return self.get_property_or('download_lessons', False)
 
+    def get_download_all_lesson_pages(self) -> bool:
+        # return whether pages of started lessons are read that the user has not reached yet, which logs a view of them
+        return self.get_property_or('download_all_lesson_pages', False) is True
+
     def get_download_workshops(self) -> bool:
         # return a stored boolean if workshops should be downloaded
         return self.get_property_or('download_workshops', False)

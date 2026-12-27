@@ -139,6 +139,43 @@ again. New files of a course, section, module, discussion or submission go into 
 there is one with the longer cut name. That rules out a database migration and a second folder with
 almost the same name.
 
+## 2026-12-27: What could not be read is not deleted
+
+If Moodle refuses a call or leaves something out, only the files that would have been listed there are protected: they do
+not count as deleted until Moodle sends them again. What was read is compared as usual, for example the attachments of
+an assignment whose submission is refused. A lesson with missing pages replaces the stored one only if that one is
+incomplete too or if a page that was read is newer; the previous version stays as an old copy. This rules out marking
+files as deleted because of an error of the server. The limit: what Moodle refuses for good keeps its files, also when
+they are gone.
+
+## 2026-12-27: Submissions and lessons are read again only after a change
+
+Their data is only reachable through web service functions that log a view. The options stay, off by default
+and with the label, and Moodle is asked again only when it reports a change of the activity
+(`core_course_check_updates`, which logs nothing). What the files need from the last answer is kept in
+`moodle_state.db` and used instead of the call, so a skipped activity looks the same to the rest of the sync and
+none of its files look deleted. Answers that no sync used for a year are removed; not earlier, because a teacher can
+hide an activity until the next semester, and reading it again would log a view.
+Moodle does not report that a hidden grade becomes visible, and not every change of a group submission by another
+member. So a graded assignment and a group assignment are asked on every sync until the answer contains feedback.
+These calls log no view, except the one that brings the feedback. Where Moodle can not say whether something
+changed (before 3.2, or if the function is not allowed), the activity is not read again. This rules out reading them
+on every sync.
+
+Moodle 5.1 and later log `feedback_downloaded` when a feedback file is downloaded. There is no other way to the file,
+so this belongs to `download_submissions`.
+
+## 2026-12-27: Of a lesson, only the pages the student has reached are read
+
+Reading a page logs a view, and a view of a page the student never opened is wrong. So only pages that Moodle
+records as opened are read, and the others follow on the next sync after the student went on. The first page and the
+page behind an answered question are not recorded; they arrive when they are answered or left. A cluster, its end and
+the end of a branch are never read by default: Moodle shows another page instead, for a cluster a random question, and
+logs a view of that one. If Moodle does not say which pages were
+reached, no new page is read. `download_all_lesson_pages` (off by default) reads all pages of a started lesson. A
+whole lesson that an older version saved is never replaced by a shorter one: it stays as it is, also without later
+corrections, until all pages are reached or the option is on.
+
 ## 2026-12-27: On the Moodle site only files are requested, and an opened page is remembered first
 
 An allow list of scripts that serve files decides which URLs of the Moodle site may be requested, with or

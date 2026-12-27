@@ -8,7 +8,7 @@ import urllib.parse as urlparse
 from moodle_dl.moodle.html_addresses import decode_address, find_addresses
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
-from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL
+from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL, UnreadPart
 
 
 class ResultBuilder:
@@ -335,7 +335,7 @@ class ResultBuilder:
 
             file_hash = None
             if content_type in ('description', 'html') and not content.get('no_hash', False):
-                hashable_description = self.filter_changing_attributes(content_description)
+                hashable_description = self.filter_changing_attributes(content.get('hash_input', content_description))
                 m = hashlib.sha1()
                 m.update(hashable_description.encode('utf-8'))
                 file_hash = m.hexdigest()
@@ -351,6 +351,8 @@ class ResultBuilder:
                 content_isexternalfile=content.get('isexternalfile', False),
                 file_hash=file_hash,
             )
+            new_file.oldest_omitted_part = content.get('oldest_omitted_part')
+            new_file.ignores_time = content.get('ignores_time', False)
 
             if content_type == 'description':
                 new_file.text_content = content_description
@@ -419,6 +421,16 @@ class ResultBuilder:
 
         return files
 
+    @staticmethod
+    def _get_unread_parts(fetched_mods: dict[str, dict]) -> list[UnreadPart]:
+        "Call it after the files were built, because the id depends on where the module was found."
+        return [
+            UnreadPart(mod_name, module_id if 'on_main_page' in module else module.get('id', 0), contains)
+            for mod_name, modules in fetched_mods.items()
+            for module_id, module in modules.items()
+            for contains in module.get('unread_parts', [])
+        ]
+
     def add_files_to_courses(
         self,
         courses: list[Course],
@@ -437,3 +449,4 @@ class ResultBuilder:
                 fetched_mods[mod_name] = mod_courses.get(course.id, {})
 
             course.files = self.get_files_in_sections(course_sections, fetched_mods)
+            course.unread_parts = self._get_unread_parts(fetched_mods)

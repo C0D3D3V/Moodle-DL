@@ -14,7 +14,7 @@ class _FilesAtSamePath:
     path, for example pictures of the intro and of the content. Then the address on Moodle tells which one it is.
     """
 
-    def __init__(self, stored_files: list[File], current_files: list[File]):
+    def __init__(self, stored_files: list[File], current_files: list[File], is_unread: Callable[[File], bool]):
         moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
         candidates_of = self._find_candidates(stored_files, current_files)
 
@@ -31,6 +31,9 @@ class _FilesAtSamePath:
         # The address of a replaced file can be new. A file that belongs to another entry can not be the replacement.
         for stored_file in stored_files:
             if id(stored_file) in self._current_file_of:
+                continue
+            if moodle_paths[id(stored_file)] is not None and is_unread(stored_file):
+                # Moodle did not list it, so a file with another address is not its replacement.
                 continue
             for file in candidates_of[id(stored_file)]:
                 moodle_path = moodle_paths[id(file)]
@@ -86,14 +89,22 @@ class _MovedFiles:
     file, and a current file that no stored file explains is new.
     """
 
-    def __init__(self, gone_files: list[File], arrived_files: list[File]):
-        "Both are the files of one course that were not found at the same path in the other state."
+    def __init__(self, gone_files: list[File], arrived_files: list[File], is_unread: Callable[[File], bool]):
+        """
+        Both are the files of one course that were not found at the same path in the other state.
+        @param is_unread: Whether Moodle did not list the part of an activity that a stored file belongs to
+        """
         self._new_place_of: dict[int, File] = {}
         self._gone = list(gone_files)
         self._arrived = list(arrived_files)
 
         # The address on Moodle stays when an activity moves to another section or the section gets a new name.
         self._match(lambda file: _with_address(file, file.module_id, file.content_filepath, file.content_filename))
+        self._match(_key_of_generated_page)
+
+        # A stored file that Moodle did not list is probably not gone. So a file that is only similar is another one.
+        self._gone = [file for file in self._gone if not is_unread(file)]
+
         self._match(_address_key_if_gone_for_sure)
         self._match(lambda file: _key(file.module_id, file.content_filepath, file.content_filename))
 
@@ -149,11 +160,18 @@ class _MovedFiles:
 
 
 class CourseComparison:
-    def __init__(self, stored_files: list[File], current_files: list[File]):
-        self._at_same_path = _FilesAtSamePath(stored_files, current_files)
+    def __init__(
+        self,
+        stored_files: list[File],
+        current_files: list[File],
+        is_unread: Callable[[File], bool] = lambda _file: False,
+    ):
+        "@param is_unread: Whether Moodle did not list the part of an activity that a stored file belongs to"
+        self._at_same_path = _FilesAtSamePath(stored_files, current_files, is_unread)
         self._moved = _MovedFiles(
             [file for file in stored_files if self._at_same_path.current_file_of(file) is None],
             [file for file in current_files if not self._at_same_path.is_stored(file)],
+            is_unread,
         )
         self._stored_urls = {
             str(file.content_fileurl)
@@ -161,6 +179,7 @@ class CourseComparison:
             if self.current_file_at_same_path(file) is not None
             or self.new_place_of(file) is not None
             or ignore_deleted(file)
+            or is_unread(file)
         }
 
     def current_file_at_same_path(self, stored_file: File) -> File | None:
@@ -201,6 +220,12 @@ def _address(file: File) -> str:
 def _with_address(file: File, *values) -> tuple[str, ...] | None:
     address = _address(file)
     return _key(address, *values) if address else None
+
+
+def _key_of_generated_page(file: File) -> tuple[str, ...] | None:
+    if file.content_type != 'html':
+        return None
+    return _key(file.module_id, file.content_filepath, file.content_filename)
 
 
 def _address_key_if_gone_for_sure(file: File) -> tuple[str, ...] | None:
@@ -314,6 +339,47 @@ def files_are_moveable(file1: File, file2: File) -> bool:
     if (file1.content_type == 'html' and file1.hash is None) or (file2.content_type == 'html' and file2.hash is None):
         return False
     return True
+
+
+def take_over_stored_versions(stored_files: list[File], current_files: list[File]) -> set[str]:
+    """
+    Give current files the time and hash of the stored one if they bring nothing the student should get: a page that
+    would replace a complete one with a shorter or not newer one, and a text that only has another time.
+    Call it before CourseComparison, which then finds these files unchanged.
+    @return: The names of the activities whose complete page stays
+    """
+    names_of_kept_activities = set()
+    stored_files_of: dict[tuple, list[File]] = {}
+    for stored_file in stored_files:
+        stored_files_of.setdefault((stored_file.module_id, stored_file.content_type), []).append(stored_file)
+
+    for current_file in current_files:
+        if not current_file.lacks_parts and not current_file.ignores_time:
+            continue
+        for stored_file in stored_files_of.get((current_file.module_id, current_file.content_type), []):
+            if not (
+                files_have_same_type(current_file, stored_file)
+                and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
+                and _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+            ):
+                continue
+            if _is_worse(current_file, stored_file):
+                names_of_kept_activities.add(stored_file.module_name)
+            elif not (current_file.ignores_time and current_file.hash == stored_file.hash):
+                continue
+            current_file.hash = stored_file.hash
+            current_file.content_timemodified = stored_file.content_timemodified
+            break
+    return names_of_kept_activities
+
+
+def _is_worse(current_file: File, stored_file: File) -> bool:
+    if not current_file.lacks_parts or stored_file.lacks_parts:
+        return False
+    omitted_part = current_file.oldest_omitted_part
+    # The stored file can not have a part that was created later.
+    has_omitted_part = omitted_part is not None and omitted_part <= stored_file.content_timemodified
+    return has_omitted_part or current_file.content_timemodified <= stored_file.content_timemodified
 
 
 def file_was_moved(current_file: File, stored_file: File) -> bool:

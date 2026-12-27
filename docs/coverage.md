@@ -57,7 +57,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-21 | Assignment: own submissions, feedback files, grade and comments | done | `mod_assign_get_submission_status`, optional | |
 | COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text of new posts; posts that an older version saved are not loaded again, so their pictures are missing; one broken discussion aborts the forum load | T-005, #240 |
 | COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML; question media not checked; `mod_quiz_get_user_attempts` is deprecated since 5.0 | T-019, T-040 |
-| COV-24 | Lesson: pages and own attempts | partial | content pages; feedback missing | T-019, #148 |
+| COV-24 | Lesson: pages and own attempts | partial | content pages the student has reached, all with an option; feedback missing | T-019, #148 |
 | COV-25 | Workshop: instructions, own submissions, assessments | done | `mod_workshop_*`, optional | |
 | COV-26 | Database (`data`): entries and files | done | `mod_data_get_entries`, optional | |
 | COV-27 | Glossary: entries and attachments | missing | | T-014 |
@@ -127,7 +127,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | COV-91 | Moved and renamed items are detected | partial: moved files (T-064); renames and texts are open | T-011, #186 |
 | COV-92 | Size known before download | partial (Moodle files only) | T-013, #209 |
 | COV-93 | Incremental check instead of full rescan | missing | T-034 |
-| COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site, and the event log and completion table of a real Moodle 4.5 and 5.3; exception: the opt in of COV-32). Two web service functions still log one on every sync, if submissions or lessons are switched on | T-065, T-004 |
+| COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site, and the event log and completion table of a real Moodle 4.5 and 5.3; exceptions: the opt in of COV-32, and submissions and lessons, off by default, which log one again only after a change; Moodle 5.1 and later also log the download of a feedback file). Missing: a check of all web service functions | T-004 |
 
 ## Revision history
 
@@ -136,6 +136,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | 2026-12-27 | COV-04, COV-13, COV-15, COV-22, COV-58: files embedded in texts are downloaded once, on every site; the breadth numbers do not change |
 | 2026-12-27 | COV-91: a moved file moves once on disk, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-13: saved pages show their downloaded files offline; the breadth numbers do not change |
+| 2026-12-27 | COV-94 still partial: submissions and lessons log a view again only after a change of the activity |
 | 2026-12-27 | COV-94 partial: no page request logs a view, two web service functions still do; COV-32 is an opt in per activity type; COV-58 corrected |
 | 2026-10-16 | First assessment from the code and the open GitHub issues. |
 | 2026-10-23 | T-000: every open row decided; 16 rows added from the walk through Moodle 4.5 and 5.x, the Moodle app and third party plugins; pdfannotator corrected to missing. |

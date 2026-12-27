@@ -2,8 +2,10 @@ import asyncio
 import logging
 import math
 from abc import ABCMeta, abstractmethod
+from collections.abc import Callable
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
@@ -26,10 +28,12 @@ class MoodleMod(metaclass=ABCMeta):
         user_id: int,
         last_timestamps: dict[str, dict[int, int]],
         config: ConfigHelper,
+        remembered_answers: RememberedAnswers,
     ):
         """
         @param last_timestamps: A Dict per mod of timestamps per course module id,
                                 prevents downloading older content of a corse module
+        @param remembered_answers: For functions that log a view, so that they are only called after a change
         """
 
         self.client = request_helper
@@ -37,6 +41,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.user_id = user_id
         self.last_timestamps = last_timestamps
         self.config = config
+        self.remembered_answers = remembered_answers
 
     @classmethod
     @abstractmethod
@@ -83,8 +88,17 @@ class MoodleMod(metaclass=ABCMeta):
     ) -> dict[int, dict[int, dict]]:
         """
         Fetches the mod entries for all courses
-        @return: Dictionary of all course modules of that mod type, indexed by course id, then course module id
+        @return: Dictionary of all course modules of that mod type, indexed by course id, then course module id.
+            If something of a module could not be read, call add_unread_part() for it.
         """
+
+    @staticmethod
+    def add_unread_part(module: dict, contains: Callable[[File], bool]):
+        """
+        The stored files of the module for which contains() is true do not count as deleted if they are missing in the
+        result. Name only what the refused call would have listed, because Moodle can refuse it for good.
+        """
+        module.setdefault('unread_parts', []).append(contains)
 
     @staticmethod
     def set_props_of_file(file_dict: dict, **props):
