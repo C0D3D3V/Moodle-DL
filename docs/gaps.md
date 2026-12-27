@@ -14,7 +14,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 
 | # | Gap | Kind | Impact | Estimate | Tickets |
 |---|---|---|---|---:|---|
-| G14 | Read only rule and settings that silently do nothing | rule violation, bug | very high | 6 to 12 h | T-038, T-037, T-004 |
+| G14 | Read only rule | rule violation | very high | 4 to 8 h | T-038, T-004 |
 | G1 | One core for all front ends | architecture | blocks MCP and the GUI expansion | 25 to 40 h | T-001, T-002 |
 | G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-024, T-030 |
 | G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023, T-050 |
@@ -30,17 +30,13 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 | G12 | Distribution and languages | platforms | low medium | 14 to 26 h + human | T-009, T-031, T-051, T-059 |
 | G13 | Phones and server mode | platforms | medium (long term) | 2 to 3 h, then spike 6 to 10 h | T-052, T-036 |
 
-## G14. Read only rule and settings that silently do nothing
+## G14. Read only rule
 - **Missing:** `lti`, `kalvidres` and `helixmedia` are downloaded as `cookie_mod` from
   `mod/<mod>/view.php`, and Moodle links in descriptions are fetched with cookies; both log a view and
   can complete the activity ([AGENTS.md](../AGENTS.md) section 1). Several functions typed `read` in
-  `db/services.php` also log views, so a check by type alone is not enough. Telegram and Discord set up
-  in the GUI never send, `always_skip_files` only works in the GUI, and parallelism saved in the GUI is
-  ignored by CLI runs.
-- **Evidence:** `moodle_dl/moodle/result_builder.py` (`_handle_cookie_mod`);
-  `gui/pages/notifications_page.py` writes `telegram_token`, the services read `telegram`
-  (checked 2026-10-23).
-- **Impact:** teachers see views the student never made; students believe notifications are set up.
+  `db/services.php` also log views, so a check by type alone is not enough.
+- **Evidence:** `moodle_dl/moodle/result_builder.py` (`_handle_cookie_mod`).
+- **Impact:** teachers see views the student never made.
 
 ## G15. Learning support
 - **Missing:** a list of open deadlines with submission state, change reports that say what changed
@@ -64,7 +60,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Missing:** isolation per item for Moodle errors (#240 aborts the forum load), a graceful stop on
   SIGINT/SIGTERM with a persistent list of failed items (#209 comments), blocking HTTP inside async
   download code (`downloader/task.py`, ruff `ASYNC210`), file names up to 3 bytes over the limit on
-  Linux (`tests/core/test_path_tools.py`, xfail).
+  Linux (`tests/core/test_path_tools.py`, xfail). A notification channel that fails (wrong token, service
+  down) ends a CLI run with an error, and all channels get the same changes again on the next run.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

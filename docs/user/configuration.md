@@ -2,12 +2,36 @@
 
 The easiest way to configure Moodle-DL is the GUI (`moodle-dl --gui`). On the command line almost everything can be changed with a wizard: run `moodle-dl -c` in the folder that holds the configuration file.
 
-This page lists the options by hand. It does not yet cover every key the code reads (for example `course_filter_mode`, `dont_download_course_ids`, `always_skip_files`, and the ntfy and xmpp blocks).
+This page lists the options by hand. It does not yet cover every key the code reads (for example `course_filter_mode`, `dont_download_course_ids`, and the ntfy and xmpp blocks).
 
 - To change the mail settings use `moodle-dl -cm`
 - To change the telegram settings use `moodle-dl -ct`
 - To generate a new token use `moodle-dl -nt`
 - To initiate the configuration use `moodle-dl -i`
+
+## Settings that also exist as a command line flag
+
+The GUI saves these settings in `config.json`, and they apply to every run: GUI, command line, cron and Docker.
+A flag on the command line wins over the saved value for that run. Without both, the default is used.
+
+| Key | Flag | Default |
+|---|---|---|
+| `max_parallel_api_calls` | `--max-parallel-api-calls` | 10 |
+| `max_parallel_downloads` | `--max-parallel-downloads` | 5 |
+| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32) |
+| `download_chunk_size` (bytes) | `--download-chunk-size` | 102400 |
+| `allow_insecure_ssl` | `--allow-insecure-ssl`, `--no-allow-insecure-ssl` | false |
+| `use_all_ciphers` | `--use-all-ciphers`, `--no-use-all-ciphers` | false |
+| `skip_cert_verify` | `--skip-cert-verify`, `--no-skip-cert-verify` | false |
+| `verbose` | `--verbose`, `--no-verbose` (`--quiet` also wins over the saved value) | false |
+
+## Files that are always skipped
+
+"Always Skip Selected" on the Download page of the GUI adds a file to `always_skip_files`. No run downloads
+these files. The Download page shows them greyed out, and a right click restores them. Each entry has the form
+`<course id>::<module id>::<folder in the module>::<file name>`, for example `202::601::/::sheet01.pdf`.
+
+## Example
 
 A complete `config.json` can look like this:
 

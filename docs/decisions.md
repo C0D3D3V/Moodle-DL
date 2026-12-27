@@ -4,6 +4,14 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: Flag, then config.json, then default, for every front end
+
+Parallelism, chunk size, TLS switches and verbosity can be given as a flag and saved in `config.json`.
+A flag wins for that run, a saved value applies to every run including cron and Docker, and a switch can
+be turned off with its `--no-...` form. An invalid saved value is reported and replaced by the default,
+because an unattended run must go on. Renamed config keys are moved in memory when the file is loaded and
+written with the next saved setting. This rules out runs that rewrite `config.json` by themselves.
+
 ## 2026-12-27: Downloads that log a view are an explicit opt in
 
 Kaltura and Helix media videos (and LTI tools until T-062) can only be downloaded through
