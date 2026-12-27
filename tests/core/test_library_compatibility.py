@@ -137,7 +137,7 @@ def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_mood
     caplog.set_level(logging.INFO)
     (workdir / 'Cookies.txt').write_text(COOKIES_TXT, encoding='utf-8')
     video = b'\x00\x00\x00\x18ftypmp42' + b'v' * 5000
-    with HTTPServer() as video_site:
+    with HTTPServer(host='127.0.0.1') as video_site:
         video_site.expect_request('/lecture').respond_with_data(
             '<html><title>Lecture</title><video src="/lecture.mp4"></video></html>', content_type='text/html'
         )
