@@ -2,6 +2,7 @@
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
+from moodle_dl.utils import PathTools
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
 
@@ -63,3 +64,18 @@ def test_moved_file_is_not_deleted_by_a_later_error(workdir, fake_moodle, monkey
 
     (notes,) = workdir.rglob('notes.pdf')
     assert notes.read_bytes() == PDF
+
+
+def test_unfinished_file_that_can_not_be_removed_is_still_reported(workdir, fake_moodle, monkeypatch):
+    url = f'{fake_moodle.base_url}webservice/pluginfile.php/1/gone.pdf'
+    add_module(fake_moodle, resource_module(501, 'Notes', url, 'gone.pdf', 9, 1))
+    config, opts = load_configured(workdir, fake_moodle)
+
+    def fail(_path):
+        raise PermissionError('the file is in use')
+
+    monkeypatch.setattr(PathTools, 'remove_file', fail)
+
+    _, failed = sync(config, opts)
+
+    assert [task.file.module_name for task in failed] == ['Notes']

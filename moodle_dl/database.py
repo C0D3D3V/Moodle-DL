@@ -334,11 +334,15 @@ class StateRecorder:
         return stored_courses
 
     def get_old_files(self) -> list[Course]:
-        # get all stored files (that are not yet deleted)
+        # get the replaced files, except those that are still the current file under a new name
         conn = sqlite3.connect(self.db_file)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         stored_courses = []
+
+        # Entries deleted on Moodle count too, because their files stay on disk.
+        cursor.execute('SELECT saved_to FROM files WHERE moved = 0 AND modified = 0;')
+        current_paths = {row['saved_to'] for row in cursor.fetchall()}
 
         cursor.execute(
             """SELECT DISTINCT course_id, course_fullname
@@ -371,10 +375,11 @@ class StateRecorder:
 
                 old_file = cursor.fetchone()
 
-                notify_file = File.fromRow(old_file)
-                course.files.append(notify_file)
+                if old_file['saved_to'] not in current_paths:
+                    course.files.append(File.fromRow(old_file))
 
-            stored_courses.append(course)
+            if course.files:
+                stored_courses.append(course)
 
         conn.close()
         return stored_courses
@@ -680,7 +685,7 @@ class StateRecorder:
                 WHERE file_id = (
                     SELECT MAX(file_id) FROM files
                     WHERE content_type = 'cookie_mod' AND moved = 0 AND modified = 0 AND module_id = :module_id
-                    HAVING MIN(deleted) = 1
+                    GROUP BY module_id HAVING MIN(deleted) = 1
                 );""",
                 [{'module_id': module_id} for module_id in online_module_ids],
             )

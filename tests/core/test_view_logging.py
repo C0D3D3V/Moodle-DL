@@ -14,8 +14,9 @@ from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.view_logging import remove_files_that_would_log_a_view
 from moodle_dl.types import Course, File, MoodleURL
+from moodle_dl.utils import MoodleDLCookieJar
 from tests.conftest import changed_files, load_configured, sync
-from tests.fake_moodle import section
+from tests.fake_moodle import resource_module, section
 
 VIDEO = b'\x00\x00\x00\x18ftypmp42' + b'v' * 5000
 OPT_IN = 'download_lti_and_log_view'
@@ -273,6 +274,42 @@ def test_renamed_activity_keeps_its_video(workdir, moodle, lecture_tool):
     assert len(launches(moodle)) == 1
 
 
+@pytest.mark.parametrize('is_removed_on_moodle', [False, True])
+def test_video_of_a_renamed_activity_is_not_offered_as_an_old_copy(workdir, moodle, lecture_tool, is_removed_on_moodle):
+    other = url_activity(moodle, 505, 'Link', 'https://example.invalid/')
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    for name in ('Lecture recording', 'Lecture 1'):
+        add_course(moodle, activity(moodle, 501, 'lti', name), other)
+        sync(config, opts)
+    if is_removed_on_moodle:
+        add_course(moodle, other)
+        sync(config, opts)
+
+    old_files = changed_files(StateRecorder(config, opts).get_old_files())
+
+    assert videos(workdir) == [VIDEO]
+    assert old_files == []
+
+
+def test_activity_marked_as_done_does_not_claim_the_file_of_another_one(workdir, moodle, lecture_tool):
+    url = moodle.add_file('42/mod_resource/content/1/Skript.pdf', b'%PDF')
+    script = resource_module(502, 'Skript', url, 'Skript.pdf', 4, 1)
+    lecture = activity(moodle, 501, 'lti', 'Skript.pdf')
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    add_course(moodle, script)
+    sync(config, opts)
+    add_course(moodle, script, lecture)
+    database = StateRecorder(config, opts)
+    changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
+    FakeDownloadService(changes, config, opts, database).run()
+    moodle.course_contents[101] = [section(11, 'Week 1', [script]), section(12, 'Week 2', [lecture])]
+
+    sync(config, opts)
+
+    (path,) = workdir.rglob('Skript*.pdf')
+    assert path.parent.name == 'Week 1'
+
+
 def test_video_survives_a_move_that_can_not_be_stored(workdir, moodle, lecture_tool, monkeypatch):
     lecture = activity(moodle, 501, 'lti', 'Lecture recording')
     config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
@@ -400,13 +437,15 @@ def test_opt_in_without_a_valid_cookie_keeps_the_try_for_later(workdir, moodle, 
     assert videos(workdir) == [VIDEO]
 
 
-def test_cookies_of_another_moodle_never_reach_its_view_pages(workdir, moodle):
+# aiohttp also sends cookies whose date in the file is in the past.
+@pytest.mark.parametrize('expires', ['2147483647', '1'])
+def test_cookies_of_another_moodle_never_reach_its_view_pages(workdir, moodle, expires):
     with HTTPServer(host='localhost', port=0) as other_moodle:
         other_moodle.expect_request('/mod/page/view.php').respond_with_data('page', content_type='text/html')
         url = other_moodle.url_for('/mod/page/view.php?id=9')
         add_course(moodle, url_activity(moodle, 505, 'Old Moodle', url))
         config, opts = load_configured(workdir, moodle, download_linked_files=True)
-        cookies = '# Netscape HTTP Cookie File\nlocalhost.local\tFALSE\t/\tFALSE\t2147483647\tMoodleSession\tsecret\n'
+        cookies = f'# Netscape HTTP Cookie File\nlocalhost.local\tFALSE\t/\tFALSE\t{expires}\tMoodleSession\tsecret\n'
         (workdir / 'Cookies.txt').write_text(cookies, encoding='utf-8')
 
         _, failed = sync(config, opts)
@@ -564,6 +603,20 @@ def test_marking_as_done_does_not_lose_track_of_a_moved_file(workdir, moodle, le
     (stored,) = changed_files(database.get_stored_files())
     assert stored.section_name == 'Introduction'
     assert Path(stored.saved_to).read_bytes() == VIDEO
+
+
+def test_cookie_file_that_can_not_be_written_does_not_stop_the_sync(workdir, moodle, monkeypatch):
+    add_course(moodle, url_activity(moodle, 505, 'Link', 'https://example.invalid/'))
+    config, opts = load_configured(workdir, moodle, download_also_with_cookie=True, write_url_link=True)
+
+    def fail(*_, **__):
+        raise PermissionError('read only')
+
+    monkeypatch.setattr(MoodleDLCookieJar, 'save', fail)
+
+    sync(config, opts)
+
+    assert list(workdir.rglob('Link.url'))
 
 
 @pytest.mark.parametrize('answer', [{'key': 'fakekey'}, {'key': 'fakekey', 'autologinurl': None}, []])

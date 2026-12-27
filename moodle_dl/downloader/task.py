@@ -23,6 +23,7 @@ from urllib.error import ContentTooShortError
 import aiofiles
 import aiohttp
 import html2text
+from yarl import URL
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
@@ -860,19 +861,22 @@ class Task:
             # TODO: Do this in the error handlers of download functions
             # TODO: See download_url; remove only if not recoverable
             for path in list(self._created_files):
-                self._remove_created_file(path)
+                try:
+                    self._remove_created_file(path)
+                except OSError as err:
+                    logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
             self.report_received_bytes(-self.status.bytes_downloaded)
             self.report_failure()
 
         return False
 
-    def _load_cookie_file(self) -> MoodleDLCookieJar | None:
+    def get_cookie_jar(self) -> aiohttp.CookieJar | None:
         # TODO: Since we currently do not modify the cookieJar we could just use a deep copied instance.
-        if self.opts.cookies_text is None:
-            return None
-        cookie_jar = MoodleDLCookieJar(StringIO(self.opts.cookies_text))
-        cookie_jar.load(ignore_discard=True, ignore_expires=True)
-        return cookie_jar
+        if self.opts.cookies_text is not None:
+            cookie_jar = MoodleDLCookieJar(StringIO(self.opts.cookies_text))
+            cookie_jar.load(ignore_discard=True, ignore_expires=True)
+            return convert_to_aiohttp_cookie_jar(cookie_jar)
+        return None
 
     def _page_guard(self, sends_cookies_to: Callable[[str], bool]) -> MoodlePageGuard:
         mod = self.file.view_logging_mod
@@ -881,20 +885,16 @@ class Task:
         )
 
     def _open_client_session(self) -> aiohttp.ClientSession:
-        cookie_jar = self._load_cookie_file()
+        cookie_jar = self.get_cookie_jar()
 
         def sends_cookies_to(url: str) -> bool:
-            if cookie_jar is None:
-                return False
-            request = urllib.request.Request(url)
-            cookie_jar.add_cookie_header(request)
-            return request.has_header('Cookie')
+            return cookie_jar is not None and bool(cookie_jar.filter_cookies(URL(url)))
 
         return aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(
                 resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
             ),
-            cookie_jar=None if cookie_jar is None else convert_to_aiohttp_cookie_jar(cookie_jar),
+            cookie_jar=cookie_jar,
             raise_for_status=True,
             trace_configs=[trace_config_of_guard(self._page_guard(sends_cookies_to))],
         )

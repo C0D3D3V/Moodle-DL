@@ -99,7 +99,7 @@ class FakeMoodle:
 
     def enable_web_login(self) -> None:
         "Offer the autologin of the mobile app, which leads to a browser session."
-        # http.cookiejar and aiohttp treat the host name localhost differently.
+        # Cookies do not know ports. Another server of a test on localhost must not get the cookies of this site.
         self.base_url = self.base_url.replace('//localhost', '//127.0.0.1')
         self.ws['tool_mobile_get_autologin_key'] = lambda _form: {
             'key': 'fakeautologinkey',

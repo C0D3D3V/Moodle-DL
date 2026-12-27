@@ -68,7 +68,7 @@ class CookieHandler:
         "Return whether there is a valid cookie. A problem with it is logged and never stops the run."
         try:
             return self._check_and_fetch_cookies(privatetoken, userid)
-        except ConnectionError as err:
+        except OSError as err:
             logging.warning('The Moodle cookie could not be checked or fetched: %s', err)
             return False
 
