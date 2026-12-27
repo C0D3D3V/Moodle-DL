@@ -189,6 +189,7 @@ class ConfigWizard:
             Log.blue('Which of the courses should be downloaded?')
         else:
             Log.blue('Which of the courses should NOT be downloaded?')
+            Log.info('If you select no course, all courses are downloaded.')
         Log.info('[You can select with the space bar and confirm your selection with the enter key]')
         print('')
         selected_courses = Cutie.select_multiple(options=choices, ticked_indices=defaults)
@@ -254,13 +255,14 @@ class ConfigWizard:
         )
         print('')
 
+        has_opened_course_settings = False
         while True:
             choices = []
             choices_courses = []
 
             options_of_courses = self.config.get_options_of_courses()
 
-            choices.append('None')
+            choices.append('None, continue with the settings for all courses')
 
             for course in courses:
                 if MoodleService.should_download_course(
@@ -304,6 +306,11 @@ class ConfigWizard:
             else:
                 sel = choices_courses[selected_course - 1]
                 self._change_settings_of(sel, options_of_courses)
+                has_opened_course_settings = True
+
+        self.section_seperator()
+        Log.success(f'Settings for single courses {"finished" if has_opened_course_settings else "skipped"}.')
+        Log.info('All following questions apply to all courses that are downloaded.')
 
     def _change_settings_of(self, course: Course, options_of_courses: dict):
         """
@@ -582,7 +589,7 @@ class ConfigWizard:
         print('')
 
         download_descriptions = Cutie.prompt_yes_or_no(
-            Log.blue_str('Would you like to download descriptions of the courses you have selected?'),
+            Log.blue_str('Would you like to download descriptions of your courses?'),
             default_is_yes=download_descriptions,
         )
 
@@ -638,7 +645,7 @@ class ConfigWizard:
         print('')
 
         download_linked_files = Cutie.prompt_yes_or_no(
-            Log.blue_str('Would you like to download linked files of the courses you have selected?'),
+            Log.blue_str('Would you like to download linked files of your courses?'),
             default_is_yes=download_linked_files,
         )
 
