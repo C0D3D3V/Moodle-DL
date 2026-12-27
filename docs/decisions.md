@@ -113,10 +113,12 @@ content kinds. It rules out any opt in for requests that write.
 Implementing agents push their ticket branch, and whoever merges a ticket pushes `main` after the full
 gate is green, then checks the CI run. Waiting for the maintainer to push let `main` drift 61 commits
 ahead of GitHub, so CI, Dependabot and contributors saw an old state. The orchestrator may also comment
-on and close issues and pull requests: superseded Dependabot PRs, issues after the release that fixes
-them, and anything the maintainer names; each comment says that an AI agent wrote it. Force pushes, tags,
-releases, merges of pull requests, workflows and settings stay with the maintainer (AGENTS.md section 6,
-enforced by `.claude/settings.json`). This replaces the "no pushing" part of the entry from 2026-10-16.
+on, edit and close issues and pull requests: superseded Dependabot PRs, issues after the release that fixes
+them, and anything the maintainer names; each comment says that an AI agent wrote it. It opens a pull
+request for a ticket branch, so the CI and the maintainer can check the branch before it reaches `main`.
+Force pushes, tags, releases, merges of pull requests on GitHub, workflows and settings stay with the
+maintainer (AGENTS.md section 6, enforced by the maintainer's local `.claude/settings.json`, which is not
+in the repository). This replaces the "no pushing" part of the entry from 2026-10-16.
 
 ## 2026-10-16: Local branch per ticket, merged into main, no pushing
 

@@ -58,10 +58,10 @@ python3 tools/agent_loop.py               # run agents ticket after ticket (tool
 
 ## GitHub
 
-`gh` is logged in with the maintainer's account. Everyone may read. Only the orchestrator comments on and
-closes issues and pull requests, under the conditions of [AGENTS.md](AGENTS.md) section 6 rule 7; nobody
-merges, reviews, labels, reruns or releases (rule 8, enforced by `.claude/settings.json`). Pushing goes
-through `git push` (rule 5), never through `gh`.
+`gh` is logged in with the maintainer's account. Everyone may read. Only the orchestrator comments on,
+edits and closes issues and pull requests and opens pull requests for ticket branches, under the conditions
+of [AGENTS.md](AGENTS.md) section 6 rule 7; nobody merges, reviews, reruns or releases (rule 8, enforced by
+the maintainer's local `.claude/settings.json`). Pushing goes through `git push` (rule 5), never through `gh`.
 
 ```sh
 gh issue view 262 --comments              # the issue behind a ticket, with every comment

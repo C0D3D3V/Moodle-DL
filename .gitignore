@@ -12,6 +12,8 @@ MoodleDownloader.log
 MoodleDL.log
 /moodle_dl.egg-info
 /.vscode/launch.json
+/.claude/settings.json
+/.claude/settings.local.json
 # Agent planning and work log (maintainer-local, see docs/agents.md)
 /plan
 /log

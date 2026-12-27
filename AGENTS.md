@@ -138,8 +138,11 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    amending of pushed or merged commits, no deleting unmerged branches (local or on `origin`), no
    `git clean` of untracked files you did not create.
 7. **Issues and pull requests: only the orchestrator, and only like this.** The orchestrator (the
-   `orchestrate` skill, or the maintainer's own session) may comment on issues and pull requests and close
-   them. Implementing agents, reviewers and the unattended loop only read.
+   `orchestrate` skill, or the maintainer's own session) may comment on issues and pull requests, edit and
+   close them, and open a pull request for a ticket branch. Implementing agents, reviewers and the
+   unattended loop only read.
+   - A pull request for a ticket branch exists so that the CI and the maintainer can check the branch before
+     it reaches `main`. It is merged as in rule 3 (locally, `--no-ff`, then a push of `main`), never on GitHub.
    - A comment is short, factual and in English, never promises a date, contains no personal data, and
      ends with the line `(Written by an AI agent for the maintainer.)`.
    - An issue is closed only after a release contains the fix (with a comment that names the version),
@@ -147,8 +150,8 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    - A pull request is closed when `main` already contains what it changes (for example a Dependabot PR
      after the dependency was updated), with a comment that names the commit. A contributor's pull
      request is closed only when the maintainer said so for this pull request.
-8. **Nothing else goes to GitHub.** Agents never open issues or pull requests, never merge, review, label
-   or edit them, never create releases or tags, never rerun or start workflows and never change repository
+8. **Nothing else goes to GitHub.** Agents never open issues, never merge or review pull requests, never
+   create releases or tags, never rerun or start workflows and never change repository
    settings or secrets. Releases are the maintainer's.
 
 ## See also

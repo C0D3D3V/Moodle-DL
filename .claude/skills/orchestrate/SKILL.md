@@ -212,9 +212,12 @@ whether Fable was asked and what it said, and the CI state of the last push of `
 
 ## GitHub
 
-The orchestrator may comment on and close issues and pull requests under AGENTS.md section 6 rule 7;
-implementers and reviewers never do.
+The orchestrator may comment on, edit and close issues and pull requests and open pull requests for ticket
+branches under AGENTS.md section 6 rule 7; implementers and reviewers never do.
 
+- Open a draft pull request when a ticket branch is pushed for the first time (`gh pr create --draft`). A ticket
+  is merged only when the CI of its branch is green. The merge stays local (step 4); GitHub marks the pull
+  request as merged after the push of `main`.
 - After a push of `main` that makes a Dependabot PR superfluous: close it with a comment that names the
   commit (`gh pr close <n> --comment "..."`).
 - A ticket that comes from an issue: after its merge, comment on the issue what changed and that it comes
