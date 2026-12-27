@@ -25,6 +25,7 @@ off by default:
 - The page is opened only for the first download of an activity, never again by a later run. This also holds if the
   download failed. To try again, remove the activity from the database with `moodle-dl --manage-database`, or under
   Missing Files in the GUI. Each try can log another view.
+- If `video_passwords` lists several passwords for the domain of your Moodle, only the first one is used.
 - If an option is off, the log names the activities that were skipped.
 
 Two other options also log a view, without a cookie and on every run: `download_submissions` (feedback viewed) and

@@ -64,6 +64,8 @@ class DownloadService:
                 self.status.files_downloaded += 1
             elif event == DlEvent.WILL_LOG_VIEW:
                 self.database.start_logged_view(task.file, task.course.id, task.course.fullname)
+            elif event == DlEvent.PARTLY_FINISHED:
+                self.database.finish_logged_view(task.file)
             elif event == DlEvent.TOTAL_SIZE:
                 self.status.bytes_to_download += extra_args['content_length']
             elif event == DlEvent.TOTAL_SIZE_UPDATE:

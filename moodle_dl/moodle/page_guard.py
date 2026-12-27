@@ -19,7 +19,8 @@ _MOODLE_DIRECTORIES = frozenset(
 )
 
 # Scripts that serve files or theme parts. None of them triggers a view event or a completion in Moodle 4.5.
-# course/downloadcontent.php and mod/folder/download_folder.php serve files too, but log it.
+# mod/folder/download_folder.php serves files too, but completes the activity. course/downloadcontent.php needs a
+# session key; without one it leads to the course page, which logs a view.
 _FILE_SCRIPTS = frozenset(
     {
         'pluginfile.php',

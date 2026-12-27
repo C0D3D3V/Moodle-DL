@@ -28,7 +28,7 @@ use from their phone.
 | Area | State | Next |
 |---|---|---|
 | Core architecture | works, but logic is duplicated between CLI and GUI and the config is untyped | T-001, T-002 |
-| Robustness | one failing item can abort a part of the run (#240); no page request logs a view on Moodle without an opt in, submissions and lessons still do | T-065, T-005, T-006 |
+| Robustness | one failing item can abort a part of the run (#240); no page request logs a view on Moodle without an opt in, submissions and lessons (off by default) still do | T-065, T-005, T-006 |
 | Content coverage | files, folders, pages, books, assignments, forums, quizzes, lessons, workshops, databases, calendar, external media | glossary, wiki, H5P, SCORM, grades, blocks (T-014 to T-017) |
 | Configuration | per activity type switches, course filters, domain lists | granular options per content kind and course (T-010) |
 | GUI | login incl. SSO, course selection, download preview and progress, settings, notifications, German | every option, library browser (T-027, T-029) |
@@ -36,7 +36,7 @@ use from their phone.
 | Agents | CLI only | MCP server and local library (T-020 to T-023) |
 | Learning support | calendar events as HTML files | deadlines, change set with diffs, calendar file, reminders (T-042 to T-046) |
 | Platforms | Linux, Windows, macOS, Docker | archive on the phone through a synced folder (T-052), then server mode with a web UI (T-036) |
-| Quality | ruff, layers, writing style, 269 tests (core, CLI, GUI) on Linux, Windows, macOS | real Moodle oracle (T-007) |
+| Quality | ruff, layers, writing style, 285 tests (core, CLI, GUI) on Linux, Windows, macOS | real Moodle oracle (T-007) |
 
 ## What's next
 

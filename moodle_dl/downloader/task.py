@@ -87,6 +87,9 @@ class Task:
         self.filename = PT.to_valid_name(self.file.content_filename, is_file=True)
         self.status = TaskStatus()
 
+        # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
+        self._created_files: set[str] = set()
+
     @classmethod
     def gen_path(cls, storage_path: str, course: Course, file: File) -> str:
         """
@@ -140,7 +143,14 @@ class Task:
         """
         target_path = PT.get_unused_file_path(target_path)
         PT.touch_file(target_path)
+        self._created_files.add(target_path)
         return target_path
+
+    def _remove_created_file(self, path: str):
+        "Remove a file this task created. Afterwards another task can use the path, so it is no longer ours."
+        if path in self._created_files:
+            self._created_files.remove(path)
+            PT.remove_file(path)
 
     def rename_old_file(self) -> bool:
         """
@@ -431,8 +441,8 @@ class Task:
             passwords = [passwords]
         return passwords or [None]
 
-    async def _is_processed_by_yt_dlp(self, ydl: GuardedYoutubeDL, dl_url: str, password: str | None) -> bool:
-        "Run yt-dlp once. On success yt_hook_after_move has set the path of the file."
+    async def _run_yt_dlp(self, ydl: GuardedYoutubeDL, dl_url: str, password: str | None) -> bool:
+        "Run yt-dlp once and return whether it succeeded. yt_hook_after_move sets the path of each finished file."
         if password is not None:
             # We allow to set videopassword via yt_dlp_options, so do not overwrite it with None
             ydl.params['videopassword'] = password
@@ -449,14 +459,13 @@ class Task:
             self.status.yt_dlp_failed_with_error = True
             return False
 
-    async def download_using_yt_dlp(self, dl_url: str, infos: HeadInfo, delete_if_successful: bool):
+    async def download_using_yt_dlp(self, dl_url: str, infos: HeadInfo):
         """
-        @param delete_if_successful: Deletes the tmp file if download was successful
         @return: False if the page should be downloaded anyway; True if yt-dlp has processed the URL and we are done
         """
         ydl = self._create_youtube_dl()
         for password in self._video_passwords_of(infos.host):
-            if await self._is_processed_by_yt_dlp(ydl, dl_url, password):
+            if await self._run_yt_dlp(ydl, dl_url, password):
                 if self.file.module_name == 'index_mod-page':
                     # We want to download legacy moodle pages
                     return False
@@ -467,8 +476,6 @@ class Task:
         # If we want we could save ydl.cookiejar (Also the cookiejar of moodle-dl)
 
         if self.status.yt_dlp_failed_with_error and not self.opts.global_opts.ignore_ytdl_errors:
-            if not delete_if_successful:
-                PT.remove_file(self.file.saved_to)
             raise RuntimeError(
                 'yt-dlp could not download the URL.'
                 + ' You can ignore this error by running `moodle-dl --ignore-ytdl-errors` once.'
@@ -477,7 +484,7 @@ class Task:
         # We want to download the URL because yt-dlp has no extractor for it
         return False
 
-    async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str, delete_if_successful: bool):
+    async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str):
         cmd = external_dl_cmd.replace('%U', dl_url)
         logging.debug(
             '[%d] Run external downloader using the following command: `%s`',
@@ -507,9 +514,6 @@ class Task:
 
         if external_dl_failed_with_error:
             logging.error('[%d] External downloader error: %s', self.task_id, stderr)
-            if not delete_if_successful:
-                # cleanup the url-link file
-                PT.remove_file(self.file.saved_to)
             raise RuntimeError('The external downloader could not download the URL')
 
         self.file.saved_to = str(Path(self.destination) / self.filename)
@@ -523,13 +527,20 @@ class Task:
             raise ValueError(self.MISSING_COOKIES)
 
         url = self.file.content_fileurl
-        self.file.saved_to = PT.get_unused_file_path(str(Path(self.destination) / self.filename))
+        # Empty until yt_hook_after_move reports a finished file
+        self.file.saved_to = ''
         ydl = self._create_youtube_dl()
         password = self._video_passwords_of(urlparse.urlsplit(url).hostname)[0]
 
         self.callback(DlEvent.WILL_LOG_VIEW, self)
-        if not await self._is_processed_by_yt_dlp(ydl, url, password):
-            raise RuntimeError(f'yt-dlp could not download the activity. {RETRY_ADVICE}')
+        if not await self._run_yt_dlp(ydl, url, password):
+            if self.file.saved_to == '':
+                raise RuntimeError(f'yt-dlp could not download the activity. {RETRY_ADVICE}')
+            self.callback(DlEvent.PARTLY_FINISHED, self)
+            raise RuntimeError(
+                'yt-dlp could not download all videos of the activity. The others are kept. To try again, move them'
+                f' away first. {RETRY_ADVICE}'
+            )
         self.report_success()
 
     def _move_activity_that_logs_view(self):
@@ -544,8 +555,7 @@ class Task:
         try:
             self.report_success()
         except Exception:
-            # The error handler of real_run() deletes saved_to, and this is the only copy.
-            self.file.saved_to = ''
+            # The database still has the old path.
             if new_path != old_path:
                 shutil.move(new_path, old_path)
             raise
@@ -569,7 +579,7 @@ class Task:
 
         if delete_if_successful:
             # If temporary file is not needed delete it as soon as possible
-            PT.remove_file(self.file.saved_to)
+            self._remove_created_file(self.file.saved_to)
 
         if needs_moodle_cookies and self.opts.cookies_text is None:
             # Without Moodle cookies we should not continue
@@ -592,14 +602,12 @@ class Task:
             await self.download_using_external_downloader(
                 dl_url=url_to_download,
                 external_dl_cmd=external_dl_cmd,
-                delete_if_successful=delete_if_successful,
             )
             return
         if infos.is_html and not self.is_blocked_for_yt_dlp(url_to_download):
             yt_dlp_processed = await self.download_using_yt_dlp(
                 dl_url=url_to_download,
                 infos=infos,
-                delete_if_successful=delete_if_successful,
             )
             if yt_dlp_processed:
                 return
@@ -652,7 +660,7 @@ class Task:
     async def create_shortcut(self):
         "Create a Shortcut to a URL"
         logging.debug('[%d] Creating a shortcut', self.task_id)
-        PT.remove_file(self.file.saved_to)
+        self._remove_created_file(self.file.saved_to)
         for link_type, should_write in self.opts.write_links.items():
             if should_write:
                 self.set_path(True, link_type)
@@ -696,7 +704,7 @@ class Task:
 
         if md_content == '':
             logging.debug('[%d] Remove target file because description file would be empty', self.task_id)
-            os.remove(self.file.saved_to)
+            self._remove_created_file(self.file.saved_to)
             return
 
         async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as md_file:
@@ -712,7 +720,7 @@ class Task:
 
         if html_content == '':
             logging.debug('[%d] Remove target file because html file would be empty', self.task_id)
-            os.remove(self.file.saved_to)
+            self._remove_created_file(self.file.saved_to)
             return
 
         async with aiofiles.open(self.file.saved_to, 'w+', encoding='utf-8') as html_file:
@@ -736,6 +744,8 @@ class Task:
             # On Windows, the temporary file must be deleted first.
             os.remove(self.file.saved_to)
             shutil.move(old_path, self.file.saved_to)
+            # This is now the only copy of the student's file.
+            self._created_files.discard(self.file.saved_to)
             return True
         except OSError as e:
             logging.warning('[%d] Moving the old file %s failed unexpectedly!  Error: %s', self.task_id, old_path, e)
@@ -744,7 +754,7 @@ class Task:
     async def create_data_url_file(self):
         url_to_download = self.file.content_fileurl
         logging.debug('[%d] Creating a Data-URL file', self.task_id)
-        PT.remove_file(self.file.saved_to)
+        self._remove_created_file(self.file.saved_to)
         self.set_path(True)
         with urllib.request.urlopen(url_to_download) as response:
             data = response.read()
@@ -850,7 +860,8 @@ class Task:
 
             # TODO: Do this in the error handlers of download functions
             # TODO: See download_url; remove only if not recoverable
-            PT.remove_file(self.file.saved_to)
+            for path in list(self._created_files):
+                self._remove_created_file(path)
             self.report_received_bytes(-self.status.bytes_downloaded)
             self.report_failure()
 
@@ -967,7 +978,6 @@ class Task:
                                     logging.info('[%d] Download skipped by user', self.task_id)
                                     if file_obj is not None and not file_obj.closed:
                                         await file_obj.close()
-                                    PT.remove_file(dest_path)
                                     self.report_received_bytes(-total_bytes_received)
                                     raise RuntimeError('Download skipped by user')
                                 bytes_received = len(chunk)
@@ -1007,7 +1017,6 @@ class Task:
                             # TODO: If download can be continued and size > 0,
                             #  remember that the file started downloading, and continue downloading
                             #  on next run instead of deleting it.
-                            PT.remove_file(dest_path)
                             self.report_received_bytes(-total_bytes_received)
                             total_bytes_received = 0
 

@@ -82,7 +82,7 @@ def log_activities_without_file(
         for course in database.get_stored_files()
         if course.id in online_course_ids
         for file in course.files
-        if file.view_logging_mod in opted_in_mods and not os.path.exists(file.saved_to)
+        if file.view_logging_mod in opted_in_mods and not os.path.isfile(file.saved_to)
     }
     if names:
         logging.info('Marked as done, but without a file: %s. %s', _join_names(names), RETRY_ADVICE)
@@ -93,7 +93,7 @@ def _join_names(module_names: set[str]) -> str:
 
 
 def _can_be_moved_locally(file: File) -> bool:
-    return bool(file.moved) and file.old_file is not None and os.path.exists(file.old_file.saved_to)
+    return bool(file.moved) and file.old_file is not None and os.path.isfile(file.old_file.saved_to)
 
 
 def _refusal_of_link(guard: MoodlePageGuard, file: File) -> MoodlePageRefusedError | None:

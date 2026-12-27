@@ -1,12 +1,17 @@
 """No request of a sync logs a view, and the opt in of the cookie mods opens a page only once."""
 
+import asyncio
 import logging
 import sqlite3
+from pathlib import Path
 
 import pytest
 from pytest_httpserver import HTTPServer
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.downloader.task import Task
+from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.view_logging import remove_files_that_would_log_a_view
 from moodle_dl.types import Course, File, MoodleURL
 from tests.conftest import changed_files, load_configured, sync
@@ -417,7 +422,8 @@ def test_cookies_of_another_moodle_never_reach_its_view_pages(workdir, moodle):
         assert other_moodle.log
 
 
-def test_yt_dlp_does_not_open_a_view_page_of_another_moodle_with_cookies(workdir, moodle, lecture_tool):
+@pytest.mark.parametrize('has_cookie', [True, False])
+def test_yt_dlp_opens_a_view_page_of_another_moodle_only_without_cookies(workdir, moodle, lecture_tool, has_cookie):
     with HTTPServer(host='localhost', port=0) as other_moodle:
         other_moodle.expect_request('/mod/page/view.php').respond_with_data('page', content_type='text/html')
         lecture_tool.clear_all_handlers()
@@ -427,12 +433,148 @@ def test_yt_dlp_does_not_open_a_view_page_of_another_moodle_with_cookies(workdir
         add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
         config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
         cookies = '# Netscape HTTP Cookie File\nlocalhost.local\tFALSE\t/\tFALSE\t2147483647\tMoodleSession\tsecret\n'
-        (workdir / 'Cookies.txt').write_text(cookies, encoding='utf-8')
+        if has_cookie:
+            (workdir / 'Cookies.txt').write_text(cookies, encoding='utf-8')
 
         sync(config, opts)
 
         assert lecture_tool.log
-        assert other_moodle.log == []
+        assert bool(other_moodle.log) is not has_cookie
+
+
+def run_while_yt_dlp_works(monkeypatch, action):
+    "Call action during the download of an activity, as another task or program would."
+    run_yt_dlp = Task._run_yt_dlp
+
+    async def run_with_action(task, *args):
+        action(task)
+        return await run_yt_dlp(task, *args)
+
+    monkeypatch.setattr(Task, '_run_yt_dlp', run_with_action)
+
+
+def test_failed_activity_does_not_delete_a_file_of_the_same_name(workdir, moodle, lecture_tool, monkeypatch):
+    moodle.pages['/mod/lti/launch.php'] = 'This tool is not supported'
+    add_course(moodle, activity(moodle, 501, 'lti', 'Skript.pdf'))
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    script = workdir / 'Linear Algebra' / 'Week 1' / 'Skript.pdf'
+    run_while_yt_dlp_works(monkeypatch, lambda _task: script.write_bytes(b'script'))
+
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    assert script.read_bytes() == b'script'
+
+
+def test_failed_activity_with_the_name_of_a_folder_is_reported_and_named(
+    workdir, moodle, lecture_tool, monkeypatch, caplog
+):
+    moodle.pages['/mod/lti/launch.php'] = 'This tool is not supported'
+    add_course(moodle, activity(moodle, 501, 'lti', '1. Vorlesung'))
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    folder = workdir / 'Linear Algebra' / 'Week 1' / '1. Vorlesung'
+    run_while_yt_dlp_works(monkeypatch, lambda _task: folder.mkdir())
+
+    _, failed = sync(config, opts)
+    with caplog.at_level(logging.INFO):
+        sync(config, opts)
+
+    assert len(failed) == 1
+    assert any('without a file: 1. Vorlesung' in record.getMessage() for record in caplog.records)
+
+
+def test_moved_activity_without_a_file_does_not_take_a_folder_along(workdir, moodle, lecture_tool):
+    moodle.pages['/mod/lti/launch.php'] = 'This tool is not supported'
+    lecture = activity(moodle, 501, 'lti', '1. Vorlesung')
+    add_course(moodle, lecture)
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    sync(config, opts)
+    folder = workdir / 'Linear Algebra' / 'Week 1' / '1. Vorlesung'
+    folder.mkdir()
+    add_course(moodle, lecture, section_name='Introduction')
+
+    sync(config, opts)
+
+    assert folder.is_dir()
+
+
+def test_video_survives_a_result_that_can_not_be_stored(workdir, moodle, lecture_tool, monkeypatch):
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+
+    def fail(*_):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(StateRecorder, 'finish_logged_view', fail)
+
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    assert videos(workdir) == [VIDEO]
+
+
+def test_finished_video_is_kept_if_another_one_of_the_page_fails(workdir, moodle, lecture_tool):
+    lecture_tool.clear_all_handlers()
+    lecture_tool.expect_request('/lti').respond_with_data(
+        '<html><title>Recording</title><video src="/lecture.mp4"></video><video src="/broken.mp4"></video></html>',
+        content_type='text/html',
+    )
+    lecture_tool.expect_request('/lecture.mp4').respond_with_data(VIDEO, content_type='video/mp4')
+    lecture_tool.expect_request('/broken.mp4').respond_with_data('gone', status=404)
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+
+    _, failed = sync(config, opts)
+
+    assert 'not download all videos' in str(failed[0].status.error)
+    (video,) = workdir.rglob('*.mp4')
+    (stored,) = changed_files(StateRecorder(config, opts).changes_to_notify())
+    assert stored.saved_to == str(video)
+
+
+def test_old_entries_of_an_activity_that_is_stored_are_not_restored(workdir, moodle, lecture_tool):
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    sync(config, opts)
+    database = StateRecorder(config, opts)
+    with sqlite3.connect(database.db_file) as connection:
+        columns = [row[1] for row in connection.execute('PRAGMA table_info(files)') if row[1] != 'file_id']
+        values = ', '.join({'deleted': '1', 'saved_to': "'/gone.mp4'"}.get(column, column) for column in columns)
+        connection.execute(f'INSERT INTO files ({", ".join(columns)}) SELECT {values} FROM files')
+    connection.close()
+
+    changes, _ = sync(config, opts)
+
+    (stored,) = changed_files(database.get_stored_files())
+    assert changed_files(changes) == []
+    assert stored.saved_to.endswith('.mp4') and stored.saved_to != '/gone.mp4'
+
+
+def test_marking_as_done_does_not_lose_track_of_a_moved_file(workdir, moodle, lecture_tool):
+    lecture = activity(moodle, 501, 'lti', 'Lecture recording')
+    add_course(moodle, lecture)
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    sync(config, opts)
+    add_course(moodle, lecture, section_name='Introduction')
+    database = StateRecorder(config, opts)
+
+    changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
+    FakeDownloadService(changes, config, opts, database).run()
+
+    (stored,) = changed_files(database.get_stored_files())
+    assert stored.section_name == 'Introduction'
+    assert Path(stored.saved_to).read_bytes() == VIDEO
+
+
+@pytest.mark.parametrize('answer', [{'key': 'fakekey'}, {'key': 'fakekey', 'autologinurl': None}, []])
+def test_unusable_autologin_answer_does_not_stop_the_sync(workdir, moodle, answer):
+    moodle.ws['tool_mobile_get_autologin_key'] = answer
+    add_course(moodle, url_activity(moodle, 505, 'Link', 'https://example.invalid/'))
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True}, write_url_link=True)
+
+    sync(config, opts)
+
+    assert list(workdir.rglob('Link.url'))
 
 
 @pytest.mark.parametrize('value', ['true', 1, None, []])

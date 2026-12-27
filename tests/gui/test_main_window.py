@@ -15,9 +15,11 @@ from PySide6.QtCore import QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
 from moodle_dl.config import view_logging_option  # noqa: E402
+from moodle_dl.database import StateRecorder  # noqa: E402
+from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
-from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING  # noqa: E402
-from tests.conftest import make_opts, write_config  # noqa: E402
+from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
+from tests.conftest import load_configured, make_opts, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -129,3 +131,27 @@ def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot,
     assert saved['download_kalvidres_and_log_view'] is True
     assert saved['download_lti_and_log_view'] is False
     assert saved['download_helixmedia_and_log_view'] is False
+
+
+def test_activity_whose_download_failed_is_listed_under_missing_files(qtbot, fake_moodle, workdir):
+    config, opts = load_configured(workdir, fake_moodle)
+    file = File(
+        module_id=501,
+        section_name='Week 1',
+        section_id=11,
+        module_name='Lecture recording',
+        content_filepath='/',
+        content_filename='Lecture recording',
+        content_fileurl='https://moodle.invalid/mod/lti/view.php?id=501',
+        content_filesize=0,
+        content_timemodified=0,
+        module_modname='cookie_mod-lti',
+        content_type='cookie_mod',
+        content_isexternalfile=True,
+    )
+    StateRecorder(config, opts).start_logged_view(file, 303, 'Databases')
+    dialog = DatabaseManagementDialog(config, opts)
+    qtbot.addWidget(dialog)
+
+    qtbot.waitUntil(lambda: dialog.tree.topLevelItemCount() == 1, timeout=WAIT_MS)
+    assert dialog.tree.topLevelItem(0).child(0).text(0) == 'Lecture recording'

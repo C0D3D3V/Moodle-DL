@@ -59,6 +59,14 @@ class CookieHandler:
         return False
 
     def check_and_fetch_cookies(self, privatetoken: str, userid: str) -> bool:
+        "Return whether there is a valid cookie. A problem with it is logged and never stops the run."
+        try:
+            return self._check_and_fetch_cookies(privatetoken, userid)
+        except ConnectionError as err:
+            logging.warning('The Moodle cookie could not be checked or fetched: %s', err)
+            return False
+
+    def _check_and_fetch_cookies(self, privatetoken: str, userid: str) -> bool:
         if os.path.exists(self.cookies_path):
             if self.test_cookies():
                 logging.debug('Cookies are still valid')
@@ -76,16 +84,14 @@ class CookieHandler:
 
         autologin_key = self.fetch_autologin_key(privatetoken)
 
-        if autologin_key is None:
+        if not isinstance(autologin_key, dict) or not autologin_key.get('autologinurl'):
             logging.debug('Failed to download autologin key!')
             return False
 
         logging.info('Downloading cookies')
 
         post_data = {'key': autologin_key.get('key', ''), 'userid': userid}
-        url = autologin_key.get('autologinurl', '')
-
-        self.client.post_URL(url, post_data, self.cookies_path)
+        self.client.post_URL(autologin_key['autologinurl'], post_data, self.cookies_path)
 
         if self.test_cookies():
             return True

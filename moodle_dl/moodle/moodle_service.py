@@ -125,6 +125,7 @@ class MoodleService:
         core_handler = CoreHandler(request_helper)
         user_id, version = self.get_user_id_and_version(core_handler)
 
+        self.config.report_invalid_view_logging_options()
         view_logging_mods = self.config.get_view_logging_mods()
         are_cookies_valid = False
         if self.config.get_download_also_with_cookie() or view_logging_mods:

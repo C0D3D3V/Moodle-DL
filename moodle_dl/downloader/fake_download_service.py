@@ -37,7 +37,12 @@ class FakeDownloadService:
         # save files, that should be saved
         for course in self.courses:
             for file in course.files:
-                if file.deleted is False:
+                if file.moved and os.path.exists(file.old_file.saved_to):
+                    # Nothing is moved on disk here, so the file stays where it is.
+                    file.saved_to = file.old_file.saved_to
+                    self.database.save_file(file, course.id, course.fullname)
+
+                elif file.deleted is False:
                     save_destination = Task.gen_path(self.config.get_download_path(), course, file)
                     filename = PT.to_valid_name(file.content_filename, is_file=True)
 

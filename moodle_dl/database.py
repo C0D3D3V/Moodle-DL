@@ -1,5 +1,4 @@
 import logging
-import os
 import sqlite3
 import time
 from collections.abc import Iterable
@@ -653,9 +652,7 @@ class StateRecorder:
             conn.close()
 
     def save_file(self, file: File, course_id: int, course_fullname: str):
-        if file.deleted:
-            self.delete_file(file, course_id, course_fullname)
-        elif file.modified:
+        if file.modified:
             self.modifie_file(file, course_id, course_fullname)
         elif file.moved:
             self.move_file(file, course_id, course_fullname)
@@ -678,10 +675,15 @@ class StateRecorder:
         would be a new activity, and its page would be opened once more.
         """
         with self._transaction() as cursor:
+            # Older versions downloaded such an activity again, so it can have several deleted entries and a stored one.
             cursor.executemany(
                 """UPDATE files SET deleted = 0, notified = 1
-                WHERE content_type = 'cookie_mod' AND deleted = 1 AND moved = 0 AND modified = 0 AND module_id = ?;""",
-                [(module_id,) for module_id in online_module_ids],
+                WHERE file_id = (
+                    SELECT MAX(file_id) FROM files
+                    WHERE content_type = 'cookie_mod' AND moved = 0 AND modified = 0 AND module_id = :module_id
+                    HAVING MIN(deleted) = 1
+                );""",
+                [{'module_id': module_id} for module_id in online_module_ids],
             )
 
     def start_logged_view(self, file: File, course_id: int, course_fullname: str):
@@ -696,12 +698,14 @@ class StateRecorder:
             file.file_id = cursor.lastrowid
 
     def finish_logged_view(self, file: File):
-        "The download that began with start_logged_view() is complete and can be reported."
+        "The download that began with start_logged_view() has a result that can be reported."
         with self._transaction() as cursor:
             cursor.execute(
                 'UPDATE files SET saved_to = ?, time_stamp = ?, notified = 0 WHERE file_id = ?;',
                 (file.saved_to, int(time.time()), file.file_id),
             )
+            if cursor.rowcount != 1:
+                raise ValueError(f'{file.module_name!r} has no entry from start_logged_view()')
 
     def new_file(self, file: File, course_id: int, course_fullname: str):
         # saves a file to index
@@ -722,7 +726,7 @@ class StateRecorder:
                         data = {'course_id': course.id, 'course_fullname': course.fullname}
                         data.update(file.getMap())
                         # A download that never succeeded is no deleted file worth a message.
-                        is_known_to_user = file.view_logging_mod is None or os.path.exists(file.saved_to)
+                        is_known_to_user = file.view_logging_mod is None or file.saved_to != ''
                         data['notified'] = 0 if is_known_to_user else 1
 
                         cursor.execute(
@@ -753,19 +757,6 @@ class StateRecorder:
                     """,
                     data,
                 )
-
-    def delete_file(self, file: File, course_id: int, course_fullname: str):
-        with self._transaction() as cursor:
-            data = {'course_id': course_id, 'course_fullname': course_fullname}
-            data.update(file.getMap())
-
-            cursor.execute(
-                """UPDATE files
-                SET notified = 0, deleted = 1, time_stamp = :time_stamp
-                WHERE file_id = :file_id;
-                """,
-                data,
-            )
 
     def move_file(self, file: File, course_id: int, course_fullname: str):
         with self._transaction() as cursor:

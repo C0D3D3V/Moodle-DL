@@ -1,0 +1,65 @@
+"""A failed task deletes only files it created itself."""
+
+from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.task import Task
+from tests.conftest import changed_files, load_configured, sync
+from tests.fake_moodle import resource_module, section
+
+PDF = b'%PDF-1.4 notes\n'
+
+
+def add_module(site, module, section_name='Week 1'):
+    site.ws['core_enrol_get_users_courses'] = []
+    site.add_course(101, 'Linear Algebra', [section(11, section_name, [module])])
+
+
+def test_failed_link_does_not_delete_a_file_that_took_its_name(workdir, fake_moodle, monkeypatch):
+    link = resource_module(501, 'Skript.pdf', 'https://example.invalid/x', 'Skript.pdf', 0, 1)
+    link['modname'] = 'index_mod-test'
+    add_module(fake_moodle, link)
+    config, opts = load_configured(workdir, fake_moodle)
+    script = workdir / 'Linear Algebra' / 'Week 1' / 'Skript.pdf'
+
+    async def fail_after_another_task_used_the_name(*_):
+        script.write_bytes(PDF)
+        raise ConnectionError('gone')
+
+    monkeypatch.setattr(Task, 'get_head_infos', fail_after_another_task_used_the_name)
+
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    assert script.read_bytes() == PDF
+
+
+def test_failed_download_leaves_no_incomplete_file(workdir, fake_moodle):
+    url = f'{fake_moodle.base_url}webservice/pluginfile.php/1/gone.pdf'
+    add_module(fake_moodle, resource_module(501, 'Notes', url, 'gone.pdf', 9, 1))
+    config, opts = load_configured(workdir, fake_moodle)
+
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    assert [path for path in (workdir / 'Linear Algebra').rglob('*') if path.is_file()] == []
+    assert changed_files(StateRecorder(config, opts).get_stored_files()) == []
+
+
+def test_moved_file_is_not_deleted_by_a_later_error(workdir, fake_moodle, monkeypatch):
+    url = fake_moodle.add_file('42/mod_resource/content/1/notes.pdf', PDF)
+    module = resource_module(501, 'Notes', url, 'notes.pdf', len(PDF), 1)
+    add_module(fake_moodle, module)
+    config, opts = load_configured(workdir, fake_moodle)
+    sync(config, opts)
+    add_module(fake_moodle, module, section_name='Introduction')
+    move_old_file = Task.move_old_file
+
+    def fail_after_the_move(task):
+        move_old_file(task)
+        raise OSError('database is locked')
+
+    monkeypatch.setattr(Task, 'move_old_file', fail_after_the_move)
+
+    sync(config, opts)
+
+    (notes,) = workdir.rglob('notes.pdf')
+    assert notes.read_bytes() == PDF

@@ -352,7 +352,7 @@ class RequestHelper:
     def log_failed_request(self, url: str, data: Dict):
         if data is not None and isinstance(data, dict):
             data = data.copy()
-            for censor in ['privatetoken', 'password', 'wstoken']:
+            for censor in ['privatetoken', 'password', 'wstoken', 'key']:
                 if censor in data:
                     data[censor] = 'censored'
         logging.debug('Details about the failed request:\nURL: %s\nBody: %s', url, data)
