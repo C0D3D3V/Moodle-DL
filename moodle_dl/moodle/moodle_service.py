@@ -14,6 +14,7 @@ from moodle_dl.moodle.mods import (
     get_all_mods_classes,
     get_mod_plurals,
 )
+from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.view_logging import (
@@ -140,7 +141,14 @@ class MoodleService:
         courses = self.get_courses_list(core_handler, user_id)
 
         core_contents = await core_handler.async_load_core_contents(courses)
-        mods = get_all_mods(request_helper, version, user_id, database.get_last_timestamp_per_mod_module(), self.config)
+        mods = get_all_mods(
+            request_helper,
+            version,
+            user_id,
+            database.get_last_timestamp_per_mod_module(),
+            self.config,
+            RememberedAnswers(request_helper, version, user_id, database.db_file),
+        )
         fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
 
         logging.debug('Combine API results...')

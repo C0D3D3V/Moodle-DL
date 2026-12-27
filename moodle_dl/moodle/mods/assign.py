@@ -11,6 +11,8 @@ class AssignMod(MoodleMod):
     MOD_NAME = 'assign'
     MOD_PLURAL_NAME = 'assignments'
     MOD_MIN_VERSION = 2012120300  # 2.4
+    # What core_course_check_updates calls the changes that matter for a submission, its feedback and its grade
+    SUBMISSION_AREAS = ('configuration', 'submissions', 'grades', 'gradeitems', 'outcomes')
 
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
@@ -54,6 +56,7 @@ class AssignMod(MoodleMod):
 
             result[assign.get('cmid', 0)] = {
                 'id': assign.get('id', 0),
+                'module_id': assign.get('cmid', 0),
                 'name': assign.get('name', ''),
                 'timemodified': assign.get('timemodified', 0),
                 'files': assign_files,
@@ -71,6 +74,7 @@ class AssignMod(MoodleMod):
         if self.version < 2016052300:  # 3.1
             return
 
+        await self.remembered_answers.fetch_changes(assignments, self.SUBMISSION_AREAS)
         await self.run_async_load_function_on_mod_entries(assignments, self.load_submissions)
 
     async def add_foreign_submissions(self, assignments: dict[int, dict[int, dict]]):
@@ -167,20 +171,42 @@ class AssignMod(MoodleMod):
     async def load_submissions(self, assign: dict):
         "Fetches for a given assign module the submissions"
         data = {'userid': self.user_id, 'assignid': assign.get('id', 0)}
-        submission = await self.client.async_post('mod_assign_get_submission_status', data)
+        try:
+            # Logs a view if the answer contains feedback
+            submission = await self.remembered_answers.fetch(
+                assign['module_id'],
+                'mod_assign_get_submission_status',
+                data,
+                can_change_unreported=self._can_change_unreported,
+            )
+        except RequestRejectedError as err:
+            logging.warning('The submission of assignment "%s" could not be loaded: %s', assign.get('name', ''), err)
+            return
         assign['files'] += self._get_files_of_submission(submission)
+
+    @staticmethod
+    def _can_change_unreported(submission: dict) -> bool:
+        """
+        Moodle reports neither that a hidden grade becomes visible nor that another member of the group changed the
+        submission. Without feedback in the answer, the call logs no view.
+        """
+        if submission.get('feedback'):
+            return False
+        last_attempt = submission.get('lastattempt') or {}
+        is_graded = last_attempt.get('gradingstatus') not in (None, '', 'notgraded', 'notmarked')
+        return is_graded or bool(last_attempt.get('teamsubmission'))
 
     def _get_files_of_submission(self, submission: dict) -> list[dict]:
         result = []
         # get own submission
-        last_attempt = submission.get('lastattempt', {})
-        last_submission = last_attempt.get('submission', {})
-        last_team_submission = last_attempt.get('teamsubmission', {})
+        last_attempt = submission.get('lastattempt') or {}
+        last_submission = last_attempt.get('submission') or {}
+        last_team_submission = last_attempt.get('teamsubmission') or {}
         # We could also extract previous attempts, but for now we are only interested in last attempt
         # Multiple attempts on assignments are very raw and therefore not implemented yet
 
         # get teachers feedback
-        feedback = submission.get('feedback', {})
+        feedback = submission.get('feedback') or {}
 
         base_file_path = '/submissions/'
         result += self._get_files_of_plugins(last_submission, base_file_path)

@@ -4,6 +4,7 @@ import math
 from abc import ABCMeta, abstractmethod
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
@@ -26,10 +27,12 @@ class MoodleMod(metaclass=ABCMeta):
         user_id: int,
         last_timestamps: dict[str, dict[int, int]],
         config: ConfigHelper,
+        remembered_answers: RememberedAnswers,
     ):
         """
         @param last_timestamps: A Dict per mod of timestamps per course module id,
                                 prevents downloading older content of a corse module
+        @param remembered_answers: For functions that log a view, so that they are only called after a change
         """
 
         self.client = request_helper
@@ -37,6 +40,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.user_id = user_id
         self.last_timestamps = last_timestamps
         self.config = config
+        self.remembered_answers = remembered_answers
 
     @classmethod
     @abstractmethod

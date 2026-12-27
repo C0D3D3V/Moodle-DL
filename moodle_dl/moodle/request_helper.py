@@ -4,7 +4,8 @@ import logging
 import os
 import sys
 import urllib
-from time import sleep
+from email.utils import parsedate_to_datetime
+from time import sleep, time
 from typing import Any
 
 import aiohttp
@@ -150,6 +151,13 @@ class RequestHelper:
         @param data: The optional data is added to the POST body.
         @return: The JSON response returned by the Moodle system, already checked for errors..
         """
+        answer, _ = await self.async_post_with_server_time(function, data, timeout)
+        return answer
+
+    async def async_post_with_server_time(
+        self, function: str, data: dict[str, str] = None, timeout: int = 60
+    ) -> tuple[dict, int]:
+        "Like async_post(), and also returns when the server answered (Unix seconds of its own clock)."
 
         if self.token is None:
             raise ValueError('The required token is not set!')
@@ -177,6 +185,7 @@ class RequestHelper:
                         raise_for_status=True,
                     ) as resp:
                         resp_json = replace_lone_surrogates(await resp.json())
+                        server_time = self._parse_server_time(resp.headers.get('Date'))
                     self.check_json_for_moodle_error(resp_json, url, data)
                     self.log_response(function, data, str(resp.url), resp_json)
                     break
@@ -204,7 +213,15 @@ class RequestHelper:
                         continue
                     raise ConnectionError(f"Connection error: {req_err}") from None
 
-        return resp_json
+        return resp_json, server_time
+
+    @staticmethod
+    def _parse_server_time(date_header: str | None) -> int:
+        "The local time stands in for a missing or invalid header."
+        try:
+            return int(parsedate_to_datetime(date_header).timestamp())
+        except (TypeError, ValueError, OverflowError):
+            return int(time())
 
     def post(self, function: str, data: dict[str, str] = None, timeout: int = 60) -> dict:
         """
