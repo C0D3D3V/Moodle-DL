@@ -1,23 +1,12 @@
 """Run the real `moodle-dl` entry point in a subprocess, as a user or a cron job would."""
 
-import subprocess
-import sys
+import pytest
 
 from moodle_dl.version import __version__
-from tests.conftest import write_config
+from tests.conftest import run_cli, write_config
 from tests.fake_moodle import resource_module, section
 
 PDF = b'%PDF-1.4 exercise sheet\n'
-
-
-def run_cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, '-c', 'from moodle_dl.main import main; main()', *args],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
 
 
 def test_version():
@@ -76,3 +65,23 @@ def test_without_downloading_files_writes_nothing_to_disk(fake_moodle, workdir):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (workdir / 'Analysis I' / 'Exercises' / 'sheet02.pdf').exists()
+
+
+@pytest.mark.parametrize('content', ['[]', '{"token": '])
+def test_broken_config_is_reported_without_a_traceback(workdir, content):
+    (workdir / 'config.json').write_text(content, encoding='utf-8')
+
+    result = run_cli('--path', str(workdir))
+
+    assert result.returncode != 0
+    assert 'config.json' in result.stderr
+    assert 'Traceback' not in result.stderr
+    assert '--init' not in result.stderr
+
+
+def test_saved_verbose_logs_as_much_as_the_flag(fake_moodle, workdir):
+    write_config(workdir, fake_moodle, verbose=True)
+
+    result = run_cli('--path', str(workdir))
+
+    assert 'POST /webservice/rest/server.php' in result.stderr

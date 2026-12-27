@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.always_skip import remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.mods import (
@@ -17,6 +18,7 @@ from moodle_dl.moodle.mods import (
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
+from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import determine_ext, is_base_64
 
 
@@ -101,13 +103,16 @@ class MoodleService:
             core_handler.version = version
         return user_id, version
 
-    async def fetch_state(self, database: StateRecorder) -> List[Course]:
+    async def fetch_state(self, database: StateRecorder, keep_always_skipped: bool = False) -> List[Course]:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not change the known state, nor does it download the files.
+        It applies restricted_filenames to all file names built from now on, also those of the later download.
+        @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
         """
         logging.debug('Fetching current Moodle state...')
+        PT.restricted_filenames = self.config.get_restricted_filenames()
         token = self.config.get_token()
         privatetoken = self.config.get_privatetoken()
         moodle_url = self.config.get_moodle_URL()
@@ -136,6 +141,8 @@ class MoodleService:
         changes = database.changes_of_new_version(courses)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, cookie_handler, courses)
+        if not keep_always_skipped:
+            changes = remove_always_skipped_files(changes, self.config.get_always_skip_files())
 
         return changes
 
@@ -229,7 +236,7 @@ class MoodleService:
                     # Filter Files that requiere a Cookie
                     and (download_also_with_cookie or (not file.module_modname.startswith('cookie_mod-')))
                     # Exclude files whose file extension is blacklisted
-                    and (determine_ext(file.content_filename) not in exclude_file_extensions)
+                    and (determine_ext(file.content_filename).lower() not in exclude_file_extensions)
                     # Exclude files that are in excluded sections
                     and (MoodleService.should_download_section(file.section_id, course.excluded_sections))
                     # Exclude files that are bigger than max_file_size

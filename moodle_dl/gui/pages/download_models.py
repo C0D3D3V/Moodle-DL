@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QStyleOptionButton,
 )
 
+from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.types import Course, TaskState
 from moodle_dl.utils import format_bytes
 
@@ -126,29 +127,23 @@ class PreviewTableModel(QAbstractTableModel):
         # User-facing header labels are translated here so they re-translate via self.tr.
         self._headers = ['', '#', self.tr('Filename'), self.tr('Course'), self.tr('Size'), self.tr('Status')]
         self._entries = []  # list of (course, file, row_index)
-        self._always_skip = set()
         self._selected = set()  # row indices currently checked
         self._always_skipped_rows = set()  # row indices of always-skipped entries
 
-    @staticmethod
-    def file_key(course, file) -> str:
-        """Stable identity key for a file across sessions."""
-        return f'{course.id}::{file.module_id}::{file.content_filepath}::{file.content_filename}'
-
-    def set_data(self, courses, always_skip_keys) -> None:
+    def set_data(self, courses, always_skip_files) -> None:
         """Populate the model from courses. Filters out deleted files."""
         self.beginResetModel()
-        self._always_skip = set(always_skip_keys)
         self._entries = []
         self._selected.clear()
         self._always_skipped_rows.clear()
         idx = 0
         for course in courses:
+            skipped_ids = {id(file) for file in find_always_skipped_files(course, always_skip_files)}
             for f in course.files:
                 if not f.deleted:
                     row = len(self._entries)
                     self._entries.append((course, f, idx))
-                    if self.file_key(course, f) in self._always_skip:
+                    if id(f) in skipped_ids:
                         self._always_skipped_rows.add(row)
                     idx += 1
         self.endResetModel()
@@ -257,36 +252,25 @@ class PreviewTableModel(QAbstractTableModel):
         """Batch-remove multiple rows."""
         if not rows:
             return
-        to_remove = set(rows)
+        kept_rows = [row for row in range(len(self._entries)) if row not in set(rows)]
         self.beginResetModel()
-        self._entries = [e for i, e in enumerate(self._entries) if i not in to_remove]
+        self._entries = [self._entries[row] for row in kept_rows]
         self._selected.clear()
-        self._always_skipped_rows.clear()
-        for i, (course, file, _) in enumerate(self._entries):
-            if self.file_key(course, file) in self._always_skip:
-                self._always_skipped_rows.add(i)
+        self._always_skipped_rows = {
+            new_row for new_row, old_row in enumerate(kept_rows) if old_row in self._always_skipped_rows
+        }
         self.endResetModel()
 
     def mark_always_skipped(self, rows) -> None:
         """Mark rows as always-skipped (visual only; the caller persists the config)."""
-        for row in rows:
-            entry = self.get_entry(row)
-            if entry:
-                key = self.file_key(entry[0], entry[1])
-                self._always_skip.add(key)
-                self._always_skipped_rows.add(row)
-                self._selected.discard(row)
+        self._always_skipped_rows |= set(rows)
+        self._selected -= set(rows)
         if self._entries:
             self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1, self.columnCount() - 1))
 
     def unmark_always_skipped(self, rows) -> None:
         """Restore rows from always-skipped state."""
-        for row in rows:
-            entry = self.get_entry(row)
-            if entry:
-                key = self.file_key(entry[0], entry[1])
-                self._always_skip.discard(key)
-                self._always_skipped_rows.discard(row)
+        self._always_skipped_rows -= set(rows)
         if self._entries:
             self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1, self.columnCount() - 1))
 
@@ -319,10 +303,6 @@ class PreviewTableModel(QAbstractTableModel):
         if 0 <= row < len(self._entries):
             return self._entries[row]
         return None
-
-    def get_always_skip_keys(self):
-        """Return the current set of always-skip keys."""
-        return set(self._always_skip)
 
 
 # ---------------------------------------------------------------------------

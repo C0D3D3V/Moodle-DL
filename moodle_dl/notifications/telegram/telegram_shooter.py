@@ -2,6 +2,7 @@ import urllib
 
 from requests.exceptions import RequestException
 
+from moodle_dl.logging_setup import censor_in_logs
 from moodle_dl.utils import SslHelper
 
 
@@ -13,14 +14,17 @@ class TelegramShooter:
         'Content-Type': 'application/x-www-form-urlencoded',
     }
 
+    API_URL = 'https://api.telegram.org'
+
     def __init__(self, telegram_token: str, telegram_chatid: str):
-        self.telegram_token = telegram_token
+        self.telegram_token = telegram_token.strip()
         self.telegram_chatid = telegram_chatid
+        censor_in_logs(self.telegram_token)
 
     def send(self, message: str):
         payload = {'chat_id': self.telegram_chatid, 'text': message, 'parse_mode': 'HTML'}
 
-        url = f'https://api.telegram.org/bot{self.telegram_token}/sendMessage'
+        url = f'{self.API_URL}/bot{self.telegram_token}/sendMessage'
         data_urlencoded = urllib.parse.urlencode(payload)
 
         session = SslHelper.custom_requests_session(
@@ -29,7 +33,8 @@ class TelegramShooter:
         try:
             response = session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=60)
         except RequestException as error:
-            raise ConnectionError(f"Connection error: {str(error)}") from None
+            # The text of a request error contains the URL, and with it the bot token.
+            raise ConnectionError(f'Telegram is not reachable ({type(error).__name__})') from None
 
         self._check_errors(response)
 
@@ -61,7 +66,7 @@ class TelegramShooter:
             raise RuntimeError(
                 'An Unexpected Error occurred while trying'
                 + ' to parse the json response! Telegram'
-                + f' response: {response.read()}.\nError: {error}'
+                + f' response: {response.text}.\nError: {error}'
             ) from error
         # Check for known errors
         if "ok" in response_extracted:

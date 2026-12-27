@@ -1,5 +1,4 @@
 import logging
-import traceback
 from typing import List
 
 from moodle_dl.downloader.task import Task
@@ -14,45 +13,30 @@ from moodle_dl.types import Course
 
 
 class MailService(NotificationService):
-    def _is_configured(self) -> bool:
-        # Checks if the sending of emails has been configured.
-        try:
-            self.config.get_property('mail')
-            return True
-        except ValueError:
-            logging.debug('Mail-Notifications not configured, skipping.')
-            return False
+    CHANNEL = 'mail'
+    REQUIRED_KEYS = ('sender', 'server_host', 'server_port', 'target')
 
     def _send_mail(self, subject, mail_content: (str, {str: str})):
         """
         Sends an email
         """
-        if not self._is_configured():
-            return
+        logging.info('Sending Notification via Mail...')
 
-        mail_cfg = self.config.get_property('mail')
-
-        try:
-            logging.info('Sending Notification via Mail...')
-
-            mail_shooter = MailShooter(
-                mail_cfg['sender'],
-                mail_cfg['server_host'],
-                int(mail_cfg['server_port']),
-                mail_cfg['username'],
-                mail_cfg['password'],
-            )
-            mail_shooter.send(mail_cfg['target'], subject, mail_content[0], mail_content[1])
-        except BaseException as e:
-            logging.error('While sending notification:\n%s', traceback.format_exc(), extra={'exception': e})
-            raise e  # to be properly notified via Sentry
+        mail_shooter = MailShooter(
+            self.channel_config['sender'],
+            self.channel_config['server_host'],
+            int(self.channel_config['server_port']),
+            self.channel_config.get('username', ''),
+            self.channel_config.get('password', ''),
+        )
+        mail_shooter.send(self.channel_config['target'], subject, mail_content[0], mail_content[1])
 
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
         """
         Sends out a notification email about the downloaded changes.
         @param changes: A list of changed courses with changed files.
         """
-        if not self._is_configured():
+        if not self.is_configured():
             return
 
         mail_content = create_full_moodle_diff_mail(changes)
@@ -68,12 +52,7 @@ class MailService(NotificationService):
         Sends out an error mail if configured to do so.
         @param error_description: The error object.
         """
-        if not self._is_configured():
-            return
-
-        mail_cfg = self.config.get_property('mail')
-
-        if not mail_cfg.get('send_error_msg', True):
+        if not self._sends_error_reports():
             return
 
         mail_content = create_full_error_mail(error_description)
@@ -84,12 +63,7 @@ class MailService(NotificationService):
         Sends out an mail with all failed download if configured to send out error messages.
         @param failed_downloads: A list of failed Tasks.
         """
-        if not self._is_configured():
-            return
-
-        mail_cfg = self.config.get_property('mail')
-
-        if not mail_cfg.get('send_error_msg', True):
+        if not self._sends_error_reports():
             return
 
         mail_content = create_full_failed_downloads_mail(failed_downloads)

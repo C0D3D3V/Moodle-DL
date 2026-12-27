@@ -83,7 +83,7 @@ class NotificationsWizard:
                     'send_error_msg': do_send_error_msg,
                 }
 
-                self.config.set_property('mail', mail_cfg)
+                self.config.update_notification_config('mail', mail_cfg)
 
     def interactively_configure_telegram(self) -> None:
         "Guides the user through the configuration of the telegram notification."
@@ -132,7 +132,7 @@ class NotificationsWizard:
                     'send_error_msg': do_send_error_msg,
                 }
 
-                self.config.set_property('telegram', telegram_cfg)
+                self.config.update_notification_config('telegram', telegram_cfg)
 
     def interactively_configure_discord(self) -> None:
         "Guides the user through the configuration of the discord notification."
@@ -152,8 +152,8 @@ class NotificationsWizard:
                 print('Testing Dicord-Config...')
 
                 try:
-                    discord_shooter = DiscordShooter(webhook_urls)
-                    discord_shooter.send_msg('This is a test message from moodle-dl!')
+                    for webhook_url in webhook_urls:
+                        DiscordShooter(webhook_url).send_msg('This is a test message from moodle-dl!')
 
                 except (ConnectionError, RuntimeError, RequestRejectedError) as e:
                     print(f'Error while sending the test message: {str(e)}')
@@ -169,7 +169,7 @@ class NotificationsWizard:
 
                 discord_cfg = {'webhook_urls': webhook_urls}
 
-                self.config.set_property('discord', discord_cfg)
+                self.config.update_notification_config('discord', discord_cfg)
 
     def interactively_configure_ntfy(self) -> None:
         "Guides the user through the configuration of the ntfy notification."
@@ -206,11 +206,9 @@ class NotificationsWizard:
                     )
                     config_valid = True
 
-                ntfy_cfg = {'topic': topic}
-                if server:
-                    ntfy_cfg['server'] = server
+                ntfy_cfg = {'topic': topic, 'server': server or ''}
 
-                self.config.set_property('ntfy', ntfy_cfg)
+                self.config.update_notification_config('ntfy', ntfy_cfg)
 
     def interactively_configure_xmpp(self) -> None:
         "Guides the user through the configuration of the xmpp notification."
@@ -260,4 +258,4 @@ class NotificationsWizard:
                     'send_error_msg': do_send_error_msg,
                 }
 
-                self.config.set_property('xmpp', xmpp_cfg)
+                self.config.update_notification_config('xmpp', xmpp_cfg)

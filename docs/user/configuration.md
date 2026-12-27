@@ -2,12 +2,47 @@
 
 The easiest way to configure Moodle-DL is the GUI (`moodle-dl --gui`). On the command line almost everything can be changed with a wizard: run `moodle-dl -c` in the folder that holds the configuration file.
 
-This page lists the options by hand. It does not yet cover every key the code reads (for example `course_filter_mode`, `dont_download_course_ids`, `always_skip_files`, and the ntfy and xmpp blocks).
+This page lists the options by hand. It does not yet cover every key the code reads (for example `course_filter_mode`, `dont_download_course_ids`, and the ntfy and xmpp blocks).
 
 - To change the mail settings use `moodle-dl -cm`
 - To change the telegram settings use `moodle-dl -ct`
 - To generate a new token use `moodle-dl -nt`
 - To initiate the configuration use `moodle-dl -i`
+
+## If config.json cannot be read
+
+A typing mistake in `config.json` makes the whole file unreadable. The next time Moodle-DL saves settings, it first
+copies that file to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
+repair it and rename it back, or delete it.
+
+## Settings that also exist as a command line flag
+
+The GUI saves these settings in `config.json`, and they apply to every run: GUI, command line, cron and Docker.
+A flag on the command line wins over the saved value for that run. Without both, the default is used.
+Saved numbers are limited to what the GUI offers: 50 API calls, 50 downloads, 32 yt-dlp downloads and a chunk
+size of 10485760 bytes.
+
+| Key | Flag | Default |
+|---|---|---|
+| `max_parallel_api_calls` | `--max-parallel-api-calls` | 10 |
+| `max_parallel_downloads` | `--max-parallel-downloads` | 5 |
+| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32) |
+| `download_chunk_size` (bytes) | `--download-chunk-size` | 102400 |
+| `allow_insecure_ssl` | `--allow-insecure-ssl`, `--no-allow-insecure-ssl` | false |
+| `use_all_ciphers` | `--use-all-ciphers`, `--no-use-all-ciphers` | false |
+| `skip_cert_verify` | `--skip-cert-verify`, `--no-skip-cert-verify` | false |
+| `verbose` | `--verbose`, `--no-verbose` (`--quiet` also wins over the saved value) | false |
+
+## Files that are always skipped
+
+"Always Skip Selected" on the Download page of the GUI adds a file to `always_skip_files`. No run downloads
+these files. The Download page shows them greyed out, and a right click restores them. Each entry has the form
+`<course id>::<module id>::<content type>::<folder in the module>::<file name>`, for example
+`202::601::file::/::sheet01.pdf`. Older entries without the content type keep working. If a description and a
+file of the same module share such an entry, it skips the file and can also skip the description. Restore the
+file and skip it again to get an exact entry.
+
+## Example
 
 A complete `config.json` can look like this:
 
@@ -37,7 +72,7 @@ A complete `config.json` can look like this:
             "https://discord.com/api/webhooks/ANOTHER_CHANNEL/ANOTHER_TOKEN"
         ]
     },
-    "sentry_dsn": "https://5255f8d83fabc4abaea979dea0294030@sentry.io/135128",
+    "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID",
     "mail": {
         "sender": "yourmail@provider.de",
         "server_host": "smtp.provider.de",
@@ -160,7 +195,7 @@ The following snippet provides the above config file with comments for each opti
             "https://discord.com/api/webhooks/ANOTHER_CHANNEL/ANOTHER_TOKEN"
         ]
     },
-    "sentry_dsn": "https://5255f8d83fabc4abaea979dea0294030@sentry.io/135128", # ?
+    "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID", # optional, your own Sentry project that receives error reports
     "mail": { # information needed to send emails
         "sender": "yourmail@provider.de",
         "server_host": "smtp.provider.de",
@@ -235,7 +270,7 @@ The following snippet provides the above config file with comments for each opti
     "yt_dlp_options": { # further options for the YouTube downloader. 
         "noplaylist": true # can be true or false. If a link points to a YouTube playlist, this option determines whether to download the whole playlist. 
     },
-    "exclude_file_extensions": [ # specifies which files to be not downloaded by the moodle downloader
+    "exclude_file_extensions": [ # specifies which files to be not downloaded by the moodle downloader, with or without a leading dot, upper and lower case are the same
         "png",
         "mkv"
     ],

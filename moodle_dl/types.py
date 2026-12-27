@@ -280,6 +280,8 @@ class MoodleDlOpts:
     log_to_file: bool
     log_file_path: str
     gui: bool
+    # The run options given as a flag. They win over the values saved in config.json.
+    command_line_options: Dict[str, Any] = field(default_factory=dict)
 
 
 class TaskState(Enum):

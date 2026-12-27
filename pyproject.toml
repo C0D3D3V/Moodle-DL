@@ -32,7 +32,7 @@ dependencies = [
     "html2text>=2020.1.16",
     "readchar>=4.0.3",
     "requests>=2.24.0",
-    "sentry_sdk>=0.13.5",
+    "sentry_sdk>=2.0.0",
     "xmpppy>=0.7.1",
     "yt_dlp>=2024.3.10",
 ]
@@ -119,10 +119,13 @@ name = "Core never imports a front end (CLI, GUI) or Qt"
 type = "forbidden"
 source_modules = [
     "moodle_dl.config",
+    "moodle_dl.config_migrations",
     "moodle_dl.database",
     "moodle_dl.downloader",
+    "moodle_dl.logging_setup",
     "moodle_dl.moodle",
     "moodle_dl.notifications",
+    "moodle_dl.run_options",
     "moodle_dl.types",
     "moodle_dl.utils",
 ]

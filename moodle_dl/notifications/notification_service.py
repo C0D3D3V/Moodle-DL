@@ -1,5 +1,7 @@
+import logging
+import traceback
 from abc import ABCMeta, abstractmethod
-from typing import List
+from typing import Any, Callable, List, Tuple
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.downloader.task import Task
@@ -9,8 +11,68 @@ from moodle_dl.types import Course
 class NotificationService(metaclass=ABCMeta):
     "Common class for a notification service"
 
+    # The key of the channel in config.json, empty for a service that needs no configuration.
+    CHANNEL: str = ''
+    REQUIRED_KEYS: Tuple[str, ...] = ()
+
     def __init__(self, config: ConfigHelper):
         self.config = config
+        self.channel_config = self._load_channel_config() if self.CHANNEL else {}
+
+    def _load_channel_config(self) -> dict:
+        channel_config = self.config.get_notification_config(self.CHANNEL)
+        if not channel_config:
+            logging.debug('%s notifications are not configured, skipping.', self.CHANNEL)
+            return {}
+
+        missing_keys = [key for key in self.REQUIRED_KEYS if not channel_config.get(key)]
+        if missing_keys:
+            logging.error(
+                '%s in config.json is incomplete, no notifications are sent there. Missing: %s',
+                self.CHANNEL,
+                ', '.join(missing_keys),
+            )
+            return {}
+        return channel_config
+
+    def is_configured(self) -> bool:
+        return bool(self.channel_config)
+
+    def _sends_error_reports(self) -> bool:
+        return self.is_configured() and self.channel_config.get('send_error_msg', True)
+
+    def report_failure(self, error: Exception) -> None:
+        logging.error('%s failed: %s', type(self).__name__, error, extra={'exception': error})
+        logging.debug(''.join(traceback.format_exception(type(error), error, error.__traceback__)))
+
+    def _send_each(self, send: Callable[[Any], None], items: List[Any], stop_if_unreachable: bool = True) -> None:
+        """
+        Call send for every item. Raise an error only if nothing was delivered, because the caller sends
+        everything again after an error.
+        @param stop_if_unreachable: Do not wait for the timeout again, if all items go to the same server
+        """
+        errors = []
+        delivered = 0
+        for item in items:
+            try:
+                send(item)
+                delivered += 1
+            except Exception as error:
+                errors.append(error)
+                if stop_if_unreachable and isinstance(error, ConnectionError):
+                    break
+
+        if errors and not delivered:
+            raise errors[0]
+        for error in errors:
+            self.report_failure(error)
+        if errors:
+            logging.error(
+                '%s: %d of %d messages were not delivered and are not sent again.',
+                type(self).__name__,
+                len(items) - delivered,
+                len(items),
+            )
 
     @abstractmethod
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
