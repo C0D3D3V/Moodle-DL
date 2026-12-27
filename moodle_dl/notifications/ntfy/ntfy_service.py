@@ -12,12 +12,10 @@ from moodle_dl.types import Course
 class NtfyService(NotificationService):
     def _is_configured(self) -> bool:
         # Checks if the sending of ntfy messages has been configured.
-        try:
-            self.config.get_property("ntfy")
+        if self.config.get_notification_config('ntfy'):
             return True
-        except ValueError:
-            logging.debug("ntfy-Notifications not configured, skipping.")
-            return False
+        logging.debug("ntfy-Notifications not configured, skipping.")
+        return False
 
     def _send_messages(self, messages: List[str]):
         """
@@ -26,7 +24,7 @@ class NtfyService(NotificationService):
         if not self._is_configured() or messages is None or len(messages) == 0:
             return
 
-        ntfy_cfg = self.config.get_property("ntfy")
+        ntfy_cfg = self.config.get_notification_config('ntfy')
 
         logging.info("Sending Notification via ntfy...")
         ntfy_shooter = NtfyShooter(ntfy_cfg["topic"], ntfy_cfg.get("server"))

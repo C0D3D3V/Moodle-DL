@@ -12,12 +12,10 @@ from moodle_dl.types import Course
 class TelegramService(NotificationService):
     def _is_configured(self) -> bool:
         # Checks if the sending of Telegram messages has been configured.
-        try:
-            self.config.get_property('telegram')
+        if self.config.get_notification_config('telegram'):
             return True
-        except ValueError:
-            logging.debug('Telegram-Notifications not configured, skipping.')
-            return False
+        logging.debug('Telegram-Notifications not configured, skipping.')
+        return False
 
     def _send_messages(self, messages: List[str]):
         """
@@ -26,7 +24,7 @@ class TelegramService(NotificationService):
         if not self._is_configured() or messages is None or len(messages) == 0:
             return
 
-        telegram_cfg = self.config.get_property('telegram')
+        telegram_cfg = self.config.get_notification_config('telegram')
 
         logging.info('Sending Notification via Telegram...')
 
@@ -59,7 +57,7 @@ class TelegramService(NotificationService):
         if not self._is_configured():
             return
 
-        telegram_cfg = self.config.get_property('telegram')
+        telegram_cfg = self.config.get_notification_config('telegram')
 
         if not telegram_cfg.get('send_error_msg', True):
             return
@@ -75,7 +73,7 @@ class TelegramService(NotificationService):
         if not self._is_configured():
             return
 
-        telegram_cfg = self.config.get_property('telegram')
+        telegram_cfg = self.config.get_notification_config('telegram')
 
         if not telegram_cfg.get('send_error_msg', True):
             return

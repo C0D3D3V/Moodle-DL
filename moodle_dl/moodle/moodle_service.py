@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.always_skip import remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.mods import (
@@ -101,10 +102,11 @@ class MoodleService:
             core_handler.version = version
         return user_id, version
 
-    async def fetch_state(self, database: StateRecorder) -> List[Course]:
+    async def fetch_state(self, database: StateRecorder, keep_always_skipped: bool = False) -> List[Course]:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not change the known state, nor does it download the files.
+        @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
         """
         logging.debug('Fetching current Moodle state...')
@@ -136,6 +138,8 @@ class MoodleService:
         changes = database.changes_of_new_version(courses)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, cookie_handler, courses)
+        if not keep_always_skipped:
+            changes = remove_always_skipped_files(changes, self.config.get_always_skip_files())
 
         return changes
 

@@ -1,10 +1,12 @@
 import json
+import logging
 import os
 import sys
 import threading
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+from moodle_dl.config_migrations import move_flat_notification_keys
 from moodle_dl.types import DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import PathTools as PT
 
@@ -32,7 +34,9 @@ class ConfigHelper:
             try:
                 with open(self.config_path, encoding='utf-8') as config_file:
                     config_raw = config_file.read()
-                    self._whole_config = json.loads(config_raw)
+                    whole_config = json.loads(config_raw)
+                    move_flat_notification_keys(whole_config)
+                    self._whole_config = whole_config
             except OSError as err_load:
                 raise ConfigHelper.NoConfigError(
                     f'Configuration could not be loaded from {self.config_path}\n{err_load!s}'
@@ -223,6 +227,22 @@ class ConfigHelper:
             return exclude_file_extensions
         except ValueError:
             return []
+
+    def get_always_skip_files(self) -> List[str]:
+        # return the keys (see always_skip_key) of the files that should never be downloaded
+        always_skip_files = self.get_property_or('always_skip_files', [])
+        if not isinstance(always_skip_files, list) or not all(isinstance(key, str) for key in always_skip_files):
+            logging.error('always_skip_files in config.json must be a list of strings. It is ignored.')
+            return []
+        return always_skip_files
+
+    def get_notification_config(self, channel: str) -> Dict:
+        # return the settings of a notification channel, empty if the channel is not configured
+        channel_config = self.get_property_or(channel) or {}
+        if not isinstance(channel_config, dict):
+            logging.error('%s in config.json must be an object. It is ignored.', channel)
+            return {}
+        return channel_config
 
     def get_max_file_size(self) -> int:
         # return the max size in bytes of files that should not be downloaded

@@ -136,7 +136,7 @@ class FetchWorker(AsyncWorker):
         database = StateRecorder(self.config, self.opts)
 
         logging.info('Checking for changes...')
-        changed_courses = await moodle.fetch_state(database)
+        changed_courses = await moodle.fetch_state(database, keep_always_skipped=True)
 
         self.fetch_finished.emit(changed_courses, database)
 

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES, get_language, set_language
+from moodle_dl.run_options import get_saved_run_options, use_saved_run_options
 
 
 class SettingsPage(QWidget):
@@ -209,25 +210,22 @@ class SettingsPage(QWidget):
         lang_index = self.lang_combo.findData(get_language())
         self.lang_combo.setCurrentIndex(lang_index if lang_index >= 0 else 0)
 
-        # Load persisted performance settings (fall back to opts defaults)
-        self.spin_api_calls.setValue(
-            self.config.get_property_or('max_parallel_api_calls', self.opts.max_parallel_api_calls)
-        )
-        self.spin_downloads.setValue(
-            self.config.get_property_or('max_parallel_downloads', self.opts.max_parallel_downloads)
-        )
-        self.spin_ytdlp.setValue(self.config.get_property_or('max_parallel_yt_dlp', self.opts.max_parallel_yt_dlp))
-        self.spin_chunk.setValue(self.config.get_property_or('download_chunk_size', self.opts.download_chunk_size))
+        saved_options = get_saved_run_options(self.config)
 
-        # Load persisted SSL/misc settings
-        self.cb_allow_insecure.setChecked(
-            self.config.get_property_or('allow_insecure_ssl', self.opts.allow_insecure_ssl)
-        )
-        self.cb_all_ciphers.setChecked(self.config.get_property_or('use_all_ciphers', self.opts.use_all_ciphers))
-        self.cb_skip_cert.setChecked(self.config.get_property_or('skip_cert_verify', self.opts.skip_cert_verify))
+        def shown_value(name: str):
+            return saved_options.get(name, getattr(self.opts, name))
+
+        self.spin_api_calls.setValue(shown_value('max_parallel_api_calls'))
+        self.spin_downloads.setValue(shown_value('max_parallel_downloads'))
+        self.spin_ytdlp.setValue(shown_value('max_parallel_yt_dlp'))
+        self.spin_chunk.setValue(shown_value('download_chunk_size'))
+
+        self.cb_allow_insecure.setChecked(shown_value('allow_insecure_ssl'))
+        self.cb_all_ciphers.setChecked(shown_value('use_all_ciphers'))
+        self.cb_skip_cert.setChecked(shown_value('skip_cert_verify'))
+        self.cb_verbose.setChecked(shown_value('verbose'))
 
         self.cb_restricted_filenames.setChecked(self.config.get_restricted_filenames())
-        self.cb_verbose.setChecked(self.config.get_property_or('verbose', self.opts.verbose))
 
         # Load download filters
         exclude_ext = self.config.get_property_or('exclude_file_extensions', '')
@@ -274,28 +272,19 @@ class SettingsPage(QWidget):
         if misc_path:
             self.config.set_property('misc_files_path', misc_path)
 
-        # Update opts for current session AND persist to config
-        self.opts.max_parallel_api_calls = self.spin_api_calls.value()
-        self.opts.max_parallel_downloads = self.spin_downloads.value()
-        self.opts.max_parallel_yt_dlp = self.spin_ytdlp.value()
-        self.opts.download_chunk_size = self.spin_chunk.value()
-        self.config.set_property('max_parallel_api_calls', self.opts.max_parallel_api_calls)
-        self.config.set_property('max_parallel_downloads', self.opts.max_parallel_downloads)
-        self.config.set_property('max_parallel_yt_dlp', self.opts.max_parallel_yt_dlp)
-        self.config.set_property('download_chunk_size', self.opts.download_chunk_size)
-
-        self.opts.allow_insecure_ssl = self.cb_allow_insecure.isChecked()
-        self.opts.use_all_ciphers = self.cb_all_ciphers.isChecked()
-        self.opts.skip_cert_verify = self.cb_skip_cert.isChecked()
-        self.config.set_property('allow_insecure_ssl', self.opts.allow_insecure_ssl)
-        self.config.set_property('use_all_ciphers', self.opts.use_all_ciphers)
-        self.config.set_property('skip_cert_verify', self.opts.skip_cert_verify)
-
+        self.config.set_property('max_parallel_api_calls', self.spin_api_calls.value())
+        self.config.set_property('max_parallel_downloads', self.spin_downloads.value())
+        self.config.set_property('max_parallel_yt_dlp', self.spin_ytdlp.value())
+        self.config.set_property('download_chunk_size', self.spin_chunk.value())
+        self.config.set_property('allow_insecure_ssl', self.cb_allow_insecure.isChecked())
+        self.config.set_property('use_all_ciphers', self.cb_all_ciphers.isChecked())
+        self.config.set_property('skip_cert_verify', self.cb_skip_cert.isChecked())
+        self.config.set_property('verbose', self.cb_verbose.isChecked())
         self.config.set_property('restricted_filenames', self.cb_restricted_filenames.isChecked())
 
-        # Verbose logging toggle
-        self.opts.verbose = self.cb_verbose.isChecked()
-        self.config.set_property('verbose', self.opts.verbose)
+        # What the user just saved replaces the flags this session was started with.
+        self.opts.command_line_options.clear()
+        use_saved_run_options(self.opts, self.config)
         root_logger = logging.getLogger()
         root_logger.setLevel(logging.DEBUG if self.opts.verbose else logging.INFO)
 

@@ -16,12 +16,10 @@ from moodle_dl.types import Course
 class MailService(NotificationService):
     def _is_configured(self) -> bool:
         # Checks if the sending of emails has been configured.
-        try:
-            self.config.get_property('mail')
+        if self.config.get_notification_config('mail'):
             return True
-        except ValueError:
-            logging.debug('Mail-Notifications not configured, skipping.')
-            return False
+        logging.debug('Mail-Notifications not configured, skipping.')
+        return False
 
     def _send_mail(self, subject, mail_content: (str, {str: str})):
         """
@@ -30,7 +28,7 @@ class MailService(NotificationService):
         if not self._is_configured():
             return
 
-        mail_cfg = self.config.get_property('mail')
+        mail_cfg = self.config.get_notification_config('mail')
 
         try:
             logging.info('Sending Notification via Mail...')
@@ -71,7 +69,7 @@ class MailService(NotificationService):
         if not self._is_configured():
             return
 
-        mail_cfg = self.config.get_property('mail')
+        mail_cfg = self.config.get_notification_config('mail')
 
         if not mail_cfg.get('send_error_msg', True):
             return
@@ -87,7 +85,7 @@ class MailService(NotificationService):
         if not self._is_configured():
             return
 
-        mail_cfg = self.config.get_property('mail')
+        mail_cfg = self.config.get_notification_config('mail')
 
         if not mail_cfg.get('send_error_msg', True):
             return

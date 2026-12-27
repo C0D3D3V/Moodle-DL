@@ -299,44 +299,42 @@ class NotificationsPage(QWidget):
     def on_show(self) -> None:
         """Load current notification configuration."""
         # Telegram
-        tg_token = self.config.get_property_or('telegram_token', '')
-        tg_chat_id = self.config.get_property_or('telegram_chatid', '')
-        tg_send_errors = self.config.get_property_or('telegram_send_error_reports', False)
-        self.tg_token_input.setText(tg_token or '')
-        self.tg_chat_id_input.setText(tg_chat_id or '')
-        self.tg_send_errors.setChecked(bool(tg_send_errors))
+        tg_cfg = self.config.get_notification_config('telegram')
+        self.tg_token_input.setText(str(tg_cfg.get('token') or ''))
+        self.tg_chat_id_input.setText(str(tg_cfg.get('chat_id') or ''))
+        self.tg_send_errors.setChecked(self._sends_error_reports(tg_cfg))
 
         # Discord
-        dc_webhooks = self.config.get_property_or('discord_webhook_urls', [])
-        if isinstance(dc_webhooks, list):
-            self.dc_webhooks_input.setPlainText('\n'.join(dc_webhooks))
-        else:
-            self.dc_webhooks_input.setPlainText('')
+        dc_webhooks = self.config.get_notification_config('discord').get('webhook_urls', [])
+        self.dc_webhooks_input.setPlainText('\n'.join(map(str, dc_webhooks)) if isinstance(dc_webhooks, list) else '')
 
         # Email
-        mail_cfg = self.config.get_property_or('mail', {})
-        if isinstance(mail_cfg, dict):
-            self.mail_sender_input.setText(mail_cfg.get('sender', ''))
-            self.mail_host_input.setText(mail_cfg.get('server_host', ''))
-            self.mail_port_spin.setValue(mail_cfg.get('server_port', 587))
-            self.mail_username_input.setText(mail_cfg.get('username', ''))
-            self.mail_password_input.setText(mail_cfg.get('password', ''))
-            self.mail_target_input.setText(mail_cfg.get('target', ''))
-            self.mail_send_errors.setChecked(mail_cfg.get('send_error_msg', False))
+        mail_cfg = self.config.get_notification_config('mail')
+        self.mail_sender_input.setText(mail_cfg.get('sender', ''))
+        self.mail_host_input.setText(mail_cfg.get('server_host', ''))
+        # The CLI wizard saves the port as a string.
+        self.mail_port_spin.setValue(int(mail_cfg.get('server_port', 587)))
+        self.mail_username_input.setText(mail_cfg.get('username', ''))
+        self.mail_password_input.setText(mail_cfg.get('password', ''))
+        self.mail_target_input.setText(mail_cfg.get('target', ''))
+        self.mail_send_errors.setChecked(self._sends_error_reports(mail_cfg))
 
         # ntfy
-        ntfy_cfg = self.config.get_property_or('ntfy', {})
-        if isinstance(ntfy_cfg, dict):
-            self.ntfy_topic_input.setText(ntfy_cfg.get('topic', ''))
-            self.ntfy_server_input.setText(ntfy_cfg.get('server', ''))
+        ntfy_cfg = self.config.get_notification_config('ntfy')
+        self.ntfy_topic_input.setText(ntfy_cfg.get('topic', ''))
+        self.ntfy_server_input.setText(ntfy_cfg.get('server', ''))
 
         # XMPP
-        xmpp_cfg = self.config.get_property_or('xmpp', {})
-        if isinstance(xmpp_cfg, dict):
-            self.xmpp_jid_input.setText(xmpp_cfg.get('sender', ''))
-            self.xmpp_password_input.setText(xmpp_cfg.get('password', ''))
-            self.xmpp_target_input.setText(xmpp_cfg.get('target', ''))
-            self.xmpp_send_errors.setChecked(xmpp_cfg.get('send_error_msg', False))
+        xmpp_cfg = self.config.get_notification_config('xmpp')
+        self.xmpp_jid_input.setText(xmpp_cfg.get('sender', ''))
+        self.xmpp_password_input.setText(xmpp_cfg.get('password', ''))
+        self.xmpp_target_input.setText(xmpp_cfg.get('target', ''))
+        self.xmpp_send_errors.setChecked(self._sends_error_reports(xmpp_cfg))
+
+    @staticmethod
+    def _sends_error_reports(channel_config: dict) -> bool:
+        """The services send error reports unless a configured channel switches them off."""
+        return bool(channel_config) and bool(channel_config.get('send_error_msg', True))
 
     # --- Telegram ---
 
@@ -380,16 +378,20 @@ class NotificationsPage(QWidget):
             set_status_text(self.tg_status, self.tr('Please enter both Bot Token and Chat ID.'), 'error')
             return
 
-        self.config.set_property('telegram_token', token)
-        self.config.set_property('telegram_chatid', chat_id)
-        self.config.set_property('telegram_send_error_reports', self.tg_send_errors.isChecked())
+        self.config.set_property(
+            'telegram',
+            {
+                **self.config.get_notification_config('telegram'),
+                'token': token,
+                'chat_id': chat_id,
+                'send_error_msg': self.tg_send_errors.isChecked(),
+            },
+        )
         set_status_text(self.tg_status, self.tr('Telegram configuration saved.'), 'success')
 
     def _on_disable_telegram(self) -> None:
         """Disable Telegram notifications."""
-        self.config.set_property('telegram_token', '')
-        self.config.set_property('telegram_chatid', '')
-        self.config.set_property('telegram_send_error_reports', False)
+        self.config.remove_property('telegram')
         self.tg_token_input.clear()
         self.tg_chat_id_input.clear()
         self.tg_send_errors.setChecked(False)
@@ -442,12 +444,14 @@ class NotificationsPage(QWidget):
             set_status_text(self.dc_status, self.tr('Please enter at least one webhook URL.'), 'error')
             return
 
-        self.config.set_property('discord_webhook_urls', webhooks)
+        self.config.set_property(
+            'discord', {**self.config.get_notification_config('discord'), 'webhook_urls': webhooks}
+        )
         set_status_text(self.dc_status, self.tr('Discord configuration saved.'), 'success')
 
     def _on_disable_discord(self) -> None:
         """Disable Discord notifications."""
-        self.config.set_property('discord_webhook_urls', [])
+        self.config.remove_property('discord')
         self.dc_webhooks_input.clear()
         set_status_text(self.dc_status, self.tr('Discord notifications disabled.'), 'info')
 
@@ -513,7 +517,7 @@ class NotificationsPage(QWidget):
 
     def _on_disable_mail(self) -> None:
         """Disable email notifications."""
-        self.config.set_property('mail', {})
+        self.config.remove_property('mail')
         self.mail_sender_input.clear()
         self.mail_host_input.clear()
         self.mail_port_spin.setValue(587)
@@ -573,7 +577,7 @@ class NotificationsPage(QWidget):
 
     def _on_disable_ntfy(self) -> None:
         """Disable ntfy notifications."""
-        self.config.set_property('ntfy', {})
+        self.config.remove_property('ntfy')
         self.ntfy_topic_input.clear()
         self.ntfy_server_input.clear()
         set_status_text(self.ntfy_status, self.tr('ntfy notifications disabled.'), 'info')
@@ -633,7 +637,7 @@ class NotificationsPage(QWidget):
 
     def _on_disable_xmpp(self) -> None:
         """Disable XMPP notifications."""
-        self.config.set_property('xmpp', {})
+        self.config.remove_property('xmpp')
         self.xmpp_jid_input.clear()
         self.xmpp_password_input.clear()
         self.xmpp_target_input.clear()

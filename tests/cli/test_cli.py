@@ -1,23 +1,10 @@
 """Run the real `moodle-dl` entry point in a subprocess, as a user or a cron job would."""
 
-import subprocess
-import sys
-
 from moodle_dl.version import __version__
-from tests.conftest import write_config
+from tests.conftest import run_cli, write_config
 from tests.fake_moodle import resource_module, section
 
 PDF = b'%PDF-1.4 exercise sheet\n'
-
-
-def run_cli(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, '-c', 'from moodle_dl.main import main; main()', *args],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
 
 
 def test_version():

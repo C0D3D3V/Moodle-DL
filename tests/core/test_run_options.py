@@ -1,0 +1,74 @@
+import json
+import logging
+
+import pytest
+
+from moodle_dl.config import ConfigHelper
+from moodle_dl.run_options import RUN_OPTION_DEFAULTS, use_saved_run_options
+from tests.conftest import make_opts
+
+
+@pytest.fixture
+def resolve(workdir):
+    def resolve_options(saved: dict, *flags: str):
+        (workdir / 'config.json').write_text(json.dumps(saved), encoding='utf-8')
+        opts = make_opts(workdir, *flags)
+        config = ConfigHelper(opts)
+        config.load()
+        use_saved_run_options(opts, config)
+        return opts
+
+    return resolve_options
+
+
+def test_defaults_apply_without_flags_and_saved_values(resolve):
+    opts = resolve({})
+
+    assert {name: getattr(opts, name) for name in RUN_OPTION_DEFAULTS} == RUN_OPTION_DEFAULTS
+
+
+def test_a_flag_wins_even_if_it_equals_the_default(resolve):
+    opts = resolve({'max_parallel_downloads': 9, 'max_parallel_api_calls': 3}, '--max-parallel-downloads', '5')
+
+    assert opts.max_parallel_downloads == 5
+    assert opts.max_parallel_api_calls == 3
+
+
+def test_yt_dlp_limit_follows_the_resolved_download_limit(resolve):
+    assert resolve({'max_parallel_downloads': 10}, '--max-parallel-yt-dlp', '8').max_parallel_yt_dlp == 8
+    assert resolve({'max_parallel_downloads': 2, 'max_parallel_yt_dlp': 8}).max_parallel_yt_dlp == 2
+    assert resolve({'max_parallel_downloads': 50, 'max_parallel_yt_dlp': 40}).max_parallel_yt_dlp == 32
+
+
+@pytest.mark.parametrize('name', ['verbose', 'skip_cert_verify', 'allow_insecure_ssl', 'use_all_ciphers'])
+def test_a_saved_switch_applies_and_its_no_flag_turns_it_off(resolve, name):
+    assert getattr(resolve({name: True}), name) is True
+    assert getattr(resolve({name: True}, '--no-' + name.replace('_', '-')), name) is False
+
+
+def test_quiet_beats_saved_verbose(resolve):
+    assert resolve({'verbose': True}, '--quiet').verbose is False
+
+
+@pytest.mark.parametrize(
+    ('name', 'value'),
+    [
+        ('max_parallel_downloads', '8'),
+        ('max_parallel_downloads', 0),
+        ('max_parallel_downloads', True),
+        ('verbose', 'yes'),
+        ('skip_cert_verify', 1),
+    ],
+)
+def test_invalid_saved_value_is_reported_and_the_default_used(resolve, caplog, name, value):
+    with caplog.at_level(logging.ERROR):
+        opts = resolve({name: value})
+
+    assert getattr(opts, name) == RUN_OPTION_DEFAULTS[name]
+    assert name in caplog.text
+
+
+def test_saved_skip_cert_verify_is_announced(resolve, caplog):
+    resolve({'skip_cert_verify': True})
+
+    assert 'TLS certificates are not verified' in caplog.text

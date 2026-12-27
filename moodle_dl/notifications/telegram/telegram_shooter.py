@@ -13,6 +13,8 @@ class TelegramShooter:
         'Content-Type': 'application/x-www-form-urlencoded',
     }
 
+    API_URL = 'https://api.telegram.org'
+
     def __init__(self, telegram_token: str, telegram_chatid: str):
         self.telegram_token = telegram_token
         self.telegram_chatid = telegram_chatid
@@ -20,7 +22,7 @@ class TelegramShooter:
     def send(self, message: str):
         payload = {'chat_id': self.telegram_chatid, 'text': message, 'parse_mode': 'HTML'}
 
-        url = f'https://api.telegram.org/bot{self.telegram_token}/sendMessage'
+        url = f'{self.API_URL}/bot{self.telegram_token}/sendMessage'
         data_urlencoded = urllib.parse.urlencode(payload)
 
         session = SslHelper.custom_requests_session(

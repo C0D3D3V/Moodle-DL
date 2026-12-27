@@ -1,0 +1,89 @@
+import json
+import logging
+
+import pytest
+
+from moodle_dl.config import ConfigHelper
+from tests.conftest import make_opts
+
+FLAT_TELEGRAM = {'telegram_token': '1:fake', 'telegram_chatid': '42', 'telegram_send_error_reports': False}
+FLAT_DISCORD = {'discord_webhook_urls': ['https://discord.invalid/a', 'https://discord.invalid/b']}
+
+
+@pytest.fixture
+def load_config(workdir):
+    def load(**content) -> ConfigHelper:
+        (workdir / 'config.json').write_text(json.dumps(content), encoding='utf-8')
+        config = ConfigHelper(make_opts(workdir))
+        config.load()
+        return config
+
+    return load
+
+
+def saved_config(workdir) -> dict:
+    return json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+
+
+def test_flat_keys_become_nested_objects_and_other_keys_stay(load_config, workdir):
+    config = load_config(token='t', some_future_key={'a': 1}, **FLAT_TELEGRAM, **FLAT_DISCORD)
+
+    config.set_property('download_forums', True)
+
+    assert saved_config(workdir) == {
+        'token': 't',
+        'some_future_key': {'a': 1},
+        'telegram': {'token': '1:fake', 'chat_id': '42', 'send_error_msg': False},
+        'discord': {'webhook_urls': FLAT_DISCORD['discord_webhook_urls']},
+        'download_forums': True,
+    }
+
+
+def test_loading_does_not_write_the_config_file(load_config, workdir):
+    load_config(**FLAT_TELEGRAM)
+
+    assert saved_config(workdir) == FLAT_TELEGRAM
+
+
+def test_flat_keys_of_disabled_channels_configure_nothing(load_config):
+    config = load_config(
+        telegram_token='', telegram_chatid='', telegram_send_error_reports=False, discord_webhook_urls=[]
+    )
+
+    assert config.get_notification_config('telegram') == {}
+    assert config.get_notification_config('discord') == {}
+    assert config.get_property_or('telegram_token') is None
+
+
+def test_existing_nested_object_wins_and_the_warning_shows_no_secret(load_config, caplog):
+    nested = {'token': '2:wizard', 'chat_id': '7', 'send_error_msg': True}
+
+    with caplog.at_level(logging.WARNING):
+        config = load_config(telegram=nested, **FLAT_TELEGRAM)
+
+    assert config.get_notification_config('telegram') == nested
+    assert 'telegram_token' in caplog.text
+    assert '1:fake' not in caplog.text
+    assert '2:wizard' not in caplog.text
+
+
+def test_incomplete_or_malformed_flat_keys_are_kept(load_config):
+    config = load_config(telegram_token='1:fake', discord_webhook_urls='https://discord.invalid/a')
+
+    assert config.get_property('telegram_token') == '1:fake'
+    assert config.get_property('discord_webhook_urls') == 'https://discord.invalid/a'
+    assert config.get_notification_config('telegram') == {}
+
+
+def test_disabled_channel_does_not_come_back_after_a_reload(load_config):
+    config = load_config(**FLAT_TELEGRAM)
+
+    config.remove_property('telegram')
+    config.load()
+
+    assert config.get_notification_config('telegram') == {}
+
+
+@pytest.mark.parametrize('value', [{}, None, 'text', ['list']])
+def test_empty_or_malformed_channel_counts_as_not_configured(load_config, value):
+    assert load_config(mail=value).get_notification_config('mail') == {}

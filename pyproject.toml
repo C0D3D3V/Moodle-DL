@@ -119,10 +119,12 @@ name = "Core never imports a front end (CLI, GUI) or Qt"
 type = "forbidden"
 source_modules = [
     "moodle_dl.config",
+    "moodle_dl.config_migrations",
     "moodle_dl.database",
     "moodle_dl.downloader",
     "moodle_dl.moodle",
     "moodle_dl.notifications",
+    "moodle_dl.run_options",
     "moodle_dl.types",
     "moodle_dl.utils",
 ]

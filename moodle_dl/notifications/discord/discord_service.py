@@ -12,12 +12,10 @@ from moodle_dl.types import Course
 class DiscordService(NotificationService):
     def _is_configured(self) -> bool:
         # Checks if the sending of Discord messages has been configured.
-        try:
-            self.config.get_property('discord')
+        if self.config.get_notification_config('discord'):
             return True
-        except ValueError:
-            logging.debug('Discord webhook notifications not configured, skipping.')
-            return False
+        logging.debug('Discord webhook notifications not configured, skipping.')
+        return False
 
     def _send_embeds(self, embeds: []):
         """
@@ -26,7 +24,7 @@ class DiscordService(NotificationService):
         if not self._is_configured():
             return
 
-        discord_cfg = self.config.get_property('discord')
+        discord_cfg = self.config.get_notification_config('discord')
 
         logging.info('Sending Notification via Discord webhooks...')
 

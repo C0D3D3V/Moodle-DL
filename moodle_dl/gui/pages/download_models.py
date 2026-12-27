@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QStyleOptionButton,
 )
 
+from moodle_dl.moodle.always_skip import always_skip_key
 from moodle_dl.types import Course, TaskState
 from moodle_dl.utils import format_bytes
 
@@ -130,11 +131,6 @@ class PreviewTableModel(QAbstractTableModel):
         self._selected = set()  # row indices currently checked
         self._always_skipped_rows = set()  # row indices of always-skipped entries
 
-    @staticmethod
-    def file_key(course, file) -> str:
-        """Stable identity key for a file across sessions."""
-        return f'{course.id}::{file.module_id}::{file.content_filepath}::{file.content_filename}'
-
     def set_data(self, courses, always_skip_keys) -> None:
         """Populate the model from courses. Filters out deleted files."""
         self.beginResetModel()
@@ -148,7 +144,7 @@ class PreviewTableModel(QAbstractTableModel):
                 if not f.deleted:
                     row = len(self._entries)
                     self._entries.append((course, f, idx))
-                    if self.file_key(course, f) in self._always_skip:
+                    if always_skip_key(course.id, f) in self._always_skip:
                         self._always_skipped_rows.add(row)
                     idx += 1
         self.endResetModel()
@@ -263,7 +259,7 @@ class PreviewTableModel(QAbstractTableModel):
         self._selected.clear()
         self._always_skipped_rows.clear()
         for i, (course, file, _) in enumerate(self._entries):
-            if self.file_key(course, file) in self._always_skip:
+            if always_skip_key(course.id, file) in self._always_skip:
                 self._always_skipped_rows.add(i)
         self.endResetModel()
 
@@ -272,7 +268,7 @@ class PreviewTableModel(QAbstractTableModel):
         for row in rows:
             entry = self.get_entry(row)
             if entry:
-                key = self.file_key(entry[0], entry[1])
+                key = always_skip_key(entry[0].id, entry[1])
                 self._always_skip.add(key)
                 self._always_skipped_rows.add(row)
                 self._selected.discard(row)
@@ -284,7 +280,7 @@ class PreviewTableModel(QAbstractTableModel):
         for row in rows:
             entry = self.get_entry(row)
             if entry:
-                key = self.file_key(entry[0], entry[1])
+                key = always_skip_key(entry[0].id, entry[1])
                 self._always_skip.discard(key)
                 self._always_skipped_rows.discard(row)
         if self._entries:

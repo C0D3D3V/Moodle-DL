@@ -1,5 +1,7 @@
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -39,6 +41,17 @@ def write_config(path: Path, site: FakeMoodle, **options) -> Path:
     config_path = path / 'config.json'
     config_path.write_text(json.dumps(config, indent=4), encoding='utf-8')
     return config_path
+
+
+def run_cli(*args: str, timeout: int = 120, prepare: str = '') -> subprocess.CompletedProcess:
+    "Run the real entry point in a subprocess. The Python code in prepare runs before main()."
+    return subprocess.run(
+        [sys.executable, '-c', f'{prepare}\nfrom moodle_dl.main import main; main()', *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
 
 
 @pytest.fixture

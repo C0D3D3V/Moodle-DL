@@ -12,12 +12,10 @@ from moodle_dl.types import Course
 class XmppService(NotificationService):
     def _is_configured(self) -> bool:
         # Checks if the sending of XMPP messages has been configured.
-        try:
-            self.config.get_property('xmpp')
+        if self.config.get_notification_config('xmpp'):
             return True
-        except ValueError:
-            logging.debug('XMPP-Notifications not configured, skipping.')
-            return False
+        logging.debug('XMPP-Notifications not configured, skipping.')
+        return False
 
     def _send_messages(self, messages: List[str]):
         """
@@ -26,7 +24,7 @@ class XmppService(NotificationService):
         if not self._is_configured() or messages is None or len(messages) == 0:
             return
 
-        xmpp_cfg = self.config.get_property('xmpp')
+        xmpp_cfg = self.config.get_notification_config('xmpp')
 
         logging.info('Sending Notification via XMPP...')
 
@@ -58,7 +56,7 @@ class XmppService(NotificationService):
         if not self._is_configured():
             return
 
-        xmpp_cfg = self.config.get_property('xmpp')
+        xmpp_cfg = self.config.get_notification_config('xmpp')
 
         if not xmpp_cfg.get('send_error_msg', True):
             return
@@ -74,7 +72,7 @@ class XmppService(NotificationService):
         if not self._is_configured():
             return
 
-        xmpp_cfg = self.config.get_property('xmpp')
+        xmpp_cfg = self.config.get_notification_config('xmpp')
 
         if not xmpp_cfg.get('send_error_msg', True):
             return
