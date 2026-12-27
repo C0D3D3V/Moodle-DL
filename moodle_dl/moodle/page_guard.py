@@ -1,0 +1,124 @@
+import posixpath
+import re
+from typing import Callable, Optional
+from urllib.parse import SplitResult, unquote, urlsplit
+
+from moodle_dl.types import MoodleURL
+
+# Top level directories of Moodle 4.5 and 5.x. Plugins always live inside one of them.
+_MOODLE_DIRECTORIES = frozenset(
+    (
+        'admin ai analytics auth availability backup badges blocks blog cache calendar cohort comment communication'
+        ' competency completion contentbank course customfield dataformat enrol error favourites files filter grade'
+        ' group h5p install iplookup lang lib local login media message mnet mod moodlenet my notes payment pix'
+        ' plagiarism portfolio privacy question rating report reportbuilder repository rss search sms tag theme user'
+        ' userpix webservice'
+    ).split()
+)
+
+# Scripts that serve files or theme parts. None of them triggers a view event or a completion in Moodle 4.5.
+_FILE_SCRIPTS = frozenset(
+    {
+        'pluginfile.php',
+        'tokenpluginfile.php',
+        'draftfile.php',
+        'file.php',
+        'webservice/pluginfile.php',
+        'webservice/draftfile.php',
+        'lib/javascript.php',
+        'lib/requirejs.php',
+        'theme/font.php',
+        'theme/image.php',
+        'theme/javascript.php',
+        'theme/jquery.php',
+        'theme/styles.php',
+        'theme/yui_combo.php',
+        'theme/yui_image.php',
+    }
+)
+
+# Shows whether the session is logged in. It triggers no event, unlike the front page and the dashboard.
+LOGIN_CHECK_PAGE = 'user/preferences.php'
+_LOGIN_PAGES = frozenset({LOGIN_CHECK_PAGE, 'login/index.php'})
+
+_VIEW_PAGE_OF_ANY_MOODLE = re.compile(r'/(mod/[^/]+/(view|launch)|course/view)\.php(/|$)', re.IGNORECASE)
+
+_DEFAULT_PORTS = {'http': 80, 'https': 443}
+
+
+class MoodlePageRefusedError(Exception):
+    "The request was not sent, because opening the page can log a view or complete an activity."
+
+
+class MoodlePageGuard:
+    """
+    Decides which URLs may be requested. On the configured Moodle site only files and login pages may be requested,
+    because any other page, also one of an unknown plugin, can log a view or complete an activity.
+    """
+
+    def __init__(
+        self,
+        moodle_url: MoodleURL,
+        sends_cookies_to: Callable[[str], bool] = lambda url: False,
+        opted_in_mod: Optional[str] = None,
+    ):
+        """
+        @param sends_cookies_to: Whether the client would send cookies to a URL. Asked only for pages of other sites
+        @param opted_in_mod: The activity type (modname) whose own pages may be opened
+        """
+        self._site = urlsplit(moodle_url.url_base)
+        self._sends_cookies_to = sends_cookies_to
+        self._opted_in_mod = opted_in_mod
+
+    def check(self, url: str) -> None:
+        "Raise MoodlePageRefusedError if the URL must not be requested."
+        try:
+            parts = urlsplit(url)
+            is_on_site = self._address(parts) == self._address(self._site)
+        except ValueError:
+            # No client can request a URL with an invalid host or port.
+            return
+
+        path = _normalized_path(parts.path)
+        site_path = _normalized_path(self._site.path).rstrip('/')
+        if is_on_site and (path == site_path or path.startswith(site_path + '/')):
+            is_refused = self._is_page_of_site(path[len(site_path) :].lstrip('/'))
+        else:
+            is_refused = bool(_VIEW_PAGE_OF_ANY_MOODLE.search(path)) and self._sends_cookies_to(url)
+
+        if is_refused:
+            # The query can hold a session key.
+            raise MoodlePageRefusedError(
+                f'{parts.scheme}://{parts.netloc.rpartition("@")[2]}{parts.path} was not opened,'
+                ' because Moodle could log a view or complete the activity'
+            )
+
+    def _is_page_of_site(self, path: str) -> bool:
+        segments = path.split('/')
+        for index, segment in enumerate(segments):
+            if '.php' in segment.lower():
+                script = '/'.join(segments[: index + 1])
+                is_moodle_script = index == 0 or segments[0] in _MOODLE_DIRECTORIES
+                return is_moodle_script and not self._is_allowed_script(script)
+
+        is_static_file = '.' in segments[-1]
+        return path == '' or (segments[0] in _MOODLE_DIRECTORIES and not is_static_file)
+
+    def _is_allowed_script(self, script: str) -> bool:
+        if script in _FILE_SCRIPTS or script in _LOGIN_PAGES:
+            return True
+        return self._opted_in_mod is not None and script.startswith(f'mod/{self._opted_in_mod}/')
+
+    @staticmethod
+    def _address(parts: SplitResult):
+        port = parts.port
+        # The same site can be linked with http and https.
+        return parts.hostname, None if port == _DEFAULT_PORTS.get(parts.scheme) else port
+
+
+def _normalized_path(path: str) -> str:
+    "Resolve what servers and clients resolve too: percent encoding, dot segments and repeated slashes."
+    decoded = re.sub(r'/+', '/', '/' + unquote(path))
+    normalized = posixpath.normpath(decoded)
+    # A trailing slash asks for the index page of a directory.
+    return normalized + '/' if decoded.endswith('/') and normalized != '/' else normalized

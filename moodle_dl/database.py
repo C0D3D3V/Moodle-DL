@@ -1,8 +1,9 @@
 import logging
 import sqlite3
+import time
 from contextlib import contextmanager
 from sqlite3 import Error
-from typing import Dict, Iterator, List
+from typing import Dict, Iterator, List, Set
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.types import Course, File, MoodleDlOpts
@@ -657,10 +658,35 @@ class StateRecorder:
         else:
             self.new_file(file, course_id, course_fullname)
 
+    def get_ids_of_modules_with_logged_view(self) -> Set[int]:
+        "The course module ids whose page was opened at least once, also if the download failed or was deleted later."
+        with self._transaction() as cursor:
+            # The entry that replaced a moved or modified one counts instead, so removing it allows another try.
+            cursor.execute(
+                """SELECT DISTINCT module_id FROM files
+                WHERE content_type = 'cookie_mod' AND moved = 0 AND modified = 0;"""
+            )
+            return {row[0] for row in cursor.fetchall()}
+
+    def save_view_that_will_be_logged(self, file: File, course_id: int, course_fullname: str):
+        """
+        Store the file before its page is opened, so that no later run opens the page again, whatever happens next.
+        It counts as notified, because there is nothing to report until the download is finished.
+        """
+        with self._transaction() as cursor:
+            data = {'course_id': course_id, 'course_fullname': course_fullname, **file.getMap()}
+            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 1, 'time_stamp': int(time.time())})
+            cursor.execute(File.INSERT, data)
+            file.file_id = cursor.lastrowid
+
     def new_file(self, file: File, course_id: int, course_fullname: str):
         # saves a file to index
 
         with self._transaction() as cursor:
+            if file.file_id is not None:
+                # Replaces the entry of save_view_that_will_be_logged()
+                cursor.execute('DELETE FROM files WHERE file_id = ?;', (file.file_id,))
+
             data = {'course_id': course_id, 'course_fullname': course_fullname}
             data.update(file.getMap())
 

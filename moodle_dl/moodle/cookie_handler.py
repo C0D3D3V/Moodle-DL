@@ -3,6 +3,7 @@ import os
 from typing import Dict
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.page_guard import LOGIN_CHECK_PAGE, MoodlePageRefusedError
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
@@ -20,7 +21,7 @@ class CookieHandler:
         self.opts = opts
         self.cookies_path = PT.get_cookies_path(config.get_misc_files_path())
 
-        self.moodle_test_url = self.client.url_base
+        self.moodle_test_url = self.client.url_base + LOGIN_CHECK_PAGE
 
     def fetch_autologin_key(self, privatetoken: str) -> Dict[str, str]:
         if self.version < 2016120500:  # 3.2
@@ -45,7 +46,11 @@ class CookieHandler:
 
         logging.debug('Testing cookies using this URL: %s', self.moodle_test_url)
 
-        response, dummy = self.client.get_URL(self.moodle_test_url, self.cookies_path)
+        try:
+            response, _ = self.client.get_URL(self.moodle_test_url, self.cookies_path)
+        except MoodlePageRefusedError as err:
+            logging.debug('The cookies are not valid, Moodle redirected the test: %s', err)
+            return False
 
         response_text = response.text
 
@@ -80,9 +85,7 @@ class CookieHandler:
         post_data = {'key': autologin_key.get('key', ''), 'userid': userid}
         url = autologin_key.get('autologinurl', '')
 
-        cookies_response, _ = self.client.post_URL(url, post_data, self.cookies_path)
-
-        logging.debug('Autologin redirected to %s', cookies_response.url)
+        self.client.post_URL(url, post_data, self.cookies_path)
 
         if self.test_cookies():
             return True

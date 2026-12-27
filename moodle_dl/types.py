@@ -5,6 +5,9 @@ from typing import Any, Dict, List
 
 from moodle_dl.utils import PathTools as PT
 
+# Activity types (modname) that can only be downloaded through a page that logs a view.
+VIEW_LOGGING_MODS = ('lti', 'kalvidres', 'helixmedia')
+
 
 class File:
     def __init__(
@@ -145,6 +148,16 @@ class File:
             file_hash=row['hash'],
             old_file_id=row['old_file_id'],
         )
+
+    @property
+    def logs_view(self) -> bool:
+        "Downloading this file opens a Moodle page that logs a view and may complete the activity."
+        return self.content_type == 'cookie_mod'
+
+    @property
+    def cookie_mod(self) -> str:
+        "The Moodle modname of a file whose module_modname starts with cookie_mod-"
+        return self.module_modname[len('cookie_mod-') :]
 
     INSERT = """INSERT INTO files
             (course_id, course_fullname, module_id, section_name, section_id,
@@ -329,11 +342,14 @@ class DlEvent(Enum):
     RECEIVED = 'RECEIVED'
     TOTAL_SIZE = 'TOTAL_SIZE'
     TOTAL_SIZE_UPDATE = 'TOTAL_SIZE_UPDATE'
+    WILL_LOG_VIEW = 'WILL_LOG_VIEW'
 
 
 @dataclass
 class DownloadOptions:
     token: str
+    moodle_url: MoodleURL
+    view_logging_mods: List[str]
     download_linked_files: bool
     download_domains_whitelist: List
     download_domains_blacklist: List

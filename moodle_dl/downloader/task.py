@@ -12,20 +12,22 @@ import time
 import traceback
 import urllib
 import urllib.parse as urlparse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import unquote
 from io import StringIO
 from pathlib import Path
-from typing import Callable, Dict
+from typing import Callable, Dict, Optional
 from urllib.error import ContentTooShortError
 
 import aiofiles
 import aiohttp
 import html2text
-import yt_dlp
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
+from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
+from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 from moodle_dl.types import (
     Course,
     DlEvent,
@@ -331,12 +333,7 @@ class Task:
             self.opts.global_opts.allow_insecure_ssl,
             self.opts.global_opts.use_all_ciphers,
         )
-        connector = aiohttp.TCPConnector(
-            resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
-        )
-        async with aiohttp.ClientSession(
-            connector=connector, cookie_jar=self.get_cookie_jar(), raise_for_status=True
-        ) as session:
+        async with self._open_client_session() as session:
             try:
                 async with session.request("HEAD", dl_url, headers=self.RQ_HEADER, ssl=ssl_context, timeout=20) as resp:
                     if resp.url != dl_url:
@@ -422,7 +419,9 @@ class Task:
         if self.opts.cookies_text is not None:
             ydl_opts.update({'cookiefile': StringIO(self.opts.cookies_text)})
 
-        ydl = yt_dlp.YoutubeDL(ydl_opts)
+        ydl = GuardedYoutubeDL(
+            ydl_opts, self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None)
+        )
         add_additional_extractors(ydl)
 
         password_list = self.opts.video_passwords.get(infos.host, [None])
@@ -446,6 +445,9 @@ class Task:
                 ydl_result = await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url))
                 # We set the saved_to path in yt_hook_after_move
                 if ydl_result == 0:
+                    if self.file.logs_view:
+                        # The page itself is only a frame around the video, and opening it can log another view.
+                        return True
                     if self.file.module_name == 'index_mod-page':
                         # We want to download legacy moodle pages
                         return False
@@ -457,6 +459,13 @@ class Task:
                 self.status.yt_dlp_failed_with_error = True
 
         # If we want we could save ydl.cookiejar (Also the cookiejar of moodle-dl)
+
+        if self.file.logs_view:
+            raise RuntimeError(
+                'yt-dlp could not download the activity. Later runs do not try it again, because each try can log'
+                ' a view. To try again, remove it from the database (`moodle-dl --manage-database`, or Missing Files in'
+                ' the GUI).'
+            )
 
         if self.status.yt_dlp_failed_with_error and not self.opts.global_opts.ignore_ytdl_errors:
             if not delete_if_successful:
@@ -506,6 +515,15 @@ class Task:
 
         self.file.saved_to = str(Path(self.destination) / self.filename)
 
+    async def download_unless_page_logs_view(self, **options: bool):
+        "Like external_download_url, but a link to a page that must not be opened counts as done, like a broken link."
+        try:
+            await self.external_download_url(**options)
+        except MoodlePageRefusedError as err:
+            if self.file.logs_view:
+                raise
+            logging.warning('[%d] Link in %r skipped: %s', self.task_id, self.file.module_name, err)
+
     async def external_download_url(self, add_token: bool, delete_if_successful: bool, needs_moodle_cookies: bool):
         """
         Use only for "external" shortcut/URL files.
@@ -535,7 +553,19 @@ class Task:
                 'Moodle cookies are missing. Set a private token so that moodle-dl can obtain moodle cookies'
             )
 
-        infos = await self.get_head_infos(url_to_download)
+        if self.file.logs_view:
+            self.callback(DlEvent.WILL_LOG_VIEW, self)
+            # A head request would log a view of its own.
+            infos = HeadInfo(
+                content_type='text/html',
+                content_length=-1,
+                last_modified=None,
+                final_url=url_to_download,
+                guessed_file_name='view.html',
+                host=urlparse.urlparse(url_to_download).hostname,
+            )
+        else:
+            infos = await self.get_head_infos(url_to_download)
         if infos is None:
             # Head request failed but we declare it as success (because URL is broken)
             return
@@ -738,6 +768,8 @@ class Task:
             if self.file.moved:
                 if self.move_old_file():
                     return True
+                if self.file.logs_view:
+                    raise RuntimeError('The file could not be moved. Downloading it again would log another view.')
 
             if self.file.content_type == 'description':
                 # Create a description file instead of downloading it
@@ -748,16 +780,20 @@ class Task:
                 await self.create_html_file()
 
             elif self.file.module_modname.startswith('index_mod'):
-                await self.external_download_url(add_token=True, delete_if_successful=True, needs_moodle_cookies=False)
+                await self.download_unless_page_logs_view(
+                    add_token=True, delete_if_successful=True, needs_moodle_cookies=False
+                )
 
             elif self.file.module_modname.startswith('cookie_mod'):
-                await self.external_download_url(add_token=False, delete_if_successful=True, needs_moodle_cookies=True)
+                await self.download_unless_page_logs_view(
+                    add_token=False, delete_if_successful=True, needs_moodle_cookies=True
+                )
 
             elif self.file.module_modname.startswith('url') and not self.file.content_fileurl.startswith('data:'):
                 # Create a shortcut and maybe downloading it
                 await self.create_shortcut()
                 if self.opts.download_linked_files and not self.is_filtered_external_domain():
-                    await self.external_download_url(
+                    await self.download_unless_page_logs_view(
                         add_token=False, delete_if_successful=False, needs_moodle_cookies=False
                     )
 
@@ -802,13 +838,36 @@ class Task:
 
         return False
 
-    def get_cookie_jar(self) -> aiohttp.CookieJar:
+    def _load_cookie_file(self) -> Optional[MoodleDLCookieJar]:
         # TODO: Since we currently do not modify the cookieJar we could just use a deep copied instance.
-        if self.opts.cookies_text is not None:
-            cookie_jar = MoodleDLCookieJar(StringIO(self.opts.cookies_text))
-            cookie_jar.load(ignore_discard=True, ignore_expires=True)
-            return convert_to_aiohttp_cookie_jar(cookie_jar)
-        return None
+        if self.opts.cookies_text is None:
+            return None
+        cookie_jar = MoodleDLCookieJar(StringIO(self.opts.cookies_text))
+        cookie_jar.load(ignore_discard=True, ignore_expires=True)
+        return cookie_jar
+
+    def _page_guard(self, sends_cookies_to: Callable[[str], bool]) -> MoodlePageGuard:
+        is_opted_in = self.file.logs_view and self.file.cookie_mod in self.opts.view_logging_mods
+        return MoodlePageGuard(self.opts.moodle_url, sends_cookies_to, self.file.cookie_mod if is_opted_in else None)
+
+    def _open_client_session(self) -> aiohttp.ClientSession:
+        cookie_jar = self._load_cookie_file()
+
+        def sends_cookies_to(url: str) -> bool:
+            if cookie_jar is None:
+                return False
+            request = urllib.request.Request(url)
+            cookie_jar.add_cookie_header(request)
+            return request.has_header('Cookie')
+
+        return aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(
+                resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
+            ),
+            cookie_jar=None if cookie_jar is None else convert_to_aiohttp_cookie_jar(cookie_jar),
+            raise_for_status=True,
+            trace_configs=[trace_config_of_guard(self._page_guard(sends_cookies_to))],
+        )
 
     async def check_range_download_opt(self, url, session):
         try:
@@ -851,12 +910,7 @@ class Task:
             self.opts.global_opts.use_all_ciphers,
         )
         with Timer() as watch:
-            connector = aiohttp.TCPConnector(
-                resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
-            )
-            async with aiohttp.ClientSession(
-                connector=connector, cookie_jar=self.get_cookie_jar(), raise_for_status=True
-            ) as session:
+            async with self._open_client_session() as session:
                 while done_tries < self.MAX_DL_RETRIES:
                     try:
                         if done_tries > 0:

@@ -8,8 +8,13 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 from moodle_dl.config_migrations import move_flat_notification_keys
-from moodle_dl.types import DownloadOptions, MoodleDlOpts, MoodleURL
+from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import PathTools as PT
+
+
+def view_logging_option(mod: str) -> str:
+    "The key in config.json that allows downloads of this activity type to log a view."
+    return f'download_{mod}_and_log_view'
 
 
 class ConfigHelper:
@@ -276,6 +281,17 @@ class ConfigHelper:
         # return if files for which a cookie is required should be downloaded
         return self.get_property_or('download_also_with_cookie', False)
 
+    def get_view_logging_mods(self) -> List[str]:
+        # return the activity types the user allowed to be downloaded although that logs a view
+        opted_in_mods = []
+        for mod in VIEW_LOGGING_MODS:
+            is_opted_in = self.get_property_or(view_logging_option(mod), False)
+            if not isinstance(is_opted_in, bool):
+                logging.error('%s in config.json must be true or false. It is ignored.', view_logging_option(mod))
+            elif is_opted_in:
+                opted_in_mods.append(mod)
+        return opted_in_mods
+
     def get_write_links(self) -> Dict:
         # returns what kind of shortcuts should be created
         write_links = {
@@ -296,6 +312,8 @@ class ConfigHelper:
 
         return DownloadOptions(
             token=self.get_token(),
+            moodle_url=self.get_moodle_URL(),
+            view_logging_mods=self.get_view_logging_mods(),
             download_linked_files=self.get_download_linked_files(),
             download_domains_whitelist=self.get_download_domains_whitelist(),
             download_domains_blacklist=self.get_download_domains_blacklist(),

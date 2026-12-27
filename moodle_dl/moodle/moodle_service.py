@@ -17,6 +17,10 @@ from moodle_dl.moodle.mods import (
 )
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
+from moodle_dl.moodle.view_logging import (
+    log_opened_but_missing_modules,
+    remove_files_that_would_log_a_view,
+)
 from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import determine_ext, is_base_64
@@ -122,9 +126,13 @@ class MoodleService:
         user_id, version = self.get_user_id_and_version(core_handler)
 
         cookie_handler = None
-        if self.config.get_download_also_with_cookie():
+        if self.config.get_download_also_with_cookie() or self.config.get_view_logging_mods():
             cookie_handler = CookieHandler(request_helper, version, self.config, self.opts)
-            cookie_handler.check_and_fetch_cookies(privatetoken, user_id)
+            if not cookie_handler.check_and_fetch_cookies(privatetoken, user_id):
+                logging.warning(
+                    'No valid Moodle cookie, so files that need one are skipped.'
+                    ' A private token is required, you get one with `moodle-dl --new-token`.'
+                )
 
         courses = self.get_courses_list(core_handler, user_id)
 
@@ -141,6 +149,9 @@ class MoodleService:
         changes = database.changes_of_new_version(courses)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, cookie_handler, courses)
+        changes = remove_files_that_would_log_a_view(changes, moodle_url, self.config.get_view_logging_mods(), database)
+        if self.config.get_view_logging_mods():
+            log_opened_but_missing_modules(database)
         if not keep_always_skipped:
             changes = remove_always_skipped_files(changes, self.config.get_always_skip_files())
 
@@ -183,9 +194,8 @@ class MoodleService:
         max_file_size = config.get_max_file_size()
         course_filter_mode = config.get_course_filter_mode()
 
-        download_also_with_cookie = config.get_download_also_with_cookie()
-        if cookie_handler is not None:
-            download_also_with_cookie = cookie_handler.test_cookies()
+        are_cookies_valid = cookie_handler is None or cookie_handler.test_cookies()
+        download_also_with_cookie = config.get_download_also_with_cookie() and are_cookies_valid
 
         all_mods_classes = get_all_mods_classes()
         filtered_changes = []
@@ -234,7 +244,11 @@ class MoodleService:
                         )
                     )
                     # Filter Files that requiere a Cookie
-                    and (download_also_with_cookie or (not file.module_modname.startswith('cookie_mod-')))
+                    and (
+                        download_also_with_cookie
+                        or not file.module_modname.startswith('cookie_mod-')
+                        or (file.logs_view and are_cookies_valid)
+                    )
                     # Exclude files whose file extension is blacklisted
                     and (determine_ext(file.content_filename).lower() not in exclude_file_extensions)
                     # Exclude files that are in excluded sections

@@ -6,7 +6,7 @@ import re
 import urllib.parse as urlparse
 from typing import Dict, List
 
-from moodle_dl.types import Course, File, MoodleURL
+from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL
 
 
 class ResultBuilder:
@@ -83,7 +83,7 @@ class ResultBuilder:
                 # Handle descriptions of Files, Labels and all mods that we do not handle in separately
                 files += self._handle_description(module_description, **location)
 
-            if location['module_modname'] in ['kalvidres', 'helixmedia', 'lti']:
+            if location['module_modname'] in VIEW_LOGGING_MODS:
                 location['module_modname'] = 'cookie_mod-' + location['module_modname']
                 files += self._handle_cookie_mod(module_url, **location)
 

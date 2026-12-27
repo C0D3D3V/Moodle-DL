@@ -5,12 +5,15 @@ scenario, records every call, and answers like a real Moodle: HTTP 200 with a JS
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Union
 
 from werkzeug import Request, Response
+from werkzeug.utils import redirect
 
 TOKEN = 'faketoken0123456789abcdef'
+SESSION_COOKIE = 'fakesession0123456789'
 PRIVATE_TOKEN = 'fakeprivatetoken0123456789'
 
 # Listing calls every mod makes on each run. Each answer means "no instances in any course".
@@ -26,6 +29,12 @@ EMPTY_MOD_LISTINGS: Dict[str, Any] = {
     'mod_workshop_get_workshops_by_courses': {'workshops': [], 'warnings': []},
     'core_calendar_get_calendar_events': {'events': [], 'warnings': []},
 }
+
+# What logs a view in Moodle 4.5, also for a HEAD request. launch.php is silent only with triggerview=0.
+VIEW_LOGGING_REQUEST = re.compile(
+    r' (/|/my/|/index\.php|/my/index\.php|/course/(view|section)\.php.*|/mod/forum/discuss\.php.*'
+    r'|/mod/folder/download_folder\.php.*|/mod/[^/]+/view\.php.*|/mod/[^/]+/launch\.php(?!.*triggerview=0).*)$'
+)
 
 WsAnswer = Union[Any, Callable[[Dict[str, str]], Any]]
 
@@ -52,6 +61,9 @@ class FakeMoodle:
     course_contents: Dict[int, List[Dict]] = field(default_factory=dict)
     calls: List[Dict[str, str]] = field(default_factory=list)
     downloads: List[str] = field(default_factory=list)
+    # Web pages by path (HTML), shown only to a logged in browser session.
+    pages: Dict[str, str] = field(default_factory=dict)
+    requests: List[str] = field(default_factory=list)
 
     def __post_init__(self):
         self.ws.update(EMPTY_MOD_LISTINGS)
@@ -84,7 +96,34 @@ class FakeMoodle:
     def calls_of(self, wsfunction: str) -> List[Dict[str, str]]:
         return [call for call in self.calls if call.get('wsfunction') == wsfunction]
 
+    def enable_web_login(self) -> None:
+        "Offer the autologin of the mobile app, which leads to a browser session."
+        # http.cookiejar and aiohttp treat the host name localhost differently.
+        self.base_url = self.base_url.replace('//localhost', '//127.0.0.1')
+        self.ws['tool_mobile_get_autologin_key'] = lambda _form: {
+            'key': 'fakeautologinkey',
+            'autologinurl': f'{self.base_url}admin/tool/mobile/autologin.php',
+            'warnings': [],
+        }
+        user_menu = '<a href="/login/logout.php">Log out</a>'
+        self.pages.update({'/': user_menu, '/my/': user_menu, '/user/preferences.php': user_menu})
+
+    @property
+    def requests_that_log_a_view(self) -> List[str]:
+        return [request for request in self.requests if VIEW_LOGGING_REQUEST.search(request)]
+
     def handle(self, request: Request) -> Response:
+        self.requests.append(f'{request.method} {request.full_path.rstrip("?")}')
+        if request.path == '/admin/tool/mobile/autologin.php':
+            response = redirect('/', 303)
+            response.set_cookie('MoodleSession', SESSION_COOKIE)
+            return response
+        if request.path in self.pages:
+            if request.cookies.get('MoodleSession') != SESSION_COOKIE:
+                return redirect('/login/index.php', 303)
+            return Response(self.pages[request.path], content_type='text/html')
+        if request.path == '/login/index.php':
+            return Response('<form id="login"></form>', content_type='text/html')
         if request.path.endswith('/login/token.php'):
             return self._handle_login(request)
         if request.path.endswith('/webservice/rest/server.php'):
