@@ -550,6 +550,9 @@ class StateRecorder:
                     names_of_kept_activities.add(stored_file.module_name)
                     continue
 
+                if matching_file is not None and matching_file.ignores_time and matching_file.hash == stored_file.hash:
+                    continue
+
                 if matching_file is not None:
                     # An matching file was found
                     # Test for modification
@@ -590,18 +593,19 @@ class StateRecorder:
 
         if names_of_kept_activities:
             logging.info(
-                'Moodle did not send everything of these activities, so their files stay as they are: %s',
+                'Not everything of these activities was read, so their files stay as they are: %s',
                 ', '.join(sorted(names_of_kept_activities)),
             )
         return changed_courses
 
     @staticmethod
     def _is_worse(current_file: File, stored_file: File) -> bool:
-        return (
-            current_file.lacks_parts
-            and not stored_file.lacks_parts
-            and current_file.content_timemodified <= stored_file.content_timemodified
-        )
+        if not current_file.lacks_parts or stored_file.lacks_parts:
+            return False
+        omitted_part = current_file.oldest_omitted_part
+        # The stored file can not have a part that was created later.
+        has_omitted_part = omitted_part is not None and omitted_part <= stored_file.content_timemodified
+        return has_omitted_part or current_file.content_timemodified <= stored_file.content_timemodified
 
     @classmethod
     def _is_new_place(

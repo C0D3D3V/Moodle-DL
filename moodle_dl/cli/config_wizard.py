@@ -481,6 +481,30 @@ class ConfigWizard:
         )
 
         self.config.set_property('download_lessons', download_lessons)
+        if download_lessons:
+            self._select_should_download_all_lesson_pages()
+
+    def _select_should_download_all_lesson_pages(self):
+        """
+        Ask the user if pages of started lessons should be downloaded that they have not reached yet
+        """
+        print('')
+        Log.info(
+            'Example: you started a lesson with 10 pages and stopped at page 4. By default, only the pages you have'
+            + ' reached are saved, and the others follow as you go on. You can also save the whole lesson at once.'
+            + ' These pages can give away answers to questions you have not worked on yet.'
+            + ' Lessons you never started are not saved either way.'
+        )
+        Log.warning(f'{VIEW_LOGGING_WARNING}. This then also holds for pages you never opened.')
+        print('')
+
+        self.config.set_property(
+            'download_all_lesson_pages',
+            Cutie.prompt_yes_or_no(
+                Log.blue_str('Do you want to download lesson pages you have not reached yet?'),
+                default_is_yes=self.config.get_download_all_lesson_pages(),
+            ),
+        )
 
     def _select_should_download_workshops(self):
         """

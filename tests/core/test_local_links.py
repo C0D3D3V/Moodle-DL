@@ -288,7 +288,7 @@ def test_skipped_picture_of_a_lesson_page_keeps_its_address(fake_moodle, workdir
     fake_moodle.ws['mod_lesson_get_lessons_by_courses'] = lambda _form: {'lessons': [dict(lesson)]}
     fake_moodle.ws['mod_lesson_get_user_attempt'] = lambda _form: {'answerpages': pages, 'userstats': {}}
     fake_moodle.ws['mod_lesson_get_page_data'] = page_data
-    config, opts = load_configured(workdir, fake_moodle, download_lessons=True)
+    config, opts = load_configured(workdir, fake_moodle, download_lessons=True, download_all_lesson_pages=True)
 
     sync(config, opts)
 

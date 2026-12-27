@@ -105,6 +105,11 @@ To move to a newer Moodle release, change tag and commit in `VERSIONS`. Instance
 release ask for a `reset`. `source/<old tag>` and `snapshots/<old tag>` stay on disk; delete these folders by hand when
 no branch uses the old release.
 
+## Lessons
+
+The config that `token` writes leaves `download_all_lesson_pages` off, so a sync shows what the default logs: only the
+pages the student has reached.
+
 ## https
 
 Moodle gives out the private token and the autologin key, which Moodle-DL needs for cookie content, only over

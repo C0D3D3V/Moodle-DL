@@ -38,3 +38,23 @@ def test_question_about_submissions_and_lessons_says_that_a_view_is_logged(confi
 
     assert answers == [False]
     assert VIEW_LOGGING_WARNING in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('wants_lessons', [True, False])
+def test_unreached_lesson_pages_are_only_asked_for_with_lessons(
+    configured, workdir, monkeypatch, capsys, wants_lessons
+):
+    questions = []
+
+    def prompt(question, default_is_yes):
+        questions.append((question, default_is_yes))
+        return wants_lessons
+
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', prompt)
+
+    ConfigWizard(*configured)._select_should_download_lessons()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert [default for _, default in questions] == [False] * (2 if wants_lessons else 1)
+    assert saved.get('download_all_lesson_pages', False) is wants_lessons
+    assert ('stopped at page 4' in capsys.readouterr().out) is wants_lessons

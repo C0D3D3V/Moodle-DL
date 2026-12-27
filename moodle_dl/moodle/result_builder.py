@@ -353,6 +353,8 @@ class ResultBuilder:
                 content_isexternalfile=content.get('isexternalfile', False),
                 file_hash=file_hash,
             )
+            new_file.oldest_omitted_part = content.get('oldest_omitted_part')
+            new_file.ignores_time = content.get('ignores_time', False)
 
             if content_type == 'description':
                 new_file.text_content = content_description

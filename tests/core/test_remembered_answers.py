@@ -56,7 +56,24 @@ def site(fake_moodle):
     return fake_moodle
 
 
+def set_reached_pages(site, *attempts, answered=(), is_started=True, first_page=1):
+    "@param attempts: For each attempt the content pages and the page behind each of them"
+    site.ws['mod_lesson_get_lesson_access_information'] = {
+        'attemptscount': max(len(attempts) - 1, 0),
+        'firstpageid': first_page,
+    }
+    site.ws['mod_lesson_get_content_pages_viewed'] = lambda form: {
+        'pages': [
+            {'pageid': page_id, 'nextpageid': next_page_id}
+            for page_id, next_page_id in dict(enumerate(attempts)).get(int(form['lessonattempt']), {}).items()
+        ]
+    }
+    site.ws['mod_lesson_get_questions_attempts'] = {'attempts': [{'pageid': page_id} for page_id in answered]}
+    site.ws['mod_lesson_get_user_timers'] = {'timers': [{'id': 1}] if is_started else []}
+
+
 def set_lesson(site, pages, modified_at=GRADED_AT, earned=5):
+    set_reached_pages(site, {}, answered=pages)
     site.ws[USER_ATTEMPT] = {
         'answerpages': [{'page': {'id': page_id, 'lessonid': 4, 'timemodified': modified_at}} for page_id in pages],
         'userstats': {'completed': GRADED_AT, 'gradeinfo': {'earned': earned, 'total': 10}},
@@ -675,6 +692,7 @@ def test_new_file_is_downloaded_although_it_is_similar_to_a_kept_one(config_and_
     sync(*config_and_opts)
     forget_answers(*config_and_opts)
     refuse_pages(site, 1, 2)
+    set_reached_pages(site, {}, answered=(1, 2, 7))
     other_lesson = {'id': 5, 'course': 101, 'coursemodule': 503, 'name': 'Matrices', 'intro': ''}
     site.ws['mod_lesson_get_lessons_by_courses']['lessons'].append(other_lesson)
     site.course_contents[101][0]['modules'].append({'id': 503, 'name': 'Matrices', 'modname': 'lesson'})
@@ -792,6 +810,169 @@ def test_connection_error_of_a_known_activity_without_a_name_does_not_stop_the_s
         return await post(self, function, *args, **kwargs)
 
     monkeypatch.setattr(RequestHelper, 'async_post_with_server_time', fail_for_submissions)
+
+    changes, _ = sync(*config_and_opts)
+
+    assert changed_files(changes) == []
+
+
+TEN_PAGES = {page_id: f'Text {page_id}.' for page_id in range(1, 11)}
+
+
+@pytest.fixture
+def long_lesson(site):
+    "The student read pages 1 to 3 of 10 and is at page 4."
+    set_lesson(site, TEN_PAGES)
+    set_reached_pages(site, {1: 2, 2: 3, 3: 4})
+    return site
+
+
+def pages_in(workdir):
+    text = text_of(workdir, 'Vectors.html')
+    return [page_id for page_id, page_text in TEN_PAGES.items() if page_text in text]
+
+
+def requested_pages(site):
+    return sorted(int(call['pageid']) for call in site.calls_of(PAGE_DATA))
+
+
+def test_only_reached_pages_are_read_and_the_others_follow(config_and_opts, long_lesson, workdir, caplog):
+    with caplog.at_level(logging.INFO):
+        sync(*config_and_opts)
+    first_pages = pages_in(workdir)
+    long_lesson.calls.clear()
+    unchanged, _ = sync(*config_and_opts)
+    calls_without_progress = requested_pages(long_lesson)
+    set_reached_pages(long_lesson, {1: 2, 2: 3, 3: 4, 4: 5})
+
+    sync(*config_and_opts)
+
+    assert first_pages == [1, 2, 3, 4]
+    assert 'lessons (number of pages): Vectors (6). Set download_all_lesson_pages to true' in caplog.text
+    assert changed_files(unchanged) == []
+    assert calls_without_progress == []
+    assert requested_pages(long_lesson) == [5]
+    assert pages_in(workdir) == [1, 2, 3, 4, 5]
+
+
+def test_option_reads_all_pages_and_they_stay_when_it_is_switched_off(config_and_opts, long_lesson, workdir):
+    load = {'download_submissions': True, 'download_lessons': True, 'download_descriptions': True}
+    sync(*load_configured(workdir, long_lesson, download_all_lesson_pages=True, **load))
+    all_pages = pages_in(workdir)
+    long_lesson.calls.clear()
+
+    changes, _ = sync(*load_configured(workdir, long_lesson, **load))
+
+    assert all_pages == list(TEN_PAGES)
+    assert changed_files(changes) == []
+    assert requested_pages(long_lesson) == []
+
+
+def test_pages_of_all_attempts_count_as_reached(config_and_opts, long_lesson, workdir):
+    set_reached_pages(long_lesson, {1: 6}, {1: 3})
+
+    sync(*config_and_opts)
+
+    assert pages_in(workdir) == [1, 3, 6]
+
+
+@pytest.mark.parametrize('is_started', [True, False])
+def test_first_page_is_read_only_if_the_lesson_was_started(config_and_opts, long_lesson, is_started):
+    set_reached_pages(long_lesson, is_started=is_started)
+
+    sync(*config_and_opts)
+
+    assert requested_pages(long_lesson) == ([1] if is_started else [])
+
+
+@pytest.mark.parametrize(
+    'function',
+    ['mod_lesson_get_lesson_access_information', 'mod_lesson_get_questions_attempts', 'mod_lesson_get_user_timers'],
+)
+def test_no_page_is_read_if_moodle_does_not_say_which_were_reached(config_and_opts, long_lesson, caplog, function):
+    set_reached_pages(long_lesson, {})
+    long_lesson.ws[function] = moodle_error('accessexception', 'Access control exception')
+
+    with caplog.at_level(logging.INFO):
+        sync(*config_and_opts)
+
+    assert requested_pages(long_lesson) == []
+    assert 'does not say which pages of the lesson "Vectors" you have reached' in caplog.text
+
+
+@pytest.fixture
+def archive_of_an_older_version(long_lesson, workdir):
+    "The whole lesson is on disk, with a picture on page 9, and no answer is remembered."
+    long_lesson.ws[USER_ATTEMPT]['answerpages'].append(
+        {'page': {'id': 11, 'lessonid': 4, 'qtype': 21, 'timemodified': GRADED_AT + 5}}
+    )
+    page_data = long_lesson.ws[PAGE_DATA]
+    picture = file_entry(long_lesson, '80/mod_lesson/page_contents/9/nine.png')
+    long_lesson.ws[PAGE_DATA] = lambda form: (
+        {'page': {'id': 1}, 'pagecontent': TEN_PAGES[1]}
+        if form['pageid'] == '11'
+        else {**page_data(form), 'contentfiles': [picture] if form['pageid'] == '9' else []}
+    )
+    options = {'download_submissions': True, 'download_lessons': True, 'download_descriptions': True}
+    sync(*load_configured(workdir, long_lesson, download_all_lesson_pages=True, **options))
+    config_and_opts = load_configured(workdir, long_lesson, **options)
+    forget_answers(*config_and_opts)
+    long_lesson.calls.clear()
+    return config_and_opts
+
+
+def lesson_files_on_disk(workdir):
+    return {path.name: path.read_bytes() for path in (workdir / 'Linear Algebra' / 'Week 1' / 'Vectors').iterdir()}
+
+
+def test_whole_lesson_of_an_older_version_stays_as_it_is(archive_of_an_older_version, long_lesson, workdir):
+    before = lesson_files_on_disk(workdir)
+
+    first_changes, _ = sync(*archive_of_an_older_version)
+    # The teacher corrects a page the student has read, and one the student has not reached.
+    pages = long_lesson.ws[USER_ATTEMPT]['answerpages']
+    pages[0]['page']['timemodified'] = pages[7]['page']['timemodified'] = GRADED_AT + 100
+    long_lesson.report_change(LESSON, 'pages')
+    second_changes, _ = sync(*archive_of_an_older_version)
+
+    assert changed_files(first_changes) == []
+    assert changed_files(second_changes) == []
+    assert lesson_files_on_disk(workdir) == before
+    assert set(requested_pages(long_lesson)) == {1, 2, 3, 4}
+
+
+def test_whole_lesson_of_an_older_version_is_updated_when_all_pages_are_reached(
+    archive_of_an_older_version, long_lesson, workdir
+):
+    set_reached_pages(long_lesson, {}, answered=TEN_PAGES)
+    unchanged, _ = sync(*archive_of_an_older_version)
+    long_lesson.ws[USER_ATTEMPT]['answerpages'][0]['page']['timemodified'] = GRADED_AT + 100
+    long_lesson.report_change(LESSON, 'pages')
+
+    changes, _ = sync(*archive_of_an_older_version)
+
+    assert changed_files(unchanged) == []
+    assert [file.content_filename for file in changed_files(changes)] == ['Vectors']
+    assert pages_in(workdir) == list(TEN_PAGES)
+
+
+def test_page_added_behind_a_complete_lesson_does_not_hold_back_a_correction(config_and_opts, site, workdir):
+    sync(*config_and_opts)
+    set_lesson(site, {1: 'Corrected page', 2: 'Second page', 3: 'Third page'}, modified_at=GRADED_AT + 100)
+    site.ws[USER_ATTEMPT]['answerpages'][2]['page']['timecreated'] = GRADED_AT + 90
+    set_reached_pages(site, {}, answered=(1, 2))
+    site.report_change(LESSON, 'pages')
+
+    sync(*config_and_opts)
+
+    text = text_of(workdir, 'Vectors.html')
+    assert 'Corrected page' in text
+    assert 'Third page' not in text
+
+
+def test_page_added_behind_the_reached_ones_changes_nothing(config_and_opts, long_lesson):
+    sync(*config_and_opts)
+    long_lesson.ws[USER_ATTEMPT]['answerpages'].append({'page': {'id': 12, 'lessonid': 4, 'timemodified': GRADED_AT}})
 
     changes, _ = sync(*config_and_opts)
 

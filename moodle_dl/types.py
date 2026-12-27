@@ -17,7 +17,7 @@ VIEW_LOGGING_MODS = {
 # The label of every option whose downloads log a view.
 VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
 
-# The hash of an HTML file that has everything. ResultBuilder hashes the names of missing or old parts instead.
+# The hash of an HTML file that has everything. Otherwise ResultBuilder hashes the names of the parts it has.
 HASH_OF_COMPLETE_HTML = hashlib.sha1(b'').hexdigest()
 
 
@@ -104,6 +104,11 @@ class File:
         # For Created HTML-Files like Quizzes
         self.html_content = None
 
+        # When the oldest part was created that was left out of an HTML file on purpose (Unix seconds)
+        self.oldest_omitted_part = None
+        # Whether another time with the same text is no change
+        self.ignores_time = False
+
         # To manage the corresponding moved or changed files
         self.old_file = None
         self.new_file = None
@@ -163,7 +168,7 @@ class File:
 
     @property
     def lacks_parts(self) -> bool:
-        "Whether Moodle refused a part of this HTML file when it was built."
+        "Whether a part of this HTML file was missing or old when it was built."
         return self.content_type == 'html' and self.hash not in (None, HASH_OF_COMPLETE_HTML)
 
     @property
@@ -232,7 +237,7 @@ class File:
 
 @dataclass(frozen=True)
 class UnreadPart:
-    "Files of an activity that Moodle did not list, because it refused a call. They can still exist on Moodle."
+    "Files of an activity that Moodle did not list, because a call was refused or not made. They can still exist."
 
     module_modname: str
     module_id: int

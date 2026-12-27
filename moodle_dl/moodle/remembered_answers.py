@@ -99,6 +99,7 @@ class RememberedAnswers:
         data: Mapping[str, object],
         select: Callable[[dict], dict],
         can_change_unreported: Callable[[dict], bool] = lambda _selection: False,
+        only_remembered: bool = False,
     ) -> Reading:
         """
         @param module_id: The course module id of the activity
@@ -106,6 +107,7 @@ class RememberedAnswers:
             unchanged. An answer that was stored with another selection is fetched again.
         @param can_change_unreported: Whether an answer has to be fetched again on the next sync, although Moodle
             reports no change. Only allowed for answers whose call logs no view.
+        @param only_remembered: Never call Moodle, also if the answer is missing or outdated
         @return: The selection from the remembered answer if that is up to date or if the call fails,
             otherwise from a new one
         @raise ConnectionError: Moodle does not answer, and there is no remembered answer
@@ -121,6 +123,10 @@ class RememberedAnswers:
         self._used_answers.add((module_id, request))
         if remembered is not None and not stored.must_be_fetched_again:
             return Reading(remembered, is_up_to_date=True)
+        if only_remembered:
+            if remembered is None:
+                raise ActivityNotReadError('There is no remembered answer')
+            return Reading(remembered, is_up_to_date=False)
 
         try:
             answer, server_time = await self.client.async_post_with_server_time(function, dict(data))

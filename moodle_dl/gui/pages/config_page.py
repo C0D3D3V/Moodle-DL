@@ -157,6 +157,25 @@ class ConfigPage(QWidget):
         view_after_change_layout = QVBoxLayout()
         view_after_change_layout.addWidget(self.opt_submissions)
         view_after_change_layout.addWidget(self.opt_lessons)
+        self.opt_all_lesson_pages = QCheckBox(self.tr('Also Download Lesson Pages You Have Not Reached Yet'))
+        self.opt_all_lesson_pages.setObjectName('download_all_lesson_pages')
+        self.opt_all_lesson_pages.setEnabled(False)
+        self.opt_lessons.toggled.connect(self.opt_all_lesson_pages.setEnabled)
+        all_lesson_pages_hint = QLabel(
+            self.tr(
+                'Example: you started a lesson with 10 pages and stopped at page 4. Without this option, only the'
+                ' pages you have reached are saved, and the others follow as you go on. With it, the whole lesson is'
+                ' saved. Teachers then also see views of pages you never opened, and these pages can give away answers'
+                ' to questions you have not worked on yet. Lessons you never started are not saved either way.'
+            )
+        )
+        all_lesson_pages_hint.setWordWrap(True)
+        all_lesson_pages_hint.setStyleSheet('color: #666; font-style: italic;')
+        all_lesson_pages_layout = QVBoxLayout()
+        all_lesson_pages_layout.setContentsMargins(24, 0, 0, 0)
+        all_lesson_pages_layout.addWidget(self.opt_all_lesson_pages)
+        all_lesson_pages_layout.addWidget(all_lesson_pages_hint)
+        view_after_change_layout.addLayout(all_lesson_pages_layout)
         view_after_change_group.setLayout(view_after_change_layout)
         options_layout.addWidget(view_after_change_group)
 
@@ -219,6 +238,7 @@ class ConfigPage(QWidget):
             self.opt_forums.setChecked(self.config.get_download_forums())
             self.opt_quizzes.setChecked(self.config.get_download_quizzes())
             self.opt_lessons.setChecked(self.config.get_download_lessons())
+            self.opt_all_lesson_pages.setChecked(self.config.get_download_all_lesson_pages())
             self.opt_workshops.setChecked(self.config.get_download_workshops())
             self.opt_books.setChecked(self.config.get_download_books())
             self.opt_calendars.setChecked(self.config.get_download_calendars())
@@ -368,6 +388,7 @@ class ConfigPage(QWidget):
         self.config.set_property('download_forums', self.opt_forums.isChecked())
         self.config.set_property('download_quizzes', self.opt_quizzes.isChecked())
         self.config.set_property('download_lessons', self.opt_lessons.isChecked())
+        self.config.set_property('download_all_lesson_pages', self.opt_all_lesson_pages.isChecked())
         self.config.set_property('download_workshops', self.opt_workshops.isChecked())
         self.config.set_property('download_books', self.opt_books.isChecked())
         self.config.set_property('download_calendars', self.opt_calendars.isChecked())

@@ -91,6 +91,10 @@ def add_assignment_with_feedback_and_lesson(site):
     }
     site.ws['mod_lesson_get_user_attempt'] = {'answerpages': [{'page': {'id': 1, 'lessonid': 4}}]}
     site.ws['mod_lesson_get_page_data'] = {'pagecontent': 'First page'}
+    site.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': 0, 'firstpageid': 1}
+    site.ws['mod_lesson_get_questions_attempts'] = {'attempts': []}
+    site.ws['mod_lesson_get_content_pages_viewed'] = {'pages': []}
+    site.ws['mod_lesson_get_user_timers'] = {'timers': [{'id': 1}]}
 
 
 def test_sync_only_calls_read_only_web_service_functions(workdir, fake_moodle):
