@@ -269,3 +269,16 @@ Example output:
 
 
 [**get_submissions**](https://github.com/moodle/moodle/blob/741d6dde193e86c9e984ef0d5020d91c3f166491/mod/assign/externallib.php#L715) would be a great alternative, because all assignments can be loaded at once, this has not been tested successfully yet.
+
+### Reading a submission logs a view
+
+`mod_assign_get_submission_status` triggers the event `feedback_viewed` when its answer contains `feedback`
+(`get_assign_feedback_status_renderable()` in `mod/assign/locallib.php`). `core_course_check_updates` (3.2) logs nothing
+and tells whether a new call is worth it. For an assignment it reports `submissions`, `grades` and `gradeitems` of the
+student. It does not report that a hidden grade becomes visible. If another member of the group hands in, Moodle touches
+the submission of the student only if not all members have to submit, and the grade item only if the assignment has a
+grade. `lastattempt.teamsubmission` is missing until somebody of the group has handed in; whether it is a group
+assignment tells `teamsubmission` in `mod_assign_get_assignments`.
+
+Since Moodle 5.1 the download of a feedback file through `pluginfile.php` triggers `feedback_downloaded`
+(`mod/assign/feedback/file/lib.php`).

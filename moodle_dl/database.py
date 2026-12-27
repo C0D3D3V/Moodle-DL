@@ -3,12 +3,18 @@ import os
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from sqlite3 import Error
 from typing import NamedTuple
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.file_comparison import CourseComparison, files_are_different, ignore_deleted
+from moodle_dl.file_comparison import (
+    CourseComparison,
+    files_are_different,
+    ignore_deleted,
+    take_over_stored_versions,
+)
+from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
 from moodle_dl.utils import PathTools as PT
 
@@ -400,7 +406,7 @@ class StateRecorder:
         "@return: The comparison of each current course that is stored, by the id() of the current course."
         stored_files_of = {course.id: course.files for course in stored_courses}
         return {
-            id(course): CourseComparison(stored_files_of[course.id], course.files)
+            id(course): CourseComparison(stored_files_of[course.id], course.files, course.is_unread)
             for course in current_courses
             if course.id in stored_files_of
         }
@@ -410,8 +416,12 @@ class StateRecorder:
         stored_courses: list[Course],
         current_courses: list[Course],
         comparisons: dict[int, CourseComparison],
+        names_of_kept_activities: set[str],
     ) -> list[Course]:
-        # returns courses with modified and deleted files
+        """
+        @param names_of_kept_activities: Gets the names of activities with missing files that Moodle did not list
+        @return: Courses with modified and deleted files
+        """
         changed_courses = []
 
         for stored_course in stored_courses:
@@ -456,7 +466,10 @@ class StateRecorder:
                 # No matching file was found --> file was deleted or moved
                 matching_file = comparison.new_place_of(stored_file)
 
-                if matching_file is None and not ignore_deleted(stored_file):
+                if matching_file is None and same_course_in_current.is_unread(stored_file):
+                    names_of_kept_activities.add(stored_file.module_name)
+
+                elif matching_file is None and not ignore_deleted(stored_file):
                     # No matching file was found --> file was deleted
                     stored_file.deleted = True
                     stored_file.notified = False
@@ -530,9 +543,21 @@ class StateRecorder:
 
         # first get all stored files (that are not yet deleted)
         stored_courses = self.get_stored_files()
+        names_of_kept_activities = set()
+        for stored_course in stored_courses:
+            for current_course in current_courses:
+                if current_course.id == stored_course.id:
+                    names_of_kept_activities |= take_over_stored_versions(stored_course.files, current_course.files)
         comparisons = self._compare_courses(stored_courses, current_courses)
 
-        changed_courses = self._get_modified_files(stored_courses, current_courses, comparisons)
+        changed_courses = self._get_modified_files(
+            stored_courses, current_courses, comparisons, names_of_kept_activities
+        )
+        if names_of_kept_activities:
+            logging.info(
+                'Not everything of these activities was read, so their files stay as they are: %s',
+                ', '.join(sorted(names_of_kept_activities)),
+            )
         # ----------------------------------------------------------
 
         # check for new files
@@ -652,15 +677,8 @@ class StateRecorder:
                         data,
                     )
 
-    @contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Cursor]:
-        "Commit on success. On an error, roll back and close, because an open transaction locks the database."
-        conn = sqlite3.connect(self.db_file)
-        try:
-            with conn:
-                yield conn.cursor()
-        finally:
-            conn.close()
+    def _transaction(self) -> AbstractContextManager[sqlite3.Cursor]:
+        return transaction(self.db_file)
 
     def save_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         "@param moved_file: Set if saved documents can have links to the old path of the file"

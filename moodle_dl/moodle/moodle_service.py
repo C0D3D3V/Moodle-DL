@@ -3,6 +3,7 @@ import logging
 import re
 from urllib.parse import urlparse
 
+from moodle_dl.answer_store import AnswerStore
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import remove_always_skipped_files
@@ -15,6 +16,7 @@ from moodle_dl.moodle.mods import (
     get_all_mods_classes,
     get_mod_plurals,
 )
+from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.view_logging import (
@@ -141,8 +143,19 @@ class MoodleService:
         courses = self.get_courses_list(core_handler, user_id)
 
         core_contents = await core_handler.async_load_core_contents(courses)
-        mods = get_all_mods(request_helper, version, user_id, database.get_last_timestamp_per_mod_module(), self.config)
+        remembered_answers = RememberedAnswers(
+            request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
+        )
+        mods = get_all_mods(
+            request_helper,
+            version,
+            user_id,
+            database.get_last_timestamp_per_mod_module(),
+            self.config,
+            remembered_answers,
+        )
         fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
+        await remembered_answers.finish_sync()
 
         logging.debug('Combine API results...')
         ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(

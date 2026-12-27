@@ -6,6 +6,7 @@ scenario, records every call, and answers like a real Moodle: HTTP 200 with a JS
 
 import json
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -66,6 +67,8 @@ class FakeMoodle:
     # Web pages by path (HTML), shown only to a logged in browser session.
     pages: dict[str, str] = field(default_factory=dict)
     requests: list[str] = field(default_factory=list)
+    # When an area of an activity changed (Unix seconds), by course module id. See report_change().
+    changes: dict[int, dict[str, int]] = field(default_factory=dict)
 
     def __post_init__(self):
         self.ws.update(EMPTY_MOD_LISTINGS)
@@ -77,6 +80,7 @@ class FakeMoodle:
             'release': '4.5 (Build: 20241007)',
             'functions': [],
         }
+        self.ws['core_course_check_updates'] = self._check_updates
         self.ws.setdefault('core_enrol_get_users_courses', [])
         self.ws['core_course_get_contents'] = lambda form: self.course_contents.get(int(form.get('courseid', 0)), [])
 
@@ -95,6 +99,20 @@ class FakeMoodle:
         # A request shows its path decoded.
         self.files[unquote(path)] = FakeFile(content, content_type)
         return self.base_url.rstrip('/') + path + '?forcedownload=1'
+
+    def report_change(self, module_id: int, area: str) -> None:
+        "Let core_course_check_updates report a change that happens now."
+        self.changes.setdefault(module_id, {})[area] = int(time.time())
+
+    def _check_updates(self, form: dict[str, str]) -> dict:
+        instances = []
+        while (key := f'tocheck[{len(instances)}]') + '[id]' in form:
+            module_id, since = int(form[f'{key}[id]']), int(form[f'{key}[since]'])
+            areas = [area for area, changed_at in self.changes.get(module_id, {}).items() if changed_at > since]
+            instances.append(
+                {'contextlevel': form[f'{key}[contextlevel]'], 'id': module_id, 'updates': [{'name': a} for a in areas]}
+            )
+        return {'instances': [instance for instance in instances if instance['updates']], 'warnings': []}
 
     def calls_of(self, wsfunction: str) -> list[dict[str, str]]:
         return [call for call in self.calls if call.get('wsfunction') == wsfunction]

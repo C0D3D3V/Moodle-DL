@@ -2,6 +2,7 @@ import asyncio
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods.common import MoodleMod
+from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import Course
 
@@ -29,10 +30,11 @@ def get_all_mods(
     user_id: int,
     last_timestamps: dict[str, dict[int, int]],
     config: ConfigHelper,
+    remembered_answers: RememberedAnswers,
 ) -> list[MoodleMod]:
     result = []
     for mod in ALL_MODS:
-        result.append(mod(request_helper, moodle_version, user_id, last_timestamps, config))
+        result.append(mod(request_helper, moodle_version, user_id, last_timestamps, config, remembered_answers))
     return result
 
 

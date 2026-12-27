@@ -391,6 +391,7 @@ class ConfigWizard:
             + ' submissions to a course at once.'
         )
         Log.warning('Therefore, it may be slow to monitor changes to submissions.')
+        self._warn_about_view_after_each_change()
         print('')
 
         download_submissions = Cutie.prompt_yes_or_no(
@@ -472,6 +473,7 @@ class ConfigWizard:
             + ' the answers are downloaded. The answers are potentially also available for download,'
             + ' but this has not been implemented.'
         )
+        self._warn_about_view_after_each_change()
         print('')
 
         download_lessons = Cutie.prompt_yes_or_no(
@@ -479,6 +481,30 @@ class ConfigWizard:
         )
 
         self.config.set_property('download_lessons', download_lessons)
+        if download_lessons:
+            self._select_should_download_all_lesson_pages()
+
+    def _select_should_download_all_lesson_pages(self):
+        """
+        Ask the user if pages of started lessons should be downloaded that they have not reached yet
+        """
+        print('')
+        Log.info(
+            'Example: you started a lesson with 10 pages and stopped at page 4. By default, only the pages you have'
+            + ' reached are saved, and the others follow as you go on. You can also save the whole lesson at once.'
+            + ' These pages can give away answers to questions you have not worked on yet.'
+            + ' Lessons you never started are not saved either way.'
+        )
+        Log.warning(f'{VIEW_LOGGING_WARNING}. This then also holds for pages you never opened.')
+        print('')
+
+        self.config.set_property(
+            'download_all_lesson_pages',
+            Cutie.prompt_yes_or_no(
+                Log.blue_str('Do you want to download lesson pages you have not reached yet?'),
+                default_is_yes=self.config.get_download_all_lesson_pages(),
+            ),
+        )
 
     def _select_should_download_workshops(self):
         """
@@ -649,6 +675,10 @@ class ConfigWizard:
         )
 
         self.config.set_property('download_also_with_cookie', download_also_with_cookie)
+
+    @staticmethod
+    def _warn_about_view_after_each_change():
+        Log.warning(f'{VIEW_LOGGING_WARNING}. This is logged again only after the activity changed.')
 
     def _select_mods_that_log_a_view(self):
         """
