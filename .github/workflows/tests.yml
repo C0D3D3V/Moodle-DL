@@ -38,7 +38,28 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync
-      - run: uv run pytest -p no:pytest-qt -m "not gui" --cov=moodle_dl --cov-report=term --cov-report=xml
+      - name: Time of a connection
+        shell: python
+        run: |
+          import subprocess
+          code = """
+          import statistics, time, threading, urllib.request, requests
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          class H(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
+              def log_message(self, *a): pass
+          s = HTTPServer(('127.0.0.1', 0), H)
+          threading.Thread(target=s.serve_forever, daemon=True).start()
+          for client, get in (('requests', requests.get), ('urllib', lambda u: urllib.request.urlopen(u).close())):
+              for host in ('localhost', '127.0.0.1', 'localhost', '127.0.0.1'):
+                  times = []
+                  for _ in range(5):
+                      t = time.perf_counter(); get(f'http://{host}:{s.server_port}/'); times.append(time.perf_counter() - t)
+                  print('MEASURED', client, host, f'{statistics.median(times):.3f}s', flush=True)
+          """
+          subprocess.run(['uv', 'run', 'python', '-c', code], check=True)
+      - run: uv run pytest -p no:pytest-qt -m "not gui" --cov=moodle_dl --cov-report=term --cov-report=xml --durations=25
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with:
@@ -62,7 +83,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --all-extras
-      - run: uv run pytest -m gui
+      - run: uv run pytest -m gui --durations=15
       - uses: actions/upload-artifact@v4
         if: always()
         with:
