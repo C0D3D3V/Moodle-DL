@@ -1,7 +1,8 @@
 import logging
 import sqlite3
+from contextlib import contextmanager
 from sqlite3 import Error
-from typing import Dict, List
+from typing import Dict, Iterator, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.types import Course, File, MoodleDlOpts
@@ -200,17 +201,30 @@ class StateRecorder:
 
         return False
 
+    @staticmethod
+    def _is_same_path_or_was_cut_longer(current_path: str, stored_path: str) -> bool:
+        if current_path == stored_path:
+            return True
+        # Only a name that is cut today can differ. This skips the costly check for all other files of a module.
+        if PT.ELLIPSIS not in current_path:
+            return False
+        current_names, stored_names = current_path.split('/'), stored_path.split('/')
+        return len(current_names) == len(stored_names) and all(
+            current == stored or PT.is_longer_cut_of(stored, current)
+            for current, stored in zip(current_names, stored_names)
+        )
+
     @classmethod
-    def files_have_same_path(cls, file1: File, file2: File) -> bool:
+    def files_have_same_path(cls, current_file: File, stored_file: File) -> bool:
         # Returns True if the files have the same path attributes
 
         if (
-            file1.module_id == file2.module_id
-            and file1.section_name == file2.section_name
-            and file1.content_filepath == file2.content_filepath
-            and file1.content_filename == file2.content_filename
-            and cls.files_have_same_type(file1, file2)
-            and (file1.content_type != 'description' or file1.module_name == file2.module_name)
+            current_file.module_id == stored_file.module_id
+            and current_file.section_name == stored_file.section_name
+            and cls._is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
+            and cls._is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+            and cls.files_have_same_type(current_file, stored_file)
+            and (current_file.content_type != 'description' or current_file.module_name == stored_file.module_name)
         ):
             return True
         return False
@@ -255,14 +269,14 @@ class StateRecorder:
         return True
 
     @classmethod
-    def file_was_moved(cls, file1: File, file2: File) -> bool:
+    def file_was_moved(cls, current_file: File, stored_file: File) -> bool:
         # Returns True if the file was moved to an other path
 
         if (
-            not cls.files_are_diffrent(file1, file2)
-            and cls.files_have_same_type(file1, file2)
-            and not cls.files_have_same_path(file1, file2)
-            and cls.files_are_moveable(file1, file2)
+            not cls.files_are_diffrent(current_file, stored_file)
+            and cls.files_have_same_type(current_file, stored_file)
+            and not cls.files_have_same_path(current_file, stored_file)
+            and cls.files_are_moveable(current_file, stored_file)
         ):
             return True
         return False
@@ -607,26 +621,31 @@ class StateRecorder:
     def notified(self, courses: List[Course]):
         # saves that a notification with the changes where send
 
+        with self._transaction() as cursor:
+            for course in courses:
+                course_id = course.id
+
+                for file in course.files:
+                    data = {'course_id': course_id}
+                    data.update(file.getMap())
+
+                    cursor.execute(
+                        """UPDATE files
+                        SET notified = 1
+                        WHERE file_id = :file_id;
+                        """,
+                        data,
+                    )
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Cursor]:
+        "Commit on success. On an error, roll back and close, because an open transaction locks the database."
         conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
-
-        for course in courses:
-            course_id = course.id
-
-            for file in course.files:
-                data = {'course_id': course_id}
-                data.update(file.getMap())
-
-                cursor.execute(
-                    """UPDATE files
-                    SET notified = 1
-                    WHERE file_id = :file_id;
-                    """,
-                    data,
-                )
-
-        conn.commit()
-        conn.close()
+        try:
+            with conn:
+                yield conn.cursor()
+        finally:
+            conn.close()
 
     def save_file(self, file: File, course_id: int, course_fullname: str):
         if file.deleted:
@@ -641,151 +660,121 @@ class StateRecorder:
     def new_file(self, file: File, course_id: int, course_fullname: str):
         # saves a file to index
 
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
+        with self._transaction() as cursor:
+            data = {'course_id': course_id, 'course_fullname': course_fullname}
+            data.update(file.getMap())
 
-        data = {'course_id': course_id, 'course_fullname': course_fullname}
-        data.update(file.getMap())
+            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
 
-        data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
-
-        cursor.execute(File.INSERT, data)
-
-        conn.commit()
-        conn.close()
+            cursor.execute(File.INSERT, data)
 
     def batch_delete_files(self, courses: List[Course]):
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
+        with self._transaction() as cursor:
+            for course in courses:
+                for file in course.files:
+                    if file.deleted:
+                        data = {'course_id': course.id, 'course_fullname': course.fullname}
+                        data.update(file.getMap())
 
-        for course in courses:
-            for file in course.files:
-                if file.deleted:
-                    data = {'course_id': course.id, 'course_fullname': course.fullname}
-                    data.update(file.getMap())
-
-                    cursor.execute(
-                        """UPDATE files
-                        SET notified = 0, deleted = 1, time_stamp = :time_stamp
-                        WHERE file_id = :file_id;
-                        """,
-                        data,
-                    )
-
-        conn.commit()
-        conn.close()
+                        cursor.execute(
+                            """UPDATE files
+                            SET notified = 0, deleted = 1, time_stamp = :time_stamp
+                            WHERE file_id = :file_id;
+                            """,
+                            data,
+                        )
 
     def batch_delete_files_from_db(self, files: List[File]):
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
+        with self._transaction() as cursor:
+            for file in files:
+                cursor.execute(
+                    """UPDATE files
+                    SET old_file_id = NULL
+                    WHERE old_file_id = ?
+                    """,
+                    (file.file_id,),
+                )
 
-        for file in files:
-            cursor.execute(
-                """UPDATE files
-                SET old_file_id = NULL
-                WHERE old_file_id = ?
-                """,
-                (file.file_id,),
-            )
+                data = {}
+                data.update(file.getMap())
 
-            data = {}
+                cursor.execute(
+                    """DELETE FROM files
+                    WHERE file_id = :file_id
+                    """,
+                    data,
+                )
+
+    def delete_file(self, file: File, course_id: int, course_fullname: str):
+        with self._transaction() as cursor:
+            data = {'course_id': course_id, 'course_fullname': course_fullname}
             data.update(file.getMap())
 
             cursor.execute(
-                """DELETE FROM files
-                WHERE file_id = :file_id
+                """UPDATE files
+                SET notified = 0, deleted = 1, time_stamp = :time_stamp
+                WHERE file_id = :file_id;
                 """,
                 data,
             )
 
-        conn.commit()
-        conn.close()
-
-    def delete_file(self, file: File, course_id: int, course_fullname: str):
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
-
-        data = {'course_id': course_id, 'course_fullname': course_fullname}
-        data.update(file.getMap())
-
-        cursor.execute(
-            """UPDATE files
-            SET notified = 0, deleted = 1, time_stamp = :time_stamp
-            WHERE file_id = :file_id;
-            """,
-            data,
-        )
-
-        conn.commit()
-        conn.close()
-
     def move_file(self, file: File, course_id: int, course_fullname: str):
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
+        with self._transaction() as cursor:
+            data_new = {'course_id': course_id, 'course_fullname': course_fullname}
+            data_new.update(file.getMap())
 
-        data_new = {'course_id': course_id, 'course_fullname': course_fullname}
-        data_new.update(file.getMap())
+            if file.old_file is not None:
+                # insert a new file, but it is already notified because the same file already exists as moved
+                data_new.update(
+                    {'old_file_id': file.old_file.file_id, 'modified': 0, 'moved': 0, 'deleted': 0, 'notified': 1}
+                )
+                cursor.execute(File.INSERT, data_new)
 
-        if file.old_file is not None:
-            # insert a new file, but it is already notified because the same file already exists as moved
-            data_new.update(
-                {'old_file_id': file.old_file.file_id, 'modified': 0, 'moved': 0, 'deleted': 0, 'notified': 1}
-            )
-            cursor.execute(File.INSERT, data_new)
+                data_old = {'course_id': course_id, 'course_fullname': course_fullname}
+                data_old.update(file.old_file.getMap())
 
-            data_old = {'course_id': course_id, 'course_fullname': course_fullname}
-            data_old.update(file.old_file.getMap())
-
-            cursor.execute(
-                """UPDATE files
-            SET notified = 0, moved = 1
-            WHERE file_id = :file_id;
-            """,
-                data_old,
-            )
-        else:
-            # this should never happen, but the old file is not saved in the
-            # file descriptor, so we need to inform about the new file notified = 0
-            data_new.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
-            cursor.execute(File.INSERT, data_new)
-
-        conn.commit()
-        conn.close()
+                cursor.execute(
+                    """UPDATE files
+                SET notified = 0, moved = 1
+                WHERE file_id = :file_id;
+                """,
+                    data_old,
+                )
+            else:
+                # this should never happen, but the old file is not saved in the
+                # file descriptor, so we need to inform about the new file notified = 0
+                data_new.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
+                cursor.execute(File.INSERT, data_new)
 
     def modifie_file(self, file: File, course_id: int, course_fullname: str):
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
+        with self._transaction() as cursor:
+            data_new = {'course_id': course_id, 'course_fullname': course_fullname}
+            data_new.update(file.getMap())
 
-        data_new = {'course_id': course_id, 'course_fullname': course_fullname}
-        data_new.update(file.getMap())
+            if file.old_file is not None:
+                # insert a new file,
+                # but it is already notified because the same file already exists
+                # as modified
+                data_new.update(
+                    {'old_file_id': file.old_file.file_id, 'modified': 0, 'moved': 0, 'deleted': 0, 'notified': 1}
+                )
+                cursor.execute(File.INSERT, data_new)
 
-        if file.old_file is not None:
-            # insert a new file,
-            # but it is already notified because the same file already exists
-            # as modified
-            data_new.update(
-                {'old_file_id': file.old_file.file_id, 'modified': 0, 'moved': 0, 'deleted': 0, 'notified': 1}
-            )
-            cursor.execute(File.INSERT, data_new)
+                data_old = {'course_id': course_id, 'course_fullname': course_fullname}
+                data_old.update(file.old_file.getMap())
 
-            data_old = {'course_id': course_id, 'course_fullname': course_fullname}
-            data_old.update(file.old_file.getMap())
+                cursor.execute(
+                    """UPDATE files
+                SET notified = 0, modified = 1,
+                saved_to = :saved_to
+                WHERE file_id = :file_id;
+                """,
+                    data_old,
+                )
+            else:
+                # this should never happen, but the old file is not saved in the
+                # file descriptor, so we need to inform about the new file
+                # notified = 0
 
-            cursor.execute(
-                """UPDATE files
-            SET notified = 0, modified = 1,
-            saved_to = :saved_to
-            WHERE file_id = :file_id;
-            """,
-                data_old,
-            )
-        else:
-            # this should never happen, but the old file is not saved in the
-            # file descriptor, so we need to inform about the new file
-            # notified = 0
-
-            data_new.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
-            cursor.execute(File.INSERT, data_new)
-
-        conn.commit()
-        conn.close()
+                data_new.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
+                cursor.execute(File.INSERT, data_new)

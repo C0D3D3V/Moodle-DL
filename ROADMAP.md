@@ -36,7 +36,7 @@ use from their phone.
 | Agents | CLI only | MCP server and local library (T-020 to T-023) |
 | Learning support | calendar events as HTML files | deadlines, change set with diffs, calendar file, reminders (T-042 to T-046) |
 | Platforms | Linux, Windows, macOS, Docker | archive on the phone through a synced folder (T-052), then server mode with a web UI (T-036) |
-| Quality | ruff, layers, writing style, 123 tests (core, CLI, GUI) on Linux, Windows, macOS | real Moodle oracle (T-007) |
+| Quality | ruff, layers, writing style, 172 tests (core, CLI, GUI) on Linux, Windows, macOS | real Moodle oracle (T-007) |
 
 ## What's next
 

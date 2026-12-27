@@ -25,7 +25,8 @@ moodle_dl/
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
-  downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp)
+  downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
+                              existing_folders.py (reuses folders whose long names older versions cut later)
   notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them
   cli/                    L3  interactive wizards (config, notifications, database, token)
   gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n

@@ -5,6 +5,7 @@ from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
+from moodle_dl.moodle.request_helper import replace_lone_surrogates
 from moodle_dl.types import Course, File
 
 
@@ -56,7 +57,7 @@ class BookMod(MoodleMod):
 
             if len(book_contents) > 0:
                 # Generate Table of Contents
-                book_toc = json.loads(book_contents[0].get('content', ''))
+                book_toc = replace_lone_surrogates(json.loads(book_contents[0].get('content', '')))
 
                 toc_html = '''
 <!DOCTYPE html>

@@ -6,7 +6,8 @@ import pytest
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
-from tests.core.test_sync import add_lecture_course, changed_files, sync
+from tests.conftest import changed_files, sync
+from tests.core.test_sync import add_lecture_course
 
 SLIDES_KEY = '101::501::file::/::slides01.pdf'
 SLIDES_KEY_WITHOUT_TYPE = '101::501::/::slides01.pdf'

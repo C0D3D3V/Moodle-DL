@@ -21,6 +21,17 @@ fails, the changes stay pending for the next run. The same holds inside a channe
 if none of its webhooks or messages got through, and what was lost is reported. This rules out a retry per
 channel until the database stores the state per channel.
 
+## 2026-12-27: Archives with names cut by older versions stay as they are
+
+On Linux a long name is now cut to the exact limit in bytes; older versions cut it 1 to 4 bytes later.
+On Windows the limit now counts UTF-16 units instead of characters, so a long name with emoji is cut
+earlier than before.
+Existing files and folders are not renamed. Some content providers store the cut name in the database,
+so the comparison with Moodle also accepts a stored name that gives the current name when it is cut
+again. New files of a course, section, module, discussion or submission go into the existing folder if
+there is one with the longer cut name. That rules out a database migration and a second folder with
+almost the same name.
+
 ## 2026-12-27: Downloads that log a view are an explicit opt in
 
 Kaltura and Helix media videos (and LTI tools until T-062) can only be downloaded through

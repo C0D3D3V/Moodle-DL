@@ -1,3 +1,4 @@
+import random
 import sys
 
 import pytest
@@ -26,14 +27,71 @@ def test_to_valid_name_truncates_long_file_names_but_keeps_the_extension():
     assert len(result.encode('utf-8')) <= 255
 
 
-@pytest.mark.xfail(
-    sys.platform.startswith('linux'),
-    strict=True,
-    reason='truncate_name reserves 2 bytes for the 3 byte ellipsis on Linux and overshoots max_length (T-024)',
-)
 def test_to_valid_name_respects_max_length_in_bytes():
     result = PT.to_valid_name('x' * 400 + '.pdf', is_file=True, max_length=200)
     assert len(result.encode('utf-8')) <= 200
+
+
+on_linux = pytest.mark.skipif(not sys.platform.startswith('linux'), reason='only Linux limits names in bytes')
+
+
+def random_unicode_name(rng):
+    "Mixes characters of 1 to 4 UTF-8 bytes, without surrogates, which have no UTF-8 form."
+    ranges = [(0x20, 0x7E), (0xA0, 0x7FF), (0x800, 0xD7FF), (0xE000, 0xFFFD), (0x10000, 0x10FFFF)]
+    return ''.join(chr(rng.randint(*rng.choice(ranges))) for _ in range(rng.randint(1, 300)))
+
+
+@pytest.mark.parametrize('restricted', [False, True])
+@pytest.mark.parametrize('is_file', [False, True])
+def test_truncate_filename_keeps_the_limit_and_the_start_of_random_unicode_names(monkeypatch, restricted, is_file):
+    monkeypatch.setattr(PT, 'restricted_filenames', restricted)
+    ellipsis = '...' if restricted else '…'
+    rng = random.Random(24)
+    for _ in range(2000):
+        name = random_unicode_name(rng).replace('.', '') + ('.pdf' if is_file else '')
+        max_length = rng.randint(30, 250)
+
+        result = PT.truncate_filename(name, is_file, max_length)
+
+        assert PT.length_in_file_system(result) <= max_length
+        if result != name:
+            assert PT.length_in_file_system(name) > max_length
+            suffix = ellipsis + ('.pdf' if is_file else '')
+            assert result.endswith(suffix)
+            kept = result[: -len(suffix)]
+            assert name.startswith(kept)
+            next_character = name[len(kept)]
+            assert PT.length_in_file_system(kept + next_character + suffix) > max_length
+
+
+@on_linux
+@pytest.mark.parametrize('character', ['x', 'ü', '课', '📚'])
+def test_truncate_filename_never_splits_a_character(character):
+    result = PT.truncate_filename(character * 300, is_file=False, max_length=200)
+
+    kept = 197 // len(character.encode('utf-8'))
+    assert result == character * kept + '…'
+
+
+def test_truncate_filename_leaves_a_name_at_the_limit_alone():
+    assert PT.truncate_filename('x' * 196 + '.pdf', is_file=True, max_length=200) == 'x' * 196 + '.pdf'
+
+
+@pytest.mark.parametrize(
+    'platform, encoding, limit_in_bytes',
+    [('win32', 'utf-16-le', 400), ('darwin', 'utf-32-le', 800), ('freebsd14', 'utf-8', 200)],
+)
+def test_names_are_cut_in_the_unit_of_the_platform(monkeypatch, platform, encoding, limit_in_bytes):
+    monkeypatch.setattr(sys, 'platform', platform)
+
+    result = PT.truncate_filename('📚' * 300, is_file=False, max_length=200)
+
+    assert limit_in_bytes - 8 < len(result.encode(encoding)) <= limit_in_bytes
+
+
+def test_truncate_filename_rejects_a_limit_without_room_for_the_name():
+    with pytest.raises(ValueError, match='max_length'):
+        PT.truncate_filename('lecture.pdf', is_file=True, max_length=5)
 
 
 def test_to_valid_name_never_returns_an_empty_name():
