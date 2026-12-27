@@ -77,8 +77,26 @@ uv run python scripts/bench_sync.py --courses 50 --files 2000 --latency-ms 50 --
 - `--verbose --log-to-file` writes `MoodleDL.log` with every task and request (credentials censored).
 - `--log-responses` plus a fake Moodle scenario reproduces most bugs offline. Turn the anonymised
   responses into a test before you fix the bug.
-- A local Moodle via moodle-docker ([references.md](references.md) section 5) is the oracle for
-  behaviour that the fake site does not model.
+- The local Moodle is the oracle for behaviour that the fake site does not model:
+
+```sh
+python3 tools/moodle_instance.py up                    # prints the URL, for example http://localhost:18000
+python3 tools/moodle_instance.py token --path /tmp/md  # writes a config.json for the student
+uv run moodle-dl --path /tmp/md
+```
+
+Log in to the web interface as `student`, `student2`, `teacher` or `admin`, all with the password
+`moodle-dl-test`. Everything else (versions, snapshots, https):
+[../tools/moodle-instance/README.md](../tools/moodle-instance/README.md).
+
+Agents use the web interface through the Playwright MCP server. Add it once, at user level, with the
+browser that is installed:
+
+```sh
+claude mcp add --scope user playwright -- npx @playwright/mcp@latest --executable-path /usr/bin/chromium
+```
+
+The login steps are in the `moodle-check` skill in `.claude/skills/`.
 
 ## 6. Translations
 

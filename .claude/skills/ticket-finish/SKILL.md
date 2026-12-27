@@ -40,6 +40,10 @@ For a GUI change also write and open the screenshots:
 QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=<scratch dir> uv run pytest tests/gui -q
 ```
 
+When the ticket depends on Moodle behaviour (a content provider, login, a web service call), also check it
+against a real Moodle with the `moodle-check` skill: compare a sync with the course page, sync a second time,
+and check that no view is logged. Note version and result in the ticket log.
+
 Rules for findings:
 
 - Fix every finding. Never delete, skip or weaken a test to get green (AGENTS.md section 5 rule 4).

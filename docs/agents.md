@@ -124,6 +124,20 @@ A ticket is done when:
 - [ ] it is committed on its ticket branch with the ticket id and merged into `main` with `--no-ff`,
       and the full gate passes on `main` after the merge.
 
+### Working with a real Moodle
+
+Every worktree can run its own local Moodle with seeded courses (`tools/moodle_instance.py`). The way from a
+question to a test:
+
+1. `up` starts and seeds it, `token --path <scratch>` writes a config, `moodle-dl --path <scratch>` syncs.
+2. Look at the course in the browser with Playwright and compare it with the files on disk.
+3. Change something, `snapshot <name>` to keep it, `reset` for the seeded state.
+4. Record the answers with `--log-responses` or `ws <function>`, anonymise them and turn them into a fake site
+   scenario ([testing.md](testing.md) section 2).
+
+The `moodle-check` skill in `.claude/skills/` has the details, the commands are in
+[../tools/moodle-instance/README.md](../tools/moodle-instance/README.md).
+
 ### Reporting progress honestly
 
 [ROADMAP.md](../ROADMAP.md) and [coverage.md](coverage.md) keep two numbers: **content breadth** (is

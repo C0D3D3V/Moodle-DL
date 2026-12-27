@@ -36,10 +36,9 @@ use from their phone.
 | Agents | CLI only | MCP server and local library (T-020 to T-023) |
 | Learning support | calendar events as HTML files | deadlines, change set with diffs, calendar file, reminders (T-042 to T-046) |
 | Platforms | Linux, Windows, macOS, Docker | archive on the phone through a synced folder (T-052), then server mode with a web UI (T-036) |
-| Quality | ruff, layers, writing style, 322 tests (core, CLI, GUI) on Linux, Windows, macOS | real Moodle oracle (T-007) |
+| Quality | ruff, layers, writing style, 383 tests (core, CLI, GUI) on Linux, Windows, macOS | real Moodle oracle (T-007) |
 
 ## What's next
 
-1. T-035: a local Moodle instance for agents.
-2. M1 robust core (T-001, then T-025 login), then deadlines, calendar file and change set (T-043,
+1. M1 robust core (T-001, then T-025 login), then deadlines, calendar file and change set (T-043,
    T-044, T-042), M2 content model, then M3 to M5 in parallel.
