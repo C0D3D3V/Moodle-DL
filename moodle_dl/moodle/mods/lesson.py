@@ -275,12 +275,13 @@ class LessonMod(MoodleMod):
             logging.debug("No access rights for lesson attempt page %d: %s", page['id'], err)
             if err.error_code == NEVER_STARTED:
                 return []
-            is_structural = page['qtype'] in STRUCTURAL_PAGE_TYPES
+            # Without content of its own, nothing is missing
+            is_left_out_without_loss = page['qtype'] in STRUCTURAL_PAGE_TYPES and not is_reached
             address_of_page_files = f'/mod_lesson/page_contents/{page["id"]}/'
             self.add_unread_part(
                 lesson,
                 lambda file: (
-                    file.content_type == 'html'
+                    (file.content_type == 'html' and not is_left_out_without_loss)
                     or (file.content_type == 'lesson_file' and address_of_page_files in file.content_fileurl)
                 ),
             )
@@ -290,8 +291,7 @@ class LessonMod(MoodleMod):
                     'content': '',
                     'page_id': page['id'],
                     'is_missing': True,
-                    # Without content, nothing is missing if such a page is left out
-                    'is_up_to_date': is_structural and not is_reached,
+                    'is_up_to_date': is_left_out_without_loss,
                     'is_reached': is_reached,
                     'created': page['timecreated'] or 0,
                     'version': current_version,

@@ -650,7 +650,7 @@ def test_intro_of_a_lesson_is_compared_as_usual_while_the_pages_are_refused(conf
     changes, _ = sync(*config_and_opts)
 
     assert 'b.pdf' in names_after_renaming
-    assert [file.deleted for file in changed_files(changes)] == [True]
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('b.pdf', True)]
 
 
 def test_intro_that_moodle_withholds_from_a_closed_lesson_is_not_deleted(config_and_opts, site):
@@ -977,3 +977,37 @@ def test_page_added_behind_the_reached_ones_changes_nothing(config_and_opts, lon
     changes, _ = sync(*config_and_opts)
 
     assert changed_files(changes) == []
+
+
+def rename_section(site):
+    site.course_contents[101][0]['name'] = 'Week One'
+
+
+def test_whole_lesson_moves_with_its_renamed_section(archive_of_an_older_version, long_lesson, workdir):
+    before = lesson_files_on_disk(workdir)
+    rename_section(long_lesson)
+
+    sync(*archive_of_an_older_version)
+    unchanged, _ = sync(*archive_of_an_older_version)
+
+    moved_lesson = workdir / 'Linear Algebra' / 'Week One' / 'Vectors' / 'Vectors.html'
+    assert moved_lesson.read_bytes() == before['Vectors.html']
+    assert len(list(workdir.rglob('Vectors*.html'))) == 1
+    assert changed_files(unchanged) == []
+
+
+def test_unread_submission_is_not_explained_by_a_similar_file(config_and_opts, site, workdir):
+    essay = site.files['/webservice/pluginfile.php/60/assignsubmission_file/submission_files/1/essay.pdf'].content
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    site.ws[SUBMISSION_STATUS] = moodle_error('dmlreadexception', 'Error reading from database')
+    [course] = site.ws['mod_assign_get_assignments']['courses']
+    copy = {**file_entry(site, '71/mod_assign/introattachment/0/essay.pdf', essay), 'timemodified': 1_600_000_000}
+    course['assignments'][0]['introattachments'] = [copy]
+
+    changes, _ = sync(*config_and_opts)
+
+    assert [(file.content_filepath, file.moved, file.deleted) for file in changed_files(changes)] == [
+        ('/', False, False)
+    ]
+    assert len(list(workdir.rglob('essay.pdf'))) == 2

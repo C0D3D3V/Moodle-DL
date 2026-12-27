@@ -6,6 +6,7 @@ on:
     - cron: "17 5 * * 1"
   workflow_dispatch:
   push:
+    branches: [main]
     paths: [pyproject.toml, uv.lock, .github/workflows/audit.yml]
   pull_request:
     paths: [pyproject.toml, uv.lock, .github/workflows/audit.yml]

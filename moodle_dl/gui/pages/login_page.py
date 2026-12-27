@@ -488,12 +488,6 @@ class LoginPage(QWidget):
 
     def cleanup(self) -> None:
         """Public cleanup method. Call before the application exits."""
-        if self._worker is not None and self._worker.isRunning():
-            self._worker.quit()
-            self._worker.wait(2000)
-        if self._sso_worker is not None and self._sso_worker.isRunning():
-            self._sso_worker.quit()
-            self._sso_worker.wait(2000)
         self._cleanup_sso_webview()
 
     def _cleanup_sso_webview(self) -> None:

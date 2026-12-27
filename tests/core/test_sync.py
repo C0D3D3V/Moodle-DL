@@ -7,6 +7,7 @@ import threading
 import pytest
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.file_comparison import files_have_same_path
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import DownloadStatus, File
 from tests.conftest import changed_files, load_configured, sync
@@ -205,7 +206,7 @@ def test_filename_of_a_wrong_type_can_be_compared():
         for filename in (17, '17')
     )
 
-    assert not StateRecorder.files_have_same_path(current, stored)
+    assert not files_have_same_path(current, stored)
 
 
 def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fake_moodle, workdir):
