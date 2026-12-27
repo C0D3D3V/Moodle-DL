@@ -4,10 +4,13 @@ import os
 import shutil
 import sys
 import threading
+from http.cookiejar import LoadError
 from pathlib import Path
 
 from moodle_dl.config_migrations import move_flat_notification_keys
+from moodle_dl.logging_setup import censor_in_logs
 from moodle_dl.types import DownloadOptions, MoodleDlOpts, MoodleURL
+from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
 
 
@@ -220,7 +223,15 @@ class ConfigHelper:
         cookies_path = PT.get_cookies_path(self.get_misc_files_path())
         if os.path.isfile(cookies_path):
             with open(cookies_path, encoding='utf-8') as cookie_file:
-                return cookie_file.read()
+                cookies_text = cookie_file.read()
+            try:
+                cookies_text = MoodleDLCookieJar.clean_text(cookies_text)
+            except LoadError:
+                # Each download that needs the cookies reports the wrong format.
+                return cookies_text
+            for value in MoodleDLCookieJar.values_in(cookies_text):
+                censor_in_logs(value)
+            return cookies_text
         return None
 
     def get_yt_dlp_options(self) -> dict:

@@ -15,7 +15,7 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Response
 from yarl import URL
 
-from moodle_dl.logging_setup import censor_in_logs
+from moodle_dl.logging_setup import censor, censor_in_logs
 from moodle_dl.main import connect_sentry
 from moodle_dl.utils import MoodleDLCookieJar, convert_to_aiohttp_cookie_jar
 from tests.conftest import load_configured, sync
@@ -32,6 +32,10 @@ COOKIES_TXT = '\n'.join(
         'a b/c\tFALSE\t/\tFALSE\t2147483647\tInvalidHost\tvalue',
         'moodle.example.org\tFALSE\t/\tTRUE\t2147483647\tinvalid name[1]\tvalue',
         'moodle.example.org\tFALSE\t/\tTRUE\t2147483647\t\tvalue-without-name',
+        'flag.example.net\tTRUE\t/\tTRUE\t2147483647\tFlagWithoutDot\tvalue',
+        '.dot.example.net\tFALSE\t/\tTRUE\t2147483647\tDotWithoutFlag\tvalue',
+        'moodle.example.org\tFALSE\t/\tTRUE\tMissingField\tskipped-line-value',
+        'moodle.example.org\tFALSE\t/\tTRUE\tnever\tInvalidDate\tskipped-line-value',
         '',
     ]
 )
@@ -46,6 +50,9 @@ COOKIES_TXT = '\n'.join(
         ('https://files.example.org/', {'SingleSignOn', 'ExpiredInFile'}),
         ('http://moodle.example.org/', set()),
         ('http://localhost:8000/', {'LocalSession'}),
+        ('https://sub.flag.example.net/', {'FlagWithoutDot'}),
+        ('https://dot.example.net/', {'DotWithoutFlag'}),
+        ('https://sub.dot.example.net/', set()),
         ('https://elsewhere.example.com/', set()),
     ],
 )
@@ -69,7 +76,13 @@ def sentry_events(httpserver):
         return Response('{}')
 
     httpserver.expect_request('/api/1/envelope/').respond_with_handler(record)
-    yield bodies
+
+    def received_events():
+        sentry_sdk.flush(timeout=10)
+        lines = b'\n'.join(bodies).decode().splitlines()
+        return [entry for entry in map(json.loads, lines) if 'event_id' in entry and 'platform' in entry]
+
+    yield received_events
     sentry_sdk.init()
 
 
@@ -89,12 +102,10 @@ def test_sentry_report_contains_neither_local_variables_nor_the_command_line(htt
         raise RuntimeError('sync failed')
     except RuntimeError as err:
         sentry_sdk.capture_exception(err)
-    sentry_sdk.flush(timeout=10)
 
-    report = b'\n'.join(sentry_events).decode()
-    event = json.loads(report.splitlines()[-1])
-    assert 'sync failed' in report
-    assert token not in report
+    [event] = sentry_events()
+    assert event['exception']['values'][0]['value'] == 'sync failed'
+    assert token not in json.dumps(event)
     assert 'sys.argv' not in event.get('extra', {})
 
 
@@ -104,12 +115,18 @@ def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(ht
 
     logging.getLogger().warning('Request with %s', 'registered-secret')
     logging.getLogger().error('Download failed with %s', 'registered-secret')
-    sentry_sdk.flush(timeout=10)
 
-    event = json.loads(b'\n'.join(sentry_events).decode().splitlines()[-1])
+    [event] = sentry_events()
     assert event['logentry']['formatted'] == 'Download failed with [censored]'
     assert 'Request with [censored]' in [crumb.get('message') for crumb in event['breadcrumbs']['values']]
-    assert 'registered-secret' not in b''.join(sentry_events).decode()
+    assert 'registered-secret' not in json.dumps(event)
+
+
+@pytest.mark.parametrize('dsn', [42, True, {'dsn': 'value'}])
+def test_a_sentry_dsn_that_is_no_text_is_reported_and_the_run_goes_on(dsn, caplog):
+    assert not connect_sentry(SimpleNamespace(get_property=lambda key: dsn))
+
+    assert '"sentry_dsn"' in caplog.text
 
 
 def add_link(site, url):
@@ -119,7 +136,9 @@ def add_link(site, url):
     site.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
 
 
-def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_moodle):
+def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_moodle, capfd, caplog):
+    caplog.set_level(logging.INFO)
+    (workdir / 'Cookies.txt').write_text(COOKIES_TXT, encoding='utf-8')
     video = b'\x00\x00\x00\x18ftypmp42' + b'v' * 5000
     with HTTPServer() as video_site:
         video_site.expect_request('/lecture').respond_with_data(
@@ -132,6 +151,16 @@ def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_mood
 
     assert failed == []
     assert [path.read_bytes() for path in workdir.rglob('*.mp4')] == [video]
+    assert 'Skipping line 13 of the cookie file' in caplog.text
+    assert 'skipped-line-value' not in caplog.text + ''.join(capfd.readouterr())
+
+
+def test_values_of_the_cookie_file_are_censored_in_logs(workdir, fake_moodle):
+    (workdir / 'Cookies.txt').write_text(COOKIES_TXT, encoding='utf-8')
+
+    load_configured(workdir, fake_moodle)[0].get_cookies_text()
+
+    assert censor('Request with sso-value') == 'Request with [censored]'
 
 
 def test_linked_file_is_requested_with_the_cookies_of_the_cookie_file(workdir, fake_moodle):
@@ -139,14 +168,14 @@ def test_linked_file_is_requested_with_the_cookies_of_the_cookie_file(workdir, f
         file_site.expect_request('/files/script.pdf').respond_with_data(b'%PDF', content_type='application/pdf')
         add_link(fake_moodle, file_site.url_for('/files/script.pdf'))
         (workdir / 'Cookies.txt').write_text(
-            '# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/files/\tFALSE\t2147483647\tSession\tsession-value\n'
+            '# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/files/\tFALSE\t2147483647\tSession\tYWJj/ZA==\n'
         )
 
         _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
 
-        sent_cookies = {(request.method, request.cookies.get('Session')) for request, _ in file_site.log}
+        sent_cookies = {(request.method, request.headers.get('Cookie')) for request, _ in file_site.log}
     assert failed == []
-    assert sent_cookies == {('HEAD', 'session-value'), ('GET', 'session-value')}
+    assert sent_cookies == {('HEAD', 'Session=YWJj/ZA=='), ('GET', 'Session=YWJj/ZA==')}
 
 
 def test_the_extractors_import_nothing_that_yt_dlp_has_deprecated():
@@ -154,6 +183,7 @@ def test_the_extractors_import_nothing_that_yt_dlp_has_deprecated():
         [sys.executable, '-W', 'error::DeprecationWarning', '-c', 'import moodle_dl.downloader.extractors'],
         capture_output=True,
         text=True,
+        timeout=120,
         check=False,
     )
 

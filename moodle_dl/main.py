@@ -83,6 +83,9 @@ def connect_sentry(config: ConfigHelper) -> bool:
     "Return True if connected"
     try:
         sentry_dsn = config.get_property('sentry_dsn')
+        if sentry_dsn and not isinstance(sentry_dsn, str):
+            logging.error('The option "sentry_dsn" in config.json must be a text. Errors are not reported to Sentry.')
+            return False
         if sentry_dsn:
             # An event also carries the URLs of earlier requests.
             for key in ('token', 'privatetoken'):

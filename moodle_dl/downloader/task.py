@@ -776,8 +776,7 @@ class Task:
         except Exception as dl_err:
             self.status.error = dl_err
 
-            logging.error('[%d] %r', self.task_id, dl_err)
-            logging.error('[%d] Error while trying to download file: %s', self.task_id, dl_err)
+            logging.error('[%d] Error while trying to download file: %r', self.task_id, dl_err)
 
             if os.path.isfile(self.file.saved_to):
                 file_size = 0

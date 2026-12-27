@@ -49,7 +49,7 @@ uv audit                              # known vulnerabilities in uv.lock (asks o
 uv lock --upgrade-package aiohttp     # update one package, or `uv lock --upgrade` for all
 ```
 
-`uv audit` needs the network, so it is not a gate in `scripts/ci.py`. CI runs it once a week and whenever
+`uv audit` is experimental and needs a recent uv (CI uses 0.14.0). It needs the network, so it is not a gate in `scripts/ci.py`. CI runs it once a week and whenever
 `uv.lock` or `pyproject.toml` changes (`.github/workflows/audit.yml`). When an advisory affects a direct
 dependency, also raise its lower bound in `pyproject.toml`: people who install with pip never see `uv.lock`.
 

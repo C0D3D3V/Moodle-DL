@@ -195,7 +195,7 @@ The following snippet provides the above config file with comments for each opti
             "https://discord.com/api/webhooks/ANOTHER_CHANNEL/ANOTHER_TOKEN"
         ]
     },
-    "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID", # optional, your own Sentry project that receives error reports
+    "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID", # optional, your own Sentry project that receives error reports. A report holds the error, the log lines before it and the name of your computer; the tokens and cookies that Moodle-DL knows are censored
     "mail": { # information needed to send emails
         "sender": "yourmail@provider.de",
         "server_host": "smtp.provider.de",

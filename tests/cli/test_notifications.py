@@ -233,6 +233,21 @@ def test_sentry_events_contain_no_autologin_key(run_with_channels, fake_moodle):
     assert 'fakeautologinkey' not in result.stdout
 
 
+def test_skipped_cookie_lines_reach_neither_the_log_nor_sentry(run_with_channels, fake_moodle, workdir):
+    fake_moodle.files.clear()
+    (workdir / 'Cookies.txt').write_text(
+        '# Netscape HTTP Cookie File\nexample.org\tFALSE\t/\tMissingFields\tfakecookievalue\n'
+        'example.org\tFALSE\t/\tTRUE\tfakecookievalue\tInvalidDate\tfakecookievalue\n'
+    )
+
+    result = run_with_channels('--verbose', prepare=PRINT_SENTRY_EVENTS, sentry_dsn=SENTRY_DSN)
+
+    assert 'Error while trying to download file' in result.stdout
+    assert 'Skipping line 2 of the cookie file' in result.stdout
+    assert 'Skipping line 3 of the cookie file' in result.stderr
+    assert 'fakecookievalue' not in result.stdout + result.stderr
+
+
 def test_the_xmpp_library_never_prints_what_it_sends(monkeypatch):
     monkeypatch.setattr('sys.argv', ['moodle-dl', '--verbose'])
 

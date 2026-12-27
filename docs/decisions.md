@@ -4,6 +4,13 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: Logged errors create Sentry events, the log stream stays off
+
+Most errors cost one file or module and are only logged, so a user with a `sentry_dsn` would miss them if
+only aborted runs were reported. Events and the log lines attached to them are censored before they are sent.
+sentry-sdk 3 can also send every log line as a separate stream that does not pass this censoring. It stays
+off, which rules out a `level` for the logging integration.
+
 ## 2026-12-27: Python 3.11 is the minimum version
 
 Python 3.8, 3.9 and 3.10 are end of life. The security fixes of urllib3 and aiohttp need at least 3.10, and

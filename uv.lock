@@ -1119,7 +1119,7 @@ provides-extras = ["gui"]
 dev = [
     { name = "import-linter", specifier = ">=2.0" },
     { name = "pre-commit", specifier = ">=3.5.0" },
-    { name = "pytest", specifier = ">=8.3.5" },
+    { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-asyncio", specifier = ">=0.24.0" },
     { name = "pytest-cov", specifier = ">=5.0.0" },
     { name = "pytest-httpserver", specifier = ">=1.1.1" },
