@@ -7,6 +7,9 @@ class showcase_activities {
     private const DUE_DATE = SEMESTER_START + 30 * DAYSECS;
     private const FAR_DUE_DATE = 1893456000; // 2030-01-01 00:00 UTC.
 
+    private stdClass $folder;
+    private stdClass $discussion;
+
     public function __construct(
         private testing_data_generator $generator,
         private stdClass $course,
@@ -44,7 +47,7 @@ class showcase_activities {
             'index.html',
             1
         );
-        $this->add('folder', $section, [
+        $this->folder = $this->add('folder', $section, [
             'name' => 'Folder with subfolders',
             'files' => draft_area([
                 'readme.txt' => "Read me first\n",
@@ -296,6 +299,7 @@ class showcase_activities {
 
         $forum = $this->add('forum', $section, ['name' => 'Questions and answers', 'type' => 'general']);
         $discussion = $this->add_discussion($forum, $this->people->student, 'How do I solve task 3?');
+        $this->discussion = $discussion;
         $reply = $this->generator->get_plugin_generator('mod_forum')->create_post([
             'discussion' => $discussion->id,
             'parent' => $discussion->firstpost,
@@ -429,7 +433,7 @@ class showcase_activities {
         $this->add('page', $section, ['name' => 'Locked until 2030', 'availability' => $future]);
         $this->add('page', $section, ['name' => 'Hidden from students', 'visible' => 0]);
         $this->add('page', $section, ['name' => 'Stealth: available but not shown', 'visibleoncoursepage' => 0]);
-        $this->add('page', $section, [
+        $completedbyviewing = $this->add('page', $section, [
             'name' => 'Completed by viewing',
             'completion' => COMPLETION_TRACKING_AUTOMATIC,
             'completionview' => COMPLETION_VIEW_REQUIRED,
@@ -439,6 +443,23 @@ class showcase_activities {
             'completion' => COMPLETION_TRACKING_MANUAL,
         ]);
         $this->add('page', $section, ['name' => str_repeat('A very long activity name ', 9) . 'ends here']);
+        $this->create_links_to_moodle_pages($section, $completedbyviewing);
+    }
+
+    /** Opening any of these logs a view, so a sync must not follow them. */
+    private function create_links_to_moodle_pages(int $section, stdClass $completedbyviewing): void {
+        $links = [
+            'A forum discussion' => new moodle_url('/mod/forum/discuss.php', ['d' => $this->discussion->id]),
+            'The folder as an archive' => new moodle_url('/mod/folder/download_folder.php', ['id' => $this->folder->cmid]),
+            'The dashboard' => new moodle_url('/my/'),
+            'This course' => new moodle_url('/course/view.php', ['id' => $this->course->id]),
+            'A page that is completed by viewing' => new moodle_url('/mod/page/view.php', ['id' => $completedbyviewing->cmid]),
+        ];
+        $items = '';
+        foreach ($links as $text => $url) {
+            $items .= '<li>' . html_writer::link($url, $text) . '</li>';
+        }
+        $this->add('label', $section, ['introeditor' => editor_field("<p>Links to Moodle pages:</p><ul>{$items}</ul>")]);
     }
 
     private function add(string $module, int $section, array $record): stdClass {

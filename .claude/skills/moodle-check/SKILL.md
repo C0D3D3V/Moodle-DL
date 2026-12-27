@@ -80,6 +80,9 @@ python3 tools/moodle_instance.py views                 # only the CSV header: no
   browser as the student between `reset` and `views`; it logs views too.
 - Known today: the calls for own submissions and for lessons log a view on every sync (T-065).
 - The page "Completed by viewing" in the last section of the showcase course must stay uncompleted.
+- The last label of that section links to a forum discussion, a folder download, the dashboard, the course and
+  the page above. To check that a sync does not follow them, also set `download_linked_files` and
+  `download_also_with_cookie` to `true` and use an https instance.
 - Cookie content needs an https instance and `download_also_with_cookie` in the `config.json` (README, section
   https). `token --path` leaves this option off, because the pages behind it log a view.
 - Embedded pictures arrive as link shortcuts or twice (T-066).

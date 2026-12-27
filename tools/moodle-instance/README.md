@@ -36,8 +36,13 @@ python3 tools/moodle_instance.py down --delete-data          # throw it away; sn
 
 `status` and `status --all` describe the instances as JSON, `snapshots` lists what can be restored.
 
-**Interrupted?** An `up`, `reset` or `restore` that was cut off leaves a mark. Until the data is complete again,
-`token`, `ws`, `views` and `snapshot` refuse to work, and the next `up` brings the seeded state back.
+**Interrupted?** Run `up` again. `status` says what state the data is in, and until it is complete `token`, `ws`,
+`views` and `snapshot` refuse to work.
+
+- When the data was being filled or replaced (first `up`, `reset`, `restore`), `up` brings the seeded state. To get
+  the named state instead, repeat `restore NAME`.
+- When the site URL was being changed (`up` with `--https`, `--http` or `--port`), `up` finishes the rewrite, also
+  back to the old URL. Nothing is lost.
 
 **Versions:** `up --version 4.5` (LTS, default) or `up --version 5.3` (latest release). An instance holds one
 version; to change it, run `down --delete-data` first. The pinned tags are in `VERSIONS` in the script.
@@ -72,7 +77,7 @@ with `up --port N`.
 - **Every Activity: A Showcase** has every standard activity and resource. The student submitted and got
   a grade, finished a quiz, a lesson and a workshop, answered a choice and a feedback, and wrote in forum,
   glossary and database. Section 6 has the access cases: locked by date, hidden, stealth, completed by
-  viewing.
+  viewing. Its last label links to Moodle pages that log a view when they are opened.
 - **Lineare Algebra I / Übungen: "WS 26/27"** has names that are hard on a file system, and two sections
   and files with the same name.
 - **Open Course (self enrolment)** is a public course without the student.
@@ -89,12 +94,16 @@ what they were made from, so other branches keep theirs:
 - `seeded-<hash>`: the seeded state, made from that and all scripts in `php/`. A changed seed starts from
   `installed` and takes seconds.
 
+While seeding, Moodle prints the PHP warning `Undefined property: stdClass::$attemptsremaining`. It is harmless and
+comes from Moodle's own lesson code, which reads a value that only question pages have.
+
 Test every supported version. Data clicked together in the browser that a test depends on must become a
 seed step. Old states pile up with each change: remove them with `delete-snapshot <name> --force` when no branch
 uses them any more.
 
 To move to a newer Moodle release, change tag and commit in `VERSIONS`. Instances with data of the old
-release ask for a `reset`.
+release ask for a `reset`. `source/<old tag>` and `snapshots/<old tag>` stay on disk; delete these folders by hand when
+no branch uses the old release.
 
 ## https
 

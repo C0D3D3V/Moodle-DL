@@ -1,6 +1,7 @@
 """The local Moodle instance script without Docker: a recording stand-in replaces docker compose."""
 
 import json
+import os
 import shutil
 import socket
 import sys
@@ -67,8 +68,17 @@ class FakeCompose:
         return any(word in part for command in self.commands for part in command)
 
 
+def run(home, *args):
+    return moodle_instance.main(['--instance', 't-035', '--home', str(home.path), *args])
+
+
+def failing_start(instance):
+    raise InstanceError('no Docker')
+
+
 @pytest.fixture
-def home(tmp_path):
+def home(tmp_path, monkeypatch):
+    monkeypatch.setattr(moodle_instance.Compose, 'exists', lambda self: False)
     data_home = DataHome(tmp_path / 'home')
     data_home.source(moodle_instance.VERSIONS['4.5']).mkdir(parents=True)
     return data_home
@@ -170,6 +180,29 @@ def test_after_an_interrupted_restore_the_next_start_ends_with_a_complete_site(i
     assert instance.compose.files == {'slides.pdf'}
 
 
+@pytest.mark.parametrize('back_to_https', [False, True])
+def test_an_interrupted_url_rewrite_leaves_no_old_url_whatever_comes_next(instance, home, monkeypatch, back_to_https):
+    instance.start()
+    moved = Instance('t-035', Settings('4.5', 18036, True), home, instance.compose)
+    instance.compose.fail_on = 'admin/cli/purge_caches.php'
+    with pytest.raises(InstanceError):
+        moved.start()
+    instance.compose.fail_on = None
+    assert instance.data_state() is DataState.URL_CHANGING
+    with pytest.raises(InstanceError, match='nothing is lost'):
+        instance.require_ready()
+    back = Instance('t-035', Settings('4.5', 18035, back_to_https), home, instance.compose)
+    monkeypatch.setattr(back.site, 'wait_until_ready', lambda: None)
+    instance.compose.commands.clear()
+
+    back.start()
+
+    assert back.data_state() is DataState.READY
+    assert instance.compose.ran('--search=https://localhost:18036')
+    assert instance.compose.ran('--search=http://localhost:18035') == back_to_https
+    assert not instance.compose.ran('dropdb')
+
+
 @pytest.mark.parametrize('states', ['created\n', 'running\ncreated\n', 'exited\n'])
 def test_a_half_replaced_web_server_is_removed_before_the_start(instance, states):
     instance.compose.webserver_states = states
@@ -258,10 +291,20 @@ def test_a_snapshot_is_deleted_for_the_version_of_the_instance(home):
     for snapshot in snapshots:
         snapshot.mkdir(parents=True)
 
-    status = moodle_instance.main(['--instance', 't-035', '--home', str(home.path), 'delete-snapshot', 'mine'])
+    status = run(home, 'delete-snapshot', 'mine')
 
     assert status == 0
     assert [snapshot.parent.name for snapshot in snapshots if snapshot.exists()] == ['v4.5.17']
+
+
+def test_a_snapshot_that_cannot_be_replaced_stays(tmp_path):
+    old = tmp_path / 'old'
+    old.mkdir()
+
+    with pytest.raises(OSError):
+        moodle_instance.replace_folder(old, new=tmp_path / 'missing', set_aside=tmp_path / 'aside')
+
+    assert old.is_dir()
 
 
 @pytest.mark.parametrize('name', ['../escape', 'UPPER', '', 'seeded', 'seeded-old'])
@@ -306,14 +349,10 @@ def test_what_shapes_the_installation_changes_both_fingerprints(tmp_path, file):
 def test_another_version_needs_an_instance_without_data(home, capsys):
     home.save_settings('t-035', SETTINGS)
 
-    status = moodle_instance.main(['--instance', 't-035', '--home', str(home.path), 'up', '--version', '5.3'])
+    status = run(home, 'up', '--version', '5.3')
 
     assert status == 1
     assert '--delete-data' in capsys.readouterr().err
-
-
-def run(home, *args):
-    return moodle_instance.main(['--instance', 't-035', '--home', str(home.path), *args])
 
 
 def test_a_failed_first_start_does_not_lock_the_version(home, monkeypatch, capsys):
@@ -327,12 +366,27 @@ def test_a_failed_first_start_does_not_lock_the_version(home, monkeypatch, capsy
     assert home.load_settings('t-035').version == '5.3'
 
 
-def failing_start(instance):
-    raise InstanceError('no Docker')
-
-
 def test_down_without_an_instance_is_no_error(home):
     assert run(home, 'down', '--delete-data') == 0
+
+
+def test_down_works_without_the_settings_file(home, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(moodle_instance.Compose, 'exists', lambda self: True)
+    monkeypatch.setattr(Instance, 'stop', lambda self, delete_data: stopped.append((self.name, delete_data)))
+
+    assert run(home, 'down') == 0
+    assert stopped == [('t-035', False)]
+
+
+def test_up_without_the_settings_file_keeps_existing_data(home, monkeypatch):
+    monkeypatch.setattr(moodle_instance.Compose, 'exists', lambda self: True)
+    monkeypatch.setattr(Instance, 'is_running', lambda self: True)
+    monkeypatch.setattr(moodle_instance, 'is_port_free', lambda port: False)
+    monkeypatch.setattr(Instance, 'start', lambda self: None)
+
+    assert run(home, 'up') == 0
+    assert not home.unfinished_mark('t-035').exists()
 
 
 def test_the_shared_snapshots_are_deleted_only_on_request(home):
@@ -353,7 +407,7 @@ def test_an_instance_of_a_dropped_version_needs_new_data(home, capsys):
     assert '`down --delete-data`' in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('port', ['0', '99999', 'web'])
+@pytest.mark.parametrize('port', ['0', '1803', '99999', 'web'])
 def test_an_impossible_port_is_a_usage_error(home, port):
     with pytest.raises(SystemExit) as stopped:
         run(home, 'up', '--port', port)
@@ -414,7 +468,7 @@ def test_up_refuses_a_port_that_another_program_uses(home, capsys):
         other_program.listen()
         port = str(other_program.getsockname()[1])
 
-        status = moodle_instance.main(['--instance', 't-035', '--home', str(home.path), 'up', '--port', port])
+        status = run(home, 'up', '--port', port)
 
     assert status == 1
     assert f'Port {port} is in use' in capsys.readouterr().err
@@ -422,7 +476,7 @@ def test_up_refuses_a_port_that_another_program_uses(home, capsys):
 
 
 def test_commands_before_the_first_start_say_what_to_do(home, capsys):
-    status = moodle_instance.main(['--instance', 't-035', '--home', str(home.path), 'reset'])
+    status = run(home, 'reset')
 
     assert status == 1
     assert '`up`' in capsys.readouterr().err
@@ -445,6 +499,8 @@ def test_the_scratch_config_is_loaded_by_moodle_dl(tmp_path):
     config = ConfigHelper(make_opts(tmp_path / 'md'))
     config.load()
     assert config.get_moodle_URL().url_base == 'http://localhost:18035/'
+    if os.name == 'posix':
+        assert (tmp_path / 'md' / 'config.json').stat().st_mode & 0o777 == 0o600
     assert config.get_token() == 'abc123'
     assert config.get_download_forums()
 

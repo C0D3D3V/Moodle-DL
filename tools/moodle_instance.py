@@ -185,11 +185,29 @@ def seed_fingerprint(assets: Path = ASSETS) -> str:
     return fingerprint(*parts)
 
 
-def write_file_atomically(file: Path, text: str) -> None:
+def write_file_atomically(file: Path, text: str, mode: int = 0o666) -> None:
     file.parent.mkdir(parents=True, exist_ok=True)
     partial = file.with_name(f'{file.name}.{os.getpid()}.partial')
-    partial.write_text(text, encoding='utf-8')
-    partial.replace(file)
+    try:
+        with open(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), 'w', encoding='utf-8') as opened:
+            opened.write(text)
+        partial.replace(file)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def replace_folder(target: Path, new: Path, set_aside: Path) -> None:
+    """Moves `new` to `target`. The old folder is deleted last, and put back when the move fails."""
+    shutil.rmtree(set_aside, ignore_errors=True)
+    try:
+        if target.exists():
+            target.rename(set_aside)
+        new.rename(target)
+    except BaseException:
+        if set_aside.exists() and not target.exists():
+            set_aside.rename(target)
+        raise
+    shutil.rmtree(set_aside, ignore_errors=True)
 
 
 def log(message: str) -> None:
@@ -221,6 +239,22 @@ class Compose:
         except FileNotFoundError:
             raise InstanceError('Docker is not installed or not on the PATH.') from None
 
+    def exists(self) -> bool:
+        """Whether the project has containers or volumes. Works without knowing its settings."""
+        label = f'label=com.docker.compose.project={self.project}'
+        for listing in (['ps', '--all', '--quiet'], ['volume', 'ls', '--quiet']):
+            try:
+                result = subprocess.run(
+                    ['docker', *listing, '--filter', label], capture_output=True, encoding='utf-8', check=False
+                )
+            except FileNotFoundError:
+                raise InstanceError('Docker is not installed or not on the PATH.') from None
+            if result.returncode != 0:
+                raise InstanceError(f'docker {listing[0]} failed:\n{result.stderr.strip()}')
+            if result.stdout.strip():
+                return True
+        return False
+
     def run(self, *args: str, stdin: Any = subprocess.DEVNULL, stdout: Any = None) -> None:
         """Raises InstanceError when the command fails. Without `stdout` its output goes to stderr."""
         result = self.execute(*args, stdin=stdin, stdout=stdout or sys.stderr)
@@ -249,6 +283,9 @@ class DataHome:
     def partial_snapshot(self, instance_name: str) -> Path:
         return self.path / 'partial' / instance_name
 
+    def replaced_snapshot(self, instance_name: str) -> Path:
+        return self.path / 'partial' / f'{instance_name}.replaced'
+
     def unfinished_mark(self, instance_name: str) -> Path:
         """This file exists while the data of an instance is incomplete, also after an interruption."""
         return self.path / 'instances' / f'{instance_name}.unfinished'
@@ -263,7 +300,10 @@ class DataHome:
         except FileNotFoundError:
             return None
         except (ValueError, TypeError) as error:
-            raise InstanceError(f'{file} is damaged ({error}). Delete it and run `up` again.') from None
+            raise InstanceError(
+                f'{file} is damaged ({error}). Delete it and run `up` with the --version, --port and --https '
+                'the instance had. Its data stays.'
+            ) from None
 
     def save_settings(self, instance_name: str, settings: Settings) -> None:
         write_file_atomically(self.settings_file(instance_name), json.dumps(asdict(settings), indent=2) + '\n')
@@ -305,7 +345,10 @@ def fetch_source(version: MoodleVersion, target: Path) -> None:
         if not shutil.which('git'):
             raise InstanceError('git is not installed or not on the PATH.')
         # The web server reads the source as another user, whatever the umask of this shell is.
-        cloned = subprocess.run([*clone, MOODLE_GIT_URL, str(partial)], stdout=sys.stderr, umask=0o022, check=False)
+        # close_fds=False hands on the lock, as in Compose.execute().
+        cloned = subprocess.run(
+            [*clone, MOODLE_GIT_URL, str(partial)], stdout=sys.stderr, umask=0o022, close_fds=False, check=False
+        )
         if cloned.returncode != 0:
             raise InstanceError(f'Could not clone Moodle {version.tag} from {MOODLE_GIT_URL}.')
         head = subprocess.run(
@@ -376,6 +419,7 @@ class Site:
 class DataState(Enum):
     INCOMPLETE = 'missing, or only partly written'
     OTHER_RELEASE = 'made by another Moodle release than the source'
+    URL_CHANGING = 'only partly rewritten to a new site URL'
     READY = 'ready'
 
 
@@ -412,7 +456,11 @@ class Instance:
         self.require_running()
         state = self.data_state()
         if state is DataState.INCOMPLETE:
-            raise InstanceError(f'The data of {self.name} is {state.value}. Run `up` to complete it.')
+            raise InstanceError(
+                f'The data of {self.name} is {state.value}. Run `up` for the seeded state, or repeat `restore NAME`.'
+            )
+        if state is DataState.URL_CHANGING:
+            raise InstanceError(f'The data of {self.name} is {state.value}. Run `up` to finish that; nothing is lost.')
         self._reject_other_release(state)
 
     def data_state(self) -> DataState:
@@ -421,6 +469,8 @@ class Instance:
             return DataState.INCOMPLETE
         if self._site_marker('tag') != self.version.tag:
             return DataState.OTHER_RELEASE
+        if len(self._site_urls_in_data()) > 1:
+            return DataState.URL_CHANGING
         return DataState.READY
 
     def _reject_other_release(self, state: DataState) -> None:
@@ -542,9 +592,7 @@ class Instance:
                     excludes = [f'--exclude=./{folder}' for folder in MOODLEDATA_NOT_IN_SNAPSHOTS]
                     self.run_in_webserver('tar', '-C', MOODLEDATA, *excludes, '-cf', '-', '.', stdout=archive)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                if target.exists():
-                    shutil.rmtree(target)
-                partial.rename(target)
+                replace_folder(target, new=partial, set_aside=self.home.replaced_snapshot(self.name))
         finally:
             shutil.rmtree(partial, ignore_errors=True)
 
@@ -597,24 +645,32 @@ class Instance:
     def _purge_caches(self) -> None:
         self.run_in_webserver('php', 'admin/cli/purge_caches.php')
 
+    def _site_urls_in_data(self) -> list[str]:
+        """One URL, or while the data is being rewritten every URL it may contain."""
+        return (self._site_marker('wwwroot') or '').split()
+
     def _align_site_url(self) -> None:
         """Rewrites absolute links when the data was made on another port or scheme."""
-        made_with = self._site_marker('wwwroot')
-        if made_with == self.settings.wwwroot:
+        current = self.settings.wwwroot
+        found = self._site_urls_in_data()
+        if found == [current]:
             return
-        with logged_step(f'Rewriting {made_with} to {self.settings.wwwroot}'):
-            self.run_in_webserver(
-                'php',
-                f'{self._web_folder()}admin/tool/replace/cli/replace.php',
-                f'--search={made_with}',
-                f'--replace={self.settings.wwwroot}',
-                '--shorten',
-                '--non-interactive',
-                stdout=subprocess.DEVNULL,
-            )
+        outdated = [url for url in found if url != current]
+        # All URLs stay noted until the rewrite is complete, so going back to an old one repairs it as well.
+        self._set_site_marker('wwwroot', ' '.join([*outdated, current]))
+        with logged_step(f'Rewriting {" and ".join(outdated)} to {current}'):
+            for url in outdated:
+                self.run_in_webserver(
+                    'php',
+                    f'{self._web_folder()}admin/tool/replace/cli/replace.php',
+                    f'--search={url}',
+                    f'--replace={current}',
+                    '--shorten',
+                    '--non-interactive',
+                    stdout=subprocess.DEVNULL,
+                )
             self._purge_caches()
-            # Last, so an interrupted rewrite is done again.
-            self._set_site_marker('wwwroot', self.settings.wwwroot)
+            self._set_site_marker('wwwroot', current)
 
     def _web_folder(self) -> str:
         """Since 5.1 the web root of the source is public/."""
@@ -656,9 +712,7 @@ def save_scratch_config(folder: Path, settings: Settings, token: str, private_to
             'use_http': not settings.https,
         }
     )
-    folder.mkdir(parents=True, exist_ok=True)
-    with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as config_file:
-        json.dump(config, config_file, indent=4)
+    write_file_atomically(file, json.dumps(config, indent=4), mode=0o600)
     return file
 
 
@@ -708,10 +762,11 @@ def command_up(args: argparse.Namespace, home: DataHome) -> None:
     unfinished_mark = home.unfinished_mark(args.instance)
     settings = chosen_settings(args, saved, has_data=not unfinished_mark.exists())
     instance = Instance(args.instance, settings, home)
-    publishes_port_itself = bool(saved and saved.port == settings.port and instance.is_running())
-    if not publishes_port_itself and not is_port_free(settings.port):
+    exists_without_settings = saved is None and instance.compose.exists()
+    may_publish_port = exists_without_settings or (saved is not None and saved.port == settings.port)
+    if not (may_publish_port and instance.is_running()) and not is_port_free(settings.port):
         raise InstanceError(f'Port {settings.port} is in use by another program. Choose one with `up --port N`.')
-    if saved is None:
+    if saved is None and not exists_without_settings:
         write_file_atomically(unfinished_mark, '')
     home.save_settings(args.instance, settings)
     instance.start()
@@ -720,10 +775,12 @@ def command_up(args: argparse.Namespace, home: DataHome) -> None:
 
 
 def command_down(args: argparse.Namespace, home: DataHome) -> None:
-    if home.load_settings(args.instance) is None:
+    saved = home.load_settings(args.instance)
+    instance = Instance(args.instance, saved or Settings(DEFAULT_VERSION, default_port(args.instance), False), home)
+    if saved is None and not instance.compose.exists():
         log(f'There is no instance {args.instance}, nothing to do.')
         return
-    existing_instance(args.instance, home).stop(args.delete_data)
+    instance.stop(args.delete_data)
 
 
 def command_reset(args: argparse.Namespace, home: DataHome) -> None:
@@ -824,9 +881,10 @@ def command_exec(args: argparse.Namespace, home: DataHome) -> int:
 
 
 def port_number(text: str) -> int:
+    """Five digits, so that no site URL is the beginning of another one when links are rewritten."""
     port = int(text)
-    if not 1 <= port <= 65535:
-        raise argparse.ArgumentTypeError(f'{port} is not between 1 and 65535')
+    if not 10000 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f'{port} is not between 10000 and 65535')
     return port
 
 
@@ -881,7 +939,6 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     delete_snapshot = add('delete-snapshot', command_delete_snapshot, 'delete a snapshot')
     delete_snapshot.add_argument('name')
     delete_snapshot.add_argument('--version', choices=list(VERSIONS), help='default: the version of the instance')
-
     delete_snapshot.add_argument('--force', action='store_true', help='also a snapshot the script made itself')
 
     token = add('token', command_token, 'log in through login/token.php and print the token')
@@ -926,7 +983,7 @@ def main(argv: list[str] | None = None) -> int:
         log(f'Error: {error}')
         return 1
     except KeyboardInterrupt:
-        log('Interrupted. If the instance was starting or changing its data, run `up` to complete it.')
+        log('Interrupted. If the data was being replaced, run `up` for the seeded state, or repeat `restore NAME`.')
         return 130
 
 
