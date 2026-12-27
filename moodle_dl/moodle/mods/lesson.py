@@ -24,6 +24,11 @@ NEVER_STARTED = 'cannotfindtimer'
 # LESSON_PAGE_ENDOFBRANCH, LESSON_PAGE_CLUSTER and LESSON_PAGE_ENDOFCLUSTER in mod/lesson/pagetypes, Moodle v4.5.0.
 # They have no content of their own. Moodle shows another page instead, which can be one the student has not reached.
 STRUCTURAL_PAGE_TYPES = (21, 30, 31)
+# Short answer, true or false, multiple choice, matching, numerical, essay and content. Moodle shows exactly the page
+# that was asked for.
+PAGE_TYPES_WITH_CONTENT = (1, 2, 3, 5, 8, 10, 20)
+# Of more attempts, the last ones count.
+MAX_ATTEMPTS_TO_ASK_FOR = 100
 
 PAGE_FIELDS = ('id', 'lessonid', 'qtype', 'timemodified', 'timecreated')
 
@@ -139,47 +144,35 @@ class LessonMod(MoodleMod):
 
     async def _fetch_reached_page_ids(self, lesson: dict) -> set[int]:
         """
-        The pages the student opened in any attempt, as far as Moodle records it: answered questions, content pages that
-        were left through a button, the page behind that button, and the first page. The page after a question is left
-        out: Moodle calculates it anew for each call, sometimes at random. None of the calls logs a view.
+        The pages Moodle recorded in any attempt: answered questions, content pages that were left through a button, and
+        the page Moodle opened then. Not recorded are the first page until it is left, and the page after a question.
+        All attempts are asked for on every sync, because a teacher can delete one, which changes the numbers of the
+        others. None of the calls logs a view.
         """
-        reached_page_ids = set()
         try:
             access = await self._fetch_progress(
                 lesson,
                 'mod_lesson_get_lesson_access_information',
                 {'lessonid': lesson['id']},
-                lambda answer: {key: get_number(answer, key) for key in ('attemptscount', 'firstpageid')},
+                lambda answer: {'attemptscount': int(get_number(answer, 'attemptscount') or 0)},
             )
-            current_attempt = access['attemptscount'] or 0
+            current_attempt = access['attemptscount']
             pages_of_attempts = await asyncio.gather(
                 *[
-                    self._fetch_reached_page_ids_of_attempt(lesson, attempt, is_finished=attempt < current_attempt)
-                    for attempt in range(current_attempt + 1)
+                    self._fetch_reached_page_ids_of_attempt(lesson, attempt)
+                    for attempt in range(max(0, current_attempt + 1 - MAX_ATTEMPTS_TO_ASK_FOR), current_attempt + 1)
                 ]
             )
-            reached_page_ids.update(*pages_of_attempts)
-
-            is_started = bool(reached_page_ids)
-            if not is_started:
-                timers = await self._fetch_progress(
-                    lesson,
-                    'mod_lesson_get_user_timers',
-                    {'lessonid': lesson['id'], 'userid': self.user_id},
-                    lambda answer: {'timers': [{} for _ in get_objects(answer, 'timers')]},
-                )
-                is_started = bool(timers['timers'])
-            if is_started:
-                reached_page_ids.add(access['firstpageid'])
+            return set().union(*pages_of_attempts)
         except ActivityNotReadError as err:
             logging.info(
                 'Moodle does not say which pages of the lesson "%s" you have reached, so no new page is read: %s',
                 lesson.get('name', ''),
                 err,
             )
-        return reached_page_ids
+            return set()
 
-    async def _fetch_reached_page_ids_of_attempt(self, lesson: dict, attempt: int, is_finished: bool) -> set[int]:
+    async def _fetch_reached_page_ids_of_attempt(self, lesson: dict, attempt: int) -> set[int]:
         questions = await self._fetch_progress(
             lesson,
             'mod_lesson_get_questions_attempts',
@@ -187,7 +180,6 @@ class LessonMod(MoodleMod):
             lambda answer: {
                 'attempts': [{'pageid': get_number(entry, 'pageid')} for entry in get_objects(answer, 'attempts')]
             },
-            is_finished,
         )
         content_pages = await self._fetch_progress(
             lesson,
@@ -199,24 +191,20 @@ class LessonMod(MoodleMod):
                     for entry in get_objects(answer, 'pages')
                 ]
             },
-            is_finished,
         )
         return {
             *(entry['pageid'] for entry in questions['attempts']),
             *(page_id for entry in content_pages['pages'] for page_id in entry.values()),
         }
 
-    async def _fetch_progress(
-        self, lesson: dict, function: str, data: dict, select: Callable[[dict], dict], is_finished: bool = False
-    ) -> dict:
-        "@param is_finished: Whether the student can not add anything to the answer any more"
+    async def _fetch_progress(self, lesson: dict, function: str, data: dict, select: Callable[[dict], dict]) -> dict:
         selection, _ = await self.remembered_answers.fetch(
             lesson['module_id'],
             lesson.get('name', ''),
             function,
             data,
             select=select,
-            can_change_unreported=lambda _progress: not is_finished,
+            can_change_unreported=lambda _progress: True,
         )
         return selection
 
@@ -237,6 +225,7 @@ class LessonMod(MoodleMod):
             },
         }
 
+    # Another selection makes all remembered pages unusable, and those that are not reached are not fetched again.
     @staticmethod
     def _select_page(answer: dict) -> dict:
         page = get_object(answer, 'page')
@@ -258,7 +247,9 @@ class LessonMod(MoodleMod):
         @param reached_page_ids: The pages that may be read, None for all. Of others, only a remembered answer is used.
         """
         page = attempt_page['page']
-        is_reached = reached_page_ids is None or page['id'] in reached_page_ids
+        is_reached = reached_page_ids is None or (
+            page['id'] in reached_page_ids and page['qtype'] in PAGE_TYPES_WITH_CONTENT
+        )
         data = {'lessonid': page['lessonid'] or 0, 'pageid': page['id'], 'returncontents': 1}
         current_version = self._version_of(page)
         try:
@@ -274,7 +265,7 @@ class LessonMod(MoodleMod):
         except ActivityNotReadError as err:
             logging.debug("No access rights for lesson attempt page %d: %s", page['id'], err)
             if err.error_code == NEVER_STARTED:
-                return []
+                is_reached = False
             # Without content of its own, nothing is missing
             is_left_out_without_loss = page['qtype'] in STRUCTURAL_PAGE_TYPES and not is_reached
             address_of_page_files = f'/mod_lesson/page_contents/{page["id"]}/'

@@ -13,7 +13,7 @@ class _FilesAtSamePath:
     path, for example pictures of the intro and of the content. Then the address on Moodle tells which one it is.
     """
 
-    def __init__(self, stored_files: list[File], current_files: list[File]):
+    def __init__(self, stored_files: list[File], current_files: list[File], is_unread: Callable[[File], bool]):
         moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
         candidates_of = self._find_candidates(stored_files, current_files)
 
@@ -30,6 +30,9 @@ class _FilesAtSamePath:
         # The address of a replaced file can be new. A file that belongs to another entry can not be the replacement.
         for stored_file in stored_files:
             if id(stored_file) in self._current_file_of:
+                continue
+            if moodle_paths[id(stored_file)] is not None and is_unread(stored_file):
+                # Moodle did not list it, so a file with another address is not its replacement.
                 continue
             for file in candidates_of[id(stored_file)]:
                 moodle_path = moodle_paths[id(file)]
@@ -163,7 +166,7 @@ class CourseComparison:
         is_unread: Callable[[File], bool] = lambda _file: False,
     ):
         "@param is_unread: Whether Moodle did not list the part of an activity that a stored file belongs to"
-        self._at_same_path = _FilesAtSamePath(stored_files, current_files)
+        self._at_same_path = _FilesAtSamePath(stored_files, current_files, is_unread)
         self._moved = _MovedFiles(
             [file for file in stored_files if self._at_same_path.current_file_of(file) is None],
             [file for file in current_files if not self._at_same_path.is_stored(file)],
@@ -333,6 +336,7 @@ def take_over_stored_versions(stored_files: list[File], current_files: list[File
     """
     Give current files the time and hash of the stored one if they bring nothing the student should get: a page that
     would replace a complete one with a shorter or not newer one, and a text that only has another time.
+    Call it before CourseComparison, which then finds these files unchanged.
     @return: The names of the activities whose complete page stays
     """
     names_of_kept_activities = set()

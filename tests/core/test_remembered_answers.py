@@ -56,12 +56,9 @@ def site(fake_moodle):
     return fake_moodle
 
 
-def set_reached_pages(site, *attempts, answered=(), is_started=True, first_page=1):
+def set_reached_pages(site, *attempts, answered=()):
     "@param attempts: For each attempt the content pages and the page behind each of them"
-    site.ws['mod_lesson_get_lesson_access_information'] = {
-        'attemptscount': max(len(attempts) - 1, 0),
-        'firstpageid': first_page,
-    }
+    site.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': max(len(attempts) - 1, 0)}
     site.ws['mod_lesson_get_content_pages_viewed'] = lambda form: {
         'pages': [
             {'pageid': page_id, 'nextpageid': next_page_id}
@@ -69,13 +66,14 @@ def set_reached_pages(site, *attempts, answered=(), is_started=True, first_page=
         ]
     }
     site.ws['mod_lesson_get_questions_attempts'] = {'attempts': [{'pageid': page_id} for page_id in answered]}
-    site.ws['mod_lesson_get_user_timers'] = {'timers': [{'id': 1}] if is_started else []}
 
 
 def set_lesson(site, pages, modified_at=GRADED_AT, earned=5):
     set_reached_pages(site, {}, answered=pages)
     site.ws[USER_ATTEMPT] = {
-        'answerpages': [{'page': {'id': page_id, 'lessonid': 4, 'timemodified': modified_at}} for page_id in pages],
+        'answerpages': [
+            {'page': {'id': page_id, 'lessonid': 4, 'qtype': 20, 'timemodified': modified_at}} for page_id in pages
+        ],
         'userstats': {'completed': GRADED_AT, 'gradeinfo': {'earned': earned, 'total': 10}},
     }
     site.ws[PAGE_DATA] = lambda form: {
@@ -698,7 +696,7 @@ def test_new_file_is_downloaded_although_it_is_similar_to_a_kept_one(config_and_
     site.course_contents[101][0]['modules'].append({'id': 503, 'name': 'Matrices', 'modname': 'lesson'})
     attempt = site.ws[USER_ATTEMPT]
     site.ws[USER_ATTEMPT] = lambda form: (
-        {'answerpages': [{'page': {'id': 7, 'lessonid': 5}}]} if form['lessonid'] == '5' else attempt
+        {'answerpages': [{'page': {'id': 7, 'lessonid': 5, 'qtype': 20}}]} if form['lessonid'] == '5' else attempt
     )
     page_data = site.ws[PAGE_DATA]
     new_page = {
@@ -876,18 +874,63 @@ def test_pages_of_all_attempts_count_as_reached(config_and_opts, long_lesson, wo
     assert pages_in(workdir) == [1, 3, 6]
 
 
-@pytest.mark.parametrize('is_started', [True, False])
-def test_first_page_is_read_only_if_the_lesson_was_started(config_and_opts, long_lesson, is_started):
-    set_reached_pages(long_lesson, is_started=is_started)
+def test_first_page_is_not_read_before_the_student_left_it(config_and_opts, long_lesson):
+    "Moodle records only that the lesson was started."
+    set_reached_pages(long_lesson, {})
 
     sync(*config_and_opts)
 
-    assert requested_pages(long_lesson) == ([1] if is_started else [])
+    assert requested_pages(long_lesson) == []
+
+
+CONTENT, END_OF_BRANCH, CLUSTER, END_OF_CLUSTER, UNKNOWN_TYPE = 20, 21, 30, 31, 99
+
+
+@pytest.mark.parametrize('qtype', [END_OF_BRANCH, CLUSTER, END_OF_CLUSTER, UNKNOWN_TYPE])
+@pytest.mark.parametrize('reads_all_pages', [True, False])
+def test_page_that_leads_to_another_one_is_read_only_with_the_option(workdir, site, qtype, reads_all_pages):
+    "Behind a content page. For a cluster, Moodle shows and logs a random question."
+    site.ws[USER_ATTEMPT]['answerpages'][1]['page']['qtype'] = qtype
+    set_reached_pages(site, {1: 2})
+    options = {'download_lessons': True, 'download_all_lesson_pages': reads_all_pages}
+
+    sync(*load_configured(workdir, site, **options))
+
+    assert requested_pages(site) == ([1, 2] if reads_all_pages else [1])
+
+
+def test_lesson_without_its_cluster_counts_as_complete(config_and_opts, site):
+    site.ws[USER_ATTEMPT]['answerpages'][1]['page']['qtype'] = CLUSTER
+    set_reached_pages(site, {1: 2})
+
+    changes, _ = sync(*config_and_opts)
+
+    [lesson] = [file for file in changed_files(changes) if file.content_filename == 'Vectors']
+    assert not lesson.lacks_parts
+
+
+def test_pages_of_a_new_attempt_arrive_after_a_teacher_deleted_the_old_one(config_and_opts, long_lesson, workdir):
+    set_reached_pages(long_lesson, {1: 2}, {})
+    sync(*config_and_opts)
+    set_reached_pages(long_lesson, {1: 2, 2: 3, 3: 4, 4: 5}, {})
+
+    sync(*config_and_opts)
+
+    assert pages_in(workdir) == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize(('attempts_count', 'expected_calls'), [(1.0, 2), (10**9, 100), (None, 1)])
+def test_odd_number_of_attempts_does_not_stop_the_sync(config_and_opts, long_lesson, attempts_count, expected_calls):
+    long_lesson.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': attempts_count}
+
+    sync(*config_and_opts)
+
+    assert len(long_lesson.calls_of('mod_lesson_get_questions_attempts')) == expected_calls
 
 
 @pytest.mark.parametrize(
     'function',
-    ['mod_lesson_get_lesson_access_information', 'mod_lesson_get_questions_attempts', 'mod_lesson_get_user_timers'],
+    ['mod_lesson_get_lesson_access_information', 'mod_lesson_get_questions_attempts'],
 )
 def test_no_page_is_read_if_moodle_does_not_say_which_were_reached(config_and_opts, long_lesson, caplog, function):
     set_reached_pages(long_lesson, {})
@@ -972,7 +1015,9 @@ def test_page_added_behind_a_complete_lesson_does_not_hold_back_a_correction(con
 
 def test_page_added_behind_the_reached_ones_changes_nothing(config_and_opts, long_lesson):
     sync(*config_and_opts)
-    long_lesson.ws[USER_ATTEMPT]['answerpages'].append({'page': {'id': 12, 'lessonid': 4, 'timemodified': GRADED_AT}})
+    long_lesson.ws[USER_ATTEMPT]['answerpages'].append(
+        {'page': {'id': 12, 'lessonid': 4, 'qtype': 20, 'timemodified': GRADED_AT}}
+    )
 
     changes, _ = sync(*config_and_opts)
 
@@ -996,18 +1041,73 @@ def test_whole_lesson_moves_with_its_renamed_section(archive_of_an_older_version
     assert changed_files(unchanged) == []
 
 
-def test_unread_submission_is_not_explained_by_a_similar_file(config_and_opts, site, workdir):
-    essay = site.files['/webservice/pluginfile.php/60/assignsubmission_file/submission_files/1/essay.pdf'].content
+def test_unread_submission_is_not_explained_by_a_similar_one(config_and_opts, site, workdir):
     sync(*config_and_opts)
     forget_answers(*config_and_opts)
-    site.ws[SUBMISSION_STATUS] = moodle_error('dmlreadexception', 'Error reading from database')
     [course] = site.ws['mod_assign_get_assignments']['courses']
-    copy = {**file_entry(site, '71/mod_assign/introattachment/0/essay.pdf', essay), 'timemodified': 1_600_000_000}
-    course['assignments'][0]['introattachments'] = [copy]
+    course['assignments'].append({'id': 9, 'cmid': 509, 'name': 'Second essay', 'intro': ''})
+    site.course_contents[101][0]['modules'].append({'id': 509, 'name': 'Second essay', 'modname': 'assign'})
+    copy = file_entry(site, '61/assignsubmission_file/submission_files/2/essay.pdf', b'essay')
+    copy['timemodified'] = 1_600_000_000
+    submission = {'plugins': [{'type': 'file', 'fileareas': [{'files': [copy]}]}]}
+    site.ws[SUBMISSION_STATUS] = lambda form: (
+        moodle_error('dmlreadexception', 'Error reading from database')
+        if form['assignid'] == '3'
+        else {'lastattempt': {'submission': submission}}
+    )
 
     changes, _ = sync(*config_and_opts)
 
-    assert [(file.content_filepath, file.moved, file.deleted) for file in changed_files(changes)] == [
-        ('/', False, False)
-    ]
+    [new_file] = changed_files(changes)
+    assert (new_file.module_id, new_file.moved, new_file.deleted) == (509, False, False)
     assert len(list(workdir.rglob('essay.pdf'))) == 2
+
+
+def test_picture_of_an_unread_page_is_not_replaced_by_one_with_the_same_name(config_and_opts, long_lesson, workdir):
+    page_data = long_lesson.ws[PAGE_DATA]
+    pictures = {'2': [file_entry(long_lesson, '80/mod_lesson/page_contents/2/image.png', b'picture of page 2')]}
+    long_lesson.ws[PAGE_DATA] = lambda form: {**page_data(form), 'contentfiles': pictures.get(form['pageid'], [])}
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    pictures['1'] = [file_entry(long_lesson, '80/mod_lesson/page_contents/1/image.png', b'picture of page 1')]
+    set_reached_pages(long_lesson, {}, answered=(1,))
+
+    sync(*config_and_opts)
+
+    folder = workdir / 'Linear Algebra' / 'Week 1' / 'Vectors'
+    assert (folder / 'image.png').read_bytes() == b'picture of page 2'
+    assert (folder / 'image_01.png').read_bytes() == b'picture of page 1'
+
+
+def test_attachment_can_be_deleted_while_the_submission_is_refused(config_and_opts, site):
+    [course] = site.ws['mod_assign_get_assignments']['courses']
+    course['assignments'][0]['introattachments'] = [file_entry(site, '71/mod_assign/introattachment/0/sheet.pdf')]
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    course['assignments'][0]['introattachments'] = []
+    site.ws[SUBMISSION_STATUS] = moodle_error('dmlreadexception', 'Error reading from database')
+
+    changes, _ = sync(*config_and_opts)
+
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('sheet.pdf', True)]
+
+
+def test_grade_with_another_time_is_no_change(config_and_opts, site):
+    sync(*config_and_opts)
+    site.ws[USER_ATTEMPT]['userstats']['completed'] = GRADED_AT + 100
+
+    changes, _ = sync(*config_and_opts)
+
+    assert 'grade' not in {file.content_filename for file in changed_files(changes)}
+
+
+def test_lesson_stays_when_its_attempts_were_deleted(workdir, site):
+    options = {'download_lessons': True, 'download_all_lesson_pages': True}
+    config_and_opts = load_configured(workdir, site, **options)
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    site.ws[PAGE_DATA] = moodle_error('cannotfindtimer', 'Error: could not find lesson_timer records')
+
+    changes, _ = sync(*config_and_opts)
+
+    assert changed_files(changes) == []
