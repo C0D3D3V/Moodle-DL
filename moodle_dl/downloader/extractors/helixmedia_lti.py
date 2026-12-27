@@ -1,11 +1,11 @@
 import json
 import re
+import urllib.parse
 
-from yt_dlp.compat import compat_urllib_parse, compat_urllib_parse_urlparse
 from yt_dlp.extractor.common import InfoExtractor
+from yt_dlp.networking import HEADRequest
 from yt_dlp.utils import (
     ExtractorError,
-    HEADRequest,
     extract_attributes,
     js_to_json,
     mimetype2ext,
@@ -44,13 +44,13 @@ class HelixmediaLtiIE(InfoExtractor):
             action_url, video_id, 'Launch helixmedia app', data=urlencode_postdata(launch_inputs)
         )
 
-        if 'UploadSessionId' not in start_urlh.geturl():
+        if 'UploadSessionId' not in start_urlh.url:
             raise ExtractorError('Unable to launch helixmedia video', expected=True)
 
-        parsed_mediaserver_url = list(compat_urllib_parse_urlparse(start_urlh.geturl()))
+        parsed_mediaserver_url = list(urllib.parse.urlparse(start_urlh.url))
         parsed_mediaserver_url[4] += '&mobile=N&fullWidth=940&fullHeight=906'
         parsed_mediaserver_url[2] += 'Split'
-        mediaserver_url = compat_urllib_parse.urlunparse(parsed_mediaserver_url)
+        mediaserver_url = urllib.parse.urlunparse(parsed_mediaserver_url)
 
         video_webpage = self._download_webpage(mediaserver_url, video_id, 'Downloading video details')
 
@@ -111,8 +111,6 @@ class HelixmediaLtiIE(InfoExtractor):
                 'ext': ext,
             }
             formats.append(track_obj_direct)
-
-        self._sort_formats(formats)
 
         result_obj = {'formats': formats}
 

@@ -4,10 +4,13 @@ import os
 import shutil
 import sys
 import threading
+from http.cookiejar import LoadError
 from pathlib import Path
 
 from moodle_dl.config_migrations import move_flat_notification_keys
+from moodle_dl.logging_setup import censor_in_logs
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
+from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
 
 
@@ -220,13 +223,20 @@ class ConfigHelper:
         # return a list of black listed domains that should not be downloaded
         return self.get_property_or('download_domains_blacklist', [])
 
-    def get_cookies_text(self) -> str:
-        # return the text to the cookies file, if it exists
+    def load_cookies_text(self) -> str | None:
+        "Return the readable part of the cookie file, if there is one. Censors its values in all logs."
         cookies_path = PT.get_cookies_path(self.get_misc_files_path())
-        if os.path.isfile(cookies_path):
-            with open(cookies_path, encoding='utf-8') as cookie_file:
-                return cookie_file.read()
-        return None
+        if not os.path.isfile(cookies_path):
+            return None
+        try:
+            with open(cookies_path, encoding='utf-8-sig') as cookie_file:
+                cookies_text = MoodleDLCookieJar.clean_text(cookie_file.read())
+        except (LoadError, UnicodeDecodeError) as err:
+            logging.error('Downloads run without cookies, because %s can not be read: %s', cookies_path, err)
+            return None
+        for value in MoodleDLCookieJar.values_in(cookies_text):
+            censor_in_logs(value)
+        return cookies_text
 
     def get_yt_dlp_options(self) -> dict:
         # return additional yt-dlp options
@@ -314,7 +324,7 @@ class ConfigHelper:
             download_linked_files=self.get_download_linked_files(),
             download_domains_whitelist=self.get_download_domains_whitelist(),
             download_domains_blacklist=self.get_download_domains_blacklist(),
-            cookies_text=self.get_cookies_text(),
+            cookies_text=self.load_cookies_text(),
             yt_dlp_options=self.get_yt_dlp_options(),
             video_passwords=self.get_video_passwords(),
             external_file_downloaders=self.get_external_file_downloaders(),

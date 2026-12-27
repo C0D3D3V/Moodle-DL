@@ -212,7 +212,7 @@ class StateRecorder:
         current_names, stored_names = current_path.split('/'), stored_path.split('/')
         return len(current_names) == len(stored_names) and all(
             current == stored or PT.is_longer_cut_of(stored, current)
-            for current, stored in zip(current_names, stored_names)
+            for current, stored in zip(current_names, stored_names, strict=True)
         )
 
     @classmethod

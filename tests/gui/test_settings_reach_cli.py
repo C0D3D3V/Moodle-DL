@@ -41,7 +41,7 @@ def root_log_level():
     levels = [logger.level for logger in loggers]
     with warnings.catch_warnings():
         yield lambda: loggers[0].level
-    for logger, level in zip(loggers, levels):
+    for logger, level in zip(loggers, levels, strict=True):
         logger.setLevel(level)
 
 

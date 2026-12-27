@@ -1,5 +1,6 @@
 import logging
 import os
+from http.cookiejar import LoadError
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.page_guard import LOGIN_CHECK_PAGE, MoodlePageRefusedError
@@ -40,9 +41,15 @@ class CookieHandler:
     def test_cookies(self) -> bool:
         """
         Test if cookies are valid
-        @return: True if valid
+        @return: True if valid, False also if the cookie file can not be read
         """
+        try:
+            return self._is_logged_in_with_cookies()
+        except (LoadError, UnicodeDecodeError) as err:
+            logging.debug('%s can not be read: %s', self.cookies_path, err)
+            return False
 
+    def _is_logged_in_with_cookies(self) -> bool:
         logging.debug('Testing cookies using this URL: %s', self.moodle_test_url)
 
         try:
@@ -67,7 +74,12 @@ class CookieHandler:
 
     def _check_and_fetch_cookies(self, privatetoken: str, userid: str) -> bool:
         if os.path.exists(self.cookies_path):
-            if self.test_cookies():
+            try:
+                has_valid_cookies = self._is_logged_in_with_cookies()
+            except (LoadError, UnicodeDecodeError) as err:
+                logging.error('No Moodle cookies are fetched, because %s can not be read: %s', self.cookies_path, err)
+                return False
+            if has_valid_cookies:
                 logging.debug('Cookies are still valid')
                 return True
 

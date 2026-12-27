@@ -38,5 +38,5 @@ class OpencastLtiIE(InfoExtractor):
 
         return {
             '_type': 'url',
-            'url': start_urlh.geturl(),
+            'url': start_urlh.url,
         }

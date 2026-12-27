@@ -46,6 +46,8 @@ school.moodledemo.net	FALSE	/	FALSE	2147483647	MoodleSession	2fe47f655acfb2fafcd
 .youtube.com	TRUE	/	TRUE	1618742306	VISITOR_INFO1_LIVE	rSGqcM_O-uQ
 
 ```
+A line that Moodle-DL can not read is skipped, and the log names its number. If `download_also_with_cookie` is on, Moodle-DL saves the file again after each check of the cookies: skipped lines and your own comments are then removed. If the whole file can not be read, it stays as it is and the downloads run without cookies.
+
 If you set the expiration date to `2147483647` the cookie will only expire if the server deletes the cookie.
 
 
