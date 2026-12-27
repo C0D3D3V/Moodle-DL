@@ -446,7 +446,7 @@ class showcase_activities {
         $this->create_links_to_moodle_pages($section, $completedbyviewing);
     }
 
-    /** Opening any of these logs a view, so a sync must not follow them. */
+    /** Opening any of these logs a view or a download, so a sync must not follow them. */
     private function create_links_to_moodle_pages(int $section, stdClass $completedbyviewing): void {
         $links = [
             'A forum discussion' => new moodle_url('/mod/forum/discuss.php', ['d' => $this->discussion->id]),

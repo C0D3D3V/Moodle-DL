@@ -25,7 +25,7 @@ python3 tools/moodle_instance.py up                          # Moodle 4.5, print
 python3 tools/moodle_instance.py token --path /tmp/md        # student token, writes /tmp/md/config.json
 uv run moodle-dl --path /tmp/md                              # a sync against it
 python3 tools/moodle_instance.py ws core_webservice_get_site_info   # any web service function, as JSON
-python3 tools/moodle_instance.py views                       # which views Moodle has logged for the student
+python3 tools/moodle_instance.py views                       # which views and downloads Moodle has logged for the student
 python3 tools/moodle_instance.py sql 'SELECT id, fullname FROM mdl_course'
 python3 tools/moodle_instance.py exec php admin/cli/cron.php        # a command in the web server container
 python3 tools/moodle_instance.py snapshot my-state           # keep a state; restore my-state brings it back
@@ -77,7 +77,7 @@ with `up --port N`.
 - **Every Activity: A Showcase** has every standard activity and resource. The student submitted and got
   a grade, finished a quiz, a lesson and a workshop, answered a choice and a feedback, and wrote in forum,
   glossary and database. Section 6 has the access cases: locked by date, hidden, stealth, completed by
-  viewing. Its last label links to Moodle pages that log a view when they are opened.
+  viewing. Its last label links to Moodle pages that log a view or a download when they are opened.
 - **Lineare Algebra I / Übungen: "WS 26/27"** has names that are hard on a file system, and two sections
   and files with the same name.
 - **Open Course (self enrolment)** is a public course without the student.

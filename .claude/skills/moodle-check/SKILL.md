@@ -54,6 +54,9 @@ Load the Playwright MCP tools (`mcp__playwright__browser_*`), then:
    Screenshots go to `.playwright-mcp/` in the main checkout (ignored by git); delete your own afterwards.
 5. `browser_close` at the end.
 
+This browser blocks `file:` addresses. To look at a saved page (an HTML file of a sync), use headless Chromium
+through Python Playwright (see Rules).
+
 All instances share the host `localhost`, and cookies do not know ports: logging in to a second instance in the
 same browser ends the session in the first.
 
@@ -66,17 +69,17 @@ same browser ends the session in the first.
 4. Sync again: the second run downloads nothing.
 5. Change something as the teacher or with `sql`, sync, and check what Moodle-DL reports.
 
-**No view may be logged.** The seeded state holds no view of the student, so after a sync the list must be
+**No view or download may be logged.** The seeded state holds none of the student, so after a sync the list must be
 empty:
 
 ```sh
 python3 tools/moodle_instance.py reset
 python3 tools/moodle_instance.py token --path <scratch>
 uv run moodle-dl --path <scratch>
-python3 tools/moodle_instance.py views                 # only the CSV header: nothing was viewed
+python3 tools/moodle_instance.py views                 # only the CSV header: nothing was logged
 ```
 
-- Each line is a view, with event, origin (`ws` a web service, `web` a page) and course module id. Do not use the
+- Each line is a view, a download or a reviewed quiz attempt, with event, origin (`ws` a web service, `web` a page) and course module id. Do not use the
   browser as the student between `reset` and `views`; it logs views too.
 - Known today: the calls for own submissions and for lessons log a view on every sync (T-065).
 - The page "Completed by viewing" in the last section of the showcase course must stay uncompleted.

@@ -231,24 +231,22 @@ class Compose:
         self._command = ['docker', 'compose', '-p', project, '-f', str(ASSETS / 'compose.yml')]
         self._env = {**os.environ, **variables}
 
-    def execute(self, *args: str, **streams: Any) -> subprocess.CompletedProcess:
-        """Runs the command and leaves its exit status to the caller. `streams` go to subprocess.run()."""
+    def _run_docker(self, command: list[str], **streams: Any) -> subprocess.CompletedProcess:
         try:
             # close_fds=False hands on the lock, the only inheritable file.
-            return subprocess.run([*self._command, *args], env=self._env, check=False, close_fds=False, **streams)
+            return subprocess.run(command, env=self._env, check=False, close_fds=False, **streams)
         except FileNotFoundError:
             raise InstanceError('Docker is not installed or not on the PATH.') from None
+
+    def execute(self, *args: str, **streams: Any) -> subprocess.CompletedProcess:
+        """Runs the command and leaves its exit status to the caller. `streams` go to subprocess.run()."""
+        return self._run_docker([*self._command, *args], **streams)
 
     def exists(self) -> bool:
         """Whether the project has containers or volumes. Works without knowing its settings."""
         label = f'label=com.docker.compose.project={self.project}'
         for listing in (['ps', '--all', '--quiet'], ['volume', 'ls', '--quiet']):
-            try:
-                result = subprocess.run(
-                    ['docker', *listing, '--filter', label], capture_output=True, encoding='utf-8', check=False
-                )
-            except FileNotFoundError:
-                raise InstanceError('Docker is not installed or not on the PATH.') from None
+            result = self._run_docker(['docker', *listing, '--filter', label], capture_output=True, encoding='utf-8')
             if result.returncode != 0:
                 raise InstanceError(f'docker {listing[0]} failed:\n{result.stderr.strip()}')
             if result.stdout.strip():
@@ -419,7 +417,7 @@ class Site:
 class DataState(Enum):
     INCOMPLETE = 'missing, or only partly written'
     OTHER_RELEASE = 'made by another Moodle release than the source'
-    URL_CHANGING = 'only partly rewritten to a new site URL'
+    URL_CHANGING = 'not completely rewritten to the site URL'
     READY = 'ready'
 
 
@@ -469,7 +467,7 @@ class Instance:
             return DataState.INCOMPLETE
         if self._site_marker('tag') != self.version.tag:
             return DataState.OTHER_RELEASE
-        if len(self._site_urls_in_data()) > 1:
+        if self._site_urls_in_data() != [self.settings.wwwroot]:
             return DataState.URL_CHANGING
         return DataState.READY
 
@@ -477,7 +475,8 @@ class Instance:
         if state is DataState.OTHER_RELEASE:
             raise InstanceError(
                 f'The data was made by Moodle {self._site_marker("tag")}, the source is {self.version.tag}. '
-                'Run `reset` to start over with the seeded state.'
+                'Run `reset` to start over with the seeded state. If the settings file was lost, run `up` with the '
+                '--version of the data instead.'
             )
 
     def start(self) -> None:
@@ -768,8 +767,13 @@ def command_up(args: argparse.Namespace, home: DataHome) -> None:
         raise InstanceError(f'Port {settings.port} is in use by another program. Choose one with `up --port N`.')
     if saved is None and not exists_without_settings:
         write_file_atomically(unfinished_mark, '')
-    home.save_settings(args.instance, settings)
-    instance.start()
+    if exists_without_settings:
+        # Only a successful start proves that the settings fit the data.
+        instance.start()
+        home.save_settings(args.instance, settings)
+    else:
+        home.save_settings(args.instance, settings)
+        instance.start()
     log(f'Test users: {", ".join(TEST_USERS)}. Password of all: {TEST_PASSWORD}')
     print(settings.wwwroot)
 
@@ -863,7 +867,7 @@ def command_views(args: argparse.Namespace, home: DataHome) -> None:
                CASE WHEN log.contextlevel = 70 THEN log.contextinstanceid END AS cmid
           FROM mdl_logstore_standard_log log
           JOIN mdl_user account ON account.id = log.userid
-         WHERE log.action = 'viewed' AND account.username = '{args.user}'
+         WHERE log.action IN ('viewed', 'downloaded', 'reviewed') AND account.username = '{args.user}'
          ORDER BY log.id"""
     print(instance.query(query, '--csv'), end='')
 
@@ -955,7 +959,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     ws.add_argument('parameters', nargs='*', metavar='name=value', help="for example 'courseids[0]=2'")
     ws.add_argument('--user', choices=TEST_USERS, default=TEST_USERS[0])
 
-    views = add('views', command_views, 'list the page and activity views Moodle has logged for a user, as CSV')
+    views = add('views', command_views, 'list the views and downloads Moodle has logged for a user, as CSV')
     views.add_argument('--user', choices=TEST_USERS, default=TEST_USERS[0])
 
     sql = add('sql', command_sql, 'run a query on the database and print CSV; table prefix mdl_')
@@ -983,7 +987,10 @@ def main(argv: list[str] | None = None) -> int:
         log(f'Error: {error}')
         return 1
     except KeyboardInterrupt:
-        log('Interrupted. If the data was being replaced, run `up` for the seeded state, or repeat `restore NAME`.')
+        log(
+            'Interrupted. `status` shows the state of the data. `up` completes a changed URL without loss, and brings '
+            'the seeded state when the data was being replaced.'
+        )
         return 130
 
 

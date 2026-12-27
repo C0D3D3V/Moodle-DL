@@ -180,27 +180,34 @@ def test_after_an_interrupted_restore_the_next_start_ends_with_a_complete_site(i
     assert instance.compose.files == {'slides.pdf'}
 
 
-@pytest.mark.parametrize('back_to_https', [False, True])
-def test_an_interrupted_url_rewrite_leaves_no_old_url_whatever_comes_next(instance, home, monkeypatch, back_to_https):
+@pytest.mark.parametrize('settings', [SETTINGS, Settings('4.5', 18036, True), Settings('4.5', 18035, True)])
+def test_an_interrupted_url_rewrite_leaves_no_old_url_whatever_comes_next(instance, home, monkeypatch, settings):
     instance.start()
     moved = Instance('t-035', Settings('4.5', 18036, True), home, instance.compose)
     instance.compose.fail_on = 'admin/cli/purge_caches.php'
     with pytest.raises(InstanceError):
         moved.start()
     instance.compose.fail_on = None
-    assert instance.data_state() is DataState.URL_CHANGING
     with pytest.raises(InstanceError, match='nothing is lost'):
         instance.require_ready()
-    back = Instance('t-035', Settings('4.5', 18035, back_to_https), home, instance.compose)
-    monkeypatch.setattr(back.site, 'wait_until_ready', lambda: None)
+    following = Instance('t-035', settings, home, instance.compose)
+    monkeypatch.setattr(following.site, 'wait_until_ready', lambda: None)
     instance.compose.commands.clear()
 
-    back.start()
+    following.start()
 
-    assert back.data_state() is DataState.READY
-    assert instance.compose.ran('--search=https://localhost:18036')
-    assert instance.compose.ran('--search=http://localhost:18035') == back_to_https
+    assert following.data_state() is DataState.READY
+    for old_url in {'http://localhost:18035', 'https://localhost:18036'} - {settings.wwwroot}:
+        assert instance.compose.ran(f'--search={old_url}')
     assert not instance.compose.ran('dropdb')
+
+
+def test_data_with_links_to_another_url_is_not_ready(instance, home):
+    instance.start()
+
+    moved = Instance('t-035', Settings('4.5', 18036, False), home, instance.compose)
+
+    assert moved.data_state() is DataState.URL_CHANGING
 
 
 @pytest.mark.parametrize('states', ['created\n', 'running\ncreated\n', 'exited\n'])
@@ -231,20 +238,6 @@ def test_data_of_another_moodle_release_needs_a_reset(instance):
 
     instance.reset()
     instance.start()
-
-
-def test_an_interrupted_url_rewrite_is_done_again(instance, home, monkeypatch):
-    instance.start()
-    moved = Instance('t-035', Settings('4.5', 18035, True), home, instance.compose)
-    monkeypatch.setattr(moved.site, 'wait_until_ready', lambda: None)
-    instance.compose.fail_on = 'admin/cli/purge_caches.php'
-    with pytest.raises(InstanceError):
-        moved.start()
-    instance.compose.fail_on = None
-
-    moved.start()
-
-    assert instance.compose.config['wwwroot'] == 'https://localhost:18035'
 
 
 def test_snapshot_and_restore_bring_a_changed_state_back(instance):
@@ -389,6 +382,15 @@ def test_up_without_the_settings_file_keeps_existing_data(home, monkeypatch):
     assert not home.unfinished_mark('t-035').exists()
 
 
+def test_a_failed_up_without_the_settings_file_does_not_guess_them(home, monkeypatch):
+    monkeypatch.setattr(moodle_instance.Compose, 'exists', lambda self: True)
+    monkeypatch.setattr(Instance, 'is_running', lambda self: True)
+    monkeypatch.setattr(Instance, 'start', failing_start)
+
+    assert run(home, 'up') == 1
+    assert home.load_settings('t-035') is None
+
+
 def test_the_shared_snapshots_are_deleted_only_on_request(home):
     snapshot = home.snapshots(moodle_instance.VERSIONS['4.5']) / 'seeded-0123456789ab'
     snapshot.mkdir(parents=True)
@@ -422,7 +424,7 @@ def test_ctrl_c_says_how_to_go_on(home, monkeypatch, capsys):
     monkeypatch.setattr(moodle_instance, 'command_down', interrupted)
 
     assert run(home, 'down') == 130
-    assert 'run `up`' in capsys.readouterr().err
+    assert '`up` completes' in capsys.readouterr().err
 
 
 def test_an_answer_that_is_no_json_is_quoted(httpserver):
