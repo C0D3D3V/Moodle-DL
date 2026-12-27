@@ -42,6 +42,6 @@ use from their phone.
 
 1. T-037 and T-038: fix the GUI settings that never reach the sync and stop every request that logs a
    view on Moodle.
-2. T-035: a local Moodle instance for agents.
+2. T-035 (done): a local Moodle instance for agents, `tools/moodle_instance.py`.
 3. M1 robust core (T-001, then T-025 login), then deadlines, calendar file and change set (T-043,
    T-044, T-042), M2 content model, then M3 to M5 in parallel.

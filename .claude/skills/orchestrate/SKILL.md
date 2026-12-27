@@ -72,8 +72,8 @@ touched by parallel tickets only with small, surgical edits. Nearly every ticket
 docs (`docs/coverage.md`, `docs/gaps.md`, `docs/roadmap.md`, the numbers in ROADMAP.md) and the GUI
 catalogs (`moodle_dl/gui/i18n/*.ts`, `*.qm`); expect conflicts there at merge time (step 4).
 
-Tickets that need the local Moodle instance (T-035) or the Playwright browser do not run in parallel with
-each other: there is one instance with one database and one shared browser per session.
+Every worktree has its own local Moodle instance (skill `moodle-check`), so tickets that need Moodle can run in
+parallel. The Playwright MCP browser is shared per session: name in the briefs the one agent that may use it.
 
 Three to four tickets in parallel is a good default; more costs usage faster than it saves time.
 
@@ -143,7 +143,8 @@ Then, per ticket:
    nobody works on `main` directly (AGENTS.md section 6 rule 1): the implementer creates
    `t-<n>-fix-gate` from `main` in its worktree (`git switch -c`), fixes it, runs the gate, and the
    orchestrator merges that with `--no-ff`. Never reset or revert history.
-3. `.claude/skills/worktree/worktree.sh rm T-xxx`, then `git branch -d <branch>` (git refuses to delete a
+3. `python3 tools/moodle_instance.py --instance t-xxx down --delete-data` if the ticket had a Moodle instance
+   (`status --all` lists them), `.claude/skills/worktree/worktree.sh rm T-xxx`, then `git branch -d <branch>` (git refuses to delete a
    branch that is still checked out in a worktree).
 4. Set the ticket to done, update `plan/STATUS.md` (row out of "In progress", next tickets), and append
    the result to `log/devlog.md`.

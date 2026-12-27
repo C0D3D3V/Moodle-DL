@@ -15,8 +15,8 @@ sources are summarised in [gaps.md](gaps.md) G14 and G15 and in the ticket order
 
 1. **Rule fixes found by T-000:** T-037 (settings saved in the GUI do not reach the sync) and T-038 (no
    request may log a view; cookie mods do today).
-2. **T-035 Local Moodle test instance:** a Docker Moodle with seeded data and snapshots, so agents can
-   research and test against a real Moodle.
+2. **T-035 Local Moodle test instance** (done 2026-12-27): `tools/moodle_instance.py` starts a Docker Moodle
+   with seeded data and snapshots, so agents can research and test against a real Moodle.
 3. **M1 Robust core:** T-001 (core session and operations), then **T-025 login exactly like the Moodle
    app**, T-002 (typed config), T-005 (error isolation).
 4. **After T-001, learning support first:** deadline overview (T-043), calendar file (T-044) and a

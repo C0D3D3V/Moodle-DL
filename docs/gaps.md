@@ -110,9 +110,10 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Impact:** login is the first step for every student and the most common reason the tool fails.
 
 ## G10. Verification against real Moodle
-- **Missing:** a nightly sync against real Moodle versions (moodle-docker) and a check that every web
+- **Done:** a local Moodle instance agents can start, seed, snapshot and reset (T-035,
+  `tools/moodle_instance.py`, Moodle 4.5 and 5.3).
+- **Missing:** a nightly sync against that instance in CI and a check that every web
   service function we call is `read` in Moodle's `db/services.php`.
-- **Missing:** a local Moodle instance agents can start, seed, snapshot and reset (T-035).
 - **Evidence:** 3 of 61 coverage rows are verified, all against the fake site.
 
 ## G11. Large downloads and incremental sync

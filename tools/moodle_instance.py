@@ -123,12 +123,10 @@ def default_port(instance_name: str) -> int:
 
 
 def is_port_free(port: int) -> bool:
+    """Asks for a listener. Trying to bind instead would fail for a minute after `down` (TIME_WAIT)."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        try:
-            probe.bind(('127.0.0.1', port))
-        except OSError:
-            return False
-    return True
+        probe.settimeout(1)
+        return probe.connect_ex(('127.0.0.1', port)) != 0
 
 
 def checked_name(name: str, what: str) -> str:

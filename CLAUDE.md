@@ -49,6 +49,7 @@ uv run python scripts/ci.py               # all gates, as CI runs them
 uv run python scripts/ci.py --fast        # without GUI tests and translations, while iterating
 uv run pytest tests/core -q               # one area
 uv run moodle-dl --path /tmp/md --gui     # the GUI against a scratch folder
+python3 tools/moodle_instance.py up       # a real local Moodle with seeded courses
 python3 tools/agent_loop.py               # run agents ticket after ticket (tools/README.md)
 ```
 
@@ -73,6 +74,7 @@ Project skills live in `.claude/skills/`:
 | `ticket-finish` | end of every ticket: gates, record step, independent review, merge |
 | `ticket-review` | independent review of a ticket branch, in a fresh subagent; changes nothing |
 | `orchestrate` | several tickets in parallel with review rounds (only when the user calls `/orchestrate`) |
+| `moodle-check` | check against a real local Moodle: start, browser login, compare with a sync, record responses |
 | `worktree` | one worktree per ticket with its own `.venv`; `plan/`, `log/`, `reference/` linked |
 | `plan-check` | plan, ticket states, branches and progress docs agree with each other and the code |
 | `record-answer` | a maintainer answer goes into the ticket, STATUS.md and decisions, nowhere twice |

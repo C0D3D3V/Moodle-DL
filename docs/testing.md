@@ -45,7 +45,8 @@ Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `co
 
 ### Adding a scenario from a real site
 
-1. Run `moodle-dl --log-responses` against the site and pick the responses you need.
+1. Run `moodle-dl --log-responses` against the site and pick the responses you need. Prefer the local
+   instance (section 5): its data is invented and everyone can record it again.
 2. Anonymise them: names, emails, user ids, course names, hostnames, tokens, file names that identify a
    person ([AGENTS.md](../AGENTS.md) section 2).
 3. Put them into the test (small) or under `tests/fixtures/<scenario>/<wsfunction>.json` (large) and
@@ -68,10 +69,22 @@ interact with real widgets (`qtbot.mouseClick`, `setText`), wait for workers wit
 and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>')` for each state; with
 `MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.
 
-## 5. Planned
+## 5. A real Moodle
 
-- **Real Moodle oracle** (nightly): moodle-docker with the supported LTS and latest versions, a
-  generated course with every standard activity, and a sync whose download tree is compared with a
+The fake site proves that the code does what we believe Moodle answers. Whether Moodle answers that way shows
+only a real one: `tools/moodle_instance.py` starts it locally, seeded with every standard activity
+([../tools/moodle-instance/README.md](../tools/moodle-instance/README.md)). It is not part of `scripts/ci.py`. Use it
+
+- before you write a scenario, to record what Moodle really sends;
+- before a content provider is done: sync, compare with the course page, sync again, in every version;
+- to check that a sync logs no view.
+
+The `moodle-check` skill in `.claude/skills/` has the steps.
+
+## 6. Planned
+
+- **Real Moodle oracle** (nightly): the local instance in CI with the supported LTS and latest versions,
+  and a sync of the seeded courses whose download tree is compared with a
   golden listing. This is what "verified" in [coverage.md](coverage.md) will mean for a content kind.
 - **Database migrations**: a fixture database per historic schema version, migrated and checked.
 - **Hostile response fuzzing**: every provider fed with mutated responses must not raise.

@@ -51,9 +51,11 @@ worktree.sh rm <name|path> [--force]    # remove the worktree; the branch stays
 - **`rm` only when the user or the orchestrator says so,** and only for a worktree whose branch is merged or
   whose work is committed. `rm` refuses with open changes; `--force` only on the user's explicit word.
 - **Never delete a branch here.** After the merge, `git branch -d <branch>` (never `-D`) removes it.
-- **The local Moodle instance (T-035, once it exists) and the Playwright browser are shared by all
-  worktrees.** A restore resets the instance for everyone, so tickets that need them do not run in
-  parallel until T-035 provides one instance per worktree.
+- **Each worktree has its own local Moodle instance** (`tools/moodle_instance.py`, port from the ticket
+  number); a reset or restore touches only that one. The Playwright MCP browser is shared by all agents of a
+  session, so only one agent uses it at a time.
+- **Throw the instance away before `rm`:** `python3 tools/moodle_instance.py down --delete-data` in the
+  worktree. Afterwards it still works from any checkout with `--instance t-035`.
 - **Every shell starts in the main checkout** for subagents. Prefix commands with `cd <worktree> &&` or use
   `git -C <worktree>`, and check the branch before every commit.
 - Never kill processes you did not start. Stop only your own, by PID.

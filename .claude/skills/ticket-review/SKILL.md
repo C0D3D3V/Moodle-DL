@@ -133,8 +133,8 @@ Check every point and note only real findings.
 - Names, order and grouping match what the Moodle web interface and the Moodle app show the student.
   Where the Moodle app has a prefetch handler for the content kind, compare with it.
 - Fake site answers in the tests look like real Moodle answers (fields, types, HTTP 200 with an error
-  object). Where the local Moodle instance exists (T-035), behaviour that tests only assume is checked
-  against it, or the review says it was not.
+  object). Behaviour that tests only assume is checked against the local Moodle instance with the
+  `moodle-check` skill, or the review says it was not.
 
 ### Code guidelines (docs/code-guidelines.md)
 
