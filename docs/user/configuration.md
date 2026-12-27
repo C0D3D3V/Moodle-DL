@@ -33,7 +33,8 @@ size of 10485760 bytes.
 these files. The Download page shows them greyed out, and a right click restores them. Each entry has the form
 `<course id>::<module id>::<content type>::<folder in the module>::<file name>`, for example
 `202::601::file::/::sheet01.pdf`. Older entries without the content type keep working. If a description and a
-file of the same module share such an entry, it skips the file and not the description.
+file of the same module share such an entry, it skips the file and can also skip the description. Restore the
+file and skip it again to get an exact entry.
 
 ## Example
 
@@ -65,7 +66,7 @@ A complete `config.json` can look like this:
             "https://discord.com/api/webhooks/ANOTHER_CHANNEL/ANOTHER_TOKEN"
         ]
     },
-    "sentry_dsn": "https://5255f8d83fabc4abaea979dea0294030@sentry.io/135128",
+    "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID",
     "mail": {
         "sender": "yourmail@provider.de",
         "server_host": "smtp.provider.de",
@@ -188,7 +189,7 @@ The following snippet provides the above config file with comments for each opti
             "https://discord.com/api/webhooks/ANOTHER_CHANNEL/ANOTHER_TOKEN"
         ]
     },
-    "sentry_dsn": "https://5255f8d83fabc4abaea979dea0294030@sentry.io/135128", # ?
+    "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID", # optional, your own Sentry project that receives error reports
     "mail": { # information needed to send emails
         "sender": "yourmail@provider.de",
         "server_host": "smtp.provider.de",
