@@ -40,6 +40,8 @@ def test_file_that_became_current_while_the_dialog_was_open_stays(qtbot, fake_mo
     assert old_file.exists()
 
     qtbot.waitUntil(lambda: dialog.refresh_btn.isEnabled(), timeout=WAIT_MS)
+    assert '1 file(s) were not deleted' in dialog.status_label.text()
+
     entry.saved_to = str(current_file)
     database.store_new_path(entry)
     dialog.refresh_btn.click()

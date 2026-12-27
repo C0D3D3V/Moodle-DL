@@ -379,14 +379,12 @@ class StateRecorder:
 
     def get_old_files(self) -> list[Course]:
         # get the replaced files. A moved file has only one copy, and at its old path can be a file of the student.
+        # Entries deleted on Moodle are in use too, because their files stay on disk.
+        paths_in_use = PathsInUse(entry.saved_to for entry in self.get_current_entries())
         conn = sqlite3.connect(self.db_file)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         stored_courses = []
-
-        # Entries deleted on Moodle count too, because their files stay on disk.
-        cursor.execute('SELECT saved_to FROM files WHERE moved = 0 AND modified = 0;')
-        paths_in_use = PathsInUse(row['saved_to'] for row in cursor.fetchall() if row['saved_to'] != '')
 
         cursor.execute(
             """SELECT DISTINCT course_id, course_fullname
@@ -881,12 +879,13 @@ class StateRecorder:
     def batch_delete_files_from_db(self, files: list[File]):
         with self._transaction() as cursor:
             for file in files:
+                # The older versions behind the file have to stay reachable, see get_old_files().
                 cursor.execute(
                     """UPDATE files
-                    SET old_file_id = NULL
-                    WHERE old_file_id = ?
+                    SET old_file_id = (SELECT old_file_id FROM files WHERE file_id = :file_id)
+                    WHERE old_file_id = :file_id
                     """,
-                    (file.file_id,),
+                    {'file_id': file.file_id},
                 )
 
                 data = {}

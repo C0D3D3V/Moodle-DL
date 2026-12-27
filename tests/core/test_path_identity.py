@@ -23,7 +23,7 @@ def spellings(folder):
         './Course/../Course/notes.pdf',
         str(folder / 'Course' / 'notes.pdf'),
         '\\\\?\\' + str(folder / 'Course' / 'notes.pdf'),
-        str(folder / 'COURSE' / 'Notes.PDF'),
+        'COURSE/Notes.PDF',
     ]
 
 
@@ -55,3 +55,37 @@ def test_links_lead_to_the_file_in_use(folder):
 
 def test_paths_that_no_system_can_open_are_no_error():
     assert not PathsInUse(['', 'a\0b']).contain(os.path.join('x', 'y'))
+
+
+def test_file_of_a_container_or_another_computer_is_in_use(folder):
+    here = folder / 'Course' / 'Week 1' / 'notes.pdf'
+    here.parent.mkdir()
+    here.write_bytes(b'notes')
+
+    for elsewhere in ('/files', 'E:\\moodle', '\\\\server\\share'):
+        separator = '\\' if '\\' in elsewhere else '/'
+        path = separator.join([elsewhere, 'Course', 'Week 1', 'notes.pdf'])
+        assert PathsInUse([path]).contain(str(here))
+        assert not PathsInUse([path]).contain(str(here.with_name('notes_old.pdf')))
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='The file system does not tell upper and lower case apart')
+def test_two_files_on_this_disk_are_told_apart_by_their_ids(folder):
+    (folder / 'Course' / 'Notes.PDF').write_bytes(b'other')
+
+    assert not PathsInUse([str(folder / 'Course' / 'notes.pdf')]).contain(str(folder / 'Course' / 'Notes.PDF'))
+
+
+def test_drive_without_file_ids_does_not_make_every_file_used(folder, monkeypatch):
+    stat = os.stat
+
+    def stat_without_id(path, **options):
+        found = list(stat(path, **options))
+        found[1] = 0
+        return os.stat_result(found)
+
+    monkeypatch.setattr(os, 'stat', stat_without_id)
+    paths = PathsInUse([str(folder / 'Course' / 'notes.pdf')])
+
+    assert paths.contain('Course/notes.pdf')
+    assert not paths.contain(str(folder / 'Course' / 'notes_old.pdf'))

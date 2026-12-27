@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.path_identity import find_file_id
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
@@ -13,12 +14,7 @@ def is_same_folder(folder: str, other_folder: str) -> bool:
 
 
 def _identify_folder(absolute_path: str) -> tuple[int, int] | str:
-    try:
-        found = os.stat(absolute_path)
-    except (OSError, ValueError):
-        return os.path.normcase(absolute_path)
-    # Some network drives on Windows have no file ids and report 0 for every folder.
-    return (found.st_dev, found.st_ino) if found.st_ino else os.path.normcase(absolute_path)
+    return find_file_id(absolute_path) or os.path.normcase(absolute_path)
 
 
 @dataclass(frozen=True)

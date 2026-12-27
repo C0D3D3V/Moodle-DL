@@ -196,4 +196,7 @@ class DatabaseManager:
             elif file_index < len(files) and isinstance(files[file_index], File):
                 files_to_delete.append(files[file_index])
 
-        delete_old_files(self.state_recorder, files_to_delete)
+        result = delete_old_files(self.state_recorder, files_to_delete)
+        print(f'Deleted {result.deleted_files} old files.')
+        if result.kept_files > 0:
+            print(f'{result.kept_files} files were kept, see the warnings above.')
