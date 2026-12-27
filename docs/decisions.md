@@ -124,15 +124,16 @@ content kinds. It rules out any opt in for requests that write.
 - **Phones:** the synced folder path first, then a single user server with a web UI (T-036); no iOS
   app and no rewrite.
 
-## 2026-12-27: Agents push their ticket branches and main
+## 2026-12-27: Agents push ticket branches, pull requests are merged after the maintainer's ok
 
-Implementing agents push their ticket branch, and whoever merges a ticket pushes `main` after the full
-gate is green, then checks the CI run. Waiting for the maintainer to push let `main` drift 61 commits
-ahead of GitHub, so CI, Dependabot and contributors saw an old state. The orchestrator may also comment
-on and close issues and pull requests: superseded Dependabot PRs, issues after the release that fixes
-them, and anything the maintainer names; each comment says that an AI agent wrote it. Force pushes, tags,
-releases, merges of pull requests, workflows and settings stay with the maintainer (AGENTS.md section 6,
-enforced by `.claude/settings.json`). This replaces the "no pushing" part of the entry from 2026-10-16.
+Implementing agents push only their ticket branch, never `main`. The orchestrator opens a pull request for
+it, so that CI checks Windows and macOS before the code reaches `main`: the local gate runs on one platform
+and did not see that `main` was red on the others. The orchestrator merges a pull request with a merge
+commit, only after the maintainer's ok for that one. It may also comment on, edit and close issues and pull
+requests: superseded Dependabot PRs, issues after the release that fixes them, and anything the maintainer
+names; each comment says that an AI agent wrote it. Force pushes, tags, releases, workflows and settings
+stay with the maintainer (AGENTS.md section 6, enforced by the maintainer's local `.claude/settings.json`,
+which is not in the repository). This replaces the "no pushing" part of the entry from 2026-10-16.
 
 ## 2026-10-16: Local branch per ticket, merged into main, no pushing
 
