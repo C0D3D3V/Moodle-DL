@@ -1,29 +1,36 @@
-"""Run every quality gate that CI runs, all at the same time. Exit status 0 means the tree is green.
+"""Run the quality gates at the same time. Exit status 0 means the tree is green.
 
     uv run python scripts/ci.py            # all gates
     uv run python scripts/ci.py --fast     # skip the GUI tests and the translation check
     uv run python scripts/ci.py --fix      # let ruff fix and format first
 
-The output of each gate is printed as one block, always in the same order. The tests are spread over worker
-processes, at most 6; PYTEST_XDIST_AUTO_NUM_WORKERS=<n> asks for fewer. GUI tests run on the Qt `offscreen` platform
-unless QT_QPA_PLATFORM is already set.
+The output of each gate is printed as one block, always in the same order. Exit status 1 means that a gate
+failed, 130, 143 or 129 that the run was interrupted (Ctrl+C, SIGTERM, SIGHUP).
+
+The tests without GUI are spread over at most 5 worker processes; PYTEST_XDIST_AUTO_NUM_WORKERS=<n> asks for
+fewer. The GUI tests run in one process, on the Qt `offscreen` platform unless QT_QPA_PLATFORM is already set.
 """
 
 import argparse
+import locale
 import os
 import signal
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import IO
 
 # More workers gain little and take the cores from gates that run in other worktrees.
-MAX_TEST_WORKERS = 6
-WORKER_OPTIONS = ['-n', 'auto', '--maxprocesses', str(MAX_TEST_WORKERS), '--dist', 'worksteal']
-PYTEST = [sys.executable, '-m', 'pytest', '-q', *WORKER_OPTIONS]
+MAX_TEST_WORKERS = 5
+# A test that takes longer prints where it hangs.
+SECONDS_UNTIL_STACK_DUMP = 60
+PYTEST = [sys.executable, '-u', '-m', 'pytest', '-q', '-o', f'faulthandler_timeout={SECONDS_UNTIL_STACK_DUMP}']
+WORKERS = ['-n', 'auto', '--maxprocesses', str(MAX_TEST_WORKERS), '--dist', 'worksteal', '-p', 'tests.worker_exits']
+# Not for the tests: they would hand it to moodle-dl and hide its encoding errors.
+PYTHON_TOOL_ENV = {'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1'}
+
 POLL_SECONDS = 0.05
 SECONDS_TO_STOP = 5
 
@@ -32,6 +39,7 @@ SECONDS_TO_STOP = 5
 class Gate:
     name: str
     command: list[str]
+    env: Mapping[str, str] = field(default_factory=dict)
 
 
 FIXES = [
@@ -41,104 +49,151 @@ FIXES = [
 
 
 def gates(fast: bool) -> list[Gate]:
-    checks = [
+    fast_gates = [
         Gate('ruff check', ['ruff', 'check']),
         Gate('ruff format --check', ['ruff', 'format', '--check']),
-        Gate('import layers', ['lint-imports']),
-        Gate('writing style', [sys.executable, 'scripts/check_style.py']),
+        Gate('import layers', ['lint-imports'], PYTHON_TOOL_ENV),
+        Gate('writing style', [sys.executable, 'scripts/check_style.py'], PYTHON_TOOL_ENV),
+        Gate('tests (without GUI)', [*PYTEST, *WORKERS, '-m', 'not gui']),
     ]
     if fast:
-        return [*checks, Gate('tests (without GUI)', [*PYTEST, '-m', 'not gui'])]
+        return fast_gates
     return [
-        *checks,
-        Gate('tests', PYTEST),
-        Gate('translations', [sys.executable, 'scripts/check_translations.py']),
+        *fast_gates,
+        # In one process, because a worker that crashes in Qt while it ends is harder to notice.
+        Gate('tests (GUI)', [*PYTEST, '-m', 'gui']),
+        Gate('translations', [sys.executable, 'scripts/check_translations.py'], PYTHON_TOOL_ENV),
     ]
 
 
-@dataclass
-class RunningGate:
-    gate: Gate
-    process: subprocess.Popen
-    output: IO[str]
-    started: float = field(default_factory=time.monotonic)
-    seconds: float | None = None
+class StopSignals:
+    "Remembers the first signal that asks to stop. Signals that the caller ignores (nohup) stay ignored."
 
-    @classmethod
-    def start(cls, gate: Gate, env: Mapping[str, str]) -> 'RunningGate':
+    def __init__(self) -> None:
+        self.received: int | None = None
+        for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
+            number = getattr(signal, name, None)
+            if number is not None and signal.getsignal(number) != signal.SIG_IGN:
+                signal.signal(number, self._remember)
+
+    def _remember(self, number: int, _frame) -> None:
+        self.received = self.received or number
+
+
+class GateRun:
+    """A started gate. `status` is None while it runs.
+
+    On POSIX a gate is the leader of its own process group, so the test workers can be stopped with it. On Windows
+    only the gate itself is stopped; Ctrl+C reaches the other processes through the console.
+    """
+
+    def __init__(self, gate: Gate, env: Mapping[str, str]) -> None:
+        self.gate = gate
+        self.status: str | None = None
+        self.seconds = 0.0
+        self._started = time.monotonic()
         # A file never fills up like a pipe, so no gate waits until its output is read.
-        output = tempfile.TemporaryFile('w+', errors='replace')
-        process = subprocess.Popen(
-            gate.command,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=output,
-            stderr=subprocess.STDOUT,
-            # The own group lets stop() reach the test workers too. Windows ignores the argument.
-            process_group=0,
-        )
-        return cls(gate, process, output)
+        self._output = tempfile.TemporaryFile()
+        self._process: subprocess.Popen | None = None
+        try:
+            self._process = subprocess.Popen(
+                gate.command,
+                env={**env, **gate.env},
+                stdin=subprocess.DEVNULL,
+                stdout=self._output,
+                stderr=subprocess.STDOUT,
+                process_group=0,
+            )
+        except OSError as error:
+            self._end(f'FAILED (could not start: {error})')
 
-    def has_ended(self) -> bool:
-        if self.seconds is None and self.process.poll() is not None:
-            self.seconds = time.monotonic() - self.started
-        return self.seconds is not None
+    def update(self) -> None:
+        if self.status is None and self._process.poll() is not None:
+            self.kill()
+            exit_status = self._process.returncode
+            self._end('ok' if exit_status == 0 else f'FAILED (exit {exit_status})')
+
+    def interrupt(self) -> None:
+        if self.status is None:
+            self._end('interrupted')
+
+    def _end(self, status: str) -> None:
+        self.status = status
+        self.seconds = time.monotonic() - self._started
+
+    def terminate(self) -> None:
+        if sys.platform == 'win32':
+            self._process.terminate()
+        else:
+            self._signal_group(signal.SIGTERM)
+
+    def kill(self) -> None:
+        if sys.platform == 'win32':
+            self._process.kill()
+        else:
+            self._signal_group(signal.SIGKILL)
+
+    def has_processes(self) -> bool:
+        gate_runs = self._process.poll() is None
+        return gate_runs if sys.platform == 'win32' else self._signal_group(0)
+
+    def _signal_group(self, number: int) -> bool:
+        "Returns whether the group still has a process."
+        try:
+            os.killpg(self._process.pid, number)
+        # macOS denies the permission if all processes of the group have ended but were not collected.
+        except (ProcessLookupError, PermissionError):
+            return False
+        return True
 
     def print_result(self) -> None:
-        self.output.seek(0)
-        text = self.output.read().rstrip('\n')
-        exit_status = self.process.returncode
-        status = 'ok' if exit_status == 0 else f'FAILED (exit {exit_status})'
         print(f'==> {self.gate.name}: {" ".join(self.gate.command)}')
-        if text:
-            print(text)
-        print(f'<== {self.gate.name}: {status} in {self.seconds:.1f}s\n', flush=True)
+        output = self._read_output()
+        if output:
+            print(output)
+        print(f'<== {self.gate.name}: {self.status} in {self.seconds:.1f}s\n', flush=True)
 
-
-def send_to_gate(run: RunningGate, signal_name: str) -> None:
-    "Signals the process of a gate that has not ended, on POSIX with all processes that it started."
-    if sys.platform == 'win32':
-        run.process.kill()
-    else:
-        os.killpg(run.process.pid, getattr(signal, signal_name))
-
-
-def stop(running: list[RunningGate]) -> None:
-    unfinished = [run for run in running if run.process.poll() is None]
-    for run in unfinished:
-        send_to_gate(run, 'SIGTERM')
-    deadline = time.monotonic() + SECONDS_TO_STOP
-    for run in unfinished:
+    def _read_output(self) -> str:
+        self._output.seek(0)
+        data = self._output.read()
+        self._output.close()
         try:
-            run.process.wait(max(0, deadline - time.monotonic()))
-        except subprocess.TimeoutExpired:
-            send_to_gate(run, 'SIGKILL')
-            run.process.wait()
+            text = data.decode('utf-8')
+        except UnicodeDecodeError:
+            text = data.decode(locale.getpreferredencoding(False), errors='replace')
+        return text.replace('\r\n', '\n').rstrip('\n')
 
 
-def run_at_the_same_time(gates_to_run: Iterable[Gate], env: Mapping[str, str]) -> list[str]:
-    "Returns the names of the failed gates. No gate is left running when this function is left."
-    running = []
+def stop(runs: list[GateRun]) -> None:
+    unfinished = [run for run in runs if run.status is None]
+    for run in unfinished:
+        run.terminate()
+    deadline = time.monotonic() + SECONDS_TO_STOP
+    while any(run.has_processes() for run in unfinished) and time.monotonic() < deadline:
+        time.sleep(POLL_SECONDS)
+    for run in unfinished:
+        run.kill()
+        run.interrupt()
+
+
+def run_at_the_same_time(gates_to_run: list[Gate], env: Mapping[str, str], signals: StopSignals) -> list[str]:
+    "Returns the names of the gates that failed. After a signal, all gates are stopped and their output is printed."
+    print(f'Running: {", ".join(gate.name for gate in gates_to_run)}\n', flush=True)
+    runs = [GateRun(gate, env) for gate in gates_to_run]
+    not_printed = list(runs)
     try:
-        for gate in gates_to_run:
-            running.append(RunningGate.start(gate, env))
-        not_printed = list(running)
         while not_printed:
-            # Every gate is asked, also those that are printed later, so that each time is right.
-            ended = [run.has_ended() for run in not_printed]
-            if ended[0]:
-                not_printed.pop(0).print_result()
-            else:
+            for run in not_printed:
+                run.update()
+            if signals.received:
+                stop(runs)
+            if not_printed[0].status is None:
                 time.sleep(POLL_SECONDS)
-        return [run.gate.name for run in running if run.process.returncode != 0]
+            else:
+                not_printed.pop(0).print_result()
     finally:
-        stop(running)
-        for run in running:
-            run.output.close()
-
-
-def interrupt(*_) -> None:
-    raise KeyboardInterrupt
+        stop(runs)
+    return [run.gate.name for run in runs if run.status != 'ok']
 
 
 def main() -> int:
@@ -149,21 +204,19 @@ def main() -> int:
 
     env = dict(os.environ)
     env.setdefault('QT_QPA_PLATFORM', 'offscreen')
-    if sys.platform == 'win32':
-        # Without a console Python writes in the ANSI code page, which lacks characters that some gates print.
-        env.setdefault('PYTHONIOENCODING', ':backslashreplace')
+    # Options such as `-k` would let a part of the tests pass for all of them.
+    env.pop('PYTEST_ADDOPTS', None)
     sys.stdout.reconfigure(errors='backslashreplace')
-    signal.signal(signal.SIGTERM, interrupt)
 
+    signals = StopSignals()
+    steps = [[fix] for fix in FIXES] if args.fix else []
+    steps.append(gates(args.fast))
     failed = []
-    try:
-        if args.fix:
-            for fix in FIXES:
-                failed += run_at_the_same_time([fix], env)
-        failed += run_at_the_same_time(gates(args.fast), env)
-    except KeyboardInterrupt:
-        print('Interrupted, the gates were stopped.', flush=True)
-        return 130
+    for step in steps:
+        failed += run_at_the_same_time(step, env, signals)
+        if signals.received:
+            print('Interrupted, the gates were stopped.')
+            return 128 + signals.received
 
     if failed:
         print('Failed gates: ' + ', '.join(failed))

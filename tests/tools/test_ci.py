@@ -9,7 +9,13 @@ from pathlib import Path
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
+REPO = Path(__file__).resolve().parents[2]
+SCRIPTS = REPO / 'scripts'
+sys.path.insert(0, str(SCRIPTS))
+
+import ci  # noqa: E402
+
+POSIX_SIGNALS = [getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP') if hasattr(signal, name)]
 
 WAIT_FOR_FILE = """
 import sys, time
@@ -32,13 +38,34 @@ START_A_WORKER = f"""
 import subprocess, sys
 subprocess.run([sys.executable, '-c', {SLEEP!r}, sys.argv[1]])
 """
+LEAVE_A_WORKER_THAT_IGNORES_SIGTERM = f"""
+import signal, subprocess, sys, time
+from pathlib import Path
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+subprocess.Popen([sys.executable, '-c', {SLEEP!r}, sys.argv[1]])
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+while not Path(sys.argv[1]).exists():
+    time.sleep(0.01)
+time.sleep(float(sys.argv[2]))
+"""
+CRASH_AFTER_THE_LAST_TEST = """
+import atexit, os
+def test_passes():
+    atexit.register(os.abort)
+"""
+CRASH_IN_THE_LAST_HOOK = """
+import os
+def pytest_sessionfinish():
+    if 'PYTEST_XDIST_WORKER' in os.environ:
+        os._exit(0)
+"""
 
 
 def python(code: str, *args) -> list[str]:
     return [sys.executable, '-c', code, *map(str, args)]
 
 
-def start_ci(gates: list[tuple[str, list[str]]], *flags: str, fixes=()) -> subprocess.Popen:
+def start_ci(gates: list[tuple[str, list[str]]], *flags: str, fixes=(), env=None) -> subprocess.Popen:
     code = (
         'import signal, sys, ci;'
         # A shell starts background jobs with SIGINT ignored, and children inherit that.
@@ -49,7 +76,7 @@ def start_ci(gates: list[tuple[str, list[str]]], *flags: str, fixes=()) -> subpr
     )
     return subprocess.Popen(
         python(code, *flags),
-        env={**os.environ, 'PYTHONPATH': str(SCRIPTS)},
+        env={**os.environ, **(env or {}), 'PYTHONPATH': str(SCRIPTS)},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -62,12 +89,18 @@ def run_ci(*args, **options) -> tuple[int, str]:
     return process.returncode, output
 
 
-def is_running(pid: int) -> bool:
+def is_running(pid_file: Path) -> bool:
+    "False too if the process was stopped before it wrote its id."
+    pid = pid_file.read_text() if pid_file.exists() else ''
+    if not pid:
+        return False
     try:
-        os.kill(pid, 0)
+        os.kill(int(pid), 0)
     except ProcessLookupError:
         return False
-    return True
+    # A process that has ended keeps its id until its parent asks for the exit status.
+    state = subprocess.run(['ps', '-o', 'stat=', '-p', pid], capture_output=True, text=True, check=False).stdout
+    return not state.strip().startswith('Z')
 
 
 def wait_until(condition, seconds: float = 30) -> None:
@@ -75,6 +108,33 @@ def wait_until(condition, seconds: float = 30) -> None:
     while not condition():
         assert time.monotonic() < deadline, 'Nothing happened in time'
         time.sleep(0.02)
+
+
+def has_text(path: Path) -> bool:
+    return path.exists() and path.read_text() != ''
+
+
+def run_tests_like_the_gate(tmp_path: Path, options: list[str], **files: str) -> subprocess.CompletedProcess:
+    for name, content in files.items():
+        (tmp_path / f'{name}.py').write_text(content, encoding='utf-8')
+    (tmp_path / 'pytest.ini').write_text('[pytest]\n')
+    return subprocess.run(
+        [*ci.PYTEST, *options, '--rootdir', str(tmp_path), '-c', str(tmp_path / 'pytest.ini'), str(tmp_path)],
+        cwd=REPO,
+        # This test can itself run in a worker.
+        env={name: value for name, value in os.environ.items() if not name.startswith('PYTEST_')},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_all_gates_are_run_and_fast_leaves_out_the_gui_and_the_translations():
+    fast = ['ruff check', 'ruff format --check', 'import layers', 'writing style', 'tests (without GUI)']
+
+    assert [gate.name for gate in ci.gates(fast=True)] == fast
+    assert [gate.name for gate in ci.gates(fast=False)] == [*fast, 'tests (GUI)', 'translations']
 
 
 def test_gates_run_at_the_same_time(tmp_path):
@@ -109,6 +169,15 @@ def test_a_gate_with_much_output_does_not_block():
     assert output.count('x' * 5_000_000) == 1
 
 
+def test_a_gate_that_can_not_start_is_red_and_the_others_still_run():
+    status, output = run_ci([('missing', ['no-such-program']), ('red', python('import sys; sys.exit("the reason")'))])
+
+    assert status == 1
+    assert '<== missing: FAILED (could not start:' in output
+    assert 'the reason' in output
+    assert 'Failed gates: missing, red\n' in output
+
+
 def test_fixes_run_one_after_the_other_before_the_gates(tmp_path):
     log = tmp_path / 'log'
     write = 'import sys, time; time.sleep(float(sys.argv[2])); open(sys.argv[1], "a").write(sys.argv[3])'
@@ -120,27 +189,90 @@ def test_fixes_run_one_after_the_other_before_the_gates(tmp_path):
     assert log.read_text() == 'abc'
 
 
+def test_pytest_options_of_the_user_do_not_reach_the_gates():
+    show = python('import os; print("options:", os.environ.get("PYTEST_ADDOPTS"))')
+
+    _, output = run_ci([('tests', show)], env={'PYTEST_ADDOPTS': '-k nothing'})
+
+    assert 'options: None' in output
+
+
+@pytest.mark.parametrize('options', [[], ci.WORKERS], ids=['one process', 'workers'])
+def test_a_crash_after_the_last_test_is_red(tmp_path, options):
+    result = run_tests_like_the_gate(tmp_path, options, test_crash=CRASH_AFTER_THE_LAST_TEST)
+
+    assert '1 passed' in result.stdout
+    assert result.returncode != 0
+
+
+def test_a_worker_that_is_lost_in_the_last_hook_is_red(tmp_path):
+    files = {'conftest': CRASH_IN_THE_LAST_HOOK, 'test_one': 'def test_passes(): pass'}
+
+    result = run_tests_like_the_gate(tmp_path, ci.WORKERS, **files)
+
+    assert result.returncode == 1
+    assert 'Test workers that crashed: gw' in result.stdout
+
+
+def test_workers_that_end_normally_are_green(tmp_path):
+    result = run_tests_like_the_gate(tmp_path, ci.WORKERS, test_one='def test_passes(): pass')
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows can not send these signals to one process')
-@pytest.mark.parametrize('sent_signal', [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize('sent_signal', POSIX_SIGNALS)
 def test_an_interrupted_run_leaves_no_gate_behind(tmp_path, sent_signal):
     gate_pid, worker_pid = tmp_path / 'gate', tmp_path / 'worker'
     process = start_ci([('gate', python(SLEEP, gate_pid)), ('with worker', python(START_A_WORKER, worker_pid))])
-    wait_until(lambda: all(path.exists() and path.read_text() for path in (gate_pid, worker_pid)))
+    wait_until(lambda: has_text(gate_pid) and has_text(worker_pid))
 
     process.send_signal(sent_signal)
     output, _ = process.communicate(timeout=30)
 
-    assert process.returncode == 130
+    assert process.returncode == 128 + sent_signal
     assert 'Interrupted' in output
-    wait_until(lambda: not any(is_running(int(path.read_text())) for path in (gate_pid, worker_pid)))
+    wait_until(lambda: not is_running(gate_pid) and not is_running(worker_pid))
 
 
-@pytest.mark.skipif(sys.platform == 'win32', reason='Windows does not know whether a process id is still in use')
-def test_a_gate_that_can_not_start_leaves_no_other_gate_behind(tmp_path):
-    pid_file = tmp_path / 'pid'
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows can not send these signals to one process')
+def test_a_second_signal_does_not_save_a_worker_that_ignores_the_first(tmp_path):
+    worker_pid = tmp_path / 'worker'
+    process = start_ci([('stubborn', python(LEAVE_A_WORKER_THAT_IGNORES_SIGTERM, worker_pid, 60))])
+    wait_until(lambda: has_text(worker_pid))
 
-    status, output = run_ci([('sleeps', python(SLEEP, pid_file)), ('missing', ['no-such-program'])])
+    process.send_signal(signal.SIGTERM)
+    time.sleep(0.5)
+    process.send_signal(signal.SIGINT)
+    process.communicate(timeout=30)
 
-    assert status == 1
-    assert 'no-such-program' in output
-    assert not pid_file.exists() or not is_running(int(pid_file.read_text()))
+    assert process.returncode == 128 + signal.SIGTERM
+    wait_until(lambda: not is_running(worker_pid))
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no process groups that can be stopped')
+def test_a_gate_that_ends_leaves_no_worker_behind(tmp_path):
+    worker_pid = tmp_path / 'worker'
+
+    status, _ = run_ci([('leaves a worker', python(LEAVE_A_WORKER_THAT_IGNORES_SIGTERM, worker_pid, 0))])
+
+    assert status == 0
+    wait_until(lambda: not is_running(worker_pid))
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows can not send these signals to one process')
+def test_an_interrupt_shows_what_every_gate_has_printed(tmp_path):
+    ready = tmp_path / 'ready'
+    red = 'import sys, time; from pathlib import Path; Path(sys.argv[1]).touch(); sys.exit("the red reason")'
+    process = start_ci(
+        [('hangs', python(f'print("so far", flush=True){SLEEP}', tmp_path / 'pid')), ('red', python(red, ready))]
+    )
+    wait_until(lambda: has_text(tmp_path / 'pid') and ready.exists())
+    time.sleep(0.5)
+
+    process.send_signal(signal.SIGINT)
+    output, _ = process.communicate(timeout=30)
+
+    assert 'Running: hangs, red\n' in output
+    assert 'so far\n<== hangs: interrupted in ' in output
+    assert 'the red reason\n<== red: FAILED (exit 1)' in output

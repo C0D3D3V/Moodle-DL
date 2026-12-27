@@ -32,7 +32,7 @@ downloads. Use a scratch folder while developing. `--log-responses` writes every
 ## 3. Quality gates
 
 ```sh
-uv run python scripts/ci.py           # everything CI runs
+uv run python scripts/ci.py           # all gates
 uv run python scripts/ci.py --fast    # while iterating: no GUI tests, no translation check
 uv run python scripts/ci.py --fix     # format and autofix first
 ```
@@ -40,9 +40,11 @@ uv run python scripts/ci.py --fix     # format and autofix first
 The gates: `ruff check`, `ruff format --check`, `lint-imports` (layers), `check_style.py` (writing
 style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`. They run at the same time,
 and the output of each gate is printed as one block, always in this order. `--fix` formats and fixes first,
-before the gates start. The tests are spread over at most 6 worker processes (pytest-xdist), so that gates in
-several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer. Ctrl+C stops
-everything that the script started. CI
+before the gates start. The tests without GUI are spread over at most 5 worker processes (pytest-xdist), so that
+gates in several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer. The GUI tests
+run in one process. Ctrl+C stops the gates and shows what each of them has printed so far.
+
+The script is close to CI, but not the same: CI runs all tests without workers and on more systems. CI
 (`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14), Windows
 and macOS, and the GUI tests on all three systems, and uploads the GUI screenshots as artifacts.
 
@@ -64,7 +66,7 @@ in `scripts/ci.py`. CI runs it once a week and whenever `uv.lock` or `pyproject.
 uv run pytest tests/core -q                          # one area
 uv run pytest -k second_sync -q                      # one behaviour
 uv run pytest -x --lf -q                             # stop at the first failure, rerun failures first
-uv run pytest -q -n 6 --dist worksteal               # all tests in 6 processes, as the gate runs them
+uv run pytest -q -m "not gui" -n 5 --dist worksteal   # the tests without GUI in 5 processes, like the gate
 QT_QPA_PLATFORM=offscreen uv run pytest tests/gui -q
 ```
 

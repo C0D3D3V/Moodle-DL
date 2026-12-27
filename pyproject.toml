@@ -109,6 +109,7 @@ quote-style = "preserve"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "gui: needs PySide6 and a Qt platform (offscreen works)",
 ]

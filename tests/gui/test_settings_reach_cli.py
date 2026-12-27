@@ -16,14 +16,7 @@ from moodle_dl.types import Course, File  # noqa: E402
 from moodle_dl.utils import PathTools  # noqa: E402
 from tests.conftest import make_opts, run_cli, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
-from tests.gui.test_main_window import (  # noqa: E402, F401
-    PDF,
-    WAIT_MS,
-    add_course,
-    isolated_qt_settings,
-    shot,
-    wait_for_the_end_of_the_download,
-)
+from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
 

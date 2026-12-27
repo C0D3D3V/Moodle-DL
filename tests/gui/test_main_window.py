@@ -4,14 +4,12 @@ Runs on the `offscreen` Qt platform. Set MOODLE_DL_UI_SHOTS=<dir> to write a PNG
 """
 
 import json
-import os
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QSettings, Qt  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
 from moodle_dl.config import view_logging_option  # noqa: E402
@@ -19,54 +17,10 @@ from moodle_dl.database import StateRecorder  # noqa: E402
 from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
-from tests.conftest import load_configured, make_opts, write_config  # noqa: E402
-from tests.fake_moodle import resource_module, section  # noqa: E402
+from tests.conftest import load_configured, write_config  # noqa: E402
+from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
-
-PDF = b'%PDF-1.4 gui test\n'
-WAIT_MS = 30_000
-
-
-@pytest.fixture(autouse=True)
-def isolated_qt_settings(tmp_path, monkeypatch):
-    "Keep QSettings (window geometry, language) out of the real profile and out of other tests that run now."
-
-    def settings_of_this_test(*_):
-        return QSettings(str(tmp_path / 'qt-settings.ini'), QSettings.Format.IniFormat)
-
-    for module in ('moodle_dl.gui.main_window', 'moodle_dl.gui.i18n'):
-        monkeypatch.setattr(f'{module}.QSettings', settings_of_this_test)
-
-
-@pytest.fixture
-def window(qtbot, workdir):
-    def open_window():
-        main_window = MainWindow(make_opts(workdir))
-        qtbot.addWidget(main_window)
-        main_window.show()
-        return main_window
-
-    return open_window
-
-
-def shot(widget, name: str) -> None:
-    target = os.environ.get('MOODLE_DL_UI_SHOTS')
-    if target:
-        Path(target).mkdir(parents=True, exist_ok=True)
-        widget.grab().save(str(Path(target) / f'{name}.png'))
-
-
-def wait_for_the_end_of_the_download(qtbot, page) -> None:
-    "The file on disk is no sign of the end: it exists, still empty, from the start of its download."
-    qtbot.waitUntil(lambda: 'Download complete' in page.stats_label.text(), timeout=WAIT_MS)
-
-
-def add_course(site):
-    url = site.add_file('9/mod_resource/content/1/intro.pdf', PDF)
-    site.add_course(
-        303, 'Databases', [section(31, 'Intro', [resource_module(701, 'Intro', url, 'intro.pdf', len(PDF), 1)])]
-    )
 
 
 def test_without_config_the_login_page_shows_and_navigation_is_locked(window):
