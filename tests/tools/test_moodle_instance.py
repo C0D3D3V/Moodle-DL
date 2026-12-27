@@ -472,6 +472,11 @@ def test_the_config_of_a_real_moodle_is_never_overwritten(tmp_path):
     assert 'real' in file.read_text()
 
 
-def test_no_scratch_config_inside_the_repository():
-    with pytest.raises(InstanceError, match='inside the checkout'):
-        moodle_instance.save_scratch_config(moodle_instance.REPO / 'scratch', SETTINGS, 'new', 'private')
+def test_no_scratch_config_inside_any_checkout(tmp_path):
+    other_checkout = tmp_path / 'Moodle-DL'
+    (other_checkout / 'moodle_dl').mkdir(parents=True)
+    (other_checkout / 'moodle_dl' / 'version.py').write_text('')
+
+    for checkout in (moodle_instance.REPO, other_checkout):
+        with pytest.raises(InstanceError, match='inside the checkout'):
+            moodle_instance.save_scratch_config(checkout / 'plan', SETTINGS, 'new', 'private')

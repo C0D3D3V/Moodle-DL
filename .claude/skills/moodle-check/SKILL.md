@@ -35,7 +35,7 @@ uv run moodle-dl --path <scratch>
 ```
 
 **Run the first `up` of a version on a machine in the background** (`run_in_background`, or `nohup` with a log
-file). It downloads about 1.2 GB and installs for minutes, longer than a shell command may take, and an
+file). It downloads about 1 GB and installs for minutes, longer than a shell command may take, and an
 installation that is cut off starts from zero. Afterwards `up` restores the `seeded` snapshot in about 20 s
 (`snapshots` shows whether there is one). Check behaviour that depends on the version in both versions.
 

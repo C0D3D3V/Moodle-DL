@@ -633,7 +633,7 @@ def save_scratch_config(folder: Path, settings: Settings, token: str, private_to
     """Writes a config.json with all CONTENT_OPTIONS on; other keys of an existing one are kept."""
     folder = folder.expanduser().resolve()
     for parent in (folder, *folder.parents):
-        if (parent / 'tools' / Path(__file__).name).is_file():
+        if (parent / 'moodle_dl' / 'version.py').is_file():
             raise InstanceError(f'{folder} is inside the checkout {parent}. Use a scratch folder outside of it.')
     file = folder / 'config.json'
     config: dict[str, Any] = {}
@@ -664,7 +664,7 @@ def save_scratch_config(folder: Path, settings: Settings, token: str, private_to
 
 def chosen_settings(args: argparse.Namespace, saved: Settings | None, has_data: bool) -> Settings:
     """The options of `up` win over what the instance used before, which wins over the defaults."""
-    if saved and has_data and saved.version not in VERSIONS:
+    if saved and saved.version not in VERSIONS:
         raise InstanceError(
             f'This instance holds data of Moodle {saved.version}, which this script no longer supports. '
             'Run `down --delete-data` and `up`.'

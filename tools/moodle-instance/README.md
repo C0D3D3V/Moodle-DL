@@ -16,7 +16,7 @@ How agents work with it, step by step: the `moodle-check` skill in `.claude/skil
 Needs git, Python 3.11 and Docker with Compose. No command asks a question. Results go to stdout, progress
 to stderr, the exit status is 1 on an error (`exec` returns the one of its command).
 
-**Run the first `up` on a machine in the background.** It downloads about 1.2 GB and then installs for some
+**Run the first `up` on a machine in the background.** It downloads about 1 GB and then installs for some
 minutes, longer than an agent's shell command may take. The same holds after a change to `compose.yml` or
 `php/config.php`, and for a version that was never started.
 
@@ -45,9 +45,10 @@ version; to change it, run `down --delete-data` first. The pinned tags are in `V
 **Test users:** `student`, `student2` (both enrolled), `teacher`, `admin`. The password of all is
 `moodle-dl-test`. They exist only here. Never enter a real account.
 
-**Time** (measured 2026-12-27, 14 cores, NVMe): the first `up` of a version takes 4 minutes plus the download
-of the web server image (753 MB) and the source. After that `up` for a new worktree takes 20 s, `reset` and
-`restore` 8 s (13 s when the site URL has to be rewritten), `snapshot` 2 s, a full sync of the seeded courses 4 s.
+**Time** (measured 2026-12-27, 14 cores, NVMe): the first `up` of a version takes 2 to 4 minutes plus the
+download of the web server image (753 MB) and the source. After that `up` for a new worktree takes 9 to 20 s,
+`reset` and `restore` 5 to 8 s (13 s when the site URL has to be rewritten), `snapshot` 2 s, a full sync of the
+seeded courses 4 s.
 
 **Disk:** images about 3.2 GB, sources 0.5 GB (4.5) and 0.75 GB (5.3), each snapshot 4 MB.
 
