@@ -127,6 +127,17 @@ def test_lone_surrogates_in_a_moodle_response_do_not_stop_the_sync(configured, f
     assert changed_files(second_changes) == []
 
 
+def test_invalid_url_in_a_section_summary_does_not_stop_the_sync(configured, fake_moodle, workdir):
+    config, opts = configured
+    add_lecture_course(fake_moodle)
+    fake_moodle.course_contents[101][0]['summary'] = '<a href="http://[broken">Link</a>'
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert (workdir / 'Linear Algebra' / 'Week 1' / 'slides01.pdf').read_bytes() == PDF
+
+
 def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fake_moodle, workdir):
     config, opts = load_configured(workdir, fake_moodle, download_books=True)
     toc = json.dumps([{'title': 'Chapter \ud800', 'href': '1/index.html', 'level': 0, 'subitems': []}])

@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import unquote
 
 from werkzeug import Request, Response
 from werkzeug.utils import redirect
@@ -89,9 +90,10 @@ class FakeMoodle:
         self.course_contents[course_id] = sections
 
     def add_file(self, pluginfile_path: str, content: bytes, content_type: str = 'application/pdf') -> str:
-        "Register a file under webservice/pluginfile.php and return its full download URL."
+        "Register a file under webservice/pluginfile.php (path as in the URL) and return its full download URL."
         path = '/webservice/pluginfile.php/' + pluginfile_path.lstrip('/')
-        self.files[path] = FakeFile(content, content_type)
+        # A request shows its path decoded.
+        self.files[unquote(path)] = FakeFile(content, content_type)
         return self.base_url.rstrip('/') + path + '?forcedownload=1'
 
     def calls_of(self, wsfunction: str) -> list[dict[str, str]]:

@@ -384,6 +384,38 @@ class StateRecorder:
         conn.close()
         return stored_courses
 
+    def get_saved_documents(self) -> list[tuple[str, str]]:
+        """
+        Texts from Moodle that were saved as HTML or Markdown, also old versions and those deleted on Moodle.
+        @return: The path of each, and the URL its relative addresses belong to: that of a book chapter, else empty
+        """
+        with self._transaction() as cursor:
+            cursor.execute(
+                """SELECT DISTINCT saved_to, CASE WHEN content_type = 'file' THEN content_fileurl ELSE '' END
+                FROM files
+                WHERE saved_to != '' AND (
+                    content_type IN ('description', 'html')
+                    OR (content_type = 'file' AND content_fileurl LIKE '%/mod_book/chapter/%/index.html')
+                );"""
+            )
+            return cursor.fetchall()
+
+    def get_downloaded_moodle_files(self) -> list[tuple[str, str]]:
+        """
+        @return: URL and path of each file from a file area of Moodle. If there are several of one URL, a file of an
+        activity comes before a file found through a link, a file that still exists on Moodle before a deleted one, and
+        a new one before an old one.
+        """
+        with self._transaction() as cursor:
+            cursor.execute(
+                """SELECT content_fileurl, saved_to
+                FROM files
+                WHERE modified = 0 AND moved = 0 AND saved_to != ''
+                AND content_type NOT IN ('description', 'html') AND content_fileurl LIKE '%pluginfile.php%'
+                ORDER BY content_type = 'description-url', deleted, file_id DESC;"""
+            )
+            return cursor.fetchall()
+
     def get_modified_files(self, stored_courses: list[Course], current_courses: list[Course]) -> list[Course]:
         # returns courses with modified and deleted files
         changed_courses = []

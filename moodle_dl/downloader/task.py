@@ -700,6 +700,8 @@ class Task:
         md_content = ''
         if self.file.text_content is not None:
             h2t_handler = html2text.HTML2Text()
+            # Otherwise lines are also broken after a hyphen inside an address.
+            h2t_handler.wrap_links = False
             md_content = h2t_handler.handle(self.file.text_content).strip()
             # we could run html.unescape() over to_save, but this could destroy the md file
 

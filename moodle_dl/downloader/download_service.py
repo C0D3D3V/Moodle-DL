@@ -1,10 +1,12 @@
 import asyncio
 import logging
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
 from moodle_dl.utils import calc_speed, format_bytes, format_speed
@@ -21,6 +23,10 @@ class DownloadService:
 
         self.status = DownloadStatus()
         self.all_tasks = self.gen_all_tasks()
+        # A task renames the old file, so its path has to be known before the tasks run.
+        self._old_paths = {
+            task.task_id: task.file.old_file.saved_to for task in self.all_tasks if task.file.old_file is not None
+        }
 
     def gen_all_tasks(self) -> list:
         # Set custom chunk size
@@ -79,10 +85,12 @@ class DownloadService:
         # delete files, that should be deleted
         self.database.batch_delete_files(self.courses)
 
-        if len(self.all_tasks) <= 0:
-            return
+        if len(self.all_tasks) > 0:
+            await self._run_all_tasks()
 
-        # run all other tasks
+        await asyncio.to_thread(self._link_documents_to_local_files)
+
+    async def _run_all_tasks(self):
         status_logger_task = asyncio.create_task(self.log_download_status())
 
         dl_tasks = set()
@@ -95,6 +103,25 @@ class DownloadService:
         # Wait for the remaining downloads to finish
         await asyncio.wait(dl_tasks)
         status_logger_task.cancel()
+
+    def _link_documents_to_local_files(self):
+        moved_paths = {}
+        for task in self.all_tasks:
+            old_path = self._old_paths.get(task.task_id)
+            if (
+                old_path not in (None, '', task.file.saved_to)
+                and task.status.state != TaskState.FAILED
+                and os.path.isfile(task.file.saved_to)
+            ):
+                moved_paths[old_path] = task.file.saved_to
+        try:
+            changed = LocalLinks(self.database, moved_paths).update_documents()
+        except Exception as err:
+            # The downloads are complete, and the next run tries again.
+            logging.error('The saved pages could not be linked to the downloaded files: %r', err)
+            return
+        if changed > 0:
+            logging.info('Linked %d saved pages to the downloaded files', changed)
 
     async def log_download_status(self):
         last_bytes_downloaded = 0
