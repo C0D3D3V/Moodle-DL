@@ -78,9 +78,12 @@ almost the same name.
 
 ## 2026-12-27: What could not be read is not deleted
 
-An activity of which Moodle refuses something keeps its stored files, and an incomplete lesson does not replace a
-complete one. Until the next complete answer, files of this activity that are gone on Moodle do not count as deleted
-or moved. This rules out marking files as deleted because of an error of the server.
+If Moodle refuses a call or leaves something out, only the files that would have been listed there are protected: they do
+not count as deleted until Moodle sends them again. What was read is compared as usual, for example the attachments of
+an assignment whose submission is refused. A lesson with missing pages replaces the stored one only if that one is
+incomplete too or if a page that was read is newer; the previous version stays as an old copy. This rules out marking
+files as deleted because of an error of the server. The limit: what Moodle refuses for good keeps its files, also when
+they are gone.
 
 ## 2026-12-27: Submissions and lessons are read again only after a change
 
@@ -92,8 +95,9 @@ none of its files look deleted. Answers that no sync used for a year are removed
 hide an activity until the next semester, and reading it again would log a view.
 Moodle does not report that a hidden grade becomes visible, and not every change of a group submission by another
 member. So a graded assignment and a group assignment are asked on every sync until the answer contains feedback.
-These calls log no view, except the one that brings the feedback. Where Moodle can not say whether something changed (before 3.2, or
-if the function is not allowed), the activity is not read again. This rules out reading them on every sync.
+These calls log no view, except the one that brings the feedback. Where Moodle can not say whether something
+changed (before 3.2, or if the function is not allowed), the activity is not read again. This rules out reading them
+on every sync.
 
 ## 2026-12-27: On the Moodle site only files are requested, and an opened page is remembered first
 

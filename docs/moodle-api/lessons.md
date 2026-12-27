@@ -157,3 +157,6 @@ triggers nothing. `core_course_check_updates` (3.2) logs nothing either and repo
 Moodle checks deadline, password and time limit before it triggers the event, so a rejected call logs nothing.
 For a lesson the student never started it answers with the error `cannotfindtimer`. In a started lesson it also returns
 the pages the student has not reached yet. Pages without answers trigger no event.
+
+While a lesson is closed, needs a password or depends on another lesson, `mod_lesson_get_lessons_by_courses` leaves out
+`intro`, `introfiles` and `mediafiles`.

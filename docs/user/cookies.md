@@ -39,7 +39,8 @@ the feedback of an assignment, or at a page of a lesson. Both options are off by
 
 - Moodle-DL remembers what it read and asks again only when Moodle reports a change of the activity, for example a new
   grade or a corrected page. A run without changes logs nothing.
-- If something changed less than a minute before a run, the next run reads it again.
+- If something changed less than a minute before a run, the next run reads it again. If the server does not send its
+  time, which is rare, this holds for a day.
 - A graded assignment and a group assignment without visible feedback are asked on every run, because Moodle does not
   report when a teacher shows a hidden grade. Moodle logs a view only when there is feedback to see.
 - Not noticed until something else changes: feedback without a grade that was hidden and is shown later, and files that
