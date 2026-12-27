@@ -89,7 +89,6 @@ python3 tools/moodle_instance.py views                 # only the CSV header: no
   `download_also_with_cookie` to `true` and use an https instance.
 - Cookie content needs an https instance and options that `token --path` leaves off (README, section https). The
   options named `download_<mod>_and_log_view` log one view per activity, as their name says.
-- Embedded pictures arrive as link shortcuts or twice (T-066).
 
 ## 4. Snapshots
 

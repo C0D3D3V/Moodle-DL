@@ -5,6 +5,9 @@ import mimetypes
 import re
 import urllib.parse as urlparse
 
+from moodle_dl.moodle.html_addresses import decode_address, find_addresses
+from moodle_dl.moodle.page_guard import find_path_on_moodle
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
 from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL
 
 
@@ -16,7 +19,6 @@ class ResultBuilder:
     def __init__(self, moodle_url: MoodleURL, version: int, mod_plurals: dict):
         self.version = version
         self.moodle_url = moodle_url
-        self.moodle_domain = moodle_url.domain
         self.mod_plurals = mod_plurals
 
     def get_files_in_sections(self, course_sections: list[dict], fetched_mods: dict[str, dict]) -> list[File]:
@@ -178,14 +180,9 @@ class ResultBuilder:
 
         return description
 
-    def _find_all_urls(
-        self,
-        content_html: str,
-        no_search_for_moodle_urls: bool,
-        filter_urls_containing: list[str],
-        **location,
-    ) -> list[File]:
-        """Parses a html string to find all urls in it. Then it creates for every url a file entry.
+    def _find_all_urls(self, content_html: str, has_optional_text: bool, **location) -> list[File]:
+        """
+        Create an entry for every file of Moodle and every link in a text.
 
         @param location: contains
             section_id: int,
@@ -197,58 +194,45 @@ class ResultBuilder:
         """
 
         # TODO: Also parse name or alt of an link to get a better name for URLs
-        urls = list(set(re.findall(r'href=[\'"]?([^\'" >]+)', content_html)))
-        urls += list(set(re.findall(r'<a[^>]*>(http[^<]*)<\/a>', content_html)))
-        urls += list(set(re.findall(r'src=[\'"]?([^\'" >]+)', content_html)))
-        urls += list(set(re.findall(r'data=[\'"]?([^\'" >]+)', content_html)))
-        urls = list(set(urls))
+        addresses = [address.value for address in find_addresses(content_html)]
+        addresses += [decode_address(text) for text in re.findall(r'<a[^>]*>(http[^<]*)<\/a>', content_html)]
 
         result = []
-        original_module_modname = location['module_modname']
+        for address in dict.fromkeys(addresses):
+            if address == '':
+                continue
+            if address.startswith('/') and not address.startswith('//'):
+                address = urlparse.urljoin(self.moodle_url.url_base, address)
 
-        for url in urls:
-            if url == '':
+            download_url = build_download_url(self.moodle_url, address)
+            if download_url is not None:
+                embedded_file = self._build_embedded_file(download_url, **location)
+                embedded_file.has_optional_text = has_optional_text
+                result.append(embedded_file)
                 continue
 
             # To avoid different encodings and quotes and so that yt-dlp downloads correctly
             # (See issues #96 and #103), we remove all encodings.
-            url = html.unescape(url)
-            url = urlparse.unquote(url)
+            url = urlparse.unquote(address)
 
             try:
-                url_parts = urlparse.urlparse(url)
+                urlparse.urlparse(url)
             except ValueError as err:
                 logging.debug('Skipped an invalid URL in %r: %s', location['module_name'], err)
                 continue
-            if (
-                url_parts.hostname == self.moodle_domain
-                or url_parts.netloc == self.moodle_domain
-                and no_search_for_moodle_urls
-            ):
-                # Skip if no moodle urls should be found
+
+            path_on_moodle = find_path_on_moodle(address, self.moodle_url)
+            if path_on_moodle is not None and path_on_moodle.startswith('theme/image.php'):
+                # Icons and smileys of the theme
                 continue
 
-            for filter_str in filter_urls_containing:
-                # Skip url if a filter matches
-                if url.find(filter_str) >= 0:
-                    continue
-
-            if url_parts.hostname == self.moodle_domain and url_parts.path.find('/theme/image.php/') >= 0:
-                url = re.sub(
-                    r"\/theme\/image.php\/(\w+)\/(\w+)\/\d+\/",
-                    r"/theme/image.php/\g<1>/\g<2>/-1/",
-                    url,
-                )
-
-            location['module_modname'] = 'url-description-' + original_module_modname
-
-            if url_parts.hostname == self.moodle_domain and url_parts.path.find('/webservice/') >= 0:
-                location['module_modname'] = 'index_mod-description-' + original_module_modname
-
-            elif url_parts.hostname == self.moodle_domain:
-                location['module_modname'] = 'cookie_mod-description-' + original_module_modname
+            prefix = 'cookie_mod-description-' if path_on_moodle is not None else 'url-description-'
+            link_location = {**location, 'module_modname': prefix + location['module_modname']}
 
             if url.startswith('data:'):
+                if ',' not in url:
+                    logging.debug('Skipped a data URL without data in %r', location['module_name'])
+                    continue
                 # Schema: data:[<mime type>][;charset=<Charset>][;base64],<Data>
                 embedded_data = url.split(',', 1)[1]
                 mime_type = url.split(':', 1)[1].split(',', 1)[0].split(';')[0]
@@ -272,7 +256,7 @@ class ResultBuilder:
 
             result.append(
                 File(
-                    **location,
+                    **link_location,
                     content_filename=fist_guess_filename,
                     content_fileurl=url,
                     content_filesize=0,
@@ -282,6 +266,20 @@ class ResultBuilder:
                 )
             )
         return result
+
+    @staticmethod
+    def _build_embedded_file(download_url: str, **location) -> File:
+        # The prefix keeps modules like "url" apart, whose files become shortcuts.
+        location['module_modname'] = f'embedded-{location["module_modname"]}'
+        return File(
+            **location,
+            content_filename=parse_pluginfile_url(download_url).path.rpartition('/')[2],
+            content_fileurl=download_url,
+            content_filesize=0,
+            content_timemodified=0,
+            content_type=EMBEDDED_FILE_TYPE,
+            content_isexternalfile=False,
+        )
 
     def _handle_cookie_mod(self, module_url: str, **location) -> list[File]:
         """
@@ -363,8 +361,7 @@ class ResultBuilder:
             if content_type in ['description', 'html'] and not content.get('no_search_for_urls', False):
                 files += self._find_all_urls(
                     content_html,
-                    no_search_for_moodle_urls=content.get('no_search_for_moodle_urls', False),
-                    filter_urls_containing=content.get('filter_urls_during_search_containing', []),
+                    has_optional_text=new_file.is_optional_description,
                     **location,
                     content_filepath=content_filepath,
                 )
@@ -415,8 +412,7 @@ class ResultBuilder:
 
         files += self._find_all_urls(
             module_description,
-            no_search_for_moodle_urls=False,
-            filter_urls_containing=[],
+            has_optional_text=description.is_optional_description,
             **location,
             content_filepath=content_filepath,
         )

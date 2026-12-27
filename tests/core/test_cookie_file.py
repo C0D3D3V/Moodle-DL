@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from moodle_dl.logging_setup import censor
+from moodle_dl.censoring import censor
 from moodle_dl.utils import MoodleDLCookieJar
 from tests.conftest import load_configured, sync
 from tests.fake_moodle import resource_module, section

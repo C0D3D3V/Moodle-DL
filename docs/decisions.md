@@ -21,6 +21,18 @@ because every user of the computer can see its arguments, and pages that need co
 A wrong entry fails the links of its host, and a wrong value of the whole option fails all links to web pages. This
 rules out ignoring it with a log line, because the links would then be stored as downloaded.
 
+## 2026-12-27: A file of Moodle in a text is a file, not a link
+
+A file at a `pluginfile.php` address of the own site is downloaded with the token and saved next to its text, like the
+Moodle app does for offline use. It is identified by its address on Moodle, so each course gets it once, and an
+activity that lists it comes first. This is decided after the options, so an excluded section never costs a file that
+another section shows. The options of the text decide, so there is no new option. Links to other pages of the own site
+create nothing, because opening them can log a view and the text keeps the link. A file that Moodle does not have
+(HTTP 404), or that is above `max_file_size`, is not stored and no notification mentions it, because old courses contain
+many dead pictures. The cost is one small request per run, and the file arrives when it exists. The log and the GUI name
+it as not available. If a file already arrived for a text and an activity lists it later, for example because an excluded
+section is included again, it arrives a second time: the listed file has a size and a time and can be newer.
+
 ## 2026-12-27: CI tests macOS only on main
 
 macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished
@@ -86,8 +98,8 @@ run if a linked page also has a dead address of the same file area. Book chapter
 
 An address is replaced only when it is certain which local file it means: a wrong picture is worse than a dead
 address, and the original address is lost afterwards. So files are matched by their address on Moodle, never by name,
-and only files that Moodle lists for an activity count. If several database entries claim one path, or a file was
-only found through a link, the address stays. Links to other sites and HTML files uploaded by teachers stay too.
+and only files that are downloaded with the token count: those that Moodle lists for an activity and those embedded in a
+text. If several database entries claim one path, or the entry is only a link, the address stays. Links to other sites and HTML files uploaded by teachers stay too.
 
 Only addresses of links and pictures change, in place and without an `_old` copy. Text, permissions and modification
 time stay, and write protected files are not touched. The file is replaced as a whole, so a hard link to it keeps

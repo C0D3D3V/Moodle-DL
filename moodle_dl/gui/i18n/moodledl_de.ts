@@ -56,16 +56,16 @@
         <translation>Beschreibungen herunterladen</translation>
     </message>
     <message>
-        <source>Download activity and resource descriptions as HTML files.</source>
-        <translation>Beschreibungen von Aktivitäten und Materialien als HTML-Dateien herunterladen.</translation>
+        <source>Download descriptions of activities and sections as Markdown files, with the pictures and files inside.</source>
+        <translation>Beschreibungen von Aktivitäten und Abschnitten als Markdown-Dateien herunterladen, mit den Bildern und Dateien darin.</translation>
     </message>
     <message>
         <source>Download Links in Descriptions</source>
         <translation>Links in Beschreibungen herunterladen</translation>
     </message>
     <message>
-        <source>Download files linked within activity descriptions.</source>
-        <translation>In Aktivitätsbeschreibungen verlinkte Dateien herunterladen.</translation>
+        <source>Download links in descriptions, and the pictures and files of Moodle inside.</source>
+        <translation>Links in Beschreibungen herunterladen, und die Bilder und Dateien von Moodle darin.</translation>
     </message>
     <message>
         <source>Download Databases</source>
@@ -409,6 +409,10 @@ Diese Dateien werden beim nächsten Scan erneut heruntergeladen.</translation>
     <message>
         <source>Download complete. {} succeeded, {} failed.</source>
         <translation>Download abgeschlossen. {} erfolgreich, {} fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <source>{} missing on Moodle or too large, tried again next time.</source>
+        <translation>{} fehlen auf Moodle oder sind zu groß, nächstes Mal neuer Versuch.</translation>
     </message>
     <message>
         <source>
@@ -1334,6 +1338,10 @@ Moodle-DL neu starten, um die neue Sprache anzuwenden.</translation>
     <message>
         <source>Skipped</source>
         <translation>Übersprungen</translation>
+    </message>
+    <message>
+        <source>Not available</source>
+        <translation>Nicht verfügbar</translation>
     </message>
 </context>
 </TS>

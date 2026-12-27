@@ -18,6 +18,7 @@ except ImportError:
 
 from colorama import just_fix_windows_console
 
+from moodle_dl.censoring import censor_nested
 from moodle_dl.cli import (
     ConfigWizard,
     DatabaseManager,
@@ -30,8 +31,6 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.logging_setup import (
-    censor_in_logs,
-    censor_nested,
     log_environment,
     set_log_verbosity,
     setup_logger,
@@ -87,9 +86,6 @@ def connect_sentry(config: ConfigHelper) -> bool:
             logging.error('The option "sentry_dsn" in config.json must be a text. Errors are not reported to Sentry.')
             return False
         if sentry_dsn:
-            # An event also carries the URLs of earlier requests.
-            for key in ('token', 'privatetoken'):
-                censor_in_logs(str(config.get_property_or(key) or ''))
             sentry_sdk.init(
                 sentry_dsn,
                 # Local variables hold cookies, passwords and the autologin key.
@@ -98,6 +94,7 @@ def connect_sentry(config: ConfigHelper) -> bool:
                 integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
                 # The command line can contain a password or a token.
                 disabled_integrations=[ArgvIntegration()],
+                # An event also carries the URLs of earlier requests, and they contain the token.
                 before_send=lambda event, _hint: censor_nested(event),
             )
             return True

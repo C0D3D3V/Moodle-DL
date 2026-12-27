@@ -3,11 +3,11 @@ import sys
 import warnings
 from logging.handlers import RotatingFileHandler
 from shutil import which
-from typing import Any
 
 import colorlog
 import urllib3
 
+from moodle_dl.censoring import censor
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import check_debug
@@ -17,38 +17,9 @@ _LIBRARY_LOGGERS = ('requests', 'urllib3', 'asyncio')
 _DETAILED_FORMAT = '%(asctime)s  %(levelname)s  {%(module)s}  %(message)s'
 _DETAILED_DATE_FORMAT = '%Y-%m-%d %H:%M:%S'
 
-# Shorter texts are no real secrets, and replacing them would garble the log.
-_MIN_SECRET_LENGTH = 8
-
-_secrets: set[str] = set()
-
-
-def censor_in_logs(secret: str) -> None:
-    "Replace this text in everything that is logged from now on, also by libraries that log request URLs."
-    if len(secret) >= _MIN_SECRET_LENGTH:
-        _secrets.add(secret)
-
-
-def censor(text: str) -> str:
-    # Longest first, so that a secret that contains another one is replaced as a whole.
-    for secret in sorted(_secrets, key=len, reverse=True):
-        text = text.replace(secret, '[censored]')
-    return text
-
-
-def censor_nested(value: Any) -> Any:
-    "Censor every text in nested dicts and lists, for example in a Sentry event."
-    if isinstance(value, str):
-        return censor(value)
-    if isinstance(value, dict):
-        return {key: censor_nested(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [censor_nested(item) for item in value]
-    return value
-
 
 class CensoringFormatter(logging.Formatter):
-    "Wraps a formatter and removes the secrets registered with censor_in_logs() from its output."
+    "Wraps a formatter and removes the secrets registered with register_secret() from its output."
 
     def __init__(self, formatter: logging.Formatter):
         super().__init__()
