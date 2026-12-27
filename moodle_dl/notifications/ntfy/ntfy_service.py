@@ -1,5 +1,4 @@
 import logging
-import traceback
 from typing import List
 
 import moodle_dl.notifications.ntfy.ntfy_formatter as NF
@@ -19,17 +18,7 @@ class NtfyService(NotificationService):
         """
         logging.info("Sending Notification via ntfy...")
         ntfy_shooter = NtfyShooter(self.channel_config["topic"], self.channel_config.get("server"))
-
-        for message in messages:
-            try:
-                ntfy_shooter.send(**message)
-            except BaseException as e:
-                logging.error(
-                    "While sending notification:\n%s",
-                    traceback.format_exc(),
-                    extra={"exception": e},
-                )
-                raise e  # to be properly notified via Sentry
+        self._send_each(lambda message: ntfy_shooter.send(**message), messages)
 
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
         """

@@ -17,9 +17,9 @@ class TelegramShooter:
     API_URL = 'https://api.telegram.org'
 
     def __init__(self, telegram_token: str, telegram_chatid: str):
-        self.telegram_token = telegram_token
+        self.telegram_token = telegram_token.strip()
         self.telegram_chatid = telegram_chatid
-        censor_in_logs(telegram_token)
+        censor_in_logs(self.telegram_token)
 
     def send(self, message: str):
         payload = {'chat_id': self.telegram_chatid, 'text': message, 'parse_mode': 'HTML'}

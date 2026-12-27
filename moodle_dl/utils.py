@@ -27,11 +27,6 @@ from aiohttp.cookiejar import CookieJar
 from requests.utils import DEFAULT_CA_BUNDLE_PATH, extract_zipped_paths
 
 
-def check_verbose() -> bool:
-    """Return if the verbose mode is active"""
-    return '-v' in sys.argv or '--verbose' in sys.argv
-
-
 def check_debug() -> bool:
     """Return if the debugger is currently active"""
     return 'pydevd' in sys.modules or (hasattr(sys, 'gettrace') and sys.gettrace() is not None)

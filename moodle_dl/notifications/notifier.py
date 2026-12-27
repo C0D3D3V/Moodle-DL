@@ -44,6 +44,6 @@ def _notify_each(
         try:
             notify(service)
         except Exception as error:
-            logging.error('%s failed: %s', type(service).__name__, error)
+            service.report_failure(error)
             failed.append(service)
     return failed

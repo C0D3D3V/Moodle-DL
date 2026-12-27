@@ -1,5 +1,4 @@
 import logging
-import traceback
 from typing import List
 
 from moodle_dl.downloader.task import Task
@@ -20,13 +19,7 @@ class TelegramService(NotificationService):
         logging.info('Sending Notification via Telegram...')
 
         telegram_shooter = TelegramShooter(self.channel_config['token'], self.channel_config['chat_id'])
-
-        for message_content in messages:
-            try:
-                telegram_shooter.send(message_content)
-            except BaseException as e:
-                logging.error('While sending notification:\n%s', traceback.format_exc(), extra={'exception': e})
-                raise e  # to be properly notified via Sentry
+        self._send_each(telegram_shooter.send, messages)
 
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
         """

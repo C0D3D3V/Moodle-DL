@@ -28,6 +28,8 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.logging_setup import (
+    censor_in_logs,
+    censor_nested,
     log_environment,
     set_log_verbosity,
     setup_logger,
@@ -80,7 +82,10 @@ def connect_sentry(config: ConfigHelper) -> bool:
     try:
         sentry_dsn = config.get_property('sentry_dsn')
         if sentry_dsn:
-            sentry_sdk.init(sentry_dsn)
+            # An event also carries local variables and the URLs of earlier requests.
+            for key in ('token', 'privatetoken'):
+                censor_in_logs(str(config.get_property_or(key) or ''))
+            sentry_sdk.init(sentry_dsn, before_send=lambda event, _hint: censor_nested(event))
             return True
     except (ValueError, sentry_sdk.utils.BadDsn, sentry_sdk.utils.ServerlessTimeoutWarning):
         pass
@@ -129,9 +134,12 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
 
 
 def _positive_int(value: str) -> int:
-    number = int(value)
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
     if number < 1:
-        raise argparse.ArgumentTypeError(f'{number} is not above 0')
+        raise argparse.ArgumentTypeError(f'{value!r} is not a whole number above 0')
     return number
 
 

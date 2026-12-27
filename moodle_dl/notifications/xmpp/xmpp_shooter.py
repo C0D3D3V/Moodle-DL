@@ -1,12 +1,11 @@
 import xmpp
 
-from moodle_dl.utils import check_verbose
-
 
 class XmppShooter:
     def __init__(self, jid, password, recipient):
         self.jid = xmpp.protocol.JID(jid)
-        self.connection = xmpp.Client(server=self.jid.getDomain(), debug=check_verbose())
+        # The debug output of the library contains the password.
+        self.connection = xmpp.Client(server=self.jid.getDomain(), debug=False)
         self.is_connected = False
         self.password = password
         self.recipient = xmpp.protocol.JID(recipient)

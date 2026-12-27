@@ -3,6 +3,7 @@ from typing import Dict, List
 from urllib.parse import urlsplit
 
 from requests.exceptions import RequestException
+from requests.utils import requote_uri
 
 from moodle_dl.logging_setup import censor_in_logs
 from moodle_dl.utils import SslHelper
@@ -19,7 +20,8 @@ class DiscordShooter:
     def __init__(self, discord_webhooks: List[str]):
         self.discord_webhooks = discord_webhooks
         for webhook_url in discord_webhooks:
-            censor_in_logs(urlsplit(webhook_url).path.strip('/'))
+            for url in (webhook_url, requote_uri(webhook_url)):
+                censor_in_logs(urlsplit(url).path.strip('/ '))
 
     def send_msg(self, text):
         self.send_data(

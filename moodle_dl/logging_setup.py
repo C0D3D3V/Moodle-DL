@@ -3,7 +3,7 @@ import sys
 import warnings
 from logging.handlers import RotatingFileHandler
 from shutil import which
-from typing import Set
+from typing import Any, Set
 
 import colorlog
 import urllib3
@@ -29,6 +29,24 @@ def censor_in_logs(secret: str) -> None:
         _secrets.add(secret)
 
 
+def censor(text: str) -> str:
+    # Longest first, so that a secret that contains another one is replaced as a whole.
+    for secret in sorted(_secrets, key=len, reverse=True):
+        text = text.replace(secret, '[censored]')
+    return text
+
+
+def censor_nested(value: Any) -> Any:
+    "Censor every text in nested dicts and lists, for example in a Sentry event."
+    if isinstance(value, str):
+        return censor(value)
+    if isinstance(value, dict):
+        return {key: censor_nested(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [censor_nested(item) for item in value]
+    return value
+
+
 class CensoringFormatter(logging.Formatter):
     "Wraps a formatter and removes the secrets registered with censor_in_logs() from its output."
 
@@ -37,11 +55,7 @@ class CensoringFormatter(logging.Formatter):
         self._formatter = formatter
 
     def format(self, record: logging.LogRecord) -> str:
-        text = self._formatter.format(record)
-        # Longest first, so that a secret that contains another one is replaced as a whole.
-        for secret in sorted(_secrets, key=len, reverse=True):
-            text = text.replace(secret, '[censored]')
-        return text
+        return censor(self._formatter.format(record))
 
 
 class ConsoleHandler(logging.StreamHandler):

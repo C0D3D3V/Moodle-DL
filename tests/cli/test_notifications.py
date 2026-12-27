@@ -2,8 +2,10 @@
 
 import pytest
 
+from moodle_dl.notifications.telegram.telegram_service import TelegramService
+from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
 from tests.conftest import run_cli, write_config
-from tests.fake_moodle import resource_module, section
+from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, resource_module, section
 
 PDF = b'%PDF-1.4 notes\n'
 TELEGRAM_TOKEN = '110201543:AAfaketokenfaketoken'
@@ -92,3 +94,86 @@ def test_an_incomplete_channel_is_reported_and_the_run_goes_on(run_with_channels
     assert result.returncode == 0, result.stderr
     assert 'Missing: token, chat_id' in result.stderr
     assert (workdir / 'Analysis I' / 'Notes' / 'notes.pdf').exists()
+    assert 'Traceback' not in result.stderr
+
+
+@pytest.mark.parametrize('dead_first', [True, False])
+def test_a_dead_webhook_neither_blocks_nor_repeats_the_working_one(run_with_channels, messenger, dead_first):
+    webhook_urls = [f'{messenger.url}/hook', f'{UNREACHABLE}/hook']
+    if dead_first:
+        webhook_urls.reverse()
+
+    for _run in range(2):
+        result = run_with_channels(discord={'webhook_urls': webhook_urls})
+        assert result.returncode == 0, result.stderr
+
+    assert [path for path, _body in messenger.received] == ['/hook']
+
+
+def test_a_rejected_message_does_not_repeat_the_delivered_ones(configured):
+    config, _opts = configured
+    config.set_property('telegram', telegram())
+    service = TelegramService(config)
+    sent = []
+
+    def send(message):
+        if message == 'rejected':
+            raise RuntimeError('rejected by Telegram')
+        sent.append(message)
+
+    service._send_each(send, ['first', 'rejected', 'last'])
+
+    assert sent == ['first', 'last']
+    with pytest.raises(RuntimeError, match='rejected by Telegram'):
+        service._send_each(send, ['rejected'])
+
+
+def test_a_dead_channel_is_reported_in_one_line(run_with_channels):
+    result = run_with_channels(prepare=TELEGRAM_IS_DOWN, telegram=telegram())
+
+    assert result.stderr.count('Telegram is not reachable') == 1
+    assert 'Traceback' not in result.stderr
+
+
+def test_a_token_with_a_trailing_space_works_and_is_censored(run_with_channels, messenger):
+    result = run_with_channels(
+        '--verbose', prepare=messenger.redirect_telegram, telegram={'token': TELEGRAM_TOKEN + ' ', 'chat_id': '42'}
+    )
+
+    assert messenger.received[0][0] == f'/bot{TELEGRAM_TOKEN}/sendMessage'
+    assert TELEGRAM_TOKEN not in result.stderr
+
+
+def test_webhook_urls_that_are_no_list_are_reported(run_with_channels):
+    result = run_with_channels(discord={'webhook_urls': f'{UNREACHABLE}/hook'})
+
+    assert result.returncode == 0, result.stderr
+    assert 'must be a list of URLs' in result.stderr
+
+
+def test_sentry_events_contain_no_secrets(run_with_channels, messenger):
+    print_events_instead_of_sending = (
+        'import sentry_sdk.transport\n'
+        'sentry_sdk.transport.HttpTransport.capture_envelope = '
+        'lambda self, envelope: print(envelope.serialize().decode())\n'
+        'from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter\n'
+        f'TelegramShooter.API_URL = {messenger.url!r}\n'
+        'def reject(self, response): raise RuntimeError("rejected")\n'
+        'TelegramShooter._check_errors = reject\n'
+    )
+
+    result = run_with_channels(
+        prepare=print_events_instead_of_sending, telegram=telegram(), sentry_dsn='http://public@127.0.0.1:1/1'
+    )
+
+    assert '/bot[censored]/sendMessage' in result.stdout
+    for secret in (TELEGRAM_TOKEN, TOKEN, PRIVATE_TOKEN):
+        assert secret not in result.stdout
+
+
+def test_the_xmpp_library_never_prints_what_it_sends(monkeypatch):
+    monkeypatch.setattr('sys.argv', ['moodle-dl', '--verbose'])
+
+    shooter = XmppShooter('bot@example.org', 'a password', 'me@example.org')
+
+    assert not shooter.connection._DEBUG.is_active('socket')

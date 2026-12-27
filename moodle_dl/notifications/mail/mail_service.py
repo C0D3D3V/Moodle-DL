@@ -1,5 +1,4 @@
 import logging
-import traceback
 from typing import List
 
 from moodle_dl.downloader.task import Task
@@ -21,20 +20,16 @@ class MailService(NotificationService):
         """
         Sends an email
         """
-        try:
-            logging.info('Sending Notification via Mail...')
+        logging.info('Sending Notification via Mail...')
 
-            mail_shooter = MailShooter(
-                self.channel_config['sender'],
-                self.channel_config['server_host'],
-                int(self.channel_config['server_port']),
-                self.channel_config.get('username', ''),
-                self.channel_config.get('password', ''),
-            )
-            mail_shooter.send(self.channel_config['target'], subject, mail_content[0], mail_content[1])
-        except BaseException as e:
-            logging.error('While sending notification:\n%s', traceback.format_exc(), extra={'exception': e})
-            raise e  # to be properly notified via Sentry
+        mail_shooter = MailShooter(
+            self.channel_config['sender'],
+            self.channel_config['server_host'],
+            int(self.channel_config['server_port']),
+            self.channel_config.get('username', ''),
+            self.channel_config.get('password', ''),
+        )
+        mail_shooter.send(self.channel_config['target'], subject, mail_content[0], mail_content[1])
 
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
         """

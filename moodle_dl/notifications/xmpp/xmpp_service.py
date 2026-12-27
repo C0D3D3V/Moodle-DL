@@ -1,5 +1,4 @@
 import logging
-import traceback
 from typing import List
 
 from moodle_dl.downloader.task import Task
@@ -22,12 +21,7 @@ class XmppService(NotificationService):
         xmpp_shooter = XmppShooter(
             self.channel_config['sender'], self.channel_config.get('password', ''), self.channel_config['target']
         )
-        for message_content in messages:
-            try:
-                xmpp_shooter.send(message_content)
-            except BaseException as e:
-                logging.error('While sending notification:\n%s', traceback.format_exc(), extra={'exception': e})
-                raise e  # to be properly notified via Sentry
+        self._send_each(xmpp_shooter.send, messages)
 
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
         """

@@ -1,10 +1,15 @@
 import logging
+import traceback
 from abc import ABCMeta, abstractmethod
-from typing import List, Tuple
+from typing import Any, Callable, List, Tuple
+
+import requests
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course
+
+_UNREACHABLE_ERRORS = (ConnectionError, requests.ConnectionError, requests.Timeout)
 
 
 class NotificationService(metaclass=ABCMeta):
@@ -39,6 +44,32 @@ class NotificationService(metaclass=ABCMeta):
 
     def _sends_error_reports(self) -> bool:
         return self.is_configured() and self.channel_config.get('send_error_msg', True)
+
+    def report_failure(self, error: Exception) -> None:
+        logging.error('%s failed: %s', type(self).__name__, error, extra={'exception': error})
+        logging.debug(''.join(traceback.format_exception(type(error), error, error.__traceback__)))
+
+    def _send_each(self, send: Callable[[Any], None], items: List[Any], stop_if_unreachable: bool = True) -> None:
+        """
+        Call send for every item. Raise an error only if nothing was delivered, because the caller sends
+        everything again after an error.
+        @param stop_if_unreachable: Do not wait for the timeout again, if all items go to the same server
+        """
+        errors = []
+        delivered = 0
+        for item in items:
+            try:
+                send(item)
+                delivered += 1
+            except Exception as error:
+                errors.append(error)
+                if stop_if_unreachable and isinstance(error, _UNREACHABLE_ERRORS):
+                    break
+
+        if errors and not delivered:
+            raise errors[0]
+        for error in errors:
+            self.report_failure(error)
 
     @abstractmethod
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:

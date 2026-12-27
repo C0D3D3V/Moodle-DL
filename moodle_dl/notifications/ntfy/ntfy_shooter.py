@@ -16,5 +16,5 @@ class NtfyShooter:
             view_action = {"action": "view", "label": "View", "url": source_url}
             data.setdefault("actions", []).append(view_action)
 
-        resp = requests.post(self.server, data=json.dumps(data))
+        resp = requests.post(self.server, data=json.dumps(data), timeout=60)
         resp.raise_for_status()
