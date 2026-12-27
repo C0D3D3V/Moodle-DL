@@ -279,3 +279,6 @@ student. It does not report that a hidden grade becomes visible. If another memb
 the submission of the student only if not all members have to submit, and the grade item only if the assignment has a
 grade. `lastattempt.teamsubmission` is missing until somebody of the group has handed in; whether it is a group
 assignment tells `teamsubmission` in `mod_assign_get_assignments`.
+
+Since Moodle 5.1 the download of a feedback file through `pluginfile.php` triggers `feedback_downloaded`
+(`mod/assign/feedback/file/lib.php`).

@@ -45,6 +45,8 @@ the feedback of an assignment, or at a page of a lesson. Both options are off by
 - Not noticed until something else changes: feedback without a grade that was hidden and is shown later, and files that
   another member of your group changes after you got feedback.
 - A lesson is read only if you have started it, but then with all its pages, also those you have not reached yet.
+- From Moodle 5.1 on, Moodle also logs each download of a file that a teacher attached to the feedback. Moodle-DL
+  downloads such a file once, and again if it changes or if the teacher hides the feedback and shows it again.
 - What Moodle-DL remembers is stored in `moodle_state.db`: **texts of your submissions, feedback, grades and lesson
   pages.** This also holds if `download_descriptions` is off and these texts are not in the download folder. Remember
   that before you share this file. Answers that were not used for a year are removed.

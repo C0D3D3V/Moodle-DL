@@ -82,7 +82,8 @@ python3 tools/moodle_instance.py views                 # only the CSV header: no
 - Each line is a view, a download or a reviewed quiz attempt, with event, origin (`ws` a web service, `web` a
   page) and course module id. Do not use the browser as the student between `reset` and `views`; it logs too.
 - Exception: `download_submissions` and `download_lessons`, which `token --path` turns on. The first sync logs one
-  `feedback_viewed` per assignment with feedback and one view per lesson page, a second sync nothing more. Set them to
+  `feedback_viewed` per assignment with feedback and one view per lesson page, a second sync nothing more.
+  Moodle 5.1 and later also log one `feedback_downloaded` per feedback file. Set them to
   `false` in the `config.json` to check everything else.
 - The page "Completed by viewing" in the last section of the showcase course must stay uncompleted.
 - The last label of that section links to a forum discussion, a folder download, the dashboard, the course and
