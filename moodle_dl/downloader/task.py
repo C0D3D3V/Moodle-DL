@@ -217,14 +217,22 @@ class Task:
             return
         if os.path.exists(self._path_before_rename):
             # Another task took the name.
-            logging.debug('[%d] The old file stays at %r', self.task_id, self.file.old_file.saved_to)
-            self.callback(DlEvent.OLD_FILE_RENAMED, self)
+            logging.info('[%d] The old file is now %r', self.task_id, self.file.old_file.saved_to)
+            self._report_renamed_old_file()
             return
         try:
             shutil.move(self.file.old_file.saved_to, self._path_before_rename)
             self.file.old_file.saved_to = self._path_before_rename
         except OSError as err:
             logging.warning('[%d] %r could not get its name back: %s', self.task_id, self._path_before_rename, err)
+            self._report_renamed_old_file()
+
+    def _report_renamed_old_file(self) -> None:
+        try:
+            self.callback(DlEvent.OLD_FILE_RENAMED, self)
+        except Exception as err:
+            # The failure of the download must still be reported.
+            logging.error('[%d] The new name of the old file could not be stored: %s', self.task_id, err)
 
     def rename_old_file(self) -> None:
         "Try to rename an existing modified file. Add the extension '_old' to the filename if possible."

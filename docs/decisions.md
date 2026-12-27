@@ -81,8 +81,8 @@ run if a linked page also has a dead address of the same file area. Book chapter
 
 An address is replaced only when it is certain which local file it means: a wrong picture is worse than a dead
 address, and the original address is lost afterwards. So files are matched by their address on Moodle, never by name,
-and only files that Moodle lists for an activity count. If several database entries claim one path, or a file was
-only found through a link, the address stays. Links to other sites and HTML files uploaded by teachers stay too.
+and only files that are downloaded with the token count: those that Moodle lists for an activity and those embedded in a
+text. If several database entries claim one path, or the entry is only a link, the address stays. Links to other sites and HTML files uploaded by teachers stay too.
 
 Only addresses of links and pictures change, in place and without an `_old` copy. Text, permissions and modification
 time stay, and write protected files are not touched. The file is replaced as a whole, so a hard link to it keeps

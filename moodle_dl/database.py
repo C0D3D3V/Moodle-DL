@@ -1,6 +1,5 @@
 import logging
 import os
-import re
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
@@ -25,11 +24,6 @@ class StoredMove(NamedTuple):
     move_id: int
     old_path: str
     new_path: str
-
-
-def _module_with_link(link: File) -> str:
-    "The prefix only tells how the link is downloaded, for example `cookie_mod-description-label`."
-    return re.sub(r'^(url|index_mod|cookie_mod)-description-', '', link.module_modname)
 
 
 class StateRecorder:
@@ -265,13 +259,19 @@ class StateRecorder:
         return stored_courses
 
     def get_deleted_moodle_files_on_disk(self) -> list[Course]:
-        "Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk."
+        """
+        Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk. If a current
+        entry has the same path, the file there belongs to that one.
+        """
         courses: dict[int, Course] = {}
         with self._transaction() as cursor:
             cursor.row_factory = sqlite3.Row
             cursor.execute(
                 """SELECT * FROM files
-                WHERE deleted = 1 AND modified = 0 AND moved = 0 AND content_fileurl LIKE '%pluginfile.php%';"""
+                WHERE deleted = 1 AND modified = 0 AND moved = 0 AND content_fileurl LIKE '%pluginfile.php%'
+                AND saved_to NOT IN (
+                    SELECT saved_to FROM files WHERE deleted = 0 AND modified = 0 AND moved = 0
+                );"""
             )
             for row in cursor.fetchall():
                 if os.path.isfile(row['saved_to']):

@@ -64,7 +64,8 @@ def _replace_links(
     A link that an older version saved is a shortcut, an error message, or the file itself. The file is taken over.
     Everything else becomes the old version of the new file.
     """
-    links_by_path = _find_links_to_files(archive, moodle_url)
+    new_paths = {_path_on_moodle(file) for file in course.files if _is_new_embedded_file(file)}
+    links_by_path = _find_links_to_files(archive, new_paths, moodle_url)
     settled_link_ids = set()
     kept_files = []
     for file in course.files:
@@ -86,17 +87,21 @@ def _replace_links(
     course.files = [file for file in kept_files if not (file.deleted and file.file_id in settled_link_ids)]
 
 
-def _find_links_to_files(archive: list[File], moodle_url: MoodleURL) -> dict[str, list[File]]:
-    "@return: The links by the path of the file on Moodle"
+def _find_links_to_files(
+    archive: list[File], new_paths: Collection[str | None], moodle_url: MoodleURL
+) -> dict[str, list[File]]:
+    "@return: The links by the path of the new file they lead to. Each link leads to one file only."
     links_by_path: dict[str, list[File]] = {}
     for link in archive:
         if link.content_type != 'description-url':
             continue
-        # Older versions stored the address decoded, so a "#" or "?" in it can belong to the name.
-        addresses = [link.content_fileurl, quote(link.content_fileurl, safe=':/')]
-        urls = [build_download_url(moodle_url, address) for address in addresses]
-        for path in {parse_pluginfile_url(url).path for url in urls if url is not None}:
-            links_by_path.setdefault(path, []).append(link)
+        # Older versions stored the address decoded, so a "#" or "?" in it most likely belongs to the name.
+        for address in (quote(link.content_fileurl, safe=':/'), link.content_fileurl):
+            url = build_download_url(moodle_url, address)
+            path = parse_pluginfile_url(url).path if url is not None else None
+            if path is not None and path in new_paths:
+                links_by_path.setdefault(path, []).append(link)
+                break
     return links_by_path
 
 

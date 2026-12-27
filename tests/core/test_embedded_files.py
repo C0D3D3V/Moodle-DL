@@ -3,6 +3,9 @@
 import asyncio
 import json
 import re
+import shutil
+import sqlite3
+import threading
 from pathlib import Path
 from urllib.parse import quote
 
@@ -69,6 +72,10 @@ def add_picture(site, path, content=b'picture'):
 
 def pictures(workdir):
     return {path.relative_to(workdir).as_posix(): path.read_bytes() for path in workdir.rglob('*.png*')}
+
+
+def stored_files(config_and_opts):
+    return changed_files(StateRecorder(*config_and_opts).get_stored_files())
 
 
 def downloads_of(site, action):
@@ -566,6 +573,114 @@ def test_old_link_keeps_its_name_when_the_download_is_cancelled(config_and_opts,
     sync(*config_and_opts)
 
     assert pictures(workdir) == {'Linear Algebra/Week 1/banner.png': b'[Desktop Entry]'}
+
+
+def test_picture_arrives_although_another_one_took_its_old_path(config_and_opts, fake_moodle, workdir):
+    hidden, other = '17/mod_label/intro/image.png', '18/mod_label/intro/image.png'
+    add_picture(fake_moodle, hidden, b'hidden')
+    add_picture(fake_moodle, other, b'other')
+    set_course(fake_moodle, label(fake_moodle, hidden))
+    sync(*config_and_opts)
+    set_course(fake_moodle, label(fake_moodle, text='The label with the picture is hidden', module_id=503))
+    sync(*config_and_opts)
+    (workdir / 'Linear Algebra' / 'Week 1' / 'image.png').unlink()
+    set_course(fake_moodle, label(fake_moodle, other, module_id=502))
+    sync(*config_and_opts)
+    set_course(fake_moodle, label(fake_moodle, hidden), label(fake_moodle, other, module_id=502))
+
+    sync(*config_and_opts)
+
+    folder = 'Linear Algebra/Week 1'
+    assert pictures(workdir) == {f'{folder}/image.png': b'other', f'{folder}/image_01.png': b'hidden'}
+
+
+def test_another_file_at_the_path_of_a_deleted_link_is_not_taken_over(config_and_opts, fake_moodle, workdir):
+    other = '18/mod_label/intro/banner.png'
+    add_picture(fake_moodle, LABEL_PICTURE, b'wanted')
+    add_picture(fake_moodle, other, b'other')
+    address = f'{fake_moodle.base_url}webservice/pluginfile.php/{LABEL_PICTURE}'
+    modname = 'index_mod-description-label'
+    store_link(*config_and_opts, workdir, address, 'banner.png', b'wanted', modname, deleted=1).unlink()
+    set_course(fake_moodle, label(fake_moodle, other, module_id=502))
+    sync(*config_and_opts)
+    set_course(fake_moodle, label(fake_moodle, other, module_id=502), label(fake_moodle, LABEL_PICTURE))
+
+    sync(*config_and_opts)
+
+    folder = 'Linear Algebra/Week 1'
+    assert pictures(workdir) == {f'{folder}/banner.png': b'other', f'{folder}/banner_01.png': b'wanted'}
+
+
+def test_old_links_that_fit_two_files_do_not_stop_the_sync(config_and_opts, fake_moodle, workdir):
+    names = ['plan', 'plan%231.png']
+    paths = [f'17/mod_label/intro/{name}' for name in names]
+    for path in paths:
+        add_picture(fake_moodle, path)
+    set_course(fake_moodle, label(fake_moodle, *paths))
+    address = f'{fake_moodle.base_url}webservice/pluginfile.php/17/mod_label/intro/plan#1.png'
+    for number, name in enumerate(['a', 'b.png']):
+        modname = 'index_mod-description-label'
+        store_link(*config_and_opts, workdir, address, name, b'x', modname, module_id=600 + number)
+    results = []
+    # A thread, so that an endless loop fails this test instead of blocking all others.
+    first_sync = threading.Thread(target=lambda: results.append(sync(*config_and_opts)), daemon=True)
+
+    first_sync.start()
+    first_sync.join(timeout=20)
+
+    assert len(results) == 1
+    second_changes, _ = sync(*config_and_opts)
+    assert changed_files(second_changes) == []
+    entries = {file.content_filename: Path(file.saved_to) for file in stored_files(config_and_opts)}
+    assert entries['plan'].read_bytes() == b'picture'
+    assert entries['plan#1.png'].name == 'b.png'
+
+
+def test_old_link_that_can_not_get_its_name_back_stays_known(config_and_opts, fake_moodle, workdir, monkeypatch):
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    address = f'{fake_moodle.base_url}pluginfile.php/{LABEL_PICTURE}'
+    link = store_link(*config_and_opts, workdir, address, 'banner.png', b'[Desktop Entry]')
+    move = shutil.move
+
+    def fail_to_move_back(source, target):
+        if Path(target) == link:
+            raise PermissionError('opened by another program')
+        return move(source, target)
+
+    async def fail(_task, *_args, **_kwargs):
+        raise OSError('disk full')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Task, 'download_url', fail)
+        patch.setattr(shutil, 'move', fail_to_move_back)
+        sync(*config_and_opts)
+    add_picture(fake_moodle, LABEL_PICTURE)
+    sync(*config_and_opts)
+
+    (old_file,) = changed_files(StateRecorder(*config_and_opts).get_old_files())
+    assert Path(old_file.saved_to).read_bytes() == b'[Desktop Entry]'
+
+
+def test_failed_download_is_reported_although_the_new_name_can_not_be_stored(
+    config_and_opts, fake_moodle, workdir, monkeypatch
+):
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    address = f'{fake_moodle.base_url}pluginfile.php/{LABEL_PICTURE}'
+    shortcut = store_link(*config_and_opts, workdir, address, 'banner.png.desktop', b'[Desktop Entry]')
+
+    async def fail_after_another_task_took_the_name(_task, *_args, **_kwargs):
+        shortcut.write_bytes(b'another file')
+        raise OSError('disk full')
+
+    def is_locked(*_args):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(Task, 'download_url', fail_after_another_task_took_the_name)
+    monkeypatch.setattr(StateRecorder, 'store_new_path', is_locked)
+
+    _, failed = sync(*config_and_opts)
+
+    assert [task.status.get_error_text() for task in failed] == ['disk full']
 
 
 def test_file_that_is_not_available_does_not_count_as_downloaded(config_and_opts, fake_moodle):
