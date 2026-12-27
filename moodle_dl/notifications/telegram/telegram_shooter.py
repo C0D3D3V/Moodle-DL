@@ -2,7 +2,7 @@ import urllib
 
 from requests.exceptions import RequestException
 
-from moodle_dl.logging_setup import censor_in_logs
+from moodle_dl.censoring import register_secret
 from moodle_dl.utils import SslHelper
 
 
@@ -19,7 +19,7 @@ class TelegramShooter:
     def __init__(self, telegram_token: str, telegram_chatid: str):
         self.telegram_token = telegram_token.strip()
         self.telegram_chatid = telegram_chatid
-        censor_in_logs(self.telegram_token)
+        register_secret(self.telegram_token)
 
     def send(self, message: str):
         payload = {'chat_id': self.telegram_chatid, 'text': message, 'parse_mode': 'HTML'}

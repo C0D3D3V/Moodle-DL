@@ -1,17 +1,24 @@
 """Fetch and download against the fake Moodle site, the way `moodle-dl` runs without a GUI."""
 
 import asyncio
+import io
 import json
+import logging
+import re
 import threading
 
 import pytest
+from werkzeug import Response
 
+from moodle_dl.censoring import censor, register_secret
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_comparison import files_have_same_path
+from moodle_dl.logging_setup import CensoringFormatter
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.notifications.notifier import notify_about_error
 from moodle_dl.types import DownloadStatus, File
 from tests.conftest import changed_files, load_configured, sync
-from tests.fake_moodle import resource_module, section
+from tests.fake_moodle import TOKEN, resource_module, section
 
 PDF = b'%PDF-1.4 lecture slides\n'
 
@@ -194,3 +201,75 @@ def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fa
     assert failed == []
     (toc_path,) = workdir.rglob('Table of Contents.html')
     assert 'Chapter ?' in toc_path.read_text(encoding='utf-8')
+
+
+def failing_module(site, modname):
+    url = f'{site.base_url}webservice/pluginfile.php/1/mod_resource/content/0/a.mp4'
+    return {**resource_module(501, 'Lecture', url, 'a.mp4', 7, 1_700_000_000), 'modname': modname}
+
+
+@pytest.mark.parametrize('modname', ['resource', 'moodecvideo'])
+def test_token_is_in_no_failure_message_and_no_log(workdir, fake_moodle, httpserver, modname, monkeypatch, caplog):
+    module = failing_module(fake_moodle, modname)
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
+    answer = fake_moodle.handle
+
+    def fail_for_downloads(request):
+        if 'pluginfile.php' not in request.path:
+            return answer(request)
+        assert request.args['token'] == TOKEN
+        return Response(status=200 if request.method == 'HEAD' else 500, content_type='video/mp4')
+
+    httpserver.clear()
+    httpserver.expect_request(re.compile('.*')).respond_with_handler(fail_for_downloads)
+    config, opts = load_configured(workdir, fake_moodle)
+    caplog.set_level(logging.DEBUG)
+    log = io.StringIO()
+    handler = logging.StreamHandler(log)
+    handler.setFormatter(CensoringFormatter(logging.Formatter()))
+    monkeypatch.setattr(logging.getLogger(), 'handlers', [handler])
+
+    _, (failed_task,) = sync(config, opts)
+
+    assert '[censored]' in failed_task.status.get_error_text()
+    assert TOKEN not in failed_task.status.get_error_text()
+    assert 'Error while trying to download file' in log.getvalue()
+    assert TOKEN not in log.getvalue()
+
+
+def test_new_token_is_censored_as_soon_as_it_is_saved(configured):
+    config, _ = configured
+
+    config.set_tokens('new-token-0123456789', 'new-private-0123456789')
+
+    assert censor('new-token-0123456789 new-private-0123456789') == '[censored] [censored]'
+
+
+def test_data_url_without_data_does_not_stop_the_sync(configured, fake_moodle, workdir):
+    add_lecture_course(fake_moodle)
+    fake_moodle.course_contents[101][0]['summary'] = '<img src="data:"><img src="data:image/png;base64">'
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert list(workdir.rglob('*.pdf'))
+
+
+def test_tokens_in_the_config_file_are_censored_after_loading(workdir, fake_moodle):
+    config, _ = load_configured(workdir, fake_moodle, token='token-in-file-0123', privatetoken='private-in-file-0123')
+
+    assert config.is_present()
+    assert censor('token-in-file-0123 private-in-file-0123') == '[censored] [censored]'
+
+
+def test_error_that_ends_the_run_is_sent_without_the_token():
+    register_secret('token-in-error-0123')
+    messages = []
+
+    class RecordingService:
+        def notify_about_error(self, text):
+            messages.append(text)
+
+    notify_about_error([RecordingService()], 'Failed: https://moodle.invalid/?token=token-in-error-0123')
+
+    assert messages == ['Failed: https://moodle.invalid/?token=[censored]']

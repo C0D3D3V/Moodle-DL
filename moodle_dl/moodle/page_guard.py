@@ -83,17 +83,15 @@ class MoodlePageGuard:
         "Raise MoodlePageRefusedError if the URL must not be requested."
         try:
             parts = urlsplit(url)
-            is_on_site = self._address(parts) == self._address(self._site)
+            path_on_site = _path_on_site(parts, self._site)
         except ValueError:
             # No client can request a URL with an invalid host or port.
             return
 
-        path = _normalized_path(parts.path)
-        site_path = _normalized_path(self._site.path).rstrip('/')
-        # Some servers ignore the case of paths.
-        if is_on_site and (path + '/').lower().startswith(site_path.lower() + '/'):
-            is_refused = self._is_page_of_site(path[len(site_path) :].lstrip('/'))
+        if path_on_site is not None:
+            is_refused = self._is_page_of_site(path_on_site)
         else:
+            path = _normalized_path(parts.path)
             is_refused = bool(_VIEW_PAGE_OF_ANY_MOODLE.search(path)) and self._sends_cookies_to(url)
 
         if is_refused:
@@ -108,7 +106,7 @@ class MoodlePageGuard:
         for index, segment in enumerate(segments):
             if '.php' in segment.lower():
                 script = '/'.join(segments[: index + 1])
-                if index == 0 or segments[0].lower() in _MOODLE_DIRECTORIES:
+                if _belongs_to_moodle(path):
                     return not self._is_allowed_script(script)
                 # Another application on the same host, or another Moodle.
                 return bool(_VIEW_PAGE_OF_ANY_MOODLE.search('/' + path))
@@ -121,11 +119,40 @@ class MoodlePageGuard:
             return True
         return self._opted_in_mod is not None and script.startswith(f'mod/{self._opted_in_mod}/')
 
-    @staticmethod
-    def _address(parts: SplitResult):
-        port = parts.port
-        # The same site can be linked with http and https.
-        return _ascii_host(parts.hostname), None if port == _DEFAULT_PORTS.get(parts.scheme) else port
+
+def find_path_on_moodle(url: str, moodle_url: MoodleURL) -> str | None:
+    """
+    @return: The path below the folder of the Moodle site. None if the URL leads elsewhere, also to another application
+             or another Moodle in a folder of the same host.
+    """
+    try:
+        path = _path_on_site(urlsplit(url), urlsplit(moodle_url.url_base))
+    except ValueError:
+        return None
+    return path if path is not None and _belongs_to_moodle(path) else None
+
+
+def _belongs_to_moodle(path: str) -> bool:
+    first_folder = path.split('/')[0].lower()
+    return path == '' or '.php' in first_folder or first_folder in _MOODLE_DIRECTORIES
+
+
+def _path_on_site(parts: SplitResult, site: SplitResult) -> str | None:
+    "@return: The path below the folder of the site, None if the URL leads elsewhere."
+    if _address(parts) != _address(site):
+        return None
+    path = _normalized_path(parts.path)
+    site_path = _normalized_path(site.path).rstrip('/')
+    # Some servers ignore the case of paths.
+    if not (path + '/').lower().startswith(site_path.lower() + '/'):
+        return None
+    return path[len(site_path) :].lstrip('/')
+
+
+def _address(parts: SplitResult) -> tuple[str | None, int | None]:
+    port = parts.port
+    # The same site can be linked with http and https.
+    return _ascii_host(parts.hostname), None if port == _DEFAULT_PORTS.get(parts.scheme) else port
 
 
 def _ascii_host(host: str | None) -> str | None:
