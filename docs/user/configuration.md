@@ -127,6 +127,9 @@ A complete `config.json` can look like this:
     "download_links_in_descriptions": true,
     "download_linked_files": true,
     "download_also_with_cookie": true,
+    "download_lti_and_log_view": false,
+    "download_kalvidres_and_log_view": false,
+    "download_helixmedia_and_log_view": false,
     "download_domains_whitelist": [
          "ruhr-uni-bochum.de",
          "sciebo.de",
@@ -249,7 +252,10 @@ The following snippet provides the above config file with comments for each opti
     "download_descriptions": true, # can be true or false. Determines whether descriptions of moodle sections are being downloaded.
     "download_links_in_descriptions": true, # can be true or false. Determines whether links in the descriptions of moodle sections are being downloaded.
     "download_linked_files": true, # can be true or false. If there is a link to an external file, this option determines whether this file is downloaded.
-    "download_also_with_cookie": true, # can be true of false. Whether to download files that require a browser cookie from links in descriptions.
+    "download_also_with_cookie": true, # can be true of false. Whether to download files that require a browser cookie from links in descriptions. Links to Moodle pages are never opened.
+    "download_lti_and_log_view": false, # can be true or false, default false. Downloads videos of external tools (LTI, for example Opencast). Teachers see a view, and the activity may count as completed. See cookies.md
+    "download_kalvidres_and_log_view": false, # the same for Kaltura videos. Teachers see a view, and the activity may count as completed.
+    "download_helixmedia_and_log_view": false, # the same for Helix Media videos. Teachers see a view, and the activity may count as completed.
     "download_domains_whitelist": [ # if "download_linked_files" is _true_, this options allows for specifying which domains to whitelist 
          "ruhr-uni-bochum.de",
          "sciebo.de",

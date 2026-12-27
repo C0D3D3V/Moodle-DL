@@ -82,6 +82,7 @@ If you don't want moodle-dl to use the current working directory, then you shoul
       - set whether submissions (files uploaded to assignments by yourself or a teacher), descriptions, links inside descriptions, databases, quizzes, lessons, workshops and forum discussions should be downloaded
       - set if external files should be downloaded (files like Youtube videos)
       - set if files on moodle that require a cookie should be downloaded
+      - set if videos should be downloaded that are only available by logging a view (off by default)
       - to add extra courses to your download list which you can see but you are not enrolled in, check out [this guide](docs/user/public-courses.md)
     - Not all moodle-dl settings are available in the CLI configuration wizard for configuration, see [the configuration guide](docs/user/configuration.md) for more available options.
 

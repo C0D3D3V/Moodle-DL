@@ -14,7 +14,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 
 | # | Gap | Kind | Impact | Estimate | Tickets |
 |---|---|---|---|---:|---|
-| G14 | Read only rule | rule violation | very high | 4 to 8 h | T-038, T-004 |
+| G14 | Read only rule | guard | high | 3 to 5 h | T-004, T-062 |
 | G1 | One core for all front ends | architecture | blocks MCP and the GUI expansion | 25 to 40 h | T-001, T-002 |
 | G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-030 |
 | G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023, T-050 |
@@ -31,12 +31,13 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 | G13 | Phones and server mode | platforms | medium (long term) | 2 to 3 h, then spike 6 to 10 h | T-052, T-036 |
 
 ## G14. Read only rule
-- **Missing:** `lti`, `kalvidres` and `helixmedia` are downloaded as `cookie_mod` from
-  `mod/<mod>/view.php`, and Moodle links in descriptions are fetched with cookies; both log a view and
-  can complete the activity ([AGENTS.md](../AGENTS.md) section 1). Several functions typed `read` in
-  `db/services.php` also log views, so a check by type alone is not enough.
-- **Evidence:** `moodle_dl/moodle/result_builder.py` (`_handle_cookie_mod`).
-- **Impact:** teachers see views the student never made.
+- **Done:** no request opens a Moodle page that logs a view ([AGENTS.md](../AGENTS.md) section 1), checked
+  for every request and redirect. `lti`, `kalvidres` and `helixmedia` need one, so each is an opt in that is
+  off by default and opens the page once.
+- **Missing:** a check of the web service functions (T-004). Several functions typed `read` in
+  `db/services.php` also log views, so a check by type alone is not enough. A view free LTI launch (T-062).
+- **Limit:** redirects inside yt-dlp's optional `curl_cffi` client are not checked, only the first URL.
+- **Evidence:** `moodle_dl/moodle/page_guard.py`, `tests/core/test_view_logging.py`.
 
 ## G15. Learning support
 - **Missing:** a list of open deadlines with submission state, change reports that say what changed
