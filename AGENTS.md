@@ -115,7 +115,7 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    `git switch -c t-025-login main` (ticket id plus a short slug). Never work on `main` directly.
 2. **Commit properly.** Small, coherent commits, each one green (`uv run python scripts/ci.py` or at
    least `--fast` while iterating; the full gate before the last commit). Message: `T-025: <what changed>`,
-   one ticket id per commit, plus the attribution line the environment requires. Stage files by name;
+   one ticket id per commit, without a `Co-Authored-By` line or other attribution. Stage files by name;
    never commit `plan/`, `log/`, `reference/`, downloaded material, config files with tokens or
    screenshots of real data.
 3. **Merge into `main` when the ticket is done** (Definition of Done met): if `main` moved, merge `main`

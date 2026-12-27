@@ -19,9 +19,9 @@ Arguments in `$ARGUMENTS`:
 - `--orchestrated`: the orchestrator runs the reviews and the merge. Skip steps 4 and 6.
 - `--no-merge`: do everything except step 6 (for example when the maintainer wants to look first).
 
-Git follows AGENTS.md section 6 exactly: stage files by name, commit as `T-<n>: <what changed>` with the
-attribution line the environment requires, never commit `plan/`, `log/`, `reference/`, config files with
-tokens or screenshots of real data. Push as AGENTS.md section 6 rule 5 allows: the ticket branch, and
+Git follows AGENTS.md section 6 exactly: stage files by name, commit as `T-<n>: <what changed>` without a
+`Co-Authored-By` line, never commit `plan/`, `log/`, `reference/`, config files with tokens or screenshots
+of real data. Push as AGENTS.md section 6 rule 5 allows: the ticket branch, and
 `main` after the merge; never force, never tags.
 
 ## Step 1: Ticket and state
