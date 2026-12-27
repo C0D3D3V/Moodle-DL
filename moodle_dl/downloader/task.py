@@ -12,11 +12,11 @@ import time
 import traceback
 import urllib
 import urllib.parse as urlparse
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import unquote
 from io import StringIO
 from pathlib import Path
-from typing import Callable, Dict
 from urllib.error import ContentTooShortError
 
 import aiofiles
@@ -213,7 +213,7 @@ class Task:
             logging.error('[%d] yt-dlp Error: %s', self.task_id, msg)
             self.task.status.yt_dlp_failed_with_error = True
 
-    def yt_hook(self, data: Dict):
+    def yt_hook(self, data: dict):
         """
         @param data: a dictionary with the entries
             * status: One of "downloading", "error", or "finished". Check this first and ignore unknown values.
@@ -776,8 +776,7 @@ class Task:
         except Exception as dl_err:
             self.status.error = dl_err
 
-            logging.error('[%d] %r', self.task_id, dl_err)
-            logging.error('[%d] Error while trying to download file: %s', self.task_id, dl_err)
+            logging.error('[%d] Error while trying to download file: %r', self.task_id, dl_err)
 
             if os.path.isfile(self.file.saved_to):
                 file_size = 0

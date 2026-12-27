@@ -14,6 +14,8 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Unit | `tests/core/test_path_tools.py`, `tests/core/test_moodle_service.py` | file name sanitising and truncation, token extraction from SSO callbacks, course filters, URL splitting |
 | Sync against the fake site | `tests/core/test_sync.py` | `fetch_state` finds new files, downloads land in course and section folders, a second sync downloads nothing, the sync calls only read only functions |
 | Sync into an older archive | `tests/core/test_existing_archive.py` | long names that an older version cut a few bytes later: nothing is moved, duplicated or downloaded again, and new files join the old ones in their folder |
+| Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, a video through yt-dlp, no import that yt-dlp has deprecated |
+| The cookie file | `tests/core/test_cookie_file.py` | odd lines are repaired or skipped, a file that can not be read costs no normal download, values are censored |
 | CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
 | Settings from the GUI in a CLI run | `tests/gui/test_settings_reach_cli.py` | what the settings, notifications and download pages save applies to a `moodle-dl` subprocess, with a fake Telegram and Discord endpoint |
 | Notifications of a CLI run | `tests/cli/test_notifications.py` | a dead or incomplete channel never stops the run or the other channels, no bot token or webhook in the log |
@@ -37,10 +39,10 @@ Every mod listing call answers "no instances" by default, so a scenario only des
 
 ```python
 def test_something(configured, fake_moodle, workdir):
-    config, opts = configured                              # config.json pointing at the fake site
+    config, opts = configured  # config.json pointing at the fake site
     url = fake_moodle.add_file('42/mod_resource/content/1/slides.pdf', b'%PDF...')
     fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [resource_module(...)])])
-    fake_moodle.ws['mod_forum_get_forums_by_courses'] = [...]       # override any function
+    fake_moodle.ws['mod_forum_get_forums_by_courses'] = [...]  # override any function
 ```
 
 Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `configured` (loaded

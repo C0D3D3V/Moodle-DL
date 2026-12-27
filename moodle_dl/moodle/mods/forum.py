@@ -1,6 +1,5 @@
 import logging
 from datetime import datetime
-from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
@@ -19,8 +18,8 @@ class ForumMod(MoodleMod):
         return True
 
     async def real_fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
         forums = await self.client.async_post(
             'mod_forum_get_forums_by_courses', self.get_data_for_mod_entries_endpoint(courses)
         )
@@ -58,7 +57,7 @@ class ForumMod(MoodleMod):
         await self.add_forum_posts(result)
         return result
 
-    async def add_forum_posts(self, forums: Dict[int, Dict[int, Dict]]):
+    async def add_forum_posts(self, forums: dict[int, dict[int, dict]]):
         """
         Fetches for the forums list the forum posts
         @param forums: Dictionary of all forums, indexed by courses, then module id
@@ -71,7 +70,7 @@ class ForumMod(MoodleMod):
 
         await self.run_async_load_function_on_mod_entries(forums, self.load_latest_discussions)
 
-    async def load_latest_discussions(self, forum: Dict):
+    async def load_latest_discussions(self, forum: dict):
         "Adds the discussions that needs to be updated to the forum dict"
         page_num = 0
         last_timestamp = self.last_timestamps.get(self.MOD_NAME, {}).get(forum.get('_cmid', 0), 0)
@@ -126,7 +125,7 @@ class ForumMod(MoodleMod):
             {'collect_id': 'discussion_id', 'collect_name': 'subject'},
         )
 
-    async def load_files_of_discussion(self, discussion: Dict) -> List[Dict]:
+    async def load_files_of_discussion(self, discussion: dict) -> list[dict]:
         result = []
 
         data = {
@@ -196,7 +195,7 @@ class ForumMod(MoodleMod):
 
         return result
 
-    def add_legacy_inline_files(self, inline_files: List, post_files: List):
+    def add_legacy_inline_files(self, inline_files: list, post_files: list):
         for inline_file in inline_files:
             new_inline_file = True
             for attachment in post_files:

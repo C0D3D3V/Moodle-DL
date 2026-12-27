@@ -7,6 +7,8 @@ import traceback
 
 import requests  # noqa: F401 pylint: disable=unused-import
 import sentry_sdk
+from sentry_sdk.integrations.argv import ArgvIntegration
+from sentry_sdk.integrations.logging import LoggingIntegration
 
 try:
     # In unix readline needs to be loaded so that arrow keys work in input
@@ -81,6 +83,9 @@ def connect_sentry(config: ConfigHelper) -> bool:
     "Return True if connected"
     try:
         sentry_dsn = config.get_property('sentry_dsn')
+        if sentry_dsn and not isinstance(sentry_dsn, str):
+            logging.error('The option "sentry_dsn" in config.json must be a text. Errors are not reported to Sentry.')
+            return False
         if sentry_dsn:
             # An event also carries the URLs of earlier requests.
             for key in ('token', 'privatetoken'):
@@ -88,11 +93,17 @@ def connect_sentry(config: ConfigHelper) -> bool:
             sentry_sdk.init(
                 sentry_dsn,
                 # Local variables hold cookies, passwords and the autologin key.
-                include_local_variables=False,
+                data_collection={'stack_frame_variables': False},
+                # Sentry logs are a separate stream that before_send does not see, so level stays None.
+                integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
+                # The command line can contain a password or a token.
+                disabled_integrations=[ArgvIntegration()],
                 before_send=lambda event, _hint: censor_nested(event),
             )
             return True
-    except (ValueError, sentry_sdk.utils.BadDsn, sentry_sdk.utils.ServerlessTimeoutWarning):
+    except sentry_sdk.utils.BadDsn:
+        logging.error('The option "sentry_dsn" in config.json is no valid DSN. Errors are not reported to Sentry.')
+    except (ValueError, sentry_sdk.utils.ServerlessTimeoutWarning):
         pass
     return False
 

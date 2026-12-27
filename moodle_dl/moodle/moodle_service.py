@@ -1,7 +1,6 @@
 import base64
 import logging
 import re
-from typing import List, Tuple
 from urllib.parse import urlparse
 
 from moodle_dl.config import ConfigHelper
@@ -74,7 +73,7 @@ class MoodleService:
         secret_token = re.sub(r'[^A-Za-z0-9]+', '', splitted[2])
         return (token, secret_token)
 
-    def get_courses_list(self, core_handler: CoreHandler, user_id: int) -> List[Course]:
+    def get_courses_list(self, core_handler: CoreHandler, user_id: int) -> list[Course]:
         download_course_ids = self.config.get_download_course_ids()
         download_public_course_ids = self.config.get_download_public_course_ids()
         dont_download_course_ids = self.config.get_dont_download_course_ids()
@@ -93,7 +92,7 @@ class MoodleService:
         courses.extend(public_courses_list)
         return courses
 
-    def get_user_id_and_version(self, core_handler: CoreHandler) -> Tuple[int, int]:
+    def get_user_id_and_version(self, core_handler: CoreHandler) -> tuple[int, int]:
         user_id, version = self.config.get_userid_and_version()
         if user_id is None or version is None:
             logging.info('Downloading account information')
@@ -103,7 +102,7 @@ class MoodleService:
             core_handler.version = version
         return user_id, version
 
-    async def fetch_state(self, database: StateRecorder, keep_always_skipped: bool = False) -> List[Course]:
+    async def fetch_state(self, database: StateRecorder, keep_always_skipped: bool = False) -> list[Course]:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not change the known state, nor does it download the files.
@@ -146,7 +145,7 @@ class MoodleService:
 
         return changes
 
-    def add_options_to_courses(self, courses: List[Course]):
+    def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"
         options_of_courses = self.config.get_options_of_courses()
         for course in courses:
@@ -160,11 +159,11 @@ class MoodleService:
 
     @staticmethod
     def filter_courses(
-        changes: List[Course],
+        changes: list[Course],
         config: ConfigHelper,
         cookie_handler: CookieHandler = None,
-        courses_list: List[Course] = None,
-    ) -> List[Course]:
+        courses_list: list[Course] = None,
+    ) -> list[Course]:
         """
         Filters the changes course list from courses that
         should not get downloaded
@@ -276,7 +275,7 @@ class MoodleService:
 
     @staticmethod
     def should_download_course(
-        course_id: int, download_course_ids: List[int], dont_download_course_ids: List[int], course_filter_mode: str
+        course_id: int, download_course_ids: list[int], dont_download_course_ids: list[int], course_filter_mode: str
     ) -> bool:
         "Return whether a course should be downloaded based on the filter mode"
 
@@ -286,12 +285,12 @@ class MoodleService:
         return course_id not in dont_download_course_ids
 
     @staticmethod
-    def should_download_section(section_id: int, dont_download_sections_ids: List[int]) -> bool:
+    def should_download_section(section_id: int, dont_download_sections_ids: list[int]) -> bool:
         "Checks if a section is not in blacklist"
         return section_id not in dont_download_sections_ids or len(dont_download_sections_ids) == 0
 
     @staticmethod
-    def split_moodle_url(moodle_url: str) -> Tuple[str, str]:
+    def split_moodle_url(moodle_url: str) -> tuple[str, str]:
         """
         Splits a given Moodle URL into the domain and the installation path
         @return: moodle_domain, moodle_path as strings

@@ -1,11 +1,9 @@
-from typing import List
-
 from moodle_dl.notifications.telegram.telegram_formater import TelegramFormater
 
 
 class XmppFormater(TelegramFormater):
     @staticmethod
-    def append_with_limit(new_line: str, one_msg_content: str, msg_list: List[str], limit: int = 4096):
+    def append_with_limit(new_line: str, one_msg_content: str, msg_list: list[str], limit: int = 4096):
         """Appends a new line to a message string,
         if the string is to long it ist appended to the message list.
         Returns the new message string.

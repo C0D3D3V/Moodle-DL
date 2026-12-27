@@ -1,5 +1,3 @@
-from typing import List
-
 from moodle_dl.config import ConfigHelper
 from moodle_dl.notifications.console.console_service import ConsoleService
 from moodle_dl.notifications.discord.discord_service import DiscordService
@@ -19,14 +17,14 @@ REMOTE_SERVICES = [
 ALL_SERVICES = [ConsoleService] + REMOTE_SERVICES
 
 
-def get_remote_notify_services(config: ConfigHelper) -> List[NotificationService]:
+def get_remote_notify_services(config: ConfigHelper) -> list[NotificationService]:
     result_list = []
     for service in REMOTE_SERVICES:
         result_list.append(service(config))
     return result_list
 
 
-def get_all_notify_services(config: ConfigHelper) -> List[NotificationService]:
+def get_all_notify_services(config: ConfigHelper) -> list[NotificationService]:
     result_list = []
     for service in ALL_SERVICES:
         result_list.append(service(config))

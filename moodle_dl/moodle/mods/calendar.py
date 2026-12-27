@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
@@ -30,8 +29,8 @@ class CalendarMod(MoodleMod):
         return config.get_download_calendars() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
 
     async def real_fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
         result = {}
         if not self.config.get_download_calendars():
             return result

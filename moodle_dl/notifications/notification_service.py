@@ -1,7 +1,8 @@
 import logging
 import traceback
 from abc import ABCMeta, abstractmethod
-from typing import Any, Callable, List, Tuple
+from collections.abc import Callable
+from typing import Any
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.downloader.task import Task
@@ -13,7 +14,7 @@ class NotificationService(metaclass=ABCMeta):
 
     # The key of the channel in config.json, empty for a service that needs no configuration.
     CHANNEL: str = ''
-    REQUIRED_KEYS: Tuple[str, ...] = ()
+    REQUIRED_KEYS: tuple[str, ...] = ()
 
     def __init__(self, config: ConfigHelper):
         self.config = config
@@ -45,7 +46,7 @@ class NotificationService(metaclass=ABCMeta):
         logging.error('%s failed: %s', type(self).__name__, error, extra={'exception': error})
         logging.debug(''.join(traceback.format_exception(type(error), error, error.__traceback__)))
 
-    def _send_each(self, send: Callable[[Any], None], items: List[Any], stop_if_unreachable: bool = True) -> None:
+    def _send_each(self, send: Callable[[Any], None], items: list[Any], stop_if_unreachable: bool = True) -> None:
         """
         Call send for every item. Raise an error only if nothing was delivered, because the caller sends
         everything again after an error.
@@ -75,7 +76,7 @@ class NotificationService(metaclass=ABCMeta):
             )
 
     @abstractmethod
-    def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
+    def notify_about_changes_in_moodle(self, changes: list[Course]) -> None:
         """
         Sends out a Notification to inform about detected changes for the
         Moodle-Account. The caller shouldn't care about if the sending was
@@ -93,7 +94,7 @@ class NotificationService(metaclass=ABCMeta):
         """
 
     @abstractmethod
-    def notify_about_failed_downloads(self, failed_downloads: List[Task]) -> None:
+    def notify_about_failed_downloads(self, failed_downloads: list[Task]) -> None:
         """
         Sends out a Notification to inform about failed downloads encountered during
         the execution of the program.

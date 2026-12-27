@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import Dict
+from http.cookiejar import LoadError
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
@@ -22,7 +22,7 @@ class CookieHandler:
 
         self.moodle_test_url = self.client.url_base
 
-    def fetch_autologin_key(self, privatetoken: str) -> Dict[str, str]:
+    def fetch_autologin_key(self, privatetoken: str) -> dict[str, str]:
         if self.version < 2016120500:  # 3.2
             return None
 
@@ -40,9 +40,15 @@ class CookieHandler:
     def test_cookies(self) -> bool:
         """
         Test if cookies are valid
-        @return: True if valid
+        @return: True if valid, False also if the cookie file can not be read
         """
+        try:
+            return self._is_logged_in_with_cookies()
+        except (LoadError, UnicodeDecodeError) as err:
+            logging.debug('%s can not be read: %s', self.cookies_path, err)
+            return False
 
+    def _is_logged_in_with_cookies(self) -> bool:
         logging.debug('Testing cookies using this URL: %s', self.moodle_test_url)
 
         response, dummy = self.client.get_URL(self.moodle_test_url, self.cookies_path)
@@ -55,7 +61,12 @@ class CookieHandler:
 
     def check_and_fetch_cookies(self, privatetoken: str, userid: str) -> bool:
         if os.path.exists(self.cookies_path):
-            if self.test_cookies():
+            try:
+                has_valid_cookies = self._is_logged_in_with_cookies()
+            except (LoadError, UnicodeDecodeError) as err:
+                logging.error('No Moodle cookies are fetched, because %s can not be read: %s', self.cookies_path, err)
+                return False
+            if has_valid_cookies:
                 logging.debug('Cookies are still valid')
                 return True
 

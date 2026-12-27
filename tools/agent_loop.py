@@ -25,7 +25,6 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 REPO = Path(__file__).resolve().parent.parent
 LOG_DIR = REPO / 'log' / 'agents'
@@ -58,7 +57,7 @@ into main with --no-ff when done, unfinished work stays committed on its branch)
 clean working tree."""
 
 
-def ticket_prompt(ticket: Optional[str]) -> str:
+def ticket_prompt(ticket: str | None) -> str:
     pick = (
         f'Work on ticket {ticket}.'
         if ticket
@@ -113,7 +112,7 @@ class UsageWindow:
 @dataclass
 class Usage:
     status: str
-    windows: Dict[str, UsageWindow]
+    windows: dict[str, UsageWindow]
     seen_at: float
 
     @classmethod
@@ -130,7 +129,7 @@ class Usage:
     def is_fresh(self) -> bool:
         return time.time() - self.seen_at < USAGE_INFO_MAX_AGE_SECONDS
 
-    def blocking_reset(self, thresholds: Dict[str, float]) -> Optional[int]:
+    def blocking_reset(self, thresholds: dict[str, float]) -> int | None:
         "The latest reset time among windows at or above their threshold, or None when an agent may start."
         blocked = [
             window.resets_at
@@ -151,10 +150,10 @@ class AgentRun:
     session_id: str
     log_path: Path
     exit_code: int = 0
-    result: Optional[dict] = None
-    usage: Optional[Usage] = None
+    result: dict | None = None
+    usage: Usage | None = None
     events: int = 0
-    tool_counts: Dict[str, int] = field(default_factory=dict)
+    tool_counts: dict[str, int] = field(default_factory=dict)
 
     @property
     def structured(self) -> dict:
@@ -182,11 +181,11 @@ class AgentLoop:
     def __init__(self, options: argparse.Namespace):
         self.options = options
         self.thresholds = {'five_hour': options.five_hour_limit, 'seven_day': options.seven_day_limit}
-        self.usage: Optional[Usage] = None
+        self.usage: Usage | None = None
         self.agents_started = 0
-        self.child: Optional[subprocess.Popen] = None
+        self.child: subprocess.Popen | None = None
 
-    def claude_command(self, prompt: str, session_id: str, resume: bool) -> List[str]:
+    def claude_command(self, prompt: str, session_id: str, resume: bool) -> list[str]:
         command = [
             self.options.claude_bin,
             '-p',
@@ -380,7 +379,7 @@ class AgentLoop:
                 self.child.kill()
 
 
-def probe_usage(claude_bin: str) -> Optional[Usage]:
+def probe_usage(claude_bin: str) -> Usage | None:
     "One minimal request, only to read the current rate limit windows."
     command = [
         claude_bin,
@@ -413,7 +412,7 @@ def probe_usage(claude_bin: str) -> Optional[Usage]:
     return usage
 
 
-def run_gate() -> Tuple[bool, str]:
+def run_gate() -> tuple[bool, str]:
     log('Running the quality gate (scripts/ci.py).')
     result = subprocess.run(
         ['uv', 'run', 'python', 'scripts/ci.py'], cwd=REPO, capture_output=True, text=True, check=False
@@ -432,7 +431,7 @@ def uncommitted_changes() -> str:
     return result.stdout.strip()
 
 
-def checkout_problem() -> Tuple[Optional[str], str]:
+def checkout_problem() -> tuple[str | None, str]:
     "None when the gate is green and the working tree is clean, else a short problem and its details."
     changes = uncommitted_changes()
     if changes:
@@ -465,7 +464,7 @@ def acquire_lock() -> None:
     LOCK_FILE.write_text(str(os.getpid()), encoding='utf-8')
 
 
-def parse_options(argv: List[str]) -> argparse.Namespace:
+def parse_options(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--ticket', help='ticket id for the first agent; later agents pick from plan/STATUS.md')
     parser.add_argument('--max-agents', type=int, default=0, help='stop after this many agents (0: no limit)')
@@ -494,7 +493,7 @@ def parse_options(argv: List[str]) -> argparse.Namespace:
     return options
 
 
-def main(argv: List[str]) -> int:
+def main(argv: list[str]) -> int:
     options = parse_options(argv)
     loop = AgentLoop(options)
     if options.dry_run:

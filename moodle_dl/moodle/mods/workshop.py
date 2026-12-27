@@ -1,5 +1,4 @@
 import logging
-from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
@@ -17,8 +16,8 @@ class WorkshopMod(MoodleMod):
         return config.get_download_workshops() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
 
     async def real_fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
         workshops = (
             await self.client.async_post(
                 'mod_workshop_get_workshops_by_courses', self.get_data_for_mod_entries_endpoint(courses)
@@ -92,7 +91,7 @@ class WorkshopMod(MoodleMod):
         await self.add_workshops_files(result)
         return result
 
-    async def add_workshops_files(self, workshops: Dict[int, Dict[int, Dict]]):
+    async def add_workshops_files(self, workshops: dict[int, dict[int, dict]]):
         """
         Fetches for the workshops list the forum posts
         @param workshops: Dictionary of all workshops, indexed by courses, then module id
@@ -105,7 +104,7 @@ class WorkshopMod(MoodleMod):
 
         await self.run_async_load_function_on_mod_entries(workshops, self.load_workshop_files)
 
-    async def load_workshop_files(self, workshop: Dict):
+    async def load_workshop_files(self, workshop: dict):
         workshop_id = workshop.get('id', 0)
         data = {'workshopid': workshop_id, 'userid': self.user_id}
 
@@ -136,7 +135,7 @@ class WorkshopMod(MoodleMod):
         workshop_files = self._get_files_of_workshop(submissions, grades)
         workshop['files'] += workshop_files
 
-    async def load_foreign_submission(self, assessment: Dict) -> Dict:
+    async def load_foreign_submission(self, assessment: dict) -> dict:
         # assessment_id = assessment.get('id', 0)
         # assessment_reviewer_id = assessment.get('reviewerid', 0)
 
@@ -175,7 +174,7 @@ class WorkshopMod(MoodleMod):
             logging.debug("No access rights for workshop submission %d", assessment_submission_id)
             return None
 
-    def _get_files_of_workshop(self, submissions: List[Dict], grades: Dict) -> List:
+    def _get_files_of_workshop(self, submissions: list[dict], grades: dict) -> list:
         result = []
 
         # Grades

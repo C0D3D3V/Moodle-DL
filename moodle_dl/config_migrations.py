@@ -1,8 +1,8 @@
 import logging
-from typing import Any, Dict
+from typing import Any
 
 
-def move_flat_notification_keys(config: Dict[str, Any]) -> None:
+def move_flat_notification_keys(config: dict[str, Any]) -> None:
     """
     Move the flat Telegram and Discord keys into the nested objects the notification services read.
     A nested object that already holds values wins. Incomplete flat settings stay untouched.
@@ -11,7 +11,7 @@ def move_flat_notification_keys(config: Dict[str, Any]) -> None:
     _move_flat_discord_key(config)
 
 
-def _move_flat_telegram_keys(config: Dict[str, Any]) -> None:
+def _move_flat_telegram_keys(config: dict[str, Any]) -> None:
     flat_keys = ('telegram_token', 'telegram_chatid', 'telegram_send_error_reports')
     if not any(key in config for key in flat_keys):
         return
@@ -37,7 +37,7 @@ def _move_flat_telegram_keys(config: Dict[str, Any]) -> None:
         config.pop(key, None)
 
 
-def _move_flat_discord_key(config: Dict[str, Any]) -> None:
+def _move_flat_discord_key(config: dict[str, Any]) -> None:
     webhook_urls = config.get('discord_webhook_urls')
     if not isinstance(webhook_urls, list):
         return
@@ -47,7 +47,7 @@ def _move_flat_discord_key(config: Dict[str, Any]) -> None:
     del config['discord_webhook_urls']
 
 
-def _set_unless_configured(config: Dict[str, Any], channel: str, settings: Dict[str, Any], flat_keys) -> None:
+def _set_unless_configured(config: dict[str, Any], channel: str, settings: dict[str, Any], flat_keys) -> None:
     current = config.get(channel)
     if not current:
         config[channel] = settings
