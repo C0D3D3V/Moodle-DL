@@ -15,6 +15,14 @@ create nothing, because opening them can log a view and the text keeps the link.
 many dead pictures. The cost is one small request per run, and the file arrives when it exists. The log and the GUI name
 it as not available. If a file already arrived for a text and an activity lists it later, for example because an excluded
 section is included again, it arrives a second time: the listed file has a size and a time and can be newer.
+
+## 2026-12-27: CI tests macOS only on main
+
+macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished
+pull requests from being merged. macOS stays tested, because it is supported and has code of its own (names,
+shortcuts), and nobody develops on it. A fault that only macOS has is therefore found after the merge, not before
+it, and no release is made without a green macOS run.
+
 ## 2026-12-27: A file has moved only if it is gone from its old place
 
 A stored file explains at most one current file, and only if Moodle no longer lists it at its old path. The address on
