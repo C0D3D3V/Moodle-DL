@@ -303,8 +303,11 @@ def test_page_that_needs_cookies_is_not_given_to_a_program(workdir, fake_moodle,
 async def run_and_list_files(command, folder, thread_pool, is_skipped=lambda: False):
     async with ExternalProgram(command, 'https://a.invalid/', LOG).run_in_new_folder(
         str(folder), thread_pool, is_skipped
-    ) as files:
-        return sorted(os.listdir(files))
+    ) as result:
+        names = sorted(os.listdir(result.folder))
+        for name in names:
+            os.rename(os.path.join(result.folder, name), folder / f'kept {name}')
+        return names
 
 
 def run_program(command, folder, is_skipped=lambda: False):
@@ -496,13 +499,234 @@ def test_names_without_an_extension_stay(workdir, fake_moodle, program, recordin
     assert {'README', '.hidden'} <= set(files_below(workdir))
 
 
-def test_read_only_files_of_a_failed_program_are_deleted(tmp_path, program):
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows protects files, not folders')
+def test_read_only_folder_does_not_cost_the_result(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    code = "save('a/small.txt', 'x'); save('parts/1.mp4'); save('top.txt', 'x'); os.chmod('parts', 0o500)"
+    config, opts = configure(workdir, fake_moodle, program(code))
+
+    _, failed = sync(config, opts)
+    sync(config, opts)
+
+    assert failed == []
+    assert {'a/small.txt', 'parts/1.mp4', 'top.txt'} <= set(files_below(workdir))
+    assert len(program.calls) == 1
+    assert working_folders(workdir) == []
+
+
+@pytest.fixture
+def blocked_names(monkeypatch):
+    "Files with these names can not be moved, as if another program had them open on Windows."
+    names = set()
+    rename = os.rename
+
+    def rename_if_free(source, target, **options):
+        if os.path.basename(source) in names:
+            raise PermissionError(13, 'The file is in use')
+        rename(source, target, **options)
+
+    monkeypatch.setattr(os, 'rename', rename_if_free)
+    return names
+
+
+def test_part_that_can_not_be_moved_stays_and_is_still_stored(
+    workdir, fake_moodle, program, recording_url, blocked_names, caplog
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('chat.txt', 'x'); save('parts/1.mp4')"))
+    blocked_names.add('parts')
+
+    _, failed = sync(config, opts)
+    sync(config, opts)
+
+    assert failed == []
+    assert len(program.calls) == 1
+    assert 'chat.txt' in files_below(workdir)
+    (folder,) = working_folders(workdir)
+    assert "'parts' could not be moved" in caplog.text
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert os.path.samefile(stored.saved_to, folder / 'parts' / '1.mp4')
+
+
+def test_part_that_is_in_use_for_a_moment_is_moved_later(
+    workdir, fake_moodle, program, recording_url, blocked_names, monkeypatch
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('chat.txt', 'x'); save('parts/1.mp4')"))
+    blocked_names.add('parts')
+    sleep = asyncio.sleep
+
+    async def release_while_waiting(seconds):
+        blocked_names.clear()
+        await sleep(seconds)
+
+    monkeypatch.setattr('moodle_dl.downloader.task.asyncio.sleep', release_while_waiting)
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert 'parts/1.mp4' in files_below(workdir)
+    assert working_folders(workdir) == []
+
+
+def test_cancel_while_a_part_is_in_use_leaves_nothing(
+    workdir, fake_moodle, program, recording_url, blocked_names, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('a/1.txt'); save('b.txt'); save('parts/1.mp4')"))
+    blocked_names.add('parts')
+
+    async def cancel_while_moving():
+        database = StateRecorder(config, opts)
+        changes = await MoodleService(config, opts).fetch_state(database)
+        download = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
+        await asyncio.to_thread(wait_until, lambda: 'can not be moved' in caplog.text)
+        download.cancel()
+
+    asyncio.run(cancel_while_moving())
+
+    assert files_below(workdir) == []
+    assert list((workdir / 'Linear Algebra' / 'Week 1').iterdir()) == []
+
+
+@pytest.mark.parametrize('ending', ['fails', 'skipped', 'cancelled'])
+def test_old_recording_keeps_its_name_if_the_new_one_does_not_arrive(
+    workdir, fake_moodle, program, recording_url, alive, ending
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('meeting.mp4')"))
+    sync(config, opts)
+    files_before = files_below(workdir)
+    changed_link = link_module(recording_url + '?version=2')
+    changed_link['contents'][0]['timemodified'] += 100
+    set_modules(fake_moodle, changed_link)
+    program(
+        f"save('meeting.mp4', 'new'); save({str(alive)!r}); "
+        + ('sys.exit(1)' if ending == 'fails' else 'time.sleep(60)')
+    )
+
+    async def run():
+        database = StateRecorder(config, opts)
+        changes = await MoodleService(config, opts).fetch_state(database)
+        service = DownloadService(changes, config, opts, database)
+        download = asyncio.create_task(service.real_run())
+        await asyncio.to_thread(wait_until, alive.exists)
+        if ending == 'skipped':
+            service.all_tasks[0].status.skip_requested = True
+        if ending == 'cancelled':
+            download.cancel()
+        else:
+            await download
+
+    asyncio.run(run())
+
+    assert len(program.calls) == 2
+    assert files_below(workdir) == files_before
+    assert (workdir / 'Linear Algebra' / 'Week 1' / 'meeting.mp4').read_text() == VIDEO
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert os.path.basename(stored.saved_to) == 'meeting.mp4'
+
+
+def test_token_in_the_output_of_a_program_is_censored(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    command = program(f"print('got {TOKEN}'); sys.exit(1)")
+    write_config(workdir, fake_moodle, download_linked_files=True, external_file_downloaders={'127.0.0.1': command})
+
+    result = run_cli('--path', str(workdir), '--verbose')
+
+    output = result.stdout + result.stderr
+    assert 'got [censored]' in output
+    assert TOKEN not in output
+
+
+def test_read_only_files_of_a_failed_program_are_deleted(tmp_path, program, monkeypatch):
     code = "save('a/b.mp4'); os.chmod('a/b.mp4', 0o400); os.chmod('a', 0o500); sys.exit(1)"
+    threads = []
+    rmtree = external_program.shutil.rmtree
+
+    def remember_thread(folder):
+        threads.append(threading.current_thread())
+        rmtree(folder)
+
+    monkeypatch.setattr(external_program.shutil, 'rmtree', remember_thread)
 
     with pytest.raises(ExternalProgramError):
         run_program(program(code), tmp_path)
 
     assert working_folders(tmp_path) == []
+    assert threads != []
+    assert threading.main_thread() not in threads
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no such modes')
+@pytest.mark.parametrize(
+    'code',
+    [
+        "save('a/x'); os.link({file!r}, 'a/b'); os.chmod('a', 0o500)",
+        "save('a/x'); os.symlink({file!r}, 'a/b'); os.symlink({folder!r}, 'a/c'); os.chmod('a', 0o500)",
+        "os.rmdir(os.getcwd()); os.symlink({folder!r}, folder)",
+    ],
+    ids=['hard link', 'symbolic links', 'folder replaced'],
+)
+def test_nothing_outside_the_working_folder_is_changed(tmp_path, program, code):
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    file = outside / 'file'
+    file.write_text('x')
+    file.chmod(0o440)
+    outside.chmod(0o550)
+    code = code.format(file=str(file), folder=str(outside))
+    try:
+        with pytest.raises(ExternalProgramError):
+            run_program(program(f'folder = os.getcwd(); {code}; sys.exit(1)'), tmp_path)
+
+        assert file.read_text() == 'x'
+        assert file.stat().st_mode & 0o777 == 0o440
+        assert outside.stat().st_mode & 0o777 == 0o550
+    finally:
+        outside.chmod(0o750)
+
+
+def test_read_only_file_with_a_second_name_outside_stays_read_only(tmp_path, program):
+    outside = tmp_path / 'outside'
+    outside.write_text('x')
+    outside.chmod(0o444)
+    mode = outside.stat().st_mode
+
+    with pytest.raises(ExternalProgramError):
+        run_program(program(f"os.link({str(outside)!r}, 'linked'); sys.exit(1)"), tmp_path)
+
+    assert outside.read_text() == 'x'
+    assert outside.stat().st_mode == mode
+
+
+def test_time_of_a_file_with_a_second_name_outside_is_not_changed(
+    workdir, fake_moodle, program, recording_url, tmp_path
+):
+    outside = tmp_path / 'outside.mp4'
+    outside.write_text(VIDEO)
+    os.utime(outside, (1, 1))
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program(f"os.link({str(outside)!r}, 'video.mp4')"))
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert 'video.mp4' in files_below(workdir)
+    assert outside.stat().st_mtime == 1
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows does not delete a folder in use')
+def test_program_that_deletes_its_folder_is_done(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    code = "folder = os.getcwd(); os.chdir('..'); os.rmdir(folder)"
+    config, opts = configure(workdir, fake_moodle, program(code))
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert working_folders(workdir) == []
 
 
 def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording_url, alive):

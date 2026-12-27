@@ -28,7 +28,7 @@ from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
-from moodle_dl.downloader.external_program import ExternalProgram, find_command
+from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
@@ -39,6 +39,7 @@ from moodle_dl.types import (
     Course,
     DlEvent,
     DownloadOptions,
+    DownloadSkippedError,
     File,
     HeadInfo,
     MovedFile,
@@ -396,6 +397,10 @@ class Task:
         if not os.path.isfile(self.file.saved_to):
             return
         try:
+            if os.stat(self.file.saved_to).st_nlink > 1:
+                # All names of a file share its time, and an external program can link to a file outside its folder.
+                return
+
             if last_modified_header is not None:
                 server_modified_time = timeconvert(last_modified_header)
                 if server_modified_time is not None and server_modified_time > 0:
@@ -529,7 +534,7 @@ class Task:
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
         except DownloadCancelled:
-            raise RuntimeError('Download skipped by user') from None
+            raise DownloadSkippedError() from None
         except Exception as yt_err:
             logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
             self.status.yt_dlp_failed_with_error = True
@@ -565,30 +570,59 @@ class Task:
         program = ExternalProgram(external_dl_cmd, dl_url, _TaskLog(logging.getLogger(), {'task_id': self.task_id}))
         async with program.run_in_new_folder(
             self.destination, self.thread_pool, lambda: self.status.skip_requested
-        ) as folder:
-            self._keep_files_of_program(folder, program.name)
+        ) as result:
+            await self._keep_result_of_program(result, program.name)
 
-    def _keep_files_of_program(self, folder: str, program_name: str) -> None:
-        "Move everything to the destination. The database can store one file only, the largest one."
-        largest_size = -1
-        # Files first, because only they are removed again if something can not be moved.
-        for entry in sorted(Path(folder).iterdir(), key=lambda path: (path.is_dir(), path.name)):
-            is_folder = entry.is_dir() and not entry.is_symlink()
-            new_path = PT.get_free_path(str(Path(self.destination) / entry.name), is_folder)
-            if not is_folder:
-                self._created_files.add(new_path)
-            os.rename(entry, new_path)
-            for path in Path(new_path).rglob('*') if is_folder else [Path(new_path)]:
-                # The target of a link can be a file that the program did not write.
-                if path.is_file() and not path.is_symlink() and path.stat().st_size > largest_size:
-                    largest_size = path.stat().st_size
-                    self.file.saved_to = str(path)
-        if largest_size < 0:
+    async def _keep_result_of_program(self, result: ProgramResult, program_name: str) -> None:
+        """
+        Move everything to the destination. The program succeeded, so what can not be moved stays in its folder, and
+        the link still counts as downloaded. The database can store one file only, the largest one.
+        """
+        new_paths: dict[str, str] = {}
+        waiting = result.names
+        for tries_left in reversed(range(5)):
+            waiting = [name for name in waiting if not self._move_from_program(result.folder, name, new_paths)]
+            if not waiting or tries_left == 0:
+                break
+            try:
+                # Windows can keep a file in use for a moment after a process has ended.
+                await asyncio.sleep(0.2)
+            except asyncio.CancelledError:
+                for name, new_path in new_paths.items():
+                    with contextlib.suppress(OSError):
+                        os.rename(new_path, Path(result.folder) / name)
+                raise
+        self._created_files.update(path for path in new_paths.values() if not os.path.isdir(path))
+
+        if waiting:
             logging.warning(
-                '[%d] The external program %r succeeded, but left no file in its working folder',
+                '[%d] %s could not be moved and stays in %r. You can move it yourself',
+                self.task_id,
+                ', '.join(map(repr, waiting)),
+                result.folder,
+            )
+        if result.largest_file is None:
+            logging.warning(
+                '[%d] The external program %r succeeded, but left no file of its own in its working folder',
                 self.task_id,
                 program_name,
             )
+        else:
+            name, *path_inside = Path(result.largest_file).parts
+            self.file.saved_to = str(Path(new_paths.get(name, Path(result.folder) / name), *path_inside))
+
+    def _move_from_program(self, folder: str, name: str, new_paths: dict[str, str]) -> bool:
+        path = Path(folder) / name
+        new_path = PT.get_unused_path_without_added_dot(
+            str(Path(self.destination) / name), is_folder=path.is_dir() and not path.is_symlink()
+        )
+        try:
+            os.rename(path, new_path)
+        except OSError as err:
+            logging.debug('[%d] %r can not be moved: %s', self.task_id, str(path), err)
+            return False
+        new_paths[name] = new_path
+        return True
 
     async def _download_activity_that_logs_view(self):
         """
@@ -1127,7 +1161,7 @@ class Task:
                                 if self.status.skip_requested:
                                     logging.info('[%d] Download skipped by user', self.task_id)
                                     self.report_received_bytes(-total_bytes_received)
-                                    raise RuntimeError('Download skipped by user')
+                                    raise DownloadSkippedError()
                                 bytes_received = len(chunk)
                                 total_bytes_received += bytes_received
                                 self.report_received_bytes(bytes_received)

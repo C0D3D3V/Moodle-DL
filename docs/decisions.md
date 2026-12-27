@@ -9,7 +9,12 @@ what it rules out.
 A program of `external_file_downloaders` starts in a new folder inside the target folder. After success its content
 moves to the target folder under free names, otherwise the folder is deleted. So Moodle-DL knows what the program
 wrote, and nothing of the student is overwritten or deleted. This rules out comparing the target folder before and
-after, because other downloads write there at the same time. The database stores the largest file.
+after, because other downloads write there at the same time. The database stores the largest file. A part that can not
+be moved stays in the folder of the program, and the link counts as downloaded, because a failure would cost the whole
+recording in every run.
+
+A program that shows no sign of life is reported again and again, but never ended. Moodle-DL can not tell a program that
+hangs from one that works silently, so the user decides.
 
 The program is started with `subprocess` in a thread, because the selector event loop that Windows needs for the
 downloads can not start processes. The address comes from the course: it must start with http or https, is put into

@@ -314,6 +314,11 @@ class MovedFile:
     new_path: str
 
 
+class DownloadSkippedError(RuntimeError):
+    def __init__(self):
+        super().__init__('Download skipped by user')
+
+
 class TaskState(Enum):
     INIT = 'INIT'
     STARTED = 'STARTED'
@@ -376,7 +381,7 @@ class DownloadOptions:
     cookies_text: str
     yt_dlp_options: dict
     video_passwords: dict
-    external_file_downloaders: dict
+    external_file_downloaders: Any
     restricted_filenames: bool
     write_links: dict
     download_path: str

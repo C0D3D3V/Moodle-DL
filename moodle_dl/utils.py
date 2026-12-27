@@ -17,6 +17,7 @@ import ssl
 import sys
 import time
 import unicodedata
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 
@@ -811,23 +812,25 @@ class PathTools:
 
     @classmethod
     def get_unused_file_path(cls, file_path: str) -> str:
-        unused_path = cls.get_path_as_saved(file_path)
-        number = 0
-        while os.path.lexists(unused_path):
-            number += 1
-            unused_path = cls.get_numbered_path(file_path, number)
-        return unused_path
+        return cls._first_unused_path(
+            cls.get_path_as_saved(file_path), lambda number: cls.get_numbered_path(file_path, number)
+        )
+
+    @classmethod
+    def get_unused_path_without_added_dot(cls, path: str, is_folder: bool) -> str:
+        "Like get_unused_file_path, but a name without an extension stays as it is."
+        stem, extension = (path, '') if is_folder else os.path.splitext(path)
+        return cls._first_unused_path(path, lambda number: f'{stem}_{number:02d}{extension}')
 
     @staticmethod
-    def get_free_path(path: str, is_folder: bool) -> str:
-        "Like get_unused_file_path, but a name without an extension gets no dot."
-        stem, extension = (path, '') if is_folder else os.path.splitext(path)
-        free_path = path
+    def _first_unused_path(path: str, get_numbered_path: Callable[[int], str]) -> str:
+        unused_path = path
         number = 0
-        while os.path.lexists(free_path):
+        # A link whose target is missing also uses its path.
+        while os.path.lexists(unused_path):
             number += 1
-            free_path = f'{stem}_{number:02d}{extension}'
-        return free_path
+            unused_path = get_numbered_path(number)
+        return unused_path
 
     @classmethod
     def touch_file(cls, file_path: str):

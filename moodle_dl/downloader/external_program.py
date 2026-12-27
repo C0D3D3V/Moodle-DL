@@ -15,15 +15,17 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
+from moodle_dl.types import DownloadSkippedError
 from moodle_dl.utils import PathTools as PT
 
 URL_PLACEHOLDER = '%U'
-OPTION = 'external_file_downloaders'
+_OPTION_NAME = 'external_file_downloaders'
 
 _ON_WINDOWS = sys.platform == 'win32'
 _POLL_SECONDS = 0.1
@@ -34,6 +36,8 @@ _SECONDS_BETWEEN_LOOKS = 60
 _SECONDS_BETWEEN_SILENCE_WARNINGS = 600
 _MAX_LINE_LENGTH = 1000
 _LAST_LINES = 20
+# stat has the constant on Windows only.
+_JUNCTION_TAG = 0xA0000003
 
 _ANSI_SEQUENCE = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
 _CONTROL_CHARACTER = re.compile(r'[\x00-\x08\x0a-\x1f\x7f-\x9f]')
@@ -41,6 +45,15 @@ _CONTROL_CHARACTER = re.compile(r'[\x00-\x08\x0a-\x1f\x7f-\x9f]')
 
 class ExternalProgramError(Exception):
     "The message is for the user and contains neither the URL nor output of the program."
+
+
+@dataclass(frozen=True)
+class ProgramResult:
+    folder: str
+    # Everything directly in the folder: files, folders and links
+    names: list[str]
+    # Path below the folder, None if the program left no file. A link does not count, its target can be a foreign file.
+    largest_file: str | None
 
 
 def find_command(commands: Any, host: str) -> Any:
@@ -51,11 +64,13 @@ def find_command(commands: Any, host: str) -> Any:
     if commands is None:
         return None
     if not isinstance(commands, dict):
-        raise ExternalProgramError(f'{OPTION} in config.json must be an object with a command for each host')
+        raise ExternalProgramError(f'{_OPTION_NAME} in config.json must be an object with a command for each host')
     for configured_host, command in commands.items():
         if configured_host.strip().lower() == host and command != '':
             if not isinstance(command, str):
-                raise ExternalProgramError(f'The entry {configured_host!r} of {OPTION} in config.json must be a text')
+                raise ExternalProgramError(
+                    f'The entry {configured_host!r} of {_OPTION_NAME} in config.json must be a text'
+                )
             return command
     return None
 
@@ -69,7 +84,7 @@ class ExternalProgram:
         program, *arguments = _split_command(command) or ['']
         if not any(URL_PLACEHOLDER in argument for argument in arguments):
             raise ExternalProgramError(
-                f'The command {program!r} in {OPTION} needs a program and the argument %U for the URL'
+                f'The command {program!r} in {_OPTION_NAME} needs a program and the argument %U for the URL'
             )
         url = url.strip()
         if not re.match('https?://', url, re.IGNORECASE):
@@ -85,9 +100,10 @@ class ExternalProgram:
     @contextlib.asynccontextmanager
     async def run_in_new_folder(
         self, parent_folder: str, thread_pool: ThreadPoolExecutor, is_skipped: Callable[[], bool]
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[ProgramResult]:
         """
-        Run the program and give the folder with its files, which is deleted afterwards with all that is still in it.
+        Run the program and give what it left. The caller moves it away before the end of the block. The folder is
+        deleted with all its content if something fails, else only if it is empty.
         Not based on asyncio.create_subprocess_exec, because the event loop that main() selects on Windows has none.
 
         @param is_skipped: Asked again and again from another thread. Once it is True, it has to stay so
@@ -101,28 +117,34 @@ class ExternalProgram:
             job.cancel()
 
         try:
-            await _wait_for_thread(asyncio.wrap_future(job), cancel)
-            yield folder
-        finally:
-            # While the job runs, its thread still needs the folder and deletes it.
-            if job.done() and os.path.lexists(folder):
-                await _wait_for_thread(
-                    asyncio.get_running_loop().run_in_executor(None, self._remove_folder, folder), lambda: None
-                )
+            yield await _wait_for_thread(asyncio.wrap_future(job), cancel)
+        except BaseException:
+            # In all other cases the thread of the program deletes the folder.
+            if job.done() and not job.cancelled() and job.exception() is None:
+                await _wait_for_thread(self._start_removing(folder, shutil.rmtree), lambda: None)
+            raise
+        with contextlib.suppress(OSError):
+            if not os.listdir(folder):
+                # Not awaited: a cancel would find files that are moved, but not stored in the database.
+                self._start_removing(folder, os.rmdir)
 
-    def _run_in(self, folder: str, should_stop: Callable[[], bool]) -> None:
-        is_complete = False
+    def _start_removing(self, folder: str, remove: Callable[[str], None]) -> asyncio.Future:
+        return asyncio.get_running_loop().run_in_executor(None, self._remove_folder, folder, remove)
+
+    def _run_in(self, folder: str, should_stop: Callable[[], bool]) -> ProgramResult:
         os.mkdir(folder)
+        result = None
         try:
             self._run_until_end(PT.absolute_path(folder), should_stop)
-            is_complete = True
+            result = _find_result(folder)
         finally:
-            if not is_complete:
-                self._remove_folder(folder)
+            if result is None:
+                self._remove_folder(folder, shutil.rmtree)
+        return result
 
     def _run_until_end(self, folder: str, should_stop: Callable[[], bool]) -> None:
         if should_stop():
-            raise RuntimeError('Download skipped by user')
+            raise DownloadSkippedError()
         self._log.info('Starting the external program %r', self.name)
         signs_of_life = _SignsOfLife(folder)
         next_warning = _SECONDS_BETWEEN_SILENCE_WARNINGS
@@ -132,7 +154,7 @@ class ExternalProgram:
             reader.start()
             while _is_running(process):
                 if should_stop():
-                    raise RuntimeError('Download skipped by user')
+                    raise DownloadSkippedError()
                 silent_seconds = signs_of_life.silent_seconds()
                 if silent_seconds < _SECONDS_BETWEEN_SILENCE_WARNINGS:
                     next_warning = _SECONDS_BETWEEN_SILENCE_WARNINGS
@@ -140,9 +162,10 @@ class ExternalProgram:
                     next_warning = silent_seconds + _SECONDS_BETWEEN_SILENCE_WARNINGS
                     self._log.warning(
                         'The external program %r still runs, but for %d minutes it has written no output and changed'
-                        ' nothing in its folder. The run waits for it',
+                        ' nothing in its folder. The run waits for it. If it hangs, end the process %d',
                         self.name,
                         silent_seconds // 60,
+                        process.pid,
                     )
         finally:
             _end_with_children(process)
@@ -184,16 +207,16 @@ class ExternalProgram:
                     self._last_lines.append(line)
                     self._log.debug('%s: %s', self.name, line)
 
-    def _remove_folder(self, folder: str) -> None:
+    def _remove_folder(self, folder: str, remove: Callable[[str], None]) -> None:
         for tries_left in reversed(range(5)):
             try:
-                shutil.rmtree(folder)
+                remove(folder)
                 return
             except OSError as err:
                 if tries_left == 0:
                     self._log.warning('The folder %r could not be removed: %s', folder, err)
                     return
-                _make_writable(folder)
+                _make_deletable(folder)
                 # Windows can keep a folder in use for a moment after a process has ended.
                 time.sleep(0.1)
 
@@ -220,36 +243,79 @@ class _SignsOfLife:
         return time.monotonic() - self._last_sign
 
 
-async def _wait_for_thread(future: asyncio.Future, cancel: Callable[[], None]) -> None:
+async def _wait_for_thread(future: asyncio.Future, cancel: Callable[[], None]) -> Any:
     "Also after a cancel, because the thread still works with files."
     try:
-        await asyncio.shield(future)
+        return await asyncio.shield(future)
     except asyncio.CancelledError:
         cancel()
         await asyncio.gather(future, return_exceptions=True)
         raise
 
 
-def _sizes_and_times(folder: str) -> dict[str, tuple[int, int]]:
-    found = {}
-    for parent, _, names in os.walk(folder):
+def _find_result(folder: str) -> ProgramResult:
+    if not os.path.lexists(folder) or not _is_real_folder(os.lstat(folder)):
+        # The program has deleted its folder or replaced it with a link.
+        return ProgramResult(folder, [], None)
+    # A folder can be moved only if it is writable, because its entry for the parent folder changes.
+    _make_folder_writable(folder)
+    names = sorted(os.listdir(folder))
+    for name in names:
+        _make_folder_writable(os.path.join(folder, name))
+    sizes = {path: status.st_size for path, status in _walk(folder) if stat.S_ISREG(status.st_mode)}
+    largest_file = max(sizes, key=sizes.get, default=None)
+    return ProgramResult(folder, names, os.path.relpath(largest_file, folder) if largest_file else None)
+
+
+def _walk(folder: str) -> Iterator[tuple[str, os.stat_result]]:
+    "Everything in the folder, without following links. The caller can change a folder before its content is read."
+    folders = [folder]
+    while folders:
+        parent = folders.pop()
+        try:
+            names = sorted(os.listdir(parent))
+        except OSError:
+            continue
         for name in names:
             path = os.path.join(parent, name)
-            with contextlib.suppress(OSError):
+            try:
                 status = os.lstat(path)
-                found[path] = (status.st_size, status.st_mtime_ns)
-    return found
+            except OSError:
+                continue
+            yield path, status
+            if _is_real_folder(status):
+                folders.append(path)
 
 
-def _make_writable(folder: str) -> None:
+def _is_real_folder(status: os.stat_result) -> bool:
+    "A junction of Windows looks like a folder, but its content is somewhere else."
+    return stat.S_ISDIR(status.st_mode) and getattr(status, 'st_reparse_tag', 0) != _JUNCTION_TAG
+
+
+def _sizes_and_times(folder: str) -> dict[str, tuple[int, int]]:
+    return {path: (status.st_size, status.st_mtime_ns) for path, status in _walk(folder)}
+
+
+def _make_folder_writable(path: str) -> None:
     with contextlib.suppress(OSError):
-        os.chmod(folder, stat.S_IRWXU)
-        for parent, folders, files in os.walk(folder):
-            for name in folders + files:
-                path = os.path.join(parent, name)
-                # chmod would change the target of a link.
-                if not os.path.islink(path):
-                    os.chmod(path, stat.S_IRWXU)
+        status = os.lstat(path)
+        if _is_real_folder(status) and status.st_mode & stat.S_IRWXU != stat.S_IRWXU:
+            os.chmod(path, stat.S_IMODE(status.st_mode) | stat.S_IRWXU)
+
+
+def _make_deletable(folder: str) -> None:
+    "Changes nothing outside the folder, also if a link or a second name of a file leads there."
+    with contextlib.suppress(OSError):
+        if not _is_real_folder(os.lstat(folder)):
+            return
+        _make_folder_writable(folder)
+        for path, status in _walk(folder):
+            _make_folder_writable(path)
+            # Only Windows needs a writable file to delete it.
+            is_only_name = stat.S_ISREG(status.st_mode) and status.st_nlink == 1
+            if _ON_WINDOWS and is_only_name and not status.st_mode & stat.S_IWRITE:
+                with contextlib.suppress(OSError):
+                    os.chmod(path, stat.S_IWRITE)
 
 
 def _split_command(command: str) -> list[str]:
@@ -262,7 +328,7 @@ def _split_command(command: str) -> list[str]:
     try:
         return list(lexer)
     except ValueError as err:
-        raise ExternalProgramError(f'A command in {OPTION} is not valid: {err}') from err
+        raise ExternalProgramError(f'A command in {_OPTION_NAME} is not valid: {err}') from err
 
 
 def _find_program(program: str) -> str:
@@ -270,12 +336,12 @@ def _find_program(program: str) -> str:
     path = shutil.which(program)
     if path is None:
         raise ExternalProgramError(
-            f'The program {program!r} was not found. Install it or correct {OPTION} in config.json'
+            f'The program {program!r} was not found. Install it or correct {_OPTION_NAME} in config.json'
         )
-    if _ON_WINDOWS and _is_run_by_cmd(path):
+    if _ON_WINDOWS and (_is_run_by_cmd(path) or _is_run_by_cmd(os.path.realpath(path))):
         raise ExternalProgramError(
-            f'{program!r} in {OPTION} is a batch file or cmd.exe. These can run a part of an address from a course as'
-            ' a command. Use the program that the batch file starts'
+            f'{program!r} in {_OPTION_NAME} is a batch file or cmd.exe. These can run a part of an address from a'
+            ' course as a command. Use the program that the batch file starts'
         )
     return os.path.abspath(path)
 

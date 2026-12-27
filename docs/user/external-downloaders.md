@@ -35,7 +35,7 @@ after `sh -c`, `bash -c`, `python -c`, `cmd /c` or `powershell -Command`, a link
 
 ```json
 "wrong.example.org": "sh -c 'curl %U | tee page.html'",
-"right.example.org": "sh -c 'curl \"$1\" | tee page.html' sh %U"
+"right.example.org": "sh -c 'curl --globoff \"$1\" | tee page.html' sh %U"
 ```
 
 In the right example the address is an argument of its own, and the code uses it only as `"$1"` in quotes. The same
@@ -56,15 +56,31 @@ to wait for the programs it starts.
 
 A link that was downloaded is not given to the program again in the next run.
 
+If a part of the result can not be moved, for example because another program has it open, it stays in the temporary
+folder, and a warning in the log names it. The link counts as downloaded. You can move the part yourself.
+
 ## Errors
 
 If the program is missing or ends with an exit status other than 0, the link is reported as failed, its unfinished
-files and its shortcut are deleted, and the next run tries again. The same happens to all links of a host whose entry
-in `config.json` is wrong. The log then contains the last lines of its output. With `--verbose`
-it contains the whole output. The program can not ask questions, because it has no terminal.
+files and its shortcut are deleted, and the next run tries again. The log then contains the last lines the program has
+written. With `--verbose` it contains the whole output. The program can not ask questions, because it has no terminal.
 
-A run ends only after its programs have ended. If a program writes no output and changes nothing in its folder for ten
-minutes, a warning in the log names it, and again every ten minutes.
+If the entry of a host in `config.json` is wrong, all links to web pages of this host fail. If the whole option has the
+wrong type, all links to web pages fail. Correct the option, and the next run tries them again.
+
+## A program that hangs
+
+Moodle-DL never ends a program because it takes long. If a program writes no output and changes nothing in its temporary
+folder for ten minutes, a warning in the log names it and the number of its process, and again every ten minutes. This
+does not have to be a fault: a program with an output folder of its own can work without a sign.
+
+Check the program. The run waits until it has ended, and later runs, for example from a timer, stop with "A downloader is
+already running" until then. If the program hangs, end it with the number from the warning, here 1234:
+
+- Linux and macOS: `kill 1234`, and if it still runs, `kill -9 1234`
+- Windows: `taskkill /PID 1234 /T /F`, or end the process in the Task Manager
+
+The link is then reported as failed, and the next run tries it again.
 
 If you skip the download in the GUI or stop Moodle-DL with Ctrl+C, the program is stopped too. If Moodle-DL is ended in
 another way, for example because its terminal window is closed, the program can go on, and its temporary folder
