@@ -816,6 +816,8 @@ def test_move_to_another_drive_copies_the_file(configured, fake_moodle, workdir,
     assert stored_paths(config, opts) == ['Introduction/slides.pdf']
     old_files = {} if can_remove_the_old_file else {'Week 1/slides.pdf': b'slides'}
     assert files_on_disk(workdir) == {'Introduction/slides.pdf': b'slides', **old_files}
+    (moved,) = workdir.rglob('Introduction/slides.pdf')
+    assert int(moved.stat().st_mtime) == MODIFIED
     assert_next_syncs_do_nothing(config, opts, fake_moodle)
 
 
@@ -843,6 +845,44 @@ def test_copy_on_another_drive_is_on_disk_before_the_old_file_is_removed(configu
 
     assert old_file_existed == [True]
     assert not old_path.exists()
+
+
+@pytest.mark.parametrize(('error', 'is_moved'), [(errno.EINVAL, True), (errno.ENOTSUP, True), (errno.EIO, False)])
+def test_file_moves_to_a_drive_that_can_not_flush(configured, fake_moodle, workdir, monkeypatch, error, is_moved):
+    config, opts = configured
+    slides = resource(fake_moodle, 501)
+    set_course(fake_moodle, Week_1=[slides])
+    sync(config, opts)
+    set_course(fake_moodle, Introduction=[slides])
+
+    def is_another_drive(*_):
+        raise OSError(errno.EXDEV, 'Invalid cross-device link')
+
+    def fail(_descriptor):
+        raise OSError(error, 'can not flush')
+
+    monkeypatch.setattr(os, 'replace', is_another_drive)
+    monkeypatch.setattr(os, 'fsync', fail)
+
+    sync(config, opts)
+
+    section_name = 'Introduction' if is_moved else 'Week 1'
+    assert files_on_disk(workdir) == {f'{section_name}/slides.pdf': b'slides'}
+
+
+def test_hard_link_at_the_new_path_does_not_keep_the_file_in_its_old_folder(configured, fake_moodle, workdir):
+    config, opts = configured
+    slides = resource(fake_moodle, 501)
+    set_course(fake_moodle, Week_1=[slides])
+    sync(config, opts)
+    folder = workdir / 'Linear Algebra'
+    (folder / 'Introduction').mkdir()
+    os.link(folder / 'Week 1' / 'slides.pdf', folder / 'Introduction' / 'slides.pdf')
+    set_course(fake_moodle, Introduction=[slides])
+
+    sync(config, opts)
+
+    assert stored_paths(config, opts) == ['Introduction/slides_01.pdf']
 
 
 def test_copy_on_another_drive_is_removed_if_it_can_not_be_stored(configured, fake_moodle, workdir, monkeypatch):
@@ -905,20 +945,19 @@ def test_moved_link_takes_only_its_own_shortcuts_along(workdir, fake_moodle, mov
     assert sorted(name for name in files if name.startswith('Week 2')) == ['Week 2/Link.desktop', 'Week 2/Link.url']
 
 
-def test_second_link_of_a_name_takes_its_numbered_shortcut_along_after_the_first_one_left(workdir, fake_moodle):
+def test_all_shortcuts_of_a_link_come_along_whatever_their_numbers_are(workdir, fake_moodle):
     config, opts = load_configured(workdir, fake_moodle, write_url_link=True, write_desktop_link=True)
-    first = url_activity(501, 'Link', 'https://example.invalid/1')
-    second = url_activity(502, 'Link', 'https://example.invalid/2', MODIFIED + 1)
-    for week_1, week_2, week_3 in (([first, second], [], []), ([second], [first], []), ([], [first], [second])):
-        set_course(fake_moodle, Week_1=week_1, Week_2=week_2, Week_3=week_3)
-        sync(config, opts)
+    link = url_activity(501, 'Link', 'https://example.invalid/1')
+    set_course(fake_moodle, Week_1=[link], Week_2=[])
+    sync(config, opts)
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+    # Two links of one name that are saved at the same time can get such numbers.
+    (folder / 'Link.url').rename(folder / 'Link_02.url')
+    set_course(fake_moodle, Week_1=[], Week_2=[link])
 
-    assert sorted(files_on_disk(workdir)) == [
-        'Week 2/Link.desktop',
-        'Week 2/Link.url',
-        'Week 3/Link.desktop',
-        'Week 3/Link.url',
-    ]
+    sync(config, opts)
+
+    assert sorted(files_on_disk(workdir)) == ['Week 2/Link.desktop', 'Week 2/Link.url']
 
 
 def test_page_and_text_of_the_same_name_are_told_apart():
@@ -1079,6 +1118,49 @@ def test_page_does_not_change_if_its_state_can_not_be_stored(configured, fake_mo
     sync(config, opts)
 
     assert '"../../Week%202/slides.pdf"' in page.read_text(encoding='utf-8')
+
+
+def test_page_does_not_change_while_another_program_reads_the_database(configured, fake_moodle, workdir, monkeypatch):
+    config, opts = configured
+    set_page_with_slides(fake_moodle, 'Week_1', 'Week_1')
+    sync(config, opts)
+    set_page_with_slides(fake_moodle, 'Week_1', 'Week_2')
+    (page,) = workdir.rglob('Notes.html')
+    link_documents = DownloadService._link_documents_to_local_files
+    connect = sqlite3.connect
+
+    def link_documents_while_reading(service):
+        reader = connect(service.database.db_file, check_same_thread=False)
+        reader.execute('BEGIN')
+        reader.execute('SELECT * FROM files').fetchone()
+        link_documents(service)
+        reader.close()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, 'connect', lambda path: connect(path, timeout=0.1))
+        patch.setattr(DownloadService, '_link_documents_to_local_files', link_documents_while_reading)
+        sync(config, opts)
+    assert '"../slides.pdf"' in page.read_text(encoding='utf-8')
+
+    sync(config, opts)
+
+    assert '"../../Week%202/slides.pdf"' in page.read_text(encoding='utf-8')
+
+
+def test_old_version_does_not_take_over_the_state_of_a_removed_one(configured, fake_moodle, workdir):
+    config, opts = configured
+    set_course(fake_moodle, Week_1=[resource(fake_moodle, 501)])
+    sync(config, opts)
+    database = StateRecorder(config, opts)
+    database.store_updated_links([str(workdir / 'Linear Algebra' / 'Week 1' / 'slides_old.pdf')], 7)
+    set_course(fake_moodle, Week_1=[resource(fake_moodle, 501, b'new slides', timemodified=MODIFIED + 9)])
+    (changed,) = changed_files(fetch_changes(config, opts))
+    changed.saved_to = changed.old_file.saved_to
+    changed.old_file.saved_to = str(workdir / 'Linear Algebra' / 'Week 1' / 'slides_old.pdf')
+
+    database.save_file(changed, 101, 'Linear Algebra')
+
+    assert database.get_last_moves_known_to_documents() == {}
 
 
 def test_file_of_the_student_at_the_old_path_of_a_page_is_not_changed(configured, fake_moodle, workdir):

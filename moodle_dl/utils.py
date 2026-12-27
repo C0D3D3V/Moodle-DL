@@ -2,6 +2,7 @@ import base64
 import collections
 import contextlib
 import email.utils
+import errno
 import getpass
 import html
 import http
@@ -820,6 +821,17 @@ class PathTools:
     @classmethod
     def touch_file(cls, file_path: str):
         open(file_path, 'a', encoding='utf-8').close()
+
+    @staticmethod
+    def flush_to_disk(file: io.IOBase):
+        "Afterwards a power failure can not leave an empty file, if the drive supports it."
+        file.flush()
+        try:
+            os.fsync(file.fileno())
+        except OSError as err:
+            # Some network drives do not support it.
+            if err.errno not in (errno.EINVAL, errno.ENOTSUP):
+                raise
 
     @staticmethod
     def get_file_exts(filename: str) -> (str, str):

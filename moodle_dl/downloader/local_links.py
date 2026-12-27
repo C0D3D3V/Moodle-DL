@@ -6,7 +6,7 @@ import os
 import re
 import shutil
 import sys
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
@@ -89,15 +89,14 @@ class LocalLinks:
             except (OSError, ValueError) as err:
                 logging.warning('The addresses in %r could not be changed to local files: %s', document.path, err)
                 outdated_documents.append(document)
-        if self._all_moves:
-            self._forget_moves_or_keep_for(outdated_documents, documents)
+        if self._all_moves and outdated_documents:
+            self._store_that_others_are_current(outdated_documents, documents)
+        elif self._all_moves:
+            self._database.forget_moves_with_outdated_links()
         return changed
 
-    def _forget_moves_or_keep_for(self, outdated_documents: list[_Document], documents: list[_Document]) -> None:
-        if not outdated_documents:
-            self._database.forget_moves_with_outdated_links()
-            return
-        # The others do not need to be parsed again while the moves are kept.
+    def _store_that_others_are_current(self, outdated_documents: list[_Document], documents: list[_Document]) -> None:
+        "They do not need to be parsed again while the moves are kept for the outdated ones."
         outdated_paths = {document.saved_to for document in outdated_documents}
         self._database.store_updated_links(
             [document.saved_to for document in documents if document.saved_to not in outdated_paths],
@@ -142,14 +141,15 @@ class LocalLinks:
             return False
         if not os.access(_path_for_access(document.path), os.W_OK):
             raise _WriteProtectedError(document.path)
-        # Stored together, because a second update could follow a move that the new addresses already know.
-        with (
-            self._database.updating_links(document.saved_to, self._all_moves[-1].move_id)
-            if self._all_moves
-            else nullcontext()
-        ):
+        with self._storing_that_links_are_current(document):
             _replace_content(_path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
         return True
+
+    def _storing_that_links_are_current(self, document: _Document) -> AbstractContextManager:
+        "Stored with the page, because a second update could follow a move that the new addresses already know."
+        if not self._all_moves:
+            return nullcontext()
+        return self._database.updating_links(document.saved_to, self._all_moves[-1].move_id)
 
     def _may_name_a_copy(self, text: str) -> bool:
         "Much faster than parsing the text, so a page whose addresses stay costs little in every sync."
@@ -273,9 +273,7 @@ def _replace_content(path: str, content: bytes) -> None:
     try:
         with open(temporary_path, 'wb') as file:
             file.write(content)
-            file.flush()
-            # Otherwise a power failure can leave an empty file.
-            os.fsync(file.fileno())
+            PT.flush_to_disk(file)
         shutil.copymode(path, temporary_path)
         os.utime(temporary_path, ns=(old.st_atime_ns, old.st_mtime_ns))
         os.replace(temporary_path, path)

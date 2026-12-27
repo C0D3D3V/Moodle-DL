@@ -645,23 +645,13 @@ class Task:
 
     def _find_shortcut_beside(self, old_path: str, link_type: str) -> str | None:
         "Another link can have the same name, so the shortcut must lead to the address of this one."
-        name = self._old_name_on_moodle()
-        first_path = str(Path(old_path).parent / f'{name}.{link_type}')
-        own_number = re.match(re.escape(name) + r'_(\d{2,})\.', os.path.basename(old_path))
-        # A shortcut with a smaller number can be gone, when its link has moved before.
-        paths = [PT.get_numbered_path(first_path, int(own_number[1]))] if own_number else []
-        path, number = PT.get_path_as_saved(first_path), 0
-        while os.path.isfile(path):
-            paths.append(path)
-            number += 1
-            path = PT.get_numbered_path(first_path, number)
-
+        name = re.compile(re.escape(self._old_name_on_moodle()) + r'(_\d{2,})?\.' + link_type)
         template_line = next(line for line in LINK_TEMPLATES[link_type].splitlines() if '%(url)s' in line)
         address_line = template_line % {'url': self.file.content_fileurl}
-        for path in paths:
-            if os.path.isfile(path) and not self._stored_paths.is_stored(path):
-                if address_line in Path(path).read_text(encoding='utf-8', errors='replace').splitlines():
-                    return path
+        for path in sorted(Path(old_path).parent.iterdir()):
+            if name.fullmatch(path.name) and path.is_file() and not self._stored_paths.is_stored(str(path)):
+                if address_line in path.read_text(encoding='utf-8', errors='replace').splitlines():
+                    return str(path)
         return None
 
     async def external_download_url(self, add_token: bool, delete_if_successful: bool, needs_moodle_cookies: bool):
@@ -1131,8 +1121,7 @@ def _copy_to_disk(source: str, target: str) -> None:
     "The copy is safe from a power failure, so source can be removed afterwards."
     with open(source, 'rb') as source_file, open(target, 'wb') as target_file:
         shutil.copyfileobj(source_file, target_file)
-        target_file.flush()
-        os.fsync(target_file.fileno())
+        PT.flush_to_disk(target_file)
     shutil.copystat(source, target)
 
 

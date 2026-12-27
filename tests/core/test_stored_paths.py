@@ -84,6 +84,32 @@ def test_file_that_can_be_incomplete_is_not_used_if_the_moved_one_can_be_at_the_
     assert place.current_path == (str(old_path) if is_used else '')
 
 
+@pytest.mark.parametrize('new_path_is_stored', [False, True])
+def test_shortened_file_is_used_if_no_other_file_can_be_the_moved_one(old_path, new_path, new_path_is_stored):
+    write(old_path, b'x', MODIFIED + 100)
+    old_file = entry(1, old_path)
+    entries = [old_file]
+    if new_path_is_stored:
+        write(new_path, b'another file', MODIFIED + 200)
+        entries.append(entry(2, new_path, 'https://e/b'))
+
+    place = StoredPaths(FakeDatabase(*entries)).claim_previous_place(moved(old_file), str(new_path))
+
+    assert place.current_path == str(old_path)
+
+
+def test_size_of_a_wrong_type_raises_nothing(old_path, new_path):
+    write(old_path, b'x', MODIFIED + 100)
+    write(new_path, b'slides with notes', MODIFIED + 200)
+    old_file = entry(1, old_path)
+    file = moved(old_file)
+    file.content_filesize = 'many'
+
+    place = StoredPaths(FakeDatabase(old_file)).claim_previous_place(file, str(new_path))
+
+    assert place.current_path == str(old_path)
+
+
 def test_file_that_two_entries_of_one_address_share_stays(old_path):
     write(old_path)
     first, second = entry(1, old_path, modname='url'), entry(2, old_path, modname='url')

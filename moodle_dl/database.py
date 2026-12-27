@@ -650,6 +650,8 @@ class StateRecorder:
     def updating_links(self, saved_to: str, last_move_id: int) -> Iterator[None]:
         "Change the document inside. A locked database fails before, and an error inside stores nothing."
         with self._transaction() as cursor:
+            # Otherwise another program that only reads the database can block the commit.
+            cursor.execute('BEGIN EXCLUSIVE;')
             self._store_updated_links(cursor, [saved_to], last_move_id)
             yield
 
@@ -807,9 +809,14 @@ class StateRecorder:
                 )
                 known_move = cursor.fetchone()
             self._remember_outdated_links(cursor, moved_file)
+            # The old version keeps its links, also if it could not be renamed and the new one has another path.
             if known_move is not None:
-                # The old version keeps its links, also if it could not be renamed and the new one has another path.
                 self._store_updated_links(cursor, [file.old_file.saved_to], known_move[0])
+            elif file.old_file is not None:
+                # The state of a document that was at this path before
+                cursor.execute(
+                    'DELETE FROM documents_with_updated_links WHERE saved_to = ?;', (file.old_file.saved_to,)
+                )
             data_new = {'course_id': course_id, 'course_fullname': course_fullname}
             data_new.update(file.getMap())
 
