@@ -1,19 +1,18 @@
 import logging
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from contextlib import contextmanager
 from sqlite3 import Error
 from typing import NamedTuple
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.pluginfile import parse_pluginfile_url
-from moodle_dl.types import Course, File, MoodleDlOpts
+from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
 from moodle_dl.utils import PathTools as PT
 
 
 class SavedFile(NamedTuple):
-    file_id: int
     saved_to: str
     content_fileurl: str
     content_type: str
@@ -92,10 +91,140 @@ class _FilesAtSamePath:
         return id(current_file) in self._stored_current_files
 
 
+class _MovedFiles:
+    """
+    Finds the new place of stored files that are gone from their old one. Each stored file explains only one current
+    file, and a current file that no stored file explains is new.
+    """
+
+    def __init__(self, gone_files: list[File], arrived_files: list[File]):
+        "Both are the files of one course that were not found at the same path in the other state."
+        self._new_place_of: dict[int, File] = {}
+        self._gone = list(gone_files)
+        self._arrived = list(arrived_files)
+
+        # The address on Moodle stays when an activity moves to another section or the section gets a new name.
+        self._match(lambda file: _with_address(file, file.module_id, file.content_filepath, file.content_filename))
+        self._match(_unique_address_key)
+        self._match(lambda file: _key(file.module_id, file.content_filepath, file.content_filename))
+
+        # Everything below is only a similar file, so there must be no choice.
+        self._match(lambda file: _content_key(file, file.content_filepath, file.content_filename), only_if_unique=True)
+        self._match(lambda file: _content_key(file, file.content_filename), only_if_unique=True)
+        self._match(lambda file: _content_key(file, file.module_id), only_if_unique=True)
+
+        # Moodle can list a file twice.
+        self._places = {self._place(file) for file in self._new_place_of.values()}
+
+    def _match(self, key_of: Callable[[File], Hashable | None], only_if_unique: bool = False) -> None:
+        if not self._gone or not self._arrived:
+            return
+        gone_by_key: dict[Hashable, list[File]] = {}
+        for stored_file in self._gone:
+            gone_by_key.setdefault(key_of(stored_file), []).append(stored_file)
+        arrived_by_key: dict[Hashable, list[File]] = {}
+        for current_file in self._arrived:
+            arrived_by_key.setdefault(key_of(current_file), []).append(current_file)
+
+        matched = set()
+        for key, current_files in arrived_by_key.items():
+            stored_files = gone_by_key.get(key, [])
+            if key is None or (only_if_unique and (len(current_files) > 1 or len(stored_files) > 1)):
+                continue
+            for current_file in current_files:
+                for stored_file in stored_files:
+                    if id(stored_file) not in matched and StateRecorder.file_was_moved(current_file, stored_file):
+                        self._new_place_of[id(stored_file)] = current_file
+                        matched.update((id(stored_file), id(current_file)))
+                        break
+        self._gone = [file for file in self._gone if id(file) not in matched]
+        self._arrived = [file for file in self._arrived if id(file) not in matched]
+
+    @staticmethod
+    def _place(file: File) -> Hashable:
+        return _key(file.section_name, file.module_id, file.content_filepath, file.content_filename, _address(file))
+
+    def new_place_of(self, stored_file: File) -> File | None:
+        return self._new_place_of.get(id(stored_file))
+
+    def has_arrived(self, current_file: File) -> bool:
+        "Whether the current file is the new place of a stored file."
+        return self._place(current_file) in self._places
+
+
+class _CourseComparison:
+    def __init__(self, stored_files: list[File], current_files: list[File]):
+        self._at_same_path = _FilesAtSamePath(stored_files, current_files)
+        self._moved = _MovedFiles(
+            [file for file in stored_files if self._at_same_path.current_file_of(file) is None],
+            [file for file in current_files if not self._at_same_path.is_stored(file)],
+        )
+        self._stored_urls = {
+            str(file.content_fileurl)
+            for file in stored_files
+            if self.current_file_at_same_path(file) is not None
+            or self.new_place_of(file) is not None
+            or StateRecorder.ignore_deleted(file)
+        }
+
+    def current_file_at_same_path(self, stored_file: File) -> File | None:
+        return self._at_same_path.current_file_of(stored_file)
+
+    def new_place_of(self, stored_file: File) -> File | None:
+        return self._moved.new_place_of(stored_file)
+
+    def is_new(self, current_file: File) -> bool:
+        # A link that several descriptions share is downloaded once, see MoodleService.filter_courses.
+        is_stored_link = (
+            current_file.content_type == 'description-url' and str(current_file.content_fileurl) in self._stored_urls
+        )
+        return not (
+            is_stored_link or self._at_same_path.is_stored(current_file) or self._moved.has_arrived(current_file)
+        )
+
+
 def _moodle_path(file: File) -> str | None:
     # Without the site, because its address can change.
     moodle_file = parse_pluginfile_url(file.content_fileurl) if isinstance(file.content_fileurl, str) else None
     return moodle_file.path if moodle_file is not None else None
+
+
+def _key(*values) -> tuple[str, ...]:
+    # str(), because Moodle can send values of any type
+    return tuple(str(value) for value in values)
+
+
+def _address(file: File) -> str:
+    "What identifies the file on Moodle, empty if nothing does."
+    if file.view_logging_mod is not None:
+        # Each of these activities is one file.
+        return f'activity {file.module_id}'
+    return _moodle_path(file) or str(file.content_fileurl or '')
+
+
+def _with_address(file: File, *values) -> tuple[str, ...] | None:
+    address = _address(file)
+    return _key(address, *values) if address else None
+
+
+def _unique_address_key(file: File) -> tuple[str, ...] | None:
+    # Moodle lists only new posts, so an old post that is not listed keeps its link when a new one has the same link.
+    if StateRecorder.ignore_deleted(file) and _moodle_path(file) is None:
+        return None
+    return _with_address(file)
+
+
+def _content_key(file: File, *values) -> tuple[str, ...] | None:
+    """
+    Together with the name or the activity, size and time tell that two files have the same content. That is not enough
+    for files without a size or time, and not for kinds that Moodle does not list completely in each sync.
+    """
+    has_size_and_time = all(
+        isinstance(value, int) and value > 0 for value in (file.content_filesize, file.content_timemodified)
+    )
+    if not has_size_and_time or _moodle_path(file) is None or StateRecorder.ignore_deleted(file):
+        return None
+    return _key(file.content_filesize, file.content_timemodified, *values)
 
 
 class StateRecorder:
@@ -151,9 +280,19 @@ class StateRecorder:
             ON files (course_id);
             """
 
+            # Relative addresses in saved documents lead to the old path until LocalLinks has updated them.
+            sql_create_outdated_links_table = """
+            CREATE TABLE IF NOT EXISTS moves_with_outdated_links (
+            move_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            old_path text NOT NULL,
+            new_path text NOT NULL
+            );
+            """
+
             c.execute(sql_create_index_table)
             c.execute(sql_create_index)
             c.execute(sql_create_index2)
+            c.execute(sql_create_outdated_links_table)
 
             conn.commit()
 
@@ -366,11 +505,20 @@ class StateRecorder:
             and cls.files_have_same_type(current_file, stored_file)
             and not cls.files_have_same_path(current_file, stored_file)
             and cls.files_are_moveable(current_file, stored_file)
-            # These activities have no size and no time, so all of one type look the same.
-            and (current_file.view_logging_mod is None or current_file.module_id == stored_file.module_id)
+            and cls._have_same_source(current_file, stored_file)
         ):
             return True
         return False
+
+    @staticmethod
+    def _have_same_source(current_file: File, stored_file: File) -> bool:
+        if current_file.view_logging_mod is not None:
+            # These activities have no size and no time, so all of one type look the same.
+            return current_file.module_id == stored_file.module_id
+        # The address is all that tells links apart. A file on Moodle can get another address when it is moved.
+        return current_file.content_fileurl == stored_file.content_fileurl or (
+            _moodle_path(current_file) is not None and _moodle_path(stored_file) is not None
+        )
 
     @staticmethod
     def ignore_deleted(file: File):
@@ -422,7 +570,7 @@ class StateRecorder:
         return stored_courses
 
     def get_old_files(self) -> list[Course]:
-        # get the replaced files, except those that are still the current file under a new name
+        # get the replaced files. A moved file has only one copy, and at its old path can be a file of the student.
         conn = sqlite3.connect(self.db_file)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
@@ -457,13 +605,13 @@ class StateRecorder:
                 cursor.execute(
                     """SELECT *
                     FROM files
-                    WHERE file_id = ?""",
+                    WHERE file_id = ? AND moved = 0""",
                     (updated_file['old_file_id'],),
                 )
 
                 old_file = cursor.fetchone()
 
-                if old_file['saved_to'] not in current_paths:
+                if old_file is not None and old_file['saved_to'] not in current_paths:
                     course.files.append(File.fromRow(old_file))
 
             if course.files:
@@ -491,19 +639,17 @@ class StateRecorder:
     def _get_saved_files(self, condition: str) -> list[SavedFile]:
         with self._transaction() as cursor:
             cursor.execute(
-                f"""SELECT file_id, saved_to, content_fileurl, content_type, module_modname
+                f"""SELECT saved_to, content_fileurl, content_type, module_modname
                 FROM files WHERE {condition} ORDER BY deleted, file_id DESC;"""
             )
             return [SavedFile(*row) for row in cursor.fetchall()]
 
     @staticmethod
-    def _compare_paths_per_course(
-        stored_courses: list[Course], current_courses: list[Course]
-    ) -> dict[int, _FilesAtSamePath]:
+    def _compare_courses(stored_courses: list[Course], current_courses: list[Course]) -> dict[int, _CourseComparison]:
         "@return: The comparison of each current course that is stored, by the id() of the current course."
         stored_files_of = {course.id: course.files for course in stored_courses}
         return {
-            id(course): _FilesAtSamePath(stored_files_of[course.id], course.files)
+            id(course): _CourseComparison(stored_files_of[course.id], course.files)
             for course in current_courses
             if course.id in stored_files_of
         }
@@ -512,7 +658,7 @@ class StateRecorder:
         self,
         stored_courses: list[Course],
         current_courses: list[Course],
-        files_at_same_path: dict[int, _FilesAtSamePath],
+        comparisons: dict[int, _CourseComparison],
     ) -> list[Course]:
         # returns courses with modified and deleted files
         changed_courses = []
@@ -541,8 +687,9 @@ class StateRecorder:
             # so try to find removed files, that are still exist in storage
             # also find modified files
             changed_course = Course(stored_course.id, stored_course.fullname)
+            comparison = comparisons[id(same_course_in_current)]
             for stored_file in stored_course.files:
-                matching_file = files_at_same_path[id(same_course_in_current)].current_file_of(stored_file)
+                matching_file = comparison.current_file_at_same_path(stored_file)
 
                 if matching_file is not None:
                     # An matching file was found
@@ -556,14 +703,7 @@ class StateRecorder:
                     continue
 
                 # No matching file was found --> file was deleted or moved
-                # check for moved files
-
-                for current_file in same_course_in_current.files:
-                    # Try to find a matching file that was moved
-                    if self.file_was_moved(current_file, stored_file):
-                        matching_file = current_file
-                        # file does still exist
-                        break
+                matching_file = comparison.new_place_of(stored_file)
 
                 if matching_file is None and not self.ignore_deleted(stored_file):
                     # No matching file was found --> file was deleted
@@ -586,7 +726,7 @@ class StateRecorder:
         changed_courses: list[Course],
         stored_courses: list[Course],
         current_courses: list[Course],
-        files_at_same_path: dict[int, _FilesAtSamePath],
+        comparisons: dict[int, _CourseComparison],
     ) -> list[Course]:
         # check for new files
         for current_course in current_courses:
@@ -608,9 +748,7 @@ class StateRecorder:
 
             changed_course = Course(current_course.id, current_course.fullname)
             for current_file in current_course.files:
-                if not files_at_same_path[id(current_course)].is_stored(current_file) and not any(
-                    self.file_was_moved(current_file, stored_file) for stored_file in same_course_in_stored.files
-                ):
+                if comparisons[id(current_course)].is_new(current_file):
                     changed_course.files.append(current_file)
 
             if len(changed_course.files) > 0:
@@ -641,13 +779,13 @@ class StateRecorder:
 
         # first get all stored files (that are not yet deleted)
         stored_courses = self.get_stored_files()
-        files_at_same_path = self._compare_paths_per_course(stored_courses, current_courses)
+        comparisons = self._compare_courses(stored_courses, current_courses)
 
-        changed_courses = self._get_modified_files(stored_courses, current_courses, files_at_same_path)
+        changed_courses = self._get_modified_files(stored_courses, current_courses, comparisons)
         # ----------------------------------------------------------
 
         # check for new files
-        changed_courses = self._get_new_files(changed_courses, stored_courses, current_courses, files_at_same_path)
+        changed_courses = self._get_new_files(changed_courses, stored_courses, current_courses, comparisons)
 
         return changed_courses
 
@@ -773,13 +911,32 @@ class StateRecorder:
         finally:
             conn.close()
 
-    def save_file(self, file: File, course_id: int, course_fullname: str):
+    def save_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
+        "@param moved_file: Set if saved documents can have links to the old path of the file"
         if file.modified:
-            self.modifie_file(file, course_id, course_fullname)
+            self.modifie_file(file, course_id, course_fullname, moved_file)
         elif file.moved:
-            self.move_file(file, course_id, course_fullname)
+            self.move_file(file, course_id, course_fullname, moved_file)
         else:
             self.new_file(file, course_id, course_fullname)
+
+    @staticmethod
+    def _remember_outdated_links(cursor: sqlite3.Cursor, moved_file: MovedFile | None):
+        if moved_file is not None:
+            cursor.execute(
+                'INSERT INTO moves_with_outdated_links (old_path, new_path) VALUES (?, ?);',
+                (moved_file.old_path, moved_file.new_path),
+            )
+
+    def get_moves_with_outdated_links(self) -> list[MovedFile]:
+        "The moves since the links in the saved documents were updated, oldest first."
+        with self._transaction() as cursor:
+            cursor.execute('SELECT old_path, new_path FROM moves_with_outdated_links ORDER BY move_id;')
+            return [MovedFile(*row) for row in cursor.fetchall()]
+
+    def forget_moves_with_outdated_links(self):
+        with self._transaction() as cursor:
+            cursor.execute('DELETE FROM moves_with_outdated_links;')
 
     def get_ids_of_modules_with_logged_view(self) -> set[int]:
         "The course module ids whose page was opened, also if the download failed."
@@ -880,8 +1037,9 @@ class StateRecorder:
                     data,
                 )
 
-    def move_file(self, file: File, course_id: int, course_fullname: str):
+    def move_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         with self._transaction() as cursor:
+            self._remember_outdated_links(cursor, moved_file)
             data_new = {'course_id': course_id, 'course_fullname': course_fullname}
             data_new.update(file.getMap())
 
@@ -894,10 +1052,12 @@ class StateRecorder:
 
                 data_old = {'course_id': course_id, 'course_fullname': course_fullname}
                 data_old.update(file.old_file.getMap())
+                # Without a new path, nothing changed for the user.
+                data_old['notified'] = 1 if file.saved_to == file.old_file.saved_to else 0
 
                 cursor.execute(
                     """UPDATE files
-                SET notified = 0, moved = 1
+                SET notified = :notified, moved = 1
                 WHERE file_id = :file_id;
                 """,
                     data_old,
@@ -908,8 +1068,9 @@ class StateRecorder:
                 data_new.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
                 cursor.execute(File.INSERT, data_new)
 
-    def modifie_file(self, file: File, course_id: int, course_fullname: str):
+    def modifie_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         with self._transaction() as cursor:
+            self._remember_outdated_links(cursor, moved_file)
             data_new = {'course_id': course_id, 'course_fullname': course_fullname}
             data_new.update(file.getMap())
 

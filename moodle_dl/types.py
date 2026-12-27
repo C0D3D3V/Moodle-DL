@@ -301,8 +301,6 @@ class MoodleDlOpts:
 
 @dataclass(frozen=True)
 class MovedFile:
-    # The database entry of the file at its old path
-    file_id: int
     old_path: str
     new_path: str
 

@@ -1,5 +1,7 @@
 """A failed task deletes only files it created itself."""
 
+import sqlite3
+
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
 from moodle_dl.utils import PathTools
@@ -45,24 +47,24 @@ def test_failed_download_leaves_no_incomplete_file(workdir, fake_moodle):
     assert changed_files(StateRecorder(config, opts).get_stored_files()) == []
 
 
-def test_moved_file_is_not_deleted_by_a_later_error(workdir, fake_moodle, monkeypatch):
+def test_moved_file_is_back_at_its_old_path_after_an_error(workdir, fake_moodle, monkeypatch):
     url = fake_moodle.add_file('42/mod_resource/content/1/notes.pdf', PDF)
     module = resource_module(501, 'Notes', url, 'notes.pdf', len(PDF), 1)
     add_module(fake_moodle, module)
     config, opts = load_configured(workdir, fake_moodle)
     sync(config, opts)
     add_module(fake_moodle, module, section_name='Introduction')
-    move_old_file = Task.move_old_file
 
-    def fail_after_the_move(task):
-        move_old_file(task)
-        raise OSError('database is locked')
+    def fail(*_):
+        raise sqlite3.OperationalError('database is locked')
 
-    monkeypatch.setattr(Task, 'move_old_file', fail_after_the_move)
+    monkeypatch.setattr(StateRecorder, 'move_file', fail)
 
-    sync(config, opts)
+    _, failed = sync(config, opts)
 
-    (notes,) = workdir.rglob('notes.pdf')
+    assert len(failed) == 1
+    (notes,) = workdir.rglob('notes*.pdf')
+    assert notes.parent.name == 'Week 1'
     assert notes.read_bytes() == PDF
 
 

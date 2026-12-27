@@ -6,7 +6,6 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
@@ -36,7 +35,7 @@ _BOOK_CHAPTER = re.compile(r'\d+/mod_book/chapter/\d+/index\.html')
 @dataclass(frozen=True)
 class _Document:
     path: str
-    # Its relative addresses start here. It is another folder than that of path if the document was just moved.
+    # Its relative addresses start here. It is another folder than that of path if the document was moved.
     old_folder: str
     # Moodle writes the addresses in book chapters relative to this URL, empty for all other documents.
     base_url: str
@@ -49,11 +48,11 @@ class LocalLinks:
     by older versions.
     """
 
-    def __init__(self, database: StateRecorder, moved_files: Iterable[MovedFile]):
-        "@param moved_files: The files that got another path since this sync"
+    def __init__(self, database: StateRecorder):
         self._database = database
-        self._moves = {move.file_id: move for move in moved_files}
-        self._new_paths = {_absolute(move.old_path): _absolute(move.new_path) for move in self._moves.values()}
+        # From the path that the addresses in the documents know to the current one
+        self._new_paths = join_moves(database.get_moves_with_outdated_links())
+        self._old_paths = {new_path: old_path for old_path, new_path in self._new_paths.items()}
         self._copies: dict[PluginFile, list[str]] | None = None
         self._areas_of_copies: set[tuple[str, ...]] | None = None
 
@@ -67,6 +66,8 @@ class LocalLinks:
                 logging.debug('%r is not there anymore', document.path)
             except (OSError, ValueError) as err:
                 logging.warning('The addresses in %r could not be changed to local files: %s', document.path, err)
+        if self._new_paths:
+            self._database.forget_moves_with_outdated_links()
         return changed
 
     def _load_documents(self) -> list[_Document]:
@@ -78,16 +79,10 @@ class LocalLinks:
                 if chapter is None or not _BOOK_CHAPTER.fullmatch(chapter.path):
                     continue
                 base_url = f'https://{chapter.site}/pluginfile.php/{chapter.path}'
-            path = self._path_now(row)
-            document = _Document(path, os.path.dirname(_absolute(row.saved_to)), base_url)
-            if path not in documents or document.old_folder != os.path.dirname(path):
-                documents[path] = document
+            path = absolute_path(row.saved_to)
+            old_folder = os.path.dirname(self._old_paths.get(path, path))
+            documents.setdefault(path, _Document(path, old_folder, base_url))
         return list(documents.values())
-
-    def _path_now(self, row: SavedFile) -> str:
-        "The database does not know the new path of a file that was only moved."
-        move = self._moves.get(row.file_id)
-        return _absolute(move.new_path if move is not None and move.old_path == row.saved_to else row.saved_to)
 
     def _update(self, document: _Document) -> bool:
         with open(_path_for_access(document.path), 'rb') as file:
@@ -158,7 +153,7 @@ class LocalLinks:
         paths_of_files: dict[PluginFile, list[str]] = {}
         contents_of_paths: dict[str, set] = {}
         for row in self._database.get_current_files():
-            path = self._path_now(row)
+            path = absolute_path(row.saved_to)
             moodle_file = _listed_file(row)
             contents_of_paths.setdefault(path, set()).add(moodle_file or (row.content_type, row.content_fileurl))
             if moodle_file is not None:
@@ -169,6 +164,24 @@ class LocalLinks:
             moodle_file: [path for path in paths if len(contents_of_paths[path]) == 1]
             for moodle_file, paths in paths_of_files.items()
         }
+
+
+def join_moves(moves: list[MovedFile]) -> dict[str, str]:
+    """
+    @param moves: Oldest first. A file can have moved several times, and another file can have taken an old path.
+    @return: The current path of each file by its path before the first move
+    """
+    first_path_of: dict[str, str] = {}
+    new_paths: dict[str, str] = {}
+    for move in moves:
+        old_path, new_path = absolute_path(move.old_path), absolute_path(move.new_path)
+        if old_path not in first_path_of and old_path in new_paths:
+            # This file came to the path after another one had left it, so no address in a document means it.
+            continue
+        first_path = first_path_of.pop(old_path, old_path)
+        new_paths[first_path] = new_path
+        first_path_of[new_path] = first_path
+    return new_paths
 
 
 def _listed_file(row: SavedFile) -> PluginFile | None:
@@ -199,7 +212,7 @@ def _encoded_relative_address(target: str, folder: str, fragment: str) -> str | 
 _LONG_PATH_PREFIX = '\\\\?\\'
 
 
-def _absolute(path: str) -> str:
+def absolute_path(path: str) -> str:
     # The prefix is set only for runs with --max-path-length-workaround, but the database keeps the paths of all runs.
     return os.path.abspath(path.removeprefix(_LONG_PATH_PREFIX))
 

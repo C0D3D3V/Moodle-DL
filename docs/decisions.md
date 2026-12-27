@@ -4,6 +4,25 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: A file has moved only if it is gone from its old place
+
+A stored file explains at most one current file, and only if Moodle no longer lists it at its old path. The address on
+Moodle decides first, because it stays when an activity changes its section or the section its name. Then the place
+inside the activity decides. Without both, size and time must be equal, the name or the activity must be the same, and
+exactly one file on each side may fit. A second download costs little, but a wrong match hides a new file for good.
+Files that arrive together often have the same time, and the calls for forums and calendars list only what is new, so
+similar size and time alone rule nothing in. Links are the exception: one that is already stored in the course is not
+downloaded a second time for another description.
+
+A move is stored right after the file moved on disk, and undone on disk if it can not be stored. If the file can not
+be moved, for example because it is open on Windows, the task fails and the next run tries again. This rules out a
+second copy next to a blocked one. The old file is touched only if no other database entry has the same path. Archives
+of older versions, where the move is missing in the database, are repaired when the file is found at its new path with
+the size and time Moodle lists. Copies that older versions downloaded twice stay, because nothing is deleted unasked.
+
+Links in saved pages are updated at the end of a run. The moves they still lack are kept in the table
+`moves_with_outdated_links` until then, so an interrupted run leaves no broken links.
+
 ## 2026-12-27: Saved pages lead to the downloaded files
 
 Moodle's addresses in a saved page need the token, so they show nothing in a browser. At the end of every download

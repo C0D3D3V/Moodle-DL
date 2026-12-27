@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.local_links import LocalLinks
+from moodle_dl.downloader.old_versions import OldVersions
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
 from moodle_dl.utils import calc_speed, format_bytes, format_speed
@@ -28,21 +29,23 @@ class DownloadService:
         Task.CHUNK_SIZE = self.opts.download_chunk_size
         dl_options = self.config.get_download_options(self.opts)
         thread_pool = ThreadPoolExecutor(max_workers=self.opts.max_parallel_yt_dlp)
+        old_versions = OldVersions(self.database)
         all_tasks = []
         for course in self.courses:
             for course_file in course.files:
                 if course_file.deleted is False:
-                    all_tasks.append(
-                        Task(
-                            task_id=self.status.files_to_download,
-                            file=course_file,
-                            course=course,
-                            options=dl_options,
-                            thread_pool=thread_pool,
-                            callback=self.status_callback,
-                        )
+                    task = Task(
+                        task_id=self.status.files_to_download,
+                        file=course_file,
+                        course=course,
+                        options=dl_options,
+                        thread_pool=thread_pool,
+                        callback=self.status_callback,
+                        old_versions=old_versions,
                     )
-                    self.status.bytes_to_download += course_file.content_filesize
+                    all_tasks.append(task)
+                    if not task.is_local_move:
+                        self.status.bytes_to_download += course_file.content_filesize
                     self.status.files_to_download += 1
         if self.status.files_to_download > 0:
             logging.info('Download queue contains %d tasks', self.status.files_to_download)
@@ -60,7 +63,7 @@ class DownloadService:
                 if task.file.view_logging_mod is not None and not task.file.moved:
                     self.database.finish_logged_view(task.file)
                 else:
-                    self.database.save_file(task.file, task.course.id, task.course.fullname)
+                    self.database.save_file(task.file, task.course.id, task.course.fullname, task.moved_file)
                 self.status.files_downloaded += 1
             elif event == DlEvent.WILL_LOG_VIEW:
                 self.database.start_logged_view(task.file, task.course.id, task.course.fullname)
@@ -100,9 +103,8 @@ class DownloadService:
         status_logger_task.cancel()
 
     def _link_documents_to_local_files(self):
-        moved_files = [task.moved_file for task in self.all_tasks if task.moved_file is not None]
         try:
-            changed = LocalLinks(self.database, moved_files).update_documents()
+            changed = LocalLinks(self.database).update_documents()
         except Exception as err:
             # The downloads are complete, and the next run tries again.
             logging.error('The saved pages could not be linked to the downloaded files: %r', err)
