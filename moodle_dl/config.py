@@ -173,15 +173,19 @@ class ConfigHelper:
         return self.get_property_or('download_public_course_ids', [])
 
     def get_token(self) -> str:
-        # return a stored token
+        "Return the stored token. Censors it in all logs, because the address of every download contains it."
         try:
-            return self.get_property('token')
+            token = self.get_property('token')
         except ValueError:
             raise ValueError('Not yet configured!') from None
+        censor_in_logs(str(token or ''))
+        return token
 
     def get_privatetoken(self) -> str:
-        # return a stored privatetoken
-        return self.get_property_or('privatetoken', None)
+        "Return the stored private token. Censors it in all logs."
+        privatetoken = self.get_property_or('privatetoken', None)
+        censor_in_logs(str(privatetoken or ''))
+        return privatetoken
 
     def get_moodle_URL(self) -> MoodleURL:
         moodle_domain = self.get_moodle_domain()

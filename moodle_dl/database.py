@@ -1,4 +1,6 @@
 import logging
+import os
+import re
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
@@ -7,7 +9,7 @@ from sqlite3 import Error
 from typing import NamedTuple
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.moodle.pluginfile import parse_pluginfile_url
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, parse_pluginfile_url
 from moodle_dl.types import Course, File, MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
 
@@ -94,8 +96,13 @@ class _FilesAtSamePath:
 
 def _moodle_path(file: File) -> str | None:
     # Without the site, because its address can change.
-    moodle_file = parse_pluginfile_url(file.content_fileurl) if isinstance(file.content_fileurl, str) else None
+    moodle_file = parse_pluginfile_url(file.content_fileurl)
     return moodle_file.path if moodle_file is not None else None
+
+
+def _module_with_link(link: File) -> str:
+    "The prefix only tells how the link is downloaded, for example `cookie_mod-description-label`."
+    return re.sub(r'^(url|index_mod|cookie_mod)-description-', '', link.module_modname)
 
 
 class StateRecorder:
@@ -283,6 +290,7 @@ class StateRecorder:
             and (
                 file1.module_modname.startswith(file2.module_modname)
                 or file2.module_modname.startswith(file1.module_modname)
+                or _module_with_link(file1) == _module_with_link(file2)
             )
         ):
             # stop redownloading old description urls. Sorry the  module_modname structure has changed
@@ -343,7 +351,11 @@ class StateRecorder:
             # But useless if description-links in the course must be unique anyway
         ):
             return True
-        return False
+
+        # Moodle gives neither size nor time of an embedded file, so without the address all would look the same.
+        return file1.content_type == file2.content_type == EMBEDDED_FILE_TYPE and _moodle_path(file1) != _moodle_path(
+            file2
+        )
 
     @staticmethod
     def files_are_moveable(file1: File, file2: File) -> bool:
@@ -420,6 +432,21 @@ class StateRecorder:
 
         conn.close()
         return stored_courses
+
+    def get_deleted_moodle_files_on_disk(self) -> list[Course]:
+        "Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk."
+        courses: dict[int, Course] = {}
+        with self._transaction() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute(
+                """SELECT * FROM files
+                WHERE deleted = 1 AND modified = 0 AND moved = 0 AND content_fileurl LIKE '%pluginfile.php%';"""
+            )
+            for row in cursor.fetchall():
+                if os.path.isfile(row['saved_to']):
+                    course = courses.setdefault(row['course_id'], Course(row['course_id'], row['course_fullname']))
+                    course.files.append(File.fromRow(row))
+        return list(courses.values())
 
     def get_old_files(self) -> list[Course]:
         # get the replaced files, except those that are still the current file under a new name
@@ -836,7 +863,8 @@ class StateRecorder:
             data = {'course_id': course_id, 'course_fullname': course_fullname}
             data.update(file.getMap())
 
-            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
+            # An embedded file that does not exist on Moodle has no path and is no news.
+            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0 if file.saved_to else 1})
 
             cursor.execute(File.INSERT, data)
 
@@ -924,10 +952,11 @@ class StateRecorder:
 
                 data_old = {'course_id': course_id, 'course_fullname': course_fullname}
                 data_old.update(file.old_file.getMap())
+                data_old['notified'] = 0 if file.saved_to else 1
 
                 cursor.execute(
                     """UPDATE files
-                SET notified = 0, modified = 1,
+                SET notified = :notified, modified = 1,
                 saved_to = :saved_to
                 WHERE file_id = :file_id;
                 """,

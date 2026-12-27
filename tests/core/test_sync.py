@@ -7,10 +7,11 @@ import threading
 import pytest
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.logging_setup import censor
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import DownloadStatus, File
 from tests.conftest import changed_files, load_configured, sync
-from tests.fake_moodle import resource_module, section
+from tests.fake_moodle import TOKEN, resource_module, section
 
 PDF = b'%PDF-1.4 lecture slides\n'
 
@@ -193,3 +194,17 @@ def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fa
     assert failed == []
     (toc_path,) = workdir.rglob('Table of Contents.html')
     assert 'Chapter ?' in toc_path.read_text(encoding='utf-8')
+
+
+def test_failed_download_does_not_show_the_token(workdir, fake_moodle):
+    missing = f'{fake_moodle.base_url}webservice/pluginfile.php/1/mod_resource/content/0/a.pdf'
+    module = resource_module(501, 'Slides', missing, 'a.pdf', 7, 1_700_000_000)
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
+    config, opts = load_configured(workdir, fake_moodle)
+
+    _, (failed_task,) = sync(config, opts)
+
+    assert failed_task.status.get_error_text() == 'Moodle answered with HTTP status 404 NOT FOUND'
+    url = failed_task.add_token_to_url(missing)
+    assert TOKEN in url
+    assert TOKEN not in censor(url)

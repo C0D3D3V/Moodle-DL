@@ -8,12 +8,14 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.moodle.embedded_files import match_embedded_files_with_archive
 from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
     get_all_mods_classes,
     get_mod_plurals,
 )
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.view_logging import (
@@ -152,7 +154,7 @@ class MoodleService:
         database.restore_reappeared_activities(
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
-        changes = database.changes_of_new_version(courses)
+        changes = match_embedded_files_with_archive(database.changes_of_new_version(courses), database)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(
@@ -249,6 +251,13 @@ class MoodleService:
                             and file.content_type == 'description'
                             and file.content_filename != 'Forum intro'
                         )
+                    )
+                    # An embedded file belongs to its text. Forum posts and pages are saved with every setting
+                    and (
+                        file.content_type != EMBEDDED_FILE_TYPE
+                        or download_descriptions
+                        or download_links_in_descriptions
+                        or file.module_modname.endswith(('forum', 'page'))
                     )
                     # Filter Files that requiere a Cookie
                     and (

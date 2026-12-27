@@ -38,7 +38,6 @@ class FolderMod(MoodleMod):
                         'filepath': '/',
                         'description': folder_intro,
                         'timemodified': folder_time_modified,
-                        'filter_urls_during_search_containing': ['/mod_folder/intro'],
                         'type': 'description',
                     }
                 )

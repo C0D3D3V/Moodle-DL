@@ -29,6 +29,7 @@ from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
 from moodle_dl.types import (
     Course,
@@ -781,6 +782,19 @@ class Task:
         async with aiofiles.open(self.file.saved_to, "wb") as target_file:
             await target_file.write(data)
 
+    async def _download_moodle_file(self):
+        logging.debug('[%d] Downloading %s', self.task_id, self.file.content_fileurl)
+        try:
+            await self.download_url(self.add_token_to_url(self.file.content_fileurl), self.file.saved_to)
+        except aiohttp.ClientResponseError as err:
+            if err.status != 404 or self.file.content_type != EMBEDDED_FILE_TYPE:
+                # The text of the original error contains the address with the token.
+                raise RuntimeError(f'Moodle answered with HTTP status {err.status} {err.message}') from None
+            # Like a broken link. Reporting it as a failure in every run would help nobody.
+            logging.info('[%d] %r in %r does not exist', self.task_id, self.filename, self.file.module_name)
+            self._remove_created_file(self.file.saved_to)
+            self.file.saved_to = ''
+
     async def run(self):
         if self.status.state != TaskState.INIT:
             logging.debug('[%d] Task was already started', self.task_id)
@@ -848,10 +862,7 @@ class Task:
                 await self.create_data_url_file()
 
             else:
-                url_to_download = self.file.content_fileurl
-                logging.debug('[%d] Downloading %s', self.task_id, url_to_download)
-                url_to_download = self.add_token_to_url(self.file.content_fileurl)
-                await self.download_url(url_to_download, self.file.saved_to)
+                await self._download_moodle_file()
 
             logging.debug('[%d] Download finished', self.task_id)
             self.report_success()

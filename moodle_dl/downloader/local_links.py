@@ -12,18 +12,8 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from moodle_dl.database import SavedFile, StateRecorder
 from moodle_dl.downloader.address_replacer import replace_addresses_in_html, replace_addresses_in_markdown
-from moodle_dl.moodle.pluginfile import PluginFile, parse_pluginfile_url
+from moodle_dl.moodle.pluginfile import PluginFile, find_copied_file, parse_pluginfile_url
 from moodle_dl.types import MovedFile
-
-# Files that Moodle lists for an activity. They are downloaded with the token. Everything else at the address of a
-# file, like a link in a text or a URL activity, can be a shortcut or an error message of Moodle.
-_LISTED_FILE_TYPES = frozenset(
-    (
-        'file assign_file book_file database_file database_introfile folder_file forum_file forum_introfile lesson_file'
-        ' lesson_introfile page_file quiz_file quiz_introfile submission_file workshop_file workshop_introfile'
-    ).split()
-)
-_MODULES_WITHOUT_LISTED_FILES = ('url', 'index_mod', 'cookie_mod')
 
 # Context id, component and file area at the beginning of the path of a file
 _FILE_AREA_IN_TEXT = re.compile(
@@ -159,7 +149,7 @@ class LocalLinks:
         contents_of_paths: dict[str, set] = {}
         for row in self._database.get_current_files():
             path = self._path_now(row)
-            moodle_file = _listed_file(row)
+            moodle_file = find_copied_file(row)
             contents_of_paths.setdefault(path, set()).add(moodle_file or (row.content_type, row.content_fileurl))
             if moodle_file is not None:
                 paths_of_files.setdefault(moodle_file, []).append(path)
@@ -169,12 +159,6 @@ class LocalLinks:
             moodle_file: [path for path in paths if len(contents_of_paths[path]) == 1]
             for moodle_file, paths in paths_of_files.items()
         }
-
-
-def _listed_file(row: SavedFile) -> PluginFile | None:
-    if row.content_type not in _LISTED_FILE_TYPES or row.module_modname.startswith(_MODULES_WITHOUT_LISTED_FILES):
-        return None
-    return parse_pluginfile_url(row.content_fileurl)
 
 
 def _relative_target(scheme: str, host: str, path: str, folder: str) -> str | None:

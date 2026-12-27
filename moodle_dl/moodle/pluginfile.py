@@ -2,9 +2,41 @@
 
 import re
 from dataclasses import dataclass
-from urllib.parse import parse_qs, unquote, urlsplit
+from typing import Protocol
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
-_PLUGINFILE_PATH = re.compile(r'(?P<site_path>.*?)/(?:webservice/)?pluginfile\.php(?P<arguments>/.*)?', re.DOTALL)
+# The first folder after tokenpluginfile.php is the personal key of a user.
+_PLUGINFILE_PATH = re.compile(
+    r'(?P<site_path>.*?)/(?:(?:webservice/)?pluginfile\.php|tokenpluginfile\.php(?P<user_key>/[^/]*)?)'
+    r'(?P<arguments>/.*)?',
+    re.DOTALL,
+)
+
+# A file that is shown or linked in a text of Moodle and that no activity lists.
+EMBEDDED_FILE_TYPE = 'embedded_file'
+
+# Files that are downloaded with the token. Everything else at the address of a file, like a link in a text or a URL
+# activity, can be a shortcut or an error message of Moodle.
+FILE_TYPES_OF_COPIES = (
+    EMBEDDED_FILE_TYPE,
+    'file',
+    'assign_file',
+    'book_file',
+    'database_file',
+    'database_introfile',
+    'folder_file',
+    'forum_file',
+    'forum_introfile',
+    'lesson_file',
+    'lesson_introfile',
+    'page_file',
+    'quiz_file',
+    'quiz_introfile',
+    'submission_file',
+    'workshop_file',
+    'workshop_introfile',
+)
+_MODULES_WITHOUT_COPIES = ('url', 'index_mod', 'cookie_mod')
 
 # Here the number before the path is a revision that only prevents caching. Moodle ignores it (`*_pluginfile()` in
 # mod/*/lib.php of 4.5), and the content of a page has another one than its list of files.
@@ -23,9 +55,42 @@ class PluginFile:
     path: str
 
 
+class FileEntry(Protocol):
+    "What a file of a sync and an entry of the database have in common."
+
+    content_fileurl: str
+    content_type: str
+    module_modname: str
+
+
+def find_copied_file(entry: FileEntry) -> PluginFile | None:
+    "@return: The file of Moodle whose content is downloaded for the entry, None if it is not certain."
+    if entry.content_type not in FILE_TYPES_OF_COPIES or entry.module_modname.startswith(_MODULES_WITHOUT_COPIES):
+        return None
+    return parse_pluginfile_url(entry.content_fileurl)
+
+
+def build_download_url(site_url: str, address: str) -> str | None:
+    """
+    Only webservice/pluginfile.php accepts the token.
+    @param site_url: The configured address of Moodle with a slash at the end
+    @param address: Any address of a file on this site
+    @return: The address for a download with the token, None if the address is no file.
+    """
+    file = parse_pluginfile_url(address)
+    # A client resolves dots, so the token could reach another application on the same host.
+    if file is None or not {'.', '..'}.isdisjoint(file.path.split('/')):
+        return None
+    script = f'{site_url}webservice/pluginfile.php'
+    passes_path_as_parameter = urlsplit(address).path.endswith('.php')
+    if passes_path_as_parameter:
+        return f'{script}?{urlencode({"file": f"/{file.path}"})}'
+    return f'{script}/{quote(file.path)}'
+
+
 def parse_pluginfile_url(url: str) -> PluginFile | None:
     "@return: None if the address does not belong to a file that Moodle stores."
-    if 'pluginfile.php' not in url:
+    if not isinstance(url, str) or 'pluginfile.php' not in url:
         return None
     try:
         parts = urlsplit(url)

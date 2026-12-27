@@ -178,7 +178,6 @@ class LessonMod(MoodleMod):
                     'filepath': '/',
                     'timemodified': completed,
                     'html': lesson_html,
-                    'filter_urls_during_search_containing': ['/mod_lesson/page_contents/'],
                     'type': 'html',
                     'no_search_for_urls': True,
                 }

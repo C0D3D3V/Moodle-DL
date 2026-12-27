@@ -49,7 +49,6 @@ class PageMod(MoodleMod):
                         'filename': page_name,
                         'filepath': '/',
                         'html': page_content,
-                        'filter_urls_during_search_containing': ['/mod_page/content/'],
                         'no_hash': True,
                         'type': 'html',
                         'timemodified': page.get('timemodified', 0),
