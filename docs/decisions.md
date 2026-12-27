@@ -18,8 +18,8 @@ runs that rewrite `config.json` by themselves.
 Each channel is called on its own. The changes count as sent as soon as one remote channel worked, so
 working channels never repeat a message because another one is broken. If every configured remote channel
 fails, the changes stay pending for the next run. The same holds inside a channel: it only counts as failed
-if none of its webhooks or messages got through, and what was lost is reported. This rules out a retry per channel until the database
-stores the state per channel.
+if none of its webhooks or messages got through, and what was lost is reported. This rules out a retry per
+channel until the database stores the state per channel.
 
 ## 2026-12-27: Downloads that log a view are an explicit opt in
 

@@ -9,6 +9,12 @@ This page lists the options by hand. It does not yet cover every key the code re
 - To generate a new token use `moodle-dl -nt`
 - To initiate the configuration use `moodle-dl -i`
 
+## If config.json cannot be read
+
+A typing mistake in `config.json` makes the whole file unreadable. The next time Moodle-DL saves settings, it first
+copies that file to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
+repair it and rename it back, or delete it.
+
 ## Settings that also exist as a command line flag
 
 The GUI saves these settings in `config.json`, and they apply to every run: GUI, command line, cron and Docker.
