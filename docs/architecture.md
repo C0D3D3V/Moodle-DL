@@ -15,7 +15,8 @@ moodle_dl/
   config_migrations.py    L0  moves renamed config keys to their current place when config.json is loaded
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
   logging_setup.py        L0  log handlers, verbosity, censoring of secrets in everything that is logged
-  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5), change detection
+  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
+  file_comparison.py      L1  which files of a course are the same, changed, moved or new
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
@@ -65,8 +66,9 @@ wizards.
 3. `DownloadService` creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
    writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
-   program. A moved file only changes its place on disk. Every finished task is saved to the database. At the end, addresses in saved HTML and Markdown
-   files are pointed to the downloaded copies (`local_links.py`).
+   program. A moved file only changes its place on disk. Every finished task is saved to the database. At
+   the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
+   (`local_links.py`).
 4. Notifications for the changes and the failed tasks; process lock released.
 
 The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a

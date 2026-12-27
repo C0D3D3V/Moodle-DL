@@ -124,6 +124,7 @@ source_modules = [
     "moodle_dl.config_migrations",
     "moodle_dl.database",
     "moodle_dl.downloader",
+    "moodle_dl.file_comparison",
     "moodle_dl.logging_setup",
     "moodle_dl.moodle",
     "moodle_dl.notifications",
