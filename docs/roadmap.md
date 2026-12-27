@@ -13,8 +13,8 @@ Status legend: done · in progress · open.
 T-000 (done 2026-10-23) evaluated which further features help students most; the ranking and its
 sources are summarised in [gaps.md](gaps.md) G14 and G15 and in the ticket order below.
 
-1. **Fixes found by T-000:** done. No request logs a view without an opt in (T-038), and settings saved in
-   the GUI reach every run (T-037).
+1. **Fixes found by T-000:** done. No page request logs a view without an opt in (T-038; submissions and
+   lessons follow in T-065), and settings saved in the GUI reach every run (T-037).
 2. **T-035 Local Moodle test instance:** a Docker Moodle with seeded data and snapshots, so agents can
    research and test against a real Moodle.
 3. **M1 Robust core:** T-001 (core session and operations), then **T-025 login exactly like the Moodle

@@ -27,6 +27,9 @@ off by default:
   Missing Files in the GUI. Each try can log another view.
 - If an option is off, the log names the activities that were skipped.
 
+Two other options also log a view, without a cookie and on every run: `download_submissions` (feedback viewed) and
+`download_lessons` (lesson page viewed). Both are off by default.
+
 ## Your own cookies
 
 If you would like to set a cookie for other sites you can extend this `Cookies.txt` or create your own.

@@ -14,7 +14,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 
 | # | Gap | Kind | Impact | Estimate | Tickets |
 |---|---|---|---|---:|---|
-| G14 | Read only rule | guard | high | 3 to 5 h | T-004, T-062 |
+| G14 | Read only rule | guard | high | 7 to 13 h | T-065, T-004, T-062 |
 | G1 | One core for all front ends | architecture | blocks MCP and the GUI expansion | 25 to 40 h | T-001, T-002 |
 | G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-030 |
 | G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023, T-050 |
@@ -34,7 +34,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Done:** no request opens a Moodle page that logs a view ([AGENTS.md](../AGENTS.md) section 1), checked
   for every request and redirect. `lti`, `kalvidres` and `helixmedia` need one, so each is an opt in that is
   off by default and opens the page once.
-- **Missing:** a check of the web service functions (T-004). Several functions typed `read` in
+- **Missing:** with `download_submissions` and `download_lessons` (both off by default) every sync calls
+  `mod_assign_get_submission_status` and `mod_lesson_get_page_data`, which log that feedback or a page was
+  viewed (T-065). A check of the web service functions (T-004). Several functions typed `read` in
   `db/services.php` also log views, so a check by type alone is not enough. A view free LTI launch (T-062).
 - **Limit:** redirects inside yt-dlp's optional `curl_cffi` client are not checked, only the first URL.
 - **Evidence:** `moodle_dl/moodle/page_guard.py`, `tests/core/test_view_logging.py`.
