@@ -2,6 +2,7 @@ import asyncio
 import logging
 import math
 from abc import ABCMeta, abstractmethod
+from collections.abc import Callable
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
@@ -88,9 +89,16 @@ class MoodleMod(metaclass=ABCMeta):
         """
         Fetches the mod entries for all courses
         @return: Dictionary of all course modules of that mod type, indexed by course id, then course module id.
-            A module of which something could not be read has 'is_incomplete' set, so that the stored files that are
-            missing in the result do not count as deleted.
+            If something of a module could not be read, call add_unread_part() for it.
         """
+
+    @staticmethod
+    def add_unread_part(module: dict, contains: Callable[[File], bool]):
+        """
+        The stored files of the module for which contains() is true do not count as deleted if they are missing in the
+        result. Name only what the refused call would have listed, because Moodle can refuse it for good.
+        """
+        module.setdefault('unread_parts', []).append(contains)
 
     @staticmethod
     def set_props_of_file(file_dict: dict, **props):

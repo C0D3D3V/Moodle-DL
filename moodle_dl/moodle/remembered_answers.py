@@ -6,6 +6,7 @@ import logging
 import sqlite3
 import time
 from collections.abc import Callable, Collection, Mapping
+from typing import NamedTuple
 
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.moodle.activity_updates import fetch_activity_updates
@@ -28,6 +29,12 @@ class ActivityNotReadError(Exception):
         "@param error_code: The error code with which Moodle rejected the call, empty for other reasons"
         super().__init__(message)
         self.error_code = error_code
+
+
+class Reading(NamedTuple):
+    selection: dict
+    # False if the activity may have changed since, but Moodle refused a new answer.
+    is_up_to_date: bool
 
 
 class RememberedAnswers:
@@ -92,15 +99,16 @@ class RememberedAnswers:
         data: Mapping[str, object],
         select: Callable[[dict], dict],
         can_change_unreported: Callable[[dict], bool] = lambda _selection: False,
-    ) -> dict:
+    ) -> Reading:
         """
         @param module_id: The course module id of the activity
         @param select: Picks what is needed from an answer, and only that is stored. It must return its own result
             unchanged. An answer that was stored with another selection is fetched again.
         @param can_change_unreported: Whether an answer has to be fetched again on the next sync, although Moodle
             reports no change. Only allowed for answers whose call logs no view.
-        @return: The selection from the remembered answer if that is up to date or if Moodle rejects the call,
+        @return: The selection from the remembered answer if that is up to date or if the call fails,
             otherwise from a new one
+        @raise ConnectionError: Moodle does not answer, and there is no remembered answer
         @raise ActivityNotReadError: Moodle rejects the call or sends a damaged answer, and there is no remembered one
         """
         request = json.dumps([function, data], sort_keys=True)
@@ -112,19 +120,21 @@ class RememberedAnswers:
         remembered = stored.answer if stored is not None and _is_selection(stored.answer, select) else None
         self._used_answers.add((module_id, request))
         if remembered is not None and not stored.must_be_fetched_again:
-            return remembered
+            return Reading(remembered, is_up_to_date=True)
 
         try:
             answer, server_time = await self.client.async_post_with_server_time(function, dict(data))
             if not isinstance(answer, dict):
                 raise RequestRejectedError(f'Moodle answered {function} with something else than an object.')
             selection = select(answer)
-        except RequestRejectedError as err:
+        except (RequestRejectedError, ConnectionError) as err:
             if remembered is None:
+                if isinstance(err, ConnectionError):
+                    raise
                 raise ActivityNotReadError(str(err), err.error_code) from err
             logging.debug('The last answer of %s for activity %d is used again: %s', function, module_id, err)
-            self._activities_with_refused_calls.add(activity_name)
-            return remembered
+            self._activities_with_refused_calls.add(str(activity_name))
+            return Reading(remembered, is_up_to_date=False)
 
         try:
             await self._run_in_store(
@@ -137,12 +147,12 @@ class RememberedAnswers:
             )
         except sqlite3.Error as err:
             logging.warning('An answer for "%s" is not remembered and is fetched again: %s', activity_name, err)
-        return selection
+        return Reading(selection, is_up_to_date=True)
 
     async def finish_sync(self) -> None:
         if self._activities_with_refused_calls:
             logging.info(
-                'Moodle refuses to show the current state of these activities, so the last known one is kept: %s',
+                'Moodle did not send the current state of these activities, so the last known one is kept: %s',
                 ', '.join(sorted(self._activities_with_refused_calls)),
             )
         try:

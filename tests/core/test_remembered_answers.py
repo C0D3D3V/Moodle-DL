@@ -550,3 +550,249 @@ def test_without_the_options_no_table_is_created(workdir, site):
     sync(config, opts)
 
     assert not AnswerStore(StateRecorder(config, opts).db_file, '', 0).exists()
+
+
+def refuse_pages(site, *page_ids):
+    "@return: What answered before"
+    page_data = site.ws[PAGE_DATA]
+
+    def answer(form):
+        if int(form['pageid']) in page_ids:
+            return moodle_error('dmlreadexception', 'refused')
+        return page_data(form) if callable(page_data) else page_data
+
+    site.ws[PAGE_DATA] = answer
+    return page_data
+
+
+def test_lesson_grows_while_another_page_is_still_refused(config_and_opts, site, workdir, caplog):
+    set_lesson(site, {1: 'First page', 2: 'Second page', 3: 'Third page'})
+    page_data = refuse_pages(site, 2, 3)
+    with caplog.at_level(logging.INFO):
+        sync(*config_and_opts)
+    site.ws[PAGE_DATA] = page_data
+    refuse_pages(site, 3)
+
+    sync(*config_and_opts)
+    unchanged, _ = sync(*config_and_opts)
+
+    assert 'Moodle does not show 2 of 3 pages of the lesson "Vectors"' in caplog.text
+    assert 'Second page' in text_of(workdir, 'Vectors.html')
+    assert changed_files(unchanged) == []
+
+
+def test_corrected_page_arrives_while_a_new_page_is_refused(config_and_opts, site, workdir):
+    sync(*config_and_opts)
+    set_lesson(site, {1: 'Corrected page', 2: 'Second page', 3: 'Third page'}, modified_at=GRADED_AT + 100)
+    site.report_change(LESSON, 'pages')
+    page_data = refuse_pages(site, 3)
+    sync(*config_and_opts)
+    text_while_refused = text_of(workdir, 'Vectors.html')
+    site.ws[PAGE_DATA] = page_data
+
+    sync(*config_and_opts)
+
+    assert 'Corrected page' in text_while_refused
+    assert 'Third page' in text_of(workdir, 'Vectors.html')
+
+
+def test_changed_cluster_that_is_refused_arrives_later(config_and_opts, site, workdir):
+    def answer_with_question_of_the_cluster(text):
+        site.ws[PAGE_DATA] = lambda _form: {'page': {'id': 9, 'timemodified': GRADED_AT}, 'pagecontent': text}
+
+    answer_with_question_of_the_cluster('Old question')
+    sync(*config_and_opts)
+    site.ws[USER_ATTEMPT]['answerpages'][1]['page']['timemodified'] = GRADED_AT + 100
+    site.report_change(LESSON, 'pages')
+    site.ws[PAGE_DATA] = moodle_error('lessonclosed', 'This lesson closed')
+    changes_while_refused, _ = sync(*config_and_opts)
+    answer_with_question_of_the_cluster('New question')
+
+    sync(*config_and_opts)
+
+    assert 'Vectors' not in {file.content_filename for file in changed_files(changes_while_refused)}
+    assert 'New question' in text_of(workdir, 'Vectors.html')
+
+
+def file_entry(site, address, content=b'abc'):
+    filename = address.rsplit('/', 1)[1]
+    fileurl = site.add_file(address, content)
+    return {'filename': filename, 'filepath': '/', 'filesize': len(content), 'timemodified': 5, 'fileurl': fileurl}
+
+
+def test_intro_of_a_lesson_is_compared_as_usual_while_the_pages_are_refused(config_and_opts, site, workdir):
+    [lesson] = site.ws['mod_lesson_get_lessons_by_courses']['lessons']
+    lesson['introfiles'] = [file_entry(site, '70/mod_lesson/intro/a.pdf')]
+    refuse_pages(site, 1, 2)
+    sync(*config_and_opts)
+    lesson['introfiles'] = [file_entry(site, '70/mod_lesson/intro/b.pdf')]
+    sync(*config_and_opts)
+    names_after_renaming = {path.name for path in workdir.rglob('*.pdf')}
+    lesson['introfiles'] = []
+
+    changes, _ = sync(*config_and_opts)
+
+    assert 'b.pdf' in names_after_renaming
+    assert [file.deleted for file in changed_files(changes)] == [True]
+
+
+def test_intro_that_moodle_withholds_from_a_closed_lesson_is_not_deleted(config_and_opts, site):
+    [lesson] = site.ws['mod_lesson_get_lessons_by_courses']['lessons']
+    lesson['intro'] = 'Read this first'
+    lesson['introfiles'] = [file_entry(site, '70/mod_lesson/intro/a.pdf')]
+    sync(*config_and_opts)
+    del lesson['intro'], lesson['introfiles']
+
+    changes, _ = sync(*config_and_opts)
+
+    assert changed_files(changes) == []
+
+
+def test_file_of_a_page_that_was_read_can_be_deleted_while_another_page_is_refused(config_and_opts, site):
+    files = {page_id: [file_entry(site, f'80/mod_lesson/page_contents/{page_id}/p{page_id}.png')] for page_id in (1, 2)}
+
+    def page_data(form):
+        page_id = int(form['pageid'])
+        return {'page': {'id': page_id}, 'contentfiles': files[page_id], 'pagecontent': 'x'}
+
+    site.ws[PAGE_DATA] = page_data
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    files.update({1: [], 2: []})
+    refuse_pages(site, 2)
+
+    changes, _ = sync(*config_and_opts)
+
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('p1.png', True)]
+
+
+def test_new_file_is_downloaded_although_it_is_similar_to_a_kept_one(config_and_opts, site, workdir):
+    site.ws[PAGE_DATA] = {
+        'page': {'id': 1},
+        'contentfiles': [file_entry(site, '80/mod_lesson/page_contents/1/old.png')],
+        'pagecontent': 'x',
+    }
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    refuse_pages(site, 1, 2)
+    other_lesson = {'id': 5, 'course': 101, 'coursemodule': 503, 'name': 'Matrices', 'intro': ''}
+    site.ws['mod_lesson_get_lessons_by_courses']['lessons'].append(other_lesson)
+    site.course_contents[101][0]['modules'].append({'id': 503, 'name': 'Matrices', 'modname': 'lesson'})
+    attempt = site.ws[USER_ATTEMPT]
+    site.ws[USER_ATTEMPT] = lambda form: (
+        {'answerpages': [{'page': {'id': 7, 'lessonid': 5}}]} if form['lessonid'] == '5' else attempt
+    )
+    page_data = site.ws[PAGE_DATA]
+    new_page = {
+        'page': {'id': 7},
+        'contentfiles': [file_entry(site, '81/mod_lesson/page_contents/7/new.png')],
+        'pagecontent': 'x',
+    }
+    site.ws[PAGE_DATA] = lambda form: new_page if form['pageid'] == '7' else page_data(form)
+
+    sync(*config_and_opts)
+
+    assert {path.name for path in workdir.rglob('*.png')} == {'old.png', 'new.png'}
+
+
+def test_files_of_a_renamed_section_move_although_the_activity_can_not_be_read(config_and_opts, site):
+    page = {
+        'page': {'id': 1},
+        'contentfiles': [file_entry(site, '80/mod_lesson/page_contents/1/a.png')],
+        'pagecontent': 'x',
+    }
+    site.ws[PAGE_DATA] = page
+    sync(*config_and_opts)
+    site.course_contents[101][0]['name'] = 'Week One'
+    forget_answers(*config_and_opts)
+    refuse_pages(site, 2)
+
+    changes, _ = sync(*config_and_opts)
+
+    [picture] = [file for file in changed_files(changes) if file.content_filename == 'a.png']
+    assert picture.moved
+
+
+def test_refused_members_protect_only_the_submissions_of_others(config_and_opts, site):
+    [course] = site.ws['mod_assign_get_assignments']['courses']
+    course['assignments'][0]['introattachments'] = [file_entry(site, '71/mod_assign/introattachment/0/sheet.pdf')]
+    site.ws['mod_assign_get_submissions'] = {'assignments': [{'assignmentid': 3, 'submissions': []}]}
+    site.ws['core_enrol_get_enrolled_users'] = moodle_error('nopermissions', 'No permission')
+    sync(*config_and_opts)
+    course['assignments'][0]['introattachments'] = []
+
+    changes, _ = sync(*config_and_opts)
+
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('sheet.pdf', True)]
+
+
+def test_refused_members_of_one_course_do_not_skip_the_next(config_and_opts, site, workdir):
+    submission = {'userid': 9, 'groupid': 0, 'plugins': essay_plugins(site)}
+    site.add_course(102, 'Analysis', [section(12, 'Week 1', [{'id': 601, 'name': 'Proof', 'modname': 'assign'}])])
+    assignments = [{'id': 6, 'cmid': 601, 'name': 'Proof', 'intro': ''}]
+    site.ws['mod_assign_get_assignments']['courses'].append({'id': 102, 'assignments': assignments})
+    site.ws['mod_assign_get_submissions'] = {
+        'assignments': [
+            {'assignmentid': 3, 'submissions': [submission]},
+            {'assignmentid': 6, 'submissions': [submission]},
+        ]
+    }
+    site.ws['core_enrol_get_enrolled_users'] = lambda form: (
+        moodle_error('nopermissions', 'No permission')
+        if form['courseid'] == '101'
+        else [{'id': 9, 'fullname': 'Other Student'}]
+    )
+
+    sync(*config_and_opts)
+
+    assert any('Other Student' in str(path) for path in (workdir / 'Analysis').rglob('*'))
+
+
+def test_unread_activity_outside_of_the_course_page_protects_no_other_activity(config_and_opts, site):
+    contents = [
+        {**file_entry(site, f'80/mod_resource/content/0/{name}'), 'type': 'file'} for name in ('1.txt', '2.txt')
+    ]
+    contents[1]['timemodified'] = 6
+    # The assignment is known by its instance id 3 then
+    resource = {'id': 3, 'name': 'Script', 'modname': 'resource', 'contents': contents}
+    modules = site.course_contents[101][0]['modules']
+    modules[:] = [module for module in modules if module['modname'] != 'assign'] + [resource]
+    sync(*config_and_opts)
+    forget_answers(*config_and_opts)
+    site.ws[SUBMISSION_STATUS] = moodle_error('nopermission', 'No permission')
+    resource['contents'] = contents[:1]
+
+    changes, _ = sync(*config_and_opts)
+
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('2.txt', True)]
+
+
+def test_answers_survive_a_year_without_a_sync(config_and_opts, site):
+    config, opts = config_and_opts
+    sync(config, opts)
+    with sqlite3.connect(StateRecorder(config, opts).db_file) as conn:
+        conn.execute('UPDATE remembered_answers SET last_used = last_used - 366 * 24 * 60 * 60')
+    site.calls.clear()
+
+    sync(config, opts)
+    sync(config, opts)
+
+    assert calls_that_log_a_view(site) == []
+
+
+def test_connection_error_of_a_known_activity_without_a_name_does_not_stop_the_sync(config_and_opts, site, monkeypatch):
+    sync(*config_and_opts)
+    site.ws['mod_assign_get_assignments']['courses'][0]['assignments'][0]['name'] = None
+    site.report_change(ASSIGNMENT, 'grades')
+    post = RequestHelper.async_post_with_server_time
+
+    async def fail_for_submissions(self, function, *args, **kwargs):
+        if function == SUBMISSION_STATUS:
+            raise ConnectionError('Connection error: 500')
+        return await post(self, function, *args, **kwargs)
+
+    monkeypatch.setattr(RequestHelper, 'async_post_with_server_time', fail_for_submissions)
+
+    changes, _ = sync(*config_and_opts)
+
+    assert changed_files(changes) == []

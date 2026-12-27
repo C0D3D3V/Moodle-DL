@@ -1,4 +1,5 @@
 import logging
+from functools import partial
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.answer_fields import (
@@ -16,6 +17,11 @@ from moodle_dl.utils import PathTools as PT
 
 # ASSIGN_GRADING_STATUS_NOT_GRADED and ASSIGN_MARKING_WORKFLOW_STATE_NOTMARKED, mod/assign/locallib.php, Moodle v4.5.0
 STATES_WITHOUT_GRADE = (None, '', 'notgraded', 'notmarked')
+
+
+def _is_in_folder(folder: str, file: File) -> bool:
+    # On Windows, the path was stored with backslashes.
+    return file.content_filepath.replace('\\', '/').startswith(folder)
 
 
 class AssignMod(MoodleMod):
@@ -130,8 +136,10 @@ class AssignMod(MoodleMod):
                 course_users = await self.client.async_post('core_enrol_get_enrolled_users', {'courseid': course_id})
             except RequestRejectedError:
                 logging.debug("No access rights for enrolled users list of course %d", course_id)
+                assignment_ids = {assignment.get('assignmentid') for assignment in assignments_with_all_submissions}
                 for module in modules.values():
-                    module['is_incomplete'] = True
+                    if module['id'] in assignment_ids:
+                        self.add_unread_part(module, partial(_is_in_folder, '/all_submissions/'))
                 continue
 
             for assignment in assignments_with_all_submissions:
@@ -196,7 +204,7 @@ class AssignMod(MoodleMod):
 
         try:
             # Logs a view if the answer contains feedback
-            submission = await self.remembered_answers.fetch(
+            submission, _ = await self.remembered_answers.fetch(
                 assign['module_id'],
                 assign.get('name', ''),
                 'mod_assign_get_submission_status',
@@ -206,7 +214,7 @@ class AssignMod(MoodleMod):
             )
         except ActivityNotReadError as err:
             logging.warning('The submission of assignment "%s" could not be loaded: %s', assign.get('name', ''), err)
-            assign['is_incomplete'] = True
+            self.add_unread_part(assign, partial(_is_in_folder, '/submissions/'))
             return
         assign['files'] += self._get_files_of_submission(submission)
 

@@ -5,7 +5,7 @@ import mimetypes
 import re
 import urllib.parse as urlparse
 
-from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL
+from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL, UnreadPart
 
 
 class ResultBuilder:
@@ -423,6 +423,16 @@ class ResultBuilder:
 
         return files
 
+    @staticmethod
+    def _get_unread_parts(fetched_mods: dict[str, dict]) -> list[UnreadPart]:
+        "Call it after the files were built, because the id depends on where the module was found."
+        return [
+            UnreadPart(mod_name, module_id if 'on_main_page' in module else module.get('id', 0), contains)
+            for mod_name, modules in fetched_mods.items()
+            for module_id, module in modules.items()
+            for contains in module.get('unread_parts', [])
+        ]
+
     def add_files_to_courses(
         self,
         courses: list[Course],
@@ -441,3 +451,4 @@ class ResultBuilder:
                 fetched_mods[mod_name] = mod_courses.get(course.id, {})
 
             course.files = self.get_files_in_sections(course_sections, fetched_mods)
+            course.unread_parts = self._get_unread_parts(fetched_mods)

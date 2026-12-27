@@ -1,7 +1,7 @@
 import logging
 import sqlite3
 import time
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable
 from contextlib import AbstractContextManager
 from sqlite3 import Error
 from typing import NamedTuple
@@ -514,7 +514,6 @@ class StateRecorder:
         stored_courses: list[Course],
         current_courses: list[Course],
         files_at_same_path: dict[int, _FilesAtSamePath],
-        incomplete_module_ids: Collection[int],
     ) -> list[Course]:
         # returns courses with modified and deleted files
         changed_courses = []
@@ -545,10 +544,9 @@ class StateRecorder:
             # also find modified files
             changed_course = Course(stored_course.id, stored_course.fullname)
             for stored_file in stored_course.files:
-                is_incomplete = stored_file.module_id in incomplete_module_ids
                 matching_file = files_at_same_path[id(same_course_in_current)].current_file_of(stored_file)
 
-                if is_incomplete and matching_file is not None and self._lacks_other_parts(matching_file, stored_file):
+                if matching_file is not None and self._is_worse(matching_file, stored_file):
                     names_of_kept_activities.add(stored_file.module_name)
                     continue
 
@@ -563,22 +561,20 @@ class StateRecorder:
 
                     continue
 
-                if is_incomplete:
-                    # Before the search for moved files, because a similar file is not the new place of this one.
-                    names_of_kept_activities.add(stored_file.module_name)
-                    continue
-
                 # No matching file was found --> file was deleted or moved
                 # check for moved files
 
                 for current_file in same_course_in_current.files:
                     # Try to find a matching file that was moved
-                    if self.file_was_moved(current_file, stored_file):
+                    if self._is_new_place(current_file, stored_file, same_course_in_current, files_at_same_path):
                         matching_file = current_file
                         # file does still exist
                         break
 
-                if matching_file is None and not self.ignore_deleted(stored_file):
+                if matching_file is None and same_course_in_current.is_unread(stored_file):
+                    names_of_kept_activities.add(stored_file.module_name)
+
+                elif matching_file is None and not self.ignore_deleted(stored_file):
                     # No matching file was found --> file was deleted
                     stored_file.deleted = True
                     stored_file.notified = False
@@ -600,9 +596,29 @@ class StateRecorder:
         return changed_courses
 
     @staticmethod
-    def _lacks_other_parts(incomplete_file: File, stored_file: File) -> bool:
-        # The hash of an HTML file built from several answers tells which of them are missing.
-        return incomplete_file.content_type == 'html' and incomplete_file.hash != stored_file.hash
+    def _is_worse(current_file: File, stored_file: File) -> bool:
+        return (
+            current_file.lacks_parts
+            and not stored_file.lacks_parts
+            and current_file.content_timemodified <= stored_file.content_timemodified
+        )
+
+    @classmethod
+    def _is_new_place(
+        cls,
+        current_file: File,
+        stored_file: File,
+        current_course: Course,
+        files_at_same_path: dict[int, _FilesAtSamePath],
+    ) -> bool:
+        if not cls.file_was_moved(current_file, stored_file):
+            return False
+        # A stored file that Moodle did not list is probably not gone. So a file that is only similar is another one.
+        return not current_course.is_unread(stored_file) or (
+            current_file.module_id == stored_file.module_id
+            and _moodle_path(current_file) == _moodle_path(stored_file)
+            and not files_at_same_path[id(current_course)].is_stored(current_file)
+        )
 
     def _get_new_files(
         self,
@@ -632,7 +648,8 @@ class StateRecorder:
             changed_course = Course(current_course.id, current_course.fullname)
             for current_file in current_course.files:
                 if not files_at_same_path[id(current_course)].is_stored(current_file) and not any(
-                    self.file_was_moved(current_file, stored_file) for stored_file in same_course_in_stored.files
+                    self._is_new_place(current_file, stored_file, current_course, files_at_same_path)
+                    for stored_file in same_course_in_stored.files
                 ):
                     changed_course.files.append(current_file)
 
@@ -648,13 +665,7 @@ class StateRecorder:
                     matched_changed_course.files += changed_course.files
         return changed_courses
 
-    def changes_of_new_version(
-        self, current_courses: list[Course], incomplete_module_ids: Collection[int] = ()
-    ) -> list[Course]:
-        """
-        @param incomplete_module_ids: Activities of which something could not be read. Their stored files do not count
-            as deleted, and an HTML file with missing parts does not replace the stored one.
-        """
+    def changes_of_new_version(self, current_courses: list[Course]) -> list[Course]:
         # all changes are stored inside changed_courses,
         # as a list of changed courses
         changed_courses = []
@@ -672,9 +683,7 @@ class StateRecorder:
         stored_courses = self.get_stored_files()
         files_at_same_path = self._compare_paths_per_course(stored_courses, current_courses)
 
-        changed_courses = self._get_modified_files(
-            stored_courses, current_courses, files_at_same_path, incomplete_module_ids
-        )
+        changed_courses = self._get_modified_files(stored_courses, current_courses, files_at_same_path)
         # ----------------------------------------------------------
 
         # check for new files

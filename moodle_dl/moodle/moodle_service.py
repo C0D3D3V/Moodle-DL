@@ -13,7 +13,6 @@ from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
     get_all_mods_classes,
-    get_incomplete_module_ids,
     get_mod_plurals,
 )
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
@@ -166,7 +165,7 @@ class MoodleService:
         database.restore_reappeared_activities(
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
-        changes = database.changes_of_new_version(courses, get_incomplete_module_ids(fetched_mods_files))
+        changes = database.changes_of_new_version(courses)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(

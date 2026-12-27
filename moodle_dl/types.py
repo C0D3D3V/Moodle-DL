@@ -1,4 +1,6 @@
+import hashlib
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -14,6 +16,9 @@ VIEW_LOGGING_MODS = {
 
 # The label of every option whose downloads log a view.
 VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
+
+# The hash of an HTML file that has everything. ResultBuilder hashes the names of missing or old parts instead.
+HASH_OF_COMPLETE_HTML = hashlib.sha1(b'').hexdigest()
 
 
 class File:
@@ -157,6 +162,11 @@ class File:
         )
 
     @property
+    def lacks_parts(self) -> bool:
+        "Whether Moodle refused a part of this HTML file when it was built."
+        return self.content_type == 'html' and self.hash not in (None, HASH_OF_COMPLETE_HTML)
+
+    @property
     def view_logging_mod(self) -> str | None:
         "The modname of an activity whose download opens a Moodle page that logs a view, None for all other files."
         return self.module_modname[len('cookie_mod-') :] if self.content_type == 'cookie_mod' else None
@@ -220,6 +230,23 @@ class File:
         return message
 
 
+@dataclass(frozen=True)
+class UnreadPart:
+    "Files of an activity that Moodle did not list, because it refused a call. They can still exist on Moodle."
+
+    module_modname: str
+    module_id: int
+    contains: Callable[[File], bool]
+
+    def covers(self, file: File) -> bool:
+        return (
+            file.module_id == self.module_id
+            # The modname of links has a prefix, for example cookie_mod-description-assign
+            and file.module_modname.endswith(self.module_modname)
+            and self.contains(file)
+        )
+
+
 class Course:
     def __init__(self, _id: int, fullname: str, files: list[File] = None):
         self.id = _id
@@ -228,10 +255,14 @@ class Course:
             self.files = files
         else:
             self.files = []
+        self.unread_parts: list[UnreadPart] = []
 
         self.overwrite_name_with = None
         self.create_directory_structure = True
         self.excluded_sections = []
+
+    def is_unread(self, stored_file: File) -> bool:
+        return any(part.covers(stored_file) for part in self.unread_parts)
 
     def __str__(self):
         message = 'Course ('
