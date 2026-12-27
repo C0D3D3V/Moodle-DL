@@ -120,6 +120,9 @@ class File:
         # For the same entry: Moodle did not have the file lately.
         self.waits_for_moodle = False
 
+        # The row of a file that Moodle lists only once and that did not arrive yet
+        self.pending_id = None
+
         # To manage the corresponding moved or changed files
         self.old_file = None
         self.new_file = None

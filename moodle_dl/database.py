@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import sqlite3
@@ -40,6 +41,13 @@ class SavedErrorAnswer(NamedTuple):
     waits: bool = False
 
 
+class PendingFile(NamedTuple):
+    course_id: int
+    file: File
+    # Moodle did not have the file lately.
+    waits: bool
+
+
 class StateRecorder:
     """
     Saves the state and provides utilities to detect changes in the current
@@ -47,6 +55,14 @@ class StateRecorder:
     """
 
     SECONDS_BETWEEN_TRIES_OF_GONE_FILES = 7 * 24 * 60 * 60
+
+    # Created on first use, without a part in the schema version. The content is JSON.
+    _CREATE_PENDING_FILES = """CREATE TABLE IF NOT EXISTS pending_files (
+        pending_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        course_id integer NOT NULL,
+        content text NOT NULL,
+        next_try integer DEFAULT 0 NOT NULL
+        );"""
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts):
         """
@@ -313,6 +329,72 @@ class StateRecorder:
                 file_id: SavedErrorAnswer(bool(is_being_replaced), bool(waits))
                 for file_id, is_being_replaced, waits in cursor.fetchall()
             }
+
+    def store_pending_files(self, files: Iterable[tuple[int, File]]):
+        """
+        Remember files that Moodle will not list again until they are saved, also if the run is killed.
+        @param files: Pairs of a course id and a new or changed file
+        """
+        with self._transaction() as cursor:
+            cursor.execute(self._CREATE_PENDING_FILES)
+            for course_id, file in files:
+                content = {
+                    **file.getMap(),
+                    'old_file_id': file.old_file.file_id if file.old_file is not None else None,
+                    'text_content': file.text_content,
+                    'html_content': file.html_content,
+                    'has_optional_text': file.has_optional_text,
+                }
+                cursor.execute(
+                    'INSERT OR REPLACE INTO pending_files (pending_id, course_id, content) VALUES (?, ?, ?);',
+                    (file.pending_id, course_id, json.dumps(content)),
+                )
+                file.pending_id = cursor.lastrowid
+
+    def get_pending_files(self) -> list[PendingFile]:
+        with self._transaction() as cursor:
+            cursor.execute(self._CREATE_PENDING_FILES)
+            cursor.row_factory = sqlite3.Row
+            cursor.execute('SELECT * FROM pending_files ORDER BY pending_id;')
+            pending_files = []
+            for row in cursor.fetchall():
+                try:
+                    pending_files.append(self._load_pending_file(cursor, row))
+                except (ValueError, TypeError, KeyError) as err:
+                    logging.warning('The remembered file %d is damaged and skipped: %r', row['pending_id'], err)
+            return pending_files
+
+    @staticmethod
+    def _load_pending_file(cursor: sqlite3.Cursor, row: sqlite3.Row) -> PendingFile:
+        content = json.loads(row['content'])
+        file = File.fromRow(content)
+        file.pending_id = row['pending_id']
+        file.text_content = content['text_content']
+        file.html_content = content['html_content']
+        file.has_optional_text = content['has_optional_text']
+        cursor.execute(
+            'SELECT * FROM files WHERE file_id = ? AND modified = 0 AND moved = 0 AND deleted = 0;',
+            (content['old_file_id'],),
+        )
+        old_row = cursor.fetchone()
+        if old_row is None:
+            file.modified = file.moved = False
+        else:
+            file.old_file = File.fromRow(old_row)
+        return PendingFile(row['course_id'], file, row['next_try'] > time.time())
+
+    def postpone_pending_file(self, file: File):
+        with self._transaction() as cursor:
+            cursor.execute(
+                'UPDATE pending_files SET next_try = ? WHERE pending_id = ?;',
+                (int(time.time()) + self.SECONDS_BETWEEN_TRIES_OF_GONE_FILES, file.pending_id),
+            )
+
+    @staticmethod
+    def _forget_pending_file(cursor: sqlite3.Cursor, file: File):
+        "In the transaction that saves the file, so that a killed run leaves exactly one of both."
+        if file.pending_id is not None:
+            cursor.execute('DELETE FROM pending_files WHERE pending_id = ?;', (file.pending_id,))
 
     def store_saved_error_answers(self, file_ids: Iterable[int]):
         with self._transaction() as cursor:
@@ -850,6 +932,7 @@ class StateRecorder:
         # saves a file to index
 
         with self._transaction() as cursor:
+            self._forget_pending_file(cursor, file)
             data = {'course_id': course_id, 'course_fullname': course_fullname}
             data.update(file.getMap())
 
@@ -900,6 +983,7 @@ class StateRecorder:
 
     def move_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         with self._transaction() as cursor:
+            self._forget_pending_file(cursor, file)
             self._remember_outdated_links(cursor, moved_file)
             data_new = {'course_id': course_id, 'course_fullname': course_fullname}
             data_new.update(file.getMap())
@@ -931,6 +1015,7 @@ class StateRecorder:
 
     def modifie_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         with self._transaction() as cursor:
+            self._forget_pending_file(cursor, file)
             known_move = None
             if file.old_file is not None:
                 cursor.execute(

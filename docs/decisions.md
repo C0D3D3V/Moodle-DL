@@ -60,6 +60,14 @@ Error messages that older versions saved are found by one search of the archive 
 telling the user would leave hundreds of files to repair by hand. The message stays as an old version, because
 Moodle-DL deletes nothing by itself.
 
+## 2026-12-27: A file that Moodle lists only once is noted until it is saved
+
+Forums are asked only for posts that are newer than the last saved one, and calendars for later events. So a file that
+fails, or that a stopped or killed run never tried, would be lost. Before the first download the database notes all
+new files of forums and calendars, also the texts, and forgets each one in the transaction that saves it. The next run
+adds what is left. Reading the whole forum again instead would cost many requests, in each run if one file never
+arrives. If Moodle does not have a noted file, it is asked for again after a week.
+
 ## 2026-12-27: CI tests macOS only on main
 
 macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished

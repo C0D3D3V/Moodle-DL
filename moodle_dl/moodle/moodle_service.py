@@ -16,6 +16,7 @@ from moodle_dl.moodle.mods import (
     get_all_mods_classes,
     get_mod_plurals,
 )
+from moodle_dl.moodle.pending_files import add_pending_files
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
@@ -170,6 +171,7 @@ class MoodleService:
         changes = database.changes_of_new_version(courses)
         if not self.opts.without_downloading_files:
             changes = add_files_with_saved_error(changes, courses, database)
+        changes = add_pending_files(changes, courses, database, self.config)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(
