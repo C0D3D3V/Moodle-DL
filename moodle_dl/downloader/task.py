@@ -24,6 +24,7 @@ import aiohttp
 import html2text
 import yt_dlp
 
+from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.types import (
     Course,
@@ -82,16 +83,27 @@ class Task:
         self.filename = PT.to_valid_name(self.file.content_filename, is_file=True)
         self.status = TaskStatus()
 
-    @staticmethod
-    def gen_path(storage_path: str, course: Course, file: File):
-        "Generate the directory path where a file should be stored"
+    @classmethod
+    def gen_path(cls, storage_path: str, course: Course, file: File) -> str:
+        """
+        Generate the directory path where a file should be stored.
+        Reads the storage folder to reuse existing folders whose long names were cut at another place.
+        """
         course_name = course.fullname
         if course.overwrite_name_with is not None:
             course_name = course.overwrite_name_with
 
+        return reuse_folders_cut_longer(
+            storage_path,
+            cls._gen_path_from_names(storage_path, course_name, course.create_directory_structure, file),
+            names_cleaned_twice=[course_name, *file.content_filepath.split('/')],
+        )
+
+    @staticmethod
+    def _gen_path_from_names(storage_path: str, course_name: str, create_directory_structure: bool, file: File) -> str:
         # TODO: Move this out of the downloader
         # if a flat path is requested
-        if not course.create_directory_structure:
+        if not create_directory_structure:
             return PT.flat_path_of_file(storage_path, course_name, file.content_filepath)
 
         # TODO: Get mod names automated; all mods should be in a sub-folder
