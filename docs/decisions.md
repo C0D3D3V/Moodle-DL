@@ -4,6 +4,16 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: Saved pages lead to the downloaded files, checked after every sync
+
+Moodle's addresses in a saved page need the token, so they show nothing in a browser. After every sync, the
+addresses in all saved HTML and Markdown files that name a downloaded file of the Moodle site become relative paths
+to it. The files are matched by Moodle's file address and the stored path, never by name. Checking all saved
+texts each time (0.1 s for 5000) also links files that arrive later and archives of older versions, and
+repairs an interrupted run. Only the address changes, in place and without an `_old` copy; text and modification
+time stay. Addresses without a local copy, links to other sites and HTML files uploaded by teachers stay
+untouched. This rules out linking while a page is written, when the final names of its files are not known yet.
+
 ## 2026-12-27: Logged errors create Sentry events, the log stream stays off
 
 Most errors cost one file or module and are only logged, so a user with a `sentry_dsn` would miss them if

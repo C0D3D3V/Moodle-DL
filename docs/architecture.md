@@ -29,7 +29,8 @@ moodle_dl/
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
-                              redirect), existing_folders.py (reuses folders whose long names older versions cut later)
+                              redirect), existing_folders.py (reuses folders whose long names older versions cut later),
+                              local_links.py (points addresses in saved pages to the downloaded files)
   notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them
   cli/                    L3  interactive wizards (config, notifications, database, token)
   gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n
@@ -61,7 +62,8 @@ wizards.
 3. `DownloadService` creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
    writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
-   program. Every finished task is saved to the database.
+   program. Every finished task is saved to the database. At the end, addresses in saved HTML and Markdown
+   files are pointed to the downloaded copies (`local_links.py`).
 4. Notifications for the changes and the failed tasks; process lock released.
 
 The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a
