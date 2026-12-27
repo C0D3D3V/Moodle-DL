@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -66,13 +67,13 @@ def set_course(site, **modules_of_sections):
 
 def files_on_disk(workdir):
     root = workdir / 'Linear Algebra'
-    return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob('*') if path.is_file()}
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob('*') if path.is_file()}
 
 
 def stored_paths(config, opts):
-    root = os.path.join(config.get_download_path(), 'Linear Algebra')
+    root = Path(config.get_download_path()) / 'Linear Algebra'
     stored = changed_files(StateRecorder(config, opts).get_stored_files())
-    return sorted(os.path.relpath(file.saved_to, root) for file in stored)
+    return sorted(Path(file.saved_to).relative_to(root).as_posix() for file in stored)
 
 
 def pending_notifications(config, opts):
@@ -110,9 +111,9 @@ def test_renamed_section_moves_its_files_once(configured, fake_moodle, workdir):
     assert files_on_disk(workdir) == {'Introduction/slides.pdf': b'slides', 'Introduction/notes.pdf': b'notes'}
     assert stored_paths(config, opts) == ['Introduction/notes.pdf', 'Introduction/slides.pdf']
     reported = pending_notifications(config, opts)
-    assert [(file.moved, file.saved_to.split('/')[-2], file.new_file.saved_to.split('/')[-2]) for file in reported] == [
-        (True, 'Week 1', 'Introduction')
-    ] * 2
+    assert [
+        (file.moved, Path(file.saved_to).parent.name, Path(file.new_file.saved_to).parent.name) for file in reported
+    ] == [(True, 'Week 1', 'Introduction')] * 2
     assert len(fake_moodle.downloads) == 2
     assert_next_syncs_do_nothing(config, opts, fake_moodle)
 
@@ -386,7 +387,7 @@ def test_files_an_older_version_moved_to_the_same_name_are_not_mixed_up(configur
     sync(config, opts)
 
     stored = changed_files(StateRecorder(config, opts).get_stored_files())
-    contents = {file.module_id: open(file.saved_to, 'rb').read() for file in stored}
+    contents = {file.module_id: Path(file.saved_to).read_bytes() for file in stored}
     assert contents == {501: b'red ', 502: b'blue'}
 
 
