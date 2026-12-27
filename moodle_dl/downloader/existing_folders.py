@@ -29,20 +29,23 @@ def reuse_folders_cut_longer(storage_path: str, path: str, names_cleaned_twice: 
     result = Path(storage_path)
     for name in names:
         if name.endswith(PT.ELLIPSIS):
-            matches = [folder for folder in _folder_names(result, name) if PT.is_longer_cut_of(folder, name)]
+            is_match = PT.is_longer_cut_of
         elif name in cut_names_without_ellipsis:
-            matches = [folder for folder in _folder_names(result, name) if _starts_with_cut_name(folder, name)]
+            is_match = _starts_with_cut_name
         else:
-            matches = []
-        # With several matches, nothing tells which folder belongs to the name
-        result = result / (matches[0] if len(matches) == 1 else name)
+            is_match = None
+        folder_name = name
+        if is_match is not None and not os.path.exists(result / name):
+            matches = [folder for folder in _folder_names(result) if is_match(folder, name)]
+            # With several matches, nothing tells which folder belongs to the name
+            if len(matches) == 1:
+                folder_name = matches[0]
+        result = result / folder_name
     return str(result)
 
 
-def _folder_names(parent: Path, wanted_name: str) -> List[str]:
-    "@return: The folders in parent, or nothing if the wanted folder exists or parent can not be read."
-    if os.path.exists(parent / wanted_name):
-        return []
+def _folder_names(parent: Path) -> List[str]:
+    "@return: The folders in parent, or nothing if parent can not be read."
     try:
         with os.scandir(parent) as entries:
             return [entry.name for entry in entries if entry.is_dir()]

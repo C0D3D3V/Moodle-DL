@@ -1,12 +1,13 @@
 """Fetch and download against the fake Moodle site, the way `moodle-dl` runs without a GUI."""
 
 import asyncio
+import json
 import threading
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import DownloadStatus, File
-from tests.conftest import changed_files, sync
+from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
 
 PDF = b'%PDF-1.4 lecture slides\n'
@@ -18,18 +19,12 @@ class LockThatNeverWaits:
     def __init__(self):
         self.lock = threading.Lock()
 
-    def acquire(self):
+    def __enter__(self):
         if not self.lock.acquire(timeout=1):
             raise RuntimeError('The lock was never released')
 
-    def release(self):
-        self.lock.release()
-
-    def __enter__(self):
-        self.acquire()
-
     def __exit__(self, *_):
-        self.release()
+        self.lock.release()
 
 
 def status_with_lock_that_never_waits():
@@ -130,3 +125,20 @@ def test_lone_surrogates_in_a_moodle_response_do_not_stop_the_sync(configured, f
     assert failed == []
     assert [file.section_name for file in changed_files(changes)] == ['Week ? 1']
     assert changed_files(second_changes) == []
+
+
+def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fake_moodle, workdir):
+    config, opts = load_configured(workdir, fake_moodle, download_books=True)
+    toc = json.dumps([{'title': 'Chapter \ud800', 'href': '1/index.html', 'level': 0, 'subitems': []}])
+    structure = {'type': 'content', 'filename': 'structure', 'filepath': '/', 'filesize': 0, 'content': toc}
+    book = {'id': 700, 'instance': 1, 'name': 'Book', 'modname': 'book', 'contents': [structure]}
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [book])])
+    fake_moodle.ws['mod_book_get_books_by_courses'] = {
+        'books': [{'id': 1, 'course': 101, 'coursemodule': 700, 'name': 'Book', 'intro': ''}]
+    }
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    (toc_path,) = workdir.rglob('Table of Contents.html')
+    assert 'Chapter ?' in toc_path.read_text(encoding='utf-8')

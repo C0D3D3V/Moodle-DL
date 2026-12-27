@@ -11,7 +11,7 @@ from moodle_dl.utils import PathTools as PT
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
 
-pytestmark = pytest.mark.skipif(not sys.platform.startswith('linux'), reason='only Linux limits names in bytes')
+needs_byte_limit = pytest.mark.skipif(not sys.platform.startswith('linux'), reason='only Linux limits names in bytes')
 
 LONG_NAMES = [
     pytest.param('x' * 250, id='1 byte'),
@@ -84,6 +84,7 @@ def add_quiz(site, name):
     site.ws['mod_quiz_get_attempt_review'] = {'questions': [{'html': '<p>Question</p>'}]}
 
 
+@needs_byte_limit
 @pytest.mark.parametrize('subject', LONG_NAMES)
 def test_new_post_joins_the_old_posts_of_a_discussion_with_a_long_subject(
     monkeypatch, config_and_opts, fake_moodle, workdir, subject
@@ -104,6 +105,7 @@ def test_new_post_joins_the_old_posts_of_a_discussion_with_a_long_subject(
     assert old_post.parent == new_post.parent
 
 
+@needs_byte_limit
 @pytest.mark.parametrize('name', LONG_NAMES)
 def test_quiz_attempt_with_a_long_name_is_not_moved_or_downloaded_again(
     monkeypatch, config_and_opts, fake_moodle, workdir, name
@@ -121,6 +123,7 @@ def test_quiz_attempt_with_a_long_name_is_not_moved_or_downloaded_again(
     assert downloaded_files(workdir) == files_before
 
 
+@needs_byte_limit
 @pytest.mark.parametrize('name', LONG_NAMES)
 def test_new_file_joins_the_old_files_of_a_section_with_a_long_name(
     monkeypatch, config_and_opts, fake_moodle, workdir, name
@@ -160,6 +163,7 @@ def submission_file(folder_name):
     )
 
 
+@needs_byte_limit
 @pytest.mark.parametrize('name', LONG_NAMES)
 def test_stored_path_with_a_name_cut_longer_matches_only_the_same_name(name):
     stored = submission_file(cut_like_older_versions(name, 200))
@@ -172,6 +176,7 @@ def test_stored_path_with_a_name_cut_longer_matches_only_the_same_name(name):
 START = 'x' * 197
 
 
+@needs_byte_limit
 @pytest.mark.parametrize(
     'existing, wanted, cleaned_twice, expected',
     [
@@ -205,11 +210,12 @@ def test_unreadable_folder_is_treated_as_empty(tmp_path, monkeypatch):
         raise PermissionError
 
     monkeypatch.setattr('moodle_dl.downloader.existing_folders.os.scandir', deny)
-    path = str(tmp_path / (START + '…'))
+    path = str(tmp_path / PT.truncate_filename('x' * 250, is_file=False))
 
     assert reuse_folders_cut_longer(str(tmp_path), path) == path
 
 
+@needs_byte_limit
 def test_sections_whose_long_names_differ_only_at_the_end_keep_their_own_folders(config_and_opts, fake_moodle, workdir):
     config, opts = config_and_opts
     sections = []
@@ -222,3 +228,15 @@ def test_sections_whose_long_names_differ_only_at_the_end_keep_their_own_folders
         sync(config, opts)
 
     assert [path.parent.name for path in downloaded_files(workdir)] == names
+
+
+def test_windows_name_that_was_not_cut_before_still_matches(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    old_name = 'x' * 193 + '📚' * 5
+    new_name = PT.truncate_filename(old_name, is_file=False)
+    # Creating the folder would exceed the path limit of a real Windows
+    monkeypatch.setattr('moodle_dl.downloader.existing_folders._folder_names', lambda _parent: [old_name])
+
+    assert new_name != old_name
+    assert StateRecorder.files_have_same_path(submission_file(new_name), submission_file(old_name))
+    assert reuse_folders_cut_longer(str(tmp_path), str(tmp_path / new_name)) == str(tmp_path / old_name)

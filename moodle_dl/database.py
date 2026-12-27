@@ -205,7 +205,8 @@ class StateRecorder:
     def _is_same_path_or_was_cut_longer(current_path: str, stored_path: str) -> bool:
         if current_path == stored_path:
             return True
-        if PT.ELLIPSIS not in stored_path:
+        # Only a name that is cut today can differ. This skips the costly check for all other files of a module.
+        if PT.ELLIPSIS not in current_path:
             return False
         current_names, stored_names = current_path.split('/'), stored_path.split('/')
         return len(current_names) == len(stored_names) and all(
@@ -620,26 +621,21 @@ class StateRecorder:
     def notified(self, courses: List[Course]):
         # saves that a notification with the changes where send
 
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
+        with self._transaction() as cursor:
+            for course in courses:
+                course_id = course.id
 
-        for course in courses:
-            course_id = course.id
+                for file in course.files:
+                    data = {'course_id': course_id}
+                    data.update(file.getMap())
 
-            for file in course.files:
-                data = {'course_id': course_id}
-                data.update(file.getMap())
-
-                cursor.execute(
-                    """UPDATE files
-                    SET notified = 1
-                    WHERE file_id = :file_id;
-                    """,
-                    data,
-                )
-
-        conn.commit()
-        conn.close()
+                    cursor.execute(
+                        """UPDATE files
+                        SET notified = 1
+                        WHERE file_id = :file_id;
+                        """,
+                        data,
+                    )
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Cursor]:
@@ -673,51 +669,41 @@ class StateRecorder:
             cursor.execute(File.INSERT, data)
 
     def batch_delete_files(self, courses: List[Course]):
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
+        with self._transaction() as cursor:
+            for course in courses:
+                for file in course.files:
+                    if file.deleted:
+                        data = {'course_id': course.id, 'course_fullname': course.fullname}
+                        data.update(file.getMap())
 
-        for course in courses:
-            for file in course.files:
-                if file.deleted:
-                    data = {'course_id': course.id, 'course_fullname': course.fullname}
-                    data.update(file.getMap())
-
-                    cursor.execute(
-                        """UPDATE files
-                        SET notified = 0, deleted = 1, time_stamp = :time_stamp
-                        WHERE file_id = :file_id;
-                        """,
-                        data,
-                    )
-
-        conn.commit()
-        conn.close()
+                        cursor.execute(
+                            """UPDATE files
+                            SET notified = 0, deleted = 1, time_stamp = :time_stamp
+                            WHERE file_id = :file_id;
+                            """,
+                            data,
+                        )
 
     def batch_delete_files_from_db(self, files: List[File]):
-        conn = sqlite3.connect(self.db_file)
-        cursor = conn.cursor()
+        with self._transaction() as cursor:
+            for file in files:
+                cursor.execute(
+                    """UPDATE files
+                    SET old_file_id = NULL
+                    WHERE old_file_id = ?
+                    """,
+                    (file.file_id,),
+                )
 
-        for file in files:
-            cursor.execute(
-                """UPDATE files
-                SET old_file_id = NULL
-                WHERE old_file_id = ?
-                """,
-                (file.file_id,),
-            )
+                data = {}
+                data.update(file.getMap())
 
-            data = {}
-            data.update(file.getMap())
-
-            cursor.execute(
-                """DELETE FROM files
-                WHERE file_id = :file_id
-                """,
-                data,
-            )
-
-        conn.commit()
-        conn.close()
+                cursor.execute(
+                    """DELETE FROM files
+                    WHERE file_id = :file_id
+                    """,
+                    data,
+                )
 
     def delete_file(self, file: File, course_id: int, course_fullname: str):
         with self._transaction() as cursor:

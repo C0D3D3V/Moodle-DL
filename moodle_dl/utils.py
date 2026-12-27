@@ -512,14 +512,10 @@ class PathTools:
     @staticmethod
     def is_longer_cut_of(archive_name: str, name: str) -> bool:
         """
-        Archives of older versions hold names that were cut a few bytes above MAX_NAME_LENGTH.
+        Archives of older versions hold names above MAX_NAME_LENGTH, cut a little later or not at all.
         Cutting such a name again gives the name that is generated today.
         """
-        return (
-            archive_name != name
-            and archive_name.endswith(PathTools.ELLIPSIS)
-            and PathTools.truncate_filename(archive_name, is_file=False) == name
-        )
+        return archive_name != name and PathTools.truncate_filename(archive_name, is_file=False) == name
 
     @staticmethod
     def remove_start(s, start):
