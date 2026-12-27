@@ -10,12 +10,14 @@ from moodle_dl.moodle.always_skip import remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.embedded_files import settle_embedded_files
+from moodle_dl.moodle.missed_forum_files import MissedForumFiles
 from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
     get_all_mods_classes,
     get_mod_plurals,
 )
+from moodle_dl.moodle.mods.forum import ForumMod
 from moodle_dl.moodle.pending_files import add_pending_files
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
@@ -115,7 +117,7 @@ class MoodleService:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
-        again, and for notes of files that turn out to be saved.
+        again, and for notes: of files that turn out to be saved, and of files that an older version missed.
         It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
@@ -161,9 +163,12 @@ class MoodleService:
         await remembered_answers.finish_sync()
 
         logging.debug('Combine API results...')
-        ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(
-            courses, core_contents, fetched_mods_files
-        )
+        result_builder = ResultBuilder(moodle_url, version, get_mod_plurals())
+        result_builder.add_files_to_courses(courses, core_contents, fetched_mods_files)
+        (forum_mod,) = [mod for mod in mods if isinstance(mod, ForumMod)]
+        await MissedForumFiles(
+            forum_mod, result_builder, database, core_contents, fetched_mods_files[ForumMod.MOD_NAME]
+        ).note_missed_files()
 
         logging.debug('Checking for changes...')
         database.restore_reappeared_activities(

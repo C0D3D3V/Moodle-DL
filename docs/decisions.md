@@ -70,6 +70,19 @@ arrives. If Moodle does not have a noted file, it is asked for again after a wee
 reported in every run, like the files of all other activities. A note is only used for the site that is configured now,
 because the token must not reach another one. The same holds for saved error messages of files that Moodle does not list.
 
+## 2026-12-28: Forums of an existing archive are read in full once
+
+Older versions left out pictures in forum posts and gave up attachments that failed. Only a full read finds
+them, because Moodle lists files only with their discussion. It happens by itself, since a student does not know
+that something is missing. The list of discussions to read is stored first and worked off in batches. The missing files of
+a batch are noted before its discussions leave the list, so a stopped run repeats one batch at most. A discussion that can not
+be read is tried again after a day, and a batch without any answer ends the reading for this run.
+
+A file counts as missing only if the database never had its address, not even as a deleted or replaced one. A saved text is
+not compared again, because a new name of an author or a discussion would bring a second copy of each post. Links in
+saved texts are not followed up, because dead ones would fail in every run. The files are not reported as new,
+because hundreds can arrive at once. The log says how many.
+
 ## 2026-12-27: CI tests macOS only on main
 
 macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished

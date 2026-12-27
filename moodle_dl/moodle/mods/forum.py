@@ -1,10 +1,29 @@
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.answer_fields import get_number, get_objects, get_text
 from moodle_dl.moodle.mods import MoodleMod
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
+
+
+@dataclass(frozen=True)
+class Discussion:
+    discussion_id: int
+    subject: str
+    # Unix seconds
+    created: int
+
+
+@dataclass(frozen=True)
+class ForumPost:
+    post_id: int
+    # What get_last_timestamp_per_mod_module() is made of (Unix seconds)
+    time: int
+    # The text and the attachments, in the form that ResultBuilder expects
+    files: list[dict]
 
 
 class ForumMod(MoodleMod):
@@ -57,42 +76,61 @@ class ForumMod(MoodleMod):
         await self.add_forum_posts(result)
         return result
 
+    @property
+    def reads_discussions(self) -> bool:
+        return self.config.get_download_forums() and self.version >= 2014111000  # 2.8
+
+    def get_time_of_last_saved_post(self, forum: dict) -> int:
+        "@return: 0 if no post of the forum is saved"
+        return self.last_timestamps.get(self.MOD_NAME, {}).get(forum.get('_cmid', 0), 0)
+
     async def add_forum_posts(self, forums: dict[int, dict[int, dict]]):
         """
         Fetches for the forums list the forum posts
         @param forums: Dictionary of all forums, indexed by courses, then module id
         """
-        if not self.config.get_download_forums():
-            return
+        if self.reads_discussions:
+            await self.run_async_load_function_on_mod_entries(forums, self.load_latest_discussions)
 
-        if self.version < 2014111000:  # 2.8
-            return
+    async def _fetch_page_of_discussions(self, forum: dict, page_num: int, discussions_per_page: int = 10) -> dict:
+        data = {'forumid': forum.get('id', 0), 'perpage': discussions_per_page, 'page': page_num}
+        if self.version >= 2019052000:  # 3.7
+            answer = await self.client.async_post('mod_forum_get_forum_discussions', data)
+        else:
+            answer = await self.client.async_post('mod_forum_get_forum_discussions_paginated', data)
+        logging.debug(
+            'Loaded %(mod_name)s page %(page_num)d of "%(forum_name)s"',
+            {'mod_name': self.MOD_NAME, 'page_num': page_num, 'forum_name': forum.get('name', '')},
+        )
+        return answer
 
-        await self.run_async_load_function_on_mod_entries(forums, self.load_latest_discussions)
+    async def fetch_all_discussions(self, forum: dict) -> list[Discussion]:
+        "Raises an exception if an answer is no list of discussions, so a list that is returned is complete."
+        discussions: dict[int, Discussion] = {}
+        hidden_ids = set()
+        page_num = 0
+        while True:
+            answer = await self._fetch_page_of_discussions(forum, page_num, discussions_per_page=100)
+            known_count = len(discussions) + len(hidden_ids)
+            for item in get_objects(answer, 'discussions'):
+                discussion_id = int(get_number(item, 'discussion') or 0)
+                discussions[discussion_id] = Discussion(
+                    discussion_id, get_text(item, 'subject') or '', int(get_number(item, 'created') or 0)
+                )
+            # Moodle names a discussion that the student can not see only here, so a page in between can be empty.
+            hidden_ids.update(get_number(warning, 'itemid') for warning in get_objects(answer, 'warnings'))
+            if len(discussions) + len(hidden_ids) == known_count:
+                return list(discussions.values())
+            page_num += 1
 
     async def load_latest_discussions(self, forum: dict):
         "Adds the discussions that needs to be updated to the forum dict"
         page_num = 0
-        last_timestamp = self.last_timestamps.get(self.MOD_NAME, {}).get(forum.get('_cmid', 0), 0)
+        last_timestamp = self.get_time_of_last_saved_post(forum)
         latest_discussions = []
         done = False
         while not done:
-            data = {
-                'forumid': forum.get('id', 0),
-                'perpage': 10,
-                'page': page_num,
-            }
-
-            if self.version >= 2019052000:  # 3.7
-                discussions_result = await self.client.async_post('mod_forum_get_forum_discussions', data)
-            else:
-                discussions_result = await self.client.async_post('mod_forum_get_forum_discussions_paginated', data)
-
-            logging.debug(
-                'Loaded %(mod_name)s page %(page_num)d of "%(forum_name)s"',
-                {'mod_name': self.MOD_NAME, 'page_num': page_num, 'forum_name': forum.get('name', '')},
-            )
-
+            discussions_result = await self._fetch_page_of_discussions(forum, page_num)
             discussions = discussions_result.get('discussions', [])
 
             if len(discussions) == 0:
@@ -126,10 +164,16 @@ class ForumMod(MoodleMod):
         )
 
     async def load_files_of_discussion(self, discussion: dict) -> list[dict]:
+        posts = await self.fetch_posts(
+            Discussion(discussion['discussion_id'], discussion['subject'], discussion['created'])
+        )
+        return [file for post in posts for file in post.files]
+
+    async def fetch_posts(self, discussion: Discussion) -> list[ForumPost]:
         result = []
 
         data = {
-            'discussionid': discussion.get('discussion_id', 0),
+            'discussionid': discussion.discussion_id,
             'sortby': 'modified',
             'sortdirection': 'ASC',
         }
@@ -160,7 +204,7 @@ class ForumMod(MoodleMod):
                 post_modified = post.get('modified', 0)
 
                 # Also add legacy inline files from messageinlinefiles attribute
-                self.add_legacy_inline_files(post.get('messageinlinefiles', []), post_file)
+                self.add_legacy_inline_files(post.get('messageinlinefiles', []), post_files)
 
             post_filename = PT.to_valid_name(f"[{post.get('id', 0)}] " + post_user_fullname, is_file=False)
             if post_parent is not None and post_parent != 0:
@@ -169,29 +213,26 @@ class ForumMod(MoodleMod):
                 )
 
             post_path = PT.to_valid_name(
-                datetime.utcfromtimestamp(discussion.get('created', 0)).strftime('%y-%m-%d')
-                + ' '
-                + discussion.get('subject', ''),
+                datetime.utcfromtimestamp(discussion.created).strftime('%y-%m-%d') + ' ' + discussion.subject,
                 is_file=False,
             )
 
-            post_url = post.get('urls', {}).get('view', None)
+            # Moodle before 3.7 does not send the address of a post.
+            post_url = post.get('urls', {}).get('view') or ''
 
-            result.append(
-                {
-                    'filename': post_filename,
-                    'filepath': post_path,
-                    'fileurl': post_url,
-                    'timemodified': post_modified,
-                    'description': post_message,
-                    'type': 'description',
-                }
-            )
+            post_text = {
+                'filename': post_filename,
+                'filepath': post_path,
+                'fileurl': post_url,
+                'timemodified': post_modified,
+                'description': post_message,
+                'type': 'description',
+            }
 
             self.set_props_of_files(post_files, type='forum_file')
             self.set_base_file_path_of_files(post_files, post_path)
 
-            result.extend(post_files)
+            result.append(ForumPost(post.get('id', 0), post_modified, [post_text, *post_files]))
 
         return result
 
@@ -199,7 +240,10 @@ class ForumMod(MoodleMod):
         for inline_file in inline_files:
             new_inline_file = True
             for attachment in post_files:
-                if attachment.get('fileurl', '').replace('attachment', 'post') == inline_file.get('fileurl', ''):
+                address_of_inline_copy = attachment.get('fileurl', '').replace(
+                    '/mod_forum/attachment/', '/mod_forum/post/', 1
+                )
+                if address_of_inline_copy == inline_file.get('fileurl', ''):
                     if (
                         attachment.get('filesize', 0) == inline_file.get('filesize', 0)
                         # we assume that inline attachments can have different timestamps than the actual

@@ -17,71 +17,8 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.pending_files import add_pending_files
 from moodle_dl.types import Course, File
 from tests.conftest import changed_files, load_configured, run_cli, sync
+from tests.fake_forum import CREATED, KILL, PDF, Forum, complete, names
 from tests.fake_moodle import file_error, resource_module, section, unreadable_file_error
-
-PDF = b'%PDF-1.4 notes\n'
-CREATED = 1_700_000_000
-KILL = """
-import os, signal
-from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.task import Task
-def kill(*_, **__): os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
-"""
-
-
-class Forum:
-    "One post with an attachment and a picture per discussion"
-
-    def __init__(self, site, posts):
-        self.site = site
-        self.subjects = {number: f'Task {number}' for number in range(1, posts + 1)}
-        self.modified = {number: CREATED + number for number in self.subjects}
-        site.ws['mod_forum_get_forums_by_courses'] = [{'id': 2, 'course': 101, 'cmid': 601, 'name': 'Questions'}]
-        site.ws['mod_forum_get_forum_discussions'] = self._list_discussions
-        site.ws['mod_forum_get_discussion_posts'] = lambda form: json.loads(
-            json.dumps({'posts': [self._post(int(form['discussionid']))]})
-        )
-        site.add_course(
-            101, 'Linear Algebra', [section(11, 'Week 1', [{'id': 601, 'name': 'Questions', 'modname': 'forum'}])]
-        )
-        for number in self.subjects:
-            site.add_file(self.attachment(number), PDF)
-            site.add_file(self.picture(number), b'picture')
-
-    @staticmethod
-    def attachment(number):
-        return f'33/mod_forum/attachment/{number}/{number}.pdf'
-
-    @staticmethod
-    def picture(number):
-        return f'33/mod_forum/post/{number}/{number}.png'
-
-    def _list_discussions(self, form):
-        if form['page'] != '0':
-            return {'discussions': []}
-        numbers = sorted(self.subjects, key=self.modified.get, reverse=True)
-        return {
-            'discussions': [
-                {
-                    'discussion': number,
-                    'subject': self.subjects[number],
-                    'timemodified': self.modified[number],
-                    'created': CREATED,
-                }
-                for number in numbers
-            ]
-        }
-
-    def _post(self, number):
-        path = self.attachment(number)
-        attachment = {'filename': f'{number}.pdf', 'filepath': '/', 'filesize': len(PDF), 'timemodified': 1}
-        return {
-            'id': number,
-            'urls': {'view': f'{self.site.base_url}mod/forum/discuss.php?d={number}#p{number}'},
-            'message': f'<img src="{self.site.base_url}webservice/pluginfile.php/{self.picture(number)}">',
-            'timecreated': CREATED + number,
-            'attachments': [{**attachment, 'url': f'{self.site.base_url}webservice/pluginfile.php/{path}'}],
-        }
 
 
 @pytest.fixture
@@ -89,16 +26,6 @@ def configured(workdir, fake_moodle):
     config, opts = load_configured(workdir, fake_moodle, download_forums=True)
     opts.max_parallel_downloads = 1
     return config, opts
-
-
-def names(workdir):
-    return sorted(path.name for path in (workdir / 'Linear Algebra').rglob('*') if path.is_file())
-
-
-def complete(forum):
-    return sorted(
-        name for number in forum.subjects for name in (f'[{number}] Unknown.md', f'{number}.pdf', f'{number}.png')
-    )
 
 
 def file_requests(site):

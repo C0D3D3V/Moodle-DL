@@ -19,7 +19,8 @@ moodle_dl/
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
-  sqlite_transaction.py   L0  commit, roll back and close, for both
+  unread_discussions.py   L1  UnreadDiscussions: which old discussions still have to be read, also outside the version
+  sqlite_transaction.py   L0  commit, roll back and close, for all of them
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
@@ -28,6 +29,7 @@ moodle_dl/
     error_answers.py          tells an error that Moodle sends instead of a file from the file
     saved_error_answers.py    replaces such errors that older versions saved as files
     pending_files.py          tries files again that Moodle lists only once, like those of forum posts
+    missed_forum_files.py     reads the forums of an archive of an older version once and notes what is missing
     html_addresses.py         finds the addresses in the tags of a text
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
@@ -76,6 +78,8 @@ wizards.
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
+   - `MissedForumFiles` reads the old discussions of an archive of an older version, once and in batches, and notes the
+     files it lacks for `add_pending_files()`;
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
      deleted;
    - `add_files_with_saved_error()` adds files whose saved content is an error message of Moodle;

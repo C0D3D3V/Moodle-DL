@@ -65,9 +65,11 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   SIGINT/SIGTERM with a persistent list of failed items (#209 comments), blocking HTTP inside async
   download code (`downloader/task.py`, ruff `ASYNC210`). Error messages of Moodle in JSON that older versions saved as
   files are replaced, but HTML pages saved under the name of a file are not recognised, and neither are new messages
-  that an older version saves after the archive was searched once. Attachments and pictures of old forum posts that
-  an older version failed to download, or never downloaded, are still missing in its archives (T-074).
-  If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
+  that an older version saves after the archive was searched once. The same holds for
+  files of forum posts that an older version misses after this version read the forum.
+  If Moodle names its files with another host than `config.json`, failed and missed files of forums are not tried
+  again. A sync stops reading the list of a forum at the first old discussion, but Moodle lists pinned and starred
+  ones first, so a pinned old discussion hides all newer posts below it (seen on 4.5).
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

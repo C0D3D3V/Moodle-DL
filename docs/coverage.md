@@ -55,7 +55,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 |---|---|---|---|---|
 | COV-20 | Assignment: description and attachments | done | `mod_assign_get_assignments` | |
 | COV-21 | Assignment: own submissions, feedback files, grade and comments | done | `mod_assign_get_submission_status`, optional | |
-| COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text of new posts; posts that an older version saved are not loaded again, so their pictures are missing; one broken discussion aborts the forum load | T-005, #240 |
+| COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text; what an older version missed is fetched once; a pinned old discussion hides newer ones; one broken discussion with new posts aborts the forum load | T-005, #240 |
 | COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML; question media not checked; `mod_quiz_get_user_attempts` is deprecated since 5.0 | T-019, T-040 |
 | COV-24 | Lesson: pages and own attempts | partial | content pages the student has reached, all with an option; feedback missing | T-019, #148 |
 | COV-25 | Workshop: instructions, own submissions, assessments | done | `mod_workshop_*`, optional | |
