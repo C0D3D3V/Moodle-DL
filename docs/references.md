@@ -69,10 +69,11 @@ survey, url, wiki, workshop.
 
 ## 5. A local Moodle for research and oracle tests
 
-[moodle-docker](https://github.com/moodlehq/moodle-docker) starts any Moodle version with a database.
-Enable web services and the mobile service (Site administration > Mobile app > Mobile services), create
-a student, generate a course with content (`admin/tool/generator/cli/maketestcourse.php` or behat data
-generators) and point Moodle-DL at it with `use_http`. Never use a university account for this.
-[moodle-api/test-sso-locally.md](moodle-api/test-sso-locally.md) and
-[moodle-api/private-token-without-https.md](moodle-api/private-token-without-https.md) explain local
-login tweaks.
+`python3 tools/moodle_instance.py up` starts a real Moodle (4.5 LTS or the latest release) in Docker with
+test users and a course that has every standard activity, and `reset` brings that state back. Commands and
+data: [../tools/moodle-instance/README.md](../tools/moodle-instance/README.md). How agents check, compare and record
+with it: the `moodle-check` skill in `.claude/skills/`. Never use a university account for this.
+
+For another version or image, [moodle-docker](https://github.com/moodlehq/moodle-docker) starts any Moodle.
+[moodle-api/test-sso-locally.md](moodle-api/test-sso-locally.md) explains local SSO tweaks. The private token,
+which Moodle hands out only over https, needs no change to Moodle: use `up --https`.
