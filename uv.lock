@@ -1511,6 +1511,7 @@ dependencies = [
     { name = "sentry-sdk" },
     { name = "urllib3" },
     { name = "xmpppy" },
+    { name = "yarl" },
     { name = "yt-dlp", version = "2026.10.21", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "yt-dlp", version = "2026.12.12", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
@@ -1549,6 +1550,7 @@ requires-dist = [
     { name = "sentry-sdk", specifier = ">=3.1.0" },
     { name = "urllib3", specifier = ">=2.8.0" },
     { name = "xmpppy", specifier = ">=0.7.1" },
+    { name = "yarl", specifier = ">=1.17.0" },
     { name = "yt-dlp", specifier = ">=2026.7.4" },
 ]
 provides-extras = ["gui"]

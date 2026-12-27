@@ -25,6 +25,7 @@ import requests
 import urllib3
 from aiohttp.cookiejar import CookieJar
 from requests.utils import DEFAULT_CA_BUNDLE_PATH, extract_zipped_paths
+from yarl import URL
 
 
 def check_verbose() -> bool:
@@ -216,35 +217,23 @@ def str_or_none(v, default=None):
     return default if v is None else str(v)
 
 
-def convert_to_aiohttp_cookie_jar(mozilla_cookie_jar: http.cookiejar.MozillaCookieJar):
+def convert_to_aiohttp_cookie_jar(mozilla_cookie_jar: http.cookiejar.MozillaCookieJar) -> CookieJar:
     """
     Convert an http.cookiejar.MozillaCookieJar that uses a Netscape HTTP Cookie File to an aiohttp.cookiejar.CookieJar
-    Tested with aiohttp v3.8.4
     """
     aiohttp_cookie_jar = CookieJar(unsafe=True)  # unsafe = Allow also cookies for IPs
 
-    # pylint: disable=protected-access
-    for cookie_domain, domain_cookies in mozilla_cookie_jar._cookies.items():
-        for cookie_path, path_cookies in domain_cookies.items():
-            for cookie_name, cookie in path_cookies.items():
-                # cookie_name is cookie.name; cookie_path is cookie.path; cookie_domain is cookie.domain
-                morsel = http.cookies.Morsel()
-                morsel.update(
-                    {
-                        "expires": cookie.expires,
-                        "path": cookie.path,
-                        "comment": cookie.comment,
-                        "domain": cookie.domain,
-                        # "max-age"  : "Max-Age",
-                        "secure": cookie.secure,
-                        # "httponly": "HttpOnly",
-                        "version": cookie.version,
-                        # "samesite": "SameSite",
-                    }
-                )
-                # pylint: disable=protected-access
-                morsel.set(cookie.name, cookie.value, http.cookies._quote(cookie.value))
-                aiohttp_cookie_jar._cookies[(cookie_domain, cookie_path)][cookie_name] = morsel
+    for cookie in mozilla_cookie_jar:
+        host = cookie.domain.lstrip('.')
+        morsel = http.cookies.Morsel()
+        # pylint: disable=protected-access
+        morsel.set(cookie.name, cookie.value, http.cookies._quote(cookie.value))
+        morsel['path'] = cookie.path
+        morsel['secure'] = cookie.secure
+        if cookie.domain_specified:
+            # Without a domain attribute the cookie is valid for exactly this host.
+            morsel['domain'] = host
+        aiohttp_cookie_jar.update_cookies([(cookie.name, morsel)], URL.build(scheme='https', host=host))
 
     return aiohttp_cookie_jar
 
