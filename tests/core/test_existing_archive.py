@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
+from moodle_dl.file_comparison import files_have_same_path
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 from tests.conftest import changed_files, load_configured, sync
@@ -168,9 +168,9 @@ def submission_file(folder_name):
 def test_stored_path_with_a_name_cut_longer_matches_only_the_same_name(name):
     stored = submission_file(cut_like_older_versions(name, 200))
 
-    assert StateRecorder.files_have_same_path(submission_file(PT.truncate_filename(name, is_file=False)), stored)
+    assert files_have_same_path(submission_file(PT.truncate_filename(name, is_file=False)), stored)
     other_name = PT.truncate_filename('Another ' + name, is_file=False)
-    assert not StateRecorder.files_have_same_path(submission_file(other_name), stored)
+    assert not files_have_same_path(submission_file(other_name), stored)
 
 
 START = 'x' * 197
@@ -238,5 +238,5 @@ def test_windows_name_that_was_not_cut_before_still_matches(tmp_path, monkeypatc
     monkeypatch.setattr('moodle_dl.downloader.existing_folders._folder_names', lambda _parent: [old_name])
 
     assert new_name != old_name
-    assert StateRecorder.files_have_same_path(submission_file(new_name), submission_file(old_name))
+    assert files_have_same_path(submission_file(new_name), submission_file(old_name))
     assert reuse_folders_cut_longer(str(tmp_path), str(tmp_path / new_name)) == str(tmp_path / old_name)
