@@ -4,6 +4,13 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: Saved pages and descriptions keep the line ends of Moodle
+
+The text is written as Moodle sends it, on every platform. Windows does not get its own line ends, because
+the conversion doubled the line ends Moodle already sends and gave different files for the same course.
+Files that are already saved stay as they are. This rules out text files without `newline=''` for content
+of Moodle.
+
 ## 2026-12-27: Saved pages lead to the downloaded files
 
 Moodle's addresses in a saved page need the token, so they show nothing in a browser. At the end of every download
@@ -148,10 +155,3 @@ decides otherwise for a specific, opt in case.
 Ruff rule families are switched on one at a time with their cleanup, never all at once, so the gate
 stays green. `import-linter` enforces the layers. `scripts/check_style.py` enforces the writing style
 of prose. A type checker follows once the core's public surface is typed.
-
-## 2026-12-27: Saved pages and descriptions keep the line ends of Moodle
-
-The text is written as Moodle sends it, on every platform. Windows does not get its own line ends, because
-the conversion doubled the line ends Moodle already sends and gave different files for the same course.
-Files that are already saved stay as they are. This rules out text files without `newline=''` for content
-of Moodle.
