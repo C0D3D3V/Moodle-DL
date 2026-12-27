@@ -25,6 +25,11 @@ _LISTED_FILE_TYPES = frozenset(
 )
 _MODULES_WITHOUT_LISTED_FILES = ('url', 'index_mod', 'cookie_mod')
 
+# Context id, component and file area at the beginning of the path of a file
+_FILE_AREA_IN_TEXT = re.compile(
+    r'pluginfile\.php(?:/|\?file=(?:/|%2F))(\d+)(?:/|%2F)(\w+)(?:/|%2F)(\w+)', re.IGNORECASE
+)
+
 _BOOK_CHAPTER = re.compile(r'\d+/mod_book/chapter/\d+/index\.html')
 
 
@@ -50,6 +55,7 @@ class LocalLinks:
         self._moves = {move.file_id: move for move in moved_files}
         self._new_paths = {_absolute(move.old_path): _absolute(move.new_path) for move in self._moves.values()}
         self._copies: dict[PluginFile, list[str]] | None = None
+        self._areas_of_copies: set[tuple[str, ...]] | None = None
 
     def update_documents(self) -> int:
         "@return: The number of changed documents."
@@ -88,7 +94,8 @@ class LocalLinks:
             # Keeps the bytes of files that were saved with another encoding.
             text = file.read().decode('utf-8', errors='surrogateescape')
 
-        if 'pluginfile.php' not in text and not document.base_url and not self._new_paths:
+        may_change_relative_addresses = bool(document.base_url or self._new_paths)
+        if not may_change_relative_addresses and not self._may_name_a_copy(text):
             return False
 
         is_markdown = document.path.lower().endswith('.md')
@@ -101,6 +108,13 @@ class LocalLinks:
             return False
         _replace_content(_path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
         return True
+
+    def _may_name_a_copy(self, text: str) -> bool:
+        "Much faster than parsing the text, so a page whose addresses stay costs little in every sync."
+        areas = _FILE_AREA_IN_TEXT.findall(text)
+        if len(areas) != text.count('pluginfile.php'):
+            return True
+        return any(area in self._get_areas_of_copies() for area in set(areas))
 
     def _new_address(self, address: str, document: _Document) -> str | None:
         "@return: The address of the local copy as the document needs it, None if the address must stay."
@@ -127,10 +141,18 @@ class LocalLinks:
     def _find_copy(self, moodle_file: PluginFile | None) -> str | None:
         if moodle_file is None:
             return None
+        paths = self._get_copies().get(moodle_file, [])
+        return next((path for path in paths if os.path.isfile(_path_for_access(path))), None)
+
+    def _get_copies(self) -> dict[PluginFile, list[str]]:
         if self._copies is None:
             self._copies = self._load_copies()
-        paths = self._copies.get(moodle_file, [])
-        return next((path for path in paths if os.path.isfile(_path_for_access(path))), None)
+        return self._copies
+
+    def _get_areas_of_copies(self) -> set[tuple[str, ...]]:
+        if self._areas_of_copies is None:
+            self._areas_of_copies = {tuple(moodle_file.path.split('/')[:3]) for moodle_file in self._get_copies()}
+        return self._areas_of_copies
 
     def _load_copies(self) -> dict[PluginFile, list[str]]:
         paths_of_files: dict[PluginFile, list[str]] = {}

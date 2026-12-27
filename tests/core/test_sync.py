@@ -4,6 +4,8 @@ import asyncio
 import json
 import threading
 
+import pytest
+
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import DownloadStatus, File
@@ -136,6 +138,22 @@ def test_invalid_url_in_a_section_summary_does_not_stop_the_sync(configured, fak
 
     assert failed == []
     assert (workdir / 'Linear Algebra' / 'Week 1' / 'slides01.pdf').read_bytes() == PDF
+
+
+@pytest.mark.parametrize('address', [17, None, ['x']])
+def test_file_address_of_a_wrong_type_costs_only_this_file(configured, fake_moodle, workdir, address):
+    config, opts = configured
+    add_lecture_course(fake_moodle)
+    sync(config, opts)
+    broken = resource_module(502, 'Broken', address, 'a.pdf', 1, 1)
+    new_url = fake_moodle.add_file('42/mod_resource/content/1/new.pdf', PDF)
+    new = resource_module(503, 'New', new_url, 'new.pdf', len(PDF), 1_700_000_001)
+    fake_moodle.course_contents[101][0]['modules'] += [broken, new]
+
+    _, failed = sync(config, opts)
+
+    assert [task.file.content_filename for task in failed] == ['a.pdf']
+    assert (workdir / 'Linear Algebra' / 'Week 1' / 'new.pdf').read_bytes() == PDF
 
 
 def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fake_moodle, workdir):

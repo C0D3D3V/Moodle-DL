@@ -2,6 +2,7 @@
 
 import time
 
+import html2text
 import pytest
 
 from moodle_dl.downloader.address_replacer import replace_addresses_in_html, replace_addresses_in_markdown
@@ -64,6 +65,21 @@ def test_other_html_stays(text):
 )
 def test_address_in_markdown_is_replaced(before, after):
     assert replace_addresses_in_markdown(before, new_address) == after
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        f'<ul><li><p>A</p><ul><li><p>B <img src="{OLD}"></p></li></ul></li></ul>',
+        f'<ul><li><p>A</p><ol><li><p>B <img src="{OLD}"></p></li></ol></li></ul>',
+        f'<p>A</p><ul><ul><li>B <img src="{OLD}"></li></ul></ul>',
+    ],
+)
+def test_address_in_a_nested_list_from_html2text_is_replaced(text):
+    markdown = '\n' + html2text.HTML2Text(bodywidth=0).handle(text)
+
+    assert '\n\n    ' in markdown
+    assert replace_addresses_in_markdown(markdown, new_address) == markdown.replace(OLD, 'new.png')
 
 
 @pytest.mark.parametrize(

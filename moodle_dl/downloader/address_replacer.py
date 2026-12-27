@@ -23,6 +23,8 @@ _MARKDOWN_ADDRESS = re.compile(
     r'|<(?P<automatic_link>https?://(?:-\r?\n|[^\s<>])+)>'
 )
 
+_LIST_MARKER = re.compile(r'\s*(?:[*+-]|\d+\.)\s')
+
 
 def replace_addresses_in_html(text: str, find_new_address: FindNewAddress) -> str:
     result = []
@@ -82,8 +84,8 @@ def _join_lines(address: str) -> str:
 
 def _markdown_blocks(text: str) -> Iterator[tuple[bool, str]]:
     """
-    Split the text into code blocks and everything else. Code is indented after an empty line. A paragraph of a list
-    looks the same and counts as code too.
+    Split the text into code blocks and everything else. Code is indented after an empty line. A nested list can look
+    the same, so a line that starts like a list item begins no code block.
     """
     lines: list[str] = []
     is_code = False
@@ -91,7 +93,8 @@ def _markdown_blocks(text: str) -> Iterator[tuple[bool, str]]:
     for line in text.splitlines(keepends=True):
         is_empty = line.strip() == ''
         is_indented = line.startswith(('    ', '\t'))
-        line_is_code = is_code if is_empty else is_indented and (is_code or after_empty_line)
+        starts_code = after_empty_line and _LIST_MARKER.match(line) is None
+        line_is_code = is_code if is_empty else is_indented and (is_code or starts_code)
         if line_is_code != is_code:
             yield is_code, ''.join(lines)
             lines, is_code = [], line_is_code

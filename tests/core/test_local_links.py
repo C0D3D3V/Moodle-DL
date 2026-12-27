@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader import local_links
 from moodle_dl.downloader.local_links import LocalLinks
+from moodle_dl.moodle import mods
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import TOKEN, resource_module, section
 
@@ -566,3 +568,36 @@ def test_long_paths_get_the_windows_prefix(monkeypatch):
 
     assert local_links._path_for_access('C:\\a\\b.html') == '\\\\?\\C:\\a\\b.html'
     assert local_links._path_for_access('\\\\server\\share') == '\\\\server\\share'
+
+
+def test_every_file_type_of_the_content_providers_counts_as_a_local_copy():
+    sources = [path.read_text(encoding='utf-8') for path in Path(mods.__file__).parent.glob('*.py')]
+    file_types = {name for source in sources for name in re.findall(r"""type=['"](\w*file)['"]""", source)}
+
+    assert 'page_file' in file_types
+    assert file_types - local_links._LISTED_FILE_TYPES == set()
+
+
+def test_page_whose_addresses_have_no_local_copy_is_not_parsed(config_and_opts, fake_moodle, workdir, monkeypatch):
+    picture = stored_file(fake_moodle, '42/mod_page/intro/a.png', b'picture')
+    set_page(fake_moodle, f'<img src="{content_url(fake_moodle, "a.png")}">', introfiles=[picture])
+
+    def fail(*_):
+        raise AssertionError('the page was parsed')
+
+    monkeypatch.setattr(local_links, 'replace_addresses_in_html', fail)
+
+    _, failed = sync(*config_and_opts)
+
+    assert failed == []
+    assert addresses_in(notes_folder(workdir) / 'Notes.html') == [content_url(fake_moodle, 'a.png')]
+
+
+def test_address_without_slash_arguments_is_linked(config_and_opts, fake_moodle, workdir):
+    picture = stored_file(fake_moodle, '42/mod_page/content/0/a.png', b'picture')
+    path = '%2F42%2Fmod_page%2Fcontent%2F2%2Fa.png'
+    set_page(fake_moodle, f'<img src="{fake_moodle.base_url}pluginfile.php?file={path}">', [picture])
+
+    sync(*config_and_opts)
+
+    assert shown_files(notes_folder(workdir) / 'Notes.html') == [b'picture']

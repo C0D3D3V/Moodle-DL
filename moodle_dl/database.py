@@ -27,28 +27,15 @@ class _FilesAtSamePath:
     """
 
     def __init__(self, stored_files: list[File], current_files: list[File]):
-        self._stored_files = stored_files
-        self._moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
+        moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
+        candidates_of = self._find_files_with_same_path(stored_files, current_files)
+
         self._current_file_of: dict[int, File] = {}
-
-        current_files_of_modules: dict[int, list[File]] = {}
-        for file in current_files:
-            current_files_of_modules.setdefault(file.module_id, []).append(file)
-
-        candidates_of = {
-            id(stored_file): [
-                file
-                for file in current_files_of_modules.get(stored_file.module_id, [])
-                if StateRecorder.files_have_same_path(file, stored_file)
-            ]
-            for stored_file in stored_files
-        }
-
         found_moodle_paths = set()
         for stored_file in stored_files:
-            moodle_path = self._moodle_paths[id(stored_file)]
+            moodle_path = moodle_paths[id(stored_file)]
             for file in candidates_of[id(stored_file)]:
-                if moodle_path is not None and self._moodle_paths[id(file)] == moodle_path:
+                if moodle_path is not None and moodle_paths[id(file)] == moodle_path:
                     self._current_file_of[id(stored_file)] = file
                     found_moodle_paths.add(moodle_path)
                     break
@@ -58,29 +45,56 @@ class _FilesAtSamePath:
             if id(stored_file) in self._current_file_of:
                 continue
             for file in candidates_of[id(stored_file)]:
-                moodle_path = self._moodle_paths[id(file)]
+                moodle_path = moodle_paths[id(file)]
                 if moodle_path not in found_moodle_paths:
                     self._current_file_of[id(stored_file)] = file
                     if moodle_path is not None:
                         found_moodle_paths.add(moodle_path)
                     break
 
+        # Moodle can list a file twice. Then both belong to the entry.
+        self._stored_current_files = {
+            id(file)
+            for stored_file in stored_files
+            if (found_file := self.current_file_of(stored_file)) is not None
+            for file in candidates_of[id(stored_file)]
+            if moodle_paths[id(file)] in (None, moodle_paths[id(found_file)])
+        }
+
+    @staticmethod
+    def _find_files_with_same_path(stored_files: list[File], current_files: list[File]) -> dict[int, list[File]]:
+        "@return: The current files at the path of each stored file, by the id() of the stored file."
+        positions_of_paths: dict[tuple, list[int]] = {}
+        # Only these can have a stored name that is another one, see StateRecorder.files_have_same_path
+        positions_of_cut_names: dict[int, list[int]] = {}
+        for position, file in enumerate(current_files):
+            # str(), because Moodle can send values of any type
+            path = (str(file.module_id), str(file.content_filepath), str(file.content_filename))
+            positions_of_paths.setdefault(path, []).append(position)
+            if any(PT.ELLIPSIS in name for name in path):
+                positions_of_cut_names.setdefault(path[0], []).append(position)
+
+        result = {}
+        for stored_file in stored_files:
+            path = (str(stored_file.module_id), str(stored_file.content_filepath), str(stored_file.content_filename))
+            positions = {*positions_of_paths.get(path, []), *positions_of_cut_names.get(path[0], [])}
+            result[id(stored_file)] = [
+                current_files[position]
+                for position in sorted(positions)
+                if StateRecorder.files_have_same_path(current_files[position], stored_file)
+            ]
+        return result
+
     def current_file_of(self, stored_file: File) -> File | None:
         return self._current_file_of.get(id(stored_file))
 
     def is_stored(self, current_file: File) -> bool:
-        moodle_path = self._moodle_paths[id(current_file)]
-        for stored_file in self._stored_files:
-            found_file = self.current_file_of(stored_file)
-            if found_file is not None and StateRecorder.files_have_same_path(current_file, stored_file):
-                if moodle_path is None or moodle_path == self._moodle_paths[id(found_file)]:
-                    return True
-        return False
+        return id(current_file) in self._stored_current_files
 
 
 def _moodle_path(file: File) -> str | None:
     # Without the site, because its address can change.
-    moodle_file = parse_pluginfile_url(file.content_fileurl or '')
+    moodle_file = parse_pluginfile_url(file.content_fileurl) if isinstance(file.content_fileurl, str) else None
     return moodle_file.path if moodle_file is not None else None
 
 
@@ -281,7 +295,7 @@ class StateRecorder:
         if current_path == stored_path:
             return True
         # Only a name that is cut today can differ. This skips the costly check for all other files of a module.
-        if PT.ELLIPSIS not in current_path:
+        if not isinstance(current_path, str) or PT.ELLIPSIS not in current_path:
             return False
         current_names, stored_names = current_path.split('/'), stored_path.split('/')
         return len(current_names) == len(stored_names) and all(
@@ -482,7 +496,24 @@ class StateRecorder:
             )
             return [SavedFile(*row) for row in cursor.fetchall()]
 
-    def get_modified_files(self, stored_courses: list[Course], current_courses: list[Course]) -> list[Course]:
+    @staticmethod
+    def _find_files_at_same_path(
+        stored_courses: list[Course], current_courses: list[Course]
+    ) -> dict[int, _FilesAtSamePath]:
+        "@return: The comparison of each current course that is stored, by the id() of the current course."
+        stored_files_of = {course.id: course.files for course in stored_courses}
+        return {
+            id(course): _FilesAtSamePath(stored_files_of[course.id], course.files)
+            for course in current_courses
+            if course.id in stored_files_of
+        }
+
+    def get_modified_files(
+        self,
+        stored_courses: list[Course],
+        current_courses: list[Course],
+        files_at_same_path: dict[int, _FilesAtSamePath],
+    ) -> list[Course]:
         # returns courses with modified and deleted files
         changed_courses = []
 
@@ -510,9 +541,8 @@ class StateRecorder:
             # so try to find removed files, that are still exist in storage
             # also find modified files
             changed_course = Course(stored_course.id, stored_course.fullname)
-            files_at_same_path = _FilesAtSamePath(stored_course.files, same_course_in_current.files)
             for stored_file in stored_course.files:
-                matching_file = files_at_same_path.current_file_of(stored_file)
+                matching_file = files_at_same_path[id(same_course_in_current)].current_file_of(stored_file)
 
                 if matching_file is not None:
                     # An matching file was found
@@ -552,7 +582,11 @@ class StateRecorder:
         return changed_courses
 
     def get_new_files(
-        self, changed_courses: list[Course], stored_courses: list[Course], current_courses: list[Course]
+        self,
+        changed_courses: list[Course],
+        stored_courses: list[Course],
+        current_courses: list[Course],
+        files_at_same_path: dict[int, _FilesAtSamePath],
     ) -> list[Course]:
         # check for new files
         for current_course in current_courses:
@@ -573,9 +607,8 @@ class StateRecorder:
                 continue
 
             changed_course = Course(current_course.id, current_course.fullname)
-            files_at_same_path = _FilesAtSamePath(same_course_in_stored.files, current_course.files)
             for current_file in current_course.files:
-                if not files_at_same_path.is_stored(current_file) and not any(
+                if not files_at_same_path[id(current_course)].is_stored(current_file) and not any(
                     self.file_was_moved(current_file, stored_file) for stored_file in same_course_in_stored.files
                 ):
                     changed_course.files.append(current_file)
@@ -608,12 +641,13 @@ class StateRecorder:
 
         # first get all stored files (that are not yet deleted)
         stored_courses = self.get_stored_files()
+        files_at_same_path = self._find_files_at_same_path(stored_courses, current_courses)
 
-        changed_courses = self.get_modified_files(stored_courses, current_courses)
+        changed_courses = self.get_modified_files(stored_courses, current_courses, files_at_same_path)
         # ----------------------------------------------------------
 
         # check for new files
-        changed_courses = self.get_new_files(changed_courses, stored_courses, current_courses)
+        changed_courses = self.get_new_files(changed_courses, stored_courses, current_courses, files_at_same_path)
 
         return changed_courses
 

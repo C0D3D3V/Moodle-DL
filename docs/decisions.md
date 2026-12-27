@@ -8,8 +8,10 @@ what it rules out.
 
 Moodle's addresses in a saved page need the token, so they show nothing in a browser. At the end of every download
 run, the addresses in all saved HTML and Markdown files that name a downloaded file of the Moodle site become
-relative paths to it. Checking all saved texts each time (0.1 s for 5000) also links files that arrive later and
-archives of older versions, and repairs an interrupted run. This rules out linking while a page is written, when
+relative paths to it. Checking all saved texts each time also links files that arrive later and archives of
+older versions, and repairs an interrupted run. 2000 pages of 20 KB cost 0.3 s if nothing can change, also with dead
+addresses, and about 8 s if they have to be parsed: when they are linked for the first time, and in a run that moved
+a file. This rules out linking while a page is written, when
 the final names of its files are not known yet.
 
 An address is replaced only when it is certain which local file it means: a wrong picture is worse than a dead
