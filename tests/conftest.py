@@ -32,7 +32,7 @@ _connect_to_database = sqlite3.connect
 
 def _connect_without_waiting_for_the_disk(*args, **kwargs) -> sqlite3.Connection:
     connection = _connect_to_database(*args, **kwargs)
-    # A damaged or locked database fails in the code under test, not here.
+    # A damaged or locked database fails in the code under test, not here. A lock is waited for twice.
     with contextlib.suppress(sqlite3.Error):
         connection.execute('PRAGMA synchronous = OFF')
     return connection

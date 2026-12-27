@@ -7,6 +7,7 @@ on:
 
 jobs:
   translations:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     name: Check GUI translations
     steps:

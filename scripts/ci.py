@@ -25,9 +25,7 @@ from dataclasses import dataclass, field
 
 # More workers gain little and take the cores from gates that run in other worktrees.
 MAX_TEST_WORKERS = 5
-# A test that takes longer prints where it hangs.
-SECONDS_UNTIL_STACK_DUMP = 60
-PYTEST = [sys.executable, '-u', '-m', 'pytest', '-q', '-o', f'faulthandler_timeout={SECONDS_UNTIL_STACK_DUMP}']
+PYTEST = [sys.executable, '-u', '-m', 'pytest', '-q']
 WORKERS = ['-n', 'auto', '--maxprocesses', str(MAX_TEST_WORKERS), '--dist', 'worksteal', '-p', 'tests.worker_exits']
 # Not for the tests: they would hand it to moodle-dl and hide its encoding errors.
 PYTHON_TOOL_ENV = {'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1'}
