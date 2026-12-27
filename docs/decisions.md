@@ -75,8 +75,11 @@ because the token must not reach another one. The same holds for saved error mes
 Older versions left out pictures in forum posts and gave up attachments that failed. Only a full read finds
 them, because Moodle lists files only with their discussion. It happens by itself, since a student does not know
 that something is missing. The list of discussions to read is stored first and worked off in batches. The missing files of
-a batch are noted before its discussions leave the list, so a stopped run repeats one batch at most. A discussion that can not
-be read is tried again after a day, and a batch without any answer ends the reading for this run.
+a batch are noted before its discussions leave the list, so a stopped run repeats one batch at most. A discussion that
+Moodle refuses is tried again after a week, and one that failed with the connection or the site after a day. Those never
+tried come first, so broken ones block no others. A batch in which only the connection or the site failed ends the reading for
+this run. If Moodle lists no discussion of a forum that has saved posts, the list is asked for again in the next sync, because
+the student may have lost access for a while.
 
 A file counts as missing only if the database never had its address, not even as a deleted or replaced one. A saved text is
 not compared again, because a new name of an author or a discussion would bring a second copy of each post. Links in

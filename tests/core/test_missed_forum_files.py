@@ -9,12 +9,13 @@ from pathlib import Path
 import pytest
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.discussion_queue import DiscussionQueue
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.moodle.missed_forum_files import MissedForumFiles
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import changed_files, load_configured, run_cli, store_link, sync
 from tests.fake_forum import CREATED, KILL, PDF, Forum, complete, names
-from tests.fake_moodle import moodle_error, section
+from tests.fake_moodle import moodle_error, resource_module, section, unreadable_file_error
 
 LISTING = 'mod_forum_get_forum_discussions'
 READING = 'mod_forum_get_discussion_posts'
@@ -45,7 +46,7 @@ def make_old_archive(site, configured, missing=('%.pdf', '%.png')):
         'UPDATE files SET notified = 1',
         'DROP TABLE pending_files',
         'DROP TABLE listed_forums',
-        'DROP TABLE unread_discussions',
+        'DROP TABLE discussion_queue',
     )
     site.calls.clear()
     site.requests.clear()
@@ -58,6 +59,26 @@ def count_calls(site):
 def let_days_pass(monkeypatch, days):
     now = time.time()
     monkeypatch.setattr(time, 'time', lambda: now + days * 24 * 60 * 60)
+
+
+def reply(number, **fields):
+    post = {
+        'id': number,
+        'parentid': 1,
+        'urls': {},
+        'message': f'reply {number}',
+        'timecreated': CREATED,
+        'attachments': [],
+    }
+    return {**post, **fields}
+
+
+def set_replies(forum, *replies):
+    forum._posts = lambda number: [forum._post(number), *replies]
+
+
+def reported_names(configured):
+    return sorted(file.content_filename for file in changed_files(StateRecorder(*configured).changes_to_notify()))
 
 
 def fetch(configured):
@@ -264,7 +285,7 @@ def test_broken_discussion_costs_only_itself_and_is_tried_again_another_day(
     fake_moodle.calls.clear()
     sync(*configured)
     calls = count_calls(fake_moodle)
-    let_days_pass(monkeypatch, 2)
+    let_days_pass(monkeypatch, 8)
     sync(*configured)
 
     assert first == [name for name in complete(forum) if name not in ('2.pdf', '2.png')]
@@ -354,16 +375,16 @@ def test_listing_ends_although_moodle_repeats_the_same_page(workdir, fake_moodle
 @pytest.mark.parametrize(
     'kill_at',
     [
-        'UnreadDiscussions.add_forum = kill',
+        'DiscussionQueue.add_forum = kill',
         'StateRecorder.store_pending_files = kill',
-        'UnreadDiscussions.remove = kill',
+        'DiscussionQueue.remove = kill',
         'Task.run = kill',
     ],
 )
 def test_killed_run_continues_where_it_was(workdir, fake_moodle, configured, kill_at):
     forum = Forum(fake_moodle, 6)
     make_old_archive(fake_moodle, configured)
-    prepare = KILL + 'from moodle_dl.unread_discussions import UnreadDiscussions\n' + kill_at
+    prepare = KILL + 'from moodle_dl.discussion_queue import DiscussionQueue\n' + kill_at
 
     killed = run_cli('--path', str(workdir), prepare=prepare)
     _, failed = sync(*configured)
@@ -380,11 +401,11 @@ def test_run_that_is_killed_later_keeps_what_was_read(workdir, fake_moodle, conf
     forum = Forum(fake_moodle, 6)
     make_old_archive(fake_moodle, configured)
     prepare = (
-        KILL + 'from moodle_dl.moodle.missed_forum_files import MissedForumFiles, UnreadDiscussions\n'
+        KILL + 'from moodle_dl.moodle.missed_forum_files import MissedForumFiles, DiscussionQueue\n'
         'MissedForumFiles.DISCUSSIONS_PER_BATCH = 2\n'
-        'remove, batches = UnreadDiscussions.remove, []\n'
+        'remove, batches = DiscussionQueue.remove, []\n'
         'def remove_two(*args):\n    remove(*args); batches.append(1)\n    if len(batches) == 2: kill()\n'
-        'UnreadDiscussions.remove = remove_two\n'
+        'DiscussionQueue.remove = remove_two\n'
     )
     run_cli('--path', str(workdir), prepare=prepare)
     fake_moodle.calls.clear()
@@ -476,6 +497,269 @@ def test_post_that_is_written_during_the_sync_is_reported_by_the_next_one(fake_m
     assert '[3] Unknown' in [file.content_filename for file in reported]
 
 
+PLACEHOLDER = {
+    'timecreated': None,
+    'message': 'The content was removed',
+    'isdeleted': True,
+    'author': {'fullname': None},
+}
+
+
+@pytest.mark.parametrize('was_saved', [True, False])
+def test_deleted_reply_does_not_cost_the_files_of_its_discussion(workdir, fake_moodle, configured, was_saved):
+    forum = Forum(fake_moodle, 1)
+    if was_saved:
+        set_replies(forum, reply(7))
+    make_old_archive(fake_moodle, configured)
+    set_replies(forum, reply(7, **PLACEHOLDER))
+
+    sync(*configured)
+
+    texts = ['[1] Unknown.md', *(['[7] Unknown response to [1].md'] if was_saved else [])]
+    assert names(workdir) == ['1.pdf', '1.png', *texts]
+
+
+@pytest.mark.parametrize('field', ['author', 'attachments', 'urls', 'parentid', 'message'])
+def test_post_with_a_null_field_does_not_cost_the_files_of_its_discussion(workdir, fake_moodle, configured, field):
+    forum = Forum(fake_moodle, 1)
+    set_replies(forum, reply(7))
+    make_old_archive(fake_moodle, configured)
+    set_replies(forum, reply(7, **{field: None}))
+
+    sync(*configured)
+
+    assert {'1.pdf', '1.png'} <= set(names(workdir))
+
+
+@pytest.mark.parametrize('error', [moodle_error('invaliduser', 'Invalid user'), None])
+def test_unreadable_discussions_do_not_block_the_others(workdir, fake_moodle, configured, monkeypatch, error):
+    monkeypatch.setattr(MissedForumFiles, 'DISCUSSIONS_PER_BATCH', 2)
+    # Also the answer of a server that fails for this discussion only
+    monkeypatch.setattr(MissedForumFiles, 'SECONDS_AFTER_TROUBLE', 0)
+    Forum(fake_moodle, 5)
+    make_old_archive(fake_moodle, configured)
+    answer = fake_moodle.ws[READING]
+    broken = error or moodle_error('sitemaintenance', 'Maintenance')
+    fake_moodle.ws[READING] = lambda form: broken if int(form['discussionid']) > 1 else answer(form)
+
+    # The newest discussion comes first. A refusal ends no run.
+    for _day in range(1 if error else 3):
+        sync(*configured)
+
+    assert '1.pdf' in names(workdir)
+
+
+def test_discussion_that_is_gone_is_asked_for_once_a_week(fake_moodle, configured, monkeypatch):
+    Forum(fake_moodle, 1)
+    make_old_archive(fake_moodle, configured)
+    fake_moodle.ws[READING] = moodle_error('invalidrecord', 'Gone')
+
+    sync(*configured)
+    let_days_pass(monkeypatch, 2)
+    sync(*configured)
+    assert len(fake_moodle.calls_of(READING)) == 1
+
+    let_days_pass(monkeypatch, 6)
+    sync(*configured)
+    assert len(fake_moodle.calls_of(READING)) == 2
+
+
+def test_restricted_name_of_an_author_without_latin_letters_is_recognised(workdir, fake_moodle):
+    configured = load_configured(workdir, fake_moodle, download_forums=True, restricted_filenames=True)
+    forum = Forum(fake_moodle, 1)
+    build_post = forum._post
+    forum._post = lambda number: {**build_post(number), 'author': {'fullname': '\u0418\u0432\u0430\u043d'}}
+    make_old_archive(fake_moodle, configured)
+
+    sync(*configured)
+
+    assert sorted(path.name for path in workdir.glob('Linear_Algebra/**/1*')) == ['1.md', '1.pdf', '1.png']
+
+
+@pytest.mark.parametrize('field', ['filename', 'filepath', 'filesize', 'timemodified', 'url'])
+@pytest.mark.parametrize('value', [None, 5, ['x'], {'x': 1}])
+def test_damaged_attachment_does_not_stop_this_sync_or_the_next(workdir, fake_moodle, field, value):
+    configured = load_configured(workdir, fake_moodle, download_forums=True, max_file_size=1000)
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    build_post = forum._post
+
+    def build_damaged_post(number):
+        post = build_post(number)
+        if number == 1:
+            post['attachments'][0][field] = value
+        return post
+
+    forum._post = build_damaged_post
+
+    sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert changes == []
+    assert {'2.pdf', '2.png'} <= set(names(workdir))
+    assert '' not in [file.content_filename for file in changed_files(StateRecorder(*configured).get_stored_files())]
+
+
+def test_missing_post_arrives_without_an_attachment_that_has_no_address(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured, missing=['[1] Unknown', '1.pdf'])
+    build_post = forum._post
+    forum._post = lambda number: {**build_post(number), 'attachments': [{'filename': 'a.pdf'}]}
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert '[1] Unknown.md' in names(workdir)
+
+
+@pytest.mark.parametrize('post_id', [None, 'x'])
+def test_post_without_an_id_is_not_saved(workdir, fake_moodle, configured, post_id):
+    forum = Forum(fake_moodle, 1)
+    make_old_archive(fake_moodle, configured)
+    set_replies(forum, reply(post_id))
+
+    sync(*configured)
+
+    assert names(workdir) == ['[1] Unknown.md']
+
+
+def test_damaged_discussions_do_not_end_the_reading(workdir, fake_moodle, configured, monkeypatch):
+    monkeypatch.setattr(MissedForumFiles, 'DISCUSSIONS_PER_BATCH', 1)
+    forum = Forum(fake_moodle, 3)
+    make_old_archive(fake_moodle, configured)
+    build_post = forum._post
+    forum._post = lambda number: (
+        {**build_post(number), 'attachments': [{'filename': 5}]} if number > 1 else build_post(number)
+    )
+
+    sync(*configured)
+
+    assert '1.pdf' in names(workdir)
+
+
+def test_list_that_breaks_off_is_not_taken_as_complete(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 3)
+    make_old_archive(fake_moodle, configured)
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: {} if form['page'] == '1' else list_discussions({**form, 'perpage': '2'})
+    sync(*configured)
+    fake_moodle.ws[LISTING] = list_discussions
+
+    sync(*configured)
+
+    assert names(workdir) == complete(forum)
+
+
+def test_old_files_of_a_discussion_with_a_new_reply_are_not_reported(fake_moodle, configured):
+    forum = Forum(fake_moodle, 1)
+    make_old_archive(fake_moodle, configured)
+    set_replies(forum, reply(7, timecreated=CREATED + 9))
+    forum.modified[1] = CREATED + 9
+
+    sync(*configured)
+
+    assert reported_names(configured) == ['[7] Unknown response to [1]']
+
+
+def test_old_files_are_not_reported_when_a_reply_follows_a_preview(fake_moodle, configured):
+    forum = Forum(fake_moodle, 1)
+    make_old_archive(fake_moodle, configured)
+    fetch(configured)
+    set_replies(forum, reply(7, timecreated=CREATED + 9))
+    forum.modified[1] = CREATED + 9
+
+    sync(*configured)
+
+    assert reported_names(configured) == ['[7] Unknown response to [1]']
+
+
+def test_old_file_that_fails_first_is_not_reported_when_it_arrives(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 1)
+    make_old_archive(fake_moodle, configured)
+    fake_moodle.file_errors[forum.attachment(1)] = unreadable_file_error('1.pdf')
+    _, failed = sync(*configured)
+    fake_moodle.file_errors.clear()
+
+    sync(*configured)
+
+    assert len(failed) == 1
+    assert names(workdir) == complete(forum)
+    assert reported_names(configured) == []
+
+
+def test_forum_with_several_pages_is_read_completely(workdir, fake_moodle, configured, monkeypatch):
+    forum = Forum(fake_moodle, 5)
+    make_old_archive(fake_moodle, configured)
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: list_discussions({**form, 'perpage': '2'})
+
+    sync(*configured)
+
+    assert names(workdir) == complete(forum)
+
+
+@pytest.mark.parametrize('module_id', ['abc', None, 2**70])
+def test_forum_with_a_strange_id_does_not_stop_the_sync(workdir, fake_moodle, configured, module_id):
+    Forum(fake_moodle, 1)
+    make_old_archive(fake_moodle, configured)
+    forums = fake_moodle.ws['mod_forum_get_forums_by_courses']
+    forums.append({'id': 3, 'course': 101, 'cmid': module_id, 'name': 'Strange'})
+    answer = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: answer(form) if form['forumid'] == '2' else {'discussions': []}
+
+    sync(*configured)
+
+    assert '1.pdf' in names(workdir)
+    assert DiscussionQueue(StateRecorder(*configured).db_file).get_ids_of_listed_forums() == {601}
+
+
+@pytest.mark.parametrize('answer', [{}, {'discussions': []}, {'discussions': [{'subject': 'No id'}]}])
+def test_forum_that_seems_empty_for_a_while_is_read_later(workdir, fake_moodle, configured, answer):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: answer if form['perpage'] == '100' else list_discussions(form)
+    sync(*configured)
+    assert fake_moodle.calls_of(READING) == []
+    fake_moodle.ws[LISTING] = list_discussions
+
+    sync(*configured)
+
+    assert names(workdir) == complete(forum)
+
+
+def test_note_of_a_picture_that_the_course_lists_elsewhere_goes(fake_moodle, configured):
+    forum = Forum(fake_moodle, 1)
+    url = fake_moodle.add_file('42/mod_resource/content/1/a.png', b'picture', 'image/png')
+    make_old_archive(fake_moodle, configured, missing=['1.png'])
+    build_post = forum._post
+    forum._post = lambda number: {**build_post(number), 'message': f'<img src="{url}">'}
+    module = resource_module(501, 'A', url, 'a.png', 7, 1)
+    fake_moodle.course_contents[101][0]['modules'].append(module)
+
+    fake_moodle.file_errors['42/mod_resource/content/1/a.png'] = unreadable_file_error('a.png')
+    sync(*configured)
+    assert len(StateRecorder(*configured).get_pending_files()) == 1
+    fake_moodle.file_errors.clear()
+
+    sync(*configured)
+    sync(*configured)
+
+    assert StateRecorder(*configured).get_pending_files() == []
+
+
+def test_archive_without_forums_gets_no_tables_for_them(workdir, fake_moodle):
+    configured = load_configured(workdir, fake_moodle, download_forums=False)
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [])])
+
+    sync(*configured)
+
+    connection = sqlite3.connect(StateRecorder(*configured).db_file)
+    tables = {row[0] for row in connection.execute('SELECT name FROM sqlite_master')}
+    connection.close()
+    assert not tables & {'listed_forums', 'discussion_queue'}
+
+
 @pytest.fixture
 def old_moodle(fake_moodle):
     "Answers like mod/forum/externallib.php of Moodle 3.6, which has no addresses of posts"
@@ -536,4 +820,29 @@ def test_old_archive_of_a_moodle_before_3_7_gets_its_files(workdir, old_moodle, 
 
     assert failed == []
     assert changes == []
+    assert names(workdir) == FILES_ON_OLD_MOODLE
+
+
+def test_reply_brings_no_second_copy_of_a_picture_before_3_7(workdir, old_moodle, configured):
+    make_old_archive(old_moodle, configured)
+    sync(*configured)
+    list_discussions = old_moodle.ws['mod_forum_get_forum_discussions_paginated']
+    old_moodle.ws['mod_forum_get_forum_discussions_paginated'] = lambda form: {
+        'discussions': [{**item, 'timemodified': CREATED + 99} for item in list_discussions(form)['discussions']]
+    }
+
+    sync(*configured)
+
+    assert names(workdir) == FILES_ON_OLD_MOODLE
+
+
+def test_text_of_a_deleted_post_before_3_7_is_not_saved(workdir, old_moodle, configured):
+    make_old_archive(old_moodle, configured)
+    function = 'mod_forum_get_forum_discussion_posts'
+    read = old_moodle.ws[function]
+    deleted = {'id': 7, 'parent': 1, 'userfullname': None, 'modified': CREATED, 'message': 'removed', 'deleted': True}
+    old_moodle.ws[function] = lambda form: {'posts': [*read(form)['posts'], deleted]}
+
+    sync(*configured)
+
     assert names(workdir) == FILES_ON_OLD_MOODLE

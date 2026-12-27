@@ -77,6 +77,11 @@ _ADVICE = {
 }
 
 
+def refuses_all_requests(code: str) -> bool:
+    "Whether the errorcode of a web service or a file says that no other request has a chance now"
+    return code in _CODES_FOR_ALL_FILES or code == 'dbconnectionfailed'
+
+
 class MoodleErrorAnswer(Exception):
     "Moodle answered the request for a file with an error."
 

@@ -33,7 +33,8 @@ name, it is kept as an old version, usually with the ending `_old`. You can dele
 Versions up to 2.3.13 did not download pictures inside forum posts, and never tried again when an attachment failed. If
 `download_forums` is on, the first run after the update reads every old discussion once and downloads what is missing.
 This takes one request per discussion, so it can take some minutes for forums with thousands of them. If you
-stop the run, the next one continues where it was. These files are not reported as new. Files you deleted yourself do not
+stop the run, the next one continues where it was. In the GUI this happens during the scan, and only closing the window
+stops it. These files are not reported as new. Files you deleted yourself do not
 come back, and saved texts stay as they are.
 
 ## Error messages instead of files

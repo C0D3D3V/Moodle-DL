@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.moodle.answer_fields import get_number, get_objects, get_text
+from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text
 from moodle_dl.moodle.mods import MoodleMod
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
@@ -22,6 +22,8 @@ class ForumPost:
     post_id: int
     # What get_last_timestamp_per_mod_module() is made of (Unix seconds)
     time: int
+    # Moodle sends a placeholder for a post that was deleted, or that the student can not see yet.
+    is_placeholder: bool
     # The text and the attachments, in the form that ResultBuilder expects
     files: list[dict]
 
@@ -111,12 +113,15 @@ class ForumMod(MoodleMod):
         page_num = 0
         while True:
             answer = await self._fetch_page_of_discussions(forum, page_num, discussions_per_page=100)
+            if not isinstance(answer, dict) or 'discussions' not in answer:
+                raise MalformedAnswerError('The answer of Moodle has no list of discussions.')
             known_count = len(discussions) + len(hidden_ids)
             for item in get_objects(answer, 'discussions'):
                 discussion_id = int(get_number(item, 'discussion') or 0)
-                discussions[discussion_id] = Discussion(
-                    discussion_id, get_text(item, 'subject') or '', int(get_number(item, 'created') or 0)
-                )
+                if discussion_id > 0:
+                    discussions[discussion_id] = Discussion(
+                        discussion_id, get_text(item, 'subject') or '', int(get_number(item, 'created') or 0)
+                    )
             # Moodle names a discussion that the student can not see only here, so a page in between can be empty.
             hidden_ids.update(get_number(warning, 'itemid') for warning in get_objects(answer, 'warnings'))
             if len(discussions) + len(hidden_ids) == known_count:
@@ -146,7 +151,6 @@ class ForumMod(MoodleMod):
                     latest_discussions.append(
                         {
                             'subject': discussion.get('subject', ''),
-                            'timemodified': time_modified,
                             'discussion_id': discussion.get('discussion', 0),
                             'created': discussion.get('created', 0),
                         }
@@ -164,9 +168,7 @@ class ForumMod(MoodleMod):
         )
 
     async def load_files_of_discussion(self, discussion: dict) -> list[dict]:
-        posts = await self.fetch_posts(
-            Discussion(discussion['discussion_id'], discussion['subject'], discussion['created'])
-        )
+        posts = await self.fetch_posts(Discussion(**discussion))
         return [file for post in posts for file in post.files]
 
     async def fetch_posts(self, discussion: Discussion) -> list[ForumPost]:
@@ -185,11 +187,11 @@ class ForumMod(MoodleMod):
         for post in posts:
             post_message = post.get('message', '') or ''
 
-            post_files = post.get('attachments', [])
+            post_files = post.get('attachments') or []
             if self.version >= 2019052000:  # 3.7
                 post_parent = post.get('parentid', 0)
-                post_user_fullname = post.get('author', {}).get('fullname', None) or 'Unknown'
-                post_modified = post.get('timecreated', 0)
+                post_user_fullname = (post.get('author') or {}).get('fullname') or 'Unknown'
+                post_modified = post.get('timecreated') or 0
                 for post_file in post_files:
                     # New return structure uses url instead of fileurl
                     post_file['fileurl'] = post_file.get('url', '')
@@ -201,10 +203,10 @@ class ForumMod(MoodleMod):
             else:
                 post_parent = post.get('parent', 0)
                 post_user_fullname = post.get('userfullname', '') or 'Unknown'
-                post_modified = post.get('modified', 0)
+                post_modified = post.get('modified') or 0
 
                 # Also add legacy inline files from messageinlinefiles attribute
-                self.add_legacy_inline_files(post.get('messageinlinefiles', []), post_files)
+                self.add_legacy_inline_files(post.get('messageinlinefiles') or [], post_files)
 
             post_filename = PT.to_valid_name(f"[{post.get('id', 0)}] " + post_user_fullname, is_file=False)
             if post_parent is not None and post_parent != 0:
@@ -218,7 +220,7 @@ class ForumMod(MoodleMod):
             )
 
             # Moodle before 3.7 does not send the address of a post.
-            post_url = post.get('urls', {}).get('view') or ''
+            post_url = (post.get('urls') or {}).get('view') or ''
 
             post_text = {
                 'filename': post_filename,
@@ -232,7 +234,9 @@ class ForumMod(MoodleMod):
             self.set_props_of_files(post_files, type='forum_file')
             self.set_base_file_path_of_files(post_files, post_path)
 
-            result.append(ForumPost(post.get('id', 0), post_modified, [post_text, *post_files]))
+            # From 3.7 on, a placeholder has no time. Before, only deleted posts have one.
+            is_placeholder = post_modified == 0 or bool(post.get('deleted'))
+            result.append(ForumPost(post.get('id', 0), post_modified, is_placeholder, [post_text, *post_files]))
 
         return result
 

@@ -67,6 +67,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   files are replaced, but HTML pages saved under the name of a file are not recognised, and neither are new messages
   that an older version saves after the archive was searched once. The same holds for
   files of forum posts that an older version misses after this version read the forum.
+  Missed files of a forum that is not on the course page are reported as new, because its posts are stored under the
+  id of the forum and looked up under that of the course module.
   If Moodle names its files with another host than `config.json`, failed and missed files of forums are not tried
   again. A sync stops reading the list of a forum at the first old discussion, but Moodle lists pinned and starred
   ones first, so a pinned old discussion hides all newer posts below it (seen on 4.5).

@@ -10,14 +10,13 @@ from moodle_dl.moodle.always_skip import remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.embedded_files import settle_embedded_files
-from moodle_dl.moodle.missed_forum_files import MissedForumFiles
+from moodle_dl.moodle.missed_forum_files import note_missed_forum_files
 from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
     get_all_mods_classes,
     get_mod_plurals,
 )
-from moodle_dl.moodle.mods.forum import ForumMod
 from moodle_dl.moodle.pending_files import add_pending_files
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
@@ -165,10 +164,7 @@ class MoodleService:
         logging.debug('Combine API results...')
         result_builder = ResultBuilder(moodle_url, version, get_mod_plurals())
         result_builder.add_files_to_courses(courses, core_contents, fetched_mods_files)
-        (forum_mod,) = [mod for mod in mods if isinstance(mod, ForumMod)]
-        await MissedForumFiles(
-            forum_mod, result_builder, database, core_contents, fetched_mods_files[ForumMod.MOD_NAME]
-        ).note_missed_files()
+        await note_missed_forum_files(mods, result_builder, database, core_contents, fetched_mods_files)
 
         logging.debug('Checking for changes...')
         database.restore_reappeared_activities(

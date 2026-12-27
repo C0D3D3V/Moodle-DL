@@ -19,7 +19,7 @@ moodle_dl/
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
-  unread_discussions.py   L1  UnreadDiscussions: which old discussions still have to be read, also outside the version
+  discussion_queue.py     L1  DiscussionQueue: which old discussions still have to be fetched, also outside the version
   sqlite_transaction.py   L0  commit, roll back and close, for all of them
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing

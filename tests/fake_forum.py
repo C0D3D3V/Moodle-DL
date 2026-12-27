@@ -24,7 +24,7 @@ class Forum:
         site.ws['mod_forum_get_forums_by_courses'] = [{'id': 2, 'course': 101, 'cmid': 601, 'name': 'Questions'}]
         site.ws['mod_forum_get_forum_discussions'] = self._list_discussions
         site.ws['mod_forum_get_discussion_posts'] = lambda form: json.loads(
-            json.dumps({'posts': [self._post(int(form['discussionid']))]})
+            json.dumps({'posts': self._posts(int(form['discussionid']))})
         )
         site.add_course(
             101, 'Linear Algebra', [section(11, 'Week 1', [{'id': 601, 'name': 'Questions', 'modname': 'forum'}])]
@@ -42,9 +42,8 @@ class Forum:
         return f'33/mod_forum/post/{number}/{number}.png'
 
     def _list_discussions(self, form):
-        if form['page'] != '0':
-            return {'discussions': []}
-        numbers = sorted(self.subjects, key=self.modified.get, reverse=True)
+        first = int(form['page']) * int(form['perpage'])
+        numbers = sorted(self.subjects, key=self.modified.get, reverse=True)[first : first + int(form['perpage'])]
         return {
             'discussions': [
                 {
@@ -56,6 +55,9 @@ class Forum:
                 for number in numbers
             ]
         }
+
+    def _posts(self, number):
+        return [self._post(number)]
 
     def _post(self, number):
         path = self.attachment(number)

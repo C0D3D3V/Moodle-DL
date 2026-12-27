@@ -153,3 +153,8 @@ To finally download all entries of a discussion, the function `mod_forum_get_for
 * `sortdirection` is an element of `ASC or DESC`
 
 I think sorting by created ASC should return the best result.
+
+A post that was deleted, or that the student can not see (for example in a question and answer forum before the own
+post), stays in the list if it has answers. Its `timecreated` is then `null`, `message` is a placeholder text,
+`attachments` is empty, and `author.fullname` and the addresses can be `null` (`exporters/post.php`, deleted reply seen on
+4.5.17). The function before 3.7 sends deleted posts with their time and `deleted: true`.
