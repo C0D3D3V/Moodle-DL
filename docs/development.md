@@ -45,8 +45,9 @@ gates in several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=
 run in one process. Ctrl+C stops the gates and shows what each of them has printed so far.
 
 The script is close to CI, but not the same: CI runs the tests without workers and on more systems. CI
-(`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14), Windows
-and macOS, and the GUI tests on all three systems, and uploads the GUI screenshots as artifacts.
+(`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14) and Windows,
+and the GUI tests on both systems, and uploads the GUI screenshots as artifacts. macOS runs all tests only
+after a push of `main`, so a failure there shows up after the merge and is fixed like any red run of `main`.
 The tests, ruff and the translation check run in CI for every pull request and for every push of `main`. A push of
 a branch without a pull request starts none of them, and neither does a pull request with a merge conflict.
 
@@ -116,4 +117,5 @@ Details: [../moodle_dl/gui/i18n/README.md](../moodle_dl/gui/i18n/README.md).
 ## 7. Releasing
 
 Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
-`docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`.
+`docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`. Before a release, the macOS job of the
+released commit on `main` must be green.
