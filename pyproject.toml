@@ -9,7 +9,7 @@ description = "Moodle-DL downloads course content fast from Moodle (eg. lecture 
 readme = "README.md"
 license = "GPL-3.0"
 authors = [{ name = "C0D3D3V", email = "moodle-dl@ist-ein-knaller.de" }]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
@@ -54,8 +54,7 @@ Tracker = "https://github.com/C0D3D3V/Moodle-DL/issues"
 [dependency-groups]
 dev = [
     "ruff>=0.15.0",
-    # Pulls in filelock, which has no version without known vulnerabilities for Python 3.10.
-    "pre-commit>=3.5.0; python_version >= '3.11'",
+    "pre-commit>=3.5.0",
     "pytest>=8.3.5",
     "pytest-asyncio>=0.24.0",
     "pytest-qt>=4.4.0",
@@ -84,7 +83,7 @@ include = [
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 extend-exclude = ["moodle_dl/moodle/moodle_constants.py"]
 
 [tool.ruff.lint]
