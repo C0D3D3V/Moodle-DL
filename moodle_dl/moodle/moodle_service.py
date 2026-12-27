@@ -18,7 +18,7 @@ from moodle_dl.moodle.mods import (
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.view_logging import (
-    log_opened_but_missing_modules,
+    log_activities_without_file,
     remove_files_that_would_log_a_view,
 )
 from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
@@ -110,7 +110,7 @@ class MoodleService:
     async def fetch_state(self, database: StateRecorder, keep_always_skipped: bool = False) -> List[Course]:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
-        It does not change the known state, nor does it download the files.
+        It does not download the files. The known state changes only for activities that a teacher hid and shows again.
         It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
@@ -125,13 +125,16 @@ class MoodleService:
         core_handler = CoreHandler(request_helper)
         user_id, version = self.get_user_id_and_version(core_handler)
 
-        cookie_handler = None
-        if self.config.get_download_also_with_cookie() or self.config.get_view_logging_mods():
+        view_logging_mods = self.config.get_view_logging_mods()
+        are_cookies_valid = False
+        if self.config.get_download_also_with_cookie() or view_logging_mods:
             cookie_handler = CookieHandler(request_helper, version, self.config, self.opts)
-            if not cookie_handler.check_and_fetch_cookies(privatetoken, user_id):
+            are_cookies_valid = cookie_handler.check_and_fetch_cookies(privatetoken, user_id)
+            if not are_cookies_valid:
                 logging.warning(
-                    'No valid Moodle cookie, so files that need one are skipped.'
-                    ' A private token is required, you get one with `moodle-dl --new-token`.'
+                    'No valid Moodle cookie, so files that need one are skipped in this run. Either the private token'
+                    ' is missing (get one with `moodle-dl --new-token`), or Moodle refused a new cookie. It allows only'
+                    ' one every 6 minutes.'
                 )
 
         courses = self.get_courses_list(core_handler, user_id)
@@ -146,12 +149,17 @@ class MoodleService:
         )
 
         logging.debug('Checking for changes...')
+        database.restore_reappeared_activities(
+            {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
+        )
         changes = database.changes_of_new_version(courses)
         changes = self.add_options_to_courses(changes)
-        changes = self.filter_courses(changes, self.config, cookie_handler, courses)
-        changes = remove_files_that_would_log_a_view(changes, moodle_url, self.config.get_view_logging_mods(), database)
-        if self.config.get_view_logging_mods():
-            log_opened_but_missing_modules(database)
+        changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
+        changes = remove_files_that_would_log_a_view(
+            changes, moodle_url, view_logging_mods, are_cookies_valid, database
+        )
+        if view_logging_mods:
+            log_activities_without_file(database, {course.id for course in courses}, view_logging_mods)
         if not keep_always_skipped:
             changes = remove_always_skipped_files(changes, self.config.get_always_skip_files())
 
@@ -173,14 +181,14 @@ class MoodleService:
     def filter_courses(
         changes: List[Course],
         config: ConfigHelper,
-        cookie_handler: CookieHandler = None,
+        are_cookies_valid: bool = True,
         courses_list: List[Course] = None,
     ) -> List[Course]:
         """
         Filters the changes course list from courses that
         should not get downloaded
         @param config: ConfigHelper to obtain all the different filter configs
-        @param cookie_handler: CookieHandler to check if the cookie is valid
+        @param are_cookies_valid: Whether links that need a Moodle cookie can be downloaded
         @param courses_list: A list of all courses that are available online
         @return: filtered changes course list
         """
@@ -194,7 +202,6 @@ class MoodleService:
         max_file_size = config.get_max_file_size()
         course_filter_mode = config.get_course_filter_mode()
 
-        are_cookies_valid = cookie_handler is None or cookie_handler.test_cookies()
         download_also_with_cookie = config.get_download_also_with_cookie() and are_cookies_valid
 
         all_mods_classes = get_all_mods_classes()
@@ -247,7 +254,8 @@ class MoodleService:
                     and (
                         download_also_with_cookie
                         or not file.module_modname.startswith('cookie_mod-')
-                        or (file.logs_view and are_cookies_valid)
+                        # remove_files_that_would_log_a_view() decides about these
+                        or file.view_logging_mod is not None
                     )
                     # Exclude files whose file extension is blacklisted
                     and (determine_ext(file.content_filename).lower() not in exclude_file_extensions)

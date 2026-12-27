@@ -57,10 +57,13 @@ class DownloadService:
             elif event == DlEvent.FAILED:
                 self.status.files_failed += 1
             elif event == DlEvent.FINISHED:
-                self.database.save_file(task.file, task.course.id, task.course.fullname)
+                if task.file.view_logging_mod is not None and not task.file.moved:
+                    self.database.finish_logged_view(task.file)
+                else:
+                    self.database.save_file(task.file, task.course.id, task.course.fullname)
                 self.status.files_downloaded += 1
             elif event == DlEvent.WILL_LOG_VIEW:
-                self.database.save_view_that_will_be_logged(task.file, task.course.id, task.course.fullname)
+                self.database.start_logged_view(task.file, task.course.id, task.course.fullname)
             elif event == DlEvent.TOTAL_SIZE:
                 self.status.bytes_to_download += extra_args['content_length']
             elif event == DlEvent.TOTAL_SIZE_UPDATE:

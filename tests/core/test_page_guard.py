@@ -48,6 +48,11 @@ def is_refused(guard, url):
         'pluginfile.php/../mod/page/view.php?id=1',
         'mod/page/view%2Ephp?id=1',
         'mod/page/VIEW.PHP?id=1',
+        'Mod/page/view.php?id=1',
+        'MOD/forum/discuss.php?d=1',
+        'Course/',
+        'old/mod/page/view.php?id=1',
+        'course/downloadcontent.php?contextid=1&download=1',
         'mod/page/view.php/file.pdf',
     ],
 )
@@ -63,6 +68,11 @@ def test_pages_of_the_site_are_refused(path):
         'webservice/pluginfile.php/42/mod_page/content/index.html?token=x',
         'draftfile.php/5/user/draft/1/a.png',
         'theme/image.php/boost/core/1/icon',
+        'filter/tex/pix.php/0123456789abcdef.png',
+        'filter/algebra/pix.php/0123456789abcdef.gif',
+        'calendar/export_execute.php?userid=7&authtoken=x&preset_what=all',
+        'rss/file.php/42/token/mod_forum/1/rss.xml',
+        'user/grouppix.php/5/f1.jpg',
         'mod/page/pix/icon.png',
         'user/preferences.php',
         'login/index.php',
@@ -78,12 +88,22 @@ def test_files_and_login_pages_of_the_site_are_allowed(path):
     [
         'http://moodle.example.org/m/mod/page/view.php?id=1',
         'https://MOODLE.example.org:443/m/mod/page/view.php?id=1',
+        'https://moodle.example.org/M/mod/page/view.php?id=1',
+        'https://moodle.example.org./m/mod/page/view.php?id=1',
         'https://someone@moodle.example.org/m/mod/page/view.php?id=1',
         '//moodle.example.org/m/mod/page/view.php?id=1',
     ],
 )
 def test_other_spellings_of_the_site_are_recognised(url):
     assert is_refused(MoodlePageGuard(SITE), url)
+
+
+@pytest.mark.parametrize('domain', ['m\u00fcnchen.example', 'xn--mnchen-3ya.example'])
+@pytest.mark.parametrize('host', ['m\u00fcnchen.example', 'M\u00dcNCHEN.example', 'xn--mnchen-3ya.example'])
+def test_site_with_special_characters_in_its_name_is_recognised(domain, host):
+    guard = MoodlePageGuard(MoodleURL(use_http=False, domain=domain, path='/'))
+
+    assert is_refused(guard, f'https://{host}/mod/forum/discuss.php?d=1')
 
 
 @pytest.mark.parametrize(

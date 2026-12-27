@@ -2,55 +2,67 @@
 
 import logging
 import os
-from typing import Dict, List, Set
+from collections.abc import Collection
 
 from moodle_dl.config import view_logging_option
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
-from moodle_dl.types import Course, File, MoodleURL
+from moodle_dl.types import VIEW_LOGGING_WARNING, Course, File, MoodleURL
+
+RETRY_ADVICE = (
+    'Moodle-DL does not try this again by itself, because each try can log a view. To try again, remove the activity'
+    ' from the database (`moodle-dl --manage-database`, or Missing Files in the GUI).'
+)
 
 
 def remove_files_that_would_log_a_view(
-    courses: List[Course], moodle_url: MoodleURL, opted_in_mods: List[str], database: StateRecorder
-) -> List[Course]:
+    courses: list[Course],
+    moodle_url: MoodleURL,
+    opted_in_mods: Collection[str],
+    are_cookies_valid: bool,
+    database: StateRecorder,
+) -> list[Course]:
     """
     Remove activities whose page logs a view, unless the user opted in and the page was never opened before.
     Remove links in descriptions to Moodle pages that may not be opened. Also removes courses without any file left.
     """
     opened_module_ids = database.get_ids_of_modules_with_logged_view()
     guard = MoodlePageGuard(moodle_url)
-    skipped_modules: Dict[str, Set[str]] = {}
-    modules_with_refused_links: Set[str] = set()
+    skipped_modules: dict[str, set[str]] = {}
+    modules_with_refused_links: set[str] = set()
 
     for course in courses:
         kept_files = []
         for file in course.files:
-            if file.deleted:
+            mod = file.view_logging_mod
+            if file.deleted or (mod is not None and _can_be_moved_locally(file)):
                 kept_files.append(file)
-            elif file.logs_view:
-                if _can_be_moved_locally(file):
-                    kept_files.append(file)
-                elif not file.content_fileurl:
-                    logging.debug('%r has no page the student can open', file.module_name)
-                elif file.module_id in opened_module_ids:
-                    logging.debug('%r is not opened again, because that would log another view', file.module_name)
-                elif file.cookie_mod in opted_in_mods:
+            elif mod is None:
+                refusal = _refusal_of_link(guard, file)
+                if refusal is None:
                     kept_files.append(file)
                 else:
-                    skipped_modules.setdefault(file.cookie_mod, set()).add(file.module_name)
-            elif file.module_modname.startswith('cookie_mod-') and _is_refused(guard, file.content_fileurl):
-                logging.debug('Link in %r skipped: %s', file.module_name, file.content_fileurl)
-                modules_with_refused_links.add(file.module_name)
-            else:
+                    logging.debug('Link in %r skipped: %s', file.module_name, refusal)
+                    modules_with_refused_links.add(file.module_name)
+            elif not file.content_fileurl:
+                logging.debug('%r has no page the student can open', file.module_name)
+            elif file.module_id in opened_module_ids:
+                logging.debug('%r is not opened again, because that could log another view', file.module_name)
+            elif mod not in opted_in_mods:
+                skipped_modules.setdefault(mod, set()).add(file.module_name)
+            elif are_cookies_valid:
                 kept_files.append(file)
+            else:
+                logging.debug('%r needs a Moodle cookie', file.module_name)
         course.files = kept_files
 
     for mod, module_names in sorted(skipped_modules.items()):
         logging.info(
-            'Skipped %s: %s. They can only be downloaded through a page that logs a view: teachers see it, and the'
-            ' activity may count as completed. Set %s to true to download them anyway.',
+            'Skipped %s: %s. They can only be downloaded through a page that logs a view. %s.'
+            ' Set %s to true to download them anyway.',
             mod,
             _join_names(module_names),
+            VIEW_LOGGING_WARNING,
             view_logging_option(mod),
         )
     if modules_with_refused_links:
@@ -61,24 +73,22 @@ def remove_files_that_would_log_a_view(
     return [course for course in courses if course.files]
 
 
-def log_opened_but_missing_modules(database: StateRecorder) -> None:
-    "Name the activities whose page was opened, but whose download failed, was interrupted or was removed."
-    missing = {
+def log_activities_without_file(
+    database: StateRecorder, online_course_ids: Collection[int], opted_in_mods: Collection[str]
+) -> None:
+    "Name the activities that count as done, but whose download failed or whose file was removed."
+    names = {
         file.module_name
         for course in database.get_stored_files()
+        if course.id in online_course_ids
         for file in course.files
-        if file.logs_view and not os.path.exists(file.saved_to)
+        if file.view_logging_mod in opted_in_mods and not os.path.exists(file.saved_to)
     }
-    if missing:
-        logging.info(
-            'Not downloaded, because opening the page again would log another view: %s.'
-            ' To try again, remove them from the database (`moodle-dl --manage-database`, or Missing Files in the'
-            ' GUI).',
-            _join_names(missing),
-        )
+    if names:
+        logging.info('Marked as done, but without a file: %s. %s', _join_names(names), RETRY_ADVICE)
 
 
-def _join_names(module_names: Set[str]) -> str:
+def _join_names(module_names: set[str]) -> str:
     return ', '.join(sorted(module_names))
 
 
@@ -86,9 +96,11 @@ def _can_be_moved_locally(file: File) -> bool:
     return bool(file.moved) and file.old_file is not None and os.path.exists(file.old_file.saved_to)
 
 
-def _is_refused(guard: MoodlePageGuard, url: str) -> bool:
+def _refusal_of_link(guard: MoodlePageGuard, file: File) -> MoodlePageRefusedError | None:
+    if not file.module_modname.startswith('cookie_mod-'):
+        return None
     try:
-        guard.check(url)
-    except MoodlePageRefusedError:
-        return True
-    return False
+        guard.check(file.content_fileurl)
+    except MoodlePageRefusedError as err:
+        return err
+    return None

@@ -1,7 +1,9 @@
 import posixpath
 import re
-from typing import Callable, Optional
+from collections.abc import Callable
 from urllib.parse import SplitResult, unquote, urlsplit
+
+from yarl import URL
 
 from moodle_dl.types import MoodleURL
 
@@ -17,6 +19,7 @@ _MOODLE_DIRECTORIES = frozenset(
 )
 
 # Scripts that serve files or theme parts. None of them triggers a view event or a completion in Moodle 4.5.
+# course/downloadcontent.php and mod/folder/download_folder.php serve files too, but log it.
 _FILE_SCRIPTS = frozenset(
     {
         'pluginfile.php',
@@ -25,6 +28,11 @@ _FILE_SCRIPTS = frozenset(
         'file.php',
         'webservice/pluginfile.php',
         'webservice/draftfile.php',
+        'calendar/export_execute.php',
+        'filter/algebra/pix.php',
+        'filter/tex/pix.php',
+        'rss/file.php',
+        'user/grouppix.php',
         'lib/javascript.php',
         'lib/requirejs.php',
         'theme/font.php',
@@ -60,7 +68,7 @@ class MoodlePageGuard:
         self,
         moodle_url: MoodleURL,
         sends_cookies_to: Callable[[str], bool] = lambda url: False,
-        opted_in_mod: Optional[str] = None,
+        opted_in_mod: str | None = None,
     ):
         """
         @param sends_cookies_to: Whether the client would send cookies to a URL. Asked only for pages of other sites
@@ -81,7 +89,8 @@ class MoodlePageGuard:
 
         path = _normalized_path(parts.path)
         site_path = _normalized_path(self._site.path).rstrip('/')
-        if is_on_site and (path == site_path or path.startswith(site_path + '/')):
+        # Some servers ignore the case of paths.
+        if is_on_site and (path + '/').lower().startswith(site_path.lower() + '/'):
             is_refused = self._is_page_of_site(path[len(site_path) :].lstrip('/'))
         else:
             is_refused = bool(_VIEW_PAGE_OF_ANY_MOODLE.search(path)) and self._sends_cookies_to(url)
@@ -98,11 +107,13 @@ class MoodlePageGuard:
         for index, segment in enumerate(segments):
             if '.php' in segment.lower():
                 script = '/'.join(segments[: index + 1])
-                is_moodle_script = index == 0 or segments[0] in _MOODLE_DIRECTORIES
-                return is_moodle_script and not self._is_allowed_script(script)
+                if index == 0 or segments[0].lower() in _MOODLE_DIRECTORIES:
+                    return not self._is_allowed_script(script)
+                # Another application on the same host, or another Moodle.
+                return bool(_VIEW_PAGE_OF_ANY_MOODLE.search('/' + path))
 
         is_static_file = '.' in segments[-1]
-        return path == '' or (segments[0] in _MOODLE_DIRECTORIES and not is_static_file)
+        return path == '' or (segments[0].lower() in _MOODLE_DIRECTORIES and not is_static_file)
 
     def _is_allowed_script(self, script: str) -> bool:
         if script in _FILE_SCRIPTS or script in _LOGIN_PAGES:
@@ -113,7 +124,12 @@ class MoodlePageGuard:
     def _address(parts: SplitResult):
         port = parts.port
         # The same site can be linked with http and https.
-        return parts.hostname, None if port == _DEFAULT_PORTS.get(parts.scheme) else port
+        return _ascii_host(parts.hostname), None if port == _DEFAULT_PORTS.get(parts.scheme) else port
+
+
+def _ascii_host(host: str | None) -> str | None:
+    "aiohttp reports a host with special characters in its encoded form (punycode), config.json holds the readable one."
+    return URL.build(scheme='https', host=host.rstrip('.')).raw_host if host else None
 
 
 def _normalized_path(path: str) -> str:

@@ -28,6 +28,7 @@ class ConfigHelper:
         self._lock = threading.RLock()
         self.opts = opts
         self._is_file_unreadable = False
+        self._reported_view_logging_mods: set[str] = set()
         self.config_path = str(Path(opts.path) / 'config.json')
 
     def is_present(self) -> bool:
@@ -281,13 +282,15 @@ class ConfigHelper:
         # return if files for which a cookie is required should be downloaded
         return self.get_property_or('download_also_with_cookie', False)
 
-    def get_view_logging_mods(self) -> List[str]:
+    def get_view_logging_mods(self) -> list[str]:
         # return the activity types the user allowed to be downloaded although that logs a view
         opted_in_mods = []
         for mod in VIEW_LOGGING_MODS:
             is_opted_in = self.get_property_or(view_logging_option(mod), False)
             if not isinstance(is_opted_in, bool):
-                logging.error('%s in config.json must be true or false. It is ignored.', view_logging_option(mod))
+                if mod not in self._reported_view_logging_mods:
+                    self._reported_view_logging_mods.add(mod)
+                    logging.error('%s in config.json must be true or false. It is ignored.', view_logging_option(mod))
             elif is_opted_in:
                 opted_in_mods.append(mod)
         return opted_in_mods

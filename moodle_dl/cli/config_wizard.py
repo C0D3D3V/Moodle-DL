@@ -6,7 +6,7 @@ from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
-from moodle_dl.types import Course, MoodleDlOpts
+from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
 from moodle_dl.utils import Cutie, Log
 from moodle_dl.utils import PathTools as PT
 
@@ -656,21 +656,13 @@ class ConfigWizard:
         """
         self.section_seperator()
         Log.info('Some videos are only available through the page of their activity.')
-        Log.warning(
-            'If you download them, teachers see a view, and the activity may count as completed.'
-            + ' The page is opened only once per activity.'
-        )
+        Log.warning(f'{VIEW_LOGGING_WARNING}. The page is opened only once per activity.')
         print('')
 
-        descriptions = {
-            'lti': 'videos of external tools (LTI, for example Opencast)',
-            'kalvidres': 'Kaltura videos',
-            'helixmedia': 'Helix media videos',
-        }
         opted_in_mods = self.config.get_view_logging_mods()
-        for mod, description in descriptions.items():
+        for mod, content in VIEW_LOGGING_MODS.items():
             is_opted_in = Cutie.prompt_yes_or_no(
-                Log.blue_str(f'Would you like to download {description}, although that logs a view?'),
+                Log.blue_str(f'Would you like to download {content}, although that logs a view?'),
                 default_is_yes=mod in opted_in_mods,
             )
             self.config.set_property(view_logging_option(mod), is_opted_in)

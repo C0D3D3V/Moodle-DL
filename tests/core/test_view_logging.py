@@ -1,6 +1,7 @@
 """No request of a sync logs a view, and the opt in of the cookie mods opens a page only once."""
 
 import logging
+import sqlite3
 
 import pytest
 from pytest_httpserver import HTTPServer
@@ -140,7 +141,7 @@ def test_only_links_to_files_of_the_site_are_kept_for_the_download_with_cookies(
         for link in links
     ]
 
-    courses = remove_files_that_would_log_a_view([course], moodle_url, [], StateRecorder(config, opts))
+    courses = remove_files_that_would_log_a_view([course], moodle_url, [], True, StateRecorder(config, opts))
 
     assert [file.content_fileurl for file in changed_files(courses)] == links[1:]
 
@@ -250,7 +251,188 @@ def test_renamed_section_does_not_open_the_page_again(workdir, moodle, lecture_t
         sync(config, opts)
 
     assert len(launches(moodle)) == 1
-    assert len([path for path in workdir.rglob('*') if path.is_file() and path.read_bytes() == VIDEO]) == 1
+    (video,) = workdir.rglob('*.mp4')
+    assert video.parent.name == 'Introduction'
+    assert video.read_bytes() == VIDEO
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert stored.saved_to == str(video)
+
+
+def test_renamed_activity_keeps_its_video(workdir, moodle, lecture_tool):
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    for name in ('Lecture recording', 'Lecture 1', 'Lecture 1'):
+        add_course(moodle, activity(moodle, 501, 'lti', name))
+        sync(config, opts)
+
+    assert videos(workdir) == [VIDEO]
+    assert len(launches(moodle)) == 1
+
+
+def test_video_survives_a_move_that_can_not_be_stored(workdir, moodle, lecture_tool, monkeypatch):
+    lecture = activity(moodle, 501, 'lti', 'Lecture recording')
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    add_course(moodle, lecture)
+    sync(config, opts)
+    add_course(moodle, lecture, section_name='Introduction')
+
+    def fail(*_):
+        raise sqlite3.OperationalError('disk is full')
+
+    monkeypatch.setattr(StateRecorder, 'move_file', fail)
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    (video,) = workdir.rglob('*.mp4')
+    assert video.parent.name == 'Week 1'
+
+
+def test_failed_activity_that_was_hidden_can_be_tried_again(workdir, moodle, lecture_tool, caplog):
+    launch_page = moodle.pages['/mod/lti/launch.php']
+    moodle.pages['/mod/lti/launch.php'] = 'This tool is not supported'
+    lecture = activity(moodle, 501, 'lti', 'Lecture recording')
+    other = url_activity(moodle, 505, 'Link', 'https://example.invalid/')
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    for modules in ([lecture, other], [other]):
+        add_course(moodle, *modules)
+        sync(config, opts)
+    moodle.pages['/mod/lti/launch.php'] = launch_page
+    add_course(moodle, lecture, other)
+
+    with caplog.at_level(logging.INFO):
+        sync(config, opts)
+    launches_before_retry = len(launches(moodle))
+    database = StateRecorder(config, opts)
+    listed = [file for file in changed_files(database.get_stored_files()) if file.module_id == 501]
+    database.batch_delete_files_from_db(listed)
+    sync(config, opts)
+
+    assert launches_before_retry == 1
+    assert any('without a file: Lecture recording' in record.getMessage() for record in caplog.records)
+    assert len(listed) == 1
+    assert videos(workdir) == [VIDEO]
+
+
+def test_removed_activity_that_was_never_downloaded_is_not_reported(workdir, moodle, lecture_tool):
+    moodle.pages['/mod/lti/launch.php'] = 'This tool is not supported'
+    other = url_activity(moodle, 505, 'Link', 'https://example.invalid/')
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'), other)
+    sync(config, opts)
+    add_course(moodle, other)
+
+    sync(config, opts)
+
+    reported = changed_files(StateRecorder(config, opts).changes_to_notify())
+    assert [file.module_name for file in reported] == ['Link']
+
+
+def test_another_activity_of_the_same_type_is_downloaded_too(workdir, moodle, lecture_tool):
+    first = activity(moodle, 501, 'lti', 'Lecture 1')
+    second = activity(moodle, 502, 'lti', 'Lecture 2')
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    add_course(moodle, first)
+    sync(config, opts)
+    add_course(moodle, first, second)
+    sync(config, opts)
+    database = StateRecorder(config, opts)
+    database.batch_delete_files_from_db(
+        [file for file in changed_files(database.get_stored_files()) if file.module_id == 501]
+    )
+
+    sync(config, opts)
+
+    assert [request.rsplit('=')[-1] for request in launches(moodle)] == ['501', '502', '501']
+
+
+def test_several_video_passwords_do_not_open_the_page_several_times(workdir, moodle, lecture_tool):
+    moodle.pages['/mod/lti/launch.php'] = 'Wrong password'
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+    config, opts = load_configured(
+        workdir, moodle, **{OPT_IN: True}, video_passwords={'127.0.0.1': ['one', 'two', 'three']}
+    )
+
+    sync(config, opts)
+
+    assert len(launches(moodle)) == 1
+
+
+def test_wrong_yt_dlp_options_do_not_use_up_the_only_try(workdir, moodle, lecture_tool):
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+    config, opts = load_configured(
+        workdir, moodle, **{OPT_IN: True}, yt_dlp_options={'postprocessors': [{'key': 'No'}]}
+    )
+    _, failed = sync(config, opts)
+    config.set_property('yt_dlp_options', {})
+
+    sync(config, opts)
+
+    assert len(failed) == 1
+    assert videos(workdir) == [VIDEO]
+
+
+def test_skipped_activities_are_named_without_a_valid_cookie(workdir, moodle, caplog):
+    del moodle.ws['tool_mobile_get_autologin_key']
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+    config, opts = load_configured(workdir, moodle, download_also_with_cookie=True)
+
+    with caplog.at_level(logging.INFO):
+        sync(config, opts)
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any('Skipped lti: Lecture recording' in message for message in messages)
+    assert any('No valid Moodle cookie' in message for message in messages)
+
+
+def test_opt_in_without_a_valid_cookie_keeps_the_try_for_later(workdir, moodle, lecture_tool):
+    autologin = moodle.ws.pop('tool_mobile_get_autologin_key')
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    sync(config, opts)
+    moodle.ws['tool_mobile_get_autologin_key'] = autologin
+
+    sync(config, opts)
+
+    assert videos(workdir) == [VIDEO]
+
+
+def test_cookies_of_another_moodle_never_reach_its_view_pages(workdir, moodle):
+    with HTTPServer(host='localhost', port=0) as other_moodle:
+        other_moodle.expect_request('/mod/page/view.php').respond_with_data('page', content_type='text/html')
+        url = other_moodle.url_for('/mod/page/view.php?id=9')
+        add_course(moodle, url_activity(moodle, 505, 'Old Moodle', url))
+        config, opts = load_configured(workdir, moodle, download_linked_files=True)
+        cookies = '# Netscape HTTP Cookie File\nlocalhost.local\tFALSE\t/\tFALSE\t2147483647\tMoodleSession\tsecret\n'
+        (workdir / 'Cookies.txt').write_text(cookies, encoding='utf-8')
+
+        _, failed = sync(config, opts)
+        requests_with_cookies = len(other_moodle.log)
+        (workdir / 'Cookies.txt').unlink()
+        StateRecorder(config, opts).batch_delete_files_from_db(
+            changed_files(StateRecorder(config, opts).get_stored_files())
+        )
+        sync(config, opts)
+
+        assert failed == []
+        assert requests_with_cookies == 0
+        assert other_moodle.log
+
+
+def test_yt_dlp_does_not_open_a_view_page_of_another_moodle_with_cookies(workdir, moodle, lecture_tool):
+    with HTTPServer(host='localhost', port=0) as other_moodle:
+        other_moodle.expect_request('/mod/page/view.php').respond_with_data('page', content_type='text/html')
+        lecture_tool.clear_all_handlers()
+        lecture_tool.expect_request('/lti').respond_with_data(
+            status=302, headers={'Location': other_moodle.url_for('/mod/page/view.php?id=9')}
+        )
+        add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+        config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+        cookies = '# Netscape HTTP Cookie File\nlocalhost.local\tFALSE\t/\tFALSE\t2147483647\tMoodleSession\tsecret\n'
+        (workdir / 'Cookies.txt').write_text(cookies, encoding='utf-8')
+
+        sync(config, opts)
+
+        assert lecture_tool.log
+        assert other_moodle.log == []
 
 
 @pytest.mark.parametrize('value', ['true', 1, None, []])
@@ -261,4 +443,5 @@ def test_opt_in_with_a_wrong_type_stays_off(workdir, moodle, lecture_tool, value
     sync(config, opts)
 
     assert launches(moodle) == []
-    assert any(OPT_IN in record.getMessage() for record in caplog.records if record.levelname == 'ERROR')
+    errors = [record for record in caplog.records if record.levelname == 'ERROR' and OPT_IN in record.getMessage()]
+    assert len(errors) == 1

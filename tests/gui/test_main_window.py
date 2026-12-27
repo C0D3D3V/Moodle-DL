@@ -14,7 +14,9 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import QStandardPaths, Qt  # noqa: E402
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
+from moodle_dl.config import view_logging_option  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
 
@@ -121,6 +123,8 @@ def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot,
     qtbot.mouseClick(page.save_btn, Qt.MouseButton.LeftButton)
 
     assert not was_checked
+    assert VIEW_LOGGING_WARNING in checkbox.parentWidget().title()
+    assert all(page.findChild(QCheckBox, view_logging_option(mod)) for mod in VIEW_LOGGING_MODS)
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['download_kalvidres_and_log_view'] is True
     assert saved['download_lti_and_log_view'] is False

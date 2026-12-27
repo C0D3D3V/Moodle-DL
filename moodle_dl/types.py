@@ -5,8 +5,15 @@ from typing import Any, Dict, List
 
 from moodle_dl.utils import PathTools as PT
 
-# Activity types (modname) that can only be downloaded through a page that logs a view.
-VIEW_LOGGING_MODS = ('lti', 'kalvidres', 'helixmedia')
+# Activity types (modname) that can only be downloaded through a page that logs a view, and what they contain.
+VIEW_LOGGING_MODS = {
+    'lti': 'videos of external tools (LTI, for example Opencast)',
+    'kalvidres': 'Kaltura videos',
+    'helixmedia': 'Helix Media videos',
+}
+
+# The label of every option whose downloads log a view.
+VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
 
 
 class File:
@@ -150,14 +157,9 @@ class File:
         )
 
     @property
-    def logs_view(self) -> bool:
-        "Downloading this file opens a Moodle page that logs a view and may complete the activity."
-        return self.content_type == 'cookie_mod'
-
-    @property
-    def cookie_mod(self) -> str:
-        "The Moodle modname of a file whose module_modname starts with cookie_mod-"
-        return self.module_modname[len('cookie_mod-') :]
+    def view_logging_mod(self) -> str | None:
+        "The modname of an activity whose download opens a Moodle page that logs a view, None for all other files."
+        return self.module_modname[len('cookie_mod-') :] if self.content_type == 'cookie_mod' else None
 
     INSERT = """INSERT INTO files
             (course_id, course_fullname, module_id, section_name, section_id,

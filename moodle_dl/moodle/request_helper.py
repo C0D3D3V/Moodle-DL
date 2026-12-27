@@ -69,7 +69,8 @@ class RequestHelper:
     def post_URL(self, url: str, data: Dict[str, str] = None, cookie_jar_path: str = None):
         """
         Sends a POST request to a specific URL, including saving of cookies in cookie jar.
-        Redirects are not followed: after the autologin they lead to a page that logs a view.
+        Redirects are not followed: after the autologin they lead to a page that logs a view. MoodlePageGuard is not
+        asked, because the only URL is the autologin script that Moodle names, and sites can rename its directory.
         @param url: The url to which the request is sent. (the moodle base url is not added to the given URL)
         @param data: The optional data is added to the POST body.
         @param cookie_jar_path: Path to the cookies file.

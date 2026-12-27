@@ -1,9 +1,11 @@
 import logging
+import os
 import sqlite3
 import time
+from collections.abc import Iterable
 from contextlib import contextmanager
 from sqlite3 import Error
-from typing import Dict, Iterator, List, Set
+from typing import Dict, Iterator, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.types import Course, File, MoodleDlOpts
@@ -278,6 +280,8 @@ class StateRecorder:
             and cls.files_have_same_type(current_file, stored_file)
             and not cls.files_have_same_path(current_file, stored_file)
             and cls.files_are_moveable(current_file, stored_file)
+            # These activities have no size and no time, so all of one type look the same.
+            and (current_file.view_logging_mod is None or current_file.module_id == stored_file.module_id)
         ):
             return True
         return False
@@ -658,8 +662,8 @@ class StateRecorder:
         else:
             self.new_file(file, course_id, course_fullname)
 
-    def get_ids_of_modules_with_logged_view(self) -> Set[int]:
-        "The course module ids whose page was opened at least once, also if the download failed or was deleted later."
+    def get_ids_of_modules_with_logged_view(self) -> set[int]:
+        "The course module ids whose page was opened, also if the download failed."
         with self._transaction() as cursor:
             # The entry that replaced a moved or modified one counts instead, so removing it allows another try.
             cursor.execute(
@@ -668,10 +672,22 @@ class StateRecorder:
             )
             return {row[0] for row in cursor.fetchall()}
 
-    def save_view_that_will_be_logged(self, file: File, course_id: int, course_fullname: str):
+    def restore_reappeared_activities(self, online_module_ids: Iterable[int]):
+        """
+        An activity whose page was opened and that a teacher hid and shows again counts as stored again. Otherwise it
+        would be a new activity, and its page would be opened once more.
+        """
+        with self._transaction() as cursor:
+            cursor.executemany(
+                """UPDATE files SET deleted = 0, notified = 1
+                WHERE content_type = 'cookie_mod' AND deleted = 1 AND moved = 0 AND modified = 0 AND module_id = ?;""",
+                [(module_id,) for module_id in online_module_ids],
+            )
+
+    def start_logged_view(self, file: File, course_id: int, course_fullname: str):
         """
         Store the file before its page is opened, so that no later run opens the page again, whatever happens next.
-        It counts as notified, because there is nothing to report until the download is finished.
+        It counts as notified, because there is nothing to report until finish_logged_view().
         """
         with self._transaction() as cursor:
             data = {'course_id': course_id, 'course_fullname': course_fullname, **file.getMap()}
@@ -679,14 +695,18 @@ class StateRecorder:
             cursor.execute(File.INSERT, data)
             file.file_id = cursor.lastrowid
 
+    def finish_logged_view(self, file: File):
+        "The download that began with start_logged_view() is complete and can be reported."
+        with self._transaction() as cursor:
+            cursor.execute(
+                'UPDATE files SET saved_to = ?, time_stamp = ?, notified = 0 WHERE file_id = ?;',
+                (file.saved_to, int(time.time()), file.file_id),
+            )
+
     def new_file(self, file: File, course_id: int, course_fullname: str):
         # saves a file to index
 
         with self._transaction() as cursor:
-            if file.file_id is not None:
-                # Replaces the entry of save_view_that_will_be_logged()
-                cursor.execute('DELETE FROM files WHERE file_id = ?;', (file.file_id,))
-
             data = {'course_id': course_id, 'course_fullname': course_fullname}
             data.update(file.getMap())
 
@@ -701,10 +721,13 @@ class StateRecorder:
                     if file.deleted:
                         data = {'course_id': course.id, 'course_fullname': course.fullname}
                         data.update(file.getMap())
+                        # A download that never succeeded is no deleted file worth a message.
+                        is_known_to_user = file.view_logging_mod is None or os.path.exists(file.saved_to)
+                        data['notified'] = 0 if is_known_to_user else 1
 
                         cursor.execute(
                             """UPDATE files
-                            SET notified = 0, deleted = 1, time_stamp = :time_stamp
+                            SET notified = :notified, deleted = 1, time_stamp = :time_stamp
                             WHERE file_id = :file_id;
                             """,
                             data,
