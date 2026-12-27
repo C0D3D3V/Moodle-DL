@@ -1,6 +1,7 @@
-"""The agent loop against a fake `claude` executable that replays scripted event streams."""
+"""The agent loop against a fake `claude` that replays scripted event streams."""
 
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 
 import agent_loop  # noqa: E402
 
-FAKE_CLAUDE = """#!{python}
+FAKE_CLAUDE = """
 import json, sys
 from pathlib import Path
 state = Path({state!r})
@@ -23,6 +24,22 @@ streams = json.loads(Path({streams!r}).read_text())
 for event in streams[min(len(calls), len(streams)) - 1]:
     print(json.dumps(event), flush=True)
 """
+
+
+class SubprocessWithPythonScripts:
+    "Windows cannot start a script by its path, so Python gets it as an argument."
+
+    PIPE = subprocess.PIPE
+    STDOUT = subprocess.STDOUT
+    TimeoutExpired = subprocess.TimeoutExpired
+
+    @staticmethod
+    def Popen(command, **options):
+        return subprocess.Popen([sys.executable, *command], **options)
+
+    @staticmethod
+    def run(command, **options):
+        return subprocess.run([sys.executable, *command], **options)
 
 
 def usage_event(status, five_hour, resets_at):
@@ -58,14 +75,14 @@ def loop_env(tmp_path, monkeypatch):
     sleeps = []
     # subprocess also calls time.sleep() while it waits for a child, so only the clock of agent_loop is replaced.
     monkeypatch.setattr(agent_loop, 'time', SimpleNamespace(time=time.time, sleep=sleeps.append))
+    monkeypatch.setattr(agent_loop, 'subprocess', SubprocessWithPythonScripts)
     state = tmp_path / 'calls.json'
 
     def make_loop(streams, *args):
         streams_file = tmp_path / 'streams.json'
         streams_file.write_text(json.dumps(streams))
-        fake = tmp_path / 'claude'
-        fake.write_text(FAKE_CLAUDE.format(python=sys.executable, state=str(state), streams=str(streams_file)))
-        fake.chmod(0o755)
+        fake = tmp_path / 'claude.py'
+        fake.write_text(FAKE_CLAUDE.format(state=str(state), streams=str(streams_file)))
         options = agent_loop.parse_options(['--claude-bin', str(fake), *args])
         return agent_loop.AgentLoop(options)
 

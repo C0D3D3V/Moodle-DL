@@ -27,9 +27,18 @@ def test_to_valid_name_truncates_long_file_names_but_keeps_the_extension():
     assert len(result.encode('utf-8')) <= 255
 
 
-def test_to_valid_name_respects_max_length_in_bytes():
+@pytest.mark.parametrize(
+    ('platform', 'encoding', 'bytes_per_unit'),
+    [('linux', 'utf-8', 1), ('win32', 'utf-16-le', 2), ('darwin', 'utf-32-le', 4)],
+)
+def test_to_valid_name_uses_the_whole_max_length_in_the_units_of_the_platform(
+    monkeypatch, platform, encoding, bytes_per_unit
+):
+    monkeypatch.setattr(sys, 'platform', platform)
+
     result = PT.to_valid_name('x' * 400 + '.pdf', is_file=True, max_length=200)
-    assert len(result.encode('utf-8')) <= 200
+
+    assert len(result.encode(encoding)) == 200 * bytes_per_unit
 
 
 on_linux = pytest.mark.skipif(not sys.platform.startswith('linux'), reason='only Linux limits names in bytes')
