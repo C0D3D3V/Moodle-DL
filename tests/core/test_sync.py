@@ -207,7 +207,7 @@ def failing_module(site, modname):
 
 
 @pytest.mark.parametrize('modname', ['resource', 'moodecvideo'])
-def test_token_is_in_no_failure_message_and_no_log(workdir, fake_moodle, httpserver, modname, monkeypatch):
+def test_token_is_in_no_failure_message_and_no_log(workdir, fake_moodle, httpserver, modname, monkeypatch, caplog):
     module = failing_module(fake_moodle, modname)
     fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
     answer = fake_moodle.handle
@@ -221,11 +221,11 @@ def test_token_is_in_no_failure_message_and_no_log(workdir, fake_moodle, httpser
     httpserver.clear()
     httpserver.expect_request(re.compile('.*')).respond_with_handler(fail_for_downloads)
     config, opts = load_configured(workdir, fake_moodle)
+    caplog.set_level(logging.DEBUG)
     log = io.StringIO()
     handler = logging.StreamHandler(log)
     handler.setFormatter(CensoringFormatter(logging.Formatter()))
     monkeypatch.setattr(logging.getLogger(), 'handlers', [handler])
-    logging.getLogger().setLevel(logging.DEBUG)
 
     _, (failed_task,) = sync(config, opts)
 
