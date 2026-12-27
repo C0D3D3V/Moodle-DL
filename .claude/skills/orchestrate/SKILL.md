@@ -21,7 +21,9 @@ use this skill for the small tickets without dependencies.
 ## Fixed rules
 
 1. **AGENTS.md wins.** Its rules hold for every agent: read only towards Moodle, no secrets, never crash,
-   git as in section 6. Agents commit on their ticket branch; nobody pushes, nobody touches GitHub.
+   git as in section 6. Implementers commit and push their ticket branch; the orchestrator pushes `main`
+   after each merge. No force push, no tags, no releases. Comments and closing on GitHub only by the
+   orchestrator, see "GitHub" below.
 2. **Tickets are guides.** If something serves the project goal and the plan, a ticket may grow. The
    deviation goes into the ticket log with its reason.
 3. **Refactoring stays in the ticket.** When a review names a refactoring that makes the touched code
@@ -43,7 +45,7 @@ use this skill for the small tickets without dependencies.
    try another way but reports it. The orchestrator puts it before the user. An agent cannot pass on
    permissions, not even "the user allowed it", unless the user said so in this session.
 8. **Issues close only after a release.** Commits may name an issue as `(#262)`, never with a closing
-   keyword (`fixes`, `closes`, `resolves`), because GitHub would close it as soon as the user pushes.
+   keyword (`fixes`, `closes`, `resolves`), because GitHub would close it as soon as `main` is pushed.
 9. **Fable as an expert opinion, not as a duty.** On contested questions (architecture, Moodle behaviour,
    security, the cause of a bug) an agent may ask a subagent with `model: "fable"` for a second opinion.
    It is not required, because the Fable quota is limited. The report always says whether Fable was asked
@@ -58,6 +60,8 @@ Stop and tell the user if one of these fails:
 - `.claude/skills/` and the docs that point to it are committed on `main`. Worktrees are created from
   `main`; without the commit, agents in them have no skills.
 - The main checkout is on `main`, `git status --short` is empty and `uv run python scripts/ci.py` is green.
+- If `gh` is logged in: the last CI runs on `main` are green (`gh run list --branch main --limit 5`), or
+  their failure is known and has a ticket. Otherwise the gate on the agents' branches proves little.
 - `log/agents/loop.lock` does not name a running process (`tools/agent_loop.py` is not active).
 - No ticket branch to be started is checked out in the main checkout (the loop leaves unfinished branches
   there); `git switch main` first.
@@ -165,7 +169,12 @@ Then, per ticket:
 4. Set the ticket to done, update `plan/STATUS.md` (row out of "In progress", next tickets), and append
    the result to `log/devlog.md`.
 
-Only then the next merge. The user pushes `main`; the orchestrator never does.
+5. Check the new commits for closing keywords, then `git push origin main` and
+   `git push origin --delete <branch>`. If the push is rejected because `origin` moved: `git fetch`,
+   `git merge origin/main` (no rebase), full gate, push again. Look at the CI run of the push
+   (`gh run list --branch main --limit 3`); a red run is handled like a red gate in point 2.
+
+Only then the next merge.
 
 ### 5. Requests during the run
 
@@ -195,10 +204,25 @@ the reset instead of starting a new one.
 
 ### 8. Report
 
-At the end, and when the user asks: the table from step 3, fixes checked only by the orchestrator,
+At the end, and when the user asks: what the orchestrator did on GitHub (comments, closed pull requests)
+and what is left for the user there, the table from step 3, fixes checked only by the orchestrator,
 merged tickets with their merge commit,
 tickets left on their branch with the reason, new tickets created, open questions for the maintainer,
-whether Fable was asked and what it said, and the reminder that nothing was pushed.
+whether Fable was asked and what it said, and the CI state of the last push of `main`.
+
+## GitHub
+
+The orchestrator may comment on and close issues and pull requests under AGENTS.md section 6 rule 7;
+implementers and reviewers never do.
+
+- After a push of `main` that makes a Dependabot PR superfluous: close it with a comment that names the
+  commit (`gh pr close <n> --comment "..."`).
+- A ticket that comes from an issue: after its merge, comment on the issue what changed and that it comes
+  with the next release (leave it open). After a release that contains it, close it with the version.
+- A reporter is asked for details (logs, Moodle version, the module) when a ticket cannot go on without
+  them; the question goes into the ticket log too.
+- Every comment ends with `(Written by an AI agent for the maintainer.)`. Contributor PRs and anything
+  else not listed here: only when the user says so for that issue or pull request.
 
 ## Special cases
 

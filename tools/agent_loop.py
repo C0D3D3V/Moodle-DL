@@ -53,8 +53,9 @@ UNATTENDED_RULES = """You run unattended: nobody answers questions. Decisions th
 the maintainer go into the ticket's "Questions for the maintainer" and into plan/STATUS.md; then continue
 with everything that does not depend on them, or finish with outcome "blocked".
 Git: follow AGENTS.md section 6 exactly (a branch per ticket from main, green commits `T-<n>: ...`, merge
-into main with --no-ff when done, unfinished work stays committed on its branch). Never push. End with a
-clean working tree."""
+into main with --no-ff when done, push the branch and, after the merge and a green gate, main; unfinished
+work stays committed and pushed on its branch). No force push, no tags, no releases. End with a clean
+working tree."""
 
 
 def ticket_prompt(ticket: str | None) -> str:

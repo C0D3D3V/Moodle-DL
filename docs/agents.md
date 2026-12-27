@@ -75,7 +75,8 @@ pick a [gaps.md](gaps.md) entry or a GitHub issue.
    and [gaps.md](gaps.md) when a content kind or gap moves, the user docs in [user/](user/) when
    behaviour or options change, `plan/STATUS.md` and `log/devlog.md`.
 7. **Merge.** Commit the last changes, merge `main` into the branch if it moved and rerun the gate, then
-   merge the branch into `main` with `--no-ff`, run the full gate on `main` and delete the branch. Never
+   merge the branch into `main` with `--no-ff`, run the full gate on `main`, push `main` and delete the
+   branch locally and on `origin` ([AGENTS.md](../AGENTS.md) section 6 rule 5). Check the CI run of the
    push. Then move on to the next ticket.
 
 Steps 5 to 7 are what the `ticket-finish` skill in `.claude/skills/` does, including a review by a fresh
@@ -102,8 +103,9 @@ Don't block on choices you can make yourself:
   - storing or sending personal data in a new way (new notification channel, telemetry, uploads);
   - breaking changes to the config file, the database schema or the download folder layout that an
     automatic migration cannot handle;
-  - spending money, publishing, pushing, releasing, anything on GitHub;
-  - destructive git operations (anything [AGENTS.md](../AGENTS.md) section 6 rule 5 lists);
+  - spending money, publishing, releasing, anything on GitHub beyond the pushes AGENTS.md section 6
+    allows;
+  - destructive git operations (anything [AGENTS.md](../AGENTS.md) section 6 rule 6 lists);
   - anything AGENTS.md leaves unclear.
 
 ## 7. Definition of Done
@@ -122,7 +124,7 @@ A ticket is done when:
       answered with an argument in the ticket log;
 - [ ] user docs, [coverage.md](coverage.md), [gaps.md](gaps.md) and the ticket are updated;
 - [ ] it is committed on its ticket branch with the ticket id and merged into `main` with `--no-ff`,
-      and the full gate passes on `main` after the merge.
+      the full gate passes on `main` after the merge, `main` is pushed and its CI run is green.
 
 ### Working with a real Moodle
 

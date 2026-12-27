@@ -47,10 +47,12 @@ ticket is ready to merge. An orchestrator coordinates several agents like you.
 - If the ticket touches Moodle behaviour, check it against your worktree's local Moodle with the
   moodle-check skill before you report it ready for the last review round. <Name the one agent that may
   use the Playwright MCP browser, or: do not use the Playwright MCP browser.>
+- On GitHub you only read: no comments, no closing; put what should be said there into your report.
 - Git as in AGENTS.md section 6: small green commits on your branch as "T-<n>: <what changed>". Name a
   GitHub issue as "(#262)", never with "fixes", "closes" or "resolves". Do not merge into main; the
-  orchestrator does that. Never push. If a permission check blocks something, do not
-  work around it; report it.
+  orchestrator does that and pushes main. Push your branch after green commits
+  (git -C <worktree> push -u origin <branch>); never force push, never push main, tags or other
+  branches. If a permission check blocks something, do not work around it; report it.
 
 ## Finish
 Run the ticket-finish skill with --orchestrated (no review, no merge; the orchestrator runs both).

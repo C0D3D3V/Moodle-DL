@@ -21,7 +21,8 @@ Arguments in `$ARGUMENTS`:
 
 Git follows AGENTS.md section 6 exactly: stage files by name, commit as `T-<n>: <what changed>` with the
 attribution line the environment requires, never commit `plan/`, `log/`, `reference/`, config files with
-tokens or screenshots of real data, never push.
+tokens or screenshots of real data. Push as AGENTS.md section 6 rule 5 allows: the ticket branch, and
+`main` after the merge; never force, never tags.
 
 ## Step 1: Ticket and state
 
@@ -126,7 +127,11 @@ uv run python scripts/ci.py                                             # full g
 git switch main
 git merge --no-ff <branch>
 uv run python scripts/ci.py                                             # full gate on main
+git log origin/main..main --format='%B' | grep -iE '(fix(es|ed)?|close[sd]?|resolve[sd]?) #[0-9]+'   # must print nothing
+git push origin main
+git push origin --delete <branch>                                       # only if it was pushed
 git branch -d <branch>
+gh run list --branch main --limit 3                                     # CI of the push
 ```
 
 If the gate on `main` turns red, do not work on `main` directly (AGENTS.md section 6 rule 1): create

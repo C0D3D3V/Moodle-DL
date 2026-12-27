@@ -24,9 +24,11 @@ rule it breaks.
    or if gh is not logged in the public API
    (`curl -s https://api.github.com/repos/C0D3D3V/Moodle-DL/issues/<n>/comments`). Users often describe
    the real need better than the ticket. If both are blocked, say so under "Not checked" and continue.
-3. Read the rows of `docs/gaps.md` and `docs/coverage.md` the ticket moves, and the matching section of
+3. If the ticket names a contributor's pull request, read it too (`gh pr view <n> --comments`,
+   `gh pr diff <n>`): code the ticket reuses or replaces, and what the review there already found.
+4. Read the rows of `docs/gaps.md` and `docs/coverage.md` the ticket moves, and the matching section of
    `docs/architecture.md`.
-4. Read the Definition of Done in `docs/agents.md` section 7 and the provider checklist in
+5. Read the Definition of Done in `docs/agents.md` section 7 and the provider checklist in
    `docs/testing.md` section 3.
 
 Build a list of requirements, each with its source.

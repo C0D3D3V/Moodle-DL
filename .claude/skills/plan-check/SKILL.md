@@ -1,6 +1,6 @@
 ---
 name: plan-check
-description: Checks that the Moodle-DL plan and the public progress docs agree with each other and with the code. Looks at plan/STATUS.md, plan/ticket-index.md, the ticket files, ticket branches and worktrees, docs/coverage.md, docs/gaps.md, docs/roadmap.md and ROADMAP.md for stale states, contradictions, dead references and unanswered questions. Fixes the obvious itself and lists the rest. Use it when the user says "check the plan", "is the status current", "clean up the plan", before the maintainer pushes main, and after a batch of tickets was merged.
+description: Checks that the Moodle-DL plan and the public progress docs agree with each other and with the code. Looks at plan/STATUS.md, plan/ticket-index.md, the ticket files, ticket branches and worktrees, docs/coverage.md, docs/gaps.md, docs/roadmap.md and ROADMAP.md for stale states, contradictions, dead references and unanswered questions. Fixes the obvious itself and lists the rest. Use it when the user says "check the plan", "is the status current", "clean up the plan", before a release, and after a batch of tickets was merged.
 argument-hint: [area, for example tickets, docs or questions]
 ---
 
@@ -30,7 +30,27 @@ git log --oneline --merges -20 main
   ticket.
 - A worktree whose branch is merged is listed for removal; the user or the orchestrator removes it.
 
-## Step 2: Plan consistency
+## Step 2: GitHub against the plan
+
+Read only (CLAUDE.md "GitHub"); skip with a note in the report if `gh` is not logged in.
+
+```sh
+gh run list --branch main --limit 10
+gh issue list --state open --limit 100 --json number,title
+gh pr list --state open --json number,title,author
+gh api repos/C0D3D3V/Moodle-DL/dependabot/alerts --jq '.[] | select(.state=="open") | [.number, .dependency.package.name, .security_advisory.severity] | @tsv'
+```
+
+- The last run of every workflow on `main` is green. A red run: read `gh run view <id> --log-failed`; a
+  real failure becomes a ticket, a flaky one a note.
+- Every open issue is named in the "GitHub" line of a ticket, or listed for the user as unmapped.
+- An issue whose ticket is done stays open until a release contains the fix; list those for the user
+  after a release.
+- Open pull requests: Dependabot PRs that `main` already supersedes, and contributor PRs a ticket
+  covers, are listed. Closing is the orchestrator's or the user's (AGENTS.md section 6 rule 7).
+- Open Dependabot alerts become a ticket (or join an open one), with the severity.
+
+## Step 3: Plan consistency
 
 - `plan/ticket-index.md` lists every ticket file, with the same title, milestone, dependencies and estimate.
 - STATUS.md "Next tickets" contains only open tickets whose dependencies are done, in the order of
@@ -40,7 +60,7 @@ git log --oneline --merges -20 main
   through the `record-answer` skill.
 - The "Last updated" dates of files you change are set to today.
 
-## Step 3: Progress docs
+## Step 4: Progress docs
 
 - ROADMAP.md, `docs/roadmap.md`, `docs/coverage.md` and `docs/gaps.md` agree on states and numbers. Recount
   the coverage rows yourself and compare with the percentages; say whether a number is measured or
@@ -48,13 +68,13 @@ git log --oneline --merges -20 main
 - A gap or coverage row whose ticket is done is updated, or the ticket log explains why not.
 - `docs/roadmap.md` milestone states match the tickets in them.
 
-## Step 4: Dead references
+## Step 5: Dead references
 
 In `CLAUDE.md`, `AGENTS.md`, `docs/`, `tools/README.md`, `.claude/skills/` and the open tickets: files,
 modules, commands, options, config keys and test names that are mentioned are checked with `ls` and
 `grep`. Statements like "planned", "not yet" or "only the fake site" are checked against the code.
 
-## Step 5: Fix or present
+## Step 6: Fix or present
 
 - **Obvious:** a stale status, a missing index row, a dead link with a clear target, a STATUS row for a
   merged ticket. Fix it directly.
@@ -63,8 +83,8 @@ modules, commands, options, config keys and test names that are mentioned are ch
 - **Code against docs:** if the docs promise something the code does not do, that is a gap, not a docs
   fix. Propose a ticket.
 
-## Step 6: Report
+## Step 7: Report
 
 Plain ASCII, no dashes: what was fixed (file, old, new), contradictions to decide, branches and worktrees
-to clean up, proposed tickets, and every changed tracked file with the note that the main checkout is
+to clean up, CI state on `main`, issues and pull requests the user should answer or close, proposed tickets, and every changed tracked file with the note that the main checkout is
 dirty until the user commits.

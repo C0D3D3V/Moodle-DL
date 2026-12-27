@@ -106,10 +106,10 @@ and use a web service function instead of scraping HTML whenever one exists.
 5. **Configurable, with good defaults.** Every new content kind can be switched on and off globally and
    per course, and the default is what most students want.
 
-## 6. Git: branches, commits, merges, nothing leaves the machine
+## 6. Git: branches, commits, merges and pushes
 
-The maintainer allows agents working on a ticket in this repository to create branches, commit and
-merge locally, as follows. This is a standing permission for ticket work; it covers nothing else.
+The maintainer allows agents working on a ticket in this repository to create branches, commit, merge
+and push to `origin`, as follows. This is a standing permission for ticket work; it covers nothing else.
 
 1. **One branch per ticket.** Start every ticket on a new branch from the current local `main`:
    `git switch -c t-025-login main` (ticket id plus a short slug). Never work on `main` directly.
@@ -125,11 +125,31 @@ merge locally, as follows. This is a standing permission for ticket work; it cov
 4. **Unfinished work stays on its branch.** If a session ends before the ticket is done, leave the branch
    unmerged with green commits and note its name in the ticket log and `plan/STATUS.md`. The next agent
    continues on that branch.
-5. **Never rewrite or discard history:** no `push`, no force, no `reset --hard`, no rebase of `main`, no
-   amending of commits already merged, no deleting unmerged branches, no `git clean` of untracked files
-   you did not create.
-6. **Nothing goes to GitHub.** Agents never push, never open, comment on or close issues and PRs, and never
-   release or publish. The maintainer pushes `main`.
+5. **Push, but only like this.** An implementing agent may push its own ticket branch
+   (`git push -u origin t-025-login`). Whoever merges a ticket into `main` (the orchestrator, or the agent
+   itself in the sequential loop) pushes `main` right after the full gate on `main` is green, and then
+   deletes the merged branch on `origin` (`git push origin --delete t-025-login`). Before every push of
+   `main`, check the new commits for closing keywords (`fixes`, `closes`, `resolves` before an issue
+   number): issues close only after a release. If `origin` rejects the push because it moved, fetch, merge
+   `origin/main` into `main` (no rebase), run the full gate and push again. After a push of `main`, look at
+   the CI runs (`gh run list --branch main`); a red run is fixed like a red gate.
+6. **Never rewrite or discard history:** no force push, no pushing tags, no push to a remote other than
+   `origin`, no push of a red `main`, no `reset --hard`, no rebase of `main` or of a pushed branch, no
+   amending of pushed or merged commits, no deleting unmerged branches (local or on `origin`), no
+   `git clean` of untracked files you did not create.
+7. **Issues and pull requests: only the orchestrator, and only like this.** The orchestrator (the
+   `orchestrate` skill, or the maintainer's own session) may comment on issues and pull requests and close
+   them. Implementing agents, reviewers and the unattended loop only read.
+   - A comment is short, factual and in English, never promises a date, contains no personal data, and
+     ends with the line `(Written by an AI agent for the maintainer.)`.
+   - An issue is closed only after a release contains the fix (with a comment that names the version),
+     as a duplicate (with a link), or when the maintainer said so for this issue.
+   - A pull request is closed when `main` already contains what it changes (for example a Dependabot PR
+     after the dependency was updated), with a comment that names the commit. A contributor's pull
+     request is closed only when the maintainer said so for this pull request.
+8. **Nothing else goes to GitHub.** Agents never open issues or pull requests, never merge, review, label
+   or edit them, never create releases or tags, never rerun or start workflows and never change repository
+   settings or secrets. Releases are the maintainer's.
 
 ## See also
 
