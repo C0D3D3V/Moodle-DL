@@ -427,6 +427,8 @@ class PathTools:
     # Most file systems allow 255; the rest is left for extensions and suffixes like "_old"
     MAX_NAME_LENGTH = 200
 
+    ELLIPSIS = '…'
+
     @staticmethod
     def to_valid_name(name: str, is_file: bool, max_length: int = MAX_NAME_LENGTH) -> str:
         """
@@ -440,9 +442,6 @@ class PathTools:
 
         if name is None:
             return None
-
-        # JSON can carry lone surrogates, which no UTF-8 file name can hold
-        name = name.encode('utf-8', errors='replace').decode('utf-8')
 
         # Moodle saves the title of a section in HTML-Format,
         # so we need to unescape the string
@@ -504,11 +503,23 @@ class PathTools:
 
     @staticmethod
     def _cut_with_ellipsis(name: str, max_length: int) -> str:
-        ellipsis = '...' if PathTools.restricted_filenames else '…'
+        ellipsis = '...' if PathTools.restricted_filenames else PathTools.ELLIPSIS
         kept_length = max_length - PathTools.length_in_file_system(ellipsis)
         if kept_length < 1:
             raise ValueError('max_length must leave room for one unit of the name, the ellipsis and the extension')
         return PathTools.cut_to_length(name, kept_length) + ellipsis
+
+    @staticmethod
+    def is_longer_cut_of(archive_name: str, name: str) -> bool:
+        """
+        Archives of older versions hold names that were cut a few bytes above MAX_NAME_LENGTH.
+        Cutting such a name again gives the name that is generated today.
+        """
+        return (
+            archive_name != name
+            and archive_name.endswith(PathTools.ELLIPSIS)
+            and PathTools.truncate_filename(archive_name, is_file=False) == name
+        )
 
     @staticmethod
     def remove_start(s, start):

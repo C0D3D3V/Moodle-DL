@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 from tests.conftest import changed_files, load_configured, sync
@@ -166,3 +167,58 @@ def test_stored_path_with_a_name_cut_longer_matches_only_the_same_name(name):
     assert StateRecorder.files_have_same_path(submission_file(PT.truncate_filename(name, is_file=False)), stored)
     other_name = PT.truncate_filename('Another ' + name, is_file=False)
     assert not StateRecorder.files_have_same_path(submission_file(other_name), stored)
+
+
+START = 'x' * 197
+
+
+@pytest.mark.parametrize(
+    'existing, wanted, cleaned_twice, expected',
+    [
+        pytest.param([START + 'a…'], START + '…', [], START + 'a…', id='cut longer'),
+        pytest.param([START + 'a…', START + '…'], START + '…', [], START + '…', id='exact name exists'),
+        pytest.param([START + 'a…', START + 'b…'], START + '…', [], START + '…', id='two candidates'),
+        pytest.param([START + ' 1'], START + '…', [], START + '…', id='existing name is not cut'),
+        pytest.param([START + ' 1'], START + ' 2', [], START + ' 2', id='both names are not cut'),
+        pytest.param([START + ' 1'], START, [], START, id='wanted name is not cut'),
+        pytest.param([START + 'a'], START, [START + '…'], START + 'a', id='cleaned twice'),
+        pytest.param(['y' + START], START, [START + '…'], START, id='cleaned twice, different start'),
+    ],
+)
+def test_only_a_folder_with_the_same_cut_name_is_reused(tmp_path, existing, wanted, cleaned_twice, expected):
+    for name in existing:
+        (tmp_path / name).mkdir()
+
+    path = reuse_folders_cut_longer(str(tmp_path), str(tmp_path / wanted / 'files'), cleaned_twice)
+
+    assert path == str(tmp_path / expected / 'files')
+
+
+def test_path_outside_the_storage_folder_is_left_alone(tmp_path):
+    outside = str(tmp_path / 'other')
+
+    assert reuse_folders_cut_longer(str(tmp_path / 'storage'), outside) == outside
+
+
+def test_unreadable_folder_is_treated_as_empty(tmp_path, monkeypatch):
+    def deny(_path):
+        raise PermissionError
+
+    monkeypatch.setattr('moodle_dl.downloader.existing_folders.os.scandir', deny)
+    path = str(tmp_path / (START + '…'))
+
+    assert reuse_folders_cut_longer(str(tmp_path), path) == path
+
+
+def test_sections_whose_long_names_differ_only_at_the_end_keep_their_own_folders(config_and_opts, fake_moodle, workdir):
+    config, opts = config_and_opts
+    sections = []
+    fake_moodle.add_course(101, 'Linear Algebra', sections)
+    names = [START + ' 1', START + ' 2']
+    for number, name in enumerate(names):
+        url = fake_moodle.add_file(f'42/mod_resource/content/{number}/slides.pdf', b'%PDF')
+        module = resource_module(500 + number, 'Lecture', url, 'slides.pdf', 4, 1_700_000_000 + number)
+        sections.append(section(11 + number, name, [module]))
+        sync(config, opts)
+
+    assert [path.parent.name for path in downloaded_files(workdir)] == names

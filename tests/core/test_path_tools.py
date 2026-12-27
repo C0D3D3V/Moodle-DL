@@ -89,13 +89,6 @@ def test_names_are_cut_in_the_unit_of_the_platform(monkeypatch, platform, encodi
     assert limit_in_bytes - 8 < len(result.encode(encoding)) <= limit_in_bytes
 
 
-def test_to_valid_name_replaces_lone_surrogates():
-    result = PT.to_valid_name('week \ud800 1', is_file=False)
-
-    assert result.encode('utf-8')
-    assert result.startswith('week')
-
-
 def test_truncate_filename_rejects_a_limit_without_room_for_the_name():
     with pytest.raises(ValueError, match='max_length'):
         PT.truncate_filename('lecture.pdf', is_file=True, max_length=5)

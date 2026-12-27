@@ -51,19 +51,18 @@ class DownloadService:
         return all_tasks
 
     def status_callback(self, event: DlEvent, task: Task, **extra_args):
-        self.status.lock.acquire()
-        if event == DlEvent.RECEIVED:
-            self.status.bytes_downloaded += extra_args['bytes_received']
-        elif event == DlEvent.FAILED:
-            self.status.files_failed += 1
-        elif event == DlEvent.FINISHED:
-            self.database.save_file(task.file, task.course.id, task.course.fullname)
-            self.status.files_downloaded += 1
-        elif event == DlEvent.TOTAL_SIZE:
-            self.status.bytes_to_download += extra_args['content_length']
-        elif event == DlEvent.TOTAL_SIZE_UPDATE:
-            self.status.bytes_to_download += extra_args['content_length_diff']
-        self.status.lock.release()
+        with self.status.lock:
+            if event == DlEvent.RECEIVED:
+                self.status.bytes_downloaded += extra_args['bytes_received']
+            elif event == DlEvent.FAILED:
+                self.status.files_failed += 1
+            elif event == DlEvent.FINISHED:
+                self.database.save_file(task.file, task.course.id, task.course.fullname)
+                self.status.files_downloaded += 1
+            elif event == DlEvent.TOTAL_SIZE:
+                self.status.bytes_to_download += extra_args['content_length']
+            elif event == DlEvent.TOTAL_SIZE_UPDATE:
+                self.status.bytes_to_download += extra_args['content_length_diff']
 
     def run(self):
         asyncio.run(self.real_run())
