@@ -64,7 +64,9 @@ class DownloadService:
                 self.status.files_downloaded += 1
             elif event == DlEvent.NOT_AVAILABLE:
                 # Without an entry in the database, the next run tries again.
-                self.status.files_downloaded += 1
+                self.status.files_not_available += 1
+            elif event == DlEvent.OLD_FILE_RENAMED:
+                self.database.store_new_path(task.file.old_file)
             elif event == DlEvent.WILL_LOG_VIEW:
                 self.database.start_logged_view(task.file, task.course.id, task.course.fullname)
             elif event == DlEvent.PARTLY_FINISHED:
@@ -134,15 +136,18 @@ class DownloadService:
             last_status_timestamp = time.time()
             last_bytes_downloaded = self.status.bytes_downloaded
 
+            files_done = self.status.files_downloaded + self.status.files_failed + self.status.files_not_available
             message_line = (
                 f'Total: {percentage}'
                 + f' {format_bytes(self.status.bytes_downloaded):>5} / {format_bytes(self.status.bytes_to_download):<5}'
-                + f' | Done: {(self.status.files_downloaded + self.status.files_failed):>5}'
+                + f' | Done: {files_done:>5}'
                 + f' / {self.status.files_to_download:<5}'
                 + f' | Speed: {format_speed(speed)}'
             )
             if self.status.files_failed > 0:
                 message_line += f' | Failed: {self.status.files_failed}'
+            if self.status.files_not_available > 0:
+                message_line += f' | Not available: {self.status.files_not_available}'
 
             logging.info(message_line)
 

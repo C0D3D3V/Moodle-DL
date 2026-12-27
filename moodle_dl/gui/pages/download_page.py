@@ -253,6 +253,10 @@ class DownloadPage(QWidget):
             msg = self.tr('Download complete. {} succeeded, {} failed.').format(
                 status.files_downloaded, status.files_failed
             )
+            if status.files_not_available > 0:
+                msg += ' ' + self.tr('{} missing on Moodle or too large, tried again next time.').format(
+                    status.files_not_available
+                )
             level = 'success' if status.files_failed == 0 else 'warning'
             set_status_text(self.stats_label, msg, level)
             self.progress_bar.setValue(100)

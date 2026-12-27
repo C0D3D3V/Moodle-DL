@@ -107,6 +107,25 @@ def test_existing_config_scans_and_downloads_from_the_download_page(window, qtbo
     shot(main_window, 'download-done')
 
 
+def test_picture_that_moodle_does_not_have_is_shown_as_not_available(window, qtbot, fake_moodle, workdir):
+    picture = f'<img src="{fake_moodle.base_url}pluginfile.php/17/mod_label/intro/gone.png">'
+    label = {'id': 501, 'name': 'Label', 'modname': 'label', 'description': picture}
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [label])])
+    write_config(workdir, fake_moodle, download_descriptions=True)
+    main_window = window()
+    page = main_window.download_page
+    qtbot.waitUntil(lambda: page.start_btn.isEnabled(), timeout=WAIT_MS)
+
+    qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: 'complete' in page.stats_label.text(), timeout=WAIT_MS)
+
+    assert '1 succeeded, 0 failed. 1 missing on Moodle' in page.stats_label.text()
+    model = page._task_model
+    states = {model.index(row, model.COL_STATUS).data() for row in range(model.rowCount())}
+    assert states == {'FINISHED', 'Not available'}
+    shot(main_window, 'download-not-available')
+
+
 def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot, fake_moodle, workdir, monkeypatch):
     add_course(fake_moodle)
     write_config(workdir, fake_moodle, download_course_ids=[303], course_filter_mode='whitelist')

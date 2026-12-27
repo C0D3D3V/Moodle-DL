@@ -321,6 +321,7 @@ class TaskState(Enum):
     STARTED = 'STARTED'
     FAILED = 'FAILED'
     FINISHED = 'FINISHED'
+    NOT_AVAILABLE = 'NOT_AVAILABLE'
 
 
 @dataclass
@@ -348,6 +349,7 @@ class DownloadStatus:
 
     files_downloaded: int = field(init=False, default=0)
     files_failed: int = field(init=False, default=0)
+    files_not_available: int = field(init=False, default=0)
     files_to_download: int = field(init=False, default=0)
 
     lock: threading.Lock = field(init=False, default_factory=threading.Lock)
@@ -362,6 +364,7 @@ class DlEvent(Enum):
     WILL_LOG_VIEW = 'WILL_LOG_VIEW'
     PARTLY_FINISHED = 'PARTLY_FINISHED'
     NOT_AVAILABLE = 'NOT_AVAILABLE'
+    OLD_FILE_RENAMED = 'OLD_FILE_RENAMED'
 
 
 @dataclass

@@ -6,6 +6,7 @@ their address. Each file is downloaded once per course, also if several texts sh
 import json
 import os
 from collections.abc import Collection
+from urllib.parse import quote
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import find_always_skipped_files
@@ -21,7 +22,7 @@ def settle_embedded_files(
 ) -> list[Course]:
     """
     Decide which of the new embedded files are downloaded, and what happens to the links that older versions saved for
-    them.
+    them. Files that an older version downloaded for a link are stored as files in the database, also for a preview.
     @param changes: Only files that pass the options, because a file that is not downloaded can not replace another one
     @return: The changes without files that the archive has or that arrive at another place. The files the user always
              skips stay, so that a preview can show them.
@@ -63,13 +64,7 @@ def _replace_links(
     A link that an older version saved is a shortcut, an error message, or the file itself. The file is taken over.
     Everything else becomes the old version of the new file.
     """
-    links_by_path: dict[str, list[File]] = {}
-    for file in archive:
-        if file.content_type == 'description-url':
-            url = build_download_url(moodle_url, file.content_fileurl)
-            if url is not None:
-                links_by_path.setdefault(parse_pluginfile_url(url).path, []).append(file)
-
+    links_by_path = _find_links_to_files(archive, moodle_url)
     settled_link_ids = set()
     kept_files = []
     for file in course.files:
@@ -78,16 +73,31 @@ def _replace_links(
             kept_files.append(file)
             continue
         settled_link_ids.update(link.file_id for link in links)
-        downloaded_link = next((link for link in links if _was_downloaded_with_token(link)), None)
-        if downloaded_link is not None:
-            database.replace_link_with_file(downloaded_link, file)
-            continue
-        file.modified = True
-        file.old_file = links[0]
+        # The file itself comes first, because the others become its old versions.
+        links.sort(key=lambda link: not _is_the_file_itself(link, file))
         for link, older_link in zip(links, links[1:], strict=False):
             link.old_file = older_link
-        kept_files.append(file)
+        if _is_the_file_itself(links[0], file):
+            database.replace_link_with_file(links[0], file)
+        else:
+            file.modified = True
+            file.old_file = links[0]
+            kept_files.append(file)
     course.files = [file for file in kept_files if not (file.deleted and file.file_id in settled_link_ids)]
+
+
+def _find_links_to_files(archive: list[File], moodle_url: MoodleURL) -> dict[str, list[File]]:
+    "@return: The links by the path of the file on Moodle"
+    links_by_path: dict[str, list[File]] = {}
+    for link in archive:
+        if link.content_type != 'description-url':
+            continue
+        # Older versions stored the address decoded, so a "#" or "?" in it can belong to the name.
+        addresses = [link.content_fileurl, quote(link.content_fileurl, safe=':/')]
+        urls = [build_download_url(moodle_url, address) for address in addresses]
+        for path in {parse_pluginfile_url(url).path for url in urls if url is not None}:
+            links_by_path.setdefault(path, []).append(link)
+    return links_by_path
 
 
 def _is_new_embedded_file(file: File) -> bool:
@@ -95,8 +105,14 @@ def _is_new_embedded_file(file: File) -> bool:
 
 
 def _is_move_between_posts(file: File) -> bool:
-    # Moodle lists only new posts, so the picture of an old post that a new one shows again has not moved.
-    return file.content_type == EMBEDDED_FILE_TYPE and file.moved and file.module_modname.endswith('forum')
+    # Moodle lists only new posts, so the picture of an old post that a new one shows again has not moved. The intro
+    # of a forum is always listed. It is the text that is optional.
+    return (
+        file.content_type == EMBEDDED_FILE_TYPE
+        and file.moved
+        and file.module_modname.endswith('forum')
+        and not file.has_optional_text
+    )
 
 
 def _path_on_moodle(file: File) -> str | None:
@@ -105,16 +121,29 @@ def _path_on_moodle(file: File) -> str | None:
     return moodle_file.path if moodle_file is not None else None
 
 
-def _was_downloaded_with_token(link: File) -> bool:
-    if not link.module_modname.startswith('index_mod-') or not os.path.isfile(link.saved_to):
+def _is_the_file_itself(link: File, file: File) -> bool:
+    """
+    Versions before 2.2.0.9 downloaded some links with the token. In doubt the answer is no: then the file is
+    downloaded, and what is there stays as its old version.
+    """
+    if not link.module_modname.startswith('index_mod-') or _extension(link.saved_to) != _extension(
+        file.content_filename
+    ):
         return False
     try:
-        if os.path.getsize(link.saved_to) > _MAX_ERROR_ANSWER_BYTES:
+        size = os.path.getsize(link.saved_to)
+        if size > _MAX_ERROR_ANSWER_BYTES:
             return True
-        with open(link.saved_to, 'rb') as file:
-            answer = json.loads(file.read())
+        with open(link.saved_to, 'rb') as saved_file:
+            answer = json.loads(saved_file.read())
     except OSError:
         return False
-    except ValueError:
-        return True
+    except (ValueError, RecursionError):
+        # No JSON, so no error message of Moodle
+        return size > 0
     return not (isinstance(answer, dict) and 'errorcode' in answer)
+
+
+def _extension(path: str) -> str:
+    # Older versions gave an error page the extension ".html".
+    return os.path.splitext(path)[1].lower()

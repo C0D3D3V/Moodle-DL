@@ -59,6 +59,8 @@ class Task:
 
     CHUNK_SIZE = 102400  # default: 1024 * 100 = 100kb; will be overwritten with download_chunk_size
     MAX_DL_RETRIES = 3
+    # Timeout, conflict, too many requests
+    RETRYABLE_STATUSES = (408, 409, 429)
     MISSING_COOKIES = 'Moodle cookies are missing. Set a private token so that moodle-dl can obtain moodle cookies'
 
     RQ_HEADER = {
@@ -180,7 +182,12 @@ class Task:
 
     def _restore_renamed_file(self):
         "The new version did not arrive, and the database still has the old path."
-        if self._path_before_rename == '' or os.path.exists(self._path_before_rename):
+        if self._path_before_rename == '':
+            return
+        if os.path.exists(self._path_before_rename):
+            # Another task took the name.
+            logging.debug('[%d] The old file stays at %r', self.task_id, self.file.old_file.saved_to)
+            self.callback(DlEvent.OLD_FILE_RENAMED, self)
             return
         try:
             shutil.move(self.file.old_file.saved_to, self._path_before_rename)
@@ -417,8 +424,7 @@ class Task:
                 )
                 return None
             except aiohttp.ClientResponseError as head_err:
-                if head_err.status in [408, 409, 429]:
-                    # 408 (timeout) or 409 (conflict) and 429 (too many requests)
+                if head_err.status in self.RETRYABLE_STATUSES:
                     logging.warning(
                         '[%d] Head request failed with status: %s %s', self.task_id, head_err.status, head_err.message
                     )
@@ -821,7 +827,7 @@ class Task:
         self._remove_created_files()
         self._restore_renamed_file()
         self.file.saved_to = ''
-        self.status.state = TaskState.FINISHED
+        self.status.state = TaskState.NOT_AVAILABLE
         self.callback(DlEvent.NOT_AVAILABLE, self)
 
     async def run(self):
@@ -1044,6 +1050,10 @@ class Task:
                                 bytes_received = len(chunk)
                                 total_bytes_received += bytes_received
                                 self.report_received_bytes(bytes_received)
+                                if 0 < max_size <= total_bytes_received:
+                                    await file_obj.close()
+                                    self.report_received_bytes(-total_bytes_received)
+                                    raise FileNotAvailableError('it is larger than max_file_size allows')
                                 await file_obj.write(chunk)
 
                         if file_obj is not None and not file_obj.closed:
@@ -1060,10 +1070,8 @@ class Task:
                         break
 
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError) as err:
-                        is_final_error = isinstance(err, aiohttp.ClientResponseError) and err.status not in (
-                            408,
-                            409,
-                            429,
+                        is_final_error = (
+                            isinstance(err, aiohttp.ClientResponseError) and err.status not in self.RETRYABLE_STATUSES
                         )
                         if done_tries == 0 and not is_final_error:
                             can_continue_on_fail = await self.check_range_download_opt(dl_url, session)
@@ -1086,13 +1094,11 @@ class Task:
                             self.report_received_bytes(-total_bytes_received)
                             total_bytes_received = 0
 
-                        if isinstance(err, aiohttp.ClientResponseError):
-                            if err.status not in [408, 409, 429]:  # pylint: disable=no-member
-                                # 408 (timeout) or 409 (conflict) and 429 (too many requests)
-                                logging.debug(
-                                    '[%d] Download failed with status: %s %s', self.task_id, err.status, err.message
-                                )
-                                raise err from None
+                        if is_final_error:
+                            logging.debug(
+                                '[%d] Download failed with status: %s %s', self.task_id, err.status, err.message
+                            )
+                            raise err from None
 
                         if done_tries < self.MAX_DL_RETRIES:
                             logging.debug('[%d] Download error occurred: %s', self.task_id, err)

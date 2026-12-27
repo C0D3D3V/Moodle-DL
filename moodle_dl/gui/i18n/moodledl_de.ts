@@ -411,6 +411,10 @@ Diese Dateien werden beim nächsten Scan erneut heruntergeladen.</translation>
         <translation>Download abgeschlossen. {} erfolgreich, {} fehlgeschlagen.</translation>
     </message>
     <message>
+        <source>{} missing on Moodle or too large, tried again next time.</source>
+        <translation>{} fehlen auf Moodle oder sind zu groß, nächstes Mal neuer Versuch.</translation>
+    </message>
+    <message>
         <source>
 ... and {} more</source>
         <translation>
@@ -1334,6 +1338,10 @@ Moodle-DL neu starten, um die neue Sprache anzuwenden.</translation>
     <message>
         <source>Skipped</source>
         <translation>Übersprungen</translation>
+    </message>
+    <message>
+        <source>Not available</source>
+        <translation>Nicht verfügbar</translation>
     </message>
 </context>
 </TS>

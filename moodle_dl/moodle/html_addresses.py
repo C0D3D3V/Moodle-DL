@@ -12,6 +12,8 @@ _ATTRIBUTE = re.compile(
     r"""(?:"(?P<in_double_quotes>[^"]*)"|'(?P<in_single_quotes>[^']*)'|(?P<unquoted>[^\s"'>]+))"""
 )
 
+_AMPERSAND_OF_QUERY = re.compile(r'&(?=[A-Za-z][A-Za-z0-9]*(?![A-Za-z0-9;]))')
+
 
 @dataclass(frozen=True)
 class HtmlAddress:
@@ -22,13 +24,17 @@ class HtmlAddress:
     end: int
 
 
+def decode_address(encoded: str) -> str:
+    "Like a browser, keep `&copy=2` in a query, although older HTML allows the entity without a semicolon."
+    return html.unescape(_AMPERSAND_OF_QUERY.sub('&amp;', encoded)).strip()
+
+
 def find_addresses(text: str) -> Iterator[HtmlAddress]:
     for tag_start, tag in _start_tags(text):
         for attribute in _ATTRIBUTE.finditer(tag):
             if attribute['name'].lower() in _ADDRESS_ATTRIBUTES:
                 start, end = attribute.span(attribute.lastgroup)
-                value = html.unescape(attribute[attribute.lastgroup]).strip()
-                yield HtmlAddress(value, tag_start + start, tag_start + end)
+                yield HtmlAddress(decode_address(attribute[attribute.lastgroup]), tag_start + start, tag_start + end)
 
 
 class _StartTagParser(HTMLParser):
@@ -44,7 +50,8 @@ def _start_tags(text: str) -> Iterator[tuple[int, str]]:
     "@return: Position and source of each start tag, without those in comments and scripts."
     parser = _StartTagParser()
     # Without close(), because an unfinished tag or comment at the end has no address.
-    parser.feed(text)
+    # A browser ends this at the next ">", the parser hides everything after it. Both texts have the same length.
+    parser.feed(text.replace('<![CDATA[', '<!DOCTYPE'))
     line_starts = [0, *(match.end() for match in re.finditer('\n', text))]
     for line, column, tag in parser.tags:
         yield line_starts[line - 1] + column, tag

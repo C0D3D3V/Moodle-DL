@@ -5,7 +5,7 @@ import mimetypes
 import re
 import urllib.parse as urlparse
 
-from moodle_dl.moodle.html_addresses import find_addresses
+from moodle_dl.moodle.html_addresses import decode_address, find_addresses
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
 from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL
@@ -195,7 +195,7 @@ class ResultBuilder:
 
         # TODO: Also parse name or alt of an link to get a better name for URLs
         addresses = [address.value for address in find_addresses(content_html)]
-        addresses += [html.unescape(text) for text in re.findall(r'<a[^>]*>(http[^<]*)<\/a>', content_html)]
+        addresses += [decode_address(text) for text in re.findall(r'<a[^>]*>(http[^<]*)<\/a>', content_html)]
 
         result = []
         for address in dict.fromkeys(addresses):

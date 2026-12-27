@@ -11,8 +11,10 @@ Moodle app does for offline use. It is identified by its address on Moodle, so e
 activity that lists it comes first. This is decided after the options, so an excluded section never costs a file that
 another section shows. The options of the text decide, so there is no new option. Links to other pages of the own site
 create nothing, because opening them can log a view and the text keeps the link. A file that Moodle does not have
-(HTTP 404), or that is above `max_file_size`, is skipped without a message and not stored, because old courses contain
-many dead pictures. The cost is one small request per run, and the file arrives when it exists.
+(HTTP 404), or that is above `max_file_size`, is not stored and no notification mentions it, because old courses contain
+many dead pictures. The cost is one small request per run, and the file arrives when it exists. The log and the GUI name
+it as not available. If a file already arrived for a text and an activity lists it later, for example because an excluded
+section is included again, it arrives a second time: the listed file has a size and a time and can be newer.
 
 ## 2026-12-27: Saved pages lead to the downloaded files
 

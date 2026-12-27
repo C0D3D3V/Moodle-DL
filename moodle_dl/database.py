@@ -449,7 +449,10 @@ class StateRecorder:
         return list(courses.values())
 
     def replace_link_with_file(self, link: File, file: File):
-        "The file that was saved for a link in a text is the file itself. It stays where it is."
+        """
+        The file that was saved for a link in a text is the file itself. It stays where it is.
+        @param link: Its old_file, if there is one, becomes an old version of the file
+        """
         with self._transaction() as cursor:
             cursor.execute(
                 """UPDATE files SET deleted = 0, notified = 1, module_id = :module_id, section_name = :section_name,
@@ -460,14 +463,24 @@ class StateRecorder:
                 WHERE file_id = :link_id;""",
                 {**file.getMap(), 'link_id': link.file_id},
             )
+            self._add_older_versions(cursor, link)
+
+    def store_new_path(self, file: File):
+        with self._transaction() as cursor:
+            cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))
 
     @staticmethod
     def _add_older_versions(cursor: sqlite3.Cursor, file: File):
         "One new file can replace several entries. Each one points to the next, so get_old_files() finds them all."
+        last_id = file.file_id
         while file.old_file is not None:
-            cursor.execute('UPDATE files SET old_file_id = ? WHERE file_id = ?;', (file.old_file.file_id, file.file_id))
-            cursor.execute('UPDATE files SET modified = 1, notified = 1 WHERE file_id = ?;', (file.old_file.file_id,))
             file = file.old_file
+            # An entry can already have an older version, which must not get lost.
+            while (row := cursor.execute('SELECT old_file_id FROM files WHERE file_id = ?;', (last_id,)).fetchone())[0]:
+                last_id = row[0]
+            cursor.execute('UPDATE files SET old_file_id = ? WHERE file_id = ?;', (file.file_id, last_id))
+            cursor.execute('UPDATE files SET modified = 1, notified = 1 WHERE file_id = ?;', (file.file_id,))
+            last_id = file.file_id
 
     def get_old_files(self) -> list[Course]:
         # get the replaced files, except those that are still the current file under a new name

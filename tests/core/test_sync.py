@@ -10,10 +10,11 @@ import threading
 import pytest
 from werkzeug import Response
 
-from moodle_dl.censoring import censor
+from moodle_dl.censoring import censor, register_secret
 from moodle_dl.database import StateRecorder
 from moodle_dl.logging_setup import CensoringFormatter
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.notifications.notifier import notify_about_error
 from moodle_dl.types import DownloadStatus, File
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import TOKEN, resource_module, section
@@ -251,3 +252,23 @@ def test_data_url_without_data_does_not_stop_the_sync(configured, fake_moodle, w
 
     assert failed == []
     assert list(workdir.rglob('*.pdf'))
+
+
+def test_tokens_in_the_config_file_are_censored_after_loading(workdir, fake_moodle):
+    config, _ = load_configured(workdir, fake_moodle, token='token-in-file-0123', privatetoken='private-in-file-0123')
+
+    assert config.is_present()
+    assert censor('token-in-file-0123 private-in-file-0123') == '[censored] [censored]'
+
+
+def test_error_that_ends_the_run_is_sent_without_the_token():
+    register_secret('token-in-error-0123')
+    messages = []
+
+    class RecordingService:
+        def notify_about_error(self, text):
+            messages.append(text)
+
+    notify_about_error([RecordingService()], 'Failed: https://moodle.invalid/?token=token-in-error-0123')
+
+    assert messages == ['Failed: https://moodle.invalid/?token=[censored]']
