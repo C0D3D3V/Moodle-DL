@@ -201,6 +201,7 @@ ACCENT_CHARS = dict(
             ['th'],
             'y',
         ),
+        strict=True,
     )
 )
 

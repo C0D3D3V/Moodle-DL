@@ -10,8 +10,8 @@ uv run pre-commit install     # ruff and translation hooks on every commit
 uv run moodle-dl --version
 ```
 
-Supported Python: 3.9 and newer for the core and CLI (CI tests 3.9, 3.12, 3.14), the GUI with the
-versions PySide6 supports. `pyproject.toml` still declares 3.8; raising it is a ticket.
+Supported Python: 3.10 and newer for the core and CLI (CI tests 3.10, 3.12, 3.14), the GUI with the
+versions PySide6 supports. pre-commit is installed on Python 3.11 and newer only.
 
 Optional tools: `ffmpeg` (yt-dlp merges audio and video with it, see [user/ffmpeg.md](user/ffmpeg.md)),
 Qt Linguist for translations ([../moodle_dl/gui/i18n/README.md](../moodle_dl/gui/i18n/README.md)).
@@ -39,8 +39,19 @@ uv run python scripts/ci.py --fix     # format and autofix first
 
 The gates: `ruff check`, `ruff format --check`, `lint-imports` (layers), `check_style.py` (writing
 style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`. CI
-(`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.9, 3.12, 3.14), Windows
+(`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.10, 3.12, 3.14), Windows
 and macOS, and the GUI tests on all three systems, and uploads the GUI screenshots as artifacts.
+
+### Dependencies and advisories
+
+```sh
+uv audit                              # known vulnerabilities in uv.lock (asks osv.dev)
+uv lock --upgrade-package aiohttp     # update one package, or `uv lock --upgrade` for all
+```
+
+`uv audit` needs the network, so it is not a gate in `scripts/ci.py`. CI runs it once a week and whenever
+`uv.lock` or `pyproject.toml` changes (`.github/workflows/audit.yml`). When an advisory affects a direct
+dependency, also raise its lower bound in `pyproject.toml`: people who install with pip never see `uv.lock`.
 
 ## 4. Faster loops
 

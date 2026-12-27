@@ -27,7 +27,7 @@ Discussions about the development take place mainly on [Github](https://github.c
 [![Discord Shield](https://discordapp.com/api/guilds/969140782655242281/widget.png?style=shield)](https://discord.gg/HNg7CsqEnZ)
 [![Homebrew](https://img.shields.io/badge/homebrew-%23FBB040.svg?style=for-the-badge&logo=homebrew&logoColor=black)](https://formulae.brew.sh/formula/moodle-dl#default)
 
-1. Install [Python](https://www.python.org/) >=3.8
+1. Install [Python](https://www.python.org/) >=3.10
 2. Install [ffmpeg](docs/user/ffmpeg.md)
 3. Run `pip install moodle-dl` as administrator. </br>
     <sup>(To upgrade from an older Version use `pip install -U moodle-dl` instead)</sup>

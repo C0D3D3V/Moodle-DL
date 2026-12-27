@@ -4,6 +4,15 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: Python 3.10 is the minimum version
+
+Python 3.8 and 3.9 are end of life, and yt-dlp, urllib3 and aiohttp release their security fixes only for
+3.10 and newer. A tool that talks to a student's account and to foreign video sites must not run on known
+vulnerable versions, so the minimum rises to 3.10. pip on an older Python keeps installing the last
+Moodle-DL release that supports it. When a dependency we need drops a Python version and leaves
+vulnerabilities unfixed there, we drop that version too. This rules out per version markers that keep old,
+vulnerable resolutions in `uv.lock`.
+
 ## 2026-12-27: Downloads that log a view are an explicit opt in
 
 Kaltura and Helix media videos (and LTI tools until T-062) can only be downloaded through

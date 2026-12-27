@@ -77,7 +77,8 @@ def connect_sentry(config: ConfigHelper) -> bool:
     try:
         sentry_dsn = config.get_property('sentry_dsn')
         if sentry_dsn:
-            sentry_sdk.init(sentry_dsn)
+            # Local variables hold tokens, passwords and cookies.
+            sentry_sdk.init(sentry_dsn, data_collection={'stack_frame_variables': False})
             return True
     except (ValueError, sentry_sdk.utils.BadDsn, sentry_sdk.utils.ServerlessTimeoutWarning):
         pass

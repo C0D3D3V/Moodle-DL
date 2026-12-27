@@ -34,10 +34,10 @@ Every mod listing call answers "no instances" by default, so a scenario only des
 
 ```python
 def test_something(configured, fake_moodle, workdir):
-    config, opts = configured                              # config.json pointing at the fake site
+    config, opts = configured  # config.json pointing at the fake site
     url = fake_moodle.add_file('42/mod_resource/content/1/slides.pdf', b'%PDF...')
     fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [resource_module(...)])])
-    fake_moodle.ws['mod_forum_get_forums_by_courses'] = [...]       # override any function
+    fake_moodle.ws['mod_forum_get_forums_by_courses'] = [...]  # override any function
 ```
 
 Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `configured` (loaded
