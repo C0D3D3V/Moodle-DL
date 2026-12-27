@@ -44,7 +44,7 @@ before the gates start. The tests without GUI are spread over at most 5 worker p
 gates in several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer. The GUI tests
 run in one process. Ctrl+C stops the gates and shows what each of them has printed so far.
 
-The script is close to CI, but not the same: CI runs all tests without workers and on more systems. CI
+The script is close to CI, but not the same: CI runs the tests without workers and on more systems. CI
 (`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14), Windows
 and macOS, and the GUI tests on all three systems, and uploads the GUI screenshots as artifacts.
 
@@ -66,7 +66,7 @@ in `scripts/ci.py`. CI runs it once a week and whenever `uv.lock` or `pyproject.
 uv run pytest tests/core -q                          # one area
 uv run pytest -k second_sync -q                      # one behaviour
 uv run pytest -x --lf -q                             # stop at the first failure, rerun failures first
-uv run pytest -q -m "not gui" -n 5 --dist worksteal   # the tests without GUI in 5 processes, like the gate
+uv run pytest -q -m "not gui" -n 5 --dist worksteal -p tests.worker_exits   # like the gate
 QT_QPA_PLATFORM=offscreen uv run pytest tests/gui -q
 ```
 

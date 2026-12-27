@@ -1,9 +1,12 @@
-"""Pytest plugin: a test worker that crashes while it ends turns the run red. pytest-xdist itself ignores that."""
+"""Pytest plugin: a test worker that does not end normally turns the run red. pytest-xdist itself ignores that.
+
+pytest-xdist kills a worker that still runs 10 seconds after its last test; that is red too.
+"""
 
 import pytest
 
 _workers = []
-_lost_workers = []
+_problems = {}
 
 
 def pytest_testnodeready(node):
@@ -12,21 +15,21 @@ def pytest_testnodeready(node):
 
 def pytest_testnodedown(node, error):
     if error:
-        _lost_workers.append(f'{node.gateway.id}: {error}')
+        _problems[node.gateway.id] = error
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_sessionfinish(session):
     # pytest-xdist waits in its own hook until all workers have ended.
     result = yield
-    problems = list(_lost_workers)
     for worker in _workers:
         # execnet has no public way to the exit status.
         exit_status = worker.gateway._io.popen.returncode
         if exit_status != 0:
-            problems.append(f'{worker.gateway.id}: exit status {exit_status}')
-    if problems:
-        print(f'\nTest workers that crashed: {", ".join(problems)}')
+            _problems.setdefault(worker.gateway.id, f'exit status {exit_status}')
+    if _problems:
+        details = ', '.join(f'{worker_id} ({problem})' for worker_id, problem in _problems.items())
+        print(f'\nTest workers that did not end normally: {details}')
         if session.exitstatus == pytest.ExitCode.OK:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
     return result

@@ -5,13 +5,14 @@
     uv run python scripts/ci.py --fix      # let ruff fix and format first
 
 The output of each gate is printed as one block, always in the same order. Exit status 1 means that a gate
-failed, 130, 143 or 129 that the run was interrupted (Ctrl+C, SIGTERM, SIGHUP).
+failed, 128 plus the number of the signal that the run was interrupted (130 for Ctrl+C).
 
 The tests without GUI are spread over at most 5 worker processes; PYTEST_XDIST_AUTO_NUM_WORKERS=<n> asks for
 fewer. The GUI tests run in one process, on the Qt `offscreen` platform unless QT_QPA_PLATFORM is already set.
 """
 
 import argparse
+import contextlib
 import locale
 import os
 import signal
@@ -33,6 +34,8 @@ PYTHON_TOOL_ENV = {'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1'}
 
 POLL_SECONDS = 0.05
 SECONDS_TO_STOP = 5
+# A test that runs this script itself needs a moment to stop its own gates.
+SECONDS_FOR_CHILDREN_TO_STOP = 0.5
 
 
 @dataclass(frozen=True)
@@ -71,7 +74,7 @@ class StopSignals:
 
     def __init__(self) -> None:
         self.received: int | None = None
-        for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
+        for name in ('SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'):
             number = getattr(signal, name, None)
             if number is not None and signal.getsignal(number) != signal.SIG_IGN:
                 signal.signal(number, self._remember)
@@ -90,6 +93,7 @@ class GateRun:
     def __init__(self, gate: Gate, env: Mapping[str, str]) -> None:
         self.gate = gate
         self.status: str | None = None
+        self.passed = False
         self.seconds = 0.0
         self._started = time.monotonic()
         # A file never fills up like a pipe, so no gate waits until its output is read.
@@ -108,18 +112,26 @@ class GateRun:
             self._end(f'FAILED (could not start: {error})')
 
     def update(self) -> None:
-        if self.status is None and self._process.poll() is not None:
+        if self.status is None and self.has_ended():
             self.kill()
-            exit_status = self._process.returncode
-            self._end('ok' if exit_status == 0 else f'FAILED (exit {exit_status})')
+            exit_status = self._process.wait()
+            self._end('ok' if exit_status == 0 else f'FAILED (exit {exit_status})', passed=exit_status == 0)
 
-    def interrupt(self) -> None:
-        if self.status is None:
-            self._end('interrupted')
+    def kill_as_interrupted(self) -> None:
+        self.kill()
+        self._process.wait()
+        self._end('interrupted')
 
-    def _end(self, status: str) -> None:
+    def _end(self, status: str, passed: bool = False) -> None:
         self.status = status
+        self.passed = passed
         self.seconds = time.monotonic() - self._started
+
+    def has_ended(self) -> bool:
+        "Leaves the ended process uncollected where Python can (on macOS since 3.13), so its id is not used again."
+        if hasattr(os, 'waitid'):
+            return os.waitid(os.P_PID, self._process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        return self._process.poll() is not None
 
     def terminate(self) -> None:
         if sys.platform == 'win32':
@@ -133,18 +145,12 @@ class GateRun:
         else:
             self._signal_group(signal.SIGKILL)
 
-    def has_processes(self) -> bool:
-        gate_runs = self._process.poll() is None
-        return gate_runs if sys.platform == 'win32' else self._signal_group(0)
-
-    def _signal_group(self, number: int) -> bool:
-        "Returns whether the group still has a process."
-        try:
-            os.killpg(self._process.pid, number)
-        # macOS denies the permission if all processes of the group have ended but were not collected.
-        except (ProcessLookupError, PermissionError):
-            return False
-        return True
+    def _signal_group(self, number: int) -> None:
+        # Once the process is collected, its id can belong to a foreign group.
+        if self._process.returncode is None:
+            # macOS denies the permission if all processes of the group have ended.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(self._process.pid, number)
 
     def print_result(self) -> None:
         print(f'==> {self.gate.name}: {" ".join(self.gate.command)}')
@@ -166,22 +172,26 @@ class GateRun:
 
 def stop(runs: list[GateRun]) -> None:
     unfinished = [run for run in runs if run.status is None]
+    if not unfinished:
+        return
     for run in unfinished:
         run.terminate()
     deadline = time.monotonic() + SECONDS_TO_STOP
-    while any(run.has_processes() for run in unfinished) and time.monotonic() < deadline:
+    while not all(run.has_ended() for run in unfinished) and time.monotonic() < deadline:
         time.sleep(POLL_SECONDS)
+    time.sleep(SECONDS_FOR_CHILDREN_TO_STOP)
     for run in unfinished:
-        run.kill()
-        run.interrupt()
+        run.kill_as_interrupted()
 
 
 def run_at_the_same_time(gates_to_run: list[Gate], env: Mapping[str, str], signals: StopSignals) -> list[str]:
     "Returns the names of the gates that failed. After a signal, all gates are stopped and their output is printed."
     print(f'Running: {", ".join(gate.name for gate in gates_to_run)}\n', flush=True)
-    runs = [GateRun(gate, env) for gate in gates_to_run]
-    not_printed = list(runs)
+    runs: list[GateRun] = []
     try:
+        for gate in gates_to_run:
+            runs.append(GateRun(gate, env))
+        not_printed = list(runs)
         while not_printed:
             for run in not_printed:
                 run.update()
@@ -193,7 +203,7 @@ def run_at_the_same_time(gates_to_run: list[Gate], env: Mapping[str, str], signa
                 not_printed.pop(0).print_result()
     finally:
         stop(runs)
-    return [run.gate.name for run in runs if run.status != 'ok']
+    return [run.gate.name for run in runs if not run.passed]
 
 
 def main() -> int:

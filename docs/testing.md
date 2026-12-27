@@ -28,9 +28,10 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same
 time. A test therefore shares nothing with others: servers listen on port 0 (the system picks a free port), files
 live in `tmp_path`, no test depends on the order, and time limits have a wide margin. The neighbours of a test
-change with every run, so state that leaks from one test to the next can stay hidden in the gate. CI runs all tests
-in one process: repeat a red CI run with the plain `uv run pytest -q`. pytest-xdist does not notice a worker that
-crashes after its last test; the plugin `tests/worker_exits.py`, which the gate loads, turns such a run red.
+change with every run, so state that leaks from one test to the next can stay hidden in the gate. CI runs the tests
+without workers. Repeat a red CI run with the same command: `uv run pytest -p no:pytest-qt -m "not gui"` or
+`uv run pytest -m gui`. pytest-xdist does not notice a worker that crashes after its last test; the plugin
+`tests/worker_exits.py`, which the gate loads, turns such a run red.
 
 Known bugs are `xfail(strict=True)` tests that name their ticket. They turn red when the bug is fixed, so
 the fixer removes the marker.
