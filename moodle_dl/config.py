@@ -35,9 +35,11 @@ class ConfigHelper:
                 with open(self.config_path, encoding='utf-8') as config_file:
                     config_raw = config_file.read()
                     whole_config = json.loads(config_raw)
+                    if not isinstance(whole_config, dict):
+                        raise ValueError('The file must contain a JSON object.')
                     move_flat_notification_keys(whole_config)
                     self._whole_config = whole_config
-            except OSError as err_load:
+            except (OSError, ValueError) as err_load:
                 raise ConfigHelper.NoConfigError(
                     f'Configuration could not be loaded from {self.config_path}\n{err_load!s}'
                 ) from err_load
@@ -218,13 +220,14 @@ class ConfigHelper:
         # return dict with configured external downloaders
         return self.get_property_or('external_file_downloaders', {})
 
-    def get_exclude_file_extensions(self) -> Dict:
-        # return a list of file extensions that should not be downloaded
+    def get_exclude_file_extensions(self) -> List[str]:
+        # return a list of lower case file extensions without a dot that should not be downloaded
         try:
             exclude_file_extensions = self.get_property('exclude_file_extensions')
             if not isinstance(exclude_file_extensions, list):
                 exclude_file_extensions = [exclude_file_extensions]
-            return exclude_file_extensions
+            extensions = [str(extension).strip().lstrip('.').lower() for extension in exclude_file_extensions]
+            return [extension for extension in extensions if extension]
         except ValueError:
             return []
 
@@ -243,6 +246,10 @@ class ConfigHelper:
             logging.error('%s in config.json must be an object. It is ignored.', channel)
             return {}
         return channel_config
+
+    def update_notification_config(self, channel: str, settings: Dict):
+        # keeps the keys of the channel that are not in settings
+        self.set_property(channel, {**self.get_notification_config(channel), **settings})
 
     def get_max_file_size(self) -> int:
         # return the max size in bytes of files that should not be downloaded

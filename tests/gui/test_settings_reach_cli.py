@@ -1,7 +1,8 @@
 """What the GUI saves must apply to a later CLI run: save on the real pages, then run `moodle-dl` in a subprocess."""
 
 import json
-import re
+import logging
+import warnings
 
 import pytest
 
@@ -9,17 +10,17 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QMessageBox  # noqa: E402
-from pytest_httpserver import HTTPServer  # noqa: E402
-from werkzeug import Request, Response  # noqa: E402
 
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
-from tests.conftest import run_cli, write_config  # noqa: E402
+from moodle_dl.utils import PathTools  # noqa: E402
+from tests.conftest import make_opts, run_cli, write_config  # noqa: E402
+from tests.fake_moodle import resource_module, section  # noqa: E402
 from tests.gui.test_main_window import (  # noqa: E402, F401
+    PDF,
     WAIT_MS,
     add_course,
     isolated_qt_settings,
     shot,
-    window,
 )
 
 pytestmark = pytest.mark.gui
@@ -32,41 +33,27 @@ moodle_dl.main.run_main = lambda config, opts: print(json.dumps({n: getattr(opts
 """
 
 
-class FakeMessenger:
-    "Answers like the Telegram bot API and a Discord webhook, and records what it receives."
-
-    def __init__(self, server: HTTPServer):
-        self.url = server.url_for('').rstrip('/')
-        self.received = []
-        server.expect_request(re.compile('.*')).respond_with_handler(self._handle)
-
-    def _handle(self, request: Request) -> Response:
-        body = request.get_json() if request.is_json else request.form.to_dict()
-        self.received.append((request.path, body))
-        return Response(json.dumps({'ok': True}), status=200, content_type='application/json')
-
-    @property
-    def redirect_telegram(self) -> str:
-        return (
-            'from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter;'
-            f'TelegramShooter.API_URL = {self.url!r}'
-        )
+@pytest.fixture
+def root_log_level():
+    "Returns a function that reads the level, and restores what saving the settings changes."
+    loggers = [logging.getLogger(name) for name in (None, 'requests', 'urllib3', 'asyncio')]
+    levels = [logger.level for logger in loggers]
+    with warnings.catch_warnings():
+        yield lambda: loggers[0].level
+    for logger, level in zip(loggers, levels):
+        logger.setLevel(level)
 
 
 @pytest.fixture
-def messenger():
-    with HTTPServer(host='localhost', port=0) as server:
-        yield FakeMessenger(server)
-
-
-@pytest.fixture
-def open_page(window, fake_moodle, workdir, qtbot, monkeypatch):  # noqa: F811
+def open_page(fake_moodle, workdir, qtbot, monkeypatch, root_log_level):
     monkeypatch.setattr(QMessageBox, 'information', lambda *_args: None)
 
-    def open_main_window_at(page_index: int, **config_options):
+    def open_main_window_at(page_index: int, flags=(), **config_options):
         add_course(fake_moodle)
         write_config(workdir, fake_moodle, **config_options)
-        main_window = window()
+        main_window = MainWindow(make_opts(workdir, *flags))
+        qtbot.addWidget(main_window)
+        main_window.show()
         qtbot.waitUntil(lambda: main_window.download_page.start_btn.isEnabled(), timeout=WAIT_MS)
         main_window._navigate(page_index)
         return main_window
@@ -78,6 +65,10 @@ def run_sync(workdir, *args, prepare=''):
     result = run_cli('--path', str(workdir), *args, prepare=prepare)
     assert result.returncode == 0, result.stdout + result.stderr
     return result
+
+
+def saved_config(workdir) -> dict:
+    return json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
 
 
 def test_telegram_saved_in_the_gui_sends_from_a_cli_run(open_page, qtbot, workdir, messenger):
@@ -225,3 +216,92 @@ def test_the_gui_itself_starts_with_the_saved_run_options(fake_moodle, workdir):
     result = run_sync(workdir, '--gui', prepare=print_gui_options)
 
     assert result.stdout.strip() == '7'
+
+
+def test_extension_excluded_in_the_gui_is_not_downloaded_by_a_cli_run(open_page, workdir):
+    page = open_page(MainWindow.PAGE_SETTINGS).settings_page
+    page.exclude_extensions_input.setText('.exe, .PDF')
+    page._on_save()
+
+    run_sync(workdir)
+
+    assert not (workdir / 'Databases' / 'Intro' / 'intro.pdf').exists()
+
+
+def test_saving_does_not_make_a_flag_of_this_session_permanent(open_page, workdir):
+    page = open_page(
+        MainWindow.PAGE_SETTINGS, flags=['--skip-cert-verify', '--max-parallel-downloads', '2']
+    ).settings_page
+
+    page.spin_api_calls.setValue(3)
+    page._on_save()
+
+    assert saved_config(workdir)['skip_cert_verify'] is False
+    assert saved_config(workdir)['max_parallel_downloads'] == 5
+    assert page.opts.skip_cert_verify is True
+    assert page.opts.max_parallel_downloads == 2
+    assert page.opts.max_parallel_api_calls == 3
+
+
+def test_an_option_changed_in_the_gui_replaces_its_flag(open_page):
+    page = open_page(MainWindow.PAGE_SETTINGS, flags=['--max-parallel-downloads', '2']).settings_page
+
+    page.spin_downloads.setValue(8)
+    page._on_save()
+
+    assert page.opts.max_parallel_downloads == 8
+
+
+def test_saving_settings_keeps_quiet(open_page, root_log_level):
+    page = open_page(MainWindow.PAGE_SETTINGS, flags=['--quiet']).settings_page
+
+    page._on_save()
+
+    assert root_log_level() == logging.ERROR
+
+
+def test_a_small_max_file_size_survives_saving_other_settings(open_page, workdir):
+    page = open_page(MainWindow.PAGE_SETTINGS, max_file_size=1_000_000).settings_page
+    assert page.spin_max_file_size.value() == 1
+
+    page._on_save()
+    assert saved_config(workdir)['max_file_size'] == 1_000_000
+
+    page.spin_max_file_size.setValue(3)
+    page._on_save()
+    assert saved_config(workdir)['max_file_size'] == 3 * 1024 * 1024
+
+
+def test_bad_mail_port_does_not_hide_the_other_channels(open_page):
+    page = open_page(
+        MainWindow.PAGE_NOTIFICATIONS,
+        mail={'sender': 'a@example.org', 'server_port': ''},
+        ntfy={'topic': 'moodle'},
+        xmpp={'sender': 'bot@example.org', 'target': 'me@example.org'},
+    ).notifications_page
+
+    assert page.mail_port_spin.value() == 587
+    assert page.ntfy_topic_input.text() == 'moodle'
+    assert page.xmpp_jid_input.text() == 'bot@example.org'
+
+
+def test_saving_a_channel_keeps_its_unknown_keys(open_page, qtbot, workdir):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS, ntfy={'topic': 'old', 'priority': 'high'}).notifications_page
+
+    page.ntfy_topic_input.setText('new')
+    qtbot.mouseClick(page.ntfy_save_btn, Qt.MouseButton.LeftButton)
+
+    assert saved_config(workdir)['ntfy'] == {'topic': 'new', 'priority': 'high', 'server': ''}
+
+
+def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot, fake_moodle, workdir, monkeypatch):
+    monkeypatch.setattr(PathTools, 'restricted_filenames', False)
+    url = fake_moodle.add_file('9/mod_resource/content/1/uebung.pdf', PDF)
+    module = resource_module(702, 'Uebung', url, '\u00dcbung 1.pdf', len(PDF), 1)
+    fake_moodle.add_course(304, 'Algebra', [section(32, 'Intro', [module])])
+    page = open_page(MainWindow.PAGE_DOWNLOAD, restricted_filenames=True).download_page
+
+    qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: page._download_service is None and any(workdir.rglob('*.pdf')), timeout=WAIT_MS)
+    assert all(path.name.isascii() for path in (workdir / 'Algebra').rglob('*.pdf'))

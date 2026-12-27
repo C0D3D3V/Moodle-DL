@@ -65,14 +65,24 @@ def test_existing_nested_object_wins_and_the_warning_shows_no_secret(load_config
     assert 'telegram_token' in caplog.text
     assert '1:fake' not in caplog.text
     assert '2:wizard' not in caplog.text
+    assert 'removed the next time a setting is saved' in caplog.text
 
 
-def test_incomplete_or_malformed_flat_keys_are_kept(load_config):
+def test_incomplete_or_malformed_flat_keys_are_kept_and_reported(load_config, caplog):
     config = load_config(telegram_token='1:fake', discord_webhook_urls='https://discord.invalid/a')
 
+    assert 'telegram_chatid' in caplog.text
     assert config.get_property('telegram_token') == '1:fake'
     assert config.get_property('discord_webhook_urls') == 'https://discord.invalid/a'
     assert config.get_notification_config('telegram') == {}
+
+
+@pytest.mark.parametrize('content', ['[]', '"text"', '{"token": '])
+def test_a_file_without_a_json_object_is_a_config_error(workdir, content):
+    (workdir / 'config.json').write_text(content, encoding='utf-8')
+
+    with pytest.raises(ConfigHelper.NoConfigError, match=r'config\.json'):
+        ConfigHelper(make_opts(workdir)).load()
 
 
 def test_disabled_channel_does_not_come_back_after_a_reload(load_config):

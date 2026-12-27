@@ -1,8 +1,10 @@
 import json
 from typing import Dict, List
+from urllib.parse import urlsplit
 
 from requests.exceptions import RequestException
 
+from moodle_dl.logging_setup import censor_in_logs
 from moodle_dl.utils import SslHelper
 
 
@@ -16,6 +18,8 @@ class DiscordShooter:
 
     def __init__(self, discord_webhooks: List[str]):
         self.discord_webhooks = discord_webhooks
+        for webhook_url in discord_webhooks:
+            censor_in_logs(urlsplit(webhook_url).path.strip('/'))
 
     def send_msg(self, text):
         self.send_data(
@@ -45,7 +49,8 @@ class DiscordShooter:
                 response = session.post(webhook_url, data=json.dumps(data), headers=self.RQ_HEADER, timeout=60)
                 self._check_response_code(response)
             except RequestException as error:
-                raise ConnectionError(f"Connection error: {str(error)}") from None
+                # The text of a request error contains the URL, which is a secret.
+                raise ConnectionError(f'Discord webhook is not reachable ({type(error).__name__})') from None
 
     @staticmethod
     def _check_response_code(response):

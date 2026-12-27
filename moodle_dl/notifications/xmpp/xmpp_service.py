@@ -10,25 +10,18 @@ from moodle_dl.types import Course
 
 
 class XmppService(NotificationService):
-    def _is_configured(self) -> bool:
-        # Checks if the sending of XMPP messages has been configured.
-        if self.config.get_notification_config('xmpp'):
-            return True
-        logging.debug('XMPP-Notifications not configured, skipping.')
-        return False
+    CHANNEL = 'xmpp'
+    REQUIRED_KEYS = ('sender', 'target')
 
     def _send_messages(self, messages: List[str]):
         """
         Sends an message
         """
-        if not self._is_configured() or messages is None or len(messages) == 0:
-            return
-
-        xmpp_cfg = self.config.get_notification_config('xmpp')
-
         logging.info('Sending Notification via XMPP...')
 
-        xmpp_shooter = XmppShooter(xmpp_cfg['sender'], xmpp_cfg['password'], xmpp_cfg['target'])
+        xmpp_shooter = XmppShooter(
+            self.channel_config['sender'], self.channel_config.get('password', ''), self.channel_config['target']
+        )
         for message_content in messages:
             try:
                 xmpp_shooter.send(message_content)
@@ -41,7 +34,7 @@ class XmppService(NotificationService):
         Sends out a notification about the downloaded changes.
         @param changes: A list of changed courses with changed files.
         """
-        if not self._is_configured():
+        if not self.is_configured():
             return
 
         messages = XF.create_full_moodle_diff_messages(changes)
@@ -53,12 +46,7 @@ class XmppService(NotificationService):
         Sends out an error message if configured to do so.
         @param error_description: The error object.
         """
-        if not self._is_configured():
-            return
-
-        xmpp_cfg = self.config.get_notification_config('xmpp')
-
-        if not xmpp_cfg.get('send_error_msg', True):
+        if not self._sends_error_reports():
             return
         messages = XF.create_full_error_messages(error_description)
 
@@ -69,12 +57,7 @@ class XmppService(NotificationService):
         Sends out an message about failed download if configured to send out error messages.
         @param failed_downloads: A list of failed Tasks.
         """
-        if not self._is_configured():
-            return
-
-        xmpp_cfg = self.config.get_notification_config('xmpp')
-
-        if not xmpp_cfg.get('send_error_msg', True):
+        if not self._sends_error_reports():
             return
         messages = XF.create_full_failed_downloads_messages(failed_downloads)
 

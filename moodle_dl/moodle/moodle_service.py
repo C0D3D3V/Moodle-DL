@@ -18,6 +18,7 @@ from moodle_dl.moodle.mods import (
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
+from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import determine_ext, is_base_64
 
 
@@ -110,6 +111,7 @@ class MoodleService:
         @return: List with detected changes between the new and old state
         """
         logging.debug('Fetching current Moodle state...')
+        PT.restricted_filenames = self.config.get_restricted_filenames()
         token = self.config.get_token()
         privatetoken = self.config.get_privatetoken()
         moodle_url = self.config.get_moodle_URL()
@@ -233,7 +235,7 @@ class MoodleService:
                     # Filter Files that requiere a Cookie
                     and (download_also_with_cookie or (not file.module_modname.startswith('cookie_mod-')))
                     # Exclude files whose file extension is blacklisted
-                    and (determine_ext(file.content_filename) not in exclude_file_extensions)
+                    and (determine_ext(file.content_filename).lower() not in exclude_file_extensions)
                     # Exclude files that are in excluded sections
                     and (MoodleService.should_download_section(file.section_id, course.excluded_sections))
                     # Exclude files that are bigger than max_file_size

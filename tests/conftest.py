@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from pytest_httpserver import HTTPServer
+from werkzeug import Request, Response
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.main import get_parser, post_process_opts
@@ -70,3 +72,30 @@ def configured(workdir, fake_moodle):
     config = ConfigHelper(opts)
     config.load()
     return config, opts
+
+
+class FakeMessenger:
+    "Answers like the Telegram bot API and a Discord webhook, and records what it receives."
+
+    def __init__(self, server: HTTPServer):
+        self.url = server.url_for('').rstrip('/')
+        self.received = []
+        server.expect_request(re.compile('.*')).respond_with_handler(self._handle)
+
+    def _handle(self, request: Request) -> Response:
+        body = request.get_json() if request.is_json else request.form.to_dict()
+        self.received.append((request.path, body))
+        return Response(json.dumps({'ok': True}), status=200, content_type='application/json')
+
+    @property
+    def redirect_telegram(self) -> str:
+        return (
+            'from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter;'
+            f'TelegramShooter.API_URL = {self.url!r}'
+        )
+
+
+@pytest.fixture
+def messenger():
+    with HTTPServer(host='localhost', port=0) as server:
+        yield FakeMessenger(server)

@@ -10,25 +10,16 @@ from moodle_dl.types import Course
 
 
 class DiscordService(NotificationService):
-    def _is_configured(self) -> bool:
-        # Checks if the sending of Discord messages has been configured.
-        if self.config.get_notification_config('discord'):
-            return True
-        logging.debug('Discord webhook notifications not configured, skipping.')
-        return False
+    CHANNEL = 'discord'
+    REQUIRED_KEYS = ('webhook_urls',)
 
     def _send_embeds(self, embeds: []):
         """
         Sends a Discord webhook notification
         """
-        if not self._is_configured():
-            return
-
-        discord_cfg = self.config.get_notification_config('discord')
-
         logging.info('Sending Notification via Discord webhooks...')
 
-        discord_shooter = DiscordShooter(discord_cfg['webhook_urls'])
+        discord_shooter = DiscordShooter(self.channel_config['webhook_urls'])
 
         try:
             discord_shooter.send(embeds)
@@ -41,7 +32,7 @@ class DiscordService(NotificationService):
         Sends out a notification about the downloaded changes.
         @param changes: A list of changed courses with changed files.
         """
-        if not self._is_configured():
+        if not self.is_configured():
             return
 
         messages = DF.create_full_moodle_diff_messages(changes, self.config.get_moodle_URL().url_base)

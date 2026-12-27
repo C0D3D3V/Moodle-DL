@@ -19,6 +19,7 @@ def _move_flat_telegram_keys(config: Dict[str, Any]) -> None:
     token = config.get('telegram_token')
     chat_id = config.get('telegram_chatid')
     if bool(token) != bool(chat_id):
+        logging.warning('telegram_token and telegram_chatid in config.json only work together. One is missing.')
         return
 
     if token:
@@ -52,7 +53,8 @@ def _set_unless_configured(config: Dict[str, Any], channel: str, settings: Dict[
         config[channel] = settings
     elif not isinstance(current, dict) or any(current.get(key) != value for key, value in settings.items()):
         logging.warning(
-            'config.json holds two different %s configurations. "%s" is used, %s is ignored.',
+            'config.json holds two different %s configurations. "%s" is used. The older %s will be removed'
+            ' the next time a setting is saved.',
             channel,
             channel,
             ', '.join(flat_keys),

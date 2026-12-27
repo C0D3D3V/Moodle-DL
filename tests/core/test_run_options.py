@@ -72,3 +72,16 @@ def test_saved_skip_cert_verify_is_announced(resolve, caplog):
     resolve({'skip_cert_verify': True})
 
     assert 'TLS certificates are not verified' in caplog.text
+
+
+def test_saved_values_above_the_limit_are_capped(resolve, caplog):
+    assert resolve({'max_parallel_api_calls': 100_000}).max_parallel_api_calls == 50
+    assert 'max_parallel_api_calls' in caplog.text
+
+
+@pytest.mark.parametrize('value', ['0', '-3', 'many'])
+def test_a_flag_that_is_no_positive_number_is_a_usage_error(workdir, value):
+    with pytest.raises(SystemExit) as error:
+        make_opts(workdir, f'--max-parallel-downloads={value}')
+
+    assert error.value.code == 2

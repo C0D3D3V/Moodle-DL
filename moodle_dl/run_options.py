@@ -18,6 +18,14 @@ RUN_OPTION_DEFAULTS: Dict[str, Any] = {
 
 MAX_YT_DLP_THREADS = 32
 
+# Moodle servers are shared, so saved values stay within the range the GUI offers.
+SAVED_OPTION_LIMITS: Dict[str, int] = {
+    'max_parallel_api_calls': 50,
+    'max_parallel_downloads': 50,
+    'max_parallel_yt_dlp': MAX_YT_DLP_THREADS,
+    'download_chunk_size': 10 * 1024 * 1024,
+}
+
 
 def use_command_line_run_options(opts: MoodleDlOpts) -> None:
     "Remember which run options were given as a flag (not None) and fill in the defaults for the others."
@@ -47,11 +55,24 @@ def get_saved_run_options(config: ConfigHelper) -> Dict[str, Any]:
             continue
         # bool is a subclass of int, so isinstance() would accept true as a number.
         if type(value) is type(default) and (isinstance(value, bool) or value > 0):
-            saved[name] = value
+            limit = SAVED_OPTION_LIMITS.get(name, value)
+            if value > limit:
+                logging.warning('%s in config.json is limited to %d.', name, limit)
+            saved[name] = min(value, limit)
         else:
             expected = 'true or false' if isinstance(default, bool) else 'a whole number above 0'
             logging.error('%s in config.json must be %s. The default (%s) is used.', name, expected, default)
     return saved
+
+
+def save_run_options(opts: MoodleDlOpts, config: ConfigHelper, values: Dict[str, Any]) -> None:
+    "Save the options the user chose. A flag stays in effect for this session unless its option was changed."
+    previous = {**RUN_OPTION_DEFAULTS, **get_saved_run_options(config)}
+    for name, value in values.items():
+        config.set_property(name, value)
+        if value != previous[name]:
+            opts.command_line_options.pop(name, None)
+    use_saved_run_options(opts, config)
 
 
 def _set_run_options(opts: MoodleDlOpts, saved: Dict[str, Any]) -> None:

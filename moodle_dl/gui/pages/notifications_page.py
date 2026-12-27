@@ -1,3 +1,5 @@
+import logging
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
@@ -24,6 +26,8 @@ from moodle_dl.gui.workers import (
     TestTelegramWorker,
     TestXmppWorker,
 )
+
+DEFAULT_MAIL_PORT = 587
 
 
 class NotificationsPage(QWidget):
@@ -151,7 +155,7 @@ class NotificationsPage(QWidget):
 
         self.mail_port_spin = QSpinBox()
         self.mail_port_spin.setRange(1, 65535)
-        self.mail_port_spin.setValue(587)
+        self.mail_port_spin.setValue(DEFAULT_MAIL_PORT)
         self.mail_port_spin.setToolTip(self.tr('SMTP server port (typically 587 for STARTTLS).'))
         mail_form.addRow(self.tr('SMTP Port:'), self.mail_port_spin)
 
@@ -298,38 +302,48 @@ class NotificationsPage(QWidget):
 
     def on_show(self) -> None:
         """Load current notification configuration."""
-        # Telegram
-        tg_cfg = self.config.get_notification_config('telegram')
-        self.tg_token_input.setText(str(tg_cfg.get('token') or ''))
-        self.tg_chat_id_input.setText(str(tg_cfg.get('chat_id') or ''))
-        self.tg_send_errors.setChecked(self._sends_error_reports(tg_cfg))
+        telegram = self.config.get_notification_config('telegram')
+        self.tg_token_input.setText(self._text(telegram, 'token'))
+        self.tg_chat_id_input.setText(self._text(telegram, 'chat_id'))
+        self.tg_send_errors.setChecked(self._sends_error_reports(telegram))
 
-        # Discord
-        dc_webhooks = self.config.get_notification_config('discord').get('webhook_urls', [])
-        self.dc_webhooks_input.setPlainText('\n'.join(map(str, dc_webhooks)) if isinstance(dc_webhooks, list) else '')
+        webhook_urls = self.config.get_notification_config('discord').get('webhook_urls')
+        self.dc_webhooks_input.setPlainText('\n'.join(map(str, webhook_urls)) if isinstance(webhook_urls, list) else '')
 
-        # Email
-        mail_cfg = self.config.get_notification_config('mail')
-        self.mail_sender_input.setText(mail_cfg.get('sender', ''))
-        self.mail_host_input.setText(mail_cfg.get('server_host', ''))
-        # The CLI wizard saves the port as a string.
-        self.mail_port_spin.setValue(int(mail_cfg.get('server_port', 587)))
-        self.mail_username_input.setText(mail_cfg.get('username', ''))
-        self.mail_password_input.setText(mail_cfg.get('password', ''))
-        self.mail_target_input.setText(mail_cfg.get('target', ''))
-        self.mail_send_errors.setChecked(self._sends_error_reports(mail_cfg))
+        mail = self.config.get_notification_config('mail')
+        self.mail_sender_input.setText(self._text(mail, 'sender'))
+        self.mail_host_input.setText(self._text(mail, 'server_host'))
+        self.mail_port_spin.setValue(self._mail_port(mail))
+        self.mail_username_input.setText(self._text(mail, 'username'))
+        self.mail_password_input.setText(self._text(mail, 'password'))
+        self.mail_target_input.setText(self._text(mail, 'target'))
+        self.mail_send_errors.setChecked(self._sends_error_reports(mail))
 
-        # ntfy
-        ntfy_cfg = self.config.get_notification_config('ntfy')
-        self.ntfy_topic_input.setText(ntfy_cfg.get('topic', ''))
-        self.ntfy_server_input.setText(ntfy_cfg.get('server', ''))
+        ntfy = self.config.get_notification_config('ntfy')
+        self.ntfy_topic_input.setText(self._text(ntfy, 'topic'))
+        self.ntfy_server_input.setText(self._text(ntfy, 'server'))
 
-        # XMPP
-        xmpp_cfg = self.config.get_notification_config('xmpp')
-        self.xmpp_jid_input.setText(xmpp_cfg.get('sender', ''))
-        self.xmpp_password_input.setText(xmpp_cfg.get('password', ''))
-        self.xmpp_target_input.setText(xmpp_cfg.get('target', ''))
-        self.xmpp_send_errors.setChecked(self._sends_error_reports(xmpp_cfg))
+        xmpp = self.config.get_notification_config('xmpp')
+        self.xmpp_jid_input.setText(self._text(xmpp, 'sender'))
+        self.xmpp_password_input.setText(self._text(xmpp, 'password'))
+        self.xmpp_target_input.setText(self._text(xmpp, 'target'))
+        self.xmpp_send_errors.setChecked(self._sends_error_reports(xmpp))
+
+    @staticmethod
+    def _text(channel_config: dict, key: str) -> str:
+        """The value as text, because a config edited by hand can hold a number or null."""
+        value = channel_config.get(key)
+        return '' if value is None else str(value)
+
+    @staticmethod
+    def _mail_port(mail_config: dict) -> int:
+        """The CLI wizard saves the port as a string."""
+        port = mail_config.get('server_port', DEFAULT_MAIL_PORT)
+        try:
+            return int(port)
+        except (TypeError, ValueError):
+            logging.error('server_port of mail in config.json must be a number. %d is shown.', DEFAULT_MAIL_PORT)
+            return DEFAULT_MAIL_PORT
 
     @staticmethod
     def _sends_error_reports(channel_config: dict) -> bool:
@@ -378,10 +392,9 @@ class NotificationsPage(QWidget):
             set_status_text(self.tg_status, self.tr('Please enter both Bot Token and Chat ID.'), 'error')
             return
 
-        self.config.set_property(
+        self.config.update_notification_config(
             'telegram',
             {
-                **self.config.get_notification_config('telegram'),
                 'token': token,
                 'chat_id': chat_id,
                 'send_error_msg': self.tg_send_errors.isChecked(),
@@ -444,9 +457,7 @@ class NotificationsPage(QWidget):
             set_status_text(self.dc_status, self.tr('Please enter at least one webhook URL.'), 'error')
             return
 
-        self.config.set_property(
-            'discord', {**self.config.get_notification_config('discord'), 'webhook_urls': webhooks}
-        )
+        self.config.update_notification_config('discord', {'webhook_urls': webhooks})
         set_status_text(self.dc_status, self.tr('Discord configuration saved.'), 'success')
 
     def _on_disable_discord(self) -> None:
@@ -501,7 +512,7 @@ class NotificationsPage(QWidget):
             set_status_text(self.mail_status, self.tr('Please fill in sender, host, and target.'), 'error')
             return
 
-        self.config.set_property(
+        self.config.update_notification_config(
             'mail',
             {
                 'sender': sender,
@@ -520,7 +531,7 @@ class NotificationsPage(QWidget):
         self.config.remove_property('mail')
         self.mail_sender_input.clear()
         self.mail_host_input.clear()
-        self.mail_port_spin.setValue(587)
+        self.mail_port_spin.setValue(DEFAULT_MAIL_PORT)
         self.mail_username_input.clear()
         self.mail_password_input.clear()
         self.mail_target_input.clear()
@@ -566,7 +577,7 @@ class NotificationsPage(QWidget):
             set_status_text(self.ntfy_status, self.tr('Please enter a topic.'), 'error')
             return
 
-        self.config.set_property(
+        self.config.update_notification_config(
             'ntfy',
             {
                 'topic': topic,
@@ -624,7 +635,7 @@ class NotificationsPage(QWidget):
             set_status_text(self.xmpp_status, self.tr('Please fill in sender JID and target JID.'), 'error')
             return
 
-        self.config.set_property(
+        self.config.update_notification_config(
             'xmpp',
             {
                 'sender': jid,

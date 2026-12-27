@@ -10,24 +10,15 @@ from moodle_dl.types import Course
 
 
 class NtfyService(NotificationService):
-    def _is_configured(self) -> bool:
-        # Checks if the sending of ntfy messages has been configured.
-        if self.config.get_notification_config('ntfy'):
-            return True
-        logging.debug("ntfy-Notifications not configured, skipping.")
-        return False
+    CHANNEL = 'ntfy'
+    REQUIRED_KEYS = ('topic',)
 
     def _send_messages(self, messages: List[str]):
         """
         Sends an message
         """
-        if not self._is_configured() or messages is None or len(messages) == 0:
-            return
-
-        ntfy_cfg = self.config.get_notification_config('ntfy')
-
         logging.info("Sending Notification via ntfy...")
-        ntfy_shooter = NtfyShooter(ntfy_cfg["topic"], ntfy_cfg.get("server"))
+        ntfy_shooter = NtfyShooter(self.channel_config["topic"], self.channel_config.get("server"))
 
         for message in messages:
             try:
@@ -45,7 +36,7 @@ class NtfyService(NotificationService):
         Sends out a notification about the downloaded changes.
         @param changes: A list of changed courses with changed files.
         """
-        if not self._is_configured():
+        if not self.is_configured():
             return
 
         messages = NF.create_full_moodle_diff_messages(changes)

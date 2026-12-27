@@ -1,4 +1,4 @@
-import logging
+import math
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -7,12 +7,14 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTextEdit,
     QVBoxLayout,
@@ -21,7 +23,13 @@ from PySide6.QtWidgets import (
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES, get_language, set_language
-from moodle_dl.run_options import get_saved_run_options, use_saved_run_options
+from moodle_dl.logging_setup import set_log_verbosity
+from moodle_dl.run_options import (
+    RUN_OPTION_DEFAULTS,
+    SAVED_OPTION_LIMITS,
+    get_saved_run_options,
+    save_run_options,
+)
 
 
 class SettingsPage(QWidget):
@@ -31,12 +39,21 @@ class SettingsPage(QWidget):
         super().__init__()
         self.config = config
         self.opts = opts
+        self._loaded_max_file_size_mb = 0
 
         self._setup_ui()
         self._setup_shortcuts()
 
     def _setup_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        page_layout = QVBoxLayout(self)
+        scroll_area = QScrollArea()
+        scroll_area.setObjectName('settings_scroll_area')
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        scroll_area.setWidget(content)
+        page_layout.addWidget(scroll_area)
+        layout = QVBoxLayout(content)
 
         # Language
         lang_group = QGroupBox(self.tr('Language'))
@@ -81,25 +98,25 @@ class SettingsPage(QWidget):
         perf_layout = QFormLayout()
 
         self.spin_api_calls = QSpinBox()
-        self.spin_api_calls.setRange(1, 50)
+        self.spin_api_calls.setRange(1, SAVED_OPTION_LIMITS['max_parallel_api_calls'])
         self.spin_api_calls.setValue(self.opts.max_parallel_api_calls)
         self.spin_api_calls.setToolTip(self.tr('Maximum number of concurrent API requests to the Moodle server.'))
         perf_layout.addRow(self.tr('Max Parallel API Calls:'), self.spin_api_calls)
 
         self.spin_downloads = QSpinBox()
-        self.spin_downloads.setRange(1, 50)
+        self.spin_downloads.setRange(1, SAVED_OPTION_LIMITS['max_parallel_downloads'])
         self.spin_downloads.setValue(self.opts.max_parallel_downloads)
         self.spin_downloads.setToolTip(self.tr('Maximum number of files to download simultaneously.'))
         perf_layout.addRow(self.tr('Max Parallel Downloads:'), self.spin_downloads)
 
         self.spin_ytdlp = QSpinBox()
-        self.spin_ytdlp.setRange(1, 32)
+        self.spin_ytdlp.setRange(1, SAVED_OPTION_LIMITS['max_parallel_yt_dlp'])
         self.spin_ytdlp.setValue(self.opts.max_parallel_yt_dlp)
         self.spin_ytdlp.setToolTip(self.tr('Maximum number of concurrent yt-dlp video downloads.'))
         perf_layout.addRow(self.tr('Max Parallel yt-dlp:'), self.spin_ytdlp)
 
         self.spin_chunk = QSpinBox()
-        self.spin_chunk.setRange(1024, 10485760)
+        self.spin_chunk.setRange(1024, SAVED_OPTION_LIMITS['download_chunk_size'])
         self.spin_chunk.setSingleStep(102400)
         self.spin_chunk.setValue(self.opts.download_chunk_size)
         self.spin_chunk.setSuffix(self.tr(' bytes'))
@@ -114,7 +131,7 @@ class SettingsPage(QWidget):
         filters_layout = QFormLayout()
 
         self.exclude_extensions_input = QLineEdit()
-        self.exclude_extensions_input.setPlaceholderText('.exe, .msi, .iso')
+        self.exclude_extensions_input.setPlaceholderText('exe, msi, iso')
         self.exclude_extensions_input.setToolTip(
             self.tr('Comma-separated list of file extensions to exclude from downloads.')
         )
@@ -192,7 +209,7 @@ class SettingsPage(QWidget):
         self.save_btn = QPushButton(self.tr('Save Settings'))
         self.save_btn.clicked.connect(self._on_save)
         save_row.addWidget(self.save_btn)
-        layout.addLayout(save_row)
+        page_layout.addLayout(save_row)
 
         layout.addStretch()
 
@@ -210,20 +227,16 @@ class SettingsPage(QWidget):
         lang_index = self.lang_combo.findData(get_language())
         self.lang_combo.setCurrentIndex(lang_index if lang_index >= 0 else 0)
 
-        saved_options = get_saved_run_options(self.config)
-
-        def shown_value(name: str):
-            return saved_options.get(name, getattr(self.opts, name))
-
-        self.spin_api_calls.setValue(shown_value('max_parallel_api_calls'))
-        self.spin_downloads.setValue(shown_value('max_parallel_downloads'))
-        self.spin_ytdlp.setValue(shown_value('max_parallel_yt_dlp'))
-        self.spin_chunk.setValue(shown_value('download_chunk_size'))
-
-        self.cb_allow_insecure.setChecked(shown_value('allow_insecure_ssl'))
-        self.cb_all_ciphers.setChecked(shown_value('use_all_ciphers'))
-        self.cb_skip_cert.setChecked(shown_value('skip_cert_verify'))
-        self.cb_verbose.setChecked(shown_value('verbose'))
+        # Flags of this session are not shown, otherwise saving would make them permanent.
+        run_options = {**RUN_OPTION_DEFAULTS, **get_saved_run_options(self.config)}
+        self.spin_api_calls.setValue(run_options['max_parallel_api_calls'])
+        self.spin_downloads.setValue(run_options['max_parallel_downloads'])
+        self.spin_ytdlp.setValue(run_options['max_parallel_yt_dlp'])
+        self.spin_chunk.setValue(run_options['download_chunk_size'])
+        self.cb_allow_insecure.setChecked(run_options['allow_insecure_ssl'])
+        self.cb_all_ciphers.setChecked(run_options['use_all_ciphers'])
+        self.cb_skip_cert.setChecked(run_options['skip_cert_verify'])
+        self.cb_verbose.setChecked(run_options['verbose'])
 
         self.cb_restricted_filenames.setChecked(self.config.get_restricted_filenames())
 
@@ -234,8 +247,10 @@ class SettingsPage(QWidget):
         self.exclude_extensions_input.setText(exclude_ext)
 
         max_size_bytes = self.config.get_property_or('max_file_size', 0)
-        max_size_mb = int(max_size_bytes / (1024 * 1024)) if isinstance(max_size_bytes, (int, float)) else 0
+        # Rounded up, because 0 means unlimited.
+        max_size_mb = math.ceil(max_size_bytes / (1024 * 1024)) if isinstance(max_size_bytes, (int, float)) else 0
         self.spin_max_file_size.setValue(max_size_mb)
+        self._loaded_max_file_size_mb = self.spin_max_file_size.value()
 
         # Load domain filtering
         whitelist = self.config.get_download_domains_whitelist()
@@ -272,21 +287,22 @@ class SettingsPage(QWidget):
         if misc_path:
             self.config.set_property('misc_files_path', misc_path)
 
-        self.config.set_property('max_parallel_api_calls', self.spin_api_calls.value())
-        self.config.set_property('max_parallel_downloads', self.spin_downloads.value())
-        self.config.set_property('max_parallel_yt_dlp', self.spin_ytdlp.value())
-        self.config.set_property('download_chunk_size', self.spin_chunk.value())
-        self.config.set_property('allow_insecure_ssl', self.cb_allow_insecure.isChecked())
-        self.config.set_property('use_all_ciphers', self.cb_all_ciphers.isChecked())
-        self.config.set_property('skip_cert_verify', self.cb_skip_cert.isChecked())
-        self.config.set_property('verbose', self.cb_verbose.isChecked())
+        save_run_options(
+            self.opts,
+            self.config,
+            {
+                'max_parallel_api_calls': self.spin_api_calls.value(),
+                'max_parallel_downloads': self.spin_downloads.value(),
+                'max_parallel_yt_dlp': self.spin_ytdlp.value(),
+                'download_chunk_size': self.spin_chunk.value(),
+                'allow_insecure_ssl': self.cb_allow_insecure.isChecked(),
+                'use_all_ciphers': self.cb_all_ciphers.isChecked(),
+                'skip_cert_verify': self.cb_skip_cert.isChecked(),
+                'verbose': self.cb_verbose.isChecked(),
+            },
+        )
+        set_log_verbosity(self.opts)
         self.config.set_property('restricted_filenames', self.cb_restricted_filenames.isChecked())
-
-        # What the user just saved replaces the flags this session was started with.
-        self.opts.command_line_options.clear()
-        use_saved_run_options(self.opts, self.config)
-        root_logger = logging.getLogger()
-        root_logger.setLevel(logging.DEBUG if self.opts.verbose else logging.INFO)
 
         # Save download filters
         ext_text = self.exclude_extensions_input.text().strip()
@@ -296,8 +312,11 @@ class SettingsPage(QWidget):
         else:
             self.config.set_property('exclude_file_extensions', [])
 
+        # The config can hold a size that is no whole number of MB. It only changes if the user changes it.
         max_size_mb = self.spin_max_file_size.value()
-        self.config.set_property('max_file_size', max_size_mb * 1024 * 1024)
+        if max_size_mb != self._loaded_max_file_size_mb:
+            self.config.set_property('max_file_size', max_size_mb * 1024 * 1024)
+            self._loaded_max_file_size_mb = max_size_mb
 
         # Save domain filtering
         wl_text = self.domain_whitelist_input.toPlainText().strip()

@@ -1,5 +1,7 @@
 """Run the real `moodle-dl` entry point in a subprocess, as a user or a cron job would."""
 
+import pytest
+
 from moodle_dl.version import __version__
 from tests.conftest import run_cli, write_config
 from tests.fake_moodle import resource_module, section
@@ -63,3 +65,23 @@ def test_without_downloading_files_writes_nothing_to_disk(fake_moodle, workdir):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (workdir / 'Analysis I' / 'Exercises' / 'sheet02.pdf').exists()
+
+
+@pytest.mark.parametrize('content', ['[]', '{"token": '])
+def test_broken_config_is_reported_without_a_traceback(workdir, content):
+    (workdir / 'config.json').write_text(content, encoding='utf-8')
+
+    result = run_cli('--path', str(workdir))
+
+    assert result.returncode != 0
+    assert 'config.json' in result.stderr
+    assert 'Traceback' not in result.stderr
+    assert '--init' not in result.stderr
+
+
+def test_saved_verbose_logs_as_much_as_the_flag(fake_moodle, workdir):
+    write_config(workdir, fake_moodle, verbose=True)
+
+    result = run_cli('--path', str(workdir))
+
+    assert 'POST /webservice/rest/server.php' in result.stderr

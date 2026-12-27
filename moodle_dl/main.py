@@ -4,13 +4,9 @@ import logging
 import os
 import sys
 import traceback
-from logging.handlers import RotatingFileHandler
-from shutil import which
 
-import colorlog
 import requests  # noqa: F401 pylint: disable=unused-import
 import sentry_sdk
-import urllib3
 
 try:
     # In unix readline needs to be loaded so that arrow keys work in input
@@ -31,8 +27,18 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.logging_setup import (
+    log_environment,
+    set_log_verbosity,
+    setup_logger,
+)
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications import get_all_notify_services
+from moodle_dl.notifications.notifier import (
+    notify_about_error,
+    notify_about_failed_downloads,
+    notify_about_pending_changes,
+)
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
@@ -42,14 +48,6 @@ from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import ProcessLock, check_debug
 from moodle_dl.version import __version__
-
-
-class ReRaiseOnError(logging.StreamHandler):
-    "A logging-handler class which allows the exception-catcher of i.e. PyCharm to intervene"
-
-    def emit(self, record):
-        if hasattr(record, 'exception'):
-            raise record.exception
 
 
 def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
@@ -93,9 +91,6 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
     sentry_connected = connect_sentry(config)
     notify_services = get_all_notify_services(config)
 
-    # TODO: Change this
-    PT.restricted_filenames = config.get_restricted_filenames()
-
     try:
         moodle = MoodleService(config, opts)
 
@@ -116,20 +111,9 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
         downloader.run()
         failed_downloads = downloader.get_failed_tasks()
 
-        changed_courses_to_notify = database.changes_to_notify()
-
-        if len(changed_courses_to_notify) > 0:
-            for service in notify_services:
-                service.notify_about_changes_in_moodle(changed_courses_to_notify)
-
-            database.notified(changed_courses_to_notify)
-
-        else:
+        if not notify_about_pending_changes(notify_services, database):
             logging.info('No changes found for the configured Moodle-Account.')
-
-        if len(failed_downloads) > 0:
-            for service in notify_services:
-                service.notify_about_failed_downloads(failed_downloads)
+        notify_about_failed_downloads(notify_services, failed_downloads)
 
     except BaseException as base_err:
         if sentry_connected:
@@ -139,68 +123,22 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
         if not short_error or short_error.isspace():
             short_error = traceback.format_exc(limit=1)
 
-        for service in notify_services:
-            service.notify_about_error(short_error)
+        notify_about_error(notify_services, short_error)
 
         raise base_err
 
 
-def setup_logger(opts: MoodleDlOpts) -> logging.Handler:
-    "Set up logging and return the console handler, so that set_log_verbosity() can be called again."
-    file_log_handler = RotatingFileHandler(
-        PT.make_path(opts.log_file_path, 'MoodleDL.log'),
-        mode='a',
-        maxBytes=1 * 1024 * 1024,
-        backupCount=2,
-        encoding='utf-8',
-        delay=0,
-    )
-    file_log_handler.setFormatter(
-        logging.Formatter('%(asctime)s  %(levelname)s  {%(module)s}  %(message)s', '%Y-%m-%d %H:%M:%S')
-    )
-    stdout_log_handler = colorlog.StreamHandler()
-
-    app_log = logging.getLogger()
-    app_log.addHandler(stdout_log_handler)
-    if opts.log_to_file:
-        app_log.addHandler(file_log_handler)
-    set_log_verbosity(opts, stdout_log_handler)
-
-    if check_debug():
-        logging.info('Debug-Mode detected. Errors will be re-risen.')
-        app_log.addHandler(ReRaiseOnError())
-
-    return stdout_log_handler
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f'{number} is not above 0')
+    return number
 
 
-def set_log_verbosity(opts: MoodleDlOpts, console_handler: logging.Handler) -> None:
-    if sys.stdout.isatty() and not opts.verbose:
-        console_handler.setFormatter(colorlog.ColoredFormatter('%(log_color)s%(asctime)s %(message)s', '%H:%M:%S'))
-    else:
-        console_handler.setFormatter(
-            colorlog.ColoredFormatter(
-                '%(log_color)s%(asctime)s  %(levelname)s  {%(module)s}  %(message)s', '%Y-%m-%d %H:%M:%S'
-            )
-        )
-
-    app_log = logging.getLogger()
-    if opts.quiet:
-        app_log.setLevel(logging.ERROR)
-    elif opts.verbose:
-        app_log.setLevel(logging.DEBUG)
-    else:
-        app_log.setLevel(logging.INFO)
-
-    if opts.verbose:
-        logging.debug('moodle-dl version: %s', __version__)
-        logging.debug('python version: %s', ".".join(map(str, sys.version_info[:3])))
-        ffmpeg_available = which('ffmpeg') is not None
-        logging.debug('Is ffmpeg available: %s', ffmpeg_available)
-    else:
-        logging.getLogger("requests").setLevel(logging.WARNING)
-        logging.getLogger("urllib3").setLevel(logging.WARNING)
-        logging.getLogger('asyncio').setLevel(logging.WARNING)
-        urllib3.disable_warnings()
+def _add_number(parser: argparse.ArgumentParser, short_flag: str, long_flag: str, dest: str, help_text: str):
+    "Add a flag for a whole number above 0. The value stays None if it is not given, so config.json can decide."
+    help_text += f' (default: {RUN_OPTION_DEFAULTS[dest]})'
+    parser.add_argument(short_flag, long_flag, dest=dest, default=None, type=_positive_int, help=help_text)
 
 
 def _add_switch(parser: argparse.ArgumentParser, short_flag: str, long_flag: str, dest: str, help_text: str):
@@ -405,48 +343,36 @@ def get_parser():
         ),
     )
 
-    parser.add_argument(
+    _add_number(
+        parser,
         '-mpac',
         '--max-parallel-api-calls',
         dest='max_parallel_api_calls',
-        type=int,
-        help=(
-            'Sets the number of max parallel Moodle Mobile API calls.'
-            + f' (default: {RUN_OPTION_DEFAULTS["max_parallel_api_calls"]})'
-        ),
+        help_text='Sets the number of max parallel Moodle Mobile API calls.',
     )
 
-    parser.add_argument(
+    _add_number(
+        parser,
         '-mpd',
         '--max-parallel-downloads',
         dest='max_parallel_downloads',
-        type=int,
-        help=(
-            'Sets the number of max parallel downloads.'
-            + f' (default: {RUN_OPTION_DEFAULTS["max_parallel_downloads"]})'
-        ),
+        help_text='Sets the number of max parallel downloads.',
     )
 
-    parser.add_argument(
+    _add_number(
+        parser,
         '-mpyd',
         '--max-parallel-yt-dlp',
         dest='max_parallel_yt_dlp',
-        type=int,
-        help=(
-            'Sets the number of max parallel downloads using yt-dlp.'
-            + f' (default: {RUN_OPTION_DEFAULTS["max_parallel_yt_dlp"]})'
-        ),
+        help_text='Sets the number of max parallel downloads using yt-dlp.',
     )
 
-    parser.add_argument(
+    _add_number(
+        parser,
         '-dcs',
         '--download-chunk-size',
         dest='download_chunk_size',
-        type=int,
-        help=(
-            'Sets the chunk size in bytes used when downloading files.'
-            + f' (default: {RUN_OPTION_DEFAULTS["download_chunk_size"]})'
-        ),
+        help_text='Sets the chunk size in bytes used when downloading files.',
     )
 
     parser.add_argument(
@@ -573,28 +499,28 @@ def post_process_opts(opts: MoodleDlOpts):
     return opts
 
 
-def _apply_saved_run_options(opts: MoodleDlOpts, config: ConfigHelper, console_handler: logging.Handler) -> None:
-    was_verbose = opts.verbose
-    use_saved_run_options(opts, config)
-    if opts.verbose != was_verbose:
-        set_log_verbosity(opts, console_handler)
-
-
 # --- called at the program invocation: -------------------------------------
 def main(args=None):
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     just_fix_windows_console()
     opts = post_process_opts(MoodleDlOpts(**vars(get_parser().parse_args(args))))
-    console_handler = setup_logger(opts)
-    config = ConfigHelper(opts)
+    setup_logger(opts)
 
-    if opts.gui:
+    config = ConfigHelper(opts)
+    config_error = None
+    if not opts.init:
         try:
             config.load()
-            _apply_saved_run_options(opts, config, console_handler)
-        except ValueError:
-            logging.debug('No usable configuration yet, the GUI starts with the login page.')
+            use_saved_run_options(opts, config)
+            set_log_verbosity(opts)
+        except ConfigHelper.NoConfigError as err_config:
+            config_error = err_config
+    log_environment()
+
+    if opts.gui:
+        if config_error is not None and config.is_present():
+            logging.error('Error: %s', config_error)
 
         try:
             from moodle_dl.gui import gui_main
@@ -608,14 +534,11 @@ def main(args=None):
     if opts.init:
         init_config(config, opts)
         sys.exit(0)
-    else:
-        try:
-            config.load()
-        except ConfigHelper.NoConfigError as err_config:
-            logging.error('Error: %s', err_config)
+    if config_error is not None:
+        logging.error('Error: %s', config_error)
+        if not config.is_present():
             logging.warning('You can create a configuration with the --init option')
-            sys.exit(-1)
-        _apply_saved_run_options(opts, config, console_handler)
+        sys.exit(-1)
 
     try:
         if not check_debug():
