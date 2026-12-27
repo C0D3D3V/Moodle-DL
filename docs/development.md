@@ -44,7 +44,7 @@ before the gates start. The tests without GUI are spread over at most 5 worker p
 gates in several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer. The GUI tests
 run in one process. Ctrl+C stops the gates and shows what each of them has printed so far.
 
-The script is close to CI, but not the same: CI runs the tests without workers and on more systems. CI
+The script is close to CI, but not the same: CI uses one worker per core and runs the tests on more systems. CI
 (`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14) and Windows,
 and the GUI tests on both systems, and uploads the GUI screenshots as artifacts. macOS runs all tests only
 after a push of `main`, so a failure there shows up after the merge and is fixed like any red run of `main`.

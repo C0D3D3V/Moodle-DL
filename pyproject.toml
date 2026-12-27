@@ -110,6 +110,8 @@ quote-style = "preserve"
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 asyncio_default_fixture_loop_scope = "function"
+# A test that takes longer than these seconds prints where it hangs.
+faulthandler_timeout = 60
 markers = [
     "gui: needs PySide6 and a Qt platform (offscreen works)",
 ]
