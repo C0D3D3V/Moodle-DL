@@ -64,7 +64,8 @@ worktree.sh rm <name|path> [--force]    # remove the worktree; the branch stays
 
 ## Claude Code with `-w`
 
-`.claude/settings.json` binds the script to the hooks `WorktreeCreate` and `WorktreeRemove`. So
+The local `.claude/settings.json` (not in the repository) binds the script to the hooks `WorktreeCreate` and
+`WorktreeRemove`. So
 `claude -w T-035` creates the worktree exactly like this and starts the session in it. When Claude Code
 removes a worktree, the hook refuses if there are open changes. A ticket branch always stays; a `wt/*`
 branch is deleted with `git branch -d` if it is merged (unmerged work stays).

@@ -16,13 +16,7 @@ from moodle_dl.types import Course, File  # noqa: E402
 from moodle_dl.utils import PathTools  # noqa: E402
 from tests.conftest import make_opts, run_cli, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
-from tests.gui.test_main_window import (  # noqa: E402, F401
-    PDF,
-    WAIT_MS,
-    add_course,
-    isolated_qt_settings,
-    shot,
-)
+from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -306,8 +300,10 @@ def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot,
 
     qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
 
-    qtbot.waitUntil(lambda: page._download_service is None and any(workdir.rglob('*.pdf')), timeout=WAIT_MS)
-    assert all(path.name.isascii() for path in (workdir / 'Algebra').rglob('*.pdf'))
+    wait_for_the_end_of_the_download(qtbot, page)
+    names = [path.name for path in (workdir / 'Algebra').rglob('*.pdf')]
+    assert len(names) == 1
+    assert names[0].isascii()
 
 
 def test_a_small_chunk_size_survives_saving_other_settings(open_page, workdir):

@@ -11,15 +11,21 @@ pytest.importorskip('PySide6')
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
 from tests.fake_moodle import FakeMoodle  # noqa: E402
-from tests.gui.test_main_window import WAIT_MS, add_course, isolated_qt_settings  # noqa: E402, F401
+from tests.gui.helpers import WAIT_MS, add_course  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
+ISOLATE_QT_SETTINGS = """
+from PySide6.QtCore import QSettings, QStandardPaths
+import moodle_dl.gui.gui_settings
+moodle_dl.gui.gui_settings.QSettings = lambda *_: QSettings({settings_file!r}, QSettings.Format.IniFormat)
+QStandardPaths.setTestModeEnabled(True)
+"""
+
 CLOSE_WHILE_COURSES_ARE_FETCHED = """
-from PySide6.QtCore import QStandardPaths, QTimer
+from PySide6.QtCore import QTimer
 import moodle_dl.gui
 from moodle_dl.gui.main_window import MainWindow
-QStandardPaths.setTestModeEnabled(True)
 moodle_dl.gui.SECONDS_FOR_WORKERS_AT_EXIT = {seconds_for_workers}
 show = MainWindow.show
 def show_and_close_soon(window):
@@ -30,11 +36,10 @@ MainWindow.show = show_and_close_soon
 """
 
 CLOSE_WHILE_A_FILE_IS_DOWNLOADED = """
-from PySide6.QtCore import QStandardPaths, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 import moodle_dl.gui
 from moodle_dl.gui.main_window import MainWindow
-QStandardPaths.setTestModeEnabled(True)
 moodle_dl.gui.SECONDS_FOR_WORKERS_AT_EXIT = {seconds_for_workers}
 for kind in ('information', 'warning', 'critical'):
     setattr(QMessageBox, kind, lambda *args: print('MESSAGE BOX', *args[1:], flush=True))
@@ -53,6 +58,11 @@ def show_and_close_during_the_download(window):
     timer.start(50)
 MainWindow.show = show_and_close_during_the_download
 """
+
+
+def run_gui(workdir, prepare: str):
+    isolate_settings = ISOLATE_QT_SETTINGS.format(settings_file=str(workdir.parent / 'qt-settings.ini'))
+    return run_cli('--path', str(workdir), '--gui', prepare=isolate_settings + prepare)
 
 
 def test_a_worker_whose_owner_is_gone_runs_to_its_end(qtbot):
@@ -91,7 +101,7 @@ def test_closing_the_window_while_moodle_answers_slowly_is_no_crash(
     fake_moodle.ws['core_webservice_get_site_info'] = answer_late
     prepare = CLOSE_WHILE_COURSES_ARE_FETCHED.format(seconds_for_workers=seconds_for_workers)
 
-    result = run_cli('--path', str(workdir), '--gui', prepare=prepare)
+    result = run_gui(workdir, prepare)
     program_has_ended.set()
 
     assert result.returncode == 0, result.stderr
@@ -122,7 +132,7 @@ def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_not
     monkeypatch.setattr(FakeMoodle, '_handle_file', answer_in_chunks)
     prepare = CLOSE_WHILE_A_FILE_IS_DOWNLOADED.format(seconds_for_workers=seconds_for_workers)
 
-    result = run_cli('--path', str(workdir), '--gui', prepare=prepare)
+    result = run_gui(workdir, prepare)
     program_has_ended.set()
 
     assert result.returncode == 0, result.stderr

@@ -19,10 +19,10 @@ Arguments in `$ARGUMENTS`:
 - `--orchestrated`: the orchestrator runs the reviews and the merge. Skip steps 4 and 6.
 - `--no-merge`: do everything except step 6 (for example when the maintainer wants to look first).
 
-Git follows AGENTS.md section 6 exactly: stage files by name, commit as `T-<n>: <what changed>` with the
-attribution line the environment requires, never commit `plan/`, `log/`, `reference/`, config files with
-tokens or screenshots of real data. Push as AGENTS.md section 6 rule 5 allows: the ticket branch, and
-`main` after the merge; never force, never tags.
+Git follows AGENTS.md section 6 exactly: stage files by name, commit as `T-<n>: <what changed>` without a
+`Co-Authored-By` line, never commit `plan/`, `log/`, `reference/`, config files with tokens or screenshots
+of real data. Push as AGENTS.md section 6 rule 5 allows: only the ticket branch, never `main`,
+never force, never tags.
 
 ## Step 1: Ticket and state
 
@@ -128,11 +128,10 @@ git switch main
 git merge --no-ff <branch>
 uv run python scripts/ci.py                                             # full gate on main
 git log origin/main..main --format='%B' | grep -iE '(fix(es|ed)?|close[sd]?|resolve[sd]?) #[0-9]+'   # must print nothing
-git push origin main
-git push origin --delete <branch>                                       # only if it was pushed
 git branch -d <branch>
-gh run list --branch main --limit 3                                     # CI of the push
 ```
+
+The maintainer pushes `main`, not you.
 
 If the gate on `main` turns red, do not work on `main` directly (AGENTS.md section 6 rule 1): create
 `t-<n>-fix-gate` from `main`, fix, run the gate and merge it with `--no-ff`. Never reset or revert history.
