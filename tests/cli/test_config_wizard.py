@@ -27,3 +27,14 @@ def test_downloads_that_log_a_view_are_asked_one_by_one(configured, workdir, mon
     assert saved['download_lti_and_log_view'] is False
     assert saved['download_helixmedia_and_log_view'] is False
     assert VIEW_LOGGING_WARNING in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('kind', ['submissions', 'lessons'])
+def test_question_about_submissions_and_lessons_says_that_a_view_is_logged(configured, monkeypatch, capsys, kind):
+    answers = []
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', lambda _question, default_is_yes: answers.append(default_is_yes))
+
+    getattr(ConfigWizard(*configured), f'_select_should_download_{kind}')()
+
+    assert answers == [False]
+    assert VIEW_LOGGING_WARNING in capsys.readouterr().out

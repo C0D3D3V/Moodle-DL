@@ -140,6 +140,10 @@
         <translation>Auch Dateien herunterladen, die für den Zugriff Browser-Cookies benötigen.</translation>
     </message>
     <message>
+        <source>Teachers see a view, and the activity may count as completed (logged again only after the activity changed)</source>
+        <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (erneut nur, wenn sie sich geändert hat)</translation>
+    </message>
+    <message>
         <source>Teachers see a view, and the activity may count as completed (page opened once per activity)</source>
         <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (Seite wird pro Aktivität einmal geöffnet)</translation>
     </message>

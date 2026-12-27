@@ -133,13 +133,11 @@ class ConfigPage(QWidget):
         self.opt_cookie_files.setToolTip(self.tr('Also download files that require browser cookies for access.'))
 
         for cb in [
-            self.opt_submissions,
             self.opt_descriptions,
             self.opt_links_in_desc,
             self.opt_databases,
             self.opt_forums,
             self.opt_quizzes,
-            self.opt_lessons,
             self.opt_workshops,
             self.opt_books,
             self.opt_calendars,
@@ -147,6 +145,20 @@ class ConfigPage(QWidget):
             self.opt_cookie_files,
         ]:
             options_layout.addWidget(cb)
+
+        self.opt_submissions.setObjectName('download_submissions')
+        self.opt_lessons.setObjectName('download_lessons')
+        view_after_change_group = QGroupBox(
+            self.tr(
+                'Teachers see a view, and the activity may count as completed'
+                ' (logged again only after the activity changed)'
+            )
+        )
+        view_after_change_layout = QVBoxLayout()
+        view_after_change_layout.addWidget(self.opt_submissions)
+        view_after_change_layout.addWidget(self.opt_lessons)
+        view_after_change_group.setLayout(view_after_change_layout)
+        options_layout.addWidget(view_after_change_group)
 
         view_logging_group = QGroupBox(
             self.tr('Teachers see a view, and the activity may count as completed (page opened once per activity)')

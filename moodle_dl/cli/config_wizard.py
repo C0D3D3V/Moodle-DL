@@ -391,6 +391,7 @@ class ConfigWizard:
             + ' submissions to a course at once.'
         )
         Log.warning('Therefore, it may be slow to monitor changes to submissions.')
+        self._warn_about_view_after_each_change()
         print('')
 
         download_submissions = Cutie.prompt_yes_or_no(
@@ -472,6 +473,7 @@ class ConfigWizard:
             + ' the answers are downloaded. The answers are potentially also available for download,'
             + ' but this has not been implemented.'
         )
+        self._warn_about_view_after_each_change()
         print('')
 
         download_lessons = Cutie.prompt_yes_or_no(
@@ -648,6 +650,10 @@ class ConfigWizard:
         )
 
         self.config.set_property('download_also_with_cookie', download_also_with_cookie)
+
+    @staticmethod
+    def _warn_about_view_after_each_change():
+        Log.warning(f'{VIEW_LOGGING_WARNING}. This is logged again only after the activity changed.')
 
     def _select_mods_that_log_a_view(self):
         """
