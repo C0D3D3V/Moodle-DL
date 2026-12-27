@@ -37,6 +37,12 @@ version; to change it, run `down --delete-data` first. The pinned tags are in `V
 **Test users:** `student`, `student2` (both enrolled), `teacher`, `admin`. The password of all is
 `moodle-dl-test`. They exist only here. Never enter a real account.
 
+**Time** (measured 2026-12-27, 14 cores, NVMe): the first `up` of a version takes 4 minutes plus the download
+of the web server image (753 MB) and the source. After that `up` for a new worktree takes 20 s, `reset` and
+`restore` 8 s (13 s when the site URL has to be rewritten), `snapshot` 2 s, a full sync of the seeded courses 4 s.
+
+**Disk:** images about 3.2 GB, sources 0.5 GB (4.5) and 0.75 GB (5.3), each snapshot 4 MB.
+
 ## One instance per worktree
 
 Name, compose project, volumes and port come from the checkout: the worktree of T-035 runs
