@@ -87,7 +87,9 @@ class MoodleMod(metaclass=ABCMeta):
     ) -> dict[int, dict[int, dict]]:
         """
         Fetches the mod entries for all courses
-        @return: Dictionary of all course modules of that mod type, indexed by course id, then course module id
+        @return: Dictionary of all course modules of that mod type, indexed by course id, then course module id.
+            A module of which something could not be read has 'is_incomplete' set, so that the stored files that are
+            missing in the result do not count as deleted.
         """
 
     @staticmethod

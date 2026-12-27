@@ -51,6 +51,20 @@ async def fetch_mods_files(
     return result
 
 
+def get_incomplete_module_ids(fetched_mods_files: dict[str, dict]) -> set[int]:
+    """
+    @param fetched_mods_files: The result of fetch_mods_files(), after ResultBuilder used it
+    @return: The module ids, as ResultBuilder gives them to files, of the modules with 'is_incomplete' set
+    """
+    return {
+        module_id if module.get('on_main_page') else module.get('id', 0)
+        for mod_courses in fetched_mods_files.values()
+        for modules in mod_courses.values()
+        for module_id, module in modules.items()
+        if module.get('is_incomplete')
+    }
+
+
 def get_mod_plurals():
     result = {}
     for mod in ALL_MODS:

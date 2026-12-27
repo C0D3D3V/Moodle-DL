@@ -1,6 +1,7 @@
 """Asks Moodle which activities of a course changed. The question itself logs no view."""
 
 import asyncio
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -24,7 +25,7 @@ async def fetch_activity_updates(
 ) -> ActivityUpdates:
     """
     @param since_of_activity: By course module id, the time after which a change counts (Unix seconds of the server)
-    @return: Activities without a change are in neither field. A rejected question makes its activities unknown.
+    @return: Activities without a change are in neither field. Without an answer, all of them are unknown.
     """
     updates = ActivityUpdates()
     if moodle_version < FIRST_VERSION_WITH_UPDATES:
@@ -50,7 +51,8 @@ async def _fetch_updates_of(
     }
     try:
         answer = await client.async_post('core_course_check_updates', {'courseid': course_id, 'tocheck': to_check})
-    except RequestRejectedError:
+    except (RequestRejectedError, ConnectionError) as err:
+        logging.debug('The changes of course %d are unknown: %s', course_id, err)
         answer = None
     if not isinstance(answer, dict) or not isinstance(answer.get('instances'), list):
         updates.unknown.update(since_of_activity)

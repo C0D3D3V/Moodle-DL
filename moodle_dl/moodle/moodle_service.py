@@ -3,6 +3,7 @@ import logging
 import re
 from urllib.parse import urlparse
 
+from moodle_dl.answer_store import AnswerStore
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import remove_always_skipped_files
@@ -12,6 +13,7 @@ from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
     get_all_mods_classes,
+    get_incomplete_module_ids,
     get_mod_plurals,
 )
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
@@ -141,15 +143,19 @@ class MoodleService:
         courses = self.get_courses_list(core_handler, user_id)
 
         core_contents = await core_handler.async_load_core_contents(courses)
+        remembered_answers = RememberedAnswers(
+            request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
+        )
         mods = get_all_mods(
             request_helper,
             version,
             user_id,
             database.get_last_timestamp_per_mod_module(),
             self.config,
-            RememberedAnswers(request_helper, version, user_id, database.db_file),
+            remembered_answers,
         )
         fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
+        await remembered_answers.finish_sync()
 
         logging.debug('Combine API results...')
         ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(
@@ -160,7 +166,7 @@ class MoodleService:
         database.restore_reappeared_activities(
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
-        changes = database.changes_of_new_version(courses)
+        changes = database.changes_of_new_version(courses, get_incomplete_module_ids(fetched_mods_files))
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(

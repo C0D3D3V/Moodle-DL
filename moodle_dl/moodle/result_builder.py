@@ -337,7 +337,7 @@ class ResultBuilder:
 
             file_hash = None
             if content_type in ('description', 'html') and not content.get('no_hash', False):
-                hashable_description = self.filter_changing_attributes(content_description)
+                hashable_description = self.filter_changing_attributes(content.get('hash_input', content_description))
                 m = hashlib.sha1()
                 m.update(hashable_description.encode('utf-8'))
                 file_hash = m.hexdigest()

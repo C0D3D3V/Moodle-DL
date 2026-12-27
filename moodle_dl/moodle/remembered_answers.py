@@ -4,41 +4,45 @@ import asyncio
 import json
 import logging
 import sqlite3
-from collections.abc import Callable, Collection, Iterator, Mapping
-from contextlib import contextmanager
+import time
+from collections.abc import Callable, Collection, Mapping
 
+from moodle_dl.answer_store import AnswerStore
 from moodle_dl.moodle.activity_updates import fetch_activity_updates
-from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
+from moodle_dl.moodle.request_helper import (
+    CALL_TIMEOUT_SECONDS,
+    RequestHelper,
+    RequestRejectedError,
+)
 
-# Moodle can build an answer for as long as the timeout of a request. A change during that time may be missing in it.
-MAX_SECONDS_TO_BUILD_AN_ANSWER = 60
+# If the server does not send its time, the local clock counts, which can be wrong.
+MARGIN_FOR_LOCAL_CLOCK_SECONDS = 24 * 60 * 60
+# Long enough for an activity that a teacher hides until the next semester. A new call for it would log a view.
+DAYS_TO_KEEP_UNUSED_ANSWERS = 365
+
+
+class ActivityNotReadError(Exception):
+    """There is neither a new nor a remembered answer. The files of the activity must not count as deleted."""
+
+    def __init__(self, message: str, error_code: str = ''):
+        "@param error_code: The error code with which Moodle rejected the call, empty for other reasons"
+        super().__init__(message)
+        self.error_code = error_code
 
 
 class RememberedAnswers:
     """
-    The answers belong to one user of one site. First fetch_changes() marks the answers of changed activities as
-    outdated, then fetch() calls Moodle only for answers that are missing or outdated.
+    In each sync, first call fetch_changes(), which finds the answers that a change made outdated. Then fetch() calls
+    Moodle only for answers that are missing or outdated. finish_sync() ends the sync.
     """
 
-    def __init__(self, client: RequestHelper, moodle_version: int, user_id: int, db_file: str):
+    def __init__(self, client: RequestHelper, moodle_version: int, store: AnswerStore):
         self.client = client
         self.moodle_version = moodle_version
-        self.db_file = db_file
-        self._owner = {'site_url': client.url_base, 'user_id': user_id}
-        with self._transaction() as cursor:
-            # The time is in Unix seconds of the server.
-            cursor.execute(
-                """CREATE TABLE IF NOT EXISTS remembered_answers (
-                site_url text NOT NULL,
-                user_id integer NOT NULL,
-                module_id integer NOT NULL,
-                request text NOT NULL,
-                answer text NOT NULL,
-                includes_changes_until integer NOT NULL,
-                is_outdated integer NOT NULL,
-                PRIMARY KEY (site_url, user_id, module_id, request)
-                );"""
-            )
+        self.store = store
+        self._store_lock = asyncio.Lock()
+        self._used_answers: set[tuple[int, str]] = set()
+        self._activities_with_refused_calls: set[str] = set()
 
     async def fetch_changes(
         self, module_ids_of_courses: Mapping[int, Collection[int]], relevant_areas: Collection[str]
@@ -48,7 +52,11 @@ class RememberedAnswers:
         @param module_ids_of_courses: The course module ids of the activities, by course id
         @param relevant_areas: The names of the areas that can change the answers, see ActivityUpdates
         """
-        times = self._load_times()
+        try:
+            times = await self._run_in_store(self.store.load_times)
+        except sqlite3.Error as err:
+            logging.warning('Changes of activities are not checked in this run: %s', err)
+            return
         checks = []
         for course_id, module_ids in module_ids_of_courses.items():
             since_of_activity = {module_id: times[module_id] for module_id in module_ids if module_id in times}
@@ -60,9 +68,14 @@ class RememberedAnswers:
         self, course_id: int, since_of_activity: Mapping[int, int], relevant_areas: Collection[str]
     ) -> None:
         updates = await fetch_activity_updates(self.client, self.moodle_version, course_id, since_of_activity)
-        self._mark_as_outdated(
-            [module_id for module_id, areas in updates.changed_areas.items() if areas.intersection(relevant_areas)]
-        )
+        changed = [
+            module_id for module_id, areas in updates.changed_areas.items() if areas.intersection(relevant_areas)
+        ]
+        try:
+            await self._run_in_store(self.store.mark_to_be_fetched_again, changed)
+        except sqlite3.Error as err:
+            # The next run finds the same changes again, because the times did not move.
+            logging.warning('Changes of activities in course %d are read in a later run: %s', course_id, err)
         if updates.unknown:
             logging.info(
                 'Moodle does not say whether these activities of course %d changed: %s. What was read from them before'
@@ -74,92 +87,86 @@ class RememberedAnswers:
     async def fetch(
         self,
         module_id: int,
+        activity_name: str,
         function: str,
         data: Mapping[str, object],
-        can_change_unreported: Callable[[dict], bool] = lambda _answer: False,
+        select: Callable[[dict], dict],
+        can_change_unreported: Callable[[dict], bool] = lambda _selection: False,
     ) -> dict:
         """
         @param module_id: The course module id of the activity
+        @param select: Picks what is needed from an answer, and only that is stored. It must return its own result
+            unchanged. An answer that was stored with another selection is fetched again.
         @param can_change_unreported: Whether an answer has to be fetched again on the next sync, although Moodle
             reports no change. Only allowed for answers whose call logs no view.
-        @return: The remembered answer if it is up to date or if Moodle rejects the call, otherwise a new one
-        @raise RequestRejectedError: Moodle rejects the call, and there is no answer to fall back on
+        @return: The selection from the remembered answer if that is up to date or if Moodle rejects the call,
+            otherwise from a new one
+        @raise ActivityNotReadError: Moodle rejects the call or sends a damaged answer, and there is no remembered one
         """
         request = json.dumps([function, data], sort_keys=True)
-        remembered_answer, is_outdated = self._load(module_id, request)
-        if remembered_answer is not None and not is_outdated:
-            return remembered_answer
+        try:
+            stored = await self._run_in_store(self.store.load, module_id, request)
+        except sqlite3.Error as err:
+            # A new call could log a view of something that is known.
+            raise ActivityNotReadError(f'The last answer can not be loaded: {err}') from err
+        remembered = stored.answer if stored is not None and _is_selection(stored.answer, select) else None
+        self._used_answers.add((module_id, request))
+        if remembered is not None and not stored.must_be_fetched_again:
+            return remembered
+
         try:
             answer, server_time = await self.client.async_post_with_server_time(function, dict(data))
             if not isinstance(answer, dict):
                 raise RequestRejectedError(f'Moodle answered {function} with something else than an object.')
+            selection = select(answer)
         except RequestRejectedError as err:
-            if remembered_answer is None:
-                raise
+            if remembered is None:
+                raise ActivityNotReadError(str(err), err.error_code) from err
             logging.debug('The last answer of %s for activity %d is used again: %s', function, module_id, err)
-            return remembered_answer
-        self._save(
-            module_id, request, answer, server_time - MAX_SECONDS_TO_BUILD_AN_ANSWER, can_change_unreported(answer)
-        )
-        return answer
+            self._activities_with_refused_calls.add(activity_name)
+            return remembered
 
-    def _load_times(self) -> dict[int, int]:
-        "@return: Since when a change matters, by course module id. Activities with only outdated answers are missing."
-        with self._transaction() as cursor:
-            cursor.execute(
-                """SELECT module_id, MIN(includes_changes_until) FROM remembered_answers
-                WHERE site_url = :site_url AND user_id = :user_id AND is_outdated = 0 GROUP BY module_id;""",
-                self._owner,
-            )
-            return dict(cursor.fetchall())
-
-    def _load(self, module_id: int, request: str) -> tuple[dict | None, bool]:
-        with self._transaction() as cursor:
-            cursor.execute(
-                """SELECT answer, is_outdated FROM remembered_answers WHERE site_url = :site_url
-                AND user_id = :user_id AND module_id = :module_id AND request = :request;""",
-                {**self._owner, 'module_id': module_id, 'request': request},
-            )
-            row = cursor.fetchone()
-        if row is None:
-            return None, True
         try:
-            answer = json.loads(row[0])
-        except ValueError:
-            answer = None
-        return (answer, bool(row[1])) if isinstance(answer, dict) else (None, True)
-
-    def _save(self, module_id: int, request: str, answer: dict, includes_changes_until: int, is_outdated: bool) -> None:
-        try:
-            with self._transaction() as cursor:
-                cursor.execute(
-                    """INSERT OR REPLACE INTO remembered_answers VALUES (:site_url, :user_id, :module_id, :request,
-                    :answer, :includes_changes_until, :is_outdated);""",
-                    {
-                        **self._owner,
-                        'module_id': module_id,
-                        'request': request,
-                        'answer': json.dumps(answer),
-                        'includes_changes_until': includes_changes_until,
-                        'is_outdated': is_outdated,
-                    },
-                )
+            await self._run_in_store(
+                self.store.save,
+                module_id,
+                request,
+                selection,
+                _includes_changes_until(server_time),
+                can_change_unreported(selection),
+            )
         except sqlite3.Error as err:
-            logging.warning('An answer of activity %d is not remembered and is fetched again: %s', module_id, err)
+            logging.warning('An answer for "%s" is not remembered and is fetched again: %s', activity_name, err)
+        return selection
 
-    def _mark_as_outdated(self, module_ids: Collection[int]) -> None:
-        with self._transaction() as cursor:
-            cursor.executemany(
-                """UPDATE remembered_answers SET is_outdated = 1
-                WHERE site_url = :site_url AND user_id = :user_id AND module_id = :module_id;""",
-                [{**self._owner, 'module_id': module_id} for module_id in module_ids],
+    async def finish_sync(self) -> None:
+        if self._activities_with_refused_calls:
+            logging.info(
+                'Moodle refuses to show the current state of these activities, so the last known one is kept: %s',
+                ', '.join(sorted(self._activities_with_refused_calls)),
             )
-
-    @contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Cursor]:
-        conn = sqlite3.connect(self.db_file)
         try:
-            with conn:
-                yield conn.cursor()
-        finally:
-            conn.close()
+            if await self._run_in_store(self.store.exists):
+                await self._run_in_store(self.store.mark_as_used, self._used_answers)
+                await self._run_in_store(self.store.delete_unused_for, DAYS_TO_KEEP_UNUSED_ANSWERS)
+        except sqlite3.Error as err:
+            logging.warning('Old answers of Moodle could not be removed from the database: %s', err)
+
+    async def _run_in_store(self, method: Callable, *args):
+        # One after the other, because parallel writes would wait for the lock of the database until they time out.
+        async with self._store_lock:
+            return await asyncio.to_thread(method, *args)
+
+
+def _is_selection(answer: dict | None, select: Callable[[dict], dict]) -> bool:
+    try:
+        return answer is not None and select(answer) == answer
+    except RequestRejectedError:
+        return False
+
+
+def _includes_changes_until(server_time: int | None) -> int:
+    # Moodle can work on an answer until the call times out. A change during that time may be missing in it.
+    if server_time is not None:
+        return server_time - CALL_TIMEOUT_SECONDS
+    return int(time.time()) - MARGIN_FOR_LOCAL_CLOCK_SECONDS

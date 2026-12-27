@@ -3,18 +3,28 @@ import re
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.answer_fields import (
+    get_number,
+    get_object,
+    get_objects,
+    get_text,
+    select_files,
+)
 from moodle_dl.moodle.mods import MoodleMod
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
-from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.moodle.remembered_answers import ActivityNotReadError
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
+
+# From validate_attempt() in mod/lesson/classes/external.php, Moodle v4.5.0
+NEVER_STARTED = 'cannotfindtimer'
 
 
 class LessonMod(MoodleMod):
     MOD_NAME = 'lesson'
     MOD_PLURAL_NAME = 'lessons'
     MOD_MIN_VERSION = 2017051500  # 3.3
-    # What core_course_check_updates calls the changes that matter for the content of a page
+    # The changes that matter for the content of a page, see lesson_check_updates_since() in mod/lesson/lib.php (v4.5.0)
     PAGE_AREAS = ('pages', 'answers')
 
     @classmethod
@@ -83,94 +93,146 @@ class LessonMod(MoodleMod):
         lesson_id = lesson.get('id', 0)
         data = {'lessonid': lesson_id, 'userid': self.user_id, 'lessonattempt': 0}
         try:
-            user_attempt = await self.client.async_post('mod_lesson_get_user_attempt', data)
-            user_attempt['lesson_name'] = lesson.get('name', '')
-        except RequestRejectedError:
-            logging.debug("No access rights for lesson %d", lesson_id)
+            # Logs no view, so it can be asked on every sync
+            user_attempt = await self.remembered_answers.fetch(
+                lesson['module_id'],
+                lesson.get('name', ''),
+                'mod_lesson_get_user_attempt',
+                data,
+                select=self._select_attempt,
+                can_change_unreported=lambda _attempt: True,
+            )
+        except ActivityNotReadError as err:
+            logging.debug("No access rights for lesson %d: %s", lesson_id, err)
+            lesson['is_incomplete'] = True
             return
-        lesson['files'] += await self._get_files_of_attempt(user_attempt, lesson['module_id'])
+        lesson['files'] += await self._get_files_of_attempt(user_attempt, lesson)
 
-    async def load_attempt_page(self, module_id: int, attempt_page: dict) -> list[dict]:
+    @staticmethod
+    def _select_attempt(answer: dict) -> dict:
+        pages = [get_object(answer_page, 'page') for answer_page in get_objects(answer, 'answerpages')]
+        user_stats = get_object(answer, 'userstats')
+        grade_info = get_object(user_stats, 'gradeinfo')
+        return {
+            'answerpages': [
+                {'page': {key: get_number(page, key) for key in ('id', 'lessonid', 'timemodified', 'timecreated')}}
+                for page in pages
+                if get_number(page, 'id') is not None
+            ],
+            'userstats': {
+                'completed': get_number(user_stats, 'completed'),
+                'gradeinfo': {key: get_number(grade_info, key) for key in ('earned', 'total')},
+            },
+        }
+
+    @staticmethod
+    def _select_page(answer: dict) -> dict:
+        page = get_object(answer, 'page')
+        return {
+            'page': {key: get_number(page, key) for key in ('id', 'timemodified', 'timecreated')},
+            'contentfiles': select_files(answer, 'contentfiles'),
+            'pagecontent': (get_text(answer, 'pagecontent') or '').split('<script>')[0],
+        }
+
+    @staticmethod
+    def _version_of(page: dict) -> int:
+        return page['timemodified'] or page['timecreated'] or 0
+
+    async def load_attempt_page(self, lesson: dict, attempt_page: dict) -> list[dict]:
         "Load files and content of an answer page in an attempt"
-        page_id = attempt_page.get('page', {}).get('id', 0)
-        data = {'lessonid': attempt_page.get('page', {}).get('lessonid', 0), 'pageid': page_id, 'returncontents': 1}
+        page = attempt_page['page']
+        data = {'lessonid': page['lessonid'] or 0, 'pageid': page['id'], 'returncontents': 1}
+        current_version = self._version_of(page)
         try:
             # Logs a view of the page
-            page_result = await self.remembered_answers.fetch(module_id, 'mod_lesson_get_page_data', data)
-        except RequestRejectedError:
-            logging.debug("No access rights for lesson attempt page %d", page_id)
-            return [{'_is_page_content': True, 'content': '', 'unread_change': f'{page_id}: missing'}]
+            page_result = await self.remembered_answers.fetch(
+                lesson['module_id'],
+                lesson.get('name', ''),
+                'mod_lesson_get_page_data',
+                data,
+                select=self._select_page,
+            )
+        except ActivityNotReadError as err:
+            logging.debug("No access rights for lesson attempt page %d: %s", page['id'], err)
+            if err.error_code == NEVER_STARTED:
+                return []
+            lesson['is_incomplete'] = True
+            return [
+                {
+                    '_is_page_content': True,
+                    'content': '',
+                    'page_id': page['id'],
+                    'read_version': None,
+                    'current_version': current_version,
+                }
+            ]
 
-        page_files = page_result.get('contentfiles', [])
+        read_page = page_result['page']
+        # For a cluster Moodle returns one of its questions instead of the page
+        read_version = self._version_of(read_page) if read_page['id'] == page['id'] else current_version
+        page_files = page_result['contentfiles']
         self.set_props_of_files(page_files, type='lesson_file')
-
-        page_content = page_result.get('pagecontent', '')
-        if page_content is None:
-            page_content = ''
         page_files.append(
             {
                 '_is_page_content': True,
-                'content': page_content.split('<script>')[0],
-                'unread_change': self._describe_unread_change(attempt_page.get('page', {}), page_result.get('page')),
+                'content': page_result['pagecontent'],
+                'page_id': page['id'],
+                'read_version': read_version,
+                'current_version': current_version,
             }
         )
         return page_files
 
     @staticmethod
-    def _describe_unread_change(current_page: dict, read_page: dict | None) -> str | None:
-        "@return: None if the page was read after its last change"
-        # For a cluster Moodle returns one of its questions instead of the page
-        if not read_page or read_page.get('id') != current_page.get('id'):
-            return None
-        read_version, current_version = read_page.get('timemodified') or 0, current_page.get('timemodified') or 0
-        return f'{current_page.get("id")}: {read_version}' if read_version < current_version else None
+    def _describe_unread_versions(pages: list[dict], modified_at: int) -> str:
+        """
+        @param modified_at: The time of the file built from the pages
+        @return: Which pages are missing or old, as far as the time of the file will not show when they are read later
+        """
+        return '\n'.join(
+            f'{page["page_id"]}: {page["read_version"]}'
+            for page in pages
+            if page['read_version'] is None or page['read_version'] < page['current_version'] <= modified_at
+        )
 
-    async def _get_files_of_attempt(self, attempt: dict, module_id: int) -> list[dict]:
+    async def _get_files_of_attempt(self, attempt: dict, lesson: dict) -> list[dict]:
         result = []
-
-        # Calculate last modified
-        completed = attempt.get('userstats', {}).get('completed', 0)
-        for answerpage in attempt.get('answerpages', []):
-            answerpage_page = answerpage.get('page', {})
-            last_modified = answerpage_page.get('timemodified', 0)
-            if last_modified == 0:
-                last_modified = answerpage_page.get('timecreated', 0)
-            if completed < last_modified:
-                completed = last_modified
+        attempt_pages_and_files = await self.run_async_collect_function_on_list(
+            attempt['answerpages'],
+            partial(self.load_attempt_page, lesson),
+            'attempt page',
+            {'collect_id': 'page.id', 'collect_name': 'page.lessonid'},
+        )
+        pages = [page for page in attempt_pages_and_files if page.get('_is_page_content', False)]
+        # A page that can not be read counts with its current version, as if the lesson was complete
+        modified_at = max(
+            [attempt['userstats']['completed'] or 0]
+            + [page['current_version'] if page['read_version'] is None else page['read_version'] for page in pages]
+        )
 
         # Create grade file
-        grade = attempt.get('userstats', {}).get('gradeinfo', {}).get('earned', None)
-        grade_total = attempt.get('userstats', {}).get('gradeinfo', {}).get('total', None)
+        grade = attempt['userstats']['gradeinfo']['earned']
+        grade_total = attempt['userstats']['gradeinfo']['total']
         if grade is not None and grade_total is not None:
             result.append(
                 {
                     'filename': 'grade',
                     'filepath': '/',
-                    'timemodified': completed,
+                    'timemodified': modified_at,
                     'description': str(grade) + ' / ' + str(grade_total),
                     'type': 'description',
                 }
             )
 
-        attempt_pages_and_files = await self.run_async_collect_function_on_list(
-            attempt.get('answerpages', []),
-            partial(self.load_attempt_page, module_id),
-            'attempt page',
-            {'collect_id': 'page.id', 'collect_name': 'page.lessonid'},
-        )
-
         # build lesson HTML and add unique files
         lesson_html = moodle_html_header
         lesson_is_empty = True
-        unread_changes = []
         for page_or_file in attempt_pages_and_files:
             if page_or_file.get('_is_page_content', False):
                 page_content = page_or_file.get('content', '')
                 if page_content != '':
                     lesson_is_empty = False
                 lesson_html += page_content + '\n'
-                if page_or_file.get('unread_change') is not None:
-                    unread_changes.append(page_or_file['unread_change'])
             else:
                 new_page_file = True
                 clean_file_url = re.sub(r"\/page_contents\/\d+\/", "/", page_or_file.get('fileurl', ''))
@@ -193,12 +255,11 @@ class LessonMod(MoodleMod):
             lesson_html += moodle_html_footer
             result.append(
                 {
-                    'filename': PT.to_valid_name(attempt['lesson_name'], is_file=False),
+                    'filename': PT.to_valid_name(lesson.get('name', ''), is_file=False),
                     'filepath': '/',
-                    'timemodified': completed,
+                    'timemodified': modified_at,
                     'html': lesson_html,
-                    # Goes into the hash. So the file counts as changed again once the missing changes were read.
-                    'description': '\n'.join(unread_changes),
+                    'hash_input': self._describe_unread_versions(pages, modified_at),
                     'filter_urls_during_search_containing': ['/mod_lesson/page_contents/'],
                     'type': 'html',
                     'no_search_for_urls': True,
