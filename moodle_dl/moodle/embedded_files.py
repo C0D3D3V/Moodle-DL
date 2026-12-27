@@ -3,18 +3,16 @@ Files of Moodle that are shown or linked in a text. Moodle does not list them fo
 their address. Each file is downloaded once per course, also if several texts show it or an activity lists it.
 """
 
-import json
 import os
 from collections.abc import Collection
 from urllib.parse import quote
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import find_always_skipped_files
+from moodle_dl.moodle.error_answers import load_saved_error_answer
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, find_copied_file, parse_pluginfile_url
+from moodle_dl.moodle.saved_error_answers import has_error_instead_of_file
 from moodle_dl.types import Course, File, MoodleURL
-
-# Error messages of Moodle are much shorter.
-_MAX_ERROR_ANSWER_BYTES = 100_000
 
 
 def settle_embedded_files(
@@ -44,8 +42,18 @@ def settle_embedded_files(
 
 
 def _remove_known_files(course: Course, archive: list[File], skipped_ids: Collection[int]) -> None:
-    listed_files = [file for file in course.files if not _is_new_embedded_file(file) and id(file) not in skipped_ids]
-    known_paths = {_path_on_moodle(file) for file in [*archive, *listed_files]}
+    listed_files = [
+        file
+        for file in course.files
+        if not (file.deleted or _is_new_embedded_file(file)) and id(file) not in skipped_ids
+    ]
+    new_paths = {_path_on_moodle(file) for file in course.files if _is_new_embedded_file(file)}
+    known_paths = {_path_on_moodle(file) for file in listed_files}
+    known_paths.update(
+        path
+        for entry in archive
+        if (path := _path_on_moodle(entry)) in new_paths and not has_error_instead_of_file(entry)
+    )
     kept_files = []
     for file in course.files:
         if _is_new_embedded_file(file) and id(file) not in skipped_ids:
@@ -136,17 +144,9 @@ def _is_the_file_itself(link: File, file: File) -> bool:
     ):
         return False
     try:
-        size = os.path.getsize(link.saved_to)
-        if size > _MAX_ERROR_ANSWER_BYTES:
-            return True
-        with open(link.saved_to, 'rb') as saved_file:
-            answer = json.loads(saved_file.read())
+        return os.path.getsize(link.saved_to) > 0 and load_saved_error_answer(link.saved_to) is None
     except OSError:
         return False
-    except (ValueError, RecursionError):
-        # No JSON, so no error message of Moodle
-        return size > 0
-    return not (isinstance(answer, dict) and 'errorcode' in answer)
 
 
 def _extension(path: str) -> str:

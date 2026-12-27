@@ -8,12 +8,19 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.downloader.stored_paths import StoredPaths
 from moodle_dl.downloader.task import Task
+from moodle_dl.file_comparison import can_be_listed_only_once
+from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
 from moodle_dl.utils import calc_speed, format_bytes, format_speed
 
 
 class DownloadService:
     "Manages jobs to download, delete or create files of courses"
+
+    # Each of these files started after the one before had failed, and was tried several times.
+    MAX_FAILURES_IN_A_ROW = 3
+    # More failures with the same error are reported as one.
+    MAX_REPORTS_PER_ERROR = 5
 
     def __init__(self, courses: list[Course], config: ConfigHelper, opts: MoodleDlOpts, database: StateRecorder):
         self.courses = courses
@@ -22,6 +29,10 @@ class DownloadService:
         self.database = database
 
         self.status = DownloadStatus()
+        self._failures_in_a_row = 0
+        # Seconds of time.monotonic()
+        self._last_counted_failure = 0.0
+        self._refusal_of_all_files: MoodleErrorAnswer | None = None
         self.all_tasks = self.gen_all_tasks()
 
     def gen_all_tasks(self) -> list:
@@ -59,17 +70,29 @@ class DownloadService:
                 self.status.bytes_downloaded += extra_args['bytes_received']
             elif event == DlEvent.FAILED:
                 self.status.files_failed += 1
+                self._stop_if_moodle_refuses_all_files(task)
             elif event == DlEvent.FINISHED:
+                if task.sends_token:
+                    self._failures_in_a_row = 0
                 if task.file.view_logging_mod is not None and not task.file.moved:
                     self.database.finish_logged_view(task.file)
                 else:
                     self.database.save_file(task.file, task.course.id, task.course.fullname, task.moved_file)
                 self.status.files_downloaded += 1
             elif event == DlEvent.NOT_AVAILABLE:
+                self._failures_in_a_row = 0
                 # Without an entry in the database, the next run tries again.
                 self.status.files_not_available += 1
+                if task.file.replaces_error_answer:
+                    self.database.postpone_error_answer(task.file.old_file)
+                elif task.file.pending_id is not None:
+                    self.database.postpone_pending_file(task.file)
             elif event == DlEvent.OLD_FILE_RENAMED:
                 self.database.store_new_path(task.file.old_file)
+            elif event == DlEvent.WILL_REPLACE_ERROR_ANSWER:
+                self.database.set_error_answer_being_replaced(task.file.old_file, True)
+            elif event == DlEvent.ERROR_ANSWER_STAYS:
+                self.database.set_error_answer_being_replaced(task.file.old_file, False)
             elif event == DlEvent.WILL_LOG_VIEW:
                 self.database.start_logged_view(task.file, task.course.id, task.course.fullname)
             elif event == DlEvent.PARTLY_FINISHED:
@@ -79,6 +102,27 @@ class DownloadService:
             elif event == DlEvent.TOTAL_SIZE_UPDATE:
                 self.status.bytes_to_download += extra_args['content_length_diff']
 
+    def _stop_if_moodle_refuses_all_files(self, failed_task: Task) -> None:
+        error = failed_task.status.error
+        if (
+            self._refusal_of_all_files is not None
+            or not failed_task.sends_token
+            or not isinstance(error, MoodleErrorAnswer)
+        ):
+            return
+        if not error.can_pass_in_seconds:
+            self._failures_in_a_row = 0
+        elif failed_task.status.started_at >= self._last_counted_failure:
+            # Files that are loaded at the same time fail in the same moment and count as one.
+            self._failures_in_a_row += 1
+            self._last_counted_failure = time.monotonic()
+
+        if error.concerns_all_files or self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW:
+            logging.error('No more files are requested from Moodle in this run. %s', error)
+            self._refusal_of_all_files = error
+            for task in self.all_tasks:
+                task.status.refusal_of_all_files = error
+
     def run(self):
         asyncio.run(self.real_run())
 
@@ -87,6 +131,14 @@ class DownloadService:
 
         # delete files, that should be deleted
         self.database.batch_delete_files(self.courses)
+
+        noted_files = [
+            (task.course.id, task.file)
+            for task in self.all_tasks
+            if can_be_listed_only_once(task.file) and not task.file.replaces_error_answer
+        ]
+        if noted_files:
+            self.database.store_pending_files(noted_files)
 
         if len(self.all_tasks) > 0:
             await self._run_all_tasks()
@@ -106,6 +158,11 @@ class DownloadService:
         # Wait for the remaining downloads to finish
         await asyncio.wait(dl_tasks)
         status_logger_task.cancel()
+
+        for error in self._get_error_answers(self.get_failed_tasks()):
+            if error.concerns_all_files or error.other_affected_files > 0:
+                was_logged = self._refusal_of_all_files is not None and error.code == self._refusal_of_all_files.code
+                logging.log(logging.INFO if was_logged else logging.ERROR, '%s', error)
 
     def _link_documents_to_local_files(self):
         try:
@@ -154,9 +211,21 @@ class DownloadService:
             logging.info(message_line)
 
     def get_failed_tasks(self) -> list[Task]:
-        "Return a list of failed downloads."
-        result = []
-        for task in self.all_tasks:
-            if task.status.state == TaskState.FAILED:
-                result.append(task)
-        return result
+        "@return: The failed downloads. If Moodle sent the same error for many files, the first one stands for all."
+        failed_tasks = [task for task in self.all_tasks if task.status.state == TaskState.FAILED]
+        tasks_of_error: dict[str, list[Task]] = {}
+        for task in failed_tasks:
+            if isinstance(error := task.status.error, MoodleErrorAnswer):
+                tasks_of_error.setdefault(error.code or error.reason, []).append(task)
+
+        omitted_ids = set()
+        for first_task, *other_tasks in tasks_of_error.values():
+            error = first_task.status.error
+            if other_tasks and (error.concerns_all_files or len(other_tasks) >= self.MAX_REPORTS_PER_ERROR):
+                error.other_affected_files = len(other_tasks)
+                omitted_ids.update(task.task_id for task in other_tasks)
+        return [task for task in failed_tasks if task.task_id not in omitted_ids]
+
+    @staticmethod
+    def _get_error_answers(tasks: list[Task]) -> list[MoodleErrorAnswer]:
+        return [task.status.error for task in tasks if isinstance(task.status.error, MoodleErrorAnswer)]

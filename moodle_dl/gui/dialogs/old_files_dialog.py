@@ -1,6 +1,3 @@
-import logging
-import os
-
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
@@ -17,6 +14,7 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.style_utils import set_status_text
 from moodle_dl.gui.workers import FetchOldFilesWorker
+from moodle_dl.old_files import delete_old_files
 
 
 class OldFilesDialog(QDialog):
@@ -27,6 +25,8 @@ class OldFilesDialog(QDialog):
         self.config = config
         self.opts = opts
         self._worker = None
+        # Of the last deletion
+        self._kept_files = 0
 
         self.setWindowTitle(self.tr('Outdated Copies'))
         self.setMinimumSize(700, 500)
@@ -112,7 +112,14 @@ class OldFilesDialog(QDialog):
             self.tree.addTopLevelItem(course_item)
             course_item.setExpanded(True)
 
-        if total == 0:
+        if self._kept_files > 0:
+            set_status_text(
+                self.status_label,
+                self.tr('{} file(s) were not deleted. The log has the reasons.').format(self._kept_files),
+                'warning',
+            )
+            self._kept_files = 0
+        elif total == 0:
             set_status_text(self.status_label, self.tr('No old file copies found.'), 'success')
         else:
             set_status_text(self.status_label, self.tr('{} old file(s) found.').format(total), 'info')
@@ -151,23 +158,12 @@ class OldFilesDialog(QDialog):
 
         files = [item.data(0, Qt.ItemDataRole.UserRole) for item in selected]
 
-        # Delete files from disk
-        deleted_count = 0
-        for f in files:
-            if f.saved_to and os.path.exists(f.saved_to):
-                try:
-                    os.remove(f.saved_to)
-                    deleted_count += 1
-                except OSError as e:
-                    logging.warning('Failed to delete %s: %s', f.saved_to, e)
-
-        # Delete entries from database
-        database = StateRecorder(self.config, self.opts)
-        database.batch_delete_files_from_db(files)
+        result = delete_old_files(StateRecorder(self.config, self.opts), files)
+        self._kept_files = result.kept_files
         set_status_text(
             self.status_label,
             self.tr('Deleted {} file(s) from disk and {} DB entry(ies). Refreshing\u2026').format(
-                deleted_count, len(files)
+                result.deleted_files, result.deleted_entries
             ),
             'success',
         )

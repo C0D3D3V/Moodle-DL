@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import sqlite3
@@ -14,6 +15,7 @@ from moodle_dl.file_comparison import (
     ignore_deleted,
     take_over_stored_versions,
 )
+from moodle_dl.path_identity import PathsInUse
 from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
 from moodle_dl.utils import PathTools as PT
@@ -32,11 +34,35 @@ class StoredMove(NamedTuple):
     new_path: str
 
 
+class SavedErrorAnswer(NamedTuple):
+    # A run began to replace the message and did not finish.
+    is_being_replaced: bool = False
+    # Moodle did not have the file, so a file that is not listed is not requested yet.
+    waits: bool = False
+
+
+class PendingFile(NamedTuple):
+    course_id: int
+    file: File
+    # Moodle did not have the file lately.
+    waits: bool
+
+
 class StateRecorder:
     """
     Saves the state and provides utilities to detect changes in the current
     state against the previous.
     """
+
+    SECONDS_BETWEEN_TRIES_OF_GONE_FILES = 7 * 24 * 60 * 60
+
+    # Created on first use, without a part in the schema version. The content is JSON.
+    _CREATE_PENDING_FILES = """CREATE TABLE IF NOT EXISTS pending_files (
+        pending_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        course_id integer NOT NULL,
+        content text NOT NULL,
+        next_try integer DEFAULT 0 NOT NULL
+        );"""
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts):
         """
@@ -285,6 +311,127 @@ class StateRecorder:
                     course.files.append(File.fromRow(row))
         return list(courses.values())
 
+    def get_saved_error_answers(self) -> dict[int, SavedErrorAnswer] | None:
+        """
+        @return: The current entries whose saved file is an error message of Moodle, by their file_id. None if the
+                 archive was not searched for them yet
+        """
+        with self._transaction() as cursor:
+            cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'saved_error_answers';")
+            if cursor.fetchone() is None:
+                return None
+            cursor.execute(
+                """SELECT file_id, is_being_replaced, next_try > ? FROM saved_error_answers JOIN files USING (file_id)
+                WHERE deleted = 0 AND modified = 0 AND moved = 0;""",
+                (int(time.time()),),
+            )
+            return {
+                file_id: SavedErrorAnswer(bool(is_being_replaced), bool(waits))
+                for file_id, is_being_replaced, waits in cursor.fetchall()
+            }
+
+    def store_pending_files(self, files: Iterable[tuple[int, File]]):
+        """
+        Remember files that Moodle will not list again until they are saved, also if the run is killed.
+        @param files: Pairs of a course id and a new or changed file
+        """
+        with self._transaction() as cursor:
+            cursor.execute(self._CREATE_PENDING_FILES)
+            for course_id, file in files:
+                content = {
+                    **file.getMap(),
+                    'old_file_id': file.old_file.file_id if file.old_file is not None else None,
+                    'text_content': file.text_content,
+                    'html_content': file.html_content,
+                    'has_optional_text': file.has_optional_text,
+                }
+                cursor.execute(
+                    'INSERT OR REPLACE INTO pending_files (pending_id, course_id, content) VALUES (?, ?, ?);',
+                    (file.pending_id, course_id, json.dumps(content)),
+                )
+                file.pending_id = cursor.lastrowid
+
+    def get_pending_files(self) -> list[PendingFile]:
+        with self._transaction() as cursor:
+            cursor.execute(self._CREATE_PENDING_FILES)
+            cursor.row_factory = sqlite3.Row
+            cursor.execute('SELECT * FROM pending_files ORDER BY pending_id;')
+            pending_files = []
+            for row in cursor.fetchall():
+                try:
+                    pending_files.append(self._load_pending_file(cursor, row))
+                except (ValueError, TypeError, KeyError) as err:
+                    logging.warning('Removed a damaged note of a missing file in course %s: %r', row['course_id'], err)
+                    cursor.execute('DELETE FROM pending_files WHERE pending_id = ?;', (row['pending_id'],))
+            return pending_files
+
+    @staticmethod
+    def _load_pending_file(cursor: sqlite3.Cursor, row: sqlite3.Row) -> PendingFile:
+        content = json.loads(row['content'])
+        if not isinstance(content['module_modname'], str) or not isinstance(content['old_file_id'], int | None):
+            raise TypeError('A field has the wrong type')
+        file = File.fromRow(content)
+        file.pending_id = row['pending_id']
+        file.text_content = content['text_content']
+        file.html_content = content['html_content']
+        file.has_optional_text = content['has_optional_text']
+        cursor.execute(
+            'SELECT * FROM files WHERE file_id = ? AND modified = 0 AND moved = 0 AND deleted = 0;',
+            (content['old_file_id'],),
+        )
+        old_row = cursor.fetchone()
+        if old_row is None:
+            file.modified = file.moved = False
+        else:
+            file.old_file = File.fromRow(old_row)
+        return PendingFile(row['course_id'], file, row['next_try'] > time.time())
+
+    def postpone_pending_file(self, file: File):
+        with self._transaction() as cursor:
+            cursor.execute(
+                'UPDATE pending_files SET next_try = ? WHERE pending_id = ?;',
+                (int(time.time()) + self.SECONDS_BETWEEN_TRIES_OF_GONE_FILES, file.pending_id),
+            )
+
+    def forget_pending_file(self, file: File):
+        with self._transaction() as cursor:
+            self._forget_pending_file(cursor, file)
+
+    @staticmethod
+    def _forget_pending_file(cursor: sqlite3.Cursor, file: File):
+        "In the transaction that saves the file, so that a killed run leaves exactly one of both."
+        if file.pending_id is not None:
+            cursor.execute('DELETE FROM pending_files WHERE pending_id = ?;', (file.pending_id,))
+
+    def store_saved_error_answers(self, file_ids: Iterable[int]):
+        with self._transaction() as cursor:
+            cursor.execute(
+                """CREATE TABLE IF NOT EXISTS saved_error_answers (
+                file_id INTEGER PRIMARY KEY,
+                is_being_replaced integer DEFAULT 0 NOT NULL,
+                next_try integer DEFAULT 0 NOT NULL
+                );"""
+            )
+            cursor.executemany(
+                'INSERT OR IGNORE INTO saved_error_answers (file_id) VALUES (?);', [(file_id,) for file_id in file_ids]
+            )
+
+    def set_error_answer_being_replaced(self, file: File, is_being_replaced: bool):
+        "Until the new file is stored, a run that is killed leaves an unfinished file at the path of the message."
+        with self._transaction() as cursor:
+            while file is not None:
+                cursor.execute(
+                    'UPDATE saved_error_answers SET is_being_replaced = ? WHERE file_id = ?;',
+                    (is_being_replaced, file.file_id),
+                )
+                file = file.old_file
+
+    def postpone_error_answer(self, file: File):
+        "Moodle does not have the file now, but a hidden activity can come back."
+        next_try = int(time.time()) + self.SECONDS_BETWEEN_TRIES_OF_GONE_FILES
+        with self._transaction() as cursor:
+            cursor.execute('UPDATE saved_error_answers SET next_try = ? WHERE file_id = ?;', (next_try, file.file_id))
+
     def replace_link_with_file(self, link: File, file: File):
         """
         The file that was saved for a link in a text is the file itself. It stays where it is.
@@ -321,14 +468,12 @@ class StateRecorder:
 
     def get_old_files(self) -> list[Course]:
         # get the replaced files. A moved file has only one copy, and at its old path can be a file of the student.
+        # Entries deleted on Moodle are in use too, because their files stay on disk.
+        paths_in_use = PathsInUse(entry.saved_to for entry in self.get_current_entries())
         conn = sqlite3.connect(self.db_file)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         stored_courses = []
-
-        # Entries deleted on Moodle count too, because their files stay on disk.
-        cursor.execute('SELECT saved_to FROM files WHERE moved = 0 AND modified = 0;')
-        current_paths = {row['saved_to'] for row in cursor.fetchall()}
 
         cursor.execute(
             """SELECT DISTINCT course_id, course_fullname
@@ -361,7 +506,7 @@ class StateRecorder:
 
                 old_file = cursor.fetchone()
 
-                if old_file is not None and old_file['saved_to'] not in current_paths:
+                if old_file is not None and not paths_in_use.contain(old_file['saved_to']):
                     course.files.append(File.fromRow(old_file))
 
             if course.files:
@@ -794,6 +939,7 @@ class StateRecorder:
         # saves a file to index
 
         with self._transaction() as cursor:
+            self._forget_pending_file(cursor, file)
             data = {'course_id': course_id, 'course_fullname': course_fullname}
             data.update(file.getMap())
 
@@ -823,12 +969,13 @@ class StateRecorder:
     def batch_delete_files_from_db(self, files: list[File]):
         with self._transaction() as cursor:
             for file in files:
+                # The older versions behind the file have to stay reachable, see get_old_files().
                 cursor.execute(
                     """UPDATE files
-                    SET old_file_id = NULL
-                    WHERE old_file_id = ?
+                    SET old_file_id = (SELECT old_file_id FROM files WHERE file_id = :file_id)
+                    WHERE old_file_id = :file_id
                     """,
-                    (file.file_id,),
+                    {'file_id': file.file_id},
                 )
 
                 data = {}
@@ -843,6 +990,7 @@ class StateRecorder:
 
     def move_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         with self._transaction() as cursor:
+            self._forget_pending_file(cursor, file)
             self._remember_outdated_links(cursor, moved_file)
             data_new = {'course_id': course_id, 'course_fullname': course_fullname}
             data_new.update(file.getMap())
@@ -874,6 +1022,7 @@ class StateRecorder:
 
     def modifie_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         with self._transaction() as cursor:
+            self._forget_pending_file(cursor, file)
             known_move = None
             if file.old_file is not None:
                 cursor.execute(

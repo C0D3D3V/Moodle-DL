@@ -38,6 +38,38 @@ many dead pictures. The cost is one small request per run, and the file arrives 
 it as not available. If a file already arrived for a text and an activity lists it later, for example because an excluded
 section is included again, it arrives a second time: the listed file has a size and a time and can be newer.
 
+## 2026-12-27: An error message of Moodle is never saved as a file
+
+Moodle sends most errors with the status 200, so the headers decide: Moodle names every file it sends, and it gives
+errors a date no file has. Only a text in the exact form of a Moodle error counts as one, so a JSON file of a teacher
+arrives unchanged. The same holds for a web page without a name, unless it has the size that Moodle lists or belongs to
+an external file. If in doubt, the file is reported as failed and tried again, and nothing on disk is lost.
+
+Only an error that Moodle checks before it looks at the file (token, account, maintenance) stops the requests for the
+rest of the run, with one message, and only if the request had the token. A missing database connection can pass in
+seconds, so each file is tried three times within ten seconds, and the run stops when three files in a row fail, each
+started after the one before had failed. This does not depend on the number of parallel downloads. Stopping at once would cost
+all other files of a run at a busy hour, and never stopping would send thousands of requests to a server in trouble.
+
+A link to a file of the site counts as saved if Moodle asks for a login or does not have the file, because a later run
+would not change that. After any other error the link is a failure and is tried again. A web page
+instead of the file counts as a login, although it can also come from a firewall, because otherwise each link to such a
+page would fail in every run and lose its shortcut.
+
+Error messages that older versions saved are found by one search of the archive and downloaded again. Only
+telling the user would leave hundreds of files to repair by hand. The message stays as an old version, because
+Moodle-DL deletes nothing by itself.
+
+## 2026-12-27: A file that Moodle lists only once is noted until it is saved
+
+Forums are asked only for posts that are newer than the last saved one, and calendars for later events. So a file that
+fails, or that a stopped or killed run never tried, would be lost. Before the first download the database notes all
+new files of forums and calendars, also the texts, and forgets each one in the transaction that saves it. The next run
+adds what is left. Reading the whole forum again instead would cost many requests, in each run if one file never
+arrives. If Moodle does not have a noted file, it is asked for again after a week. A file that fails for another reason is
+reported in every run, like the files of all other activities. A note is only used for the site that is configured now,
+because the token must not reach another one. The same holds for saved error messages of files that Moodle does not list.
+
 ## 2026-12-27: CI tests macOS only on main
 
 macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished

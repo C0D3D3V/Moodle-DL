@@ -1,3 +1,4 @@
+import html
 import re
 
 import html2text
@@ -119,6 +120,11 @@ class TelegramFormater:
         result_list.append(one_msg_content)
         return result_list
 
+    @staticmethod
+    def escape(text: str) -> str:
+        "Keeps a tag in the text of a server from becoming a tag of the message"
+        return html.escape(text, quote=False)
+
     @classmethod
     def create_full_failed_downloads_messages(cls, failed_downloads: list[Task]) -> list[str]:
         """
@@ -134,15 +140,11 @@ class TelegramFormater:
             + '\r\nList of failed downloads:\r\n\r\n'
         )
         for task in failed_downloads:
-            new_line = (
-                f'⚠️ {PT.to_valid_name(task.file.content_filename, is_file=True)}:'
-                + f'\r\n{task.status.get_error_text()}\r\n\r\n'
-            )
+            name = cls.escape(PT.to_valid_name(task.file.content_filename, is_file=True))
+            error_text = cls.escape(task.status.get_error_text())
+            new_line = f'⚠️ {name}:\r\n{error_text}\r\n\r\n'
             if task.file.content_filename != task.file.content_fileurl:
-                new_line = (
-                    f'⚠️ {PT.to_valid_name(task.file.content_filename, is_file=True)} ({task.file.content_fileurl}):'
-                    + f'\r\n{task.status.get_error_text()}\r\n\r\n'
-                )
+                new_line = f'⚠️ {name} ({cls.escape(task.file.content_fileurl)}):\r\n{error_text}\r\n\r\n'
 
             one_msg_content = cls.append_with_limit(new_line, one_msg_content, result_list)
 

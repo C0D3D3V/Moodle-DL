@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.path_identity import find_file_id
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
@@ -13,12 +14,7 @@ def is_same_folder(folder: str, other_folder: str) -> bool:
 
 
 def _identify_folder(absolute_path: str) -> tuple[int, int] | str:
-    try:
-        found = os.stat(absolute_path)
-    except (OSError, ValueError):
-        return os.path.normcase(absolute_path)
-    # Some network drives on Windows have no file ids and report 0 for every folder.
-    return (found.st_dev, found.st_ino) if found.st_ino else os.path.normcase(absolute_path)
+    return find_file_id(absolute_path) or os.path.normcase(absolute_path)
 
 
 @dataclass(frozen=True)
@@ -55,6 +51,8 @@ class StoredPaths:
         if old_file is None:
             return PreviousPlace()
         path = old_file.saved_to
+        if file.replaces_error_answer:
+            return self._claim_place_of_error_answer(old_file)
         others = self._other_entries_at(path, old_file)
         is_at_old_path = os.path.isfile(path)
 
@@ -76,6 +74,15 @@ class StoredPaths:
             )
             return PreviousPlace(current_path=path if is_at_old_path and is_same_content else '', is_shared=True)
         return PreviousPlace(path, path if is_at_old_path else '')
+
+    def _claim_place_of_error_answer(self, old_file: File) -> PreviousPlace:
+        "Nobody needs the message or an unfinished file, so the first file gets its name."
+        path = old_file.saved_to
+        place = self._place_of(path)
+        if place in self._claimed_places or old_file.is_other_file_at_path:
+            return PreviousPlace()
+        self._claimed_places.add(place)
+        return PreviousPlace(path, path if os.path.isfile(path) else '')
 
     def is_stored(self, path: str) -> bool:
         return bool(self._get_entries_at(path))

@@ -16,9 +16,11 @@ from moodle_dl.moodle.mods import (
     get_all_mods_classes,
     get_mod_plurals,
 )
+from moodle_dl.moodle.pending_files import add_pending_files
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
+from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
 from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
@@ -112,7 +114,8 @@ class MoodleService:
     async def fetch_state(self, database: StateRecorder, keep_always_skipped: bool = False) -> list[Course]:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
-        It does not download the files. The known state changes only for activities that a teacher hid and shows again.
+        It does not download the files. The known state changes only for activities that a teacher hid and shows
+        again, and for notes of files that turn out to be saved.
         It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
@@ -167,6 +170,9 @@ class MoodleService:
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
         changes = database.changes_of_new_version(courses)
+        if not self.opts.without_downloading_files:
+            changes = add_files_with_saved_error(changes, courses, database, moodle_url)
+        changes = add_pending_files(changes, courses, database, self.config, moodle_url)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(

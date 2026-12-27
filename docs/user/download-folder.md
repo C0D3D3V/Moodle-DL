@@ -27,3 +27,19 @@ Pictures and files inside a section summary or a description are saved next to i
 `download_links_in_descriptions` is `true`. Those inside pages and forum posts are always saved with them. A file that
 several texts of a course show is saved once. If an older version saved only a link or an error message under this
 name, it is kept as an old version, usually with the ending `_old`. You can delete these files with `moodle-dl --delete-old-files`.
+
+## Error messages instead of files
+
+If Moodle sends an error message instead of a file, Moodle-DL reports the file as failed, keeps an older version you
+already have, and tries again in the next run. If Moodle refuses all files, for example during maintenance or because
+your token is no longer valid, the run asks for no more files, and you get one message for all of them. The same holds
+if Moodle can not reach its database for about half a minute. Other errors never stop the run. If more than five files
+fail with the same error, one message stands for all of them, and the log names each file.
+
+Older versions saved such a message under the name of the file, for example a `script.pdf` that does not open and
+contains a text like `{"error":"Cannot read file ..."}`. The next run finds these files and downloads the real ones. The
+message is kept as an old version, usually with the ending `_old`. If you already replaced the message with the file
+yourself, your file stays. If Moodle does not have the file of an old forum post any more, it is asked for again once a week.
+
+A file that fails for a lasting reason, for example because its content is gone from the server, is reported in every run,
+also a dead link or a broken attachment in an old forum post.

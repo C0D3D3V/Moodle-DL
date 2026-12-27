@@ -14,6 +14,7 @@ parameter or a field, and update the page when you do.
 - [Obtain a token](obtain-a-token.md)
 - [Version numbers](version-numbers.md)
 - [Site information](site-info.md)
+- [File downloads](file-downloads.md): how to tell an error from a file
 - [Session cookie](session-cookie.md)
 
 ## Courses

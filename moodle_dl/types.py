@@ -111,6 +111,17 @@ class File:
         self.ignores_time = False
         # An embedded file belongs to a text that is saved only if the user wants descriptions
         self.has_optional_text = False
+        # Moodle did not list the file, so it can be gone. Then this is no failure.
+        self.may_be_gone = False
+        # The old version is an error message of Moodle that was saved under the name of the file.
+        self.replaces_error_answer = False
+        # For an entry whose saved file is such a message: another entry has its own file at the same path.
+        self.is_other_file_at_path = False
+        # For the same entry: Moodle did not have the file lately.
+        self.waits_for_moodle = False
+
+        # The row of a file that Moodle lists only once and that did not arrive yet
+        self.pending_id = None
 
         # To manage the corresponding moved or changed files
         self.old_file = None
@@ -374,6 +385,10 @@ class TaskStatus:
     yt_dlp_total_size_per_file: dict[str, int] = field(init=False, default_factory=dict)
     yt_dlp_bytes_downloaded_per_file: dict[str, int] = field(init=False, default_factory=dict)
     skip_requested: bool = field(init=False, default=False)
+    # Seconds of time.monotonic()
+    started_at: float = field(init=False, default=0)
+    # Why Moodle refuses all files at the moment, so that no file has to ask again
+    refusal_of_all_files: Exception | None = field(init=False, default=None)
 
     def get_error_text(self) -> str:
         "@return: The message for the user. Errors of the HTTP client contain the address with the token."
@@ -403,6 +418,8 @@ class DlEvent(Enum):
     PARTLY_FINISHED = 'PARTLY_FINISHED'
     NOT_AVAILABLE = 'NOT_AVAILABLE'
     OLD_FILE_RENAMED = 'OLD_FILE_RENAMED'
+    WILL_REPLACE_ERROR_ANSWER = 'WILL_REPLACE_ERROR_ANSWER'
+    ERROR_ANSWER_STAYS = 'ERROR_ANSWER_STAYS'
 
 
 @dataclass

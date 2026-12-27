@@ -29,3 +29,7 @@ class XmppFormater(TelegramFormater):
         Makes a string bold in a xmpp message
         """
         return '*' + string + '*'
+
+    @staticmethod
+    def escape(text: str) -> str:
+        return text

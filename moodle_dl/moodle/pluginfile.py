@@ -75,6 +75,11 @@ def find_copied_file(entry: FileEntry) -> PluginFile | None:
     return parse_pluginfile_url(entry.content_fileurl)
 
 
+def is_file_script(path_on_moodle: str | None) -> bool:
+    "@param path_on_moodle: The path below the folder of the site, see find_path_on_moodle()"
+    return path_on_moodle is not None and _FILE_SCRIPT_OF_SITE.match(path_on_moodle) is not None
+
+
 def build_download_url(moodle_url: MoodleURL, address: str) -> str | None:
     """
     Only webservice/pluginfile.php accepts the token.

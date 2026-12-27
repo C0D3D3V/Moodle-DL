@@ -25,6 +25,9 @@ moodle_dl/
     core_handler.py           site info, enrolled courses, course contents
     page_guard.py             which URLs may be requested, so that no request logs a view
     pluginfile.py             recognises a file of Moodle by its address
+    error_answers.py          tells an error that Moodle sends instead of a file from the file
+    saved_error_answers.py    replaces such errors that older versions saved as files
+    pending_files.py          tries files again that Moodle lists only once, like those of forum posts
     html_addresses.py         finds the addresses in the tags of a text
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
@@ -37,6 +40,8 @@ moodle_dl/
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
+  old_files.py            L2  deletes replaced versions, never a file that a current entry names
+  path_identity.py        L0  whether two spellings of a path lead to the same file
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
@@ -73,14 +78,20 @@ wizards.
      `embedded_file`;
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
      deleted;
+   - `add_files_with_saved_error()` adds files whose saved content is an error message of Moodle;
+   - `add_pending_files()` adds files of forums and calendars that did not arrive in an earlier run, because
+     Moodle is asked only for newer posts and events;
    - option and filter passes (per course options, excluded extensions, max file size, sections);
    - `settle_embedded_files()` drops embedded files that an activity lists or the archive has. It runs after the
      filters, because only a file that is downloaded can replace another one.
 3. `DownloadService` creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
    writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
-   program. A moved file only changes its place on disk. Every finished task is saved to the database. At
-   the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
+   program. Files that Moodle lists only once are noted in the database (`pending_files`) before the first
+   download, and the note goes in the transaction that saves the file. An error that Moodle sends instead of a
+   file is a failure. If it concerns all files, like an invalid token, the other files are not requested and
+   one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to
+   the database. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
    (`local_links.py`).
 4. Notifications for the changes and the failed tasks; process lock released.
 

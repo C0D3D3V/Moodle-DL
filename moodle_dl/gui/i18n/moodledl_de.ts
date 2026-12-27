@@ -1051,6 +1051,10 @@ Die Anmeldeseite öffnet sich unten (erfordert PySide6-WebEngine).</translation>
         <translation>Alte Dateien werden geladen…</translation>
     </message>
     <message>
+        <source>{} file(s) were not deleted. The log has the reasons.</source>
+        <translation>{} Datei(en) wurden nicht gelöscht. Die Gründe stehen im Log.</translation>
+    </message>
+    <message>
         <source>No old file copies found.</source>
         <translation>Keine alten Dateikopien gefunden.</translation>
     </message>
