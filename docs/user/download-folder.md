@@ -40,3 +40,6 @@ Older versions saved such a message under the name of the file, for example a `s
 contains a text like `{"error":"Cannot read file ..."}`. The next run finds these files and downloads the real ones. The
 message is kept as an old version, usually with the ending `_old`. If you already replaced the message with the file
 yourself, your file stays. If Moodle does not have the file of an old forum post any more, it is asked for again once a week.
+
+A file that fails for a lasting reason, for example because its content is gone from the server, is reported in every run,
+also a dead link or a broken attachment in an old forum post.

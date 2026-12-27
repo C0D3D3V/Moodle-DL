@@ -7,12 +7,14 @@ import os
 from moodle_dl.database import SavedErrorAnswer, StateRecorder
 from moodle_dl.file_comparison import files_have_same_path
 from moodle_dl.moodle.error_answers import is_saved_error_answer
-from moodle_dl.moodle.pluginfile import find_copied_file
-from moodle_dl.types import Course, File
+from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file
+from moodle_dl.types import Course, File, MoodleURL
 from moodle_dl.utils import PathTools as PT
 
 
-def add_files_with_saved_error(changes: list[Course], courses: list[Course], database: StateRecorder) -> list[Course]:
+def add_files_with_saved_error(
+    changes: list[Course], courses: list[Course], database: StateRecorder, moodle_url: MoodleURL
+) -> list[Course]:
     """
     @param courses: What Moodle lists now
     @return: The changes with the files whose saved content is an error message. It becomes their old version.
@@ -26,7 +28,7 @@ def add_files_with_saved_error(changes: list[Course], courses: list[Course], dat
         if course is None:
             continue
         change = change_of.get(course_id) or Course(course.id, course.fullname)
-        count += _add_files(change, course, _chain_entries_of_same_file(entries))
+        count += _add_files(change, course, _chain_entries_of_same_file(entries), moodle_url)
         if change.files and course_id not in change_of:
             changes.append(change)
 
@@ -110,7 +112,7 @@ def _chain_entries_of_same_file(entries: list[File]) -> list[File]:
     return first_entries
 
 
-def _add_files(change: Course, course: Course, entries: list[File]) -> int:
+def _add_files(change: Course, course: Course, entries: list[File], moodle_url: MoodleURL) -> int:
     "@return: The number of entries that will be downloaded again"
     count = 0
     known_changes = {file.old_file.file_id: file for file in change.files if file.old_file is not None}
@@ -121,11 +123,16 @@ def _add_files(change: Course, course: Course, entries: list[File]) -> int:
         file = known_changes.get(entry.file_id) or _find_listed_file(course, entry)
         if file is None and entry.waits_for_moodle:
             continue
-        count += 1
         if file is None:
+            # The token must not reach the site that was configured when the file was saved.
+            download_url = build_download_url(moodle_url, entry.content_fileurl)
+            if download_url is None:
+                continue
             # For example the attachment of an old forum post, because Moodle lists only new posts
             file = copy.copy(entry)
+            file.content_fileurl = download_url
             file.may_be_gone = True
+        count += 1
         file.moved = False
         file.modified = True
         file.replaces_error_answer = True

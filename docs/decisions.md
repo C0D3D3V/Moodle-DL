@@ -66,7 +66,9 @@ Forums are asked only for posts that are newer than the last saved one, and cale
 fails, or that a stopped or killed run never tried, would be lost. Before the first download the database notes all
 new files of forums and calendars, also the texts, and forgets each one in the transaction that saves it. The next run
 adds what is left. Reading the whole forum again instead would cost many requests, in each run if one file never
-arrives. If Moodle does not have a noted file, it is asked for again after a week.
+arrives. If Moodle does not have a noted file, it is asked for again after a week. A file that fails for another reason is
+reported in every run, like the files of all other activities. A note is only used for the site that is configured now,
+because the token must not reach another one.
 
 ## 2026-12-27: CI tests macOS only on main
 

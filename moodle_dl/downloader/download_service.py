@@ -8,7 +8,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.downloader.stored_paths import StoredPaths
 from moodle_dl.downloader.task import Task
-from moodle_dl.file_comparison import ignore_deleted
+from moodle_dl.file_comparison import can_be_listed_only_once
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
 from moodle_dl.utils import calc_speed, format_bytes, format_speed
@@ -132,14 +132,13 @@ class DownloadService:
         # delete files, that should be deleted
         self.database.batch_delete_files(self.courses)
 
-        # Moodle lists these only once, because the next run asks for newer posts and events.
-        files_listed_once = [
+        noted_files = [
             (task.course.id, task.file)
             for task in self.all_tasks
-            if ignore_deleted(task.file) and not task.file.replaces_error_answer
+            if can_be_listed_only_once(task.file) and not task.file.replaces_error_answer
         ]
-        if files_listed_once:
-            self.database.store_pending_files(files_listed_once)
+        if noted_files:
+            self.database.store_pending_files(noted_files)
 
         if len(self.all_tasks) > 0:
             await self._run_all_tasks()

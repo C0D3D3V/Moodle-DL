@@ -406,9 +406,14 @@ def _have_same_source(current_file: File, stored_file: File) -> bool:
     )
 
 
-def ignore_deleted(file: File):
-    # Returns true if the deleted file should be ignored.
-    if file.module_modname.endswith(('forum', 'calendar')):
-        return True
+def can_be_listed_only_once(file: File) -> bool:
+    """
+    Moodle is asked only for newer posts and later events. The intro of a forum is listed in each sync, but nothing
+    tells its embedded files from those of a post.
+    """
+    return file.module_modname.endswith(('forum', 'calendar'))
 
-    return False
+
+def ignore_deleted(file: File) -> bool:
+    "Whether a file that Moodle does not list can still exist there"
+    return can_be_listed_only_once(file)

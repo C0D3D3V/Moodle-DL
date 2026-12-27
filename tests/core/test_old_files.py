@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from moodle_dl.cli import database_manager
 from moodle_dl.database import StateRecorder
 from moodle_dl.old_files import delete_old_files
 from tests.conftest import changed_files, sync
@@ -89,3 +90,23 @@ def test_old_files_of_a_missing_drive_are_offered_again(fake_moodle, configured,
 
     assert result == (0, 0, 1)
     assert list(offered(database)) == ['notes_old.pdf']
+
+
+def test_command_line_says_what_was_deleted_and_kept(fake_moodle, configured, monkeypatch, capsys):
+    save_versions(fake_moodle, configured, 3)
+    monkeypatch.setattr(database_manager.Cutie, 'select', lambda **_: 0)
+    monkeypatch.setattr(database_manager.Cutie, 'select_multiple', lambda **_: [0])
+    remove = os.remove
+
+    def fail_for_open_file(path):
+        if path.endswith('notes_old.pdf'):
+            raise PermissionError('the file is in use')
+        remove(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'remove', fail_for_open_file)
+        database_manager.DatabaseManager(*configured).delete_old_files()
+
+    output = capsys.readouterr().out
+    assert 'Deleted 1 old files.' in output
+    assert '1 files were kept' in output

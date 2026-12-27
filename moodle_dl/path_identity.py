@@ -25,19 +25,24 @@ class PathsInUse:
     computer or in another folder stores other paths for the same files, so their ends are compared too.
     """
 
-    # The folder of the course or section, the one of the activity, and the name
-    COMPARED_PARTS = 3
+    # A file of a course without sub folders has only the folder of the course and its name in common.
+    COMPARED_PARTS = 2
 
     def __init__(self, paths: Iterable[str]):
         self._ids: set[tuple[int, int]] = set()
         self._paths_by_name: dict[str, list[_KnownPath]] = {}
+        self._absolute_paths: set[str] = set()
         for path in paths:
+            self._absolute_paths.add(PT.absolute_path(path))
             known_path = _KnownPath.read(path)
             if known_path.file_id is not None:
                 self._ids.add(known_path.file_id)
             self._paths_by_name.setdefault(known_path.parts[-1], []).append(known_path)
 
     def contain(self, path: str) -> bool:
+        # Some network drives give a file another id from time to time.
+        if PT.absolute_path(path) in self._absolute_paths:
+            return True
         asked_path = _KnownPath.read(path)
         return asked_path.file_id in self._ids or any(
             not asked_path.is_surely_another_file(known_path) and asked_path.has_same_end(known_path)

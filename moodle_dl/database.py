@@ -361,12 +361,15 @@ class StateRecorder:
                 try:
                     pending_files.append(self._load_pending_file(cursor, row))
                 except (ValueError, TypeError, KeyError) as err:
-                    logging.warning('The remembered file %d is damaged and skipped: %r', row['pending_id'], err)
+                    logging.warning('The note of a file that did not arrive is damaged and removed: %r', err)
+                    cursor.execute('DELETE FROM pending_files WHERE pending_id = ?;', (row['pending_id'],))
             return pending_files
 
     @staticmethod
     def _load_pending_file(cursor: sqlite3.Cursor, row: sqlite3.Row) -> PendingFile:
         content = json.loads(row['content'])
+        if not isinstance(content['module_modname'], str) or not isinstance(content['old_file_id'], int | None):
+            raise TypeError('A field has the wrong type')
         file = File.fromRow(content)
         file.pending_id = row['pending_id']
         file.text_content = content['text_content']
@@ -389,6 +392,10 @@ class StateRecorder:
                 'UPDATE pending_files SET next_try = ? WHERE pending_id = ?;',
                 (int(time.time()) + self.SECONDS_BETWEEN_TRIES_OF_GONE_FILES, file.pending_id),
             )
+
+    def forget_pending_file(self, file: File):
+        with self._transaction() as cursor:
+            self._forget_pending_file(cursor, file)
 
     @staticmethod
     def _forget_pending_file(cursor: sqlite3.Cursor, file: File):

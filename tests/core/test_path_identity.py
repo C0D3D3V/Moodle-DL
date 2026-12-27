@@ -89,3 +89,21 @@ def test_drive_without_file_ids_does_not_make_every_file_used(folder, monkeypatc
 
     assert paths.contain('Course/notes.pdf')
     assert not paths.contain(str(folder / 'Course' / 'notes_old.pdf'))
+
+
+def test_file_of_a_course_without_folders_is_in_use(folder):
+    here = str(folder / 'Course' / 'notes.pdf')
+
+    assert PathsInUse(['/files/Course/notes.pdf']).contain(here)
+
+
+def test_same_path_is_in_use_also_if_the_drive_gives_it_another_id(folder):
+    path = folder / 'Course' / 'notes.pdf'
+    paths = PathsInUse([str(path)])
+    (folder / 'Course' / 'notes_old.pdf').replace(path)
+
+    assert paths.contain(str(path))
+
+
+def test_both_forms_of_an_umlaut_are_the_same(folder):
+    assert PathsInUse(['/files/\u00dcbung/notes.pdf']).contain('/home/U\u0308bung/notes.pdf')

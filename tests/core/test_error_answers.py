@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+from pytest_httpserver import HTTPServer
 from werkzeug import Response
 from werkzeug.utils import redirect
 
@@ -605,8 +606,9 @@ def test_repair_that_was_killed_is_repeated(workdir, fake_moodle, configured, ki
 def test_error_text_of_a_file_that_is_gone_is_not_requested_in_every_sync(
     workdir, fake_moodle, configured, monkeypatch
 ):
+    path = '33/mod_forum/attachment/3/notes.pdf'
     others = add_resource(fake_moodle, 'x/y/z/other.pdf', module_id=502)
-    set_modules(fake_moodle, add_resource(fake_moodle), others)
+    set_modules(fake_moodle, add_resource(fake_moodle, path), others)
     sync(*configured)
     save_error_texts_like_older_versions(configured, workdir, 'notes.pdf')
     with sqlite3.connect(StateRecorder(*configured).db_file) as connection:
@@ -615,7 +617,7 @@ def test_error_text_of_a_file_that_is_gone_is_not_requested_in_every_sync(
         )
     connection.close()
     set_modules(fake_moodle, others)
-    fake_moodle.file_errors[NOTES] = file_error('filenotfound', status=404)
+    fake_moodle.file_errors[path] = file_error('filenotfound', status=404)
     sync(*configured)
 
     changes, _ = sync(*configured)
@@ -824,3 +826,23 @@ def test_messages_show_tags_of_a_server_as_text(workdir, fake_moodle, configured
     assert 'Use &lt;b&gt; here' in telegram
     assert '<b>' not in telegram
     assert 'Use <b> here' in xmpp
+
+
+def test_repair_sends_no_token_to_an_old_site(workdir, fake_moodle, configured):
+    set_modules(fake_moodle, add_resource(fake_moodle), add_resource(fake_moodle, 'x/y/z/other.pdf', module_id=502))
+    sync(*configured)
+    save_error_texts_like_older_versions(configured, workdir, 'notes.pdf')
+    set_modules(fake_moodle, add_resource(fake_moodle, 'x/y/z/other.pdf', module_id=502))
+    with HTTPServer(host='127.0.0.1', port=0) as old_site:
+        old_site.expect_request(re.compile('.*')).respond_with_data(PDF)
+        with sqlite3.connect(StateRecorder(*configured).db_file) as connection:
+            connection.execute(
+                "UPDATE files SET module_modname = 'forum', content_fileurl = ? WHERE content_filename = 'notes.pdf'",
+                (f'{old_site.url_for("/")}webservice/pluginfile.php/{NOTES}',),
+            )
+        connection.close()
+
+        _, failed = sync(*configured)
+
+        assert failed == []
+        assert old_site.log == []

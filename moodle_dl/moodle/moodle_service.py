@@ -114,7 +114,8 @@ class MoodleService:
     async def fetch_state(self, database: StateRecorder, keep_always_skipped: bool = False) -> list[Course]:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
-        It does not download the files. The known state changes only for activities that a teacher hid and shows again.
+        It does not download the files. The known state changes only for activities that a teacher hid and shows
+        again, and for notes of files that turn out to be saved.
         It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
@@ -170,8 +171,8 @@ class MoodleService:
         )
         changes = database.changes_of_new_version(courses)
         if not self.opts.without_downloading_files:
-            changes = add_files_with_saved_error(changes, courses, database)
-        changes = add_pending_files(changes, courses, database, self.config)
+            changes = add_files_with_saved_error(changes, courses, database, moodle_url)
+        changes = add_pending_files(changes, courses, database, self.config, moodle_url)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(
