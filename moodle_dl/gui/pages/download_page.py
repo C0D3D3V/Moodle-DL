@@ -450,17 +450,9 @@ class DownloadPage(QWidget):
             set_status_text(self.stats_label, self.tr('Cancelling\u2026'), 'warning')
 
     def cancel_all(self) -> None:
-        """Called when the window is closing."""
-        if self._fetch_worker is not None and self._fetch_worker.isRunning():
-            self._fetch_worker.quit()
-            self._fetch_worker.wait(3000)
-        if self._download_worker is not None and self._download_worker.isRunning():
+        """Ask a running download to stop, without waiting for it."""
+        if self._download_worker is not None:
             self._download_worker.request_cancel()
-            self._download_worker.quit()
-            self._download_worker.wait(3000)
-        if self._notify_worker is not None and self._notify_worker.isRunning():
-            self._notify_worker.quit()
-            self._notify_worker.wait(3000)
 
     # -------------------------------------------------------------------
     # Helpers
