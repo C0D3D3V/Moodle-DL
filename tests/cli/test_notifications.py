@@ -225,12 +225,32 @@ def test_sentry_events_contain_no_secrets(run_with_channels, messenger):
 
 def test_sentry_events_contain_no_autologin_key(run_with_channels, fake_moodle):
     fake_moodle.ws['tool_mobile_get_autologin_key'] = {'key': 'fakeautologinkey', 'autologinurl': UNREACHABLE}
+    crash_with_the_key_in_local_variables = (
+        'from moodle_dl.moodle.request_helper import RequestHelper\n'
+        'def crash(self, url, data, cookie_jar_path): raise RuntimeError("unexpected")\n'
+        'RequestHelper.post_URL = crash\n'
+    )
 
-    result = run_with_channels(prepare=PRINT_SENTRY_EVENTS, download_also_with_cookie=True, sentry_dsn=SENTRY_DSN)
+    result = run_with_channels(
+        prepare=PRINT_SENTRY_EVENTS + crash_with_the_key_in_local_variables,
+        download_also_with_cookie=True,
+        sentry_dsn=SENTRY_DSN,
+    )
 
     assert fake_moodle.calls_of('tool_mobile_get_autologin_key')
     assert '"exception"' in result.stdout
     assert 'fakeautologinkey' not in result.stdout
+
+
+def test_an_unreachable_autologin_does_not_stop_the_run_or_log_its_key(run_with_channels, fake_moodle, workdir):
+    fake_moodle.ws['tool_mobile_get_autologin_key'] = {'key': 'fakeautologinkey', 'autologinurl': UNREACHABLE}
+
+    result = run_with_channels('--verbose', download_also_with_cookie=True)
+
+    assert result.returncode == 0
+    assert list(workdir.rglob('notes.pdf'))
+    assert 'The Moodle cookie could not be checked or fetched' in result.stderr
+    assert 'fakeautologinkey' not in result.stdout + result.stderr
 
 
 @pytest.mark.parametrize('dsn', [42, True, {'dsn': 'value'}, 'no dsn'])

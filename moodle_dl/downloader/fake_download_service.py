@@ -36,11 +36,20 @@ class FakeDownloadService:
         # save files, that should be saved
         for course in self.courses:
             for file in course.files:
-                if file.deleted is False:
+                if file.moved and os.path.exists(file.old_file.saved_to):
+                    # Nothing is moved on disk here, so the file stays where it is.
+                    file.saved_to = file.old_file.saved_to
+                    self.database.save_file(file, course.id, course.fullname)
+
+                elif file.deleted is False:
                     save_destination = Task.gen_path(self.config.get_download_path(), course, file)
                     filename = PT.to_valid_name(file.content_filename, is_file=True)
 
-                    if file.content_type == 'description':
+                    if file.view_logging_mod is not None:
+                        # yt-dlp would choose the name, and another file can already have the one Moodle knows.
+                        file.saved_to = ''
+
+                    elif file.content_type == 'description':
                         file.saved_to = str(Path(save_destination) / (filename + '.md'))
 
                     elif file.content_type == 'html':

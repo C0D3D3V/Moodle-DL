@@ -18,7 +18,7 @@ class OpencastLtiIE(InfoExtractor):
         path = mobj.group('path')
         video_id = mobj.group('id')
 
-        launch_url = scheme + host + path + '/mod/lti/launch.php?id=' + video_id
+        launch_url = scheme + host + path + '/mod/lti/launch.php?triggerview=0&id=' + video_id
 
         # webpage = self._download_webpage(url, video_id)
         launch_webpage = self._download_webpage(launch_url, video_id, 'Downloading opencast lti launch webpage')

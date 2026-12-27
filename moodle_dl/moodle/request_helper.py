@@ -12,6 +12,7 @@ import requests
 from requests.exceptions import RequestException
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
 from moodle_dl.utils import PathTools as PT
@@ -68,6 +69,8 @@ class RequestHelper:
     def post_URL(self, url: str, data: dict[str, str] = None, cookie_jar_path: str = None):
         """
         Sends a POST request to a specific URL, including saving of cookies in cookie jar.
+        Redirects are not followed: after the autologin they lead to a page that logs a view. MoodlePageGuard is not
+        asked, because the only URL is the autologin script that Moodle names, and sites can rename its directory.
         @param url: The url to which the request is sent. (the moodle base url is not added to the given URL)
         @param data: The optional data is added to the POST body.
         @param cookie_jar_path: Path to the cookies file.
@@ -87,7 +90,9 @@ class RequestHelper:
             if os.path.exists(cookie_jar_path):
                 session.cookies.load(ignore_discard=True, ignore_expires=True)
         try:
-            response = session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=60)
+            response = session.post(
+                url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=60, allow_redirects=False
+            )
         except RequestException as error:
             self.log_failed_request(url, data)
             raise ConnectionError(f"Connection error: {str(error)}") from None
@@ -103,7 +108,8 @@ class RequestHelper:
     def get_URL(self, url: str, cookie_jar_path: str = None):
         """
         Sends a GET request to a specific URL of the Moodle system, including additional cookies
-        (cookies are updated after the request)
+        (cookies are updated after the request). Raises MoodlePageRefusedError if the URL or a redirect leads to a
+        page that can log a view.
         @param url: The url to which the request is sent. (the moodle base url is not added to the given URL)
         @param cookie_jar_path: The optional cookies to add to the request
         @return: The resulting Response object.
@@ -118,8 +124,16 @@ class RequestHelper:
             if os.path.exists(cookie_jar_path):
                 session.cookies.load(ignore_discard=True, ignore_expires=True)
             session.cookies = session.cookies
+        guard = MoodlePageGuard(self.moodle_url)
+
+        def check_redirect(response, **_):
+            target = session.get_redirect_target(response)
+            if target:
+                guard.check(urllib.parse.urljoin(response.url, target))
+
+        guard.check(url)
         try:
-            response = session.get(url, headers=self.RQ_HEADER, timeout=60)
+            response = session.get(url, headers=self.RQ_HEADER, timeout=60, hooks={'response': check_redirect})
         except RequestException as error:
             self.log_failed_request(url, None)
             raise ConnectionError(f"Connection error: {str(error)}") from None
@@ -338,7 +352,7 @@ class RequestHelper:
     def log_failed_request(self, url: str, data: dict):
         if data is not None and isinstance(data, dict):
             data = data.copy()
-            for censor in ['privatetoken', 'password', 'wstoken']:
+            for censor in ['privatetoken', 'password', 'wstoken', 'key']:
                 if censor in data:
                     data[censor] = 'censored'
         logging.debug('Details about the failed request:\nURL: %s\nBody: %s', url, data)

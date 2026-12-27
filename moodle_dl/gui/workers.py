@@ -363,7 +363,7 @@ class FetchStoredFilesWorker(AsyncWorker):
         courses = database.get_stored_files()
         # Filter to files that no longer exist on disk
         for course in courses:
-            course.files = [f for f in course.files if f.saved_to and not os.path.exists(f.saved_to)]
+            course.files = [f for f in course.files if not os.path.exists(f.saved_to)]
         courses = [c for c in courses if c.files]
         self.files_fetched.emit(courses)
 

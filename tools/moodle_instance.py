@@ -66,7 +66,7 @@ INSTALL_OPTIONS = (
     '--adminemail=admin@example.com',
 )
 
-# Without `download_also_with_cookie`: it opens pages that log a view, so nobody gets it unasked.
+# Without the options that need cookies, because Moodle gives cookies only to an https instance.
 CONTENT_OPTIONS = {
     'download_submissions': True,
     'download_descriptions': True,

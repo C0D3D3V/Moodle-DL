@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moodle_dl.config import ConfigHelper
+from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.gui.style_utils import set_status_text
 from moodle_dl.gui.workers import FetchCoursesWorker
 
@@ -104,7 +104,8 @@ class ConfigPage(QWidget):
 
         # Download options
         options_group = QGroupBox(self.tr('Download Options'))
-        options_layout = QVBoxLayout()
+        options_widget = QWidget()
+        options_layout = QVBoxLayout(options_widget)
 
         self.opt_submissions = QCheckBox(self.tr('Download Submissions'))
         self.opt_submissions.setToolTip(self.tr('Download student assignment submissions.'))
@@ -147,8 +148,34 @@ class ConfigPage(QWidget):
         ]:
             options_layout.addWidget(cb)
 
-        options_group.setLayout(options_layout)
-        layout.addWidget(options_group)
+        view_logging_group = QGroupBox(
+            self.tr('Teachers see a view, and the activity may count as completed (page opened once per activity)')
+        )
+        view_logging_layout = QVBoxLayout()
+        self.opt_view_logging_mods = {
+            'lti': QCheckBox(self.tr('Download Videos of External Tools (LTI, for example Opencast)')),
+            'kalvidres': QCheckBox(self.tr('Download Kaltura Videos')),
+            'helixmedia': QCheckBox(self.tr('Download Helix Media Videos')),
+        }
+        for mod, checkbox in self.opt_view_logging_mods.items():
+            checkbox.setObjectName(view_logging_option(mod))
+            checkbox.setToolTip(
+                self.tr(
+                    'Moodle offers these videos only through the page of the activity. Opening it is logged as if'
+                    ' you had looked at the activity yourself.'
+                )
+            )
+            view_logging_layout.addWidget(checkbox)
+        view_logging_group.setLayout(view_logging_layout)
+        options_layout.addWidget(view_logging_group)
+
+        self.options_scroll = QScrollArea()
+        self.options_scroll.setWidgetResizable(True)
+        self.options_scroll.setWidget(options_widget)
+        options_group_layout = QVBoxLayout()
+        options_group_layout.addWidget(self.options_scroll)
+        options_group.setLayout(options_group_layout)
+        layout.addWidget(options_group, 1)
 
         # Save button
         save_layout = QHBoxLayout()
@@ -185,6 +212,9 @@ class ConfigPage(QWidget):
             self.opt_calendars.setChecked(self.config.get_download_calendars())
             self.opt_linked_files.setChecked(self.config.get_download_linked_files())
             self.opt_cookie_files.setChecked(self.config.get_download_also_with_cookie())
+            opted_in_mods = self.config.get_view_logging_mods()
+            for mod, checkbox in self.opt_view_logging_mods.items():
+                checkbox.setChecked(mod in opted_in_mods)
         except (ValueError, ConfigHelper.NoConfigError):
             pass
 
@@ -331,6 +361,8 @@ class ConfigPage(QWidget):
         self.config.set_property('download_calendars', self.opt_calendars.isChecked())
         self.config.set_property('download_linked_files', self.opt_linked_files.isChecked())
         self.config.set_property('download_also_with_cookie', self.opt_cookie_files.isChecked())
+        for mod, checkbox in self.opt_view_logging_mods.items():
+            self.config.set_property(view_logging_option(mod), checkbox.isChecked())
 
         QMessageBox.information(self, self.tr('Saved'), self.tr('Configuration saved successfully.'))
         self.config_saved.emit()

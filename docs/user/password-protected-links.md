@@ -16,4 +16,6 @@ A configuration entry can look like this:
 
 Thus, multiple passwords can be defined for one domain. This is useful if different moodle courses use different passwords. However, a single password also works.
 
+For [videos that can only be downloaded by logging a view](cookies.md#videos-that-can-only-be-downloaded-by-logging-a-view), only the first password of the domain of your Moodle is used, because each further try would log another view.
+
 Of course all other [yt-dlp settings](yt-dlp-options.md) can still be used, it is important to note that if a password is set in `config.json` the `videopassword` parameter of yt-dlp will be overwritten for the corresponding domain.

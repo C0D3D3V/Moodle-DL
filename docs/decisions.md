@@ -48,6 +48,14 @@ again. New files of a course, section, module, discussion or submission go into 
 there is one with the longer cut name. That rules out a database migration and a second folder with
 almost the same name.
 
+## 2026-12-27: On the Moodle site only files are requested, and an opened page is remembered first
+
+An allow list of scripts that serve files decides which URLs of the Moodle site may be requested, with or
+without cookies. A list of known view pages would miss others, for example the folder download or any
+plugin. The HTTP clients enforce it for each redirect. For the opt in below, the database entry is written
+before the page is opened, so a failed or interrupted download is not repeated by itself; the user removes
+the entry to try again. This rules out saving Moodle pages as HTML and automatic retries of these downloads.
+
 ## 2026-12-27: Downloads that log a view are an explicit opt in
 
 Kaltura and Helix media videos (and LTI tools until T-062) can only be downloaded through

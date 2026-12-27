@@ -109,8 +109,8 @@ no branch uses the old release.
 
 Moodle gives out the private token and the autologin key, which Moodle-DL needs for cookie content, only over
 https. `up --https` switches the instance to a self signed certificate, `up --http` back. The config that `token`
-writes leaves `download_also_with_cookie` off, because this option opens pages that log a view. Set it to `true` in
-the `config.json` to test cookie content:
+writes leaves the options off that need cookies: `download_also_with_cookie`, and `download_<mod>_and_log_view`, which
+logs a view. Set them to `true` in the `config.json` to test cookie content:
 
 ```sh
 python3 tools/moodle_instance.py up --https

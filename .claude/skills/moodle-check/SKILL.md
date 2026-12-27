@@ -79,15 +79,16 @@ uv run moodle-dl --path <scratch>
 python3 tools/moodle_instance.py views                 # only the CSV header: nothing was logged
 ```
 
-- Each line is a view, a download or a reviewed quiz attempt, with event, origin (`ws` a web service, `web` a page) and course module id. Do not use the
-  browser as the student between `reset` and `views`; it logs views too.
-- Known today: the calls for own submissions and for lessons log a view on every sync (T-065).
+- Each line is a view, a download or a reviewed quiz attempt, with event, origin (`ws` a web service, `web` a
+  page) and course module id. Do not use the browser as the student between `reset` and `views`; it logs too.
+- Known today: `download_submissions` and `download_lessons` log a view on every sync (T-065). `token --path` turns
+  both on; set them to `false` in the `config.json` to check everything else.
 - The page "Completed by viewing" in the last section of the showcase course must stay uncompleted.
 - The last label of that section links to a forum discussion, a folder download, the dashboard, the course and
   the page above. To check that a sync does not follow them, also set `download_linked_files` and
   `download_also_with_cookie` to `true` and use an https instance.
-- Cookie content needs an https instance and `download_also_with_cookie` in the `config.json` (README, section
-  https). `token --path` leaves this option off, because the pages behind it log a view.
+- Cookie content needs an https instance and options that `token --path` leaves off (README, section https). The
+  options named `download_<mod>_and_log_view` log one view per activity, as their name says.
 - Embedded pictures arrive as link shortcuts or twice (T-066).
 
 ## 4. Snapshots
