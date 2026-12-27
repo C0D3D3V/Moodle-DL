@@ -43,6 +43,10 @@ The GUI tests always run in one process: `QT_QPA_PLATFORM=offscreen uv run pytes
 notice a worker that crashes after its last test; the plugin `tests/worker_exits.py`, which the gate and CI load,
 turns such a run red.
 
+`tests/conftest.py` keeps the tests fast in two ways: test servers stop at once, and databases in the test process do
+not wait for the disk. Programs that a test starts, like `moodle-dl` itself, use the database as always. To find slow
+tests, add `--durations=25`.
+
 Known bugs are `xfail(strict=True)` tests that name their ticket. They turn red when the bug is fixed, so
 the fixer removes the marker.
 

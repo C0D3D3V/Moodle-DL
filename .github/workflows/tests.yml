@@ -47,7 +47,7 @@ jobs:
       - if: runner.os == 'Windows'
         # The tests open a connection per request, and Windows blocks each used port for two minutes.
         run: netsh int ipv4 set dynamicport tcp start=10000 num=55536
-      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl --cov-report=term --cov-report=xml --durations=25
+      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl --cov-report=term --cov-report=xml
         env:
           # On Windows the default is on a much slower drive.
           TMPDIR: ${{ runner.temp }}
@@ -98,7 +98,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync
-      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --durations=25
+      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }}
       - run: uv sync --all-extras
         if: ${{ !cancelled() }}
       - run: uv run pytest -m gui
@@ -109,26 +109,3 @@ jobs:
           name: ui-shots-macos-latest
           path: ui-shots
           if-no-files-found: ignore
-
-  repeat:
-    name: Repeat (Windows, ${{ matrix.number }})
-    timeout-minutes: 10
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        number: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.13"
-      - run: uv sync
-      - if: runner.os == 'Windows'
-        # The tests open a connection per request, and Windows blocks each used port for two minutes.
-        run: netsh int ipv4 set dynamicport tcp start=10000 num=55536
-      - run: uv run pytest -v -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl
-        env:
-          TMPDIR: ${{ runner.temp }}
-      - if: always()
-        run: (Get-NetTCPConnection -State TimeWait).Count
