@@ -4,6 +4,19 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: External programs run in a thread and in a folder of their own
+
+A program of `external_file_downloaders` starts in a new folder inside the target folder. After success its content
+moves to the target folder under free names, otherwise the folder is deleted. So Moodle-DL knows what the program
+wrote, and nothing of the student is overwritten or deleted. This rules out comparing the target folder before and
+after, because other downloads write there at the same time. The database stores the largest file.
+
+The program is started with `subprocess` in a thread, because the selector event loop that Windows needs for the
+downloads can not start processes. The address comes from the course: it must start with http or https, is put into
+the command after it was split, and never reaches a shell. Batch files are refused on Windows, where cmd.exe
+would read a part of the address as a command. An address with the token is not given to a program, because every user
+of the computer can see its arguments.
+
 ## 2026-12-27: A file has moved only if it is gone from its old place
 
 A stored file explains at most one current file, and only if Moodle no longer lists it at its old path. The address on

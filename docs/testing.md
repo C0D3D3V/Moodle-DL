@@ -18,6 +18,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Moved files | `tests/core/test_moved_files.py` | a file that moved on Moodle moves once on disk, similar files are told apart, nothing of the student is overwritten, archives of older versions are repaired |
 | Files of database entries | `tests/core/test_stored_paths.py` | which file on disk belongs to an entry, and that a file is left alone when nothing can tell |
 | Addresses of Moodle files | `tests/core/test_pluginfile.py`, `tests/core/test_address_replacer.py` | all addresses of one file are recognised; only addresses in tags and Markdown links change, never text or code |
+| External programs | `tests/core/test_external_program.py` | the address stays one argument, the files end up in the target folder and overwrite nothing, a program always ends with its children |
 | Read only page requests | `tests/core/test_page_guard.py`, `tests/core/test_view_logging.py` | no request of a sync opens a Moodle page that logs a view, also not through a redirect; the opt in opens a page once |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, a video through yt-dlp, no import that yt-dlp has deprecated |
 | The cookie file | `tests/core/test_cookie_file.py` | odd lines are repaired or skipped, a file that can not be read costs no normal download, values are censored |

@@ -164,7 +164,7 @@ A complete `config.json` can look like this:
     },
     "external_file_downloaders" : {
         "bbb.rub.de" : "bbb-dl --add-webcam %U",
-        "bbb-cluster.di.unito.it": "curl -L -O %U"
+        "bbb-cluster.di.unito.it": "curl -L -O --globoff %U"
     }
 }
 ```
@@ -288,9 +288,9 @@ The following snippet provides the above config file with comments for each opti
         ],
         "secret.service.fbi": "12345"
     },
-    "external_file_downloaders" : { # for a given domain, you can specify a cmd / shell command here that is executed if the moodle downloader encounters this domain. %U is a placeholder for the url which the moodle downloader will inject accordingly. 
+    "external_file_downloaders" : { # for a given domain, you can specify a command here that downloads the links to web pages of this domain. %U is a placeholder for the url. No shell runs the command. See external-downloaders.md
         "bbb.rub.de" : "bbb-dl --add-webcam %U",
-        "bbb-cluster.di.unito.it": "curl -L -O %U"
+        "bbb-cluster.di.unito.it": "curl -L -O --globoff %U"
     }
 }
 ```

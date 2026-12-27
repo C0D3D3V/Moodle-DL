@@ -247,8 +247,12 @@ class ConfigHelper:
         return self.get_property_or('video_passwords', {})
 
     def get_external_file_downloaders(self) -> dict:
-        # return dict with configured external downloaders
-        return self.get_property_or('external_file_downloaders', {})
+        # return the commands of the external programs by host
+        commands = self.get_property_or('external_file_downloaders', {})
+        if not isinstance(commands, dict) or not all(isinstance(command, str) for command in commands.values()):
+            logging.error('external_file_downloaders in config.json must map hosts to commands. It is ignored.')
+            return {}
+        return commands
 
     def get_exclude_file_extensions(self) -> list[str]:
         # return a list of lower case file extensions without a dot that should not be downloaded
