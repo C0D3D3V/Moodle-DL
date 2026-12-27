@@ -234,7 +234,7 @@ def test_saving_does_not_make_a_flag_of_this_session_permanent(open_page, workdi
         MainWindow.PAGE_SETTINGS, flags=['--skip-cert-verify', '--max-parallel-downloads', '2']
     ).settings_page
 
-    assert 'skip_cert_verify' in page.flags_label.text()
+    assert page.flags_label.text().endswith('--max-parallel-downloads 2, --skip-cert-verify')
     shot(page.window(), 'settings-flags')
     page.spin_api_calls.setValue(3)
     page._on_save()

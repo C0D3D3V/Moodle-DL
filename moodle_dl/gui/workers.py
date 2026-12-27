@@ -230,8 +230,8 @@ class TestDiscordWorker(AsyncWorker):
         try:
             from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
 
-            shooter = DiscordShooter(self.webhook_urls)
-            shooter.send_msg('Moodle-DL GUI: Test message')
+            for webhook_url in self.webhook_urls:
+                DiscordShooter(webhook_url).send_msg('Moodle-DL GUI: Test message')
             self.test_successful.emit()
         except Exception as e:
             self.test_failed.emit(str(e))

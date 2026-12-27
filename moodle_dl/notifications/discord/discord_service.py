@@ -14,11 +14,14 @@ class DiscordService(NotificationService):
 
     def _load_channel_config(self) -> dict:
         channel_config = super()._load_channel_config()
-        webhook_urls = channel_config.get('webhook_urls', [])
-        if not isinstance(webhook_urls, list) or not all(isinstance(url, str) for url in webhook_urls):
-            logging.error('webhook_urls of discord in config.json must be a list of URLs. Nothing is sent there.')
+        if not channel_config:
             return {}
-        return channel_config
+
+        webhook_urls = channel_config['webhook_urls']
+        valid_urls = [url for url in webhook_urls if isinstance(url, str)] if isinstance(webhook_urls, list) else []
+        if valid_urls != webhook_urls:
+            logging.error('webhook_urls of discord in config.json must be a list of URLs. Other values are ignored.')
+        return {**channel_config, 'webhook_urls': valid_urls} if valid_urls else {}
 
     def _send_embeds(self, embeds: []):
         """
@@ -27,7 +30,7 @@ class DiscordService(NotificationService):
         logging.info('Sending Notification via Discord webhooks...')
 
         self._send_each(
-            lambda webhook_url: DiscordShooter([webhook_url]).send(embeds),
+            lambda webhook_url: DiscordShooter(webhook_url).send(embeds),
             self.channel_config['webhook_urls'],
             stop_if_unreachable=False,
         )

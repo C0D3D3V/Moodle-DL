@@ -80,12 +80,13 @@ class FakeMessenger:
     def __init__(self, server: HTTPServer):
         self.url = server.url_for('').rstrip('/')
         self.received = []
+        self.status = 200
         server.expect_request(re.compile('.*')).respond_with_handler(self._handle)
 
     def _handle(self, request: Request) -> Response:
         body = request.get_json() if request.is_json else request.form.to_dict()
         self.received.append((request.path, body))
-        return Response(json.dumps({'ok': True}), status=200, content_type='application/json')
+        return Response(json.dumps({'ok': True}), status=self.status, content_type='application/json')
 
     @property
     def redirect_telegram(self) -> str:

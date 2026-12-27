@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.types import MoodleDlOpts
@@ -73,6 +73,18 @@ def save_run_options(opts: MoodleDlOpts, config: ConfigHelper, values: Dict[str,
         if value != previous[name]:
             opts.command_line_options.pop(name, None)
     use_saved_run_options(opts, config)
+
+
+def format_command_line_flags(opts: MoodleDlOpts) -> List[str]:
+    "Return the flags in effect as the user would type them."
+    flags = []
+    for name, value in sorted(opts.command_line_options.items()):
+        flag = name.replace('_', '-')
+        if isinstance(value, bool):
+            flags.append(f'--{flag}' if value else f'--no-{flag}')
+        else:
+            flags.append(f'--{flag} {value}')
+    return flags
 
 
 def _set_run_options(opts: MoodleDlOpts, saved: Dict[str, Any]) -> None:

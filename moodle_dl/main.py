@@ -82,10 +82,15 @@ def connect_sentry(config: ConfigHelper) -> bool:
     try:
         sentry_dsn = config.get_property('sentry_dsn')
         if sentry_dsn:
-            # An event also carries local variables and the URLs of earlier requests.
+            # An event also carries the URLs of earlier requests.
             for key in ('token', 'privatetoken'):
                 censor_in_logs(str(config.get_property_or(key) or ''))
-            sentry_sdk.init(sentry_dsn, before_send=lambda event, _hint: censor_nested(event))
+            sentry_sdk.init(
+                sentry_dsn,
+                # Local variables hold cookies, passwords and the autologin key.
+                include_local_variables=False,
+                before_send=lambda event, _hint: censor_nested(event),
+            )
             return True
     except (ValueError, sentry_sdk.utils.BadDsn, sentry_sdk.utils.ServerlessTimeoutWarning):
         pass

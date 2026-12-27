@@ -3,13 +3,9 @@ import traceback
 from abc import ABCMeta, abstractmethod
 from typing import Any, Callable, List, Tuple
 
-import requests
-
 from moodle_dl.config import ConfigHelper
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course
-
-_UNREACHABLE_ERRORS = (ConnectionError, requests.ConnectionError, requests.Timeout)
 
 
 class NotificationService(metaclass=ABCMeta):
@@ -63,13 +59,20 @@ class NotificationService(metaclass=ABCMeta):
                 delivered += 1
             except Exception as error:
                 errors.append(error)
-                if stop_if_unreachable and isinstance(error, _UNREACHABLE_ERRORS):
+                if stop_if_unreachable and isinstance(error, ConnectionError):
                     break
 
         if errors and not delivered:
             raise errors[0]
         for error in errors:
             self.report_failure(error)
+        if errors:
+            logging.error(
+                '%s: %d of %d messages were not delivered and are not sent again.',
+                type(self).__name__,
+                len(items) - delivered,
+                len(items),
+            )
 
     @abstractmethod
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:

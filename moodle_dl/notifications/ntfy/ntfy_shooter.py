@@ -2,6 +2,7 @@ import json
 from typing import Optional
 
 import requests
+from requests.exceptions import RequestException
 
 
 class NtfyShooter:
@@ -16,5 +17,10 @@ class NtfyShooter:
             view_action = {"action": "view", "label": "View", "url": source_url}
             data.setdefault("actions", []).append(view_action)
 
-        resp = requests.post(self.server, data=json.dumps(data), timeout=60)
-        resp.raise_for_status()
+        try:
+            resp = requests.post(self.server, data=json.dumps(data), timeout=60)
+        except RequestException as error:
+            # The text of a request error contains the URL, which can hold access data.
+            raise ConnectionError(f'ntfy is not reachable ({type(error).__name__})') from None
+        if not resp.ok:
+            raise RuntimeError(f'ntfy rejected the message. Status code: {resp.status_code}')

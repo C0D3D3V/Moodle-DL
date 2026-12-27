@@ -17,11 +17,10 @@ class DiscordShooter:
         'Content-Type': 'application/json',
     }
 
-    def __init__(self, discord_webhooks: List[str]):
-        self.discord_webhooks = discord_webhooks
-        for webhook_url in discord_webhooks:
-            for url in (webhook_url, requote_uri(webhook_url)):
-                censor_in_logs(urlsplit(url).path.strip('/ '))
+    def __init__(self, webhook_url: str):
+        self.webhook_url = webhook_url
+        for url in (webhook_url, requote_uri(webhook_url)):
+            censor_in_logs(urlsplit(url).path.strip('/ '))
 
     def send_msg(self, text):
         self.send_data(
@@ -46,13 +45,12 @@ class DiscordShooter:
         session = SslHelper.custom_requests_session(
             skip_cert_verify=False, allow_insecure_ssl=False, use_all_ciphers=False
         )
-        for webhook_url in self.discord_webhooks:
-            try:
-                response = session.post(webhook_url, data=json.dumps(data), headers=self.RQ_HEADER, timeout=60)
-                self._check_response_code(response)
-            except RequestException as error:
-                # The text of a request error contains the URL, which is a secret.
-                raise ConnectionError(f'Discord webhook is not reachable ({type(error).__name__})') from None
+        try:
+            response = session.post(self.webhook_url, data=json.dumps(data), headers=self.RQ_HEADER, timeout=60)
+        except RequestException as error:
+            # The text of a request error contains the URL, which is a secret.
+            raise ConnectionError(f'Discord webhook is not reachable ({type(error).__name__})') from None
+        self._check_response_code(response)
 
     @staticmethod
     def _check_response_code(response):

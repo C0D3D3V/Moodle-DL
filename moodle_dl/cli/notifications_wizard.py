@@ -152,8 +152,8 @@ class NotificationsWizard:
                 print('Testing Dicord-Config...')
 
                 try:
-                    discord_shooter = DiscordShooter(webhook_urls)
-                    discord_shooter.send_msg('This is a test message from moodle-dl!')
+                    for webhook_url in webhook_urls:
+                        DiscordShooter(webhook_url).send_msg('This is a test message from moodle-dl!')
 
                 except (ConnectionError, RuntimeError, RequestRejectedError) as e:
                     print(f'Error while sending the test message: {str(e)}')

@@ -32,7 +32,7 @@ dependencies = [
     "html2text>=2020.1.16",
     "readchar>=4.0.3",
     "requests>=2.24.0",
-    "sentry_sdk>=0.13.5",
+    "sentry_sdk>=2.0.0",
     "xmpppy>=0.7.1",
     "yt_dlp>=2024.3.10",
 ]

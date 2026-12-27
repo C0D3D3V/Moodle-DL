@@ -2,7 +2,9 @@
 
 import pytest
 
+from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
+from moodle_dl.notifications.xmpp.xmpp_service import XmppService
 from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
 from tests.conftest import run_cli, write_config
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, resource_module, section
@@ -14,6 +16,13 @@ UNREACHABLE = 'http://127.0.0.1:1'
 TELEGRAM_IS_DOWN = (
     'from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter;'
     f'TelegramShooter.API_URL = {UNREACHABLE!r}'
+)
+
+SENTRY_DSN = 'http://public@127.0.0.1:1/1'
+PRINT_SENTRY_EVENTS = (
+    'import sentry_sdk.transport\n'
+    'sentry_sdk.transport.HttpTransport.capture_envelope = '
+    'lambda self, envelope: print(envelope.serialize().decode())\n'
 )
 
 
@@ -110,7 +119,7 @@ def test_a_dead_webhook_neither_blocks_nor_repeats_the_working_one(run_with_chan
     assert [path for path, _body in messenger.received] == ['/hook']
 
 
-def test_a_rejected_message_does_not_repeat_the_delivered_ones(configured):
+def test_a_rejected_message_does_not_repeat_the_delivered_ones(configured, caplog):
     config, _opts = configured
     config.set_property('telegram', telegram())
     service = TelegramService(config)
@@ -124,8 +133,47 @@ def test_a_rejected_message_does_not_repeat_the_delivered_ones(configured):
     service._send_each(send, ['first', 'rejected', 'last'])
 
     assert sent == ['first', 'last']
+    assert '1 of 3 messages were not delivered' in caplog.text
     with pytest.raises(RuntimeError, match='rejected by Telegram'):
         service._send_each(send, ['rejected'])
+
+
+def test_messages_that_were_never_tried_are_reported_as_lost(configured, caplog):
+    config, _opts = configured
+    config.set_property('telegram', telegram())
+    attempts = []
+
+    def send_until_the_network_drops(message):
+        attempts.append(message)
+        if len(attempts) > 1:
+            raise ConnectionError('Telegram is not reachable')
+
+    TelegramService(config)._send_each(send_until_the_network_drops, [1, 2, 3, 4, 5])
+
+    assert attempts == [1, 2]
+    assert '4 of 5 messages were not delivered and are not sent again' in caplog.text
+
+
+def test_an_unreachable_xmpp_server_is_tried_once(configured, monkeypatch):
+    config, _opts = configured
+    config.set_property('xmpp', {'sender': 'bot@example.org', 'password': 'fake', 'target': 'me@example.org'})
+    connects = []
+    monkeypatch.setattr('xmpp.Client.connect', lambda _client: connects.append(1) or '')
+
+    with pytest.raises(ConnectionError, match='XMPP server is not reachable'):
+        XmppService(config)._send_messages(['first', 'second'])
+
+    assert len(connects) == 1
+
+
+def test_ntfy_errors_do_not_contain_the_server_url(messenger):
+    with pytest.raises(ConnectionError, match='ntfy is not reachable') as unreachable:
+        NtfyShooter('moodle', f'{UNREACHABLE}/?auth=fakesecret').send('', 'text')
+    messenger.status = 403
+    with pytest.raises(RuntimeError, match='403') as rejected:
+        NtfyShooter('moodle', f'{messenger.url}/?auth=fakesecret').send('', 'text')
+
+    assert 'fakesecret' not in str(unreachable.value) + str(rejected.value)
 
 
 def test_a_dead_channel_is_reported_in_one_line(run_with_channels):
@@ -151,11 +199,15 @@ def test_webhook_urls_that_are_no_list_are_reported(run_with_channels):
     assert 'must be a list of URLs' in result.stderr
 
 
+def test_an_invalid_webhook_does_not_disable_the_valid_one(run_with_channels, messenger):
+    result = run_with_channels(discord={'webhook_urls': [None, f'{messenger.url}/hook']})
+
+    assert 'must be a list of URLs' in result.stderr
+    assert [path for path, _body in messenger.received] == ['/hook']
+
+
 def test_sentry_events_contain_no_secrets(run_with_channels, messenger):
-    print_events_instead_of_sending = (
-        'import sentry_sdk.transport\n'
-        'sentry_sdk.transport.HttpTransport.capture_envelope = '
-        'lambda self, envelope: print(envelope.serialize().decode())\n'
+    reject_every_message = (
         'from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter\n'
         f'TelegramShooter.API_URL = {messenger.url!r}\n'
         'def reject(self, response): raise RuntimeError("rejected")\n'
@@ -163,12 +215,22 @@ def test_sentry_events_contain_no_secrets(run_with_channels, messenger):
     )
 
     result = run_with_channels(
-        prepare=print_events_instead_of_sending, telegram=telegram(), sentry_dsn='http://public@127.0.0.1:1/1'
+        prepare=PRINT_SENTRY_EVENTS + reject_every_message, telegram=telegram(), sentry_dsn=SENTRY_DSN
     )
 
     assert '/bot[censored]/sendMessage' in result.stdout
     for secret in (TELEGRAM_TOKEN, TOKEN, PRIVATE_TOKEN):
         assert secret not in result.stdout
+
+
+def test_sentry_events_contain_no_autologin_key(run_with_channels, fake_moodle):
+    fake_moodle.ws['tool_mobile_get_autologin_key'] = {'key': 'fakeautologinkey', 'autologinurl': UNREACHABLE}
+
+    result = run_with_channels(prepare=PRINT_SENTRY_EVENTS, download_also_with_cookie=True, sentry_dsn=SENTRY_DSN)
+
+    assert fake_moodle.calls_of('tool_mobile_get_autologin_key')
+    assert '"exception"' in result.stdout
+    assert 'fakeautologinkey' not in result.stdout
 
 
 def test_the_xmpp_library_never_prints_what_it_sends(monkeypatch):

@@ -27,6 +27,7 @@ from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
     SAVED_OPTION_LIMITS,
+    format_command_line_flags,
     get_saved_run_options,
     save_run_options,
 )
@@ -265,9 +266,9 @@ class SettingsPage(QWidget):
         self.domain_blacklist_input.setPlainText('\n'.join(blacklist) if blacklist else '')
 
     def _show_flags_of_this_session(self) -> None:
-        names = ', '.join(sorted(self.opts.command_line_options))
-        self.flags_label.setText(self.tr('Set by a command line flag for this session: {}').format(names))
-        self.flags_label.setVisible(bool(names))
+        flags = ', '.join(format_command_line_flags(self.opts))
+        self.flags_label.setText(self.tr('Set by a command line flag for this session: {}').format(flags))
+        self.flags_label.setVisible(bool(flags))
 
     def _browse_download_path(self) -> None:
         """Open a directory chooser for the download path."""
