@@ -48,7 +48,7 @@ explain, comments only for what the code cannot say, plain ASCII prose without d
 
 ```sh
 uv sync --all-extras                      # dev environment (GUI and test tools included)
-uv run python scripts/ci.py               # all gates, as CI runs them
+uv run python scripts/ci.py               # all gates, close to what CI runs
 uv run python scripts/ci.py --fast        # without GUI tests and translations, while iterating
 uv run pytest tests/core -q               # one area
 uv run moodle-dl --path /tmp/md --gui     # the GUI against a scratch folder

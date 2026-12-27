@@ -12,12 +12,12 @@ generated from the matching ``.ts`` files (see ``moodle_dl/gui/i18n/README.md``)
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QSettings, QTranslator
+from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+
+from moodle_dl.gui.gui_settings import open_gui_settings
 
 _I18N_DIR = Path(__file__).parent
 _CATALOG = 'moodledl'
-_SETTINGS_ORG = 'Moodle-DL'
-_SETTINGS_APP = 'Moodle-DL'
 _SETTINGS_KEY = 'gui/language'
 
 # Languages the GUI can be displayed in. The first element of each tuple is the
@@ -33,18 +33,14 @@ AVAILABLE_LANGUAGES = [
 _translators = []
 
 
-def _settings() -> QSettings:
-    return QSettings(_SETTINGS_ORG, _SETTINGS_APP)
-
-
 def get_language() -> str:
     """Return the stored UI language code (``'system'`` if unset)."""
-    return _settings().value(_SETTINGS_KEY, 'system')
+    return open_gui_settings().value(_SETTINGS_KEY, 'system')
 
 
 def set_language(code: str) -> None:
     """Persist the UI language *code*. Takes effect on next start."""
-    _settings().setValue(_SETTINGS_KEY, code)
+    open_gui_settings().setValue(_SETTINGS_KEY, code)
 
 
 def _resolve_locale(code: str) -> QLocale:
