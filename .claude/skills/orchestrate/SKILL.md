@@ -36,11 +36,15 @@ use this skill for the small tickets without dependencies.
 6. **Maintainer decisions are not taken.** A decision that docs/agents.md section 6 reserves for the
    maintainer goes into the ticket and into "Open questions for the maintainer" in `plan/STATUS.md`; the
    agent continues with everything that does not depend on it. If the user is present, the orchestrator asks
-   them right away.
+   them right away. A question carries what the user needs to decide in one go: the options, their
+   consequences for students and for the code, and the facts behind them (for example the support end of
+   a Python or Moodle version), checked before asking, not after.
 7. **No working around blocks.** If Claude Code's permission check blocks an action, the agent does not
    try another way but reports it. The orchestrator puts it before the user. An agent cannot pass on
    permissions, not even "the user allowed it", unless the user said so in this session.
-8. **Fable as an expert opinion, not as a duty.** On contested questions (architecture, Moodle behaviour,
+8. **Issues close only after a release.** Commits may name an issue as `(#262)`, never with a closing
+   keyword (`fixes`, `closes`, `resolves`), because GitHub would close it as soon as the user pushes.
+9. **Fable as an expert opinion, not as a duty.** On contested questions (architecture, Moodle behaviour,
    security, the cause of a bug) an agent may ask a subagent with `model: "fable"` for a second opinion.
    It is not required, because the Fable quota is limited. The report always says whether Fable was asked
    and what it said.
@@ -59,8 +63,9 @@ Stop and tell the user if one of these fails:
   there); `git switch main` first.
 
 `plan/` is its own local git repository (plan/README.md). Commit it before the run and after every change
-the orchestrator makes there (`git -C plan add -A && git -C plan commit -m "..."`), so a bad overwrite can
-be undone.
+the orchestrator makes there, so a bad overwrite can be undone. Stage only the files you changed, by path
+(`git -C plan add STATUS.md tickets/T-xxx-*.md && git -C plan commit -m "..."`); `add -A` would take
+other agents' half finished edits along.
 
 ### 1. Choose the order
 
@@ -102,9 +107,14 @@ Then a **fresh** agent runs `ticket-review`, with the brief from [briefs.md](bri
 the code, never the orchestrator's opinion. From round 2 on, it reviews the changes since the last reviewed
 commit plus the open and rejected findings, not the whole branch again.
 
-The result goes unchanged to the implementer (SendMessage). The implementer fixes each finding or rejects
-it with an argument. The next reviewer gets the rejections, so it brings a finding back only with a
-counter argument.
+The reviewer writes its result to `log/reviews/<T-xxx>-round-<n>.md` and reports only the path and the
+verdict. The orchestrator passes the path to the implementer (SendMessage) instead of copying the text,
+so the findings arrive unchanged. The implementer fixes each finding or rejects it with an argument. The
+next reviewer gets the rejections, so it brings a finding back only with a counter argument.
+
+For a ticket that touches Moodle behaviour (a content provider, requests, login, what a sync downloads),
+the check against the real local Moodle (skill `moodle-check`) is done before the last review round, and
+the reviewer gets its result.
 
 Rounds count **per ticket**:
 
@@ -113,16 +123,22 @@ Rounds count **per ticket**:
 | Implementer fixed findings, the review had Blocker or Important | next round |
 | The review had only Notes | implementer works them off, no further round |
 | All findings rejected with arguments | no further round |
-| 3 rounds reached (1 for small tickets such as T-024, T-032, T-052) | stop for this ticket; open findings go into the ticket log and the report |
+| 3 rounds reached | the implementer fixes the open findings; the orchestrator checks the diff against each finding and merges; if the fixes are large (new logic, new files, more than a few lines per finding), one extra round with a fresh reviewer first |
 | Feedback from the user leads to changes | a new series of up to 3 rounds for the changes since then |
+
+Small tickets (for example T-024, T-032, T-052) get one round, unless the change creates a new module
+or touches user data (downloaded files, the config, the database); then the normal limit holds. The
+heaviest bug often sits in a fix of a review finding, so do not cut rounds where data is at stake.
+
+The report names every fix that only the orchestrator checked, without an independent reviewer.
 
 The orchestrator keeps a table with ticket, branch, round and state and shows it to the user on every
 change.
 
 ### 4. Merge
 
-A ticket is merged when the review loop is over, no Blocker or Important finding is open (fixed, or
-rejected with an argument in the ticket log), all acceptance boxes and the Definition of Done
+A ticket is merged when the review loop is over, no Blocker or Important finding is open (fixed and
+checked, or rejected with an argument in the ticket log), all acceptance boxes and the Definition of Done
 (docs/agents.md section 7) are met, and the implementer reports a green gate. Otherwise it stays on its
 branch and the reason goes into the ticket log and STATUS.md.
 
@@ -151,7 +167,17 @@ Then, per ticket:
 
 Only then the next merge. The user pushes `main`; the orchestrator never does.
 
-### 5. Context and successors
+### 5. Requests during the run
+
+When the user asks for more work while the run is going (a bug, an issue, a dependency alert):
+
+1. Write a ticket file for it (next free number, same format) and add it to `plan/ticket-index.md`, unless
+   it clearly belongs to a running ticket; then pass it to that implementer.
+2. Compare the files it will touch with the running tickets (step 1). If it overlaps, it waits for that
+   merge; otherwise it starts like any other ticket (step 2).
+3. Tell the user where it was queued and add it to the table.
+
+### 6. Context and successors
 
 If an agent reports that its context runs short, or it is no longer reachable after a session restart, a
 fresh agent takes over with the implementer brief and the state from the ticket log and `git log`. It also
@@ -161,15 +187,16 @@ gets its predecessor's transcript to fall back on:
 
 Search that file only with `grep` or `jq`, never read it whole.
 
-### 6. Usage limits
+### 7. Usage limits
 
 Parallel agents and review rounds use up the 5 hour window fast; start fewer agents rather than more.
 When an agent stops because of the limit, note its ticket and state and continue it (SendMessage) after
 the reset instead of starting a new one.
 
-### 7. Report
+### 8. Report
 
-At the end, and when the user asks: the table from step 3, merged tickets with their merge commit,
+At the end, and when the user asks: the table from step 3, fixes checked only by the orchestrator,
+merged tickets with their merge commit,
 tickets left on their branch with the reason, new tickets created, open questions for the maintainer,
 whether Fable was asked and what it said, and the reminder that nothing was pushed.
 

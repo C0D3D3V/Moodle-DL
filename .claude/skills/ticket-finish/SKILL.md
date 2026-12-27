@@ -77,7 +77,8 @@ Check with `git diff main...HEAD --stat` and the ticket:
   entry into your report instead; the orchestrator writes the dev log.
 
 Fix gaps directly and commit. Changes in `plan/` are committed in its own local repository
-(`git -C plan add -A && git -C plan commit -m "T-<n>: ..."`, plan/README.md).
+(`git -C plan add tickets/T-<n>-*.md && git -C plan commit -m "T-<n>: ..."`, plan/README.md). Stage only
+your own files by path, never `add -A`: other agents may have half finished edits there.
 
 ## Step 4: Review in a fresh context
 

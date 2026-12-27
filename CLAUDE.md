@@ -20,7 +20,9 @@ don't have them.
    rules list the decision as the maintainer's.
 4. Before you stop, append to `log/devlog.md` (what landed, what's still open) and update
    `plan/STATUS.md` (under the `orchestrate` skill only the orchestrator writes both). `plan/` is its own
-   local git repository: commit your changes there (`git -C plan add -A && git -C plan commit -m "..."`). Sessions end abruptly; the dev log plus a green tree is how the next agent picks up.
+   local git repository: commit your changes there, only your own files by path
+   (`git -C plan add <your files> && git -C plan commit -m "..."`). Sessions end abruptly; the dev log
+   plus a green tree is how the next agent picks up.
 
 ## Non-negotiables
 

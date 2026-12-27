@@ -20,9 +20,10 @@ rule it breaks.
 
 1. Read the ticket in `plan/tickets/T-xxx-*.md`: Problem, Direction, Acceptance, Decision, Questions for
    the maintainer and Log. `plan/` lives in the main checkout; in a worktree it is a symlink to it.
-2. Read the GitHub issues the ticket names, with all comments (`gh issue view <n> --comments`, read only).
-   Users often describe the real need better than the ticket. If `gh` is blocked, say so under "Not
-   checked" and continue.
+2. Read the GitHub issues the ticket names, with all comments, read only: `gh issue view <n> --comments`,
+   or if gh is not logged in the public API
+   (`curl -s https://api.github.com/repos/C0D3D3V/Moodle-DL/issues/<n>/comments`). Users often describe
+   the real need better than the ticket. If both are blocked, say so under "Not checked" and continue.
 3. Read the rows of `docs/gaps.md` and `docs/coverage.md` the ticket moves, and the matching section of
    `docs/architecture.md`.
 4. Read the Definition of Done in `docs/agents.md` section 7 and the provider checklist in

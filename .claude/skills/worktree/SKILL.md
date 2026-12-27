@@ -58,6 +58,8 @@ worktree.sh rm <name|path> [--force]    # remove the worktree; the branch stays
   worktree. Afterwards it still works from any checkout with `--instance t-035`.
 - **Every shell starts in the main checkout** for subagents. Prefix commands with `cd <worktree> &&` or use
   `git -C <worktree>`, and check the branch before every commit.
+- **Never `git stash`.** The stash is shared by all worktrees of the repository; a `stash pop` in one
+  worktree can take another agent's changes.
 - Never kill processes you did not start. Stop only your own, by PID.
 
 ## Claude Code with `-w`

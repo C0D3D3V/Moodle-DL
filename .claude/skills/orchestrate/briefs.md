@@ -17,10 +17,15 @@ ticket is ready to merge. An orchestrator coordinates several agents like you.
   `cd <worktree> &&` or use `git -C <worktree>`. Before every commit check that `git rev-parse
   --show-toplevel` is your worktree and `git branch --show-current` is <branch>. Never commit on main.
 - Never kill processes by pattern (no pkill -f, no killall); stop only your own, by PID.
+- Never use `git stash`: the stash is shared by all worktrees, so you would take or drop another agent's
+  work. Commit or keep changes in your worktree instead.
+- Temporary files only in your own folder <scratchpad>/<t-xxx>/implementer/; other agents use the same
+  scratchpad.
 - Read AGENTS.md, CLAUDE.md, docs/code-guidelines.md, docs/agents.md part 2 and docs/testing.md and
   follow them. Then your ticket plan/tickets/<T-xxx>-*.md, the GitHub issues it names with all comments
-  (gh issue view <n> --comments, read only), the matching section of docs/architecture.md, and the code
-  and tests you will touch.
+  (read only: `gh issue view <n> --comments`, or if gh is not logged in the public API,
+  `curl -s https://api.github.com/repos/C0D3D3V/Moodle-DL/issues/<n>` and `.../issues/<n>/comments`), the
+  matching section of docs/architecture.md, and the code and tests you will touch.
 - Work loop: plan/execution-plan.md section 7.
 - <Overlaps with other running tickets: which files to leave alone or edit only surgically>
 - <Later tickets that should reuse what you build>
@@ -35,10 +40,16 @@ ticket is ready to merge. An orchestrator coordinates several agents like you.
   everything that does not depend on them.
 - You may start subagents. On contested questions (architecture, Moodle behaviour, security, the cause
   of a bug) you may ask a subagent with model "fable" for a second opinion. It is not required.
-- Write only your own ticket file in plan/. Do not edit plan/STATUS.md, plan/ticket-index.md or
-  log/devlog.md and do not create ticket files; put proposals and follow up work into your report.
-- Git as in AGENTS.md section 6: small green commits on your branch as "T-<n>: <what changed>". Do not
-  merge into main; the orchestrator does that. Never push. If a permission check blocks something, do not
+- Write only your own ticket file in plan/ and commit it there by path
+  (git -C plan add tickets/<T-xxx>-*.md && git -C plan commit -m "<T-xxx>: ..."), never with add -A. Do not
+  edit plan/STATUS.md, plan/ticket-index.md or log/devlog.md and do not create ticket files; put
+  proposals and follow up work into your report.
+- If the ticket touches Moodle behaviour, check it against your worktree's local Moodle with the
+  moodle-check skill before you report it ready for the last review round. <Name the one agent that may
+  use the Playwright MCP browser, or: do not use the Playwright MCP browser.>
+- Git as in AGENTS.md section 6: small green commits on your branch as "T-<n>: <what changed>". Name a
+  GitHub issue as "(#262)", never with "fixes", "closes" or "resolves". Do not merge into main; the
+  orchestrator does that. Never push. If a permission check blocks something, do not
   work around it; report it.
 
 ## Finish
@@ -46,8 +57,8 @@ Run the ticket-finish skill with --orchestrated (no review, no merge; the orches
 
 Report to the orchestrator: branch and last commit, what was implemented, deviations from the ticket,
 open questions for the maintainer, proposals for follow up work (not created), the gate result, whether
-you asked Fable and what it said. Afterwards you receive reviews by message: fix each finding or reject it
-with an argument, and name the rejections clearly. Small new work that clearly belongs to the ticket goes
+you asked Fable and what it said. Afterwards you receive the path of each review file by message: read it,
+fix each finding or reject it with an argument, and name the rejections clearly. Small new work that clearly belongs to the ticket goes
 into the ticket; everything else is only a proposal.
 ```
 
@@ -67,6 +78,11 @@ goal is done in the ticket, not postponed to a new ticket.
   <From round 2: the last reviewed commit was <sha>; review git diff <sha>..HEAD and the open findings
   below, and the rest of the branch only where the new changes touch it.>
 - Your shell starts in the main checkout on every call: prefix every command with `cd <worktree> &&`.
+- Never use `git stash` (shared by all worktrees). Temporary files only in
+  <scratchpad>/<t-xxx>/review-<n>/.
+- GitHub issues: `gh issue view <n> --comments`, or if gh is not logged in
+  `curl -s https://api.github.com/repos/C0D3D3V/Moodle-DL/issues/<n>` and `.../issues/<n>/comments`.
+- <For a ticket with Moodle behaviour: result of the moodle-check run: ...>
 - <Only for a partial review: review only <part>; <other parts> are done and not reviewed. Relevant
   commits: ...>
 - Ticket and context: plan/tickets/<T-xxx>-*.md, the GitHub issues it names, AGENTS.md, CLAUDE.md,
@@ -77,11 +93,13 @@ goal is done in the ticket, not postponed to a new ticket.
 - Gates according to the implementer: <state>.
 - This is an orchestrated run: plan/STATUS.md, log/devlog.md and the merge are the orchestrator's job and
   are no findings.
-- You change nothing: no edit, no commit, no merge, no change in plan/ or log/. You may run the gates and
+- You change nothing: no edit, no commit, no merge, no change in plan/ or log/ apart from your review
+  file. You may run the gates and
   tests. Never kill processes by pattern (no pkill -f, no killall); if you start a process yourself, stop
   only that one, by PID.
 
-Result: a prioritised list of findings, each with file and line, what is wrong, why, a fix with its effort,
-and whether it belongs to this ticket. New work outside the ticket separately, only as a proposal. No
-praise, no summary of the change.
+Result: write a prioritised list of findings to log/reviews/<T-xxx>-round-<n>.md (the only file you write),
+each with file and line, what is wrong, why, a fix with its effort, and whether it belongs to this ticket.
+New work outside the ticket separately, only as a proposal. No praise, no summary of the change. Report
+back only the path, the verdict and the number of findings per weight.
 ```
