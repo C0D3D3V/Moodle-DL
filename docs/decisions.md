@@ -4,11 +4,20 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: The GUI ends its background threads in one place
+
+Qt aborts the process when a `QThread` is destroyed while it runs. So `AsyncWorker` keeps every running worker
+referenced, and only `gui_main` waits for them after the window is closed: first for a normal end, then for
+the cancelled coroutines, which delete their unfinished files. A thread in blocking code can still run then, and
+the process ends with `os._exit`. This rules out waiting in pages and dialogs, `QThread.terminate`, which can stop
+in the middle of a write to the database, and waiting without a limit for a Moodle that does not answer.
+
 ## 2026-12-27: Saved pages and descriptions keep the line ends of Moodle
 
-The text is written as Moodle sends it, on every platform. Windows does not get its own line ends, because
+A saved page is written as Moodle sends it, on every platform. A description is Markdown, whose line breaks
+are `\n`, and only code blocks keep the line ends of Moodle. Windows does not get its own line ends, because
 the conversion doubled the line ends Moodle already sends and gave different files for the same course.
-Files that are already saved stay as they are. This rules out text files without `newline=''` for content
+Files that are already saved stay as they are, so an archive on Windows can hold both kinds. This rules out text files without `newline=''` for content
 of Moodle.
 
 ## 2026-12-27: Saved pages lead to the downloaded files

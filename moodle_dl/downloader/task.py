@@ -168,6 +168,13 @@ class Task:
             self._created_files.remove(path)
             PT.remove_file(path)
 
+    def _remove_unfinished_files(self) -> None:
+        for path in list(self._created_files):
+            try:
+                self._remove_created_file(path)
+            except OSError as err:
+                logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+
     def rename_old_file(self) -> bool:
         """
         Try to rename an existing modified file. Add the extension '_old' to the filename if possible.
@@ -726,7 +733,7 @@ class Task:
             self._remove_created_file(self.file.saved_to)
             return
 
-        await self._write_text_with_line_ends_of_moodle(md_content)
+        await self._write_text_unchanged(md_content)
 
     async def create_html_file(self):
         "Create a HTML file"
@@ -741,9 +748,9 @@ class Task:
             self._remove_created_file(self.file.saved_to)
             return
 
-        await self._write_text_with_line_ends_of_moodle(html_content)
+        await self._write_text_unchanged(html_content)
 
-    async def _write_text_with_line_ends_of_moodle(self, text: str) -> None:
+    async def _write_text_unchanged(self, text: str) -> None:
         # Without newline='' Windows writes every \r\n as \r\r\n.
         async with aiofiles.open(self.file.saved_to, 'w', encoding='utf-8', newline='') as text_file:
             await text_file.write(text)
@@ -859,6 +866,9 @@ class Task:
             logging.debug('[%d] Download finished', self.task_id)
             self.report_success()
             return True
+        except asyncio.CancelledError:
+            self._remove_unfinished_files()
+            raise
         except Exception as dl_err:
             self.status.error = dl_err
 
@@ -881,11 +891,7 @@ class Task:
 
             # TODO: Do this in the error handlers of download functions
             # TODO: See download_url; remove only if not recoverable
-            for path in list(self._created_files):
-                try:
-                    self._remove_created_file(path)
-                except OSError as err:
-                    logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+            self._remove_unfinished_files()
             self.report_received_bytes(-self.status.bytes_downloaded)
             self.report_failure()
 
@@ -1017,6 +1023,12 @@ class Task:
 
                         logging.debug('[%d] Successfully downloaded %s', self.task_id, dest_path)
                         break
+
+                    except asyncio.CancelledError:
+                        # Windows does not delete an open file.
+                        if file_obj is not None:
+                            await file_obj.close()
+                        raise
 
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError) as err:
                         if done_tries == 0:

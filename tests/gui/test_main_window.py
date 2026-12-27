@@ -34,8 +34,8 @@ def isolated_qt_settings():
     "Keep QSettings (window geometry, language) out of the developer's real profile, and end all threads of the test."
     QStandardPaths.setTestModeEnabled(True)
     yield
-    assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
     QStandardPaths.setTestModeEnabled(False)
+    assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
 
 
 @pytest.fixture
