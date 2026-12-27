@@ -594,3 +594,48 @@ def test_many_notes_are_compared_quickly(configured):
     # It takes less than a second. Comparing each note with each file takes more than half a minute.
     assert time.monotonic() - start < 15
     assert len(changes[0].files) == 5000
+
+
+@pytest.mark.parametrize('missing_group', ['A', 'B'])
+def test_second_event_with_the_same_time_and_name_arrives_after_a_kill_between_them(
+    workdir, fake_moodle, missing_group
+):
+    configured = load_configured(workdir, fake_moodle, download_calendars=True)
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [])])
+    groups = ['B', 'A'] if missing_group == 'A' else ['A', 'B']
+    fake_moodle.ws['core_calendar_get_calendar_events'] = {
+        'events': [
+            {'name': 'Exam', 'description': f'group {n}', 'courseid': 101, 'timestart': CREATED, 'timemodified': 1}
+            for n in groups
+        ]
+    }
+    kill_after_one = 'save = StateRecorder.save_file\ndef save_one(*args):\n    save(*args); kill()\n'
+    run_cli('--path', str(workdir), prepare=KILL + kill_after_one + 'StateRecorder.save_file = save_one')
+    assert len(notes(configured)) == 1
+
+    sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert changes == []
+    assert notes(configured) == []
+    entries = changed_files(StateRecorder(*configured).get_stored_files())
+    saved_groups = [re.search('group .', Path(entry.saved_to).read_text('utf-8'))[0] for entry in entries]
+    assert sorted(saved_groups) == ['group A', 'group B']
+
+
+@pytest.mark.parametrize('field', ['fileurl', 'type'])
+@pytest.mark.parametrize('value', [['x'], {'x': 1}])
+def test_wrongly_typed_answer_of_another_activity_costs_one_file(workdir, fake_moodle, configured, field, value):
+    forum = Forum(fake_moodle, 1)
+    fake_moodle.file_errors[forum.attachment(1)] = unreadable_file_error('1.pdf')
+    sync(*configured)
+    fake_moodle.file_errors.clear()
+    url = fake_moodle.add_file('42/mod_resource/content/1/a.pdf', PDF)
+    module = resource_module(501, 'A', url, 'a.pdf', len(PDF), 1)
+    module['contents'][0][field] = value
+    fake_moodle.course_contents[101][0]['modules'].append(module)
+
+    _, failed = sync(*configured)
+
+    assert [task.file.content_filename for task in failed] == ['a.pdf']
+    assert '1.pdf' in names(workdir)

@@ -68,7 +68,7 @@ new files of forums and calendars, also the texts, and forgets each one in the t
 adds what is left. Reading the whole forum again instead would cost many requests, in each run if one file never
 arrives. If Moodle does not have a noted file, it is asked for again after a week. A file that fails for another reason is
 reported in every run, like the files of all other activities. A note is only used for the site that is configured now,
-because the token must not reach another one.
+because the token must not reach another one. The same holds for saved error messages of files that Moodle does not list.
 
 ## 2026-12-27: CI tests macOS only on main
 

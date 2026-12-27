@@ -39,8 +39,13 @@ def add_pending_files(
     skipped_files = 0
     for pending in pending_files:
         file = pending.file
-        listed_file = listed_file_of[file.pending_id] or listed_files.take(pending.course_id, file)
-        if listed_file is not None:
+        listed_file = listed_file_of[file.pending_id]
+        # Two events with the same time and name look like one that is stored. Only the note tells that one is missing.
+        is_missing_event = (
+            listed_file is not None and file.content_type == 'html' and id(listed_file) not in ids_of_changed_files
+        )
+        listed_file = listed_file or listed_files.take(pending.course_id, file)
+        if listed_file is not None and not is_missing_event:
             if id(listed_file) in ids_of_changed_files:
                 # What Moodle lists now is newer.
                 listed_file.pending_id = file.pending_id
@@ -93,7 +98,12 @@ def _is_wanted(file: File, config: ConfigHelper) -> bool:
     return config.get_download_forums()
 
 
-def _key(file: File) -> tuple:
+def _key(file: File) -> tuple[str, ...]:
+    # str(), because Moodle can send values of any type
+    return tuple(str(value) for value in _identify(file))
+
+
+def _identify(file: File) -> tuple:
     moodle_file = parse_pluginfile_url(file.content_fileurl)
     if moodle_file is not None and file.content_type != 'description-url':
         # Without the site, because its address can change, and without the folder, because it contains the subject of

@@ -361,7 +361,7 @@ class StateRecorder:
                 try:
                     pending_files.append(self._load_pending_file(cursor, row))
                 except (ValueError, TypeError, KeyError) as err:
-                    logging.warning('The note of a file that did not arrive is damaged and removed: %r', err)
+                    logging.warning('Removed a damaged note of a missing file in course %s: %r', row['course_id'], err)
                     cursor.execute('DELETE FROM pending_files WHERE pending_id = ?;', (row['pending_id'],))
             return pending_files
 

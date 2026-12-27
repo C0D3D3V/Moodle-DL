@@ -67,6 +67,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   files are replaced, but HTML pages saved under the name of a file are not recognised, and neither are new messages
   that an older version saves after the archive was searched once. Attachments and pictures of old forum posts that
   an older version failed to download, or never downloaded, are still missing in its archives (T-074).
+  If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability
