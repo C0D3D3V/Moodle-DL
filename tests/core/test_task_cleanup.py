@@ -1,6 +1,9 @@
 """A failed task deletes only files it created itself."""
 
 import asyncio
+import errno
+import os
+import sqlite3
 import threading
 
 import aiofiles.threadpool
@@ -9,6 +12,7 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Response
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader import task as task_module
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.moodle_service import MoodleService
@@ -55,24 +59,24 @@ def test_failed_download_leaves_no_incomplete_file(workdir, fake_moodle):
     assert changed_files(StateRecorder(config, opts).get_stored_files()) == []
 
 
-def test_moved_file_is_not_deleted_by_a_later_error(workdir, fake_moodle, monkeypatch):
+def test_moved_file_is_back_at_its_old_path_after_an_error(workdir, fake_moodle, monkeypatch):
     url = fake_moodle.add_file('42/mod_resource/content/1/notes.pdf', PDF)
     module = resource_module(501, 'Notes', url, 'notes.pdf', len(PDF), 1)
     add_module(fake_moodle, module)
     config, opts = load_configured(workdir, fake_moodle)
     sync(config, opts)
     add_module(fake_moodle, module, section_name='Introduction')
-    move_old_file = Task.move_old_file
 
-    def fail_after_the_move(task):
-        move_old_file(task)
-        raise OSError('database is locked')
+    def fail(*_):
+        raise sqlite3.OperationalError('database is locked')
 
-    monkeypatch.setattr(Task, 'move_old_file', fail_after_the_move)
+    monkeypatch.setattr(StateRecorder, 'move_file', fail)
 
-    sync(config, opts)
+    _, failed = sync(config, opts)
 
-    (notes,) = workdir.rglob('notes.pdf')
+    assert len(failed) == 1
+    (notes,) = workdir.rglob('notes*.pdf')
+    assert notes.parent.name == 'Week 1'
     assert notes.read_bytes() == PDF
 
 
@@ -165,6 +169,37 @@ def test_cancelled_download_closes_and_deletes_its_file(
     assert was_closed == [True]
     assert [path for path in (workdir / 'Linear Algebra').rglob('*') if path.is_file()] == []
     assert changed_files(StateRecorder(config, opts).get_stored_files()) == []
+
+
+def test_cancelled_move_to_another_drive_keeps_the_old_file(workdir, fake_moodle, monkeypatch):
+    content = PDF * 200_000
+    url = fake_moodle.add_file('42/mod_resource/content/1/notes.pdf', content)
+    module = resource_module(501, 'Notes', url, 'notes.pdf', len(content), 1)
+    add_module(fake_moodle, module)
+    config, opts = load_configured(workdir, fake_moodle)
+    sync(config, opts)
+    add_module(fake_moodle, module, section_name='Introduction')
+    has_started = threading.Event()
+    copy_to_disk = task_module._copy_to_disk
+
+    def is_another_drive(*_):
+        raise OSError(errno.EXDEV, 'Invalid cross-device link')
+
+    def copy_until_cancelled(source, target, should_stop):
+        has_started.set()
+        assert should_stop.wait(30)
+        copy_to_disk(source, target, should_stop)
+
+    monkeypatch.setattr(os, 'replace', is_another_drive)
+    monkeypatch.setattr(task_module, '_copy_to_disk', copy_until_cancelled)
+
+    asyncio.run(cancel_download(config, opts, lambda _service: has_started.is_set()))
+
+    (notes,) = workdir.rglob('notes*.pdf')
+    assert notes.parent.name == 'Week 1'
+    assert notes.read_bytes() == content
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert stored.saved_to == str(notes)
 
 
 def test_skipped_video_stops_yt_dlp(workdir, fake_moodle, monkeypatch):

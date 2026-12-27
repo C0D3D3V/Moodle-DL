@@ -2,6 +2,7 @@ import base64
 import collections
 import contextlib
 import email.utils
+import errno
 import getpass
 import html
 import http
@@ -461,6 +462,9 @@ class PathTools:
 
     ELLIPSIS = '…'
 
+    # Lets Windows open paths with more than 260 characters
+    LONG_PATH_PREFIX = '\\\\?\\'
+
     @staticmethod
     def to_valid_name(name: str, is_file: bool, max_length: int = MAX_NAME_LENGTH) -> str:
         """
@@ -716,8 +720,13 @@ class PathTools:
         # http://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx)
         if os.name == 'nt' or sys.platform in ['win32', 'cygwin']:
             abs_file_path = cls.get_abs_path(path)
-            path = '\\\\?\\' + abs_file_path
+            path = cls.LONG_PATH_PREFIX + abs_file_path
         return path
+
+    @classmethod
+    def absolute_path(cls, path: str) -> str:
+        # The database keeps the paths of runs with and without --max-path-length-workaround.
+        return os.path.abspath(path.removeprefix(cls.LONG_PATH_PREFIX))
 
     @staticmethod
     def get_user_config_directory():
@@ -777,18 +786,17 @@ class PathTools:
             config_dir.mkdir(parents=True, exist_ok=True)
         return str(config_dir)
 
-    @staticmethod
-    def get_unused_filename(destination: str, filename: str, file_extension: str, start_clear=True):
-        count = 0
-        if start_clear:
-            new_file_path = str(Path(destination) / f'{filename}.{file_extension}')
-        else:
-            new_file_path = str(Path(destination) / f'{filename}_{count:02d}.{file_extension}')
-        while os.path.exists(new_file_path):
-            count += 1
-            new_file_path = str(Path(destination) / f'{filename}_{count:02d}.{file_extension}')
+    @classmethod
+    def get_path_as_saved(cls, file_path: str) -> str:
+        "A file without an extension is saved with a dot at the end."
+        destination, filename, file_extension = cls.get_path_parts(file_path)
+        return str(Path(destination) / f'{filename}.{file_extension}')
 
-        return new_file_path
+    @classmethod
+    def get_numbered_path(cls, file_path: str, number: int) -> str:
+        "The name a file gets if the names with smaller numbers are taken."
+        destination, filename, file_extension = cls.get_path_parts(file_path)
+        return str(Path(destination) / f'{filename}_{number:02d}.{file_extension}')
 
     @staticmethod
     def get_path_parts(file_path: str) -> PathParts:
@@ -802,13 +810,28 @@ class PathTools:
         return PathParts(destination, filename, file_extension)
 
     @classmethod
-    def get_unused_file_path(cls, file_path: str, start_clear=True):
-        destination, filename, file_extension = cls.get_path_parts(file_path)
-        return cls.get_unused_filename(destination, filename, file_extension, start_clear)
+    def get_unused_file_path(cls, file_path: str) -> str:
+        unused_path = cls.get_path_as_saved(file_path)
+        number = 0
+        while os.path.exists(unused_path):
+            number += 1
+            unused_path = cls.get_numbered_path(file_path, number)
+        return unused_path
 
     @classmethod
     def touch_file(cls, file_path: str):
         open(file_path, 'a', encoding='utf-8').close()
+
+    @staticmethod
+    def flush_to_disk(file: io.IOBase):
+        "Afterwards a power failure can not leave an empty file, if the drive supports it."
+        file.flush()
+        try:
+            os.fsync(file.fileno())
+        except OSError as err:
+            # Some network drives do not support it.
+            if err.errno not in (errno.EINVAL, errno.ENOTSUP):
+                raise
 
     @staticmethod
     def get_file_exts(filename: str) -> (str, str):
