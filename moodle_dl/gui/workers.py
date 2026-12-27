@@ -1,6 +1,8 @@
 import asyncio
 import logging
+import time
 import traceback
+from typing import ClassVar
 
 from PySide6.QtCore import QThread, Signal
 
@@ -17,6 +19,26 @@ class AsyncWorker(QThread):
     """Base class for workers that run asyncio coroutines in a dedicated thread."""
 
     error_occurred = Signal(str)
+
+    # Qt aborts the process when a QThread is destroyed while it runs, so its owner must not hold the only reference.
+    _running: ClassVar[set['AsyncWorker']] = set()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.finished.connect(self._on_finished)
+
+    def start(self) -> None:
+        self._running.add(self)
+        super().start()
+
+    def _on_finished(self) -> None:
+        self._running.discard(self)
+
+    @classmethod
+    def wait_for_running(cls, timeout_seconds: float) -> bool:
+        "@return: False if a worker still runs after the timeout."
+        deadline = time.monotonic() + timeout_seconds
+        return all(worker.wait(max(0, int((deadline - time.monotonic()) * 1000))) for worker in list(cls._running))
 
     def run(self) -> None:
         loop = asyncio.new_event_loop()

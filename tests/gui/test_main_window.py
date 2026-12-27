@@ -18,6 +18,7 @@ from moodle_dl.config import view_logging_option  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
 from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import load_configured, make_opts, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
@@ -30,9 +31,10 @@ WAIT_MS = 30_000
 
 @pytest.fixture(autouse=True)
 def isolated_qt_settings():
-    "Keep QSettings (window geometry, language) out of the developer's real profile."
+    "Keep QSettings (window geometry, language) out of the developer's real profile, and end all threads of the test."
     QStandardPaths.setTestModeEnabled(True)
     yield
+    assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
     QStandardPaths.setTestModeEnabled(False)
 
 
