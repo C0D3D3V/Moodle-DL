@@ -1,0 +1,26 @@
+name: Dependency audit
+
+# A scheduled run finds new advisories for an unchanged lock file.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  push:
+    paths: [pyproject.toml, uv.lock, .github/workflows/audit.yml]
+  pull_request:
+    paths: [pyproject.toml, uv.lock, .github/workflows/audit.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    name: Known vulnerabilities in uv.lock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          # `uv audit` is experimental and can change between versions.
+          version: "0.14.0"
+      - run: uv audit --frozen

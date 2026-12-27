@@ -2,8 +2,8 @@
 
 import os
 import sys
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable, List
 
 from moodle_dl.utils import PathTools as PT
 
@@ -44,7 +44,7 @@ def reuse_folders_cut_longer(storage_path: str, path: str, names_cleaned_twice: 
     return str(result)
 
 
-def _folder_names(parent: Path) -> List[str]:
+def _folder_names(parent: Path) -> list[str]:
     "@return: The folders in parent, or nothing if parent can not be read."
     try:
         with os.scandir(parent) as entries:

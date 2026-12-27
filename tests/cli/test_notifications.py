@@ -18,7 +18,7 @@ TELEGRAM_IS_DOWN = (
     f'TelegramShooter.API_URL = {UNREACHABLE!r}'
 )
 
-SENTRY_DSN = 'http://public@127.0.0.1:1/1'
+SENTRY_DSN = 'http://public@sentry.invalid/1'
 PRINT_SENTRY_EVENTS = (
     'import sentry_sdk.transport\n'
     'sentry_sdk.transport.HttpTransport.capture_envelope = '
@@ -231,6 +231,29 @@ def test_sentry_events_contain_no_autologin_key(run_with_channels, fake_moodle):
     assert fake_moodle.calls_of('tool_mobile_get_autologin_key')
     assert '"exception"' in result.stdout
     assert 'fakeautologinkey' not in result.stdout
+
+
+@pytest.mark.parametrize('dsn', [42, True, {'dsn': 'value'}, 'no dsn'])
+def test_an_unusable_sentry_dsn_is_reported_and_the_run_goes_on(run_with_channels, dsn):
+    result = run_with_channels(sentry_dsn=dsn)
+
+    assert result.returncode == 0, result.stderr
+    assert 'The option "sentry_dsn" in config.json' in result.stderr
+
+
+def test_skipped_cookie_lines_reach_neither_the_log_nor_sentry(run_with_channels, fake_moodle, workdir):
+    fake_moodle.files.clear()
+    (workdir / 'Cookies.txt').write_text(
+        '# Netscape HTTP Cookie File\nexample.org\tFALSE\t/\tMissingFields\tfakecookievalue\n'
+        'example.org\tFALSE\t/\tTRUE\tfakecookievalue\tInvalidDate\tfakecookievalue\n'
+    )
+
+    result = run_with_channels('--verbose', prepare=PRINT_SENTRY_EVENTS, sentry_dsn=SENTRY_DSN)
+
+    assert 'Error while trying to download file' in result.stdout
+    assert 'Skipping line 2 of the cookie file' in result.stdout
+    assert 'Skipping line 3 of the cookie file' in result.stderr
+    assert 'fakecookievalue' not in result.stdout + result.stderr
 
 
 def test_the_xmpp_library_never_prints_what_it_sends(monkeypatch):

@@ -1,7 +1,6 @@
 import asyncio
 import json
 import math
-from typing import Dict, List
 
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import Course
@@ -39,7 +38,7 @@ class CoreHandler:
         self.version = version
         return userid, version
 
-    def fetch_courses(self, userid: str) -> List[Course]:
+    def fetch_courses(self, userid: str) -> list[Course]:
         """
         Queries the Moodle system for all courses the user
         is enrolled in.
@@ -56,7 +55,7 @@ class CoreHandler:
             # We could also extract here the course summary and intro files
         return results
 
-    def fetch_all_visible_courses(self, log_all_courses_to: str = None) -> List[Course]:
+    def fetch_all_visible_courses(self, log_all_courses_to: str = None) -> list[Course]:
         """
         Queries the Moodle system for all courses available on the system and returns:
         @return: A list of all visible courses
@@ -76,7 +75,7 @@ class CoreHandler:
                 results.append(Course(course.get('id', 0), course.get('fullname', '')))
         return results
 
-    def fetch_courses_info(self, course_ids: List[int]) -> List[Course]:
+    def fetch_courses_info(self, course_ids: list[int]) -> list[Course]:
         """
         Queries the Moodle system for info about courses in a list.
         @param course_ids: A list of courses ids
@@ -99,7 +98,7 @@ class CoreHandler:
             # We could also extract here the course summary and intro files
         return results
 
-    def fetch_sections(self, course_id: int) -> List[Dict]:
+    def fetch_sections(self, course_id: int) -> list[dict]:
         """
         Fetches the Sections List for a course from the Moodle system
         @param course_id: The id of the requested course.
@@ -122,7 +121,7 @@ class CoreHandler:
 
         return sections
 
-    async def async_load_core_contents(self, courses: List[Course]) -> Dict[int, List[Dict]]:
+    async def async_load_core_contents(self, courses: list[Course]) -> dict[int, list[dict]]:
         """
         Loads all course core structures for every given course
         @param entries: List of all section entries, indexed by course id
@@ -161,6 +160,6 @@ class CoreHandler:
             result[course.id] = cores[idx]
         return result
 
-    async def async_load_course_core(self, course: Course) -> List[Dict]:
+    async def async_load_course_core(self, course: Course) -> list[dict]:
         data = {'courseid': course.id}
         return await self.client.async_post('core_course_get_contents', data)

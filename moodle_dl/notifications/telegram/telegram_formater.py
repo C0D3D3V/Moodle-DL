@@ -1,5 +1,4 @@
 import re
-from typing import List
 
 import html2text
 
@@ -10,7 +9,7 @@ from moodle_dl.utils import PathTools as PT
 
 class TelegramFormater:
     @staticmethod
-    def append_with_limit(new_line: str, one_msg_content: str, msg_list: List[str], limit: int = 4096):
+    def append_with_limit(new_line: str, one_msg_content: str, msg_list: list[str], limit: int = 4096):
         """Appends a new line to a message string,
         if the string is to long it ist appended to the message list.
         Returns the new message string.
@@ -41,7 +40,7 @@ class TelegramFormater:
         return '<b>' + string + '</b>'
 
     @classmethod
-    def create_full_moodle_diff_messages(cls, changed_courses: List[Course]) -> List[str]:
+    def create_full_moodle_diff_messages(cls, changed_courses: list[Course]) -> list[str]:
         """
         Creates telegram messages with all changed files. This includes new,
         modified and deleted files. Files that have changed since the last message.
@@ -106,7 +105,7 @@ class TelegramFormater:
         return result_list
 
     @classmethod
-    def create_full_error_messages(cls, details) -> List[str]:
+    def create_full_error_messages(cls, details) -> list[str]:
         """
         Creates error messages
         """
@@ -121,7 +120,7 @@ class TelegramFormater:
         return result_list
 
     @classmethod
-    def create_full_failed_downloads_messages(cls, failed_downloads: List[Task]) -> List[str]:
+    def create_full_failed_downloads_messages(cls, failed_downloads: list[Task]) -> list[str]:
         """
         Creates messages with all failed downloads
         """

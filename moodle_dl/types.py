@@ -1,7 +1,7 @@
 import threading
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List
+from typing import Any
 
 from moodle_dl.utils import PathTools as PT
 
@@ -206,7 +206,7 @@ class File:
 
 
 class Course:
-    def __init__(self, _id: int, fullname: str, files: List[File] = None):
+    def __init__(self, _id: int, fullname: str, files: list[File] = None):
         self.id = _id
         self.fullname = PT.to_valid_name(fullname, is_file=False)
         if files is not None:
@@ -281,7 +281,7 @@ class MoodleDlOpts:
     log_file_path: str
     gui: bool
     # The run options given as a flag. They win over the values saved in config.json.
-    command_line_options: Dict[str, Any] = field(default_factory=dict)
+    command_line_options: dict[str, Any] = field(default_factory=dict)
 
 
 class TaskState(Enum):
@@ -300,8 +300,8 @@ class TaskStatus:
     yt_dlp_failed_with_error: bool = field(init=False, default=False)
     yt_dlp_used_generic_extractor: bool = field(init=False, default=False)
     yt_dlp_current_file: str = field(init=False, default=None)
-    yt_dlp_total_size_per_file: Dict[str, int] = field(init=False, default_factory=dict)
-    yt_dlp_bytes_downloaded_per_file: Dict[str, int] = field(init=False, default_factory=dict)
+    yt_dlp_total_size_per_file: dict[str, int] = field(init=False, default_factory=dict)
+    yt_dlp_bytes_downloaded_per_file: dict[str, int] = field(init=False, default_factory=dict)
     skip_requested: bool = field(init=False, default=False)
 
     def get_error_text(self) -> str:
@@ -335,14 +335,14 @@ class DlEvent(Enum):
 class DownloadOptions:
     token: str
     download_linked_files: bool
-    download_domains_whitelist: List
-    download_domains_blacklist: List
+    download_domains_whitelist: list
+    download_domains_blacklist: list
     cookies_text: str
-    yt_dlp_options: Dict
-    video_passwords: Dict
-    external_file_downloaders: Dict
+    yt_dlp_options: dict
+    video_passwords: dict
+    external_file_downloaders: dict
     restricted_filenames: bool
-    write_links: Dict
+    write_links: dict
     download_path: str
     global_opts: MoodleDlOpts
 

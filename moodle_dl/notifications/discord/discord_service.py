@@ -1,5 +1,4 @@
 import logging
-from typing import List
 
 from moodle_dl.downloader.task import Task
 from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter as DF
@@ -51,6 +50,6 @@ class DiscordService(NotificationService):
         # Not yet implemented
         pass
 
-    def notify_about_failed_downloads(self, failed_downloads: List[Task]) -> None:
+    def notify_about_failed_downloads(self, failed_downloads: list[Task]) -> None:
         # Not yet implemented
         pass

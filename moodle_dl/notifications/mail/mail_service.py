@@ -1,5 +1,4 @@
 import logging
-from typing import List
 
 from moodle_dl.downloader.task import Task
 from moodle_dl.notifications.mail.mail_formater import (
@@ -31,7 +30,7 @@ class MailService(NotificationService):
         )
         mail_shooter.send(self.channel_config['target'], subject, mail_content[0], mail_content[1])
 
-    def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
+    def notify_about_changes_in_moodle(self, changes: list[Course]) -> None:
         """
         Sends out a notification email about the downloaded changes.
         @param changes: A list of changed courses with changed files.
@@ -58,7 +57,7 @@ class MailService(NotificationService):
         mail_content = create_full_error_mail(error_description)
         self._send_mail('Error!', mail_content)
 
-    def notify_about_failed_downloads(self, failed_downloads: List[Task]):
+    def notify_about_failed_downloads(self, failed_downloads: list[Task]):
         """
         Sends out an mail with all failed download if configured to send out error messages.
         @param failed_downloads: A list of failed Tasks.
