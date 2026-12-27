@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import sqlite3
 import sys
 import threading
 import time
@@ -16,6 +17,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader import external_program
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.external_program import ExternalProgram, ExternalProgramError, find_command
+from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import changed_files, load_configured, run_cli, sync, write_config
 from tests.fake_moodle import TOKEN, resource_module, section
@@ -306,7 +308,7 @@ async def run_and_list_files(command, folder, thread_pool, is_skipped=lambda: Fa
     ) as result:
         names = sorted(os.listdir(result.folder))
         for name in names:
-            os.rename(os.path.join(result.folder, name), folder / f'kept {name}')
+            os.replace(os.path.join(result.folder, name), folder / f'kept {name}')
         return names
 
 
@@ -401,8 +403,13 @@ def test_silent_program_is_named_again_and_again(tmp_path, program, monkeypatch,
     def is_warned_twice():
         return caplog.text.count('still runs') >= 2
 
+    code = f"open({str(tmp_path / 'pid')!r}, 'w').write(str(os.getpid())); time.sleep(60)"
     with pytest.raises(RuntimeError, match='skipped'):
-        run_program(program('time.sleep(60)'), tmp_path, is_skipped=is_warned_twice)
+        run_program(program(code), tmp_path, is_skipped=is_warned_twice)
+
+    # On Windows the Python of a virtual environment starts another process.
+    if sys.platform != 'win32':
+        assert f'end the process {(tmp_path / "pid").read_text()}' in caplog.text
 
 
 @pytest.mark.parametrize('sign', ["print('.', flush=True)", "open('part', 'a').write('.')"])
@@ -530,11 +537,12 @@ def blocked_names(monkeypatch):
 
 
 def test_part_that_can_not_be_moved_stays_and_is_still_stored(
-    workdir, fake_moodle, program, recording_url, blocked_names, caplog
+    workdir, fake_moodle, program, recording_url, blocked_names, caplog, monkeypatch
 ):
     set_modules(fake_moodle, link_module(recording_url))
     config, opts = configure(workdir, fake_moodle, program("save('chat.txt', 'x'); save('parts/1.mp4')"))
     blocked_names.add('parts')
+    monkeypatch.setattr(Task, 'SECONDS_BETWEEN_MOVES', (0.01, 0.01))
 
     _, failed = sync(config, opts)
     sync(config, opts)
@@ -672,6 +680,7 @@ def test_read_only_files_of_a_failed_program_are_deleted(tmp_path, program, monk
 def test_nothing_outside_the_working_folder_is_changed(tmp_path, program, code):
     outside = tmp_path / 'outside'
     outside.mkdir()
+    (outside / 'folder').mkdir(mode=0o500)
     file = outside / 'file'
     file.write_text('x')
     file.chmod(0o440)
@@ -684,8 +693,106 @@ def test_nothing_outside_the_working_folder_is_changed(tmp_path, program, code):
         assert file.read_text() == 'x'
         assert file.stat().st_mode & 0o777 == 0o440
         assert outside.stat().st_mode & 0o777 == 0o550
+        assert (outside / 'folder').stat().st_mode & 0o777 == 0o500
     finally:
         outside.chmod(0o750)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
+def test_files_behind_a_link_that_replaced_the_folder_are_not_moved(
+    workdir, fake_moodle, program, recording_url, tmp_path
+):
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'mine.mp4').write_text(VIDEO)
+    set_modules(fake_moodle, link_module(recording_url))
+    code = f"folder = os.getcwd(); os.rmdir(folder); os.symlink({str(outside)!r}, folder)"
+    config, opts = configure(workdir, fake_moodle, program(code))
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert (outside / 'mine.mp4').read_text() == VIDEO
+    assert 'mine.mp4' not in files_below(workdir)
+
+
+@pytest.mark.skipif(sys.platform == 'darwin', reason='macOS refuses such names')
+@pytest.mark.parametrize(
+    ('path', 'saved_as'),
+    [
+        (r'Pr\udcfcfung.mp4', 'Prüfung.mp4'),
+        (r'\udcdcbung/Pr\udcfcfung.mp4', 'Übung/Prüfung.mp4'),
+        pytest.param(
+            'v' * 240 + r'\udcfc\udcfc.mp4',
+            None,
+            marks=pytest.mark.skipif(sys.platform == 'win32', reason='The whole path would be too long'),
+        ),
+    ],
+    ids=['file', 'folder', 'long'],
+)
+def test_name_that_is_no_valid_unicode_does_not_cost_the_result(
+    workdir, fake_moodle, program, recording_url, path, saved_as
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program(f"save('{path}')"))
+
+    _, failed = sync(config, opts)
+    sync(config, opts)
+
+    assert failed == []
+    assert len(program.calls) == 1
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    with open(stored.saved_to, encoding='utf-8') as file:
+        assert file.read() == VIDEO
+    if saved_as is not None:
+        assert saved_as in files_below(workdir)
+    assert working_folders(workdir) == []
+
+
+def test_result_that_can_not_be_read_for_a_moment_is_kept(workdir, fake_moodle, program, recording_url, monkeypatch):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('meeting.mp4')"))
+    find_result = external_program._find_result
+    errors = [OSError('The network is down')]
+
+    def fail_once(folder):
+        if errors:
+            raise errors.pop()
+        return find_result(folder)
+
+    monkeypatch.setattr(external_program, '_find_result', fail_once)
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert 'meeting.mp4' in files_below(workdir)
+
+
+def test_result_that_can_not_be_stored_leaves_no_copies(workdir, fake_moodle, program, recording_url, monkeypatch):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('chat.txt'); save('parts/1.mp4')"))
+
+    def fail(*_):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(StateRecorder, 'save_file', fail)
+
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    assert list((workdir / 'Linear Algebra' / 'Week 1').iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no such modes')
+def test_program_that_makes_its_own_folder_read_only(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('meeting.mp4'); os.chmod('.', 0o500)"))
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert 'meeting.mp4' in files_below(workdir)
+    assert working_folders(workdir) == []
 
 
 def test_read_only_file_with_a_second_name_outside_stays_read_only(tmp_path, program):
@@ -828,6 +935,15 @@ def test_programs_that_cmd_runs_are_refused_on_windows(as_on_windows, monkeypatc
 
     with pytest.raises(ExternalProgramError, match=r'batch file or cmd\.exe'):
         ExternalProgram('tool %U', 'https://a.invalid/?a&calc', LOG)
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
+def test_link_to_cmd_is_refused_on_windows(as_on_windows, monkeypatch, tmp_path):
+    (tmp_path / 'tool.exe').symlink_to(tmp_path / 'cmd.exe')
+    monkeypatch.setattr(external_program.shutil, 'which', lambda _program: str(tmp_path / 'tool.exe'))
+
+    with pytest.raises(ExternalProgramError, match='cmd.exe'):
+        ExternalProgram('tool %U', 'https://a.invalid/', LOG)
 
 
 def test_program_that_can_not_be_started(tmp_path, monkeypatch):

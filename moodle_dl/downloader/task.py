@@ -64,6 +64,7 @@ class Task:
 
     CHUNK_SIZE = 102400  # default: 1024 * 100 = 100kb; will be overwritten with download_chunk_size
     MAX_DL_RETRIES = 3
+    SECONDS_BETWEEN_MOVES = (0.2, 0.5, 1, 2, 3, 3.5)
     # Timeout, conflict, too many requests
     RETRYABLE_STATUSES = (408, 409, 429)
     MISSING_COOKIES = 'Moodle cookies are missing. Set a private token so that moodle-dl can obtain moodle cookies'
@@ -100,6 +101,7 @@ class Task:
 
         # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
         self._created_files: set[str] = set()
+        self._created_folders: set[str] = set()
 
         self._path_before_rename = ''
 
@@ -205,6 +207,10 @@ class Task:
                 self._remove_created_file(path)
             except OSError as err:
                 logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+
+        for path in self._created_folders:
+            shutil.rmtree(path, ignore_errors=True)
+        self._created_folders.clear()
 
     def _withdraw_new_version(self) -> None:
         "The new version did not arrive, so the old one gets its name back."
@@ -580,19 +586,19 @@ class Task:
         """
         new_paths: dict[str, str] = {}
         waiting = result.names
-        for tries_left in reversed(range(5)):
+        for seconds in (*self.SECONDS_BETWEEN_MOVES, None):
             waiting = [name for name in waiting if not self._move_from_program(result.folder, name, new_paths)]
-            if not waiting or tries_left == 0:
+            if not waiting or seconds is None:
                 break
             try:
-                # Windows can keep a file in use for a moment after a process has ended.
-                await asyncio.sleep(0.2)
+                # Windows can keep a file in use after a process has ended, for example for a virus scanner.
+                await asyncio.sleep(seconds)
             except asyncio.CancelledError:
-                for name, new_path in new_paths.items():
-                    with contextlib.suppress(OSError):
-                        os.rename(new_path, Path(result.folder) / name)
+                self._move_back_to_program(result.folder, new_paths)
                 raise
-        self._created_files.update(path for path in new_paths.values() if not os.path.isdir(path))
+        for path in new_paths.values():
+            is_folder = os.path.isdir(path) and not os.path.islink(path)
+            (self._created_folders if is_folder else self._created_files).add(path)
 
         if waiting:
             logging.warning(
@@ -610,6 +616,13 @@ class Task:
         else:
             name, *path_inside = Path(result.largest_file).parts
             self.file.saved_to = str(Path(new_paths.get(name, Path(result.folder) / name), *path_inside))
+
+    def _move_back_to_program(self, folder: str, new_paths: dict[str, str]) -> None:
+        for name, new_path in new_paths.items():
+            try:
+                os.rename(new_path, Path(folder) / name)
+            except OSError as err:
+                logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, new_path, err)
 
     def _move_from_program(self, folder: str, name: str, new_paths: dict[str, str]) -> bool:
         path = Path(folder) / name

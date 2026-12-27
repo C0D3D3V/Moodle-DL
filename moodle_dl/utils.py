@@ -693,7 +693,7 @@ class PathTools:
 
     @staticmethod
     def remove_file(file_path: str):
-        if file_path is not None and os.path.exists(file_path):
+        if file_path is not None and os.path.lexists(file_path):
             os.unlink(file_path)
 
     @staticmethod

@@ -57,7 +57,11 @@ to wait for the programs it starts.
 A link that was downloaded is not given to the program again in the next run.
 
 If a part of the result can not be moved, for example because another program has it open, it stays in the temporary
-folder, and a warning in the log names it. The link counts as downloaded. You can move the part yourself.
+folder, and a warning in the log names it. The link counts as downloaded, so this part is the only copy. Move it to
+another place yourself. The name of the temporary folder starts with a dot, so file managers on Linux and macOS hide it:
+press Ctrl+H on most Linux desktops, or Cmd+Shift+. in the Finder.
+
+A character in a file name that is no valid Unicode is replaced, because Moodle-DL could not remember the file.
 
 ## Errors
 
@@ -74,16 +78,24 @@ Moodle-DL never ends a program because it takes long. If a program writes no out
 folder for ten minutes, a warning in the log names it and the number of its process, and again every ten minutes. This
 does not have to be a fault: a program with an output folder of its own can work without a sign.
 
-Check the program. The run waits until it has ended, and later runs, for example from a timer, stop with "A downloader is
-already running" until then. If the program hangs, end it with the number from the warning, here 1234:
+The run waits until the program has ended, and later runs, for example from a timer, stop with "A downloader is already
+running" until then. So check the program:
 
-- Linux and macOS: `kill 1234`, and if it still runs, `kill -9 1234`
-- Windows: `taskkill /PID 1234 /T /F`, or end the process in the Task Manager
+- Does its output file grow? Look into its temporary folder or its own output folder twice, a minute apart.
+- Does it use the processor or the network? Look for the number from the warning in the system monitor, in the Activity
+  Monitor of macOS, or on Windows in the tab "Details" of the Task Manager, column "PID".
+
+If neither is the case, it probably hangs. End it with the number from the warning, here 1234:
+
+- Linux and macOS: open a terminal and type `kill 1234`. If the program still runs, type `kill -9 1234`.
+- Windows: open the Command Prompt and type `taskkill /PID 1234 /T /F`. Or right click the process in the tab "Details"
+  of the Task Manager and choose "End process tree". "End task" alone can leave parts of the program running.
 
 The link is then reported as failed, and the next run tries it again.
 
 If you skip the download in the GUI or stop Moodle-DL with Ctrl+C, the program is stopped too. If Moodle-DL is ended in
 another way, for example because its terminal window is closed, the program can go on, and its temporary folder
-`.moodle-dl-...` stays in the folder of the link. You can delete it when the program has ended.
+`.moodle-dl-...` stays in the folder of the link. When the program has ended, look into the folder before you delete it.
+If a warning has named it, it can contain the only copy of a recording.
 
 `max_parallel_yt_dlp` limits how many programs run at the same time.

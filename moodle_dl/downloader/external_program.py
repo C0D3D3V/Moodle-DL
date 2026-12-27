@@ -42,6 +42,9 @@ _JUNCTION_TAG = 0xA0000003
 _ANSI_SEQUENCE = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
 _CONTROL_CHARACTER = re.compile(r'[\x00-\x08\x0a-\x1f\x7f-\x9f]')
 
+# Python shows each byte of a name that is no valid UTF-8 as a character from U+DC80 to U+DCFF.
+_INVALID_CHARACTER = re.compile('[\ud800-\udfff]')
+
 
 class ExternalProgramError(Exception):
     "The message is for the user and contains neither the URL nor output of the program."
@@ -117,16 +120,22 @@ class ExternalProgram:
             job.cancel()
 
         try:
-            yield await _wait_for_thread(asyncio.wrap_future(job), cancel)
+            result = await _wait_for_thread(asyncio.wrap_future(job), cancel)
+            yield result
         except BaseException:
             # In all other cases the thread of the program deletes the folder.
             if job.done() and not job.cancelled() and job.exception() is None:
                 await _wait_for_thread(self._start_removing(folder, shutil.rmtree), lambda: None)
             raise
-        with contextlib.suppress(OSError):
-            if not os.listdir(folder):
-                # Not awaited: a cancel would find files that are moved, but not stored in the database.
-                self._start_removing(folder, os.rmdir)
+        try:
+            left_names = os.listdir(folder)
+        except OSError:
+            left_names = []
+        if not left_names:
+            # Not awaited: a cancel would find files that are moved, but not stored in the database.
+            self._start_removing(folder, os.rmdir)
+        elif not set(left_names) <= set(result.names):
+            self._log.warning('The external program %r has left files in %r', self.name, folder)
 
     def _start_removing(self, folder: str, remove: Callable[[str], None]) -> asyncio.Future:
         return asyncio.get_running_loop().run_in_executor(None, self._remove_folder, folder, remove)
@@ -136,11 +145,23 @@ class ExternalProgram:
         result = None
         try:
             self._run_until_end(PT.absolute_path(folder), should_stop)
-            result = _find_result(folder)
+            result = self._find_result(folder)
         finally:
             if result is None:
                 self._remove_folder(folder, shutil.rmtree)
         return result
+
+    def _find_result(self, folder: str) -> ProgramResult:
+        "The program succeeded, so its result is not given up because the folder can not be read for a moment."
+        for tries_left in reversed(range(5)):
+            try:
+                return _find_result(folder)
+            except OSError as err:
+                if tries_left == 0:
+                    self._log.warning('The result stays in %r, because it can not be read: %s', folder, err)
+                else:
+                    time.sleep(0.2)
+        return ProgramResult(folder, [], None)
 
     def _run_until_end(self, folder: str, should_stop: Callable[[], bool]) -> None:
         if should_stop():
@@ -259,12 +280,37 @@ def _find_result(folder: str) -> ProgramResult:
         return ProgramResult(folder, [], None)
     # A folder can be moved only if it is writable, because its entry for the parent folder changes.
     _make_folder_writable(folder)
+    _make_names_storable(folder)
     names = sorted(os.listdir(folder))
     for name in names:
         _make_folder_writable(os.path.join(folder, name))
-    sizes = {path: status.st_size for path, status in _walk(folder) if stat.S_ISREG(status.st_mode)}
+    sizes = {
+        path: status.st_size
+        for path, status in _walk(folder)
+        if stat.S_ISREG(status.st_mode) and not _INVALID_CHARACTER.search(path)
+    }
     largest_file = max(sizes, key=sizes.get, default=None)
     return ProgramResult(folder, names, os.path.relpath(largest_file, folder) if largest_file else None)
+
+
+def _make_names_storable(folder: str) -> None:
+    "The database refuses names that are no valid Unicode, for example those of old servers and archives."
+    # The content of a folder comes first, because the path changes with the name of the folder.
+    for path, status in reversed(list(_walk(folder))):
+        parent, name = os.path.split(path)
+        if _INVALID_CHARACTER.search(name):
+            valid_name = PT.truncate_filename(_INVALID_CHARACTER.sub(_read_as_western, name), is_file=True)
+            new_path = PT.get_unused_path_without_added_dot(
+                os.path.join(parent, valid_name), is_folder=_is_real_folder(status)
+            )
+            _make_folder_writable(parent)
+            with contextlib.suppress(OSError):
+                os.rename(path, new_path)
+
+
+def _read_as_western(invalid_character: re.Match) -> str:
+    byte = ord(invalid_character[0]) - 0xDC00
+    return bytes([byte]).decode('cp1252', errors='replace') if 0x80 <= byte <= 0xFF else '\N{REPLACEMENT CHARACTER}'
 
 
 def _walk(folder: str) -> Iterator[tuple[str, os.stat_result]]:
