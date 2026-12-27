@@ -14,7 +14,7 @@ from moodle_dl.downloader import local_links
 from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.moodle import mods
 from moodle_dl.moodle.pluginfile import FILE_TYPES_OF_COPIES
-from tests.conftest import changed_files, load_configured, sync
+from tests.conftest import changed_files, load_configured, store_link, sync
 from tests.fake_moodle import TOKEN, resource_module, section
 
 MODIFIED = 1_700_000_000
@@ -156,6 +156,20 @@ def test_addresses_of_files_that_were_not_downloaded_stay_as_they_are(config_and
 
     assert len(failed) == 1
     assert (notes_folder(workdir) / 'Notes.html').read_text(encoding='utf-8') == content
+
+
+def test_error_message_saved_under_the_name_of_a_linked_picture_is_not_shown(fake_moodle, workdir):
+    url = f'{fake_moodle.base_url}webservice/pluginfile.php/42/course/section/2/a.png'
+    fake_moodle.add_course(101, 'Linear Algebra', [{**section(11, 'Week 1', []), 'summary': f'<img src="{url}">'}])
+    config, opts = load_configured(workdir, fake_moodle, download_descriptions=True)
+    error_message = b'{"error": "A required parameter (token) was missing", "errorcode": "missingparam"}'
+    store_link(config, opts, workdir, url, 'a.png', error_message)
+
+    sync(config, opts)
+
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+    assert (folder / 'a.png').read_bytes() == error_message
+    assert addresses_in(folder / 'Section summary.md') == [url]
 
 
 def test_picture_that_arrives_later_is_shown_by_the_unchanged_page(config_and_opts, fake_moodle, workdir):

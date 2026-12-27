@@ -5,8 +5,8 @@ import mimetypes
 import re
 import urllib.parse as urlparse
 
-from moodle_dl.moodle.embedded_files import remove_repeated_embedded_files
-from moodle_dl.moodle.page_guard import is_on_moodle_site
+from moodle_dl.moodle.html_addresses import find_addresses
+from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
 from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL
 
@@ -50,7 +50,7 @@ class ResultBuilder:
 
         files += self._get_files_not_on_main_page(fetched_mods)
 
-        return remove_repeated_embedded_files(files)
+        return files
 
     def _get_files_in_modules(self, section_modules: list, fetched_mods: dict[str, dict], **location) -> list[File]:
         """
@@ -180,7 +180,7 @@ class ResultBuilder:
 
         return description
 
-    def _find_all_urls(self, content_html: str, **location) -> list[File]:
+    def _find_all_urls(self, content_html: str, has_optional_text: bool, **location) -> list[File]:
         """
         Create an entry for every file of Moodle and every link in a text.
 
@@ -194,19 +194,21 @@ class ResultBuilder:
         """
 
         # TODO: Also parse name or alt of an link to get a better name for URLs
-        addresses = re.findall(r'(?:href|src|data|poster)=[\'"]?([^\'" >]+)', content_html)
-        addresses += re.findall(r'<a[^>]*>(http[^<]*)<\/a>', content_html)
+        addresses = [address.value for address in find_addresses(content_html)]
+        addresses += [html.unescape(text) for text in re.findall(r'<a[^>]*>(http[^<]*)<\/a>', content_html)]
 
         result = []
-        for encoded_address in dict.fromkeys(addresses):
-            address = html.unescape(encoded_address)
+        for address in dict.fromkeys(addresses):
+            if address == '':
+                continue
             if address.startswith('/') and not address.startswith('//'):
                 address = urlparse.urljoin(self.moodle_url.url_base, address)
-            is_on_site = is_on_moodle_site(address, self.moodle_url)
 
-            download_url = build_download_url(self.moodle_url.url_base, address) if is_on_site else None
+            download_url = build_download_url(self.moodle_url, address)
             if download_url is not None:
-                result.append(self._build_embedded_file(download_url, **location))
+                embedded_file = self._build_embedded_file(download_url, **location)
+                embedded_file.has_optional_text = has_optional_text
+                result.append(embedded_file)
                 continue
 
             # To avoid different encodings and quotes and so that yt-dlp downloads correctly
@@ -214,19 +216,23 @@ class ResultBuilder:
             url = urlparse.unquote(address)
 
             try:
-                path = urlparse.urlparse(url).path
+                urlparse.urlparse(url)
             except ValueError as err:
                 logging.debug('Skipped an invalid URL in %r: %s', location['module_name'], err)
                 continue
 
-            if is_on_site and '/theme/image.php' in path:
-                # Icons and smileys of the design
+            path_on_moodle = find_path_on_moodle(address, self.moodle_url)
+            if path_on_moodle is not None and path_on_moodle.startswith('theme/image.php'):
+                # Icons and smileys of the theme
                 continue
 
-            prefix = 'cookie_mod-description-' if is_on_site else 'url-description-'
+            prefix = 'cookie_mod-description-' if path_on_moodle is not None else 'url-description-'
             link_location = {**location, 'module_modname': prefix + location['module_modname']}
 
             if url.startswith('data:'):
+                if ',' not in url:
+                    logging.debug('Skipped a data URL without data in %r', location['module_name'])
+                    continue
                 # Schema: data:[<mime type>][;charset=<Charset>][;base64],<Data>
                 embedded_data = url.split(',', 1)[1]
                 mime_type = url.split(':', 1)[1].split(',', 1)[0].split(';')[0]
@@ -355,6 +361,7 @@ class ResultBuilder:
             if content_type in ['description', 'html'] and not content.get('no_search_for_urls', False):
                 files += self._find_all_urls(
                     content_html,
+                    has_optional_text=new_file.is_optional_description,
                     **location,
                     content_filepath=content_filepath,
                 )
@@ -405,6 +412,7 @@ class ResultBuilder:
 
         files += self._find_all_urls(
             module_description,
+            has_optional_text=description.is_optional_description,
             **location,
             content_filepath=content_filepath,
         )

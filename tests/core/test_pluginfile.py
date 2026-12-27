@@ -3,6 +3,9 @@
 import pytest
 
 from moodle_dl.moodle.pluginfile import PluginFile, build_download_url, parse_pluginfile_url
+from moodle_dl.types import MoodleURL
+
+MOODLE = MoodleURL(use_http=False, domain='moodle.invalid', path='/m/')
 
 
 @pytest.mark.parametrize(
@@ -46,17 +49,26 @@ def test_the_number_in_other_file_areas_belongs_to_the_file():
         ('pluginfile.php/17/mod_label/intro/a%20b.png?preview=thumb', '/17/mod_label/intro/a%20b.png'),
         ('tokenpluginfile.php/0a1b2c/17/mod_label/intro/a.png', '/17/mod_label/intro/a.png'),
         ('pluginfile.php?file=/17/mod_label/intro/a%20b.png', '?file=%2F17%2Fmod_label%2Fintro%2Fa+b.png'),
+        ('pluginfile.php/17/mod_label/intro/solution.php', '/17/mod_label/intro/solution.php'),
         ('pluginfile.php/17/mod_label/intro/100%2525.png', '/17/mod_label/intro/100%2525.png'),
     ],
 )
 def test_download_address_accepts_the_token(address, expected):
-    site = 'https://moodle.invalid/m/'
+    download_url = build_download_url(MOODLE, MOODLE.url_base + address)
 
-    assert build_download_url(site, site + address) == f'{site}webservice/pluginfile.php{expected}'
+    assert download_url == f'{MOODLE.url_base}webservice/pluginfile.php{expected}'
 
 
 @pytest.mark.parametrize('path', ['../../other/a/b/c.png', '17/mod_label/%2e%2e/a.png', '17/mod_label/intro/..'])
 def test_address_that_leads_out_of_the_script_is_no_file(path):
-    site = 'https://moodle.invalid/m/'
+    assert build_download_url(MOODLE, f'{MOODLE.url_base}pluginfile.php/{path}') is None
 
-    assert build_download_url(site, f'{site}pluginfile.php/{path}') is None
+
+@pytest.mark.parametrize('folder', ['/', '/m/'])
+def test_file_of_another_moodle_on_the_same_host_does_not_belong_to_the_site(folder):
+    moodle_url = MoodleURL(use_http=False, domain='moodle.invalid', path=folder)
+    path = 'pluginfile.php/17/course/section/2/plan.png'
+
+    assert build_download_url(moodle_url, f'{moodle_url.url_base}archive2023/{path}') is None
+    assert build_download_url(moodle_url, f'https://moodle.invalid/other/{path}') is None
+    assert build_download_url(moodle_url, f'{moodle_url.url_base}{path}') is not None

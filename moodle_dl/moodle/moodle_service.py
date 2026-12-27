@@ -8,14 +8,13 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
-from moodle_dl.moodle.embedded_files import match_embedded_files_with_archive
+from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
     get_all_mods_classes,
     get_mod_plurals,
 )
-from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.view_logging import (
@@ -154,7 +153,7 @@ class MoodleService:
         database.restore_reappeared_activities(
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
-        changes = match_embedded_files_with_archive(database.changes_of_new_version(courses), database)
+        changes = database.changes_of_new_version(courses)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(
@@ -162,8 +161,10 @@ class MoodleService:
         )
         if view_logging_mods:
             log_activities_without_file(database, {course.id for course in courses}, view_logging_mods)
+        always_skip_files = self.config.get_always_skip_files()
+        changes = settle_embedded_files(changes, database, moodle_url, always_skip_files)
         if not keep_always_skipped:
-            changes = remove_always_skipped_files(changes, self.config.get_always_skip_files())
+            changes = remove_always_skipped_files(changes, always_skip_files)
 
         return changes
 
@@ -243,22 +244,9 @@ class MoodleService:
                 if (
                     modules_conditions_met
                     # Filter Description Files (except the forum posts)
-                    and (
-                        download_descriptions
-                        or file.content_type != 'description'
-                        or (
-                            file.module_modname == 'forum'
-                            and file.content_type == 'description'
-                            and file.content_filename != 'Forum intro'
-                        )
-                    )
-                    # An embedded file belongs to its text. Forum posts and pages are saved with every setting
-                    and (
-                        file.content_type != EMBEDDED_FILE_TYPE
-                        or download_descriptions
-                        or download_links_in_descriptions
-                        or file.module_modname.endswith(('forum', 'page'))
-                    )
+                    and (download_descriptions or not file.is_optional_description)
+                    # Filter embedded files like the text they belong to
+                    and (download_descriptions or download_links_in_descriptions or not file.has_optional_text)
                     # Filter Files that requiere a Cookie
                     and (
                         download_also_with_cookie

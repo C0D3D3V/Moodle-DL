@@ -448,6 +448,27 @@ class StateRecorder:
                     course.files.append(File.fromRow(row))
         return list(courses.values())
 
+    def replace_link_with_file(self, link: File, file: File):
+        "The file that was saved for a link in a text is the file itself. It stays where it is."
+        with self._transaction() as cursor:
+            cursor.execute(
+                """UPDATE files SET deleted = 0, notified = 1, module_id = :module_id, section_name = :section_name,
+                section_id = :section_id, module_name = :module_name, module_modname = :module_modname,
+                content_filepath = :content_filepath, content_filename = :content_filename,
+                content_fileurl = :content_fileurl, content_type = :content_type,
+                content_isexternalfile = :content_isexternalfile
+                WHERE file_id = :link_id;""",
+                {**file.getMap(), 'link_id': link.file_id},
+            )
+
+    @staticmethod
+    def _add_older_versions(cursor: sqlite3.Cursor, file: File):
+        "One new file can replace several entries. Each one points to the next, so get_old_files() finds them all."
+        while file.old_file is not None:
+            cursor.execute('UPDATE files SET old_file_id = ? WHERE file_id = ?;', (file.old_file.file_id, file.file_id))
+            cursor.execute('UPDATE files SET modified = 1, notified = 1 WHERE file_id = ?;', (file.old_file.file_id,))
+            file = file.old_file
+
     def get_old_files(self) -> list[Course]:
         # get the replaced files, except those that are still the current file under a new name
         conn = sqlite3.connect(self.db_file)
@@ -863,8 +884,7 @@ class StateRecorder:
             data = {'course_id': course_id, 'course_fullname': course_fullname}
             data.update(file.getMap())
 
-            # An embedded file that does not exist on Moodle has no path and is no news.
-            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0 if file.saved_to else 1})
+            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
 
             cursor.execute(File.INSERT, data)
 
@@ -952,16 +972,16 @@ class StateRecorder:
 
                 data_old = {'course_id': course_id, 'course_fullname': course_fullname}
                 data_old.update(file.old_file.getMap())
-                data_old['notified'] = 0 if file.saved_to else 1
 
                 cursor.execute(
                     """UPDATE files
-                SET notified = :notified, modified = 1,
+                SET notified = 0, modified = 1,
                 saved_to = :saved_to
                 WHERE file_id = :file_id;
                 """,
                     data_old,
                 )
+                self._add_older_versions(cursor, file.old_file)
             else:
                 # this should never happen, but the old file is not saved in the
                 # file descriptor, so we need to inform about the new file

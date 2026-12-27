@@ -106,7 +106,7 @@ class MoodlePageGuard:
         for index, segment in enumerate(segments):
             if '.php' in segment.lower():
                 script = '/'.join(segments[: index + 1])
-                if index == 0 or segments[0].lower() in _MOODLE_DIRECTORIES:
+                if _belongs_to_moodle(path):
                     return not self._is_allowed_script(script)
                 # Another application on the same host, or another Moodle.
                 return bool(_VIEW_PAGE_OF_ANY_MOODLE.search('/' + path))
@@ -120,11 +120,21 @@ class MoodlePageGuard:
         return self._opted_in_mod is not None and script.startswith(f'mod/{self._opted_in_mod}/')
 
 
-def is_on_moodle_site(url: str, moodle_url: MoodleURL) -> bool:
+def find_path_on_moodle(url: str, moodle_url: MoodleURL) -> str | None:
+    """
+    @return: The path below the folder of the Moodle site. None if the URL leads elsewhere, also to another application
+             or another Moodle in a folder of the same host.
+    """
     try:
-        return _path_on_site(urlsplit(url), urlsplit(moodle_url.url_base)) is not None
+        path = _path_on_site(urlsplit(url), urlsplit(moodle_url.url_base))
     except ValueError:
-        return False
+        return None
+    return path if path is not None and _belongs_to_moodle(path) else None
+
+
+def _belongs_to_moodle(path: str) -> bool:
+    first_folder = path.split('/')[0].lower()
+    return path == '' or '.php' in first_folder or first_folder in _MOODLE_DIRECTORIES
 
 
 def _path_on_site(parts: SplitResult, site: SplitResult) -> str | None:

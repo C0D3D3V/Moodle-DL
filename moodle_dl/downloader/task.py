@@ -93,6 +93,8 @@ class Task:
         # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
         self._created_files: set[str] = set()
 
+        self._path_before_rename = ''
+
         # Renaming the old version changes the path in old_file.
         self._old_path = file.old_file.saved_to if file.old_file is not None else ''
 
@@ -169,6 +171,23 @@ class Task:
             self._created_files.remove(path)
             PT.remove_file(path)
 
+    def _remove_created_files(self):
+        for path in list(self._created_files):
+            try:
+                self._remove_created_file(path)
+            except OSError as err:
+                logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+
+    def _restore_renamed_file(self):
+        "The new version did not arrive, and the database still has the old path."
+        if self._path_before_rename == '' or os.path.exists(self._path_before_rename):
+            return
+        try:
+            shutil.move(self.file.old_file.saved_to, self._path_before_rename)
+            self.file.old_file.saved_to = self._path_before_rename
+        except OSError as err:
+            logging.warning('[%d] %r could not get its name back: %s', self.task_id, self._path_before_rename, err)
+
     def rename_old_file(self) -> bool:
         """
         Try to rename an existing modified file. Add the extension '_old' to the filename if possible.
@@ -190,6 +209,7 @@ class Task:
         try:
             shutil.move(old_path, new_path)
             self.file.old_file.saved_to = new_path
+            self._path_before_rename = old_path
         except OSError:
             logging.warning('[%d] Failed to renaming old file %r to %r', self.task_id, old_path, new_path)
             return False
@@ -784,16 +804,25 @@ class Task:
 
     async def _download_moodle_file(self):
         logging.debug('[%d] Downloading %s', self.task_id, self.file.content_fileurl)
+        url = self.add_token_to_url(self.file.content_fileurl)
+        if self.file.content_type != EMBEDDED_FILE_TYPE:
+            await self.download_url(url, self.file.saved_to)
+            return
         try:
-            await self.download_url(self.add_token_to_url(self.file.content_fileurl), self.file.saved_to)
+            await self.download_url(url, self.file.saved_to, max_size=self.opts.max_file_size)
         except aiohttp.ClientResponseError as err:
-            if err.status != 404 or self.file.content_type != EMBEDDED_FILE_TYPE:
-                # The text of the original error contains the address with the token.
-                raise RuntimeError(f'Moodle answered with HTTP status {err.status} {err.message}') from None
-            # Like a broken link. Reporting it as a failure in every run would help nobody.
-            logging.info('[%d] %r in %r does not exist', self.task_id, self.filename, self.file.module_name)
-            self._remove_created_file(self.file.saved_to)
-            self.file.saved_to = ''
+            if err.status != 404:
+                raise
+            raise FileNotAvailableError('Moodle does not have it') from None
+
+    def _give_up_quietly(self, reason: 'FileNotAvailableError'):
+        "A text can name a file that does not exist. Reporting it as a failure in every run would help nobody."
+        logging.info('[%d] Skipped %r in %r: %s', self.task_id, self.filename, self.file.module_name, reason)
+        self._remove_created_files()
+        self._restore_renamed_file()
+        self.file.saved_to = ''
+        self.status.state = TaskState.FINISHED
+        self.callback(DlEvent.NOT_AVAILABLE, self)
 
     async def run(self):
         if self.status.state != TaskState.INIT:
@@ -867,6 +896,8 @@ class Task:
             logging.debug('[%d] Download finished', self.task_id)
             self.report_success()
             return True
+        except FileNotAvailableError as reason:
+            self._give_up_quietly(reason)
         except Exception as dl_err:
             self.status.error = dl_err
 
@@ -889,11 +920,8 @@ class Task:
 
             # TODO: Do this in the error handlers of download functions
             # TODO: See download_url; remove only if not recoverable
-            for path in list(self._created_files):
-                try:
-                    self._remove_created_file(path)
-                except OSError as err:
-                    logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
+            self._remove_created_files()
+            self._restore_renamed_file()
             self.report_received_bytes(-self.status.bytes_downloaded)
             self.report_failure()
 
@@ -957,7 +985,8 @@ class Task:
                     self.status.external_total_size = content_length
                 self.callback(DlEvent.TOTAL_SIZE, self, content_length=content_length)
 
-    async def download_url(self, dl_url: str, dest_path: str, timeout: int = None):
+    async def download_url(self, dl_url: str, dest_path: str, timeout: int = None, max_size: int = 0):
+        "@param max_size: Raise FileNotAvailableError if the server announces this many bytes or more, 0 for no limit"
         total_bytes_received = 0
         done_tries = 0
         can_continue_on_fail = False
@@ -989,6 +1018,10 @@ class Task:
                             "GET", dl_url, headers=headers, ssl=ssl_context, timeout=timeout
                         ) as resp:
                             content_length = int(resp.headers.get("Content-Length", 0))
+                            if 0 < max_size <= content_length:
+                                raise FileNotAvailableError(
+                                    f'{format_bytes(content_length)} are more than max_file_size allows'
+                                )
                             self.report_content_length(content_length)
                             content_range = resp.headers.get("Content-Range")  # Exp: bytes 200-1000/67589
 
@@ -1027,7 +1060,12 @@ class Task:
                         break
 
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError) as err:
-                        if done_tries == 0:
+                        is_final_error = isinstance(err, aiohttp.ClientResponseError) and err.status not in (
+                            408,
+                            409,
+                            429,
+                        )
+                        if done_tries == 0 and not is_final_error:
                             can_continue_on_fail = await self.check_range_download_opt(dl_url, session)
 
                         done_tries += 1
@@ -1051,7 +1089,7 @@ class Task:
                         if isinstance(err, aiohttp.ClientResponseError):
                             if err.status not in [408, 409, 429]:  # pylint: disable=no-member
                                 # 408 (timeout) or 409 (conflict) and 429 (too many requests)
-                                logging.warning(
+                                logging.debug(
                                     '[%d] Download failed with status: %s %s', self.task_id, err.status, err.message
                                 )
                                 raise err from None
@@ -1076,3 +1114,7 @@ class Task:
 
 class ContentRangeError(ConnectionError):
     pass
+
+
+class FileNotAvailableError(Exception):
+    "There is nothing to download now. A later run tries again."

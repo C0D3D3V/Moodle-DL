@@ -7,8 +7,8 @@ import threading
 from http.cookiejar import LoadError
 from pathlib import Path
 
+from moodle_dl.censoring import register_secret
 from moodle_dl.config_migrations import move_flat_notification_keys
-from moodle_dl.logging_setup import censor_in_logs
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
@@ -49,6 +49,7 @@ class ConfigHelper:
                     move_flat_notification_keys(whole_config)
                     self._whole_config = whole_config
                     self._is_file_unreadable = False
+                    self._register_secrets()
             except (OSError, ValueError) as err_load:
                 self._is_file_unreadable = self.is_present()
                 raise ConfigHelper.NoConfigError(
@@ -97,7 +98,13 @@ class ConfigHelper:
         # sets a property in the JSON object
         with self._lock:
             self._whole_config.update({key: value})
+            self._register_secrets()
             self._save()
+
+    def _register_secrets(self):
+        "The address of every download contains the token, and error messages can show addresses."
+        for key in ('token', 'privatetoken'):
+            register_secret(str(self._whole_config.get(key) or ''))
 
     def remove_property(self, key):
         # removes a property from the JSON object
@@ -173,19 +180,15 @@ class ConfigHelper:
         return self.get_property_or('download_public_course_ids', [])
 
     def get_token(self) -> str:
-        "Return the stored token. Censors it in all logs, because the address of every download contains it."
+        # return a stored token
         try:
-            token = self.get_property('token')
+            return self.get_property('token')
         except ValueError:
             raise ValueError('Not yet configured!') from None
-        censor_in_logs(str(token or ''))
-        return token
 
     def get_privatetoken(self) -> str:
-        "Return the stored private token. Censors it in all logs."
-        privatetoken = self.get_property_or('privatetoken', None)
-        censor_in_logs(str(privatetoken or ''))
-        return privatetoken
+        # return a stored privatetoken
+        return self.get_property_or('privatetoken', None)
 
     def get_moodle_URL(self) -> MoodleURL:
         moodle_domain = self.get_moodle_domain()
@@ -239,7 +242,7 @@ class ConfigHelper:
             logging.error('Downloads run without cookies, because %s can not be read: %s', cookies_path, err)
             return None
         for value in MoodleDLCookieJar.values_in(cookies_text):
-            censor_in_logs(value)
+            register_secret(value)
         return cookies_text
 
     def get_yt_dlp_options(self) -> dict:
@@ -336,6 +339,7 @@ class ConfigHelper:
             write_links=self.get_write_links(),
             download_path=self.get_download_path(),
             global_opts=opts,
+            max_file_size=self.get_max_file_size(),
         )
 
     def get_restricted_filenames(self) -> dict:

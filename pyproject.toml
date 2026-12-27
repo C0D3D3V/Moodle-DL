@@ -120,6 +120,7 @@ include_external_packages = true
 name = "Core never imports a front end (CLI, GUI) or Qt"
 type = "forbidden"
 source_modules = [
+    "moodle_dl.censoring",
     "moodle_dl.config",
     "moodle_dl.config_migrations",
     "moodle_dl.database",

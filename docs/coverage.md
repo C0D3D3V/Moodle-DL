@@ -28,7 +28,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-01 | Courses the student is enrolled in | done | `core_enrol_get_users_courses`, whitelist or blacklist; verified | |
 | COV-02 | Public courses (not enrolled) | partial | `download_public_course_ids` by id only; no search by name or category | T-026, #236 |
 | COV-03 | Sections and their names, as folders | done | `core_course_get_contents`; verified | |
-| COV-04 | Section summaries and their embedded files | done | `section_summary` descriptions with `download_descriptions`; embedded files with this option or `download_links_in_descriptions` (tests, and Moodle 4.5); a picture replaced under the same name is not noticed | |
+| COV-04 | Section summaries and their embedded files | done | `section_summary` descriptions with `download_descriptions`; embedded files with this option or `download_links_in_descriptions` (tests, and Moodle 4.5 and 5.3); a file that Moodle does not have, or that is above `max_file_size`, is skipped and tried again in each run; a picture replaced under the same name is not noticed | |
 | COV-05 | Subsections (`mod_subsection`, Moodle 4.5+) | partial | folder names contain raw HTML and land in the course root | T-012, #252 |
 | COV-06 | Order of sections and activities | missing | names only; the order on the course page is lost | T-012, #217 |
 | COV-07 | Course categories as folders | missing | | T-012, #65 |
@@ -96,7 +96,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-52 | Cloud shares: Google Drive, SharePoint, OneDrive, ownCloud, Nextcloud | done | extractors in `downloader/extractors` | |
 | COV-53 | Echo360, Opencast | done | extractors | |
 | COV-54 | Password protected external links | done | `video_passwords` | |
-| COV-55 | Embedded videos in pages and descriptions | missing | | T-018, #147 |
+| COV-55 | Embedded videos in pages and descriptions | missing | external players, H5P content in an `iframe`, addresses in `srcset` or `style`; videos stored in Moodle arrive as embedded files (COV-04, COV-13) | T-018, #147 |
 | COV-56 | Links behind Microsoft Safe Links | missing | HTTP 500 | T-018, #243 |
 | COV-57 | Hosts that need legacy TLS renegotiation | partial | Moodle files yes, yt-dlp no | T-018, #232 |
 | COV-58 | Moodle links inside descriptions (to other activities) | partial | links to pages are skipped, because opening them logs a view; files of Moodle are downloaded with the token like embedded files; the few other files, like formulas as pictures, need the cookie option | T-018, #149 |

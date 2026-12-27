@@ -26,4 +26,4 @@ downloaded keeps its address on the Moodle site.
 Pictures and files inside a section summary or a description are saved next to it if `download_descriptions` or
 `download_links_in_descriptions` is `true`. Those inside pages and forum posts are always saved with them. A file that
 several texts of a course show is saved once. If an older version saved only a link or an error message under this
-name, it is kept with the ending `_old`. You can delete these files with `moodle-dl --delete-old-files`.
+name, it is kept as an old version, usually with the ending `_old`. You can delete these files with `moodle-dl --delete-old-files`.

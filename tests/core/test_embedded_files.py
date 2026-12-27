@@ -2,14 +2,15 @@
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.mods import get_mod_plurals
 from moodle_dl.moodle.result_builder import ResultBuilder
-from moodle_dl.types import File, MoodleURL
-from tests.conftest import changed_files, load_configured, sync
+from moodle_dl.types import MoodleURL
+from tests.conftest import changed_files, load_configured, store_link, sync
 from tests.fake_moodle import TOKEN, section
 
 LABEL_PICTURE = '17/mod_label/intro/banner.png'
@@ -29,19 +30,22 @@ def label(site, *paths, module_id=501, text=''):
     return {'id': module_id, 'name': f'Label {module_id}', 'modname': 'label', 'description': text + pictures}
 
 
-def set_course(site, *modules, summary='', section_name='Week 1'):
+def set_course(site, *modules, summary='', section_name='Week 1', second_section=()):
+    sections = [{**section(11, section_name, list(modules)), 'summary': summary}]
+    if second_section:
+        sections.append(section(12, 'Week 2', list(second_section)))
     site.ws['core_enrol_get_users_courses'] = []
-    site.add_course(101, 'Linear Algebra', [{**section(11, section_name, list(modules)), 'summary': summary}])
+    site.add_course(101, 'Linear Algebra', sections)
 
 
-def set_forum(site, message, attachments=()):
+def set_forum(site, message, attachments=(), subject='Task 3', created=1_700_000_000):
     site.ws['mod_forum_get_forums_by_courses'] = [{'id': 2, 'course': 101, 'cmid': 601, 'name': 'Questions'}]
-    discussion = {'discussion': 9, 'subject': 'Task 3', 'timemodified': 1_700_000_000, 'created': 1_700_000_000}
+    discussion = {'discussion': created, 'subject': subject, 'timemodified': created, 'created': created}
     site.ws['mod_forum_get_forum_discussions'] = lambda form: {
         'discussions': [discussion] if form['page'] == '0' else []
     }
     urls = {'view': f'{site.base_url}mod/forum/discuss.php?d=9#p3'}
-    post = {'id': 3, 'urls': urls, 'message': message, 'timecreated': 1_700_000_000, 'attachments': list(attachments)}
+    post = {'id': 3, 'urls': urls, 'message': message, 'timecreated': created, 'attachments': list(attachments)}
     site.ws['mod_forum_get_discussion_posts'] = lambda _form: json.loads(json.dumps({'posts': [post]}))
     return {'id': 601, 'name': 'Questions', 'modname': 'forum'}
 
@@ -65,35 +69,6 @@ def downloads_of(site, action):
     site.downloads.clear()
     result = action()
     return result, list(site.downloads)
-
-
-def store_link(config, opts, workdir, address, name, content, **state):
-    "A link in a text as older versions saved it, with a shortcut or an error message of Moodle as its file."
-    path = workdir / 'Linear Algebra' / 'Week 1' / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
-    link = File(
-        module_id=501,
-        section_name='Week 1',
-        section_id=11,
-        module_name='Label 501',
-        content_filepath='/',
-        content_filename=address,
-        content_fileurl=address,
-        content_filesize=0,
-        content_timemodified=0,
-        module_modname='url-description-label',
-        content_type='description-url',
-        content_isexternalfile=True,
-        saved_to=str(path),
-        **state,
-    )
-    database = StateRecorder(config, opts)
-    database.new_file(link, 101, 'Linear Algebra')
-    if link.deleted:
-        with database._transaction() as cursor:
-            cursor.execute('UPDATE files SET deleted = 1')
-    return path
 
 
 @pytest.mark.parametrize('domain', ['moodle.invalid', 'moodle.invalid:8080'])
@@ -261,31 +236,221 @@ def test_file_of_an_old_forum_post_is_not_downloaded_again_for_a_label(config_an
     assert list(pictures(workdir)) == ['Linear Algebra/Week 1/Questions/23-11-14 Task 3/hint.png']
 
 
-def test_picture_that_moodle_does_not_have_is_no_failure(config_and_opts, fake_moodle, workdir):
+def test_missing_picture_is_no_news_and_arrives_when_the_teacher_uploads_it(config_and_opts, fake_moodle, workdir):
     set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    database = StateRecorder(*config_and_opts)
 
     _, failed = sync(*config_and_opts)
-    second_changes, _ = sync(*config_and_opts)
+    _, failed_again = sync(*config_and_opts)
+    requests = [request for request in fake_moodle.requests if LABEL_PICTURE in request]
+    reported = changed_files(database.changes_to_notify())
+    add_picture(fake_moodle, LABEL_PICTURE)
+    sync(*config_and_opts)
 
-    assert failed == []
-    assert pictures(workdir) == {}
-    assert changed_files(second_changes) == []
-    reported = changed_files(StateRecorder(*config_and_opts).changes_to_notify())
+    assert failed == failed_again == []
+    assert len(requests) == 2
     assert [file.content_type for file in reported] == ['description']
+    assert pictures(workdir) == {'Linear Algebra/Week 1/banner.png': b'picture'}
 
 
-def test_link_of_an_older_version_to_a_missing_picture_is_no_news(config_and_opts, fake_moodle, workdir):
+def test_missing_picture_that_leaves_the_text_is_no_news(config_and_opts, fake_moodle):
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    sync(*config_and_opts)
+    set_course(fake_moodle, label(fake_moodle, text='No picture'))
+
+    changes, _ = sync(*config_and_opts)
+
+    assert [(file.content_type, file.deleted) for file in changed_files(changes)] == [('description', False)]
+
+
+def test_old_link_keeps_its_name_while_the_picture_is_missing(config_and_opts, fake_moodle, workdir):
     set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
     address = f'{fake_moodle.base_url}pluginfile.php/{LABEL_PICTURE}'
     store_link(*config_and_opts, workdir, address, 'banner.png.desktop', b'[Desktop Entry]')
     database = StateRecorder(*config_and_opts)
     database.notified(database.changes_to_notify())
 
-    _, failed = sync(*config_and_opts)
+    sync(*config_and_opts)
+
+    assert pictures(workdir) == {'Linear Algebra/Week 1/banner.png.desktop': b'[Desktop Entry]'}
+    assert [file.content_type for file in changed_files(database.changes_to_notify())] == ['description']
+    add_picture(fake_moodle, LABEL_PICTURE)
+    sync(*config_and_opts)
+    (old_file,) = changed_files(database.get_old_files())
+    assert Path(old_file.saved_to).read_bytes() == b'[Desktop Entry]'
+
+
+def test_file_arrives_although_its_first_place_is_filtered(workdir, fake_moodle):
+    picture = add_picture(fake_moodle, LABEL_PICTURE)
+    add_picture(fake_moodle, '18/mod_label/intro/b.png', b'b')
+    listed_url = add_picture(fake_moodle, '40/mod_folder/content/0/c.png', b'c')
+    listed = {'type': 'file', 'filename': 'c.png', 'filepath': '/', 'fileurl': listed_url, 'filesize': 1}
+    resource = {'id': 801, 'name': 'C', 'modname': 'resource', 'contents': [listed]}
+    set_course(
+        fake_moodle,
+        label(fake_moodle, LABEL_PICTURE, '18/mod_label/intro/b.png'),
+        resource,
+        second_section=[
+            label(fake_moodle, '18/mod_label/intro/b.png', '40/mod_folder/content/0/c.png', module_id=502),
+            set_page(fake_moodle, f'<img src="{picture}">'),
+        ],
+    )
+    options = {'options_of_courses': {'101': {'excluded_sections': [11]}}, 'download_descriptions': True}
+    config, opts = load_configured(workdir, fake_moodle, **options)
+
+    sync(config, opts)
+    changes, _ = sync(config, opts)
+
+    folder = 'Linear Algebra/Week 2'
+    assert pictures(workdir) == {
+        f'{folder}/Notes/banner.png': b'picture',
+        f'{folder}/b.png': b'b',
+        f'{folder}/c.png': b'c',
+    }
+    assert changed_files(changes) == []
+
+
+def test_page_has_its_picture_although_descriptions_are_off(workdir, fake_moodle):
+    picture = add_picture(fake_moodle, LABEL_PICTURE)
+    page = set_page(fake_moodle, f'<img src="{picture}">')
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE), page)
+
+    sync(*load_configured(workdir, fake_moodle))
+
+    assert pictures(workdir) == {'Linear Algebra/Week 1/Notes/banner.png': b'picture'}
+
+
+def test_file_arrives_although_the_user_always_skips_its_first_place(workdir, fake_moodle):
+    add_picture(fake_moodle, LABEL_PICTURE)
+    set_course(
+        fake_moodle,
+        label(fake_moodle, LABEL_PICTURE),
+        second_section=[label(fake_moodle, LABEL_PICTURE, module_id=502)],
+    )
+    skipped = ['101::501::embedded_file::/::banner.png']
+
+    sync(*load_configured(workdir, fake_moodle, download_descriptions=True, always_skip_files=skipped))
+
+    assert pictures(workdir) == {'Linear Algebra/Week 2/banner.png': b'picture'}
+
+
+def test_link_to_another_moodle_in_a_folder_of_the_same_host_stays_a_link(config_and_opts, fake_moodle, workdir):
+    path = '17/course/section/2/plan.png'
+    add_picture(fake_moodle, path, b'wrong plan')
+    address = f'{fake_moodle.base_url}archive2023/pluginfile.php/{path}'
+    set_course(fake_moodle, label(fake_moodle, text=f'<img src="{address}">'))
+
+    changes, _ = sync(*config_and_opts)
+
+    assert fake_moodle.downloads == []
+    (link,) = [file for file in changed_files(changes) if file.content_type != 'description']
+    assert (link.content_type, link.content_fileurl, link.module_modname) == (
+        'description-url',
+        address,
+        'url-description-label',
+    )
+
+
+@pytest.mark.parametrize(
+    ('tag', 'name'),
+    [
+        ('<img src="{}Prof\'s%20plan.png">', "Prof's plan.png"),
+        ('<img src="{}a b.png">', 'a b.png'),
+        ('<IMG SRC="{}a%20b.png">', 'a b.png'),
+        ("<img src = '{}a%20b.png'>", 'a b.png'),
+        ('<img src={}a%20b.png>', 'a b.png'),
+        ('<table background="{}a%20b.png">', 'a b.png'),
+    ],
+)
+def test_address_is_read_like_a_browser_reads_it(config_and_opts, fake_moodle, workdir, tag, name):
+    folder = '17/mod_label/intro/'
+    add_picture(fake_moodle, folder + name)
+    set_course(fake_moodle, label(fake_moodle, text=tag.format(f'{fake_moodle.base_url}pluginfile.php/{folder}')))
+
+    sync(*config_and_opts)
+
+    assert [path.name for path in workdir.rglob('*.png')] == [name]
+
+
+@pytest.mark.parametrize('deleted', [0, 1])
+def test_file_that_an_older_version_downloaded_with_the_token_is_taken_over(
+    config_and_opts, fake_moodle, workdir, deleted
+):
+    add_picture(fake_moodle, LABEL_PICTURE)
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    address = f'{fake_moodle.base_url}webservice/pluginfile.php/{LABEL_PICTURE}'
+    modname = 'index_mod-description-label'
+    path = store_link(*config_and_opts, workdir, address, 'banner.png', b'picture', modname, deleted=deleted)
+
+    changes, _ = sync(*config_and_opts)
+    second_changes, _ = sync(*config_and_opts)
+
+    assert fake_moodle.downloads == []
+    assert pictures(workdir) == {'Linear Algebra/Week 1/banner.png': b'picture'}
+    assert [file.content_type for file in changed_files(changes)] == ['description']
+    assert changed_files(second_changes) == []
+    assert 'pluginfile.php' not in (path.parent / 'Label 501.md').read_text(encoding='utf-8')
+
+
+def test_error_message_that_an_older_version_saved_with_the_token_is_replaced(config_and_opts, fake_moodle, workdir):
+    add_picture(fake_moodle, LABEL_PICTURE)
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    address = f'{fake_moodle.base_url}webservice/pluginfile.php/{LABEL_PICTURE}'
+    error = b'{"error": "Can not find data record", "errorcode": "invalidrecord"}'
+    store_link(*config_and_opts, workdir, address, 'banner.png', error, 'index_mod-description-label')
+
+    sync(*config_and_opts)
+
+    assert pictures(workdir) == {
+        'Linear Algebra/Week 1/banner.png': b'picture',
+        'Linear Algebra/Week 1/banner_old.png': error,
+    }
+
+
+def test_all_old_links_to_one_file_become_old_versions(config_and_opts, fake_moodle, workdir):
+    add_picture(fake_moodle, LABEL_PICTURE)
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    address = f'{fake_moodle.base_url}pluginfile.php/{LABEL_PICTURE}'
+    for number in (1, 2, 3):
+        store_link(*config_and_opts, workdir, address, f'{number}.png.desktop', b'link', module_id=500 + number)
+
+    changes, _ = sync(*config_and_opts)
+    second_changes, _ = sync(*config_and_opts)
+
+    assert not any(file.deleted for file in changed_files(changes))
+    assert changed_files(second_changes) == []
+    old_files = changed_files(StateRecorder(*config_and_opts).get_old_files())
+    assert len({file.saved_to for file in old_files}) == 3
+    assert all(Path(file.saved_to).read_bytes() == b'link' for file in old_files)
+
+
+def test_file_above_the_size_limit_arrives_after_the_limit_was_raised(config_and_opts, fake_moodle, workdir):
+    config, opts = config_and_opts
+    add_picture(fake_moodle, LABEL_PICTURE, b'x' * 5000)
+    set_course(fake_moodle, label(fake_moodle, LABEL_PICTURE))
+    config.set_property('max_file_size', 1000)
+
+    _, failed = sync(config, opts)
+    limited = pictures(workdir)
+    config.set_property('max_file_size', 0)
+    sync(config, opts)
 
     assert failed == []
-    assert pictures(workdir) == {'Linear Algebra/Week 1/banner.png_old.desktop': b'[Desktop Entry]'}
-    assert [file.content_type for file in changed_files(database.changes_to_notify())] == ['description']
+    assert limited == {}
+    assert len(pictures(workdir)['Linear Algebra/Week 1/banner.png']) == 5000
+
+
+def test_picture_of_an_old_post_stays_when_another_discussion_shows_it(config_and_opts, fake_moodle, workdir):
+    picture = add_picture(fake_moodle, POST_PICTURE)
+    set_course(fake_moodle, set_forum(fake_moodle, f'<img src="{picture}">'))
+    sync(*config_and_opts)
+    before = pictures(workdir)
+    set_course(fake_moodle, set_forum(fake_moodle, f'<img src="{picture}">', subject='Task 4', created=1_700_100_000))
+
+    changes, _ = sync(*config_and_opts)
+
+    assert pictures(workdir) == before
+    assert [file.content_type for file in changed_files(changes)] == ['description']
 
 
 def test_another_picture_is_downloaded_and_not_confused_with_the_removed_one(config_and_opts, fake_moodle, workdir):

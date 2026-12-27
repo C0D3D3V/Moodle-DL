@@ -15,7 +15,7 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Response
 from yarl import URL
 
-from moodle_dl.logging_setup import censor_in_logs
+from moodle_dl.censoring import register_secret
 from moodle_dl.main import connect_sentry
 from moodle_dl.utils import MoodleDLCookieJar, convert_to_aiohttp_cookie_jar
 from tests.conftest import load_configured, sync
@@ -115,7 +115,7 @@ def test_sentry_report_contains_neither_local_variables_nor_the_command_line(htt
 
 def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(httpserver, sentry_events):
     connect_to(httpserver)
-    censor_in_logs('registered-secret')
+    register_secret('registered-secret')
 
     logging.getLogger().warning('Request with %s', 'registered-secret')
     logging.getLogger().error('Download failed with %s', 'registered-secret')

@@ -62,6 +62,9 @@ class DownloadService:
                 else:
                     self.database.save_file(task.file, task.course.id, task.course.fullname)
                 self.status.files_downloaded += 1
+            elif event == DlEvent.NOT_AVAILABLE:
+                # Without an entry in the database, the next run tries again.
+                self.status.files_downloaded += 1
             elif event == DlEvent.WILL_LOG_VIEW:
                 self.database.start_logged_view(task.file, task.course.id, task.course.fullname)
             elif event == DlEvent.PARTLY_FINISHED:

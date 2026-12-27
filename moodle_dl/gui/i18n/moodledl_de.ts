@@ -56,16 +56,16 @@
         <translation>Beschreibungen herunterladen</translation>
     </message>
     <message>
-        <source>Download activity and resource descriptions as HTML files.</source>
-        <translation>Beschreibungen von Aktivitäten und Materialien als HTML-Dateien herunterladen.</translation>
+        <source>Download descriptions of activities and sections as Markdown files, with the pictures and files inside.</source>
+        <translation>Beschreibungen von Aktivitäten und Abschnitten als Markdown-Dateien herunterladen, mit den Bildern und Dateien darin.</translation>
     </message>
     <message>
         <source>Download Links in Descriptions</source>
         <translation>Links in Beschreibungen herunterladen</translation>
     </message>
     <message>
-        <source>Download files linked within activity descriptions.</source>
-        <translation>In Aktivitätsbeschreibungen verlinkte Dateien herunterladen.</translation>
+        <source>Download links in descriptions, and the pictures and files of Moodle inside.</source>
+        <translation>Links in Beschreibungen herunterladen, und die Bilder und Dateien von Moodle darin.</translation>
     </message>
     <message>
         <source>Download Databases</source>

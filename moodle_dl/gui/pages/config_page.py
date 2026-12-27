@@ -110,9 +110,16 @@ class ConfigPage(QWidget):
         self.opt_submissions = QCheckBox(self.tr('Download Submissions'))
         self.opt_submissions.setToolTip(self.tr('Download student assignment submissions.'))
         self.opt_descriptions = QCheckBox(self.tr('Download Descriptions'))
-        self.opt_descriptions.setToolTip(self.tr('Download activity and resource descriptions as HTML files.'))
+        self.opt_descriptions.setToolTip(
+            self.tr(
+                'Download descriptions of activities and sections as Markdown files,'
+                ' with the pictures and files inside.'
+            )
+        )
         self.opt_links_in_desc = QCheckBox(self.tr('Download Links in Descriptions'))
-        self.opt_links_in_desc.setToolTip(self.tr('Download files linked within activity descriptions.'))
+        self.opt_links_in_desc.setToolTip(
+            self.tr('Download links in descriptions, and the pictures and files of Moodle inside.')
+        )
         self.opt_databases = QCheckBox(self.tr('Download Databases'))
         self.opt_databases.setToolTip(self.tr('Download Moodle database activity entries.'))
         self.opt_forums = QCheckBox(self.tr('Download Forums'))

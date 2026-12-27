@@ -5,12 +5,17 @@ from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+from moodle_dl.moodle.page_guard import find_path_on_moodle
+from moodle_dl.types import MoodleURL
+
 # The first folder after tokenpluginfile.php is the personal key of a user.
 _PLUGINFILE_PATH = re.compile(
     r'(?P<site_path>.*?)/(?:(?:webservice/)?pluginfile\.php|tokenpluginfile\.php(?P<user_key>/[^/]*)?)'
     r'(?P<arguments>/.*)?',
     re.DOTALL,
 )
+
+_FILE_SCRIPT_OF_SITE = re.compile(r'(?:webservice/|token)?pluginfile\.php(?P<arguments>/.*)?$', re.DOTALL)
 
 # A file that is shown or linked in a text of Moodle and that no activity lists.
 EMBEDDED_FILE_TYPE = 'embedded_file'
@@ -70,22 +75,20 @@ def find_copied_file(entry: FileEntry) -> PluginFile | None:
     return parse_pluginfile_url(entry.content_fileurl)
 
 
-def build_download_url(site_url: str, address: str) -> str | None:
+def build_download_url(moodle_url: MoodleURL, address: str) -> str | None:
     """
     Only webservice/pluginfile.php accepts the token.
-    @param site_url: The configured address of Moodle with a slash at the end
-    @param address: Any address of a file on this site
-    @return: The address for a download with the token, None if the address is no file.
+    @return: The address for a download with the token, None if the address is no file of this Moodle.
     """
+    script = _FILE_SCRIPT_OF_SITE.match(find_path_on_moodle(address, moodle_url) or '')
     file = parse_pluginfile_url(address)
     # A client resolves dots, so the token could reach another application on the same host.
-    if file is None or not {'.', '..'}.isdisjoint(file.path.split('/')):
+    if script is None or file is None or not {'.', '..'}.isdisjoint(file.path.split('/')):
         return None
-    script = f'{site_url}webservice/pluginfile.php'
-    passes_path_as_parameter = urlsplit(address).path.endswith('.php')
-    if passes_path_as_parameter:
-        return f'{script}?{urlencode({"file": f"/{file.path}"})}'
-    return f'{script}/{quote(file.path)}'
+    base = f'{moodle_url.url_base}webservice/pluginfile.php'
+    if script['arguments'] is None:
+        return f'{base}?{urlencode({"file": f"/{file.path}"})}'
+    return f'{base}/{quote(file.path)}'
 
 
 def parse_pluginfile_url(url: str) -> PluginFile | None:

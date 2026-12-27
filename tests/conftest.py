@@ -14,7 +14,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.main import get_parser, post_process_opts
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.types import File, MoodleDlOpts
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, FakeMoodle
 
 
@@ -75,6 +75,36 @@ def sync(config, opts):
     downloader = DownloadService(changes, config, opts, database)
     downloader.run()
     return changes, downloader.get_failed_tasks()
+
+
+def store_link(
+    config, opts, workdir, address, name, content, modname='url-description-label', module_id=501, deleted=0
+):
+    "A link in a text as older versions saved it, with a shortcut or an error message of Moodle as its file."
+    path = workdir / 'Linear Algebra' / 'Week 1' / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    link = File(
+        module_id=module_id,
+        section_name='Week 1',
+        section_id=11,
+        module_name=f'Label {module_id}',
+        content_filepath='/',
+        content_filename=address,
+        content_fileurl=address,
+        content_filesize=0,
+        content_timemodified=0,
+        module_modname=modname,
+        content_type='description-url',
+        content_isexternalfile=True,
+        saved_to=str(path),
+    )
+    database = StateRecorder(config, opts)
+    database.new_file(link, 101, 'Linear Algebra')
+    if deleted:
+        with database._transaction() as cursor:
+            cursor.execute('UPDATE files SET deleted = 1 WHERE content_fileurl = ?;', (address,))
+    return path
 
 
 def changed_files(changes):
