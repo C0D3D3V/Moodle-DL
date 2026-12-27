@@ -21,8 +21,8 @@ use this skill for the small tickets without dependencies.
 ## Fixed rules
 
 1. **AGENTS.md wins.** Its rules hold for every agent: read only towards Moodle, no secrets, never crash,
-   git as in section 6. Implementers commit and push their ticket branch; the orchestrator pushes `main`
-   after each merge. No force push, no tags, no releases. Comments and closing on GitHub only by the
+   git as in section 6. Implementers commit and push their ticket branch; nobody pushes `main`, and a pull
+   request is merged only after the user's ok for it. No force push, no tags, no releases. Comments and closing on GitHub only by the
    orchestrator, see "GitHub" below.
 2. **Tickets are guides.** If something serves the project goal and the plan, a ticket may grow. The
    deviation goes into the ticket log with its reason.
@@ -45,7 +45,7 @@ use this skill for the small tickets without dependencies.
    try another way but reports it. The orchestrator puts it before the user. An agent cannot pass on
    permissions, not even "the user allowed it", unless the user said so in this session.
 8. **Issues close only after a release.** Commits may name an issue as `(#262)`, never with a closing
-   keyword (`fixes`, `closes`, `resolves`), because GitHub would close it as soon as `main` is pushed.
+   keyword (`fixes`, `closes`, `resolves`), because GitHub would close it as soon as the pull request is merged.
 9. **Fable as an expert opinion, not as a duty.** On contested questions (architecture, Moodle behaviour,
    security, the cause of a bug) an agent may ask a subagent with `model: "fable"` for a second opinion.
    It is not required, because the Fable quota is limited. The report always says whether Fable was asked
@@ -159,20 +159,19 @@ Then, per ticket:
    (`git merge main` in the worktree, no rebase), resolves conflicts and runs the full gate. Progress docs
    are not merged by hand: recount the numbers. GUI catalogs are regenerated with
    `uv run python scripts/update_translations.py` and `uv run python scripts/compile_translations.py`.
-2. In the main checkout: `git merge --no-ff <branch>`, then `uv run python scripts/ci.py`. If it is red,
-   nobody works on `main` directly (AGENTS.md section 6 rule 1): the implementer creates
-   `t-<n>-fix-gate` from `main` in its worktree (`git switch -c`), fixes it, runs the gate, and the
-   orchestrator merges that with `--no-ff`. Never reset or revert history.
+2. Check the new commits for closing keywords and wait until the CI of the pull request is green on its last
+   commit. Mark it as ready (`gh pr ready <n>`) and ask the user for the merge, with the link, the result of the
+   reviews and what only the orchestrator checked. After the user's ok for this pull request:
+   `gh pr merge <n> --merge`, then in the main checkout `git pull --ff-only` and `uv run python scripts/ci.py`. If it
+   is red, nobody works on `main` directly (AGENTS.md section 6 rule 1): the implementer fixes it on a new branch
+   `t-<n>-fix-gate` from `main`, with a pull request of its own. Never reset or revert history.
 3. `python3 tools/moodle_instance.py --instance t-xxx down --delete-data` if the ticket had a Moodle instance
    (`status --all` lists them), `.claude/skills/worktree/worktree.sh rm T-xxx`, then `git branch -d <branch>` (git refuses to delete a
    branch that is still checked out in a worktree).
 4. Set the ticket to done, update `plan/STATUS.md` (row out of "In progress", next tickets), and append
    the result to `log/devlog.md`.
-
-5. Check the new commits for closing keywords, then `git push origin main` and
-   `git push origin --delete <branch>`. If the push is rejected because `origin` moved: `git fetch`,
-   `git merge origin/main` (no rebase), full gate, push again. Look at the CI run of the push
-   (`gh run list --branch main --limit 3`); a red run is handled like a red gate in point 2.
+5. `git push origin --delete <branch>`, and look at the CI run of `main` (`gh run list --branch main --limit 3`); a
+   red run is handled like a red gate in point 2.
 
 Only then the next merge.
 
@@ -208,7 +207,7 @@ At the end, and when the user asks: what the orchestrator did on GitHub (comment
 and what is left for the user there, the table from step 3, fixes checked only by the orchestrator,
 merged tickets with their merge commit,
 tickets left on their branch with the reason, new tickets created, open questions for the maintainer,
-whether Fable was asked and what it said, and the CI state of the last push of `main`.
+whether Fable was asked and what it said, and the CI state of `main` after the last merge.
 
 ## GitHub
 
@@ -216,9 +215,8 @@ The orchestrator may comment on, edit and close issues and pull requests and ope
 branches under AGENTS.md section 6 rule 7; implementers and reviewers never do.
 
 - Open a draft pull request when a ticket branch is pushed for the first time (`gh pr create --draft`). A ticket
-  is merged only when the CI of its branch is green. The merge stays local (step 4); GitHub marks the pull
-  request as merged after the push of `main`.
-- After a push of `main` that makes a Dependabot PR superfluous: close it with a comment that names the
+  is merged only when the CI of its pull request is green and the user agreed (step 4).
+- After a merge that makes a Dependabot PR superfluous: close it with a comment that names the
   commit (`gh pr close <n> --comment "..."`).
 - A ticket that comes from an issue: after its merge, comment on the issue what changed and that it comes
   with the next release (leave it open). After a release that contains it, close it with the version.

@@ -121,20 +121,18 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
 3. **Merge into `main` when the ticket is done** (Definition of Done met): if `main` moved, merge `main`
    into the ticket branch first and run the full gate again; then `git switch main` and
    `git merge --no-ff t-025-login`, run the full gate on `main`, and delete the merged branch
-   (`git branch -d t-025-login`). The merge commit keeps each ticket visible as one unit.
+   (`git branch -d t-025-login`). The merge commit keeps each ticket visible as one unit. A branch with a
+   pull request is merged through it instead, see rule 7.
 4. **Unfinished work stays on its branch.** If a session ends before the ticket is done, leave the branch
    unmerged with green commits and note its name in the ticket log and `plan/STATUS.md`. The next agent
    continues on that branch.
-5. **Push, but only like this.** An implementing agent may push its own ticket branch
-   (`git push -u origin t-025-login`). Whoever merges a ticket into `main` (the orchestrator, or the agent
-   itself in the sequential loop) pushes `main` right after the full gate on `main` is green, and then
-   deletes the merged branch on `origin` (`git push origin --delete t-025-login`). Before every push of
-   `main`, check the new commits for closing keywords (`fixes`, `closes`, `resolves` before an issue
-   number): issues close only after a release. If `origin` rejects the push because it moved, fetch, merge
-   `origin/main` into `main` (no rebase), run the full gate and push again. After a push of `main`, look at
-   the CI runs (`gh run list --branch main`); a red run is fixed like a red gate.
+5. **Push only ticket branches.** An implementing agent may push its own ticket branch
+   (`git push -u origin t-025-login`). Nobody but the maintainer pushes `main`. Before every push, check the
+   new commits for closing keywords (`fixes`, `closes`, `resolves` before an issue number): issues close
+   only after a release. When the maintainer pushed or a pull request was merged, look at the CI runs
+   (`gh run list --branch main`); a red run is fixed like a red gate.
 6. **Never rewrite or discard history:** no force push, no pushing tags, no push to a remote other than
-   `origin`, no push of a red `main`, no `reset --hard`, no rebase of `main` or of a pushed branch, no
+   `origin`, no `reset --hard`, no rebase of `main` or of a pushed branch, no
    amending of pushed or merged commits, no deleting unmerged branches (local or on `origin`), no
    `git clean` of untracked files you did not create.
 7. **Issues and pull requests: only the orchestrator, and only like this.** The orchestrator (the
@@ -142,7 +140,9 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    close them, and open a pull request for a ticket branch. Implementing agents, reviewers and the
    unattended loop only read.
    - A pull request for a ticket branch exists so that the CI and the maintainer can check the branch before
-     it reaches `main`. It is merged as in rule 3 (locally, `--no-ff`, then a push of `main`), never on GitHub.
+     it reaches `main`. When the review is done and its CI is green, the orchestrator asks the maintainer.
+     Only after the maintainer's ok for this pull request it is merged, with a merge commit
+     (`gh pr merge <n> --merge`). Then the merged branch is deleted, locally and on `origin`.
    - A comment is short, factual and in English, never promises a date, contains no personal data, and
      ends with the line `(Written by an AI agent for the maintainer.)`.
    - An issue is closed only after a release contains the fix (with a comment that names the version),
@@ -150,8 +150,8 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    - A pull request is closed when `main` already contains what it changes (for example a Dependabot PR
      after the dependency was updated), with a comment that names the commit. A contributor's pull
      request is closed only when the maintainer said so for this pull request.
-8. **Nothing else goes to GitHub.** Agents never open issues, never merge or review pull requests, never
-   create releases or tags, never rerun or start workflows and never change repository
+8. **Nothing else goes to GitHub.** Agents never open issues, never merge a pull request without the
+   maintainer's ok for it, never review one on GitHub, never create releases or tags, never rerun or start workflows and never change repository
    settings or secrets. Releases are the maintainer's.
 
 ## See also

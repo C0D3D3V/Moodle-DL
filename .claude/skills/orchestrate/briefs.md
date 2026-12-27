@@ -49,9 +49,9 @@ ticket is ready to merge. An orchestrator coordinates several agents like you.
   use the Playwright MCP browser, or: do not use the Playwright MCP browser.>
 - On GitHub you only read: no comments, no closing; put what should be said there into your report.
 - Git as in AGENTS.md section 6: small green commits on your branch as "T-<n>: <what changed>". Name a
-  GitHub issue as "(#262)", never with "fixes", "closes" or "resolves". Do not merge into main; the
-  orchestrator does that and pushes main. Push your branch after green commits
-  (git -C <worktree> push -u origin <branch>); never force push, never push main, tags or other
+  GitHub issue as "(#262)", never with "fixes", "closes" or "resolves". No Co-Authored-By
+  line. Do not merge into main; the orchestrator does that after the user's ok. Push your branch when a
+  coherent state is ready, as a command of its own (git -C <worktree> push -u origin <branch>); never force push, never push main, tags or other
   branches. If a permission check blocks something, do not work around it; report it.
 
 ## Finish
