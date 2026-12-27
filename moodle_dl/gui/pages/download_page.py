@@ -26,7 +26,7 @@ from moodle_dl.gui.pages.download_models import (
 )
 from moodle_dl.gui.style_utils import set_status_text
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker
-from moodle_dl.moodle.always_skip import always_skip_key
+from moodle_dl.moodle.always_skip import always_skip_key, always_skip_key_without_type
 from moodle_dl.types import TaskState
 from moodle_dl.utils import format_bytes
 
@@ -180,10 +180,7 @@ class DownloadPage(QWidget):
         self.progress_bar.setValue(0)
         self.unsetCursor()
 
-        # Load always-skip keys from config
-        always_skip_keys = set(self.config.get_always_skip_files())
-
-        self._preview_model.set_data(courses, always_skip_keys)
+        self._preview_model.set_data(courses, self.config.get_always_skip_files())
         self.table_view.setModel(self._preview_model)
         self._apply_preview_delegates()
 
@@ -202,6 +199,8 @@ class DownloadPage(QWidget):
             self._phase = Phase.PREVIEW
             self.scan_btn.setEnabled(True)
             self.start_btn.setEnabled(True)
+            if any(self._preview_model.is_always_skipped(row) for row in range(total_files)):
+                self._update_preview_status()
 
     def _on_fetch_error(self, error_msg) -> None:
         """Scan failed."""
@@ -358,6 +357,7 @@ class DownloadPage(QWidget):
             entry = self._preview_model.get_entry(row)
             if entry:
                 always_skip.discard(always_skip_key(entry[0].id, entry[1]))
+                always_skip.discard(always_skip_key_without_type(entry[0].id, entry[1]))
         self.config.set_property('always_skip_files', sorted(always_skip))
         self._preview_model.unmark_always_skipped(rows)
         self._update_preview_status()
