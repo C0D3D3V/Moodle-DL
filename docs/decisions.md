@@ -4,6 +4,15 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-27: Downloads that log a view are an explicit opt in
+
+Kaltura and Helix media videos (and LTI tools until T-062) can only be downloaded through
+`mod/<mod>/view.php`, which logs a view and can complete the activity. Switching them off would take
+lecture recordings away from students who archive them today; allowing them silently breaks the read
+only rule. So they become an option per content kind, off by default, labelled with what it does on
+Moodle, and fetched once per module. The rule is general (AGENTS.md section 1) and holds for future
+content kinds. It rules out any opt in for requests that write.
+
 ## 2026-10-23: What else to build, from the T-000 research
 
 - **Rule violations and silent failures before features.** Requests that log a view on Moodle (cookie
