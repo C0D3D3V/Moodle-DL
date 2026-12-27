@@ -1,6 +1,7 @@
 """The local Moodle instance script without Docker: a recording stand-in replaces docker compose."""
 
 import json
+import shutil
 import socket
 import sys
 from pathlib import Path
@@ -10,20 +11,22 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 
 import moodle_instance  # noqa: E402
-from moodle_instance import DataHome, Instance, InstanceError, Settings  # noqa: E402
+from moodle_instance import DataHome, DataState, Instance, InstanceError, Settings  # noqa: E402
 
 SETTINGS = Settings(version='4.5', port=18035, https=False)
 
 
 class FakeCompose:
-    """Keeps the config table of the site, and writes and reads recognisable dumps."""
+    """Keeps the config table and the files of the site, and writes and reads recognisable dumps."""
 
     project = 'moodledl-instance-t-035'
 
     def __init__(self):
         self.commands = []
         self.running = True
+        self.webserver_states = 'running\n'
         self.config = {}
+        self.files = set()
         self.fail_on = None
 
     def run(self, *args, stdin=None, stdout=None):
@@ -36,10 +39,20 @@ class FakeCompose:
             self.config = json.loads(stdin.read())
         if 'dropdb' in args:
             self.config = {}
+        if 'find' in args:
+            self.files = set()
+        if '/instance/seed.php' in args:
+            self.files = {'slides.pdf'}
+        if '-cf' in args:
+            stdout.write(json.dumps(sorted(self.files)).encode())
+        if '-xf' in args:
+            self.files = set(json.loads(stdin.read()))
 
     def output(self, *args):
         self.commands.append(args)
         if args[0] == 'ps':
+            if '--all' in args:
+                return self.webserver_states
             return 'db\nwebserver\n' if self.running else ''
         sql = args[-1]
         if 'to_regclass' in sql:
@@ -83,6 +96,8 @@ def make_checkout(path, is_worktree):
         ('Moodle-DL', False, 'main'),
         ('Moodle-DL-t-035', True, 't-035'),
         ('Moodle-DL-agent-x3', True, 'moodle-dl-agent-x3'),
+        ('Moodle-DL-agent-5', True, 'moodle-dl-agent-5'),
+        ('Moodle-DL-test-5', True, 'moodle-dl-test-5'),
     ],
 )
 def test_the_instance_is_named_after_the_worktree(tmp_path, folder, is_worktree, name):
@@ -140,6 +155,65 @@ def test_an_interrupted_seed_is_started_again(instance):
     assert instance.seeded_snapshot().is_dir()
 
 
+@pytest.mark.parametrize('step', ['createdb', 'find', 'pg_restore', '-xf', 'admin/cli/purge_caches.php'])
+def test_after_an_interrupted_restore_the_next_start_ends_with_a_complete_site(instance, step):
+    instance.start()
+    instance.compose.fail_on = step
+    with pytest.raises(InstanceError):
+        instance.reset()
+    instance.compose.fail_on = None
+    assert instance.data_state() is DataState.INCOMPLETE
+
+    instance.start()
+
+    assert instance.data_state() is DataState.READY
+    assert instance.compose.files == {'slides.pdf'}
+
+
+@pytest.mark.parametrize('states', ['created\n', 'running\ncreated\n', 'exited\n'])
+def test_a_half_replaced_web_server_is_removed_before_the_start(instance, states):
+    instance.compose.webserver_states = states
+
+    instance.start()
+
+    assert ('rm', '--stop', '--force', 'webserver') in instance.compose.commands
+
+
+def test_an_incomplete_site_gives_no_token_and_no_snapshot(instance):
+    instance.start()
+    instance.compose.fail_on = '-xf'
+    with pytest.raises(InstanceError):
+        instance.reset()
+
+    with pytest.raises(InstanceError, match='Run `up`'):
+        instance.require_ready()
+
+
+def test_data_of_another_moodle_release_needs_a_reset(instance):
+    instance.start()
+    instance.compose.config['tag'] = 'v4.5.1'
+
+    with pytest.raises(InstanceError, match='made by Moodle v4.5.1.*`reset`'):
+        instance.start()
+
+    instance.reset()
+    instance.start()
+
+
+def test_an_interrupted_url_rewrite_is_done_again(instance, home, monkeypatch):
+    instance.start()
+    moved = Instance('t-035', Settings('4.5', 18035, True), home, instance.compose)
+    monkeypatch.setattr(moved.site, 'wait_until_ready', lambda: None)
+    instance.compose.fail_on = 'admin/cli/purge_caches.php'
+    with pytest.raises(InstanceError):
+        moved.start()
+    instance.compose.fail_on = None
+
+    moved.start()
+
+    assert instance.compose.config['wwwroot'] == 'https://localhost:18035'
+
+
 def test_snapshot_and_restore_bring_a_changed_state_back(instance):
     instance.start()
     instance.compose.config['state'] = 'changed'
@@ -147,7 +221,7 @@ def test_snapshot_and_restore_bring_a_changed_state_back(instance):
     instance.reset()
     assert 'state' not in instance.compose.config
 
-    instance.load_snapshot(instance.user_snapshot('changed'))
+    instance.restore(instance.user_snapshot('changed'))
 
     assert instance.compose.config['state'] == 'changed'
 
@@ -175,6 +249,7 @@ def test_a_failed_snapshot_leaves_the_old_one(instance):
         instance.save_snapshot(target, overwrite=True)
 
     assert (target / 'database.dump').read_bytes() == before
+    assert not instance.home.partial_snapshot('t-035').exists()
 
 
 def test_a_snapshot_is_deleted_for_the_version_of_the_instance(home):
@@ -200,20 +275,32 @@ def test_a_missing_snapshot_does_not_empty_the_site(instance):
     instance.compose.commands.clear()
 
     with pytest.raises(InstanceError, match='no snapshot'):
-        instance.load_snapshot(instance.user_snapshot('unknown'))
+        instance.restore(instance.user_snapshot('unknown'))
 
     assert not instance.compose.ran('dropdb')
 
 
 def test_the_seed_fingerprint_follows_the_seed_scripts(tmp_path):
-    (tmp_path / 'php').mkdir()
-    script = tmp_path / 'php' / 'seed.php'
-    script.write_text('one')
-    before = moodle_instance.seed_fingerprint(tmp_path)
+    shutil.copytree(moodle_instance.ASSETS, tmp_path / 'assets')
+    assets = tmp_path / 'assets'
+    seed, installation = moodle_instance.seed_fingerprint(assets), moodle_instance.installation_fingerprint(assets)
 
-    script.write_text('two')
+    (assets / 'php' / 'seed.php').write_text('changed')
 
-    assert moodle_instance.seed_fingerprint(tmp_path) != before
+    assert moodle_instance.seed_fingerprint(assets) != seed
+    assert moodle_instance.installation_fingerprint(assets) == installation
+
+
+@pytest.mark.parametrize('file', ['compose.yml', 'php/config.php'])
+def test_what_shapes_the_installation_changes_both_fingerprints(tmp_path, file):
+    shutil.copytree(moodle_instance.ASSETS, tmp_path / 'assets')
+    assets = tmp_path / 'assets'
+    seed, installation = moodle_instance.seed_fingerprint(assets), moodle_instance.installation_fingerprint(assets)
+
+    (assets / file).write_text('changed')
+
+    assert moodle_instance.seed_fingerprint(assets) != seed
+    assert moodle_instance.installation_fingerprint(assets) != installation
 
 
 def test_another_version_needs_an_instance_without_data(home, capsys):
@@ -223,6 +310,102 @@ def test_another_version_needs_an_instance_without_data(home, capsys):
 
     assert status == 1
     assert '--delete-data' in capsys.readouterr().err
+
+
+def run(home, *args):
+    return moodle_instance.main(['--instance', 't-035', '--home', str(home.path), *args])
+
+
+def test_a_failed_first_start_does_not_lock_the_version(home, monkeypatch, capsys):
+    monkeypatch.setattr(moodle_instance, 'is_port_free', lambda port: True)
+    monkeypatch.setattr(Instance, 'start', failing_start)
+    assert run(home, 'up', '--version', '4.5') == 1
+
+    run(home, 'up', '--version', '5.3')
+
+    assert 'no Docker' in capsys.readouterr().err
+    assert home.load_settings('t-035').version == '5.3'
+
+
+def failing_start(instance):
+    raise InstanceError('no Docker')
+
+
+def test_down_without_an_instance_is_no_error(home):
+    assert run(home, 'down', '--delete-data') == 0
+
+
+def test_the_shared_snapshots_are_deleted_only_on_request(home):
+    snapshot = home.snapshots(moodle_instance.VERSIONS['4.5']) / 'seeded-0123456789ab'
+    snapshot.mkdir(parents=True)
+
+    assert run(home, 'delete-snapshot', snapshot.name) == 1
+    assert snapshot.is_dir()
+
+    assert run(home, 'delete-snapshot', snapshot.name, '--force') == 0
+    assert not snapshot.exists()
+
+
+def test_an_instance_of_a_dropped_version_needs_new_data(home, capsys):
+    home.save_settings('t-035', Settings('3.9', 18035, False))
+
+    assert run(home, 'up') == 1
+    assert '`down --delete-data`' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('port', ['0', '99999', 'web'])
+def test_an_impossible_port_is_a_usage_error(home, port):
+    with pytest.raises(SystemExit) as stopped:
+        run(home, 'up', '--port', port)
+
+    assert stopped.value.code == 2
+
+
+def test_ctrl_c_says_how_to_go_on(home, monkeypatch, capsys):
+    def interrupted(*_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(moodle_instance, 'command_down', interrupted)
+
+    assert run(home, 'down') == 130
+    assert 'run `up`' in capsys.readouterr().err
+
+
+def test_an_answer_that_is_no_json_is_quoted(httpserver):
+    httpserver.expect_request('/login/token.php').respond_with_data('<h1>Maintenance</h1>')
+    site = moodle_instance.Site(httpserver.url_for('').rstrip('/'))
+
+    with pytest.raises(InstanceError, match='<h1>Maintenance'):
+        site.fetch_token('student')
+
+
+def test_an_unusable_config_folder_is_an_error_message(home, monkeypatch, tmp_path, capsys):
+    home.save_settings('t-035', SETTINGS)
+    monkeypatch.setattr(Instance, 'require_ready', lambda self: None)
+    monkeypatch.setattr(Instance, 'fetch_private_token', lambda self, token: 'private')
+    monkeypatch.setattr(moodle_instance.Site, 'fetch_token', lambda self, user: 'abc')
+    (tmp_path / 'file').write_text('')
+
+    assert run(home, 'token', '--path', str(tmp_path / 'file')) == 1
+    assert 'Error:' in capsys.readouterr().err
+
+
+def test_every_content_option_of_moodle_dl_is_known():
+    from moodle_dl.config import ConfigHelper
+
+    options = {name.removeprefix('get_') for name in dir(ConfigHelper) if name.startswith('get_download_')}
+    not_a_content_kind = {
+        'download_options',
+        'download_path',
+        'download_course_ids',
+        'download_public_course_ids',
+        'download_domains_whitelist',
+        'download_domains_blacklist',
+        'download_linked_files',
+        'download_also_with_cookie',
+    }
+
+    assert options - not_a_content_kind == set(moodle_instance.CONTENT_OPTIONS)
 
 
 def test_up_refuses_a_port_that_another_program_uses(home, capsys):
@@ -290,5 +473,5 @@ def test_the_config_of_a_real_moodle_is_never_overwritten(tmp_path):
 
 
 def test_no_scratch_config_inside_the_repository():
-    with pytest.raises(InstanceError, match='inside the repository'):
+    with pytest.raises(InstanceError, match='inside the checkout'):
         moodle_instance.save_scratch_config(moodle_instance.REPO / 'scratch', SETTINGS, 'new', 'private')

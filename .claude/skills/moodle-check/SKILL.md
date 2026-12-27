@@ -22,7 +22,7 @@ fully control. Reference for all commands and the seeded data:
   Playwright in your own process (`uv run --with playwright python script.py`, with
   `executable_path='/usr/bin/chromium'`).
 - **Never touch other containers.** Use the script, not `docker stop`, `docker rm` or `docker prune`.
-- Scratch configs and downloads go to a folder outside the repository. The script refuses any other.
+- Scratch configs and downloads go to a folder outside every checkout. `token --path` refuses a folder in one.
 - The rule that Moodle-DL only reads (AGENTS.md section 1) is about the product. In this instance you may
   click, submit and change what you like; `reset` brings the seeded state back.
 
@@ -34,8 +34,10 @@ python3 tools/moodle_instance.py token --path <scratch>
 uv run moodle-dl --path <scratch>
 ```
 
-The first `up` on a machine downloads images and the Moodle source and installs Moodle. Later ones restore
-the `seeded` snapshot. Check behaviour that depends on the version in both versions.
+**Run the first `up` of a version on a machine in the background** (`run_in_background`, or `nohup` with a log
+file). It downloads about 1.2 GB and installs for minutes, longer than a shell command may take, and an
+installation that is cut off starts from zero. Afterwards `up` restores the `seeded` snapshot in about 20 s
+(`snapshots` shows whether there is one). Check behaviour that depends on the version in both versions.
 
 ## 2. Look at Moodle in the browser
 
@@ -64,17 +66,23 @@ same browser ends the session in the first.
 4. Sync again: the second run downloads nothing.
 5. Change something as the teacher or with `sql`, sync, and check what Moodle-DL reports.
 
-**No view may be logged.** Moodle writes every view to its log. Run this before and after a sync; the number
-stays the same:
+**No view may be logged.** The seeded state holds no view of the student, so after a sync the list must be
+empty:
 
 ```sh
-python3 tools/moodle_instance.py sql "SELECT count(*) FROM mdl_logstore_standard_log
-  WHERE action = 'viewed' AND userid = (SELECT id FROM mdl_user WHERE username = 'student')"
+python3 tools/moodle_instance.py reset
+python3 tools/moodle_instance.py token --path <scratch>
+uv run moodle-dl --path <scratch>
+python3 tools/moodle_instance.py views                 # only the CSV header: nothing was viewed
 ```
 
-If it grew, select `eventname, contextinstanceid, origin` of the new rows. The page "Completed by
-viewing" in section 6 of the showcase course must also stay uncompleted (`mdl_course_modules_completion`).
-Content that needs cookies is fetched only on an https instance (README, section https).
+- Each line is a view, with event, origin (`ws` a web service, `web` a page) and course module id. Do not use the
+  browser as the student between `reset` and `views`; it logs views too.
+- Known today: the calls for own submissions and for lessons log a view on every sync (T-065).
+- The page "Completed by viewing" in the last section of the showcase course must stay uncompleted.
+- Cookie content needs an https instance and `download_also_with_cookie` in the `config.json` (README, section
+  https). `token --path` leaves this option off, because the pages behind it log a view.
+- Embedded pictures arrive as link shortcuts or twice (T-066).
 
 ## 4. Snapshots
 

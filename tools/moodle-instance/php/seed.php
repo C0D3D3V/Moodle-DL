@@ -152,6 +152,13 @@ function create_showcase_course(testing_data_generator $generator, int $category
         'courseid' => $course->id,
         'timestart' => SEMESTER_START + 60 * DAYSECS,
     ]);
+    $generator->create_event([
+        'name' => 'Oral exam',
+        'eventtype' => 'course',
+        'courseid' => $course->id,
+        'timestart' => 1875081600, // 2029-06-02 08:00 UTC.
+        'timeduration' => HOURSECS,
+    ]);
     return $course;
 }
 

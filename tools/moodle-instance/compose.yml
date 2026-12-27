@@ -1,7 +1,7 @@
 # Started only through tools/moodle_instance.py, which sets every variable and the project name.
 services:
   webserver:
-    image: moodlehq/moodle-php-apache:8.3
+    image: moodlehq/moodle-php-apache:8.3@sha256:ef0eb964e9490b1f5d2a0d1afd22182ad46aca2713c7960ca05a87815cef4287
     depends_on:
       db:
         condition: service_healthy
@@ -16,7 +16,7 @@ services:
       - moodledata:/var/www/moodledata
 
   db:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065
     environment:
       POSTGRES_USER: moodle
       POSTGRES_PASSWORD: moodle
