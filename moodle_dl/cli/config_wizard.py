@@ -1,6 +1,5 @@
 import shutil
 import sys
-from typing import Dict, List, Tuple
 
 from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.moodle.core_handler import CoreHandler
@@ -20,7 +19,7 @@ class ConfigWizard:
             RequestHelper(config, opts, self.config.get_moodle_URL(), self.config.get_token())
         )
 
-    def get_user_id_and_version(self) -> Tuple[int, int]:
+    def get_user_id_and_version(self) -> tuple[int, int]:
         user_id, version = self.config.get_userid_and_version()
         if user_id is None or version is None:
             user_id, version = self.core_handler.fetch_userid_and_version()
@@ -142,7 +141,7 @@ class ConfigWizard:
 
         Log.success('Configuration successfully updated!')
 
-    def _select_courses_to_download(self, courses: List[Course]):
+    def _select_courses_to_download(self, courses: list[Course]):
         """
         Asks the user for the courses that should be downloaded.
         @param courses: All available courses
@@ -208,7 +207,7 @@ class ConfigWizard:
             self.config.set_property('dont_download_course_ids', course_ids)
             self.config.remove_property('download_course_ids')
 
-    def _select_sections_to_download(self, sections: List[Dict], excluded: List[int]) -> List[int]:
+    def _select_sections_to_download(self, sections: list[dict], excluded: list[int]) -> list[int]:
         """
         Asks the user for the sections that should be downloaded.
         @param sections: All available sections
@@ -236,7 +235,7 @@ class ConfigWizard:
 
         return dont_download_section_ids
 
-    def _set_options_of_courses(self, courses: List[Course]):
+    def _set_options_of_courses(self, courses: list[Course]):
         """
         Let the user set special options for every single course
         """
@@ -306,7 +305,7 @@ class ConfigWizard:
                 sel = choices_courses[selected_course - 1]
                 self._change_settings_of(sel, options_of_courses)
 
-    def _change_settings_of(self, course: Course, options_of_courses: Dict):
+    def _change_settings_of(self, course: Course, options_of_courses: dict):
         """
         Ask for a new Name for the course.
         Then asks if a file structure should be created.

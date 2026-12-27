@@ -1,5 +1,4 @@
 import logging
-from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
@@ -19,8 +18,8 @@ class AssignMod(MoodleMod):
         return config.get_download_submissions() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
 
     async def real_fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
         assign_courses = (
             await self.client.async_post('mod_assign_get_assignments', self.get_data_for_mod_entries_endpoint(courses))
         ).get('courses', [])
@@ -34,7 +33,7 @@ class AssignMod(MoodleMod):
         await self.add_foreign_submissions(result)
         return result
 
-    def extract_assign_modules(self, assignments: List[Dict]) -> Dict[int, Dict]:
+    def extract_assign_modules(self, assignments: list[dict]) -> dict[int, dict]:
         result = {}
         for assign in assignments:
             assign_files = assign.get('introfiles', [])
@@ -61,7 +60,7 @@ class AssignMod(MoodleMod):
             }
         return result
 
-    async def add_submissions(self, assignments: Dict[int, Dict[int, Dict]]):
+    async def add_submissions(self, assignments: dict[int, dict[int, dict]]):
         """
         Fetches for the assignments list additionally the submissions
         @param assignments: Dictionary of all assignments, indexed by courses, then module id
@@ -74,7 +73,7 @@ class AssignMod(MoodleMod):
 
         await self.run_async_load_function_on_mod_entries(assignments, self.load_submissions)
 
-    async def add_foreign_submissions(self, assignments: Dict[int, Dict[int, Dict]]):
+    async def add_foreign_submissions(self, assignments: dict[int, dict[int, dict]]):
         """
         Fetches for the assignments list additionally the submissions of other students
         @param assignments: Dictionary of all assignments, indexed by courses, then module id
@@ -165,13 +164,13 @@ class AssignMod(MoodleMod):
                         )
                     found_module['files'] += self._get_files_of_plugins(submission, f'/all_submissions/{subfolder}/')
 
-    async def load_submissions(self, assign: Dict):
+    async def load_submissions(self, assign: dict):
         "Fetches for a given assign module the submissions"
         data = {'userid': self.user_id, 'assignid': assign.get('id', 0)}
         submission = await self.client.async_post('mod_assign_get_submission_status', data)
         assign['files'] += self._get_files_of_submission(submission)
 
-    def _get_files_of_submission(self, submission: Dict) -> List[Dict]:
+    def _get_files_of_submission(self, submission: dict) -> list[dict]:
         result = []
         # get own submission
         last_attempt = submission.get('lastattempt', {})
@@ -191,7 +190,7 @@ class AssignMod(MoodleMod):
 
         return result
 
-    def _get_grade_of_feedback(self, feedback: Dict, base_file_path: str) -> List[Dict]:
+    def _get_grade_of_feedback(self, feedback: dict, base_file_path: str) -> list[dict]:
         grade_for_display = feedback.get('gradefordisplay')
         graded_date = feedback.get('gradeddate')
         if graded_date is None or grade_for_display is None:
@@ -207,7 +206,7 @@ class AssignMod(MoodleMod):
             }
         ]
 
-    def _get_files_of_plugins(self, obj: Dict, base_file_path: str) -> List[Dict]:
+    def _get_files_of_plugins(self, obj: dict, base_file_path: str) -> list[dict]:
         result = []
         plugins = obj.get('plugins', [])
 

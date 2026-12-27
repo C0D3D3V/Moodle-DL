@@ -1,6 +1,5 @@
 import logging
 import re
-from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
@@ -20,8 +19,8 @@ class LessonMod(MoodleMod):
         return config.get_download_lessons() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
 
     async def real_fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
         lessons = (
             await self.client.async_post(
                 'mod_lesson_get_lessons_by_courses', self.get_data_for_mod_entries_endpoint(courses)
@@ -60,7 +59,7 @@ class LessonMod(MoodleMod):
         await self.add_lessons_files(result)
         return result
 
-    async def add_lessons_files(self, lessons: Dict[int, Dict[int, Dict]]):
+    async def add_lessons_files(self, lessons: dict[int, dict[int, dict]]):
         """
         Fetches for the lessons list the lessons files
         @param lessons: Dictionary of all lessons, indexed by courses, then module id
@@ -73,7 +72,7 @@ class LessonMod(MoodleMod):
 
         await self.run_async_load_function_on_mod_entries(lessons, self.load_lesson_files)
 
-    async def load_lesson_files(self, lesson: Dict):
+    async def load_lesson_files(self, lesson: dict):
         # load only the last attempt
         # TODO: We could load all attempts, if needed
         lesson_id = lesson.get('id', 0)
@@ -86,7 +85,7 @@ class LessonMod(MoodleMod):
             return
         lesson['files'] += await self._get_files_of_attempt(user_attempt)
 
-    async def load_attempt_page(self, attempt_page: Dict) -> List[Dict]:
+    async def load_attempt_page(self, attempt_page: dict) -> list[dict]:
         "Load files and content of an answer page in an attempt"
         page_id = attempt_page.get('page', {}).get('id', 0)
         data = {'lessonid': attempt_page.get('page', {}).get('lessonid', 0), 'pageid': page_id, 'returncontents': 1}
@@ -110,7 +109,7 @@ class LessonMod(MoodleMod):
         )
         return page_files
 
-    async def _get_files_of_attempt(self, attempt: Dict) -> List[Dict]:
+    async def _get_files_of_attempt(self, attempt: dict) -> list[dict]:
         result = []
 
         # Calculate last modified

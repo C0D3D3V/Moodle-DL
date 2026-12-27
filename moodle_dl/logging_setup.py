@@ -3,7 +3,7 @@ import sys
 import warnings
 from logging.handlers import RotatingFileHandler
 from shutil import which
-from typing import Any, Set
+from typing import Any
 
 import colorlog
 import urllib3
@@ -20,7 +20,7 @@ _DETAILED_DATE_FORMAT = '%Y-%m-%d %H:%M:%S'
 # Shorter texts are no real secrets, and replacing them would garble the log.
 _MIN_SECRET_LENGTH = 8
 
-_secrets: Set[str] = set()
+_secrets: set[str] = set()
 
 
 def censor_in_logs(secret: str) -> None:

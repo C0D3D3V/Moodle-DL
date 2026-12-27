@@ -1,5 +1,3 @@
-from typing import List
-
 from moodle_dl.types import Course, File
 
 
@@ -13,7 +11,7 @@ def always_skip_key_without_type(course_id: int, file: File) -> str:
     return f'{course_id}::{file.module_id}::{file.content_filepath}::{file.content_filename}'
 
 
-def find_always_skipped_files(course: Course, always_skip_files: List[str]) -> List[File]:
+def find_always_skipped_files(course: Course, always_skip_files: list[str]) -> list[File]:
     """
     Return the files of the course the user chose to always skip.
     An entry without a type stands for a description only if no other file in the list shares it.
@@ -36,7 +34,7 @@ def find_always_skipped_files(course: Course, always_skip_files: List[str]) -> L
     return skipped
 
 
-def remove_always_skipped_files(courses: List[Course], always_skip_files: List[str]) -> List[Course]:
+def remove_always_skipped_files(courses: list[Course], always_skip_files: list[str]) -> list[Course]:
     "Remove the files the user chose to always skip, and courses without any file left."
     if not always_skip_files:
         return courses

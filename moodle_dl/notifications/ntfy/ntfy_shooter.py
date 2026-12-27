@@ -1,16 +1,15 @@
 import json
-from typing import Optional
 
 import requests
 from requests.exceptions import RequestException
 
 
 class NtfyShooter:
-    def __init__(self, topic: str, server: Optional[str] = None):
+    def __init__(self, topic: str, server: str | None = None):
         self.topic = topic
         self.server = server or "https://ntfy.sh/"
 
-    def send(self, title: str, message: str, source_url: Optional[str] = None):
+    def send(self, title: str, message: str, source_url: str | None = None):
         data = {"topic": self.topic, "title": title, "message": message}
         if source_url:
             data["click"] = source_url

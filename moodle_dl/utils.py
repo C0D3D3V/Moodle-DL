@@ -18,7 +18,6 @@ import time
 import unicodedata
 from functools import cache
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import readchar
 import requests
@@ -56,13 +55,13 @@ def format_speed(speed):
     return f'{speed_text:10}'
 
 
-async def run_with_final_message(load_function, entry: Dict, message: str, *format_args):
+async def run_with_final_message(load_function, entry: dict, message: str, *format_args):
     result = await load_function(entry)
     logging.info(message, *format_args)
     return result
 
 
-def get_nested(from_dict: Dict, key: str, default=None):
+def get_nested(from_dict: dict, key: str, default=None):
     keys = key.split('.')
     try:
         result = from_dict
@@ -459,7 +458,7 @@ class PathTools:
         return name
 
     @staticmethod
-    def _file_system_encoding() -> Tuple[str, int]:
+    def _file_system_encoding() -> tuple[str, int]:
         "@return: The encoding whose units the name limit of the file system counts, and the bytes per unit."
         if sys.platform in ('win32', 'cygwin'):
             return 'utf-16-le', 2
@@ -1018,18 +1017,18 @@ class Cutie:
             up(List[str]): Keys that select the element above.
         """
 
-        interrupt: List[str] = [readchar.key.CTRL_C, readchar.key.CTRL_D]
-        select: List[str] = [readchar.key.SPACE]
-        select_all: List[str] = [readchar.key.CTRL_A]
-        confirm: List[str] = [readchar.key.ENTER, readchar.key.CR, readchar.key.LF]
-        delete: List[str] = [readchar.key.BACKSPACE]
-        down: List[str] = [readchar.key.DOWN, 'j']
-        up: List[str] = [readchar.key.UP, 'k']
-        tab: List[str] = ['\t']
+        interrupt: list[str] = [readchar.key.CTRL_C, readchar.key.CTRL_D]
+        select: list[str] = [readchar.key.SPACE]
+        select_all: list[str] = [readchar.key.CTRL_A]
+        confirm: list[str] = [readchar.key.ENTER, readchar.key.CR, readchar.key.LF]
+        delete: list[str] = [readchar.key.BACKSPACE]
+        down: list[str] = [readchar.key.DOWN, 'j']
+        up: list[str] = [readchar.key.UP, 'k']
+        tab: list[str] = ['\t']
 
     @staticmethod
     def get_number(
-        prompt: str, min_value: Optional[float] = None, max_value: Optional[float] = None, allow_float: bool = True
+        prompt: str, min_value: float | None = None, max_value: float | None = None, allow_float: bool = True
     ) -> float:
         """Get a number from user input.
         If an invalid number is entered the user will be prompted again.
@@ -1041,7 +1040,7 @@ class Cutie:
         Returns:
             float: The number input by the user.
         """
-        return_value: Optional[float] = None
+        return_value: float | None = None
         while return_value is None:
             input_value = input(prompt + ' ')
             try:
@@ -1079,8 +1078,8 @@ class Cutie:
 
     @staticmethod
     def select(
-        options: List[str],
-        caption_indices: Optional[List[int]] = None,
+        options: list[str],
+        caption_indices: list[int] | None = None,
         deselected_prefix: str = '\033[1m[ ]\033[0m ',
         selected_prefix: str = '\033[1m[\033[32;1mx\033[0;1m]\033[0m ',
         caption_prefix: str = '',
@@ -1187,22 +1186,22 @@ class Cutie:
 
     @staticmethod
     def select_multiple(
-        options: List[str],
-        caption_indices: Optional[List[int]] = None,
+        options: list[str],
+        caption_indices: list[int] | None = None,
         deselected_unticked_prefix: str = '\033[1m( )\033[0m ',
         deselected_ticked_prefix: str = '\033[1m(\033[32mx\033[0;1m)\033[0m ',
         selected_unticked_prefix: str = '\033[32;1m{ }\033[0m ',
         selected_ticked_prefix: str = '\033[32;1m{x}\033[0m ',
         caption_prefix: str = '',
-        ticked_indices: Optional[List[int]] = None,
+        ticked_indices: list[int] | None = None,
         cursor_index: int = 0,
         minimal_count: int = 0,
-        maximal_count: Optional[int] = None,
+        maximal_count: int | None = None,
         hide_confirm: bool = False,
         deselected_confirm_label: str = '\033[1m(( confirm ))\033[0m',
         selected_confirm_label: str = '\033[1;32m{{ confirm }}\033[0m',
         reserved_lines: int = 3,
-    ) -> List[int]:
+    ) -> list[int]:
         """Select multiple options from a list.
         Args:
             options (List[str]): The options to select from.
@@ -1370,7 +1369,7 @@ class Cutie:
         deselected_prefix: str = '  ',
         selected_prefix: str = '\033[31m>\033[0m ',
         char_prompt: bool = True,
-    ) -> Optional[bool]:
+    ) -> bool | None:
         """Prompt the user to input yes or no.
         Args:
             question (str): The prompt asking the user to input.

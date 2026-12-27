@@ -1,4 +1,4 @@
-from typing import Optional, TypedDict
+from typing import TypedDict
 
 from moodle_dl.types import Course, File
 
@@ -6,7 +6,7 @@ from moodle_dl.types import Course, File
 class NtfyMessage(TypedDict):
     title: str
     message: str
-    source_url: Optional[str]
+    source_url: str | None
 
 
 def _get_change_type(file: File) -> str:

@@ -1,5 +1,3 @@
-from typing import List
-
 from yt_dlp.extractor.common import InfoExtractor
 from yt_dlp.YoutubeDL import YoutubeDL
 
@@ -17,7 +15,7 @@ from moodle_dl.downloader.extractors.sharepointfiles import (  # noqa: F401
 ALL_ADDITIONAL_EXTRACTORS = [Class for name, Class in globals().items() if name.endswith('IE')]
 
 
-def add_additional_extractors(ydl: YoutubeDL) -> List[InfoExtractor]:
+def add_additional_extractors(ydl: YoutubeDL) -> list[InfoExtractor]:
     moodle_dl_ies = {}
     moodle_dl_ies_instances = {}
     for extractor_class in ALL_ADDITIONAL_EXTRACTORS:

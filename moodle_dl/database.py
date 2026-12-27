@@ -1,10 +1,9 @@
 import logging
 import sqlite3
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from sqlite3 import Error
-from typing import Dict, Iterator, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.types import Course, File, MoodleDlOpts
@@ -293,7 +292,7 @@ class StateRecorder:
 
         return False
 
-    def get_stored_files(self) -> List[Course]:
+    def get_stored_files(self) -> list[Course]:
         # get all stored files (that are not yet deleted)
         conn = sqlite3.connect(self.db_file)
         conn.row_factory = sqlite3.Row
@@ -334,7 +333,7 @@ class StateRecorder:
         conn.close()
         return stored_courses
 
-    def get_old_files(self) -> List[Course]:
+    def get_old_files(self) -> list[Course]:
         # get all stored files (that are not yet deleted)
         conn = sqlite3.connect(self.db_file)
         conn.row_factory = sqlite3.Row
@@ -380,7 +379,7 @@ class StateRecorder:
         conn.close()
         return stored_courses
 
-    def get_modified_files(self, stored_courses: List[Course], current_courses: List[Course]) -> List[Course]:
+    def get_modified_files(self, stored_courses: list[Course], current_courses: list[Course]) -> list[Course]:
         # returns courses with modified and deleted files
         changed_courses = []
 
@@ -456,8 +455,8 @@ class StateRecorder:
         return changed_courses
 
     def get_new_files(
-        self, changed_courses: List[Course], stored_courses: List[Course], current_courses: List[Course]
-    ) -> List[Course]:
+        self, changed_courses: list[Course], stored_courses: list[Course], current_courses: list[Course]
+    ) -> list[Course]:
         # check for new files
         for current_course in current_courses:
             # check if that file does not exist in stored
@@ -504,7 +503,7 @@ class StateRecorder:
                     matched_changed_course.files += changed_course.files
         return changed_courses
 
-    def changes_of_new_version(self, current_courses: List[Course]) -> List[Course]:
+    def changes_of_new_version(self, current_courses: list[Course]) -> list[Course]:
         # all changes are stored inside changed_courses,
         # as a list of changed courses
         changed_courses = []
@@ -529,7 +528,7 @@ class StateRecorder:
 
         return changed_courses
 
-    def get_last_timestamp_per_mod_module(self) -> Dict[str, Dict[int, int]]:
+    def get_last_timestamp_per_mod_module(self) -> dict[str, dict[int, int]]:
         """
         Returns a dict per mod of timestamps per course module id
         Like:
@@ -572,7 +571,7 @@ class StateRecorder:
 
         return {'forum': mod_forum_dict, 'calendar': mod_calendar_dict}
 
-    def changes_to_notify(self) -> List[Course]:
+    def changes_to_notify(self) -> list[Course]:
         changed_courses = []
 
         conn = sqlite3.connect(self.db_file)
@@ -622,7 +621,7 @@ class StateRecorder:
         conn.close()
         return changed_courses
 
-    def notified(self, courses: List[Course]):
+    def notified(self, courses: list[Course]):
         # saves that a notification with the changes where send
 
         with self._transaction() as cursor:
@@ -718,7 +717,7 @@ class StateRecorder:
 
             cursor.execute(File.INSERT, data)
 
-    def batch_delete_files(self, courses: List[Course]):
+    def batch_delete_files(self, courses: list[Course]):
         with self._transaction() as cursor:
             for course in courses:
                 for file in course.files:
@@ -737,7 +736,7 @@ class StateRecorder:
                             data,
                         )
 
-    def batch_delete_files_from_db(self, files: List[File]):
+    def batch_delete_files_from_db(self, files: list[File]):
         with self._transaction() as cursor:
             for file in files:
                 cursor.execute(

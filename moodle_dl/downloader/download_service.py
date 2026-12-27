@@ -2,7 +2,6 @@ import asyncio
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
@@ -14,7 +13,7 @@ from moodle_dl.utils import calc_speed, format_bytes, format_speed
 class DownloadService:
     "Manages jobs to download, delete or create files of courses"
 
-    def __init__(self, courses: List[Course], config: ConfigHelper, opts: MoodleDlOpts, database: StateRecorder):
+    def __init__(self, courses: list[Course], config: ConfigHelper, opts: MoodleDlOpts, database: StateRecorder):
         self.courses = courses
         self.config = config
         self.opts = opts
@@ -23,7 +22,7 @@ class DownloadService:
         self.status = DownloadStatus()
         self.all_tasks = self.gen_all_tasks()
 
-    def gen_all_tasks(self) -> List:
+    def gen_all_tasks(self) -> list:
         # Set custom chunk size
         Task.CHUNK_SIZE = self.opts.download_chunk_size
         dl_options = self.config.get_download_options(self.opts)
@@ -130,7 +129,7 @@ class DownloadService:
 
             logging.info(message_line)
 
-    def get_failed_tasks(self) -> List[Task]:
+    def get_failed_tasks(self) -> list[Task]:
         "Return a list of failed downloads."
         result = []
         for task in self.all_tasks:

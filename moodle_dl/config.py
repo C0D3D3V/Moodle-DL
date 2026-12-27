@@ -5,7 +5,6 @@ import shutil
 import sys
 import threading
 from pathlib import Path
-from typing import Dict, List, Tuple
 
 from moodle_dl.config_migrations import move_flat_notification_keys
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
@@ -146,7 +145,7 @@ class ConfigHelper:
         # return a stored boolean if calendars should be downloaded
         return self.get_property_or('download_calendars', False)
 
-    def get_userid_and_version(self) -> Tuple[str, int]:
+    def get_userid_and_version(self) -> tuple[str, int]:
         # return the userid and a version
         try:
             user_id = self.get_property('userid')
@@ -201,11 +200,11 @@ class ConfigHelper:
         except ValueError:
             raise ValueError('Not yet configured!') from None
 
-    def get_options_of_courses(self) -> Dict:
+    def get_options_of_courses(self) -> dict:
         # return a stored dictionary of options for courses
         return self.get_property_or('options_of_courses', {})
 
-    def get_dont_download_course_ids(self) -> List:
+    def get_dont_download_course_ids(self) -> list:
         # return a stored list of ids that should not be downloaded
         return self.get_property_or('dont_download_course_ids', [])
 
@@ -213,11 +212,11 @@ class ConfigHelper:
         # return if linked files should be downloaded
         return self.get_property_or('download_linked_files', False)
 
-    def get_download_domains_whitelist(self) -> List:
+    def get_download_domains_whitelist(self) -> list:
         # return a list of white listed domains that should be downloaded
         return self.get_property_or('download_domains_whitelist', [])
 
-    def get_download_domains_blacklist(self) -> List:
+    def get_download_domains_blacklist(self) -> list:
         # return a list of black listed domains that should not be downloaded
         return self.get_property_or('download_domains_blacklist', [])
 
@@ -229,19 +228,19 @@ class ConfigHelper:
                 return cookie_file.read()
         return None
 
-    def get_yt_dlp_options(self) -> Dict:
+    def get_yt_dlp_options(self) -> dict:
         # return additional yt-dlp options
         return self.get_property_or('yt_dlp_options', {})
 
-    def get_video_passwords(self) -> Dict:
+    def get_video_passwords(self) -> dict:
         # return dict with passwords that get passed to yt-dlp
         return self.get_property_or('video_passwords', {})
 
-    def get_external_file_downloaders(self) -> Dict:
+    def get_external_file_downloaders(self) -> dict:
         # return dict with configured external downloaders
         return self.get_property_or('external_file_downloaders', {})
 
-    def get_exclude_file_extensions(self) -> List[str]:
+    def get_exclude_file_extensions(self) -> list[str]:
         # return a list of lower case file extensions without a dot that should not be downloaded
         try:
             exclude_file_extensions = self.get_property('exclude_file_extensions')
@@ -252,7 +251,7 @@ class ConfigHelper:
         except ValueError:
             return []
 
-    def get_always_skip_files(self) -> List[str]:
+    def get_always_skip_files(self) -> list[str]:
         # return the keys (see always_skip_key) of the files that should never be downloaded
         always_skip_files = self.get_property_or('always_skip_files', [])
         if not isinstance(always_skip_files, list) or not all(isinstance(key, str) for key in always_skip_files):
@@ -260,7 +259,7 @@ class ConfigHelper:
             return []
         return always_skip_files
 
-    def get_notification_config(self, channel: str) -> Dict:
+    def get_notification_config(self, channel: str) -> dict:
         # return the settings of a notification channel, empty if the channel is not configured
         channel_config = self.get_property_or(channel) or {}
         if not isinstance(channel_config, dict):
@@ -268,7 +267,7 @@ class ConfigHelper:
             return {}
         return channel_config
 
-    def update_notification_config(self, channel: str, settings: Dict):
+    def update_notification_config(self, channel: str, settings: dict):
         # keeps the keys of the channel that are not in settings
         self.set_property(channel, {**self.get_notification_config(channel), **settings})
 
@@ -277,7 +276,7 @@ class ConfigHelper:
         # default: 0 -> all file sizes
         return self.get_property_or('max_file_size', 0)
 
-    def get_download_also_with_cookie(self) -> Dict:
+    def get_download_also_with_cookie(self) -> dict:
         # return if files for which a cookie is required should be downloaded
         return self.get_property_or('download_also_with_cookie', False)
 
@@ -290,7 +289,7 @@ class ConfigHelper:
         # return the activity types the user allowed to be downloaded although that logs a view
         return [mod for mod in VIEW_LOGGING_MODS if self.get_property_or(view_logging_option(mod), False) is True]
 
-    def get_write_links(self) -> Dict:
+    def get_write_links(self) -> dict:
         # returns what kind of shortcuts should be created
         write_links = {
             'url': self.get_property_or('write_url_link', False),
@@ -325,7 +324,7 @@ class ConfigHelper:
             global_opts=opts,
         )
 
-    def get_restricted_filenames(self) -> Dict:
+    def get_restricted_filenames(self) -> dict:
         # return the filenames should be restricted
         return self.get_property_or('restricted_filenames', False)
 

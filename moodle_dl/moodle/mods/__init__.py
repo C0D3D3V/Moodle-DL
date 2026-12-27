@@ -1,5 +1,4 @@
 import asyncio
-from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods.common import MoodleMod
@@ -20,7 +19,7 @@ from moodle_dl.moodle.mods.workshop import WorkshopMod  # noqa: F401 isort:skip
 ALL_MODS = [Class for name, Class in globals().items() if name.endswith('Mod') and name != 'MoodleMod']
 
 
-def get_all_mods_classes() -> List[MoodleMod]:
+def get_all_mods_classes() -> list[MoodleMod]:
     return ALL_MODS
 
 
@@ -28,9 +27,9 @@ def get_all_mods(
     request_helper: RequestHelper,
     moodle_version: int,
     user_id: int,
-    last_timestamps: Dict[str, Dict[int, int]],
+    last_timestamps: dict[str, dict[int, int]],
     config: ConfigHelper,
-) -> List[MoodleMod]:
+) -> list[MoodleMod]:
     result = []
     for mod in ALL_MODS:
         result.append(mod(request_helper, moodle_version, user_id, last_timestamps, config))
@@ -38,8 +37,8 @@ def get_all_mods(
 
 
 async def fetch_mods_files(
-    mods_to_fetch: List[MoodleMod], courses_to_load: List[Course], core_contents: Dict[int, List[Dict]]
-) -> Dict[str, Dict]:
+    mods_to_fetch: list[MoodleMod], courses_to_load: list[Course], core_contents: dict[int, list[dict]]
+) -> dict[str, dict]:
     "@return: Dictionary of all fetched files, indexed by mod name, then by courses, then module id"
     mods_results = await asyncio.gather(
         *[mod.fetch_mod_entries(courses_to_load, core_contents) for mod in mods_to_fetch]

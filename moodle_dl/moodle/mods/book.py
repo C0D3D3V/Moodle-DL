@@ -1,7 +1,6 @@
 import html
 import json
 import urllib.parse
-from typing import Dict, List
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
@@ -19,8 +18,8 @@ class BookMod(MoodleMod):
         return config.get_download_books() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
 
     async def real_fetch_mod_entries(
-        self, courses: List[Course], core_contents: Dict[int, List[Dict]]
-    ) -> Dict[int, Dict[int, Dict]]:
+        self, courses: list[Course], core_contents: dict[int, list[dict]]
+    ) -> dict[int, dict[int, dict]]:
 
         result = {}
         if not self.config.get_download_books():
@@ -110,7 +109,7 @@ class BookMod(MoodleMod):
         return result
 
     @staticmethod
-    def create_ordered_index(items: List[Dict]) -> str:
+    def create_ordered_index(items: list[dict]) -> str:
         result = '<ol>\n'
         for entry in items:
             chapter_title = html.escape(entry.get("title", "untitled"))

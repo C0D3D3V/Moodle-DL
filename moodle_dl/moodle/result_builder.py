@@ -4,7 +4,6 @@ import logging
 import mimetypes
 import re
 import urllib.parse as urlparse
-from typing import Dict, List
 
 from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL
 
@@ -14,13 +13,13 @@ class ResultBuilder:
     Combines all fetched mod files and core course files to one result based on File objects
     """
 
-    def __init__(self, moodle_url: MoodleURL, version: int, mod_plurals: Dict):
+    def __init__(self, moodle_url: MoodleURL, version: int, mod_plurals: dict):
         self.version = version
         self.moodle_url = moodle_url
         self.moodle_domain = moodle_url.domain
         self.mod_plurals = mod_plurals
 
-    def get_files_in_sections(self, course_sections: List[Dict], fetched_mods: Dict[str, Dict]) -> List[File]:
+    def get_files_in_sections(self, course_sections: list[dict], fetched_mods: dict[str, dict]) -> list[File]:
         """
         Iterates over all sections of a course to find files (or modules).
         @param course_sections: Contains the sections of the course
@@ -51,7 +50,7 @@ class ResultBuilder:
 
         return files
 
-    def _get_files_in_modules(self, section_modules: List, fetched_mods: Dict[str, Dict], **location) -> List[File]:
+    def _get_files_in_modules(self, section_modules: list, fetched_mods: dict[str, dict], **location) -> list[File]:
         """
         Iterates over all modules to find files (or content) in them.
         @param section_modules: The modules of the section.
@@ -112,7 +111,7 @@ class ResultBuilder:
             return self.mod_plurals[mod_name].capitalize()
         return mod_name.capitalize()
 
-    def _get_files_not_on_main_page(self, fetched_mods: Dict[str, Dict]) -> List[File]:
+    def _get_files_not_on_main_page(self, fetched_mods: dict[str, dict]) -> list[File]:
         """
         Iterates over all mods to find files (or content) that are not listed on the main page.
         @param fetched_mods: Contains the fetched mods of the course
@@ -183,9 +182,9 @@ class ResultBuilder:
         self,
         content_html: str,
         no_search_for_moodle_urls: bool,
-        filter_urls_containing: List[str],
+        filter_urls_containing: list[str],
         **location,
-    ) -> List[File]:
+    ) -> list[File]:
         """Parses a html string to find all urls in it. Then it creates for every url a file entry.
 
         @param location: contains
@@ -280,7 +279,7 @@ class ResultBuilder:
             )
         return result
 
-    def _handle_cookie_mod(self, module_url: str, **location) -> List[File]:
+    def _handle_cookie_mod(self, module_url: str, **location) -> list[File]:
         """
         Create a list of files out of a cookie module
         @param module_url: The url to the cookie module.
@@ -304,7 +303,7 @@ class ResultBuilder:
             )
         ]
 
-    def _handle_files(self, module_contents: List, **location) -> List[File]:
+    def _handle_files(self, module_contents: list, **location) -> list[File]:
         """
         Create a list of all files in a module
         @param module_contents: The list of content of the module
@@ -373,7 +372,7 @@ class ResultBuilder:
         self,
         module_description: str,
         **location,
-    ) -> List[File]:
+    ) -> list[File]:
         """
         Creates a description file
         @param module_description: The description of the module
@@ -422,9 +421,9 @@ class ResultBuilder:
 
     def add_files_to_courses(
         self,
-        courses: List[Course],
-        core_contents: Dict[int, List[Dict]],
-        fetched_mods_files: Dict[str, Dict],
+        courses: list[Course],
+        core_contents: dict[int, list[dict]],
+        fetched_mods_files: dict[str, dict],
     ):
         """
         @param fetched_mods_files:

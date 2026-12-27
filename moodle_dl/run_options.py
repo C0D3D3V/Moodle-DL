@@ -1,11 +1,11 @@
 import logging
-from typing import Any, Dict, List
+from typing import Any
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.types import MoodleDlOpts
 
 # The options that can be given as a command line flag and saved in config.json under the same name.
-RUN_OPTION_DEFAULTS: Dict[str, Any] = {
+RUN_OPTION_DEFAULTS: dict[str, Any] = {
     'max_parallel_api_calls': 10,
     'max_parallel_downloads': 5,
     'max_parallel_yt_dlp': 5,
@@ -19,7 +19,7 @@ RUN_OPTION_DEFAULTS: Dict[str, Any] = {
 MAX_YT_DLP_THREADS = 32
 
 # Moodle servers are shared, so saved values stay within the range the GUI offers.
-SAVED_OPTION_LIMITS: Dict[str, int] = {
+SAVED_OPTION_LIMITS: dict[str, int] = {
     'max_parallel_api_calls': 50,
     'max_parallel_downloads': 50,
     'max_parallel_yt_dlp': MAX_YT_DLP_THREADS,
@@ -46,7 +46,7 @@ def use_saved_run_options(opts: MoodleDlOpts, config: ConfigHelper) -> None:
         logging.warning('TLS certificates are not verified, because skip_cert_verify is set in config.json.')
 
 
-def get_saved_run_options(config: ConfigHelper) -> Dict[str, Any]:
+def get_saved_run_options(config: ConfigHelper) -> dict[str, Any]:
     "Return the valid run options of config.json. Invalid ones are reported and left out."
     saved = {}
     for name, default in RUN_OPTION_DEFAULTS.items():
@@ -65,7 +65,7 @@ def get_saved_run_options(config: ConfigHelper) -> Dict[str, Any]:
     return saved
 
 
-def save_run_options(opts: MoodleDlOpts, config: ConfigHelper, values: Dict[str, Any]) -> None:
+def save_run_options(opts: MoodleDlOpts, config: ConfigHelper, values: dict[str, Any]) -> None:
     "Save the options the user chose. A flag stays in effect for this session unless its option was changed."
     previous = {**RUN_OPTION_DEFAULTS, **get_saved_run_options(config)}
     for name, value in values.items():
@@ -75,7 +75,7 @@ def save_run_options(opts: MoodleDlOpts, config: ConfigHelper, values: Dict[str,
     use_saved_run_options(opts, config)
 
 
-def format_command_line_flags(opts: MoodleDlOpts) -> List[str]:
+def format_command_line_flags(opts: MoodleDlOpts) -> list[str]:
     "Return the flags in effect as the user would type them."
     flags = []
     for name, value in sorted(opts.command_line_options.items()):
@@ -87,7 +87,7 @@ def format_command_line_flags(opts: MoodleDlOpts) -> List[str]:
     return flags
 
 
-def _set_run_options(opts: MoodleDlOpts, saved: Dict[str, Any]) -> None:
+def _set_run_options(opts: MoodleDlOpts, saved: dict[str, Any]) -> None:
     for name, value in {**RUN_OPTION_DEFAULTS, **saved, **opts.command_line_options}.items():
         setattr(opts, name, value)
     opts.max_parallel_yt_dlp = min(opts.max_parallel_downloads, opts.max_parallel_yt_dlp, MAX_YT_DLP_THREADS)

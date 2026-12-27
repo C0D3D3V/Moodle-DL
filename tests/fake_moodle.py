@@ -6,8 +6,9 @@ scenario, records every call, and answers like a real Moodle: HTTP 200 with a JS
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Union
+from typing import Any
 
 from werkzeug import Request, Response
 from werkzeug.utils import redirect
@@ -17,7 +18,7 @@ SESSION_COOKIE = 'fakesession0123456789'
 PRIVATE_TOKEN = 'fakeprivatetoken0123456789'
 
 # Listing calls every mod makes on each run. Each answer means "no instances in any course".
-EMPTY_MOD_LISTINGS: Dict[str, Any] = {
+EMPTY_MOD_LISTINGS: dict[str, Any] = {
     'mod_assign_get_assignments': {'courses': [], 'warnings': []},
     'mod_book_get_books_by_courses': {'books': [], 'warnings': []},
     'mod_data_get_databases_by_courses': {'databases': [], 'warnings': []},
@@ -36,10 +37,10 @@ VIEW_LOGGING_REQUEST = re.compile(
     r'|/mod/folder/download_folder\.php.*|/mod/[^/]+/view\.php.*|/mod/[^/]+/launch\.php(?!.*triggerview=0).*)$'
 )
 
-WsAnswer = Union[Any, Callable[[Dict[str, str]], Any]]
+WsAnswer = Any | Callable[[dict[str, str]], Any]
 
 
-def moodle_error(errorcode: str, message: str, exception: str = 'moodle_exception') -> Dict[str, str]:
+def moodle_error(errorcode: str, message: str, exception: str = 'moodle_exception') -> dict[str, str]:
     return {'exception': exception, 'errorcode': errorcode, 'message': message}
 
 
@@ -56,14 +57,14 @@ class FakeMoodle:
     user_id: int = 7
     username: str = 'student'
     password: str = 'correct horse'
-    ws: Dict[str, WsAnswer] = field(default_factory=dict)
-    files: Dict[str, FakeFile] = field(default_factory=dict)
-    course_contents: Dict[int, List[Dict]] = field(default_factory=dict)
-    calls: List[Dict[str, str]] = field(default_factory=list)
-    downloads: List[str] = field(default_factory=list)
+    ws: dict[str, WsAnswer] = field(default_factory=dict)
+    files: dict[str, FakeFile] = field(default_factory=dict)
+    course_contents: dict[int, list[dict]] = field(default_factory=dict)
+    calls: list[dict[str, str]] = field(default_factory=list)
+    downloads: list[str] = field(default_factory=list)
     # Web pages by path (HTML), shown only to a logged in browser session.
-    pages: Dict[str, str] = field(default_factory=dict)
-    requests: List[str] = field(default_factory=list)
+    pages: dict[str, str] = field(default_factory=dict)
+    requests: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         self.ws.update(EMPTY_MOD_LISTINGS)
@@ -82,7 +83,7 @@ class FakeMoodle:
     def domain(self) -> str:
         return self.base_url.split('://', 1)[1].rstrip('/')
 
-    def add_course(self, course_id: int, fullname: str, sections: List[Dict]) -> None:
+    def add_course(self, course_id: int, fullname: str, sections: list[dict]) -> None:
         courses = self.ws['core_enrol_get_users_courses']
         courses.append({'id': course_id, 'fullname': fullname, 'shortname': fullname[:10], 'visible': 1})
         self.course_contents[course_id] = sections
@@ -93,7 +94,7 @@ class FakeMoodle:
         self.files[path] = FakeFile(content, content_type)
         return self.base_url.rstrip('/') + path + '?forcedownload=1'
 
-    def calls_of(self, wsfunction: str) -> List[Dict[str, str]]:
+    def calls_of(self, wsfunction: str) -> list[dict[str, str]]:
         return [call for call in self.calls if call.get('wsfunction') == wsfunction]
 
     def enable_web_login(self) -> None:
@@ -109,7 +110,7 @@ class FakeMoodle:
         self.pages.update({'/': user_menu, '/my/': user_menu, '/user/preferences.php': user_menu})
 
     @property
-    def requests_that_log_a_view(self) -> List[str]:
+    def requests_that_log_a_view(self) -> list[str]:
         return [request for request in self.requests if VIEW_LOGGING_REQUEST.search(request)]
 
     def handle(self, request: Request) -> Response:
@@ -168,7 +169,7 @@ class FakeMoodle:
         return Response(json.dumps(payload), status=200, content_type='application/json')
 
 
-def resource_module(module_id: int, name: str, file_url: str, filename: str, filesize: int, timemodified: int) -> Dict:
+def resource_module(module_id: int, name: str, file_url: str, filename: str, filesize: int, timemodified: int) -> dict:
     "A `resource` course module as core_course_get_contents returns it."
     return {
         'id': module_id,
@@ -191,5 +192,5 @@ def resource_module(module_id: int, name: str, file_url: str, filename: str, fil
     }
 
 
-def section(section_id: int, name: str, modules: List[Dict], number: int = 0) -> Dict:
+def section(section_id: int, name: str, modules: list[dict], number: int = 0) -> dict:
     return {'id': section_id, 'name': name, 'section': number, 'visible': 1, 'summary': '', 'modules': modules}
