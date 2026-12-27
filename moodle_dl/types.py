@@ -299,6 +299,14 @@ class MoodleDlOpts:
     command_line_options: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class MovedFile:
+    # The database entry of the file at its old path
+    file_id: int
+    old_path: str
+    new_path: str
+
+
 class TaskState(Enum):
     INIT = 'INIT'
     STARTED = 'STARTED'

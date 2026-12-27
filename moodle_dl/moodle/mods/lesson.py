@@ -146,12 +146,9 @@ class LessonMod(MoodleMod):
         # build lesson HTML and add unique files
         lesson_html = moodle_html_header
         lesson_is_empty = True
-        kept_file_urls = {}
         for page_or_file in attempt_pages_and_files:
             if page_or_file.get('_is_page_content', False):
                 page_content = page_or_file.get('content', '')
-                for skipped_url, kept_url in kept_file_urls.items():
-                    page_content = page_content.replace(skipped_url, kept_url)
                 if page_content != '':
                     lesson_is_empty = False
                 lesson_html += page_content + '\n'
@@ -167,8 +164,6 @@ class LessonMod(MoodleMod):
                             attempt_file.get('filename', '') == page_or_file.get('filename', '')
                         ):
                             new_page_file = False
-                            if page_or_file.get('fileurl') and attempt_file.get('fileurl'):
-                                kept_file_urls[page_or_file['fileurl']] = attempt_file['fileurl']
                             break
                 if new_page_file:
                     result.append(page_or_file)

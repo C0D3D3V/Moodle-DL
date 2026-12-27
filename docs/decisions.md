@@ -4,16 +4,29 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
-## 2026-12-27: Saved pages lead to the downloaded files, checked after every sync
+## 2026-12-27: Saved pages lead to the downloaded files
 
-Moodle's addresses in a saved page need the token, so they show nothing in a browser. After every sync, the
-addresses in all saved HTML and Markdown files that name a downloaded file of the Moodle site become relative paths
-to it. The files are matched by Moodle's file address and the stored path, never by name. Checking all saved
-texts each time (0.1 s for 5000) also links files that arrive later and archives of older versions, and
-repairs an interrupted run. Only the address changes, in place and without an `_old` copy; text and modification
-time stay. These stay untouched: addresses without a local copy, files that were only found through a link, links
-to other sites, and HTML files uploaded by teachers. This rules out linking while a page is written, when the
-final names of its files are not known yet.
+Moodle's addresses in a saved page need the token, so they show nothing in a browser. At the end of every download
+run, the addresses in all saved HTML and Markdown files that name a downloaded file of the Moodle site become
+relative paths to it. Checking all saved texts each time (0.1 s for 5000) also links files that arrive later and
+archives of older versions, and repairs an interrupted run. This rules out linking while a page is written, when
+the final names of its files are not known yet.
+
+An address is replaced only when it is certain which local file it means: a wrong picture is worse than a dead
+address, and the original address is lost afterwards. So files are matched by their address on Moodle, never by name,
+and only files that Moodle lists for an activity count. If several database entries claim one path, or a file was
+only found through a link, the address stays. Links to other sites and HTML files uploaded by teachers stay too.
+
+Only addresses of links and pictures change, in place and without an `_old` copy. Text, permissions and modification
+time stay, and write protected files are not touched. The file is replaced as a whole, so a hard link to it keeps
+the old content, and other owners or extended permissions are lost.
+
+## 2026-12-27: Files with the same name in one activity are told apart by their address on Moodle
+
+The intro and the content of a page can both have an `image.png`. When stored and current files are compared, a file
+with the same address on Moodle (without the site and the page revision) wins. Only without one, the path decides
+as before, because a replaced file can get a new address. Existing archives download nothing again; only a picture
+that an older version had mixed up with another one is fetched once.
 
 ## 2026-12-27: Logged errors create Sentry events, the log stream stays off
 

@@ -20,6 +20,7 @@ moodle_dl/
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
     page_guard.py             which URLs may be requested, so that no request logs a view
+    pluginfile.py             recognises a file of Moodle by its address
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     mods/                     one class per activity type (assign, book, calendar, data, folder,
@@ -30,7 +31,8 @@ moodle_dl/
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
-                              local_links.py (points addresses in saved pages to the downloaded files)
+                              local_links.py (points addresses in saved pages to the downloaded files,
+                              which address_replacer.py finds in HTML and Markdown)
   notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them
   cli/                    L3  interactive wizards (config, notifications, database, token)
   gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n

@@ -36,6 +36,7 @@ from moodle_dl.types import (
     DownloadOptions,
     File,
     HeadInfo,
+    MovedFile,
     TaskState,
     TaskStatus,
 )
@@ -90,6 +91,20 @@ class Task:
 
         # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
         self._created_files: set[str] = set()
+
+        # Renaming the old version changes the path in old_file.
+        self._old_path = file.old_file.saved_to if file.old_file is not None else ''
+
+    @property
+    def moved_file(self) -> MovedFile | None:
+        "Set if the task has finished and the file is at another path than before."
+        if (
+            self._old_path in ('', self.file.saved_to)
+            or self.status.state in (TaskState.INIT, TaskState.FAILED)
+            or not os.path.isfile(self.file.saved_to)
+        ):
+            return None
+        return MovedFile(self.file.old_file.file_id, self._old_path, self.file.saved_to)
 
     @classmethod
     def gen_path(cls, storage_path: str, course: Course, file: File) -> str:
@@ -700,8 +715,9 @@ class Task:
         md_content = ''
         if self.file.text_content is not None:
             h2t_handler = html2text.HTML2Text()
-            # Otherwise lines are also broken after a hyphen inside an address.
+            # Otherwise lines are also broken after a hyphen inside an address. <address> is always broken.
             h2t_handler.wrap_links = False
+            h2t_handler.use_automatic_links = False
             md_content = h2t_handler.handle(self.file.text_content).strip()
             # we could run html.unescape() over to_save, but this could destroy the md file
 

@@ -1,79 +1,55 @@
 """Points the addresses in saved HTML and Markdown files to the downloaded copies, so that they show offline."""
 
-import html
+import hashlib
 import logging
 import os
 import re
 import shutil
-import tempfile
+import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
-from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
-from moodle_dl.database import StateRecorder
+from moodle_dl.database import SavedFile, StateRecorder
+from moodle_dl.downloader.address_replacer import replace_addresses_in_html, replace_addresses_in_markdown
+from moodle_dl.moodle.pluginfile import PluginFile, parse_pluginfile_url
+from moodle_dl.types import MovedFile
 
-_PLUGINFILE_PATH = re.compile(r'(?P<site_path>.*?)/(?:webservice/)?pluginfile\.php(?P<arguments>/.*)?')
-
-# Here the number before the path is a revision that only prevents caching. Moodle ignores it (`*_pluginfile()` in
-# mod/*/lib.php of 4.5), and the content of a page has another one than its list of files.
-_FILE_AREAS_WITH_REVISION = frozenset(
-    {('mod_page', 'content'), ('mod_resource', 'content'), ('mod_folder', 'content')},
+# Files that Moodle lists for an activity. They are downloaded with the token. Everything else at the address of a
+# file, like a link in a text or a URL activity, can be a shortcut or an error message of Moodle.
+_LISTED_FILE_TYPES = frozenset(
+    (
+        'file assign_file book_file database_file database_introfile folder_file forum_file forum_introfile lesson_file'
+        ' lesson_introfile page_file quiz_file quiz_introfile submission_file workshop_file workshop_introfile'
+    ).split()
 )
+_MODULES_WITHOUT_LISTED_FILES = ('url', 'index_mod', 'cookie_mod')
 
-_HTML_ADDRESS = re.compile(
-    r"""(?<![\w:-])(?:src|href|poster|data|background)\s*=\s*"""
-    r"""(?:"(?P<in_double_quotes>[^"]*)"|'(?P<in_single_quotes>[^']*)'|(?P<unquoted>[^\s"'>]+))""",
-    re.IGNORECASE,
-)
-
-# html2text escapes parentheses with a backslash. Older versions let it break a line after a hyphen of an address.
-_MARKDOWN_LINE_BREAK = re.compile(r'-\r?\n')
-_MARKDOWN_ADDRESS = re.compile(r'\]\((?P<address>(?:-\r?\n|\\.|[^\s()\\])+)')
-
-
-def pluginfile_key(url: str) -> str | None:
-    """
-    @return: The same key for every URL under which Moodle serves the same file, None if the URL serves no stored file.
-    """
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return None
-    match = _PLUGINFILE_PATH.fullmatch(parts.path)
-    if not parts.netloc or match is None:
-        return None
-
-    # Sites without "slash arguments" pass the path as a parameter.
-    path = unquote(match['arguments']) if match['arguments'] else parse_qs(parts.query).get('file', [''])[0]
-    segments = path.strip('/').split('/')
-    if len(segments) < 4:
-        return None
-    if len(segments) > 4 and tuple(segments[1:3]) in _FILE_AREAS_WITH_REVISION:
-        segments[3] = '0'
-    return f'{parts.netloc.lower()}{match["site_path"]}/{"/".join(segments)}'
+_BOOK_CHAPTER = re.compile(r'\d+/mod_book/chapter/\d+/index\.html')
 
 
 @dataclass(frozen=True)
 class _Document:
     path: str
-    # The folder its relative addresses refer to. Another one than that of path if the document was just moved.
-    folder_of_addresses: str
+    # Its relative addresses start here. It is another folder than that of path if the document was just moved.
+    old_folder: str
     # Moodle writes the addresses in book chapters relative to this URL, empty for all other documents.
     base_url: str
 
 
 class LocalLinks:
     """
-    Changes only addresses whose local copy exists. It can run after every sync: it finds files that arrived later than
-    the page that shows them, and documents saved by older versions.
+    Changes an address only if it is certain which local file it means, because the original address is lost then.
+    It can run after every sync: it finds files that arrived later than the page that shows them, and documents saved
+    by older versions.
     """
 
-    def __init__(self, database: StateRecorder, moved_paths: dict[str, str]):
-        """
-        @param moved_paths: The new path of each file that has another path since this sync, by its old path
-        """
+    def __init__(self, database: StateRecorder, moved_files: Iterable[MovedFile]):
+        "@param moved_files: The files that got another path since this sync"
         self._database = database
-        self._moved_paths = {_absolute(old): _absolute(new) for old, new in moved_paths.items()}
-        self._copies: dict[str, list[str]] | None = None
+        self._moves = {move.file_id: move for move in moved_files}
+        self._new_paths = {_absolute(move.old_path): _absolute(move.new_path) for move in self._moves.values()}
+        self._copies: dict[PluginFile, list[str]] | None = None
 
     def update_documents(self) -> int:
         "@return: The number of changed documents."
@@ -82,120 +58,154 @@ class LocalLinks:
             try:
                 changed += self._update(document)
             except FileNotFoundError:
-                # The user may have removed it.
-                continue
+                logging.debug('%r is not there anymore', document.path)
             except (OSError, ValueError) as err:
                 logging.warning('The addresses in %r could not be changed to local files: %s', document.path, err)
         return changed
 
     def _load_documents(self) -> list[_Document]:
         documents = {}
-        for saved_to, base_url in self._database.get_saved_documents():
-            old_path = _absolute(saved_to)
-            path = self._moved_paths.get(old_path, old_path)
-            if path != old_path or path not in documents:
-                documents[path] = _Document(path, os.path.dirname(old_path), base_url)
+        for row in self._database.get_saved_documents():
+            base_url = ''
+            if row.content_type == 'file':
+                chapter = parse_pluginfile_url(row.content_fileurl)
+                if chapter is None or not _BOOK_CHAPTER.fullmatch(chapter.path):
+                    continue
+                base_url = f'https://{chapter.site}/pluginfile.php/{chapter.path}'
+            path = self._path_now(row)
+            document = _Document(path, os.path.dirname(_absolute(row.saved_to)), base_url)
+            if path not in documents or document.old_folder != os.path.dirname(path):
+                documents[path] = document
         return list(documents.values())
 
-    def _update(self, document: _Document) -> bool:
-        with open(document.path, 'rb') as file:
-            text = file.read().decode('utf-8')
+    def _path_now(self, row: SavedFile) -> str:
+        "The database does not know the new path of a file that was only moved."
+        move = self._moves.get(row.file_id)
+        return _absolute(move.new_path if move is not None and move.old_path == row.saved_to else row.saved_to)
 
-        may_have_moved_targets = bool(self._moved_paths)
-        if 'pluginfile.php' not in text and not document.base_url and not may_have_moved_targets:
+    def _update(self, document: _Document) -> bool:
+        with open(_path_for_access(document.path), 'rb') as file:
+            # Keeps the bytes of files that were saved with another encoding.
+            text = file.read().decode('utf-8', errors='surrogateescape')
+
+        if 'pluginfile.php' not in text and not document.base_url and not self._new_paths:
             return False
 
-        if document.path.lower().endswith('.md'):
-            new_text = _MARKDOWN_ADDRESS.sub(lambda match: self._replace_in_markdown(match, document), text)
-        else:
-            new_text = _HTML_ADDRESS.sub(lambda match: self._replace_in_html(match, document), text)
-
+        is_markdown = document.path.lower().endswith('.md')
+        replace_addresses = replace_addresses_in_markdown if is_markdown else replace_addresses_in_html
+        new_text = replace_addresses(text, lambda address: self._new_address(address, document))
         if new_text == text:
             return False
-        _replace_content(document.path, new_text.encode('utf-8'))
+        if not os.access(_path_for_access(document.path), os.W_OK):
+            logging.debug('%r is write protected and keeps its addresses', document.path)
+            return False
+        _replace_content(_path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
         return True
 
-    def _replace_in_html(self, match: re.Match, document: _Document) -> str:
-        address = self._local_address(html.unescape(match[match.lastgroup]).strip(), document)
-        return match[0] if address is None else _replace_group(match, match.lastgroup, html.escape(address))
-
-    def _replace_in_markdown(self, match: re.Match, document: _Document) -> str:
-        written = _MARKDOWN_LINE_BREAK.sub('-', match['address'])
-        address = self._local_address(re.sub(r'\\(.)', r'\1', written), document)
-        return match[0] if address is None else _replace_group(match, 'address', address)
-
-    def _local_address(self, address: str, document: _Document) -> str | None:
-        "@return: The encoded address of the local copy, relative to the document. None if the address must stay."
+    def _new_address(self, address: str, document: _Document) -> str | None:
+        "@return: The address of the local copy as the document needs it, None if the address must stay."
         if address[:5].lower() == 'data:':
             return None
         try:
             parts = urlsplit(address)
-            key = pluginfile_key(urljoin(document.base_url, address))
+            moodle_file = parse_pluginfile_url(urljoin(document.base_url, address))
         except ValueError:
             return None
 
-        is_relative = not parts.scheme and not parts.netloc and parts.path != '' and not parts.path.startswith('/')
-        old_target = None
-        if is_relative:
-            old_target = os.path.normpath(os.path.join(document.folder_of_addresses, unquote(parts.path)))
-
-        target = self._find_copy(key)
+        old_target = _relative_target(parts.scheme, parts.netloc, parts.path, document.old_folder)
+        target = self._find_copy(moodle_file)
         if target is None and old_target is not None:
-            target = self._moved_paths.get(old_target, old_target)
-        if target is None or not os.path.isfile(target):
+            target = self._new_paths.get(old_target, old_target)
+        if target is None or not os.path.isfile(_path_for_access(target)):
             return None
 
         folder = os.path.dirname(document.path)
-        if target == old_target and folder == document.folder_of_addresses:
+        if target == old_target and folder == document.old_folder:
             return None
-        try:
-            relative_path = os.path.relpath(target, folder)
-        except ValueError:
-            # On Windows there is no relative path to another drive.
-            return None
-        # The result needs no escaping in Markdown.
-        fragment = '#' + quote(parts.fragment, safe='%=&,;:+/?@$*!') if parts.fragment else ''
-        return quote(relative_path.replace(os.sep, '/')) + fragment
+        return _encoded_relative_address(target, folder, parts.fragment)
 
-    def _find_copy(self, key: str | None) -> str | None:
-        if key is None:
+    def _find_copy(self, moodle_file: PluginFile | None) -> str | None:
+        if moodle_file is None:
             return None
         if self._copies is None:
             self._copies = self._load_copies()
-        return next((path for path in self._copies.get(key, []) if os.path.isfile(path)), None)
+        paths = self._copies.get(moodle_file, [])
+        return next((path for path in paths if os.path.isfile(_path_for_access(path))), None)
 
-    def _load_copies(self) -> dict[str, list[str]]:
-        copies: dict[str, list[str]] = {}
-        for url, saved_to in self._database.get_downloaded_moodle_files():
-            key = pluginfile_key(url)
-            if key is not None:
-                path = _absolute(saved_to)
-                # The database does not know the new path if the file was only moved.
-                copies.setdefault(key, []).append(self._moved_paths.get(path, path))
-        return copies
+    def _load_copies(self) -> dict[PluginFile, list[str]]:
+        paths_of_files: dict[PluginFile, list[str]] = {}
+        contents_of_paths: dict[str, set] = {}
+        for row in self._database.get_current_files():
+            path = self._path_now(row)
+            moodle_file = _listed_file(row)
+            contents_of_paths.setdefault(path, set()).add(moodle_file or (row.content_type, row.content_fileurl))
+            if moodle_file is not None:
+                paths_of_files.setdefault(moodle_file, []).append(path)
+        # A path can belong to several entries: the user removed a file and another one took its name, or the entries
+        # were stored without a download. Then nothing tells which file is there.
+        return {
+            moodle_file: [path for path in paths if len(contents_of_paths[path]) == 1]
+            for moodle_file, paths in paths_of_files.items()
+        }
 
 
-def _replace_group(match: re.Match, group: str, replacement: str) -> str:
-    start, end = (position - match.start() for position in match.span(group))
-    return match[0][:start] + replacement + match[0][end:]
+def _listed_file(row: SavedFile) -> PluginFile | None:
+    if row.content_type not in _LISTED_FILE_TYPES or row.module_modname.startswith(_MODULES_WITHOUT_LISTED_FILES):
+        return None
+    return parse_pluginfile_url(row.content_fileurl)
+
+
+def _relative_target(scheme: str, host: str, path: str, folder: str) -> str | None:
+    "@return: The local path a relative address leads to, None for all other addresses."
+    if scheme or host or path == '' or path.startswith('/'):
+        return None
+    return os.path.normpath(os.path.join(folder, unquote(path)))
+
+
+def _encoded_relative_address(target: str, folder: str, fragment: str) -> str | None:
+    try:
+        relative_path = os.path.relpath(target, folder)
+    except ValueError:
+        # On Windows there is no relative path to another drive.
+        return None
+    address = quote(relative_path.replace(os.sep, '/'), errors='surrogateescape')
+    if fragment:
+        address += '#' + quote(fragment, safe='%=&,;:+/?@$*!', errors='surrogateescape')
+    return address
+
+
+_LONG_PATH_PREFIX = '\\\\?\\'
 
 
 def _absolute(path: str) -> str:
     # The prefix is set only for runs with --max-path-length-workaround, but the database keeps the paths of all runs.
-    return os.path.abspath(path.removeprefix('\\\\?\\'))
+    return os.path.abspath(path.removeprefix(_LONG_PATH_PREFIX))
+
+
+def _path_for_access(absolute_path: str) -> str:
+    "Without the prefix, Windows does not find files with a long path."
+    if sys.platform == 'win32' and not absolute_path.startswith('\\\\'):
+        return _LONG_PATH_PREFIX + absolute_path
+    return absolute_path
 
 
 def _replace_content(path: str, content: bytes) -> None:
-    "Replace the content atomically. Permissions and modification time stay, and a link still leads to the file."
+    "Replace the content atomically. Permissions and modification time stay, and a symbolic link stays a link."
     path = os.path.realpath(path)
     old = os.stat(path)
-    descriptor, temporary_path = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.moodle-dl-')
+    # The name is the same in each run, so the file of an interrupted run does not stay.
+    name = hashlib.sha1(os.fsencode(os.path.basename(path))).hexdigest()
+    temporary_path = os.path.join(os.path.dirname(path), f'.moodle-dl-{name}.tmp')
     try:
-        with os.fdopen(descriptor, 'wb') as file:
+        with open(temporary_path, 'wb') as file:
             file.write(content)
+            file.flush()
+            # Otherwise a power failure can leave an empty file.
+            os.fsync(file.fileno())
         shutil.copymode(path, temporary_path)
         os.utime(temporary_path, ns=(old.st_atime_ns, old.st_mtime_ns))
         os.replace(temporary_path, path)
     except BaseException:
-        os.unlink(temporary_path)
+        if os.path.exists(temporary_path):
+            os.unlink(temporary_path)
         raise

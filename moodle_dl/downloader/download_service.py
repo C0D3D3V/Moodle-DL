@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -23,10 +22,6 @@ class DownloadService:
 
         self.status = DownloadStatus()
         self.all_tasks = self.gen_all_tasks()
-        # A task renames the old file, so its path has to be known before the tasks run.
-        self._old_paths = {
-            task.task_id: task.file.old_file.saved_to for task in self.all_tasks if task.file.old_file is not None
-        }
 
     def gen_all_tasks(self) -> list:
         # Set custom chunk size
@@ -105,17 +100,9 @@ class DownloadService:
         status_logger_task.cancel()
 
     def _link_documents_to_local_files(self):
-        moved_paths = {}
-        for task in self.all_tasks:
-            old_path = self._old_paths.get(task.task_id)
-            if (
-                old_path not in (None, '', task.file.saved_to)
-                and task.status.state != TaskState.FAILED
-                and os.path.isfile(task.file.saved_to)
-            ):
-                moved_paths[old_path] = task.file.saved_to
+        moved_files = [task.moved_file for task in self.all_tasks if task.moved_file is not None]
         try:
-            changed = LocalLinks(self.database, moved_paths).update_documents()
+            changed = LocalLinks(self.database, moved_files).update_documents()
         except Exception as err:
             # The downloads are complete, and the next run tries again.
             logging.error('The saved pages could not be linked to the downloaded files: %r', err)

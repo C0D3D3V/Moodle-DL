@@ -4,10 +4,84 @@ import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from sqlite3 import Error
+from typing import NamedTuple
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.pluginfile import parse_pluginfile_url
 from moodle_dl.types import Course, File, MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
+
+
+class SavedFile(NamedTuple):
+    file_id: int
+    saved_to: str
+    content_fileurl: str
+    content_type: str
+    module_modname: str
+
+
+class _FilesAtSamePath:
+    """
+    Finds each stored file of a course in the current files by its path. Several files of an activity can have the same
+    path, for example pictures of the intro and of the content. Then the address on Moodle tells which one it is.
+    """
+
+    def __init__(self, stored_files: list[File], current_files: list[File]):
+        self._stored_files = stored_files
+        self._moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
+        self._current_file_of: dict[int, File] = {}
+
+        current_files_of_modules: dict[int, list[File]] = {}
+        for file in current_files:
+            current_files_of_modules.setdefault(file.module_id, []).append(file)
+
+        candidates_of = {
+            id(stored_file): [
+                file
+                for file in current_files_of_modules.get(stored_file.module_id, [])
+                if StateRecorder.files_have_same_path(file, stored_file)
+            ]
+            for stored_file in stored_files
+        }
+
+        found_moodle_paths = set()
+        for stored_file in stored_files:
+            moodle_path = self._moodle_paths[id(stored_file)]
+            for file in candidates_of[id(stored_file)]:
+                if moodle_path is not None and self._moodle_paths[id(file)] == moodle_path:
+                    self._current_file_of[id(stored_file)] = file
+                    found_moodle_paths.add(moodle_path)
+                    break
+
+        # The address of a replaced file can be new. A file that belongs to another entry can not be the replacement.
+        for stored_file in stored_files:
+            if id(stored_file) in self._current_file_of:
+                continue
+            for file in candidates_of[id(stored_file)]:
+                moodle_path = self._moodle_paths[id(file)]
+                if moodle_path not in found_moodle_paths:
+                    self._current_file_of[id(stored_file)] = file
+                    if moodle_path is not None:
+                        found_moodle_paths.add(moodle_path)
+                    break
+
+    def current_file_of(self, stored_file: File) -> File | None:
+        return self._current_file_of.get(id(stored_file))
+
+    def is_stored(self, current_file: File) -> bool:
+        moodle_path = self._moodle_paths[id(current_file)]
+        for stored_file in self._stored_files:
+            found_file = self.current_file_of(stored_file)
+            if found_file is not None and StateRecorder.files_have_same_path(current_file, stored_file):
+                if moodle_path is None or moodle_path == self._moodle_paths[id(found_file)]:
+                    return True
+        return False
+
+
+def _moodle_path(file: File) -> str | None:
+    # Without the site, because its address can change.
+    moodle_file = parse_pluginfile_url(file.content_fileurl or '')
+    return moodle_file.path if moodle_file is not None else None
 
 
 class StateRecorder:
@@ -384,39 +458,29 @@ class StateRecorder:
         conn.close()
         return stored_courses
 
-    def get_saved_documents(self) -> list[tuple[str, str]]:
+    def get_saved_documents(self) -> list[SavedFile]:
         """
         Texts from Moodle that were saved as HTML or Markdown, also old versions and those deleted on Moodle.
-        @return: The path of each, and the URL its relative addresses belong to: that of a book chapter, else empty
+        Pages of books have the content type "file". Some of them can be HTML files that a teacher uploaded.
         """
-        with self._transaction() as cursor:
-            cursor.execute(
-                """SELECT DISTINCT saved_to, CASE WHEN content_type = 'file' THEN content_fileurl ELSE '' END
-                FROM files
-                WHERE saved_to != '' AND (
-                    content_type IN ('description', 'html')
-                    OR (content_type = 'file' AND content_fileurl LIKE '%/mod_book/chapter/%/index.html')
-                );"""
-            )
-            return cursor.fetchall()
+        return self._get_saved_files(
+            """saved_to != '' AND (
+                content_type IN ('description', 'html')
+                OR (content_type = 'file' AND module_modname LIKE '%book' AND content_filename = 'index.html')
+            )"""
+        )
 
-    def get_downloaded_moodle_files(self) -> list[tuple[str, str]]:
-        """
-        Without files found through a link in a text: they are requested without a token, and Moodle answers with an
-        error message that is saved like the file.
-        @return: URL and path of each file that Moodle lists for an activity. If there are several of one URL, a file
-        that still exists on Moodle comes before a deleted one, and a new one before an old one.
-        """
+    def get_current_files(self) -> list[SavedFile]:
+        "All files except replaced versions. Files that still exist on Moodle come first, then newer ones."
+        return self._get_saved_files("saved_to != '' AND modified = 0 AND moved = 0")
+
+    def _get_saved_files(self, condition: str) -> list[SavedFile]:
         with self._transaction() as cursor:
             cursor.execute(
-                """SELECT content_fileurl, saved_to
-                FROM files
-                WHERE modified = 0 AND moved = 0 AND saved_to != ''
-                AND content_type NOT IN ('description', 'html', 'description-url')
-                AND content_fileurl LIKE '%pluginfile.php%'
-                ORDER BY deleted, file_id DESC;"""
+                f"""SELECT file_id, saved_to, content_fileurl, content_type, module_modname
+                FROM files WHERE {condition} ORDER BY deleted, file_id DESC;"""
             )
-            return cursor.fetchall()
+            return [SavedFile(*row) for row in cursor.fetchall()]
 
     def get_modified_files(self, stored_courses: list[Course], current_courses: list[Course]) -> list[Course]:
         # returns courses with modified and deleted files
@@ -446,15 +510,9 @@ class StateRecorder:
             # so try to find removed files, that are still exist in storage
             # also find modified files
             changed_course = Course(stored_course.id, stored_course.fullname)
+            files_at_same_path = _FilesAtSamePath(stored_course.files, same_course_in_current.files)
             for stored_file in stored_course.files:
-                matching_file = None
-
-                for current_file in same_course_in_current.files:
-                    # Try to find a matching file with same path
-                    if self.files_have_same_path(current_file, stored_file):
-                        matching_file = current_file
-                        # file does still exist
-                        break
+                matching_file = files_at_same_path.current_file_of(stored_file)
 
                 if matching_file is not None:
                     # An matching file was found
@@ -515,19 +573,11 @@ class StateRecorder:
                 continue
 
             changed_course = Course(current_course.id, current_course.fullname)
+            files_at_same_path = _FilesAtSamePath(same_course_in_stored.files, current_course.files)
             for current_file in current_course.files:
-                matching_file = None
-
-                for stored_file in same_course_in_stored.files:
-                    # Try to find a matching file
-                    has_same_path = self.files_have_same_path(current_file, stored_file)
-                    was_moved = self.file_was_moved(current_file, stored_file)
-                    if has_same_path or was_moved:
-                        matching_file = current_file
-                        break
-
-                if matching_file is None:
-                    # current_file is a new file
+                if not files_at_same_path.is_stored(current_file) and not any(
+                    self.file_was_moved(current_file, stored_file) for stored_file in same_course_in_stored.files
+                ):
                     changed_course.files.append(current_file)
 
             if len(changed_course.files) > 0:

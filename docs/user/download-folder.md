@@ -20,4 +20,5 @@ So you could use the `--path` option to specify in which folder the `config.json
 
 Saved pages and descriptions show the pictures and files that Moodle-DL downloaded, also without internet. Keep the
 folder structure when you copy or move them, because a page finds its files relative to its own place. Pages from
-older versions are changed with the next run. A file that was not downloaded keeps its address on the Moodle site.
+older versions are changed with the next download, on the command line with the next run. A file that was not
+downloaded keeps its address on the Moodle site.
