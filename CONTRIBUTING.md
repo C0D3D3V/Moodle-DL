@@ -25,6 +25,8 @@ We use GitHub to manage reviews of pull requests.
   uv run pre-commit install
   ```
 
+  pre-commit needs Python 3.11 or newer; without it, run the gates below before you commit.
+
   Run the linter and formatter manually with `uv run ruff check --fix` and `uv run ruff format`.
 
 * Before you open a pull request, run every quality gate the CI runs: `uv run python scripts/ci.py`. Read [docs/code-guidelines.md](docs/code-guidelines.md) for how code is written here and [docs/testing.md](docs/testing.md) for the test harness. AI agents follow [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).

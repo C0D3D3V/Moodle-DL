@@ -1,6 +1,6 @@
 import re
+import urllib.parse
 
-from yt_dlp.compat import compat_parse_qs
 from yt_dlp.extractor.common import InfoExtractor
 from yt_dlp.utils import (
     ExtractorError,
@@ -180,7 +180,7 @@ class GoogleDriveIE(InfoExtractor):
         video_id = self._match_id(url)
 
         # First try the new method
-        video_info = compat_parse_qs(
+        video_info = urllib.parse.parse_qs(
             self._download_webpage('https://drive.google.com/get_video_info', video_id, query={'docid': video_id})
         )
 
@@ -285,7 +285,7 @@ class GoogleDriveIE(InfoExtractor):
                         # Using original URLs may result in redirect loop due to
                         # google.com's cookies mistakenly used for googleusercontent.com
                         # redirect URLs (see #23919).
-                        'url': urlh.geturl(),
+                        'url': urlh.url,
                         'ext': determine_ext(title, 'mp4').lower(),
                         'format_id': 'source',
                         'quality': 1,
@@ -324,8 +324,6 @@ class GoogleDriveIE(InfoExtractor):
             reason = self._search_regex(r'"reason"\s*,\s*"([^"]+)', webpage, 'reason', default=None)
             if reason:
                 raise ExtractorError(reason, expected=True)
-
-        self._sort_formats(formats)
 
         return {
             'id': video_id,

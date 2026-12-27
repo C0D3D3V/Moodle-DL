@@ -1,0 +1,346 @@
+"""What the GUI saves must apply to a later CLI run: save on the real pages, then run `moodle-dl` in a subprocess."""
+
+import json
+import logging
+import warnings
+
+import pytest
+
+pytest.importorskip('PySide6')
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QMessageBox  # noqa: E402
+
+from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.types import Course, File  # noqa: E402
+from moodle_dl.utils import PathTools  # noqa: E402
+from tests.conftest import make_opts, run_cli, write_config  # noqa: E402
+from tests.fake_moodle import resource_module, section  # noqa: E402
+from tests.gui.test_main_window import (  # noqa: E402, F401
+    PDF,
+    WAIT_MS,
+    add_course,
+    isolated_qt_settings,
+    shot,
+)
+
+pytestmark = pytest.mark.gui
+
+PRINT_RUN_OPTIONS = """
+import json
+import moodle_dl.main
+from moodle_dl.run_options import RUN_OPTION_DEFAULTS
+moodle_dl.main.run_main = lambda config, opts: print(json.dumps({n: getattr(opts, n) for n in RUN_OPTION_DEFAULTS}))
+"""
+
+
+@pytest.fixture
+def root_log_level():
+    "Returns a function that reads the level, and restores what saving the settings changes."
+    loggers = [logging.getLogger(name) for name in (None, 'requests', 'urllib3', 'asyncio')]
+    levels = [logger.level for logger in loggers]
+    with warnings.catch_warnings():
+        yield lambda: loggers[0].level
+    for logger, level in zip(loggers, levels, strict=True):
+        logger.setLevel(level)
+
+
+@pytest.fixture
+def open_page(fake_moodle, workdir, qtbot, monkeypatch, root_log_level):
+    monkeypatch.setattr(QMessageBox, 'information', lambda *_args: None)
+
+    def open_main_window_at(page_index: int, flags=(), **config_options):
+        add_course(fake_moodle)
+        write_config(workdir, fake_moodle, **config_options)
+        main_window = MainWindow(make_opts(workdir, *flags))
+        qtbot.addWidget(main_window)
+        main_window.show()
+        qtbot.waitUntil(lambda: main_window.download_page.start_btn.isEnabled(), timeout=WAIT_MS)
+        main_window._navigate(page_index)
+        return main_window
+
+    return open_main_window_at
+
+
+def run_sync(workdir, *args, prepare=''):
+    result = run_cli('--path', str(workdir), *args, prepare=prepare)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result
+
+
+def saved_config(workdir) -> dict:
+    return json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+
+
+def test_telegram_saved_in_the_gui_sends_from_a_cli_run(open_page, qtbot, workdir, messenger):
+    main_window = open_page(MainWindow.PAGE_NOTIFICATIONS)
+    page = main_window.notifications_page
+    page.tg_token_input.setText('1:fake')
+    page.tg_chat_id_input.setText('42')
+    qtbot.mouseClick(page.tg_save_btn, Qt.MouseButton.LeftButton)
+
+    run_sync(workdir, prepare=messenger.redirect_telegram)
+
+    path, body = messenger.received[0]
+    assert path == '/bot1:fake/sendMessage'
+    assert body['chat_id'] == '42'
+    assert 'intro.pdf' in body['text']
+
+
+def test_discord_saved_in_the_gui_sends_from_a_cli_run(open_page, qtbot, workdir, messenger):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS).notifications_page
+    page.dc_webhooks_input.setPlainText(f'{messenger.url}/hook')
+    qtbot.mouseClick(page.dc_save_btn, Qt.MouseButton.LeftButton)
+
+    run_sync(workdir)
+
+    assert [path for path, _body in messenger.received] == ['/hook']
+    assert 'intro.pdf' in json.dumps(messenger.received[0][1])
+
+
+def test_flat_keys_of_an_older_gui_send_from_a_cli_run(fake_moodle, workdir, messenger):
+    add_course(fake_moodle)
+    write_config(
+        workdir,
+        fake_moodle,
+        telegram_token='1:fake',
+        telegram_chatid='42',
+        telegram_send_error_reports=False,
+        discord_webhook_urls=[f'{messenger.url}/hook'],
+    )
+
+    run_sync(workdir, prepare=messenger.redirect_telegram)
+
+    assert {path for path, _body in messenger.received} == {'/bot1:fake/sendMessage', '/hook'}
+
+
+def test_notifications_page_shows_what_the_cli_wizard_saved(open_page):
+    main_window = open_page(
+        MainWindow.PAGE_NOTIFICATIONS,
+        telegram={'token': '1:wizard', 'chat_id': '7', 'send_error_msg': True},
+        discord={'webhook_urls': ['https://discord.invalid/a']},
+        mail={'sender': 'a@example.org', 'server_host': 'smtp.example.org', 'server_port': '465'},
+        ntfy={'topic': 'moodle'},
+    )
+    page = main_window.notifications_page
+
+    assert page.tg_token_input.text() == '1:wizard'
+    assert page.tg_chat_id_input.text() == '7'
+    assert page.tg_send_errors.isChecked()
+    assert page.dc_webhooks_input.toPlainText() == 'https://discord.invalid/a'
+    assert page.mail_port_spin.value() == 465
+    assert page.ntfy_topic_input.text() == 'moodle'
+    shot(main_window, 'notifications-telegram-configured')
+    page.tabs.setCurrentIndex(1)
+    shot(main_window, 'notifications-discord-configured')
+
+
+def test_cli_run_succeeds_after_every_channel_was_disabled_in_the_gui(open_page, qtbot, workdir):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS).notifications_page
+    for button in (
+        page.tg_disable_btn,
+        page.dc_disable_btn,
+        page.mail_disable_btn,
+        page.ntfy_disable_btn,
+        page.xmpp_disable_btn,
+    ):
+        qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+
+    run_sync(workdir)
+
+
+def test_empty_channels_saved_by_an_older_gui_do_not_abort_a_cli_run(fake_moodle, workdir):
+    add_course(fake_moodle)
+    write_config(workdir, fake_moodle, mail={}, ntfy={}, xmpp={})
+
+    run_sync(workdir)
+
+
+def test_file_always_skipped_in_the_gui_is_not_downloaded_by_a_cli_run(open_page, qtbot, workdir):
+    main_window = open_page(MainWindow.PAGE_DOWNLOAD)
+    page = main_window.download_page
+    model = page._preview_model
+    model.setData(model.index(0, model.COL_SELECT), Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
+    page._update_skip_buttons_enabled()
+    qtbot.mouseClick(page.always_skip_selected_btn, Qt.MouseButton.LeftButton)
+
+    run_sync(workdir)
+
+    assert not (workdir / 'Databases' / 'Intro' / 'intro.pdf').exists()
+
+    page._on_scan()
+    qtbot.waitUntil(lambda: model.rowCount() == 1, timeout=WAIT_MS)
+    assert model.is_always_skipped(0)
+    assert not page.start_btn.isEnabled()
+    shot(main_window, 'download-always-skipped')
+
+
+def test_settings_page_values_apply_to_a_cli_run_unless_a_flag_overrides_them(open_page, workdir):
+    main_window = open_page(MainWindow.PAGE_SETTINGS)
+    page = main_window.settings_page
+    page.spin_api_calls.setValue(3)
+    page.spin_downloads.setValue(7)
+    page.spin_ytdlp.setValue(6)
+    page.spin_chunk.setValue(204800)
+    page.cb_verbose.setChecked(True)
+    page._on_save()
+    shot(main_window, 'settings-saved')
+
+    saved = run_sync(workdir, prepare=PRINT_RUN_OPTIONS)
+    overridden = run_sync(workdir, '--max-parallel-downloads', '2', '--no-verbose', prepare=PRINT_RUN_OPTIONS)
+
+    expected = {
+        'max_parallel_api_calls': 3,
+        'max_parallel_downloads': 7,
+        'max_parallel_yt_dlp': 6,
+        'download_chunk_size': 204800,
+        'allow_insecure_ssl': False,
+        'use_all_ciphers': False,
+        'skip_cert_verify': False,
+        'verbose': True,
+    }
+    assert json.loads(saved.stdout) == expected
+    assert 'moodle-dl version' in saved.stderr
+    assert json.loads(overridden.stdout) == {
+        **expected,
+        'max_parallel_downloads': 2,
+        'max_parallel_yt_dlp': 2,
+        'verbose': False,
+    }
+    assert 'moodle-dl version' not in overridden.stderr
+
+
+def test_the_gui_itself_starts_with_the_saved_run_options(fake_moodle, workdir):
+    write_config(workdir, fake_moodle, max_parallel_downloads=7)
+    print_gui_options = 'import moodle_dl.gui; moodle_dl.gui.gui_main = lambda o: print(o.max_parallel_downloads)'
+
+    result = run_sync(workdir, '--gui', prepare=print_gui_options)
+
+    assert result.stdout.strip() == '7'
+
+
+def test_extension_excluded_in_the_gui_is_not_downloaded_by_a_cli_run(open_page, workdir):
+    page = open_page(MainWindow.PAGE_SETTINGS).settings_page
+    page.exclude_extensions_input.setText('.exe, .PDF')
+    page._on_save()
+
+    run_sync(workdir)
+
+    assert not (workdir / 'Databases' / 'Intro' / 'intro.pdf').exists()
+
+
+def test_saving_does_not_make_a_flag_of_this_session_permanent(open_page, workdir):
+    page = open_page(
+        MainWindow.PAGE_SETTINGS, flags=['--skip-cert-verify', '--max-parallel-downloads', '2']
+    ).settings_page
+
+    assert page.flags_label.text().endswith('--max-parallel-downloads 2, --skip-cert-verify')
+    shot(page.window(), 'settings-flags')
+    page.spin_api_calls.setValue(3)
+    page._on_save()
+
+    assert saved_config(workdir)['skip_cert_verify'] is False
+    assert saved_config(workdir)['max_parallel_downloads'] == 5
+    assert page.opts.skip_cert_verify is True
+    assert page.opts.max_parallel_downloads == 2
+    assert page.opts.max_parallel_api_calls == 3
+
+
+def test_an_option_changed_in_the_gui_replaces_its_flag(open_page):
+    page = open_page(MainWindow.PAGE_SETTINGS, flags=['--max-parallel-downloads', '2']).settings_page
+
+    page.spin_downloads.setValue(8)
+    page._on_save()
+
+    assert page.opts.max_parallel_downloads == 8
+
+
+def test_saving_settings_keeps_quiet(open_page, root_log_level):
+    page = open_page(MainWindow.PAGE_SETTINGS, flags=['--quiet']).settings_page
+
+    page._on_save()
+
+    assert root_log_level() == logging.ERROR
+
+
+def test_a_small_max_file_size_survives_saving_other_settings(open_page, workdir):
+    page = open_page(MainWindow.PAGE_SETTINGS, max_file_size=1_000_000).settings_page
+    assert page.spin_max_file_size.value() == 1
+
+    page._on_save()
+    assert saved_config(workdir)['max_file_size'] == 1_000_000
+
+    page.spin_max_file_size.setValue(3)
+    page._on_save()
+    assert saved_config(workdir)['max_file_size'] == 3 * 1024 * 1024
+
+
+def test_bad_mail_port_does_not_hide_the_other_channels(open_page):
+    page = open_page(
+        MainWindow.PAGE_NOTIFICATIONS,
+        mail={'sender': 'a@example.org', 'server_port': ''},
+        ntfy={'topic': 'moodle'},
+        xmpp={'sender': 'bot@example.org', 'target': 'me@example.org'},
+    ).notifications_page
+
+    assert page.mail_port_spin.value() == 587
+    assert page.ntfy_topic_input.text() == 'moodle'
+    assert page.xmpp_jid_input.text() == 'bot@example.org'
+
+
+def test_saving_a_channel_keeps_its_unknown_keys(open_page, qtbot, workdir):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS, ntfy={'topic': 'old', 'priority': 'high'}).notifications_page
+
+    page.ntfy_topic_input.setText('new')
+    qtbot.mouseClick(page.ntfy_save_btn, Qt.MouseButton.LeftButton)
+
+    assert saved_config(workdir)['ntfy'] == {'topic': 'new', 'priority': 'high', 'server': ''}
+
+
+def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot, fake_moodle, workdir, monkeypatch):
+    monkeypatch.setattr(PathTools, 'restricted_filenames', False)
+    url = fake_moodle.add_file('9/mod_resource/content/1/uebung.pdf', PDF)
+    module = resource_module(702, 'Uebung', url, '\u00dcbung 1.pdf', len(PDF), 1)
+    fake_moodle.add_course(304, 'Algebra', [section(32, 'Intro', [module])])
+    page = open_page(MainWindow.PAGE_DOWNLOAD, restricted_filenames=True).download_page
+
+    qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+
+    qtbot.waitUntil(lambda: page._download_service is None and any(workdir.rglob('*.pdf')), timeout=WAIT_MS)
+    assert all(path.name.isascii() for path in (workdir / 'Algebra').rglob('*.pdf'))
+
+
+def test_a_small_chunk_size_survives_saving_other_settings(open_page, workdir):
+    page = open_page(MainWindow.PAGE_SETTINGS, download_chunk_size=500).settings_page
+
+    page._on_save()
+
+    assert saved_config(workdir)['download_chunk_size'] == 500
+
+
+def test_an_unreadable_config_is_shown_instead_of_looking_like_a_first_start(qtbot, workdir, monkeypatch):
+    messages = []
+    monkeypatch.setattr(QMessageBox, 'warning', lambda _parent, _title, text: messages.append(text))
+    (workdir / 'config.json').write_text('{"token": "old",', encoding='utf-8')
+
+    main_window = MainWindow(make_opts(workdir))
+    qtbot.addWidget(main_window)
+
+    assert main_window.stack.currentIndex() == MainWindow.PAGE_LOGIN
+    assert len(messages) == 1
+    assert 'config.json' in messages[0]
+
+
+def test_restoring_a_description_keeps_the_file_skipped(open_page, qtbot, workdir):
+    file_entry = '303::701::/::Intro'
+    description_entry = '303::701::description::/::Intro'
+    page = open_page(MainWindow.PAGE_DOWNLOAD).download_page
+    course = Course(303, 'Databases')
+    for content_type in ('file', 'description'):
+        course.files.append(File(701, 'Intro', 31, 'Intro', '/', 'Intro', '', 1, 1, 'resource', content_type, False))
+    page.config.set_property('always_skip_files', [file_entry, description_entry])
+    page._preview_model.set_data([course], page.config.get_always_skip_files())
+
+    page._remove_always_skip_entries({1})
+
+    assert saved_config(workdir)['always_skip_files'] == [file_entry]

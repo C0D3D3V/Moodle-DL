@@ -20,4 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          # `uv audit` is experimental and can change between versions.
+          version: "0.14.0"
       - run: uv audit --frozen

@@ -6,12 +6,29 @@ what it rules out.
 
 ## 2026-12-27: Python 3.10 is the minimum version
 
-Python 3.8 and 3.9 are end of life, and yt-dlp, urllib3 and aiohttp release their security fixes only for
-3.10 and newer. A tool that talks to a student's account and to foreign video sites must not run on known
+Python 3.8 and 3.9 are end of life, and the security fixes of urllib3, aiohttp and yt-dlp need at least
+3.10 (the newest yt-dlp already needs 3.11). A tool that talks to a student's account and to foreign video sites must not run on known
 vulnerable versions, so the minimum rises to 3.10. pip on an older Python keeps installing the last
 Moodle-DL release that supports it. When a dependency we need drops a Python version and leaves
 vulnerabilities unfixed there, we drop that version too. This rules out per version markers that keep old,
 vulnerable resolutions in `uv.lock`.
+
+## 2026-12-27: Flag, then config.json, then default, for every front end
+
+Parallelism, chunk size, TLS switches and verbosity can be given as a flag and saved in `config.json`.
+A flag wins for that run, a saved value applies to every run including cron and Docker, and a switch can
+be turned off with its `--no-...` form. Saving in the GUI never writes a flag of the session. An invalid
+saved value is reported and replaced by the default, because an unattended run must go on. Renamed config
+keys are moved in memory when the file is loaded and written with the next saved setting. This rules out
+runs that rewrite `config.json` by themselves.
+
+## 2026-12-27: A failing notification channel is reported and the run goes on
+
+Each channel is called on its own. The changes count as sent as soon as one remote channel worked, so
+working channels never repeat a message because another one is broken. If every configured remote channel
+fails, the changes stay pending for the next run. The same holds inside a channel: it only counts as failed
+if none of its webhooks or messages got through, and what was lost is reported. This rules out a retry per
+channel until the database stores the state per channel.
 
 ## 2026-12-27: Archives with names cut by older versions stay as they are
 

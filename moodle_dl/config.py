@@ -1,10 +1,13 @@
 import json
+import logging
 import os
+import shutil
 import sys
 import threading
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+from moodle_dl.config_migrations import move_flat_notification_keys
 from moodle_dl.types import DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import PathTools as PT
 
@@ -19,6 +22,7 @@ class ConfigHelper:
         self._whole_config = {}
         self._lock = threading.RLock()
         self.opts = opts
+        self._is_file_unreadable = False
         self.config_path = str(Path(opts.path) / 'config.json')
 
     def is_present(self) -> bool:
@@ -32,8 +36,14 @@ class ConfigHelper:
             try:
                 with open(self.config_path, encoding='utf-8') as config_file:
                     config_raw = config_file.read()
-                    self._whole_config = json.loads(config_raw)
-            except OSError as err_load:
+                    whole_config = json.loads(config_raw)
+                    if not isinstance(whole_config, dict):
+                        raise ValueError('The file must contain a JSON object.')
+                    move_flat_notification_keys(whole_config)
+                    self._whole_config = whole_config
+                    self._is_file_unreadable = False
+            except (OSError, ValueError) as err_load:
+                self._is_file_unreadable = self.is_present()
                 raise ConfigHelper.NoConfigError(
                     f'Configuration could not be loaded from {self.config_path}\n{err_load!s}'
                 ) from err_load
@@ -43,12 +53,24 @@ class ConfigHelper:
         config_formatted = json.dumps(self._whole_config, indent=4)
         # Saves the JSON object back to file
         with self._lock:
+            if self._is_file_unreadable:
+                self._keep_copy_of_unreadable_file()
             with os.fdopen(
                 os.open(self.config_path, flags=os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=0o600),
                 mode='w',
                 encoding='utf-8',
             ) as config_file:
                 config_file.write(config_formatted)
+
+    def _keep_copy_of_unreadable_file(self):
+        copy_path = Path(self.config_path + '.broken')
+        number = 1
+        while copy_path.exists():
+            number += 1
+            copy_path = Path(f'{self.config_path}.broken{number}')
+        shutil.copy2(self.config_path, copy_path)
+        self._is_file_unreadable = False
+        logging.warning('The unreadable configuration was kept as %s', copy_path)
 
     def get_property(self, key: str) -> any:
         # return a property if configured
@@ -214,15 +236,36 @@ class ConfigHelper:
         # return dict with configured external downloaders
         return self.get_property_or('external_file_downloaders', {})
 
-    def get_exclude_file_extensions(self) -> Dict:
-        # return a list of file extensions that should not be downloaded
+    def get_exclude_file_extensions(self) -> List[str]:
+        # return a list of lower case file extensions without a dot that should not be downloaded
         try:
             exclude_file_extensions = self.get_property('exclude_file_extensions')
             if not isinstance(exclude_file_extensions, list):
                 exclude_file_extensions = [exclude_file_extensions]
-            return exclude_file_extensions
+            extensions = [str(extension).strip().lstrip('.').lower() for extension in exclude_file_extensions]
+            return [extension for extension in extensions if extension]
         except ValueError:
             return []
+
+    def get_always_skip_files(self) -> List[str]:
+        # return the keys (see always_skip_key) of the files that should never be downloaded
+        always_skip_files = self.get_property_or('always_skip_files', [])
+        if not isinstance(always_skip_files, list) or not all(isinstance(key, str) for key in always_skip_files):
+            logging.error('always_skip_files in config.json must be a list of strings. It is ignored.')
+            return []
+        return always_skip_files
+
+    def get_notification_config(self, channel: str) -> Dict:
+        # return the settings of a notification channel, empty if the channel is not configured
+        channel_config = self.get_property_or(channel) or {}
+        if not isinstance(channel_config, dict):
+            logging.error('%s in config.json must be an object. It is ignored.', channel)
+            return {}
+        return channel_config
+
+    def update_notification_config(self, channel: str, settings: Dict):
+        # keeps the keys of the channel that are not in settings
+        self.set_property(channel, {**self.get_notification_config(channel), **settings})
 
     def get_max_file_size(self) -> int:
         # return the max size in bytes of files that should not be downloaded

@@ -28,11 +28,6 @@ from requests.utils import DEFAULT_CA_BUNDLE_PATH, extract_zipped_paths
 from yarl import URL
 
 
-def check_verbose() -> bool:
-    """Return if the verbose mode is active"""
-    return '-v' in sys.argv or '--verbose' in sys.argv
-
-
 def check_debug() -> bool:
     """Return if the debugger is currently active"""
     return 'pydevd' in sys.modules or (hasattr(sys, 'gettrace') and sys.gettrace() is not None)
@@ -217,23 +212,40 @@ def str_or_none(v, default=None):
     return default if v is None else str(v)
 
 
+def _hosts_of_cookie(cookie: http.cookiejar.Cookie) -> List[str]:
+    host = cookie.domain.lstrip('.')
+    # http.cookiejar stores the cookies of a host without a dot, such as localhost, under localhost.local.
+    dotless_host = host[: -len('.local')] if host.endswith('.local') else ''
+    if dotless_host and '.' not in dotless_host:
+        return [host, dotless_host]
+    return [host]
+
+
 def convert_to_aiohttp_cookie_jar(mozilla_cookie_jar: http.cookiejar.MozillaCookieJar) -> CookieJar:
     """
-    Convert an http.cookiejar.MozillaCookieJar that uses a Netscape HTTP Cookie File to an aiohttp.cookiejar.CookieJar
+    Convert an http.cookiejar.MozillaCookieJar that uses a Netscape HTTP Cookie File to an aiohttp.cookiejar.CookieJar.
+    Cookies that aiohttp can not represent are left out.
     """
     aiohttp_cookie_jar = CookieJar(unsafe=True)  # unsafe = Allow also cookies for IPs
 
     for cookie in mozilla_cookie_jar:
-        host = cookie.domain.lstrip('.')
-        morsel = http.cookies.Morsel()
-        # pylint: disable=protected-access
-        morsel.set(cookie.name, cookie.value, http.cookies._quote(cookie.value))
-        morsel['path'] = cookie.path
-        morsel['secure'] = cookie.secure
-        if cookie.domain_specified:
-            # Without a domain attribute the cookie is valid for exactly this host.
-            morsel['domain'] = host
-        aiohttp_cookie_jar.update_cookies([(cookie.name, morsel)], URL.build(scheme='https', host=host))
+        if cookie.value is None:
+            # http.cookiejar moves the value of a cookie without a name into the name.
+            continue
+        for host in _hosts_of_cookie(cookie):
+            try:
+                parsed_cookie = http.cookies.SimpleCookie()
+                parsed_cookie[cookie.name] = cookie.value
+                morsel = parsed_cookie[cookie.name]
+                morsel['path'] = cookie.path
+                morsel['secure'] = cookie.secure
+                if cookie.domain_specified:
+                    # Without a domain attribute the cookie is valid for exactly this host.
+                    morsel['domain'] = host
+                aiohttp_cookie_jar.update_cookies([(cookie.name, morsel)], URL.build(scheme='https', host=host))
+            except (ValueError, http.cookies.CookieError) as err:
+                # The message of the error can contain the value of the cookie.
+                logging.debug('Skip the invalid cookie %r of %r: %s', cookie.name, cookie.domain, type(err).__name__)
 
     return aiohttp_cookie_jar
 

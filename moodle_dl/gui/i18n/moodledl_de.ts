@@ -665,6 +665,18 @@ Die Anmeldeseite öffnet sich unten (erfordert PySide6-WebEngine).</translation>
         <translation>Vorhandene Konfiguration geladen.</translation>
     </message>
     <message>
+        <source>Configuration Not Readable</source>
+        <translation>Konfiguration nicht lesbar</translation>
+    </message>
+    <message>
+        <source>Your settings could not be loaded. If you log in, new settings are created and the old file is kept as a copy next to config.json.
+
+{}</source>
+        <translation>Die Einstellungen konnten nicht geladen werden. Wenn du dich anmeldest, werden neue Einstellungen angelegt und die alte Datei bleibt als Kopie neben config.json erhalten.
+
+{}</translation>
+    </message>
+    <message>
         <source>Login successful. Configure your courses.</source>
         <translation>Anmeldung erfolgreich. Konfiguriere deine Kurse.</translation>
     </message>
@@ -1236,6 +1248,10 @@ Diese Aktion kann nicht rückgängig gemacht werden.</translation>
     <message>
         <source>Save Settings</source>
         <translation>Einstellungen speichern</translation>
+    </message>
+    <message>
+        <source>Set by a command line flag for this session: {}</source>
+        <translation>Für diese Sitzung per Kommandozeile gesetzt: {}</translation>
     </message>
     <message>
         <source>Select Download Directory</source>

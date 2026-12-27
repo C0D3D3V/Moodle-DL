@@ -1,5 +1,4 @@
 import logging
-import traceback
 from typing import List
 
 import moodle_dl.notifications.ntfy.ntfy_formatter as NF
@@ -10,44 +9,23 @@ from moodle_dl.types import Course
 
 
 class NtfyService(NotificationService):
-    def _is_configured(self) -> bool:
-        # Checks if the sending of ntfy messages has been configured.
-        try:
-            self.config.get_property("ntfy")
-            return True
-        except ValueError:
-            logging.debug("ntfy-Notifications not configured, skipping.")
-            return False
+    CHANNEL = 'ntfy'
+    REQUIRED_KEYS = ('topic',)
 
     def _send_messages(self, messages: List[str]):
         """
         Sends an message
         """
-        if not self._is_configured() or messages is None or len(messages) == 0:
-            return
-
-        ntfy_cfg = self.config.get_property("ntfy")
-
         logging.info("Sending Notification via ntfy...")
-        ntfy_shooter = NtfyShooter(ntfy_cfg["topic"], ntfy_cfg.get("server"))
-
-        for message in messages:
-            try:
-                ntfy_shooter.send(**message)
-            except BaseException as e:
-                logging.error(
-                    "While sending notification:\n%s",
-                    traceback.format_exc(),
-                    extra={"exception": e},
-                )
-                raise e  # to be properly notified via Sentry
+        ntfy_shooter = NtfyShooter(self.channel_config["topic"], self.channel_config.get("server"))
+        self._send_each(lambda message: ntfy_shooter.send(**message), messages)
 
     def notify_about_changes_in_moodle(self, changes: List[Course]) -> None:
         """
         Sends out a notification about the downloaded changes.
         @param changes: A list of changed courses with changed files.
         """
-        if not self._is_configured():
+        if not self.is_configured():
             return
 
         messages = NF.create_full_moodle_diff_messages(changes)

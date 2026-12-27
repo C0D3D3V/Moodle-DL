@@ -2,6 +2,10 @@
 
 import asyncio
 import gzip
+import json
+import logging
+import subprocess
+import sys
 from io import StringIO
 from types import SimpleNamespace
 
@@ -11,13 +15,10 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Response
 from yarl import URL
 
-from moodle_dl.config import ConfigHelper
-from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.download_service import DownloadService
+from moodle_dl.logging_setup import censor_in_logs
 from moodle_dl.main import connect_sentry
-from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.utils import MoodleDLCookieJar, convert_to_aiohttp_cookie_jar
-from tests.conftest import make_opts, write_config
+from tests.conftest import load_configured, sync
 from tests.fake_moodle import resource_module, section
 
 COOKIES_TXT = '\n'.join(
@@ -27,6 +28,10 @@ COOKIES_TXT = '\n'.join(
         'moodle.example.org\tFALSE\t/moodle/\tTRUE\t2147483647\tMOODLEID\tid-value',
         '.example.org\tTRUE\t/\tTRUE\t2147483647\tSingleSignOn\tsso-value',
         'files.example.org\tFALSE\t/\tTRUE\t1\tExpiredInFile\tstill-tried',
+        'localhost.local\tFALSE\t/\tFALSE\t2147483647\tLocalSession\tlocal-value',
+        'a b/c\tFALSE\t/\tFALSE\t2147483647\tInvalidHost\tvalue',
+        'moodle.example.org\tFALSE\t/\tTRUE\t2147483647\tinvalid name[1]\tvalue',
+        'moodle.example.org\tFALSE\t/\tTRUE\t2147483647\t\tvalue-without-name',
         '',
     ]
 )
@@ -40,6 +45,7 @@ COOKIES_TXT = '\n'.join(
         ('https://sub.moodle.example.org/', {'SingleSignOn'}),
         ('https://files.example.org/', {'SingleSignOn', 'ExpiredInFile'}),
         ('http://moodle.example.org/', set()),
+        ('http://localhost:8000/', {'LocalSession'}),
         ('https://elsewhere.example.com/', set()),
     ],
 )
@@ -67,12 +73,18 @@ def sentry_events(httpserver):
     sentry_sdk.init()
 
 
-def test_sentry_report_does_not_contain_local_variables(httpserver, sentry_events):
-    dsn = httpserver.url_for('/1').replace('http://', 'http://publickey@')
-    config = SimpleNamespace(get_property=lambda key: dsn)
+def connect_to(httpserver):
+    options = {'sentry_dsn': httpserver.url_for('/1').replace('http://', 'http://publickey@')}
+    config = SimpleNamespace(get_property=options.get, get_property_or=options.get)
+    assert connect_sentry(config)
+
+
+def test_sentry_report_contains_neither_local_variables_nor_the_command_line(httpserver, sentry_events, monkeypatch):
+    monkeypatch.setattr('sys.argv', ['moodle-dl', '--password', 'argument-value'])
+    connect_to(httpserver)
+    # Sentry sends the source lines around an error, so the value must not stand here in one piece.
     token = 'token-' + 'value'
 
-    assert connect_sentry(config)
     try:
         raise RuntimeError('sync failed')
     except RuntimeError as err:
@@ -80,8 +92,31 @@ def test_sentry_report_does_not_contain_local_variables(httpserver, sentry_event
     sentry_sdk.flush(timeout=10)
 
     report = b'\n'.join(sentry_events).decode()
+    event = json.loads(report.splitlines()[-1])
     assert 'sync failed' in report
     assert token not in report
+    assert 'sys.argv' not in event.get('extra', {})
+
+
+def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(httpserver, sentry_events):
+    connect_to(httpserver)
+    censor_in_logs('registered-secret')
+
+    logging.getLogger().warning('Request with %s', 'registered-secret')
+    logging.getLogger().error('Download failed with %s', 'registered-secret')
+    sentry_sdk.flush(timeout=10)
+
+    event = json.loads(b'\n'.join(sentry_events).decode().splitlines()[-1])
+    assert event['logentry']['formatted'] == 'Download failed with [censored]'
+    assert 'Request with [censored]' in [crumb.get('message') for crumb in event['breadcrumbs']['values']]
+    assert 'registered-secret' not in b''.join(sentry_events).decode()
+
+
+def add_link(site, url):
+    module = resource_module(501, 'Recording', url, 'Recording', 0, 1_700_000_000)
+    module['modname'] = 'url'
+    module['contents'][0]['type'] = 'url'
+    site.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
 
 
 def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_moodle):
@@ -91,19 +126,35 @@ def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_mood
             '<html><title>Lecture</title><video src="/lecture.mp4"></video></html>', content_type='text/html'
         )
         video_site.expect_request('/lecture.mp4').respond_with_data(video, content_type='video/mp4')
-        module = resource_module(501, 'Recording', video_site.url_for('/lecture'), 'Recording', 0, 1_700_000_000)
-        module['modname'] = 'url'
-        module['contents'][0]['type'] = 'url'
-        fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
-        write_config(workdir, fake_moodle, download_linked_files=True)
-        opts = make_opts(workdir)
-        config = ConfigHelper(opts)
-        config.load()
-        database = StateRecorder(config, opts)
-        changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
-        downloader = DownloadService(changes, config, opts, database)
+        add_link(fake_moodle, video_site.url_for('/lecture'))
 
-        downloader.run()
+        _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
 
-    assert downloader.get_failed_tasks() == []
+    assert failed == []
     assert [path.read_bytes() for path in workdir.rglob('*.mp4')] == [video]
+
+
+def test_linked_file_is_requested_with_the_cookies_of_the_cookie_file(workdir, fake_moodle):
+    with HTTPServer(host='127.0.0.1') as file_site:
+        file_site.expect_request('/files/script.pdf').respond_with_data(b'%PDF', content_type='application/pdf')
+        add_link(fake_moodle, file_site.url_for('/files/script.pdf'))
+        (workdir / 'Cookies.txt').write_text(
+            '# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/files/\tFALSE\t2147483647\tSession\tsession-value\n'
+        )
+
+        _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
+
+        sent_cookies = {(request.method, request.cookies.get('Session')) for request, _ in file_site.log}
+    assert failed == []
+    assert sent_cookies == {('HEAD', 'session-value'), ('GET', 'session-value')}
+
+
+def test_the_extractors_import_nothing_that_yt_dlp_has_deprecated():
+    result = subprocess.run(
+        [sys.executable, '-W', 'error::DeprecationWarning', '-c', 'import moodle_dl.downloader.extractors'],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
