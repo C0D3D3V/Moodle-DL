@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from werkzeug.utils import redirect
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
+from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.error_answers import parse_error_answer
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications.mail.mail_formater import create_full_failed_downloads_mail
@@ -196,11 +198,22 @@ def test_error_that_the_server_cuts_into_ranges_does_not_complete_a_started_file
         # The last chunk, which has the length 0, never arrives.
         first_part = b'32\r\n' + content[:50] + b'\r\n'
     range_requests = []
+    first_part_arrived = threading.Event()
+    report_received_bytes = Task.report_received_bytes
+
+    def report_and_notice(task, bytes_received):
+        report_received_bytes(task, bytes_received)
+        first_part_arrived.set()
+
+    def send_first_part():
+        yield first_part
+        # aiohttp drops bytes that nobody has read when the connection breaks.
+        first_part_arrived.wait(timeout=10)
 
     def break_off_and_fail(_site, request):
         wanted = request.headers.get('Range')
         if wanted is None:
-            return Response(content) if range_requests else Response(iter([first_part]), headers=headers)
+            return Response(content) if range_requests else Response(send_first_part(), headers=headers)
         range_requests.append(wanted)
         first = int(wanted.removeprefix('bytes=').partition('-')[0])
         length = len(ERROR_TEXT)
@@ -209,6 +222,7 @@ def test_error_that_the_server_cuts_into_ranges_does_not_complete_a_started_file
         return part
 
     monkeypatch.setattr(FakeMoodle, '_handle_file', break_off_and_fail)
+    monkeypatch.setattr(Task, 'report_received_bytes', report_and_notice)
 
     _, failed = sync(*configured)
 
