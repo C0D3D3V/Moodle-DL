@@ -38,7 +38,11 @@ uv run python scripts/ci.py --fix     # format and autofix first
 ```
 
 The gates: `ruff check`, `ruff format --check`, `lint-imports` (layers), `check_style.py` (writing
-style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`. CI
+style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`. They run at the same time,
+and the output of each gate is printed as one block, always in this order. `--fix` formats and fixes first,
+before the gates start. The tests are spread over at most 6 worker processes (pytest-xdist), so that gates in
+several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer. Ctrl+C stops
+everything that the script started. CI
 (`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14), Windows
 and macOS, and the GUI tests on all three systems, and uploads the GUI screenshots as artifacts.
 
@@ -60,6 +64,7 @@ in `scripts/ci.py`. CI runs it once a week and whenever `uv.lock` or `pyproject.
 uv run pytest tests/core -q                          # one area
 uv run pytest -k second_sync -q                      # one behaviour
 uv run pytest -x --lf -q                             # stop at the first failure, rerun failures first
+uv run pytest -q -n 6 --dist worksteal               # all tests in 6 processes, as the gate runs them
 QT_QPA_PLATFORM=offscreen uv run pytest tests/gui -q
 ```
 

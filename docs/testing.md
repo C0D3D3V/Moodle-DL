@@ -22,7 +22,13 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
 | Settings from the GUI in a CLI run | `tests/gui/test_settings_reach_cli.py` | what the settings, notifications and download pages save applies to a `moodle-dl` subprocess, with a fake Telegram and Discord endpoint |
 | Notifications of a CLI run | `tests/cli/test_notifications.py` | a dead or incomplete channel never stops the run or the other channels, no bot token or webhook in the log |
+| The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, an interrupted run leaves no process behind |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
+
+The gate runs the tests in several processes at once, and gates of other worktrees may run at the same time. A
+test therefore shares nothing with others: servers listen on port 0 (the system picks a free port), files live
+in `tmp_path`, and no test depends on the order or on how fast the machine is. To repeat a failure of the gate,
+run the test alone, then with `-n 6 --dist worksteal`.
 
 Known bugs are `xfail(strict=True)` tests that name their ticket. They turn red when the bug is fixed, so
 the fixer removes the marker.
@@ -74,7 +80,8 @@ Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `co
 
 ## 4. GUI tests
 
-Use `qtbot` from pytest-qt. Create the window through the `window` fixture (it isolates `QSettings`),
+Use `qtbot` from pytest-qt. Create the window through the `window` fixture. `isolated_qt_settings` gives
+each test its own `QSettings` file; a new module that uses `QSettings` must be added there. In the test,
 interact with real widgets (`qtbot.mouseClick`, `setText`), wait for workers with `qtbot.waitUntil`,
 and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>')` for each state; with
 `MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.

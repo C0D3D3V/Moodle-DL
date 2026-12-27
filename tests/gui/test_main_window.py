@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QStandardPaths, Qt  # noqa: E402
+from PySide6.QtCore import QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
 from moodle_dl.config import view_logging_option  # noqa: E402
@@ -29,11 +29,14 @@ WAIT_MS = 30_000
 
 
 @pytest.fixture(autouse=True)
-def isolated_qt_settings():
-    "Keep QSettings (window geometry, language) out of the developer's real profile."
-    QStandardPaths.setTestModeEnabled(True)
-    yield
-    QStandardPaths.setTestModeEnabled(False)
+def isolated_qt_settings(tmp_path, monkeypatch):
+    "Keep QSettings (window geometry, language) out of the real profile and out of other tests that run now."
+
+    def settings_of_this_test(*_):
+        return QSettings(str(tmp_path / 'qt-settings.ini'), QSettings.Format.IniFormat)
+
+    for module in ('moodle_dl.gui.main_window', 'moodle_dl.gui.i18n'):
+        monkeypatch.setattr(f'{module}.QSettings', settings_of_this_test)
 
 
 @pytest.fixture
