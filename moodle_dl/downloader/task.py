@@ -101,7 +101,8 @@ class Task:
 
         # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
         self._created_files: set[str] = set()
-        self._created_folders: set[str] = set()
+        # A folder comes before the folders in it.
+        self._created_folders: list[str] = []
 
         self._path_before_rename = ''
 
@@ -208,8 +209,12 @@ class Task:
             except OSError as err:
                 logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
 
-        for path in self._created_folders:
-            shutil.rmtree(path, ignore_errors=True)
+        for path in reversed(self._created_folders):
+            try:
+                # Fails if there are also files of the student or of another task.
+                os.rmdir(path)
+            except OSError as err:
+                logging.warning('[%d] The folder %r stays: %s', self.task_id, path, err)
         self._created_folders.clear()
 
     def _withdraw_new_version(self) -> None:
@@ -577,28 +582,21 @@ class Task:
         async with program.run_in_new_folder(
             self.destination, self.thread_pool, lambda: self.status.skip_requested
         ) as result:
-            await self._keep_result_of_program(result, program.name)
+            await self._keep_result_of_program(result)
 
-    async def _keep_result_of_program(self, result: ProgramResult, program_name: str) -> None:
+    async def _keep_result_of_program(self, result: ProgramResult) -> None:
         """
         Move everything to the destination. The program succeeded, so what can not be moved stays in its folder, and
         the link still counts as downloaded. The database can store one file only, the largest one.
         """
         new_paths: dict[str, str] = {}
-        waiting = result.names
+        waiting = list(result.parts)
         for seconds in (*self.SECONDS_BETWEEN_MOVES, None):
-            waiting = [name for name in waiting if not self._move_from_program(result.folder, name, new_paths)]
+            waiting = [name for name in waiting if not self._move_from_program(result, name, new_paths)]
             if not waiting or seconds is None:
                 break
-            try:
-                # Windows can keep a file in use after a process has ended, for example for a virus scanner.
-                await asyncio.sleep(seconds)
-            except asyncio.CancelledError:
-                self._move_back_to_program(result.folder, new_paths)
-                raise
-        for path in new_paths.values():
-            is_folder = os.path.isdir(path) and not os.path.islink(path)
-            (self._created_folders if is_folder else self._created_files).add(path)
+            # Windows can keep a file in use after a process has ended, for example for a virus scanner.
+            await asyncio.sleep(seconds)
 
         if waiting:
             logging.warning(
@@ -607,27 +605,15 @@ class Task:
                 ', '.join(map(repr, waiting)),
                 result.folder,
             )
-        if result.largest_file is None:
-            logging.warning(
-                '[%d] The external program %r succeeded, but left no file of its own in its working folder',
-                self.task_id,
-                program_name,
-            )
-        else:
+        if result.largest_file is not None:
             name, *path_inside = Path(result.largest_file).parts
             self.file.saved_to = str(Path(new_paths.get(name, Path(result.folder) / name), *path_inside))
 
-    def _move_back_to_program(self, folder: str, new_paths: dict[str, str]) -> None:
-        for name, new_path in new_paths.items():
-            try:
-                os.rename(new_path, Path(folder) / name)
-            except OSError as err:
-                logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, new_path, err)
-
-    def _move_from_program(self, folder: str, name: str, new_paths: dict[str, str]) -> bool:
-        path = Path(folder) / name
+    def _move_from_program(self, result: ProgramResult, name: str, new_paths: dict[str, str]) -> bool:
+        path = Path(result.folder) / name
+        part = result.parts[name]
         new_path = PT.get_unused_path_without_added_dot(
-            str(Path(self.destination) / name), is_folder=path.is_dir() and not path.is_symlink()
+            str(Path(self.destination) / name), is_folder=name in part.folders
         )
         try:
             os.rename(path, new_path)
@@ -635,6 +621,9 @@ class Task:
             logging.debug('[%d] %r can not be moved: %s', self.task_id, str(path), err)
             return False
         new_paths[name] = new_path
+        # Noted at once, because other tasks can save files in a moved folder while the next part has to wait.
+        self._created_files.update(new_path + file.removeprefix(name) for file in part.files)
+        self._created_folders.extend(new_path + folder.removeprefix(name) for folder in part.folders)
         return True
 
     async def _download_activity_that_logs_view(self):

@@ -700,7 +700,7 @@ def test_nothing_outside_the_working_folder_is_changed(tmp_path, program, code):
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
 def test_files_behind_a_link_that_replaced_the_folder_are_not_moved(
-    workdir, fake_moodle, program, recording_url, tmp_path
+    workdir, fake_moodle, program, recording_url, tmp_path, caplog
 ):
     outside = tmp_path / 'outside'
     outside.mkdir()
@@ -714,6 +714,8 @@ def test_files_behind_a_link_that_replaced_the_folder_are_not_moved(
     assert failed == []
     assert (outside / 'mine.mp4').read_text() == VIDEO
     assert 'mine.mp4' not in files_below(workdir)
+    (warning,) = [record for record in caplog.records if record.levelname == 'WARNING']
+    assert 'replaced its working folder with a link' in warning.getMessage()
 
 
 @pytest.mark.skipif(sys.platform == 'darwin', reason='macOS refuses such names')
@@ -723,7 +725,7 @@ def test_files_behind_a_link_that_replaced_the_folder_are_not_moved(
         (r'Pr\udcfcfung.mp4', 'Prüfung.mp4'),
         (r'\udcdcbung/Pr\udcfcfung.mp4', 'Übung/Prüfung.mp4'),
         pytest.param(
-            'v' * 240 + r'\udcfc\udcfc.mp4',
+            'v' * 248 + r'\udcfc\udcfc.mp4',
             None,
             marks=pytest.mark.skipif(sys.platform == 'win32', reason='The whole path would be too long'),
         ),
@@ -755,10 +757,10 @@ def test_result_that_can_not_be_read_for_a_moment_is_kept(workdir, fake_moodle, 
     find_result = external_program._find_result
     errors = [OSError('The network is down')]
 
-    def fail_once(folder):
+    def fail_once(*args):
         if errors:
             raise errors.pop()
-        return find_result(folder)
+        return find_result(*args)
 
     monkeypatch.setattr(external_program, '_find_result', fail_once)
 
@@ -766,6 +768,128 @@ def test_result_that_can_not_be_read_for_a_moment_is_kept(workdir, fake_moodle, 
 
     assert failed == []
     assert 'meeting.mp4' in files_below(workdir)
+
+
+@pytest.mark.skipif(sys.platform == 'darwin', reason='macOS refuses such names')
+def test_renamed_file_does_not_replace_one_with_the_valid_name(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    code = r"save('Pr\udcfcfung.txt', 'invalid'); save('Pr\u00fcfung.txt', 'valid')"
+    config, opts = configure(workdir, fake_moodle, program(code))
+
+    sync(config, opts)
+
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+    assert (folder / 'Prüfung.txt').read_text() == 'valid'
+    assert (folder / 'Prüfung_01.txt').read_text() == 'invalid'
+
+
+@pytest.mark.skipif(sys.platform == 'darwin', reason='macOS refuses such names')
+def test_file_with_an_invalid_name_that_can_not_be_renamed_is_kept(
+    workdir, fake_moodle, program, recording_url, monkeypatch, caplog
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program(r"save('Pr\udcfcfung.mp4'); save('chat.txt', 'x')"))
+    rename = os.rename
+
+    def refuse_valid_name(source, target):
+        if os.path.basename(target) == 'Prüfung.mp4':
+            raise PermissionError(13, 'Refused')
+        rename(source, target)
+
+    monkeypatch.setattr(os, 'rename', refuse_valid_name)
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert 'can not be renamed' in caplog.text
+    assert {'chat.txt', 'Pr\udcfcfung.mp4'} <= set(files_below(workdir))
+
+
+def test_result_that_can_not_be_read_stays(workdir, fake_moodle, program, recording_url, monkeypatch, caplog):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('meeting.mp4')"))
+
+    def fail(*_):
+        raise OSError('The network is down')
+
+    monkeypatch.setattr(external_program, '_find_result', fail)
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    (folder,) = working_folders(workdir)
+    assert (folder / 'meeting.mp4').read_text() == VIDEO
+    assert len([record for record in caplog.records if record.levelname == 'WARNING']) == 1
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no such modes')
+def test_recording_in_a_folder_without_rights_is_found(workdir, fake_moodle, program, recording_url):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('a/b/1.mp4'); os.chmod('a/b', 0)"))
+
+    sync(config, opts)
+
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert os.path.basename(stored.saved_to) == '1.mp4'
+
+
+def test_foreign_file_in_a_moved_folder_stays_after_a_failing_database(
+    workdir, fake_moodle, program, recording_url, monkeypatch
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('Slides/a/1.mp4'); save('Slides/2.mp4')"))
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+
+    def fail_after_another_task_used_the_folder(*_):
+        (folder / 'Slides' / 'sheet.pdf').write_bytes(PDF)
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(StateRecorder, 'save_file', fail_after_another_task_used_the_folder)
+
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    assert [path.relative_to(folder).as_posix() for path in sorted(folder.rglob('*'))] == ['Slides', 'Slides/sheet.pdf']
+
+
+def test_foreign_file_in_a_moved_folder_stays_after_a_cancel(
+    workdir, fake_moodle, program, recording_url, blocked_names, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program("save('Slides/a/1.mp4'); save('parts/1.mp4')"))
+    blocked_names.add('parts')
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+
+    async def cancel_after_another_task_used_the_folder():
+        database = StateRecorder(config, opts)
+        changes = await MoodleService(config, opts).fetch_state(database)
+        download = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
+        await asyncio.to_thread(wait_until, lambda: 'can not be moved' in caplog.text)
+        (folder / 'Slides' / 'sheet.pdf').write_bytes(PDF)
+        download.cancel()
+
+    asyncio.run(cancel_after_another_task_used_the_folder())
+
+    assert [path.relative_to(folder).as_posix() for path in sorted(folder.rglob('*'))] == ['Slides', 'Slides/sheet.pdf']
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has neither such modes nor links without a special right')
+def test_protected_folders_and_links_are_deleted_after_a_failing_database(
+    workdir, fake_moodle, program, recording_url, monkeypatch
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    code = "save('p/q/1.mp4'); os.symlink('missing', 'broken'); os.chmod('p/q', 0o500)"
+    config, opts = configure(workdir, fake_moodle, program(code))
+
+    def fail(*_):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(StateRecorder, 'save_file', fail)
+
+    sync(config, opts)
+
+    assert list((workdir / 'Linear Algebra' / 'Week 1').iterdir()) == []
 
 
 def test_result_that_can_not_be_stored_leaves_no_copies(workdir, fake_moodle, program, recording_url, monkeypatch):

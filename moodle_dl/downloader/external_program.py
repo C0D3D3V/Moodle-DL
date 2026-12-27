@@ -51,12 +51,22 @@ class ExternalProgramError(Exception):
 
 
 @dataclass(frozen=True)
+class ProgramPart:
+    "A file, folder or link directly in the working folder, with all it contains. The paths start at that folder."
+
+    files: list[str]
+    # A folder comes before the folders in it.
+    folders: list[str]
+
+
+@dataclass(frozen=True)
 class ProgramResult:
     folder: str
-    # Everything directly in the folder: files, folders and links
-    names: list[str]
+    parts: dict[str, ProgramPart]
     # Path below the folder, None if the program left no file. A link does not count, its target can be a foreign file.
     largest_file: str | None
+    # False if the folder is gone, is only a link or can not be read. Then it is left as it is.
+    is_known: bool = True
 
 
 def find_command(commands: Any, host: str) -> Any:
@@ -127,6 +137,8 @@ class ExternalProgram:
             if job.done() and not job.cancelled() and job.exception() is None:
                 await _wait_for_thread(self._start_removing(folder, shutil.rmtree), lambda: None)
             raise
+        if not result.is_known:
+            return
         try:
             left_names = os.listdir(folder)
         except OSError:
@@ -134,7 +146,7 @@ class ExternalProgram:
         if not left_names:
             # Not awaited: a cancel would find files that are moved, but not stored in the database.
             self._start_removing(folder, os.rmdir)
-        elif not set(left_names) <= set(result.names):
+        elif not result.parts.keys() >= set(left_names):
             self._log.warning('The external program %r has left files in %r', self.name, folder)
 
     def _start_removing(self, folder: str, remove: Callable[[str], None]) -> asyncio.Future:
@@ -155,13 +167,13 @@ class ExternalProgram:
         "The program succeeded, so its result is not given up because the folder can not be read for a moment."
         for tries_left in reversed(range(5)):
             try:
-                return _find_result(folder)
-            except OSError as err:
+                return _find_result(folder, self._log)
+            except (OSError, ValueError) as err:
                 if tries_left == 0:
                     self._log.warning('The result stays in %r, because it can not be read: %s', folder, err)
                 else:
                     time.sleep(0.2)
-        return ProgramResult(folder, [], None)
+        return ProgramResult(folder, {}, None, is_known=False)
 
     def _run_until_end(self, folder: str, should_stop: Callable[[], bool]) -> None:
         if should_stop():
@@ -274,38 +286,56 @@ async def _wait_for_thread(future: asyncio.Future, cancel: Callable[[], None]) -
         raise
 
 
-def _find_result(folder: str) -> ProgramResult:
-    if not os.path.lexists(folder) or not _is_real_folder(os.lstat(folder)):
-        # The program has deleted its folder or replaced it with a link.
-        return ProgramResult(folder, [], None)
-    # A folder can be moved only if it is writable, because its entry for the parent folder changes.
+def _find_result(folder: str, log: logging.Logger | logging.LoggerAdapter) -> ProgramResult:
+    try:
+        status = os.lstat(folder)
+    except FileNotFoundError:
+        log.warning('The external program succeeded, but has deleted its working folder')
+        return ProgramResult(folder, {}, None, is_known=False)
+    if not _is_real_folder(status):
+        log.warning('The external program has replaced its working folder with a link. %r stays as it is', folder)
+        return ProgramResult(folder, {}, None, is_known=False)
+
     _make_folder_writable(folder)
-    _make_names_storable(folder)
-    names = sorted(os.listdir(folder))
-    for name in names:
-        _make_folder_writable(os.path.join(folder, name))
-    sizes = {
-        path: status.st_size
-        for path, status in _walk(folder)
-        if stat.S_ISREG(status.st_mode) and not _INVALID_CHARACTER.search(path)
-    }
-    largest_file = max(sizes, key=sizes.get, default=None)
-    return ProgramResult(folder, names, os.path.relpath(largest_file, folder) if largest_file else None)
+    entries = []
+    for path, status in _walk(folder):
+        # Without the right to write, a folder can not be moved, and nothing in it can be renamed or deleted.
+        _make_folder_writable(path)
+        entries.append((path, status))
+    _make_names_storable(entries, log)
+
+    parts = {name: ProgramPart([], []) for name in sorted(os.listdir(folder))}
+    largest_file, largest_size = None, -1
+    for path, status in _walk(folder):
+        path_inside = os.path.relpath(path, folder)
+        part = parts.setdefault(path_inside.split(os.sep, 1)[0], ProgramPart([], []))
+        (part.folders if _is_real_folder(status) else part.files).append(path_inside)
+        is_storable = stat.S_ISREG(status.st_mode) and not _INVALID_CHARACTER.search(path)
+        if is_storable and status.st_size > largest_size:
+            largest_file, largest_size = path_inside, status.st_size
+    if largest_file is None:
+        log.warning(
+            'The external program succeeded, but left no file that Moodle-DL can remember in its working folder'
+        )
+    return ProgramResult(folder, parts, largest_file)
 
 
-def _make_names_storable(folder: str) -> None:
+def _make_names_storable(
+    entries: list[tuple[str, os.stat_result]], log: logging.Logger | logging.LoggerAdapter
+) -> None:
     "The database refuses names that are no valid Unicode, for example those of old servers and archives."
     # The content of a folder comes first, because the path changes with the name of the folder.
-    for path, status in reversed(list(_walk(folder))):
+    for path, status in reversed(entries):
         parent, name = os.path.split(path)
         if _INVALID_CHARACTER.search(name):
             valid_name = PT.truncate_filename(_INVALID_CHARACTER.sub(_read_as_western, name), is_file=True)
             new_path = PT.get_unused_path_without_added_dot(
                 os.path.join(parent, valid_name), is_folder=_is_real_folder(status)
             )
-            _make_folder_writable(parent)
-            with contextlib.suppress(OSError):
+            try:
                 os.rename(path, new_path)
+            except (OSError, ValueError) as err:
+                log.warning('%r has a name that Moodle-DL can not remember, and can not be renamed: %s', path, err)
 
 
 def _read_as_western(invalid_character: re.Match) -> str:
