@@ -285,6 +285,28 @@ class StateRecorder:
                     course.files.append(File.fromRow(row))
         return list(courses.values())
 
+    def get_ids_of_saved_error_answers(self) -> set[int] | None:
+        """
+        @return: The file_id of current entries whose saved file is an error message of Moodle, None if the archive was
+                 not searched for them yet
+        """
+        with self._transaction() as cursor:
+            cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'saved_error_answers';")
+            if cursor.fetchone() is None:
+                return None
+            cursor.execute(
+                """SELECT file_id FROM saved_error_answers JOIN files USING (file_id)
+                WHERE deleted = 0 AND modified = 0 AND moved = 0;"""
+            )
+            return {row[0] for row in cursor.fetchall()}
+
+    def store_ids_of_saved_error_answers(self, file_ids: Iterable[int]):
+        with self._transaction() as cursor:
+            cursor.execute('CREATE TABLE IF NOT EXISTS saved_error_answers (file_id INTEGER PRIMARY KEY);')
+            cursor.executemany(
+                'INSERT OR IGNORE INTO saved_error_answers (file_id) VALUES (?);', [(file_id,) for file_id in file_ids]
+            )
+
     def replace_link_with_file(self, link: File, file: File):
         """
         The file that was saved for a link in a text is the file itself. It stays where it is.

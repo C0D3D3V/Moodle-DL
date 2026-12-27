@@ -133,6 +133,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | COV-10: an error that Moodle sends instead of a file is a failure and no longer saved, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-04, COV-13, COV-15, COV-22, COV-58: files embedded in texts are downloaded once, on every site; the breadth numbers do not change |
 | 2026-12-27 | COV-91: a moved file moves once on disk, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-13: saved pages show their downloaded files offline; the breadth numbers do not change |

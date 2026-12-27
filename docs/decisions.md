@@ -38,6 +38,18 @@ many dead pictures. The cost is one small request per run, and the file arrives 
 it as not available. If a file already arrived for a text and an activity lists it later, for example because an excluded
 section is included again, it arrives a second time: the listed file has a size and a time and can be newer.
 
+## 2026-12-27: An error message of Moodle is never saved as a file
+
+Moodle sends most errors with the status 200, so the headers decide: Moodle names every file it sends, and it gives
+errors a date no file has. Only a text in the exact form of a Moodle error counts as one, so a JSON file of a teacher
+arrives unchanged. The same holds for a web page without a name, unless it has the size that Moodle lists or belongs to
+an external file. If in doubt, the file is reported as failed and tried again, and nothing on disk is lost.
+
+An error that concerns all files (token, maintenance) stops the requests to Moodle for the rest of the run, with one
+message. Error messages that older versions saved are found by one search of the archive and downloaded again. Only
+telling the user would leave hundreds of files to repair by hand. The message stays as an old version, because
+Moodle-DL deletes nothing by itself.
+
 ## 2026-12-27: CI tests macOS only on main
 
 macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished

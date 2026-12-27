@@ -19,6 +19,7 @@ from moodle_dl.moodle.mods import (
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
+from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
 from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
@@ -167,6 +168,8 @@ class MoodleService:
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
         changes = database.changes_of_new_version(courses)
+        if not self.opts.without_downloading_files:
+            changes = add_files_with_saved_error(changes, courses, database)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(

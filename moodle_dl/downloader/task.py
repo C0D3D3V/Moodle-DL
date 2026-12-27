@@ -32,6 +32,12 @@ from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
+from moodle_dl.moodle.error_answers import (
+    MoodleErrorAnswer,
+    check_address_of_answer,
+    check_downloaded_answer,
+    check_status_of_answer,
+)
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
@@ -131,6 +137,13 @@ class Task:
         return not self.file.module_modname.startswith(('url', 'index_mod', 'cookie_mod')) and not str(
             self.file.content_fileurl
         ).startswith('data:')
+
+    def _is_downloaded_with_token(self) -> bool:
+        return (
+            self.file.content_type not in ('description', 'html')
+            and not self.file.module_modname.startswith(('url', 'cookie_mod'))
+            and not self.file.content_fileurl.startswith('data:')
+        )
 
     def _name_from_moodle(self) -> str:
         return self.filename + ('.html' if self.file.content_type == 'html' else '')
@@ -779,6 +792,7 @@ class Task:
         if infos is None:
             # Head request failed but we declare it as success (because URL is broken)
             return
+        check_address_of_answer(url_to_download, infos.final_url, self.opts.moodle_url)
 
         # Every user of the computer can see the arguments of a program, so none gets a URL with the token. Without
         # the cookies it would only get the login page.
@@ -931,16 +945,26 @@ class Task:
         async with aiofiles.open(self.file.saved_to, "wb") as target_file:
             await target_file.write(data)
 
+    async def _download_linked_file(self) -> None:
+        "The shortcut to the link is saved already. It stays if Moodle does not give out the file without a login."
+        shortcut = self.file.saved_to
+        try:
+            await self.external_download_url(add_token=False, delete_if_successful=False, needs_moodle_cookies=False)
+        except MoodleErrorAnswer as err:
+            logging.warning('[%d] Link in %r skipped: %s', self.task_id, self.file.module_name, err)
+            if self.file.saved_to != shortcut:
+                self._remove_created_file(self.file.saved_to)
+                self.file.saved_to = shortcut
+
     async def _download_moodle_file(self):
         logging.debug('[%d] Downloading %s', self.task_id, self.file.content_fileurl)
         url = self.add_token_to_url(self.file.content_fileurl)
-        if self.file.content_type != EMBEDDED_FILE_TYPE:
-            await self.download_url(url, self.file.saved_to)
-            return
+        is_embedded = self.file.content_type == EMBEDDED_FILE_TYPE
         try:
-            await self.download_url(url, self.file.saved_to, max_size=self.opts.max_file_size)
-        except aiohttp.ClientResponseError as err:
-            if err.status != 404:
+            await self.download_url(url, self.file.saved_to, max_size=self.opts.max_file_size if is_embedded else 0)
+        except (MoodleErrorAnswer, aiohttp.ClientResponseError) as err:
+            is_missing = err.says_file_is_not_there if isinstance(err, MoodleErrorAnswer) else err.status == 404
+            if not is_missing or not (is_embedded or self.file.may_be_gone):
                 raise
             raise FileNotAvailableError('Moodle does not have it') from None
 
@@ -979,6 +1003,10 @@ class Task:
                 await self._download_activity_that_logs_view()
                 return
 
+            if self.status.refusal_of_all_files is not None and self._is_downloaded_with_token():
+                # Otherwise the traceback gets longer with each task that raises it.
+                raise self.status.refusal_of_all_files.with_traceback(None)
+
             # If file was modified try rename the old file, before create new one
             if self.file.modified:
                 self.rename_old_file()
@@ -1005,9 +1033,7 @@ class Task:
                 # Create a shortcut and maybe downloading it
                 await self.create_shortcut()
                 if self.opts.download_linked_files and not self.is_filtered_external_domain():
-                    await self.external_download_url(
-                        add_token=False, delete_if_successful=False, needs_moodle_cookies=False
-                    )
+                    await self._download_linked_file()
 
             elif self.file.content_fileurl.startswith('data:'):
                 await self.create_data_url_file()
@@ -1026,7 +1052,9 @@ class Task:
         except Exception as dl_err:
             self.status.error = dl_err
 
-            logging.error('[%d] Error while trying to download file: %r', self.task_id, dl_err)
+            # The download service reports one failure for all files that Moodle refuses for the same reason.
+            log_level = logging.DEBUG if dl_err is self.status.refusal_of_all_files else logging.ERROR
+            logging.log(log_level, '[%d] Error while trying to download file: %r', self.task_id, dl_err)
 
             if os.path.isfile(self.file.saved_to):
                 file_size = 0
@@ -1113,6 +1141,7 @@ class Task:
         total_bytes_received = 0
         done_tries = 0
         can_continue_on_fail = False
+        complete_length = 0
         file_obj = None
         headers = self.RQ_HEADER.copy()
         ssl_context = SslHelper.get_ssl_context(
@@ -1139,8 +1168,16 @@ class Task:
                             del headers['Range']
 
                         async with session.request(
-                            "GET", dl_url, headers=headers, ssl=ssl_context, timeout=timeout
+                            "GET",
+                            dl_url,
+                            headers=headers,
+                            ssl=ssl_context,
+                            timeout=timeout,
+                            raise_for_status=False,
                         ) as resp:
+                            if resp.status not in self.RETRYABLE_STATUSES:
+                                await check_status_of_answer(resp, self.opts.moodle_url)
+                            resp.raise_for_status()
                             content_length = int(resp.headers.get("Content-Length", 0))
                             if 0 < max_size <= content_length:
                                 raise FileNotAvailableError(
@@ -1156,6 +1193,11 @@ class Task:
                                 raise ContentRangeError(
                                     f"[{self.task_id}] Server did not response with requested range data"
                                 )
+                            if total_bytes_received == 0:
+                                complete_length = content_length
+                            elif not self._is_rest_of(complete_length, content_range):
+                                # For example an error message, from which the web server cuts the requested range
+                                raise ContentRangeError(f"[{self.task_id}] Server continued with another file")
 
                             if file_obj is None:
                                 file_obj = await open_files.enter_async_context(aiofiles.open(dest_path, "wb"))
@@ -1181,6 +1223,14 @@ class Task:
                                 + f' out of {format_bytes(content_length)} bytes',
                                 dest_path,
                             )
+
+                        try:
+                            check_downloaded_answer(
+                                dl_url, str(resp.url), self.opts.moodle_url, resp.headers, self.file, dest_path
+                            )
+                        except MoodleErrorAnswer:
+                            self.report_received_bytes(-total_bytes_received)
+                            raise
 
                         logging.debug('[%d] Successfully downloaded %s', self.task_id, dest_path)
                         break
@@ -1229,6 +1279,12 @@ class Task:
             format_bytes(total_bytes_received),
             format_seconds(watch.duration),
         )
+
+    @staticmethod
+    def _is_rest_of(complete_length: int, content_range: str | None) -> bool:
+        "@param content_range: For example `bytes 200-1000/67589`, with * instead of an unknown length"
+        length = (content_range or '').rpartition('/')[2]
+        return complete_length <= 0 or not length.isdecimal() or int(length) == complete_length
 
     def __str__(self):
         return f'Task ({self.task_id}, {self.file}, {self.course}, {self.status})'

@@ -111,6 +111,8 @@ class File:
         self.ignores_time = False
         # An embedded file belongs to a text that is saved only if the user wants descriptions
         self.has_optional_text = False
+        # Moodle did not list the file, so it can be gone. Then this is no failure.
+        self.may_be_gone = False
 
         # To manage the corresponding moved or changed files
         self.old_file = None
@@ -374,6 +376,8 @@ class TaskStatus:
     yt_dlp_total_size_per_file: dict[str, int] = field(init=False, default_factory=dict)
     yt_dlp_bytes_downloaded_per_file: dict[str, int] = field(init=False, default_factory=dict)
     skip_requested: bool = field(init=False, default=False)
+    # Why Moodle refuses all files at the moment, so that no file has to ask again
+    refusal_of_all_files: Exception | None = field(init=False, default=None)
 
     def get_error_text(self) -> str:
         "@return: The message for the user. Errors of the HTTP client contain the address with the token."

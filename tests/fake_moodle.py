@@ -46,6 +46,24 @@ def moodle_error(errorcode: str, message: str, exception: str = 'moodle_exceptio
     return {'exception': exception, 'errorcode': errorcode, 'message': message}
 
 
+def file_error(errorcode: str, message: str = 'It failed', status: int = 200, **headers: str) -> Response:
+    "An error of webservice/pluginfile.php as Moodle 4.5 and 5.3 send it. Most have the status 200."
+    answer = {'error': message, 'errorcode': errorcode, 'stacktrace': None, 'debuginfo': None, 'reproductionlink': None}
+    response = Response(json.dumps(answer), status=status, content_type='application/json; charset=utf-8')
+    response.headers['Expires'] = 'Mon, 20 Aug 1969 09:23:00 GMT'
+    response.headers.extend({name.replace('_', '-'): value for name, value in headers.items()})
+    return response
+
+
+def unreadable_file_error(filename: str) -> Response:
+    "Moodle lists the file, but its content is gone from the server. The headers of the file were sent before."
+    return file_error(
+        'storedfilecannotreadfile',
+        f"Cannot read file '{filename}'. Either the file does not exist or there is a permission problem.",
+        Content_Disposition=f'inline; filename="{filename}"',
+    )
+
+
 @dataclass
 class FakeFile:
     content: bytes
@@ -69,6 +87,8 @@ class FakeMoodle:
     requests: list[str] = field(default_factory=list)
     # When an area of an activity changed (Unix seconds), by course module id. See report_change().
     changes: dict[int, dict[str, int]] = field(default_factory=dict)
+    # Files that Moodle answers with file_error(), by the path below webservice/pluginfile.php. '' stands for all files.
+    file_errors: dict[str, Response] = field(default_factory=dict)
 
     def __post_init__(self):
         self.ws.update(EMPTY_MOD_LISTINGS)
@@ -147,8 +167,13 @@ class FakeMoodle:
             return self._handle_login(request)
         if request.path.endswith('/webservice/rest/server.php'):
             return self._handle_ws(request)
+        path_below_script = request.path.partition('/webservice/pluginfile.php/')[2]
+        if error := self.file_errors.get(path_below_script) or (path_below_script and self.file_errors.get('')):
+            return error
         if request.path in self.files:
             return self._handle_file(request)
+        if path_below_script:
+            return file_error('filenotfound', 'Sorry, the requested file could not be found', status=404)
         return Response('Not found', status=404)
 
     def _handle_login(self, request: Request) -> Response:
@@ -177,12 +202,14 @@ class FakeMoodle:
 
     def _handle_file(self, request: Request) -> Response:
         if 'token' not in request.args:
-            return self._json({'error': 'A required parameter (token) was missing', 'errorcode': 'missingparam'})
+            return file_error('missingparam', 'A required parameter (token) was missing')
         if request.args['token'] != TOKEN:
-            return Response('Forbidden', status=403)
+            return file_error('invalidtoken', 'Invalid token - token not found')
         self.downloads.append(request.path)
         fake_file = self.files[request.path]
-        return Response(fake_file.content, status=200, content_type=fake_file.content_type)
+        response = Response(fake_file.content, status=200, content_type=fake_file.content_type)
+        response.headers.set('Content-Disposition', 'inline', filename=request.path.rpartition('/')[2])
+        return response
 
     @staticmethod
     def _json(payload: Any) -> Response:
