@@ -356,8 +356,11 @@ class DownloadPage(QWidget):
         for row in rows:
             entry = self._preview_model.get_entry(row)
             if entry:
-                always_skip.discard(always_skip_key(entry[0].id, entry[1]))
-                always_skip.discard(always_skip_key_without_type(entry[0].id, entry[1]))
+                key = always_skip_key(entry[0].id, entry[1])
+                if key in always_skip:
+                    always_skip.discard(key)
+                else:
+                    always_skip.discard(always_skip_key_without_type(entry[0].id, entry[1]))
         self.config.set_property('always_skip_files', sorted(always_skip))
         self._preview_model.unmark_always_skipped(rows)
         self._update_preview_status()

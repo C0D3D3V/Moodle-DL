@@ -16,7 +16,7 @@ def always_skip_key_without_type(course_id: int, file: File) -> str:
 def find_always_skipped_files(course: Course, always_skip_files: List[str]) -> List[File]:
     """
     Return the files of the course the user chose to always skip.
-    An entry without a type stands for a description only if no other file shares it.
+    An entry without a type stands for a description only if no other file in the list shares it.
     Files deleted on Moodle are never returned, so that their deletion is still recorded.
     """
     entries = set(always_skip_files)

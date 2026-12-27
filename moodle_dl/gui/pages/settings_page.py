@@ -55,6 +55,11 @@ class SettingsPage(QWidget):
         page_layout.addWidget(scroll_area)
         layout = QVBoxLayout(content)
 
+        self.flags_label = QLabel()
+        self.flags_label.setObjectName('settings_flags_label')
+        self.flags_label.setWordWrap(True)
+        layout.addWidget(self.flags_label)
+
         # Language
         lang_group = QGroupBox(self.tr('Language'))
         lang_layout = QFormLayout()
@@ -116,7 +121,7 @@ class SettingsPage(QWidget):
         perf_layout.addRow(self.tr('Max Parallel yt-dlp:'), self.spin_ytdlp)
 
         self.spin_chunk = QSpinBox()
-        self.spin_chunk.setRange(1024, SAVED_OPTION_LIMITS['download_chunk_size'])
+        self.spin_chunk.setRange(1, SAVED_OPTION_LIMITS['download_chunk_size'])
         self.spin_chunk.setSingleStep(102400)
         self.spin_chunk.setValue(self.opts.download_chunk_size)
         self.spin_chunk.setSuffix(self.tr(' bytes'))
@@ -237,6 +242,7 @@ class SettingsPage(QWidget):
         self.cb_all_ciphers.setChecked(run_options['use_all_ciphers'])
         self.cb_skip_cert.setChecked(run_options['skip_cert_verify'])
         self.cb_verbose.setChecked(run_options['verbose'])
+        self._show_flags_of_this_session()
 
         self.cb_restricted_filenames.setChecked(self.config.get_restricted_filenames())
 
@@ -257,6 +263,11 @@ class SettingsPage(QWidget):
         self.domain_whitelist_input.setPlainText('\n'.join(whitelist) if whitelist else '')
         blacklist = self.config.get_download_domains_blacklist()
         self.domain_blacklist_input.setPlainText('\n'.join(blacklist) if blacklist else '')
+
+    def _show_flags_of_this_session(self) -> None:
+        names = ', '.join(sorted(self.opts.command_line_options))
+        self.flags_label.setText(self.tr('Set by a command line flag for this session: {}').format(names))
+        self.flags_label.setVisible(bool(names))
 
     def _browse_download_path(self) -> None:
         """Open a directory chooser for the download path."""
@@ -302,6 +313,7 @@ class SettingsPage(QWidget):
             },
         )
         set_log_verbosity(self.opts)
+        self._show_flags_of_this_session()
         self.config.set_property('restricted_filenames', self.cb_restricted_filenames.isChecked())
 
         # Save download filters

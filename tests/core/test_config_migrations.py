@@ -97,3 +97,18 @@ def test_disabled_channel_does_not_come_back_after_a_reload(load_config):
 @pytest.mark.parametrize('value', [{}, None, 'text', ['list']])
 def test_empty_or_malformed_channel_counts_as_not_configured(load_config, value):
     assert load_config(mail=value).get_notification_config('mail') == {}
+
+
+def test_saving_over_an_unreadable_file_keeps_a_copy(workdir):
+    config_path = workdir / 'config.json'
+    config = ConfigHelper(make_opts(workdir))
+    for content in ('{"token": "old",', '{"token": "older",'):
+        config_path.write_text(content, encoding='utf-8')
+        with pytest.raises(ConfigHelper.NoConfigError):
+            config.load()
+        config.set_property('token', 'new')
+        config.set_property('userid', 7)
+
+    assert saved_config(workdir) == {'token': 'new', 'userid': 7}
+    assert (workdir / 'config.json.broken').read_text(encoding='utf-8') == '{"token": "old",'
+    assert (workdir / 'config.json.broken2').read_text(encoding='utf-8') == '{"token": "older",'

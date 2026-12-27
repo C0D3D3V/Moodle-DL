@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -21,6 +22,7 @@ class ConfigHelper:
         self._whole_config = {}
         self._lock = threading.RLock()
         self.opts = opts
+        self._is_file_unreadable = False
         self.config_path = str(Path(opts.path) / 'config.json')
 
     def is_present(self) -> bool:
@@ -39,7 +41,9 @@ class ConfigHelper:
                         raise ValueError('The file must contain a JSON object.')
                     move_flat_notification_keys(whole_config)
                     self._whole_config = whole_config
+                    self._is_file_unreadable = False
             except (OSError, ValueError) as err_load:
+                self._is_file_unreadable = self.is_present()
                 raise ConfigHelper.NoConfigError(
                     f'Configuration could not be loaded from {self.config_path}\n{err_load!s}'
                 ) from err_load
@@ -49,12 +53,24 @@ class ConfigHelper:
         config_formatted = json.dumps(self._whole_config, indent=4)
         # Saves the JSON object back to file
         with self._lock:
+            if self._is_file_unreadable:
+                self._keep_copy_of_unreadable_file()
             with os.fdopen(
                 os.open(self.config_path, flags=os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=0o600),
                 mode='w',
                 encoding='utf-8',
             ) as config_file:
                 config_file.write(config_formatted)
+
+    def _keep_copy_of_unreadable_file(self):
+        copy_path = Path(self.config_path + '.broken')
+        number = 1
+        while copy_path.exists():
+            number += 1
+            copy_path = Path(f'{self.config_path}.broken{number}')
+        shutil.copy2(self.config_path, copy_path)
+        self._is_file_unreadable = False
+        logging.warning('The unreadable configuration was kept as %s', copy_path)
 
     def get_property(self, key: str) -> any:
         # return a property if configured

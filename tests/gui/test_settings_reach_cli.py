@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QMessageBox  # noqa: E402
 
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.types import Course, File  # noqa: E402
 from moodle_dl.utils import PathTools  # noqa: E402
 from tests.conftest import make_opts, run_cli, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
@@ -233,6 +234,8 @@ def test_saving_does_not_make_a_flag_of_this_session_permanent(open_page, workdi
         MainWindow.PAGE_SETTINGS, flags=['--skip-cert-verify', '--max-parallel-downloads', '2']
     ).settings_page
 
+    assert 'skip_cert_verify' in page.flags_label.text()
+    shot(page.window(), 'settings-flags')
     page.spin_api_calls.setValue(3)
     page._on_save()
 
@@ -305,3 +308,39 @@ def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot,
 
     qtbot.waitUntil(lambda: page._download_service is None and any(workdir.rglob('*.pdf')), timeout=WAIT_MS)
     assert all(path.name.isascii() for path in (workdir / 'Algebra').rglob('*.pdf'))
+
+
+def test_a_small_chunk_size_survives_saving_other_settings(open_page, workdir):
+    page = open_page(MainWindow.PAGE_SETTINGS, download_chunk_size=500).settings_page
+
+    page._on_save()
+
+    assert saved_config(workdir)['download_chunk_size'] == 500
+
+
+def test_an_unreadable_config_is_shown_instead_of_looking_like_a_first_start(qtbot, workdir, monkeypatch):
+    messages = []
+    monkeypatch.setattr(QMessageBox, 'warning', lambda _parent, _title, text: messages.append(text))
+    (workdir / 'config.json').write_text('{"token": "old",', encoding='utf-8')
+
+    main_window = MainWindow(make_opts(workdir))
+    qtbot.addWidget(main_window)
+
+    assert main_window.stack.currentIndex() == MainWindow.PAGE_LOGIN
+    assert len(messages) == 1
+    assert 'config.json' in messages[0]
+
+
+def test_restoring_a_description_keeps_the_file_skipped(open_page, qtbot, workdir):
+    file_entry = '303::701::/::Intro'
+    description_entry = '303::701::description::/::Intro'
+    page = open_page(MainWindow.PAGE_DOWNLOAD).download_page
+    course = Course(303, 'Databases')
+    for content_type in ('file', 'description'):
+        course.files.append(File(701, 'Intro', 31, 'Intro', '/', 'Intro', '', 1, 1, 'resource', content_type, False))
+    page.config.set_property('always_skip_files', [file_entry, description_entry])
+    page._preview_model.set_data([course], page.config.get_always_skip_files())
+
+    page._remove_always_skip_entries({1})
+
+    assert saved_config(workdir)['always_skip_files'] == [file_entry]
