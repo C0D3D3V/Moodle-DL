@@ -2,7 +2,7 @@ import shutil
 import sys
 from typing import Dict, List, Tuple
 
-from moodle_dl.config import ConfigHelper
+from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
@@ -56,6 +56,7 @@ class ConfigWizard:
         self._select_should_download_calendars()
         self._select_should_download_linked_files()
         self._select_should_download_also_with_cookie()
+        self._select_mods_that_log_a_view()
 
         Log.success('Configuration successfully updated!')
 
@@ -626,8 +627,7 @@ class ConfigWizard:
         self.section_seperator()
         Log.info(
             'Descriptions may contain links to files that require a browser cookie so they can be downloaded.'
-            + ' There are also several Moodle plugins that cannot be displayed in the Moodle app,'
-            + ' so you need a browser cookie to download these plugin files.'
+            + ' Links to Moodle pages are never opened, because that would log a view.'
         )
 
         Log.debug(
@@ -649,6 +649,31 @@ class ConfigWizard:
         )
 
         self.config.set_property('download_also_with_cookie', download_also_with_cookie)
+
+    def _select_mods_that_log_a_view(self):
+        """
+        Ask the user for each activity type that can only be downloaded by logging a view.
+        """
+        self.section_seperator()
+        Log.info('Some videos are only available through the page of their activity.')
+        Log.warning(
+            'If you download them, teachers see a view, and the activity may count as completed.'
+            + ' The page is opened only once per activity.'
+        )
+        print('')
+
+        descriptions = {
+            'lti': 'videos of external tools (LTI, for example Opencast)',
+            'kalvidres': 'Kaltura videos',
+            'helixmedia': 'Helix media videos',
+        }
+        opted_in_mods = self.config.get_view_logging_mods()
+        for mod, description in descriptions.items():
+            is_opted_in = Cutie.prompt_yes_or_no(
+                Log.blue_str(f'Would you like to download {description}, although that logs a view?'),
+                default_is_yes=mod in opted_in_mods,
+            )
+            self.config.set_property(view_logging_option(mod), is_opted_in)
 
     def section_seperator(self):
         """Print a seperator line."""

@@ -3,6 +3,7 @@
 Runs on the `offscreen` Qt platform. Set MOODLE_DL_UI_SHOTS=<dir> to write a PNG of every checked state.
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import QStandardPaths, Qt  # noqa: E402
+from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
@@ -99,3 +101,27 @@ def test_existing_config_scans_and_downloads_from_the_download_page(window, qtbo
     qtbot.waitUntil(lambda: page._download_service is None, timeout=WAIT_MS)
     assert target.read_bytes() == PDF
     shot(main_window, 'download-done')
+
+
+def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot, fake_moodle, workdir, monkeypatch):
+    add_course(fake_moodle)
+    write_config(workdir, fake_moodle, download_course_ids=[303], course_filter_mode='whitelist')
+    monkeypatch.setattr('moodle_dl.gui.pages.config_page.QMessageBox.information', lambda *_: None)
+    main_window = window()
+    main_window.act_config.trigger()
+    page = main_window.config_page
+    qtbot.waitUntil(lambda: 303 in page._course_checkboxes, timeout=WAIT_MS)
+    checkbox = page.findChild(QCheckBox, 'download_kalvidres_and_log_view')
+    page.options_scroll.ensureWidgetVisible(checkbox)
+    shot(main_window, 'courses-view-logging-off')
+    was_checked = checkbox.isChecked()
+
+    checkbox.setChecked(True)
+    shot(main_window, 'courses-view-logging-on')
+    qtbot.mouseClick(page.save_btn, Qt.MouseButton.LeftButton)
+
+    assert not was_checked
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['download_kalvidres_and_log_view'] is True
+    assert saved['download_lti_and_log_view'] is False
+    assert saved['download_helixmedia_and_log_view'] is False
