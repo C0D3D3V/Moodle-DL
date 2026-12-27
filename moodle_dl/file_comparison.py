@@ -93,7 +93,7 @@ class _MovedFiles:
 
         # The address on Moodle stays when an activity moves to another section or the section gets a new name.
         self._match(lambda file: _with_address(file, file.module_id, file.content_filepath, file.content_filename))
-        self._match(_unique_address_key)
+        self._match(_address_key_if_gone_for_sure)
         self._match(lambda file: _key(file.module_id, file.content_filepath, file.content_filename))
 
         # Everything below is only a similar file, so there must be no choice.
@@ -130,7 +130,14 @@ class _MovedFiles:
 
     @staticmethod
     def _place(file: File) -> Hashable:
-        return _key(file.section_name, file.module_id, file.content_filepath, file.content_filename, _address(file))
+        return _key(
+            file.section_name,
+            file.module_id,
+            file.content_type,
+            file.content_filepath,
+            file.content_filename,
+            _address(file),
+        )
 
     def new_place_of(self, stored_file: File) -> File | None:
         return self._new_place_of.get(id(stored_file))
@@ -195,7 +202,7 @@ def _with_address(file: File, *values) -> tuple[str, ...] | None:
     return _key(address, *values) if address else None
 
 
-def _unique_address_key(file: File) -> tuple[str, ...] | None:
+def _address_key_if_gone_for_sure(file: File) -> tuple[str, ...] | None:
     # Moodle lists only new posts, so an old post that is not listed keeps its link when a new one has the same link.
     if ignore_deleted(file) and _moodle_path(file) is None:
         return None

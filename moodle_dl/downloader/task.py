@@ -29,8 +29,7 @@ from yarl import URL
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
-from moodle_dl.downloader.local_links import absolute_path
-from moodle_dl.downloader.old_versions import OldVersions
+from moodle_dl.downloader.stored_paths import StoredPaths
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
 from moodle_dl.types import (
@@ -80,7 +79,7 @@ class Task:
         options: DownloadOptions,
         thread_pool: ThreadPoolExecutor,
         callback: Callable[[], None],
-        old_versions: OldVersions,
+        stored_paths: StoredPaths,
     ):
         self.task_id = task_id
         self.file = file
@@ -96,25 +95,25 @@ class Task:
         # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
         self._created_files: set[str] = set()
 
-        # The student can have removed the file, but saved pages still link to this path.
-        self._linked_path = old_versions.get_own_path(file.old_file) if file.old_file is not None else ''
-        # Checked before any task runs, because later another file can be at the old path.
-        self._old_path = self._linked_path if os.path.isfile(self._linked_path) else ''
-        self._already_moved_to = ''
-        self._old_versions = old_versions
-        if file.moved and self._old_path == '' and self._has_name_from_moodle():
-            self._already_moved_to = old_versions.find_at_new_place(file, str(Path(self.destination) / self.filename))
+        self._stored_paths = stored_paths
+        # Asked before any task runs, because later another file can be at the old path.
+        self._previous = stored_paths.claim_previous_place(
+            file,
+            PT.get_numbered_path(str(Path(self.destination) / self._name_from_moodle()), 0)
+            if self._has_name_from_moodle()
+            else None,
+        )
 
     @property
     def moved_file(self) -> MovedFile | None:
         "Set if the task has finished and the file is at another path than before."
         if (
-            self._linked_path in ('', self.file.saved_to)
+            self._previous.path_in_links in ('', self.file.saved_to)
             or self.status.state in (TaskState.INIT, TaskState.FAILED)
             or not os.path.isfile(self.file.saved_to)
         ):
             return None
-        return MovedFile(self._linked_path, self.file.saved_to)
+        return MovedFile(self._previous.path_in_links, self.file.saved_to)
 
     def _has_name_from_moodle(self) -> bool:
         "All other files get their name or extension during the download."
@@ -122,10 +121,13 @@ class Task:
             self.file.content_fileurl
         ).startswith('data:')
 
+    def _name_from_moodle(self) -> str:
+        return self.filename + ('.html' if self.file.content_type == 'html' else '')
+
     @property
     def is_local_move(self) -> bool:
         "The file only changes its place on disk, nothing is downloaded."
-        return bool(self.file.moved and (self._old_path or self._already_moved_to))
+        return bool(self.file.moved and self._previous.current_path)
 
     @classmethod
     def gen_path(cls, storage_path: str, course: Course, file: File) -> str:
@@ -189,14 +191,11 @@ class Task:
             self._created_files.remove(path)
             PT.remove_file(path)
 
-    def rename_old_file(self) -> bool:
-        """
-        Try to rename an existing modified file. Add the extension '_old' to the filename if possible.
-        @return: True on success
-        """
-        old_path = self._old_path
-        if not os.path.isfile(old_path):
-            return False
+    def rename_old_file(self) -> None:
+        "Try to rename an existing modified file. Add the extension '_old' to the filename if possible."
+        old_path = self._previous.current_path
+        if self._previous.is_shared or not os.path.isfile(old_path):
+            return
 
         logging.debug('[%d] Renaming old file', self.task_id)
 
@@ -209,9 +208,6 @@ class Task:
             self.file.old_file.saved_to = new_path
         except OSError:
             logging.warning('[%d] Failed to renaming old file %r to %r', self.task_id, old_path, new_path)
-            return False
-
-        return True
 
     class YtLogger:
         "logger for yt-dlp"
@@ -577,56 +573,95 @@ class Task:
             )
         self.report_success()
 
-    def _move_old_file(self):
+    async def _move_old_file(self):
         "Move the file on disk and store its new path. After an error, the file is still at its old path."
-        old_path = new_path = self._old_path or self._already_moved_to
-        if not self._is_at_its_place(old_path):
-            new_path = self.create_target_file(str(Path(self.destination) / self._name_after_move(old_path)))
-            logging.debug('[%d] Moving old file %r to %r', self.task_id, old_path, new_path)
-            _replace_file(old_path, new_path)
-            # This is now the only copy of the student's file.
-            self._created_files.discard(new_path)
-        self.file.saved_to = new_path
-        try:
+        old_path = self._previous.current_path
+        wanted_path = str(Path(self.destination) / self._name_after_move(old_path))
+        if self._previous.is_shared or self._is_at_its_place(old_path, wanted_path):
+            self.file.saved_to = old_path
             self.report_success()
-        except Exception:
-            # The database still has the old path.
-            if new_path != old_path and not os.path.exists(old_path):
-                _replace_file(new_path, old_path)
-            raise
-        if new_path != old_path and self.file.module_modname.startswith('url'):
-            self._move_shortcuts_from(os.path.dirname(old_path))
+            return
 
-    def _move_shortcuts_from(self, old_folder: str):
-        "A link can have several shortcuts and a downloaded file. The database knows only one of them."
-        old_name = PT.to_valid_name(self.file.old_file.content_filename, is_file=True)
-        for link_type in self.opts.write_links:
-            old_path = str(Path(old_folder) / f'{old_name}.{link_type}')
-            if not os.path.isfile(old_path) or self._old_versions.is_stored(old_path):
-                continue
+        logging.debug('[%d] Moving old file %r to %r', self.task_id, old_path, wanted_path)
+        new_path = PT.get_unused_file_path(wanted_path)
+        try:
+            os.replace(old_path, new_path)
+        except OSError as err:
+            if err.errno != errno.EXDEV:
+                raise
+            await self._move_old_file_to_another_drive(old_path, wanted_path)
+        else:
+            self.file.saved_to = new_path
             try:
-                if str(self.file.content_fileurl) in Path(old_path).read_text(encoding='utf-8'):
-                    new_path = str(Path(self.destination) / f'{self.filename}.{link_type}')
-                    _replace_file(old_path, PT.get_unused_file_path(new_path))
-            except (OSError, UnicodeError) as err:
-                logging.warning('[%d] The shortcut %r could not be moved: %s', self.task_id, old_path, err)
+                self.report_success()
+            except Exception:
+                # The database still has the old path.
+                if not os.path.exists(old_path):
+                    os.replace(new_path, old_path)
+                raise
+        if self.file.module_modname.startswith('url'):
+            self._move_shortcuts_beside(old_path)
 
-    def _is_at_its_place(self, old_path: str) -> bool:
+    async def _move_old_file_to_another_drive(self, old_path: str, wanted_path: str):
+        self.file.saved_to = self.create_target_file(wanted_path)
+        await asyncio.to_thread(shutil.copy2, old_path, self.file.saved_to)
+        self.report_success()
+        self._created_files.discard(self.file.saved_to)
+        try:
+            os.remove(old_path)
+        except OSError as err:
+            logging.warning('[%d] %r was copied, but the old file stays: %s', self.task_id, old_path, err)
+
+    def _is_at_its_place(self, old_path: str, wanted_path: str) -> bool:
         "The section is not part of every path. A number that made the name unique stays."
-        if os.path.dirname(absolute_path(old_path)) != absolute_path(self.destination):
-            return False
-        return self.file.old_file.content_filename == self.file.content_filename or os.path.basename(
-            old_path
-        ) == self._name_after_move(old_path)
+        if _is_same_file(old_path, PT.get_numbered_path(wanted_path, 0)):
+            return True
+        return self.file.old_file.content_filename == self.file.content_filename and _is_same_file(
+            os.path.dirname(old_path), self.destination
+        )
 
     def _name_after_move(self, old_path: str) -> str:
         if self._has_name_from_moodle():
-            return self.filename + ('.html' if self.file.content_type == 'html' else '')
+            return self._name_from_moodle()
         old_name = os.path.basename(old_path)
-        old_name_on_moodle = PT.to_valid_name(self.file.old_file.content_filename, is_file=True)
+        old_name_on_moodle = self._old_name_on_moodle()
         if self.file.module_modname.startswith('url') and old_name.startswith(old_name_on_moodle):
-            return self.filename + old_name.removeprefix(old_name_on_moodle)
+            # Without the number that made the name unique in the old folder
+            return self.filename + re.sub(r'^_\d{2,}(?=\.)', '', old_name.removeprefix(old_name_on_moodle))
         return old_name
+
+    def _old_name_on_moodle(self) -> str:
+        return PT.to_valid_name(self.file.old_file.content_filename, is_file=True)
+
+    def _move_shortcuts_beside(self, old_path: str):
+        "A link can have several shortcuts and a downloaded file. The database knows only one of them."
+        for link_type in self.opts.write_links:
+            try:
+                shortcut = self._find_shortcut_beside(old_path, link_type)
+                if shortcut is not None:
+                    new_path = str(Path(self.destination) / f'{self.filename}.{link_type}')
+                    shutil.move(shortcut, PT.get_unused_file_path(new_path))
+            except OSError as err:
+                logging.warning('[%d] A shortcut beside %r could not be moved: %s', self.task_id, old_path, err)
+
+    def _find_shortcut_beside(self, old_path: str, link_type: str) -> str | None:
+        "Another link can have the same name, so the shortcut must lead to the address of this one."
+        name = self._old_name_on_moodle()
+        first_path = str(Path(old_path).parent / f'{name}.{link_type}')
+        own_number = re.match(re.escape(name) + r'_(\d{2,})\.', os.path.basename(old_path))
+        paths = [PT.get_numbered_path(first_path, int(own_number[1]))] if own_number else []
+        number = 0
+        while os.path.isfile(path := PT.get_numbered_path(first_path, number)):
+            paths.append(path)
+            number += 1
+
+        template_line = next(line for line in LINK_TEMPLATES[link_type].splitlines() if '%(url)s' in line)
+        address_line = template_line % {'url': self.file.content_fileurl}
+        for path in paths:
+            if os.path.isfile(path) and not self._stored_paths.is_stored(path):
+                if address_line in Path(path).read_text(encoding='utf-8', errors='replace').splitlines():
+                    return path
+        return None
 
     async def external_download_url(self, add_token: bool, delete_if_successful: bool, needs_moodle_cookies: bool):
         """
@@ -820,20 +855,20 @@ class Task:
 
         await self.real_run()
 
-    async def real_run(self) -> bool:
+    async def real_run(self) -> None:
         try:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
             PT.make_dirs(self.destination)
 
             if self.is_local_move:
-                self._move_old_file()
-                return True
+                await self._move_old_file()
+                return
 
             if self.file.view_logging_mod is not None:
                 if self.file.moved:
-                    raise RuntimeError(f'Several database entries have the path {self.file.old_file.saved_to!r}')
+                    raise FileNotFoundError(f'The file of the activity is gone. {RETRY_ADVICE}')
                 await self._download_activity_that_logs_view()
-                return True
+                return
 
             # If file was modified try rename the old file, before create new one
             if self.file.modified:
@@ -877,7 +912,6 @@ class Task:
             logging.debug('[%d] Download finished', self.task_id)
             self.set_utime()
             self.report_success()
-            return True
         except Exception as dl_err:
             self.status.error = dl_err
 
@@ -907,8 +941,6 @@ class Task:
                     logging.warning('[%d] The unfinished file %r could not be removed: %s', self.task_id, path, err)
             self.report_received_bytes(-self.status.bytes_downloaded)
             self.report_failure()
-
-        return False
 
     def get_cookie_jar(self) -> aiohttp.CookieJar | None:
         # TODO: Since we currently do not modify the cookieJar we could just use a deep copied instance.
@@ -1086,16 +1118,12 @@ class Task:
         return f'Task ({self.task_id}, {self.file}, {self.course}, {self.status})'
 
 
-def _replace_file(source: str, target: str) -> None:
-    "Move source to target. After an error, source is still complete."
+def _is_same_file(path: str, other_path: str) -> bool:
+    "Also for two spellings of one path, on file systems that do not tell them apart."
     try:
-        os.replace(source, target)
-    except OSError as err:
-        if err.errno != errno.EXDEV:
-            raise
-        # A folder of the archive can be on another drive.
-        shutil.copy2(source, target)
-        os.remove(source)
+        return os.path.samefile(path, other_path)
+    except OSError:
+        return False
 
 
 class ContentRangeError(ConnectionError):

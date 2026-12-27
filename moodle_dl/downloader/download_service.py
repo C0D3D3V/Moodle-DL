@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.local_links import LocalLinks
-from moodle_dl.downloader.old_versions import OldVersions
+from moodle_dl.downloader.stored_paths import StoredPaths
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
 from moodle_dl.utils import calc_speed, format_bytes, format_speed
@@ -29,7 +29,7 @@ class DownloadService:
         Task.CHUNK_SIZE = self.opts.download_chunk_size
         dl_options = self.config.get_download_options(self.opts)
         thread_pool = ThreadPoolExecutor(max_workers=self.opts.max_parallel_yt_dlp)
-        old_versions = OldVersions(self.database)
+        stored_paths = StoredPaths(self.database)
         all_tasks = []
         for course in self.courses:
             for course_file in course.files:
@@ -41,10 +41,10 @@ class DownloadService:
                         options=dl_options,
                         thread_pool=thread_pool,
                         callback=self.status_callback,
-                        old_versions=old_versions,
+                        stored_paths=stored_paths,
                     )
                     all_tasks.append(task)
-                    if not task.is_local_move:
+                    if not task.is_local_move and isinstance(course_file.content_filesize, int):
                         self.status.bytes_to_download += course_file.content_filesize
                     self.status.files_to_download += 1
         if self.status.files_to_download > 0:

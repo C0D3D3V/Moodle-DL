@@ -461,6 +461,9 @@ class PathTools:
 
     ELLIPSIS = '…'
 
+    # Lets Windows open paths with more than 260 characters
+    LONG_PATH_PREFIX = '\\\\?\\'
+
     @staticmethod
     def to_valid_name(name: str, is_file: bool, max_length: int = MAX_NAME_LENGTH) -> str:
         """
@@ -716,8 +719,13 @@ class PathTools:
         # http://msdn.microsoft.com/en-us/library/windows/desktop/aa365247(v=vs.85).aspx)
         if os.name == 'nt' or sys.platform in ['win32', 'cygwin']:
             abs_file_path = cls.get_abs_path(path)
-            path = '\\\\?\\' + abs_file_path
+            path = cls.LONG_PATH_PREFIX + abs_file_path
         return path
+
+    @classmethod
+    def absolute_path(cls, path: str) -> str:
+        # The database keeps the paths of runs with and without --max-path-length-workaround.
+        return os.path.abspath(path.removeprefix(cls.LONG_PATH_PREFIX))
 
     @staticmethod
     def get_user_config_directory():
@@ -776,6 +784,13 @@ class PathTools:
         if not config_dir.is_dir():
             config_dir.mkdir(parents=True, exist_ok=True)
         return str(config_dir)
+
+    @classmethod
+    def get_numbered_path(cls, file_path: str, number: int) -> str:
+        "The name a file gets if the names with smaller numbers are taken. The number 0 is not visible."
+        destination, filename, file_extension = cls.get_path_parts(file_path)
+        suffix = f'_{number:02d}' if number > 0 else ''
+        return str(Path(destination) / f'{filename}{suffix}.{file_extension}')
 
     @staticmethod
     def get_unused_filename(destination: str, filename: str, file_extension: str, start_clear=True):

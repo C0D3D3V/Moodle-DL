@@ -1,19 +1,21 @@
 """A file that moved on Moodle moves once on disk, and only a file that is gone from its old place has moved."""
 
 import asyncio
+import errno
 import os
 import sqlite3
 from pathlib import Path
 
 import pytest
 
-from moodle_dl.database import StateRecorder
-from moodle_dl.downloader import task as task_module
+from moodle_dl.database import StateRecorder, StoredMove
+from moodle_dl.downloader import local_links
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.downloader.local_links import join_moves
+from moodle_dl.file_comparison import CourseComparison
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.types import MovedFile
+from moodle_dl.types import File, MovedFile
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
 
@@ -339,7 +341,7 @@ def test_blocked_move_is_reported_and_done_in_the_next_sync(configured, fake_moo
         raise PermissionError('the file is open in another program')
 
     with monkeypatch.context() as patch:
-        patch.setattr(task_module, '_replace_file', fail)
+        patch.setattr(os, 'replace', fail)
         _, failed = sync(config, opts)
     files_after_the_error = files_on_disk(workdir)
     sync(config, opts)
@@ -529,7 +531,333 @@ def test_link_follows_a_moved_file_that_the_student_had_removed(configured, fake
     ],
 )
 def test_moves_are_joined_per_file(moves, expected):
-    joined = join_moves([MovedFile(f'/{old}', f'/{new}') for old, new in moves])
+    joined = join_moves([StoredMove(number, f'/{old}', f'/{new}') for number, (old, new) in enumerate(moves)])
 
     absolute = os.path.abspath
     assert joined == {absolute(f'/{old}'): absolute(f'/{new}') for old, new in expected.items()}
+
+
+def set_page_and_new_slides(site):
+    "The slides moved to Week 2, other ones with the same name are in Week 1, and the page links to both."
+    set_page_with_slides(site, 'Week_1', 'Week_2')
+    new = resource(site, 503, b'new slides')
+    site.course_contents[101][0]['modules'].append(new)
+    links = ''.join(
+        f'<a href="{site.base_url}pluginfile.php/{context}/mod_resource/content/9/slides.pdf">x</a>'
+        for context in (1502, 1503)
+    )
+    page = {
+        'id': 1,
+        'coursemodule': 501,
+        'course': 101,
+        'name': 'Notes',
+        'content': links,
+        'timemodified': MODIFIED + 1,
+    }
+    site.ws['mod_page_get_pages_by_courses'] = lambda _form: {'pages': [dict(page)]}
+
+
+def test_links_are_not_moved_twice_if_a_run_is_killed_before_the_moves_are_forgotten(
+    configured, fake_moodle, workdir, monkeypatch
+):
+    config, opts = configured
+    set_page_with_slides(fake_moodle, 'Week_1', 'Week_1')
+    sync(config, opts)
+    set_page_and_new_slides(fake_moodle)
+
+    def killed(*_):
+        raise RuntimeError('killed')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(StateRecorder, 'forget_moves_known_to_all_documents', killed)
+        sync(config, opts)
+
+    sync(config, opts)
+
+    (page,) = (path for path in workdir.rglob('Notes.html'))
+    text = page.read_text(encoding='utf-8')
+    assert [target in text for target in ('"../../Week%202/slides.pdf"', '"../slides.pdf"')] == [True, True]
+    assert StateRecorder(config, opts).get_moves_with_outdated_links() == []
+
+
+def test_page_that_could_not_be_written_gets_its_links_later(configured, fake_moodle, workdir, monkeypatch):
+    config, opts = configured
+    set_page_with_slides(fake_moodle, 'Week_1', 'Week_1')
+    sync(config, opts)
+
+    def fail(_path, _content):
+        raise PermissionError('the page is open in another program')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(local_links, '_replace_content', fail)
+        for slides_section in ('Week_2', 'Week_3'):
+            set_page_with_slides(fake_moodle, 'Week_1', slides_section)
+            sync(config, opts)
+    assert len(StateRecorder(config, opts).get_moves_with_outdated_links()) == 2
+
+    sync(config, opts)
+
+    (page,) = workdir.rglob('Notes.html')
+    assert '"../../Week%203/slides.pdf"' in page.read_text(encoding='utf-8')
+    assert StateRecorder(config, opts).get_moves_with_outdated_links() == []
+
+
+def test_state_of_the_links_follows_a_moved_document(configured, fake_moodle, workdir):
+    database = StateRecorder(*configured)
+    config, opts = configured
+    slides = resource(fake_moodle, 501)
+    set_course(fake_moodle, Week_1=[slides])
+    sync(config, opts)
+    old_path = str(workdir / 'Linear Algebra' / 'Week 1' / 'slides.pdf')
+    database.store_updated_links([old_path], 7)
+    set_course(fake_moodle, Introduction=[slides])
+
+    changes = fetch_changes(config, opts)
+    (moved,) = changed_files(changes)
+    moved.saved_to = '/new/slides.pdf'
+    database.store_updated_links([moved.saved_to], 3)
+    database.save_file(moved, 101, 'Linear Algebra', MovedFile(old_path, moved.saved_to))
+
+    assert database.get_last_moves_known_to_documents() == {'/new/slides.pdf': 7}
+
+
+# Paths that several entries name
+
+
+@pytest.mark.parametrize('is_stored_by_an_older_version', [False, True])
+def test_entry_deleted_on_moodle_does_not_block_the_path_of_a_newer_one(
+    configured, fake_moodle, workdir, is_stored_by_an_older_version
+):
+    config, opts = configured
+    set_course(fake_moodle, Week_1=[resource(fake_moodle, 501, b'old')])
+    sync(config, opts)
+    (workdir / 'Linear Algebra' / 'Week 1' / 'slides.pdf').unlink()
+    set_course(fake_moodle, Week_1=[resource(fake_moodle, 502, b'newer')])
+    sync(config, opts)
+    if is_stored_by_an_older_version:
+        with sqlite3.connect(StateRecorder(config, opts).db_file) as connection:
+            connection.execute('UPDATE files SET time_stamp = 0')
+        connection.close()
+    set_course(fake_moodle, Week_1=[resource(fake_moodle, 502, b'newest one', timemodified=MODIFIED + 9)])
+
+    sync(config, opts)
+
+    assert files_on_disk(workdir) == {'Week 1/slides.pdf': b'newest one', 'Week 1/slides_old.pdf': b'newer'}
+
+
+def test_entry_marked_as_downloaded_does_not_take_the_file_of_a_deleted_one(configured, fake_moodle, workdir):
+    config, opts = configured
+    set_course(fake_moodle, Week_1=[resource(fake_moodle, 501, b'old')])
+    sync(config, opts)
+    new = resource(fake_moodle, 502, b'newer')
+    set_course(fake_moodle, Week_1=[new])
+    FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run()
+    set_course(fake_moodle, Week_2=[new])
+
+    sync(config, opts)
+
+    assert files_on_disk(workdir) == {'Week 1/slides.pdf': b'old', 'Week 2/slides.pdf': b'newer'}
+
+
+def test_changed_file_whose_path_two_entries_share_is_not_renamed(configured, fake_moodle, workdir):
+    config, opts = configured
+    first, second = resource(fake_moodle, 501, b'red'), resource(fake_moodle, 502, b'green')
+    set_course(fake_moodle, Week_1=[first])
+    sync(config, opts)
+    set_course(fake_moodle, Week_1=[first, second])
+    FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run()
+    set_course(fake_moodle, Week_1=[first, resource(fake_moodle, 502, b'dark green', timemodified=MODIFIED + 9)])
+
+    sync(config, opts)
+
+    assert files_on_disk(workdir) == {'Week 1/slides.pdf': b'red', 'Week 1/slides_01.pdf': b'dark green'}
+
+
+# Interrupted runs and other states on disk
+
+
+def test_part_of_another_file_at_the_old_path_is_not_taken_for_the_moved_one(configured, fake_moodle, workdir):
+    config, opts = configured
+    old, new = resource(fake_moodle, 501, b'old slides'), resource(fake_moodle, 502, b'new slides, longer')
+    set_course(fake_moodle, Week_1=[old])
+    sync(config, opts)
+    move_like_an_older_version(workdir, 'Week 1', 'Week 2')
+    (workdir / 'Linear Algebra' / 'Week 1' / 'slides.pdf').write_bytes(b'new sli')
+    set_course(fake_moodle, Week_1=[new], Week_2=[old])
+
+    sync(config, opts)
+
+    assert stored_paths(config, opts) == ['Week 1/slides_01.pdf', 'Week 2/slides.pdf']
+    assert files_on_disk(workdir) == {
+        'Week 1/slides.pdf': b'new sli',
+        'Week 1/slides_01.pdf': b'new slides, longer',
+        'Week 2/slides.pdf': b'old slides',
+    }
+
+
+def test_file_without_an_extension_that_an_older_version_moved_is_found(configured, fake_moodle, workdir):
+    config, opts = configured
+    makefile = resource(fake_moodle, 501, filename='Makefile')
+    set_course(fake_moodle, Week_1=[makefile])
+    sync(config, opts)
+    ((name, _),) = files_on_disk(workdir).items()
+    set_course(fake_moodle, Introduction=[makefile])
+    course = workdir / 'Linear Algebra'
+    (course / 'Introduction').mkdir()
+    (course / name).rename(course / name.replace('Week 1', 'Introduction'))
+
+    sync(config, opts)
+
+    assert files_on_disk(workdir) == {name.replace('Week 1', 'Introduction'): b'slides'}
+
+
+def test_generated_page_that_an_older_version_moved_is_found(workdir, fake_moodle):
+    config, opts = load_configured(workdir, fake_moodle, download_quizzes=True)
+    fake_moodle.ws['mod_quiz_get_quizzes_by_courses'] = {
+        'quizzes': [{'id': 1, 'coursemodule': 501, 'course': 101, 'name': 'Test'}]
+    }
+    fake_moodle.ws['mod_quiz_get_user_attempts'] = {
+        'attempts': [{'id': 1, 'quiz': 1, 'state': 'finished', 'timemodified': MODIFIED}]
+    }
+    fake_moodle.ws['mod_quiz_get_attempt_review'] = {'questions': [{'html': '<p>1 + 1</p>'}]}
+    quiz = {'id': 501, 'name': 'Test', 'modname': 'quiz'}
+    set_course(fake_moodle, Week_1=[quiz])
+    sync(config, opts)
+    set_course(fake_moodle, Introduction=[quiz])
+    (workdir / 'Linear Algebra' / 'Week 1').rename(workdir / 'Linear Algebra' / 'Introduction')
+
+    sync(config, opts)
+
+    assert list(files_on_disk(workdir)) == stored_paths(config, opts)
+    assert len(stored_paths(config, opts)) == 1
+
+
+def test_new_spelling_of_the_same_folder_renames_nothing(configured, fake_moodle, workdir):
+    config, opts = configured
+    slides = resource(fake_moodle, 501)
+    set_course(fake_moodle, week_1=[slides])
+    sync(config, opts)
+    pending_notifications(config, opts)
+    folder = workdir / 'Linear Algebra'
+    if not (folder / 'Week 1').exists():
+        # On a file system that tells upper and lower case apart, a link stands in for the other spelling.
+        (folder / 'Week 1').symlink_to(folder / 'week 1', target_is_directory=True)
+    set_course(fake_moodle, Week_1=[slides])
+
+    sync(config, opts)
+
+    assert [path.name for path in (folder / 'week 1').iterdir()] == ['slides.pdf']
+    assert pending_notifications(config, opts) == []
+
+
+@pytest.mark.parametrize('can_remove_the_old_file', [True, False])
+def test_move_to_another_drive_copies_the_file(configured, fake_moodle, workdir, monkeypatch, can_remove_the_old_file):
+    config, opts = configured
+    slides = resource(fake_moodle, 501)
+    set_course(fake_moodle, Week_1=[slides])
+    sync(config, opts)
+    set_course(fake_moodle, Introduction=[slides])
+
+    def is_another_drive(*_):
+        raise OSError(errno.EXDEV, 'Invalid cross-device link')
+
+    def fail(_path):
+        raise PermissionError('read only folder')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'replace', is_another_drive)
+        if not can_remove_the_old_file:
+            patch.setattr(os, 'remove', fail)
+        _, failed = sync(config, opts)
+
+    assert failed == []
+    assert stored_paths(config, opts) == ['Introduction/slides.pdf']
+    old_files = {} if can_remove_the_old_file else {'Week 1/slides.pdf': b'slides'}
+    assert files_on_disk(workdir) == {'Introduction/slides.pdf': b'slides', **old_files}
+    assert_next_syncs_do_nothing(config, opts, fake_moodle)
+
+
+def test_copy_on_another_drive_is_removed_if_it_can_not_be_stored(configured, fake_moodle, workdir, monkeypatch):
+    config, opts = configured
+    slides = resource(fake_moodle, 501)
+    set_course(fake_moodle, Week_1=[slides])
+    sync(config, opts)
+    set_course(fake_moodle, Introduction=[slides])
+
+    def is_another_drive(*_):
+        raise OSError(errno.EXDEV, 'Invalid cross-device link')
+
+    def is_locked(*_):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(os, 'replace', is_another_drive)
+    monkeypatch.setattr(StateRecorder, 'move_file', is_locked)
+
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    assert files_on_disk(workdir) == {'Week 1/slides.pdf': b'slides'}
+
+
+@pytest.mark.parametrize('size', [None, 'many', -1])
+def test_moved_file_with_a_size_of_a_wrong_type_does_not_stop_the_others(configured, fake_moodle, workdir, size):
+    config, opts = configured
+    good, broken = resource(fake_moodle, 501), resource(fake_moodle, 502, filename='broken.pdf')
+    set_course(fake_moodle, Week_1=[good, broken])
+    sync(config, opts)
+    broken['contents'][0]['filesize'] = size
+    set_course(fake_moodle, Introduction=[good, broken])
+
+    sync(config, opts)
+
+    assert 'Introduction/slides.pdf' in files_on_disk(workdir)
+
+
+# Several links with one name
+
+
+@pytest.mark.parametrize('moved_id', [501, 502])
+def test_moved_link_takes_only_its_own_shortcuts_along(workdir, fake_moodle, moved_id):
+    config, opts = load_configured(workdir, fake_moodle, write_url_link=True, write_desktop_link=True)
+    links = [
+        url_activity(501, 'Link', 'https://example.invalid/ab'),
+        url_activity(502, 'Link', 'https://example.invalid/a', MODIFIED + 1),
+    ]
+    set_course(fake_moodle, Week_1=links, Week_2=[])
+    sync(config, opts)
+    moved = [link for link in links if link['id'] == moved_id]
+    set_course(fake_moodle, Week_1=[link for link in links if link['id'] != moved_id], Week_2=moved)
+
+    sync(config, opts)
+
+    address_line = b'URL=' + moved[0]['contents'][0]['fileurl'].encode()
+    files = files_on_disk(workdir)
+    assert {name.split('/')[0] for name, text in files.items() if address_line in text.splitlines()} == {'Week 2'}
+    assert len(files) == 4
+    assert sorted(name for name in files if name.startswith('Week 2')) == ['Week 2/Link.desktop', 'Week 2/Link.url']
+
+
+def test_page_and_text_of_the_same_name_are_told_apart():
+    def file(section_name, content_type):
+        return File(
+            module_id=1,
+            section_name=section_name,
+            section_id=1,
+            module_name='Lesson',
+            content_filepath='/',
+            content_filename='Lesson intro',
+            content_fileurl='',
+            content_filesize=0,
+            content_timemodified=MODIFIED,
+            module_modname='lesson',
+            content_type=content_type,
+            content_isexternalfile=False,
+            file_hash='1',
+        )
+
+    stored, moved, text = file('Week 1', 'html'), file('Week 2', 'html'), file('Week 2', 'description')
+
+    comparison = CourseComparison([stored], [moved, text])
+
+    assert comparison.new_place_of(stored) is moved
+    assert comparison.is_new(text)

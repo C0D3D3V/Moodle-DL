@@ -19,6 +19,12 @@ class SavedFile(NamedTuple):
     module_modname: str
 
 
+class StoredMove(NamedTuple):
+    move_id: int
+    old_path: str
+    new_path: str
+
+
 class StateRecorder:
     """
     Saves the state and provides utilities to detect changes in the current
@@ -81,10 +87,19 @@ class StateRecorder:
             );
             """
 
+            # A document can be updated before a move is forgotten, when a run is interrupted or another one fails.
+            sql_create_updated_documents_table = """
+            CREATE TABLE IF NOT EXISTS documents_with_updated_links (
+            saved_to text PRIMARY KEY,
+            move_id integer NOT NULL
+            );
+            """
+
             c.execute(sql_create_index_table)
             c.execute(sql_create_index)
             c.execute(sql_create_index2)
             c.execute(sql_create_outdated_links_table)
+            c.execute(sql_create_updated_documents_table)
 
             conn.commit()
 
@@ -299,7 +314,7 @@ class StateRecorder:
         Pages of books have the content type "file". Some of them can be HTML files that a teacher uploaded.
         """
         return self._get_saved_files(
-            """saved_to != '' AND (
+            """saved_to != '' AND moved = 0 AND (
                 content_type IN ('description', 'html')
                 OR (content_type = 'file' AND module_modname LIKE '%book' AND content_filename = 'index.html')
             )"""
@@ -308,6 +323,13 @@ class StateRecorder:
     def get_current_files(self) -> list[SavedFile]:
         "All files except replaced versions. Files that still exist on Moodle come first, then newer ones."
         return self._get_saved_files("saved_to != '' AND modified = 0 AND moved = 0")
+
+    def get_current_entries(self) -> list[File]:
+        "The entries that name the path of a file on disk, also of files deleted on Moodle."
+        with self._transaction() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute("SELECT * FROM files WHERE saved_to != '' AND modified = 0 AND moved = 0;")
+            return [File.fromRow(row) for row in cursor.fetchall()]
 
     def _get_saved_files(self, condition: str) -> list[SavedFile]:
         with self._transaction() as cursor:
@@ -600,16 +622,41 @@ class StateRecorder:
                 'INSERT INTO moves_with_outdated_links (old_path, new_path) VALUES (?, ?);',
                 (moved_file.old_path, moved_file.new_path),
             )
+            # A document that was there before is gone, because a file only takes a free path.
+            cursor.execute('DELETE FROM documents_with_updated_links WHERE saved_to = ?;', (moved_file.new_path,))
+            cursor.execute(
+                'UPDATE documents_with_updated_links SET saved_to = ? WHERE saved_to = ?;',
+                (moved_file.new_path, moved_file.old_path),
+            )
 
-    def get_moves_with_outdated_links(self) -> list[MovedFile]:
-        "The moves since the links in the saved documents were updated, oldest first."
+    def get_moves_with_outdated_links(self) -> list[StoredMove]:
+        "The moves that the links of at least one saved document do not know yet, oldest first."
         with self._transaction() as cursor:
-            cursor.execute('SELECT old_path, new_path FROM moves_with_outdated_links ORDER BY move_id;')
-            return [MovedFile(*row) for row in cursor.fetchall()]
+            cursor.execute('SELECT move_id, old_path, new_path FROM moves_with_outdated_links ORDER BY move_id;')
+            return [StoredMove(*row) for row in cursor.fetchall()]
 
-    def forget_moves_with_outdated_links(self):
+    def get_last_moves_known_to_documents(self) -> dict[str, int]:
+        "The move_id up to which the links of a document are current, by its path. The others know no move."
         with self._transaction() as cursor:
-            cursor.execute('DELETE FROM moves_with_outdated_links;')
+            cursor.execute('SELECT saved_to, move_id FROM documents_with_updated_links;')
+            return dict(cursor.fetchall())
+
+    def store_updated_links(self, saved_to_paths: Iterable[str], last_move_id: int):
+        "The links of these documents are current up to the move."
+        with self._transaction() as cursor:
+            cursor.executemany(
+                'INSERT OR REPLACE INTO documents_with_updated_links (saved_to, move_id) VALUES (?, ?);',
+                [(saved_to, last_move_id) for saved_to in saved_to_paths],
+            )
+
+    def forget_moves_known_to_all_documents(self, first_needed_move_id: int | None):
+        "@param first_needed_move_id: The oldest move that a document does not know yet, None if there is none"
+        with self._transaction() as cursor:
+            if first_needed_move_id is None:
+                cursor.execute('DELETE FROM moves_with_outdated_links;')
+                cursor.execute('DELETE FROM documents_with_updated_links;')
+            else:
+                cursor.execute('DELETE FROM moves_with_outdated_links WHERE move_id < ?;', (first_needed_move_id,))
 
     def get_ids_of_modules_with_logged_view(self) -> set[int]:
         "The course module ids whose page was opened, also if the download failed."
@@ -743,6 +790,14 @@ class StateRecorder:
 
     def modifie_file(self, file: File, course_id: int, course_fullname: str, moved_file: MovedFile | None = None):
         with self._transaction() as cursor:
+            if file.old_file is not None:
+                # The renamed old version has the links of the document at the path before.
+                cursor.execute(
+                    """INSERT OR REPLACE INTO documents_with_updated_links (saved_to, move_id)
+                    SELECT ?, move_id FROM documents_with_updated_links
+                    WHERE saved_to = (SELECT saved_to FROM files WHERE file_id = ?);""",
+                    (file.old_file.saved_to, file.old_file.file_id),
+                )
             self._remember_outdated_links(cursor, moved_file)
             data_new = {'course_id': course_id, 'course_fullname': course_fullname}
             data_new.update(file.getMap())

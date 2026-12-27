@@ -9,10 +9,10 @@ import sys
 from dataclasses import dataclass
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-from moodle_dl.database import SavedFile, StateRecorder
+from moodle_dl.database import SavedFile, StateRecorder, StoredMove
 from moodle_dl.downloader.address_replacer import replace_addresses_in_html, replace_addresses_in_markdown
 from moodle_dl.moodle.pluginfile import PluginFile, parse_pluginfile_url
-from moodle_dl.types import MovedFile
+from moodle_dl.utils import PathTools as PT
 
 # Files that Moodle lists for an activity. They are downloaded with the token. Everything else at the address of a
 # file, like a link in a text or a URL activity, can be a shortcut or an error message of Moodle.
@@ -33,12 +33,28 @@ _BOOK_CHAPTER = re.compile(r'\d+/mod_book/chapter/\d+/index\.html')
 
 
 @dataclass(frozen=True)
+class _Moves:
+    "The moves that the links of a document do not know yet."
+
+    # From the path that the addresses in the document know to the current one
+    new_paths: dict[str, str]
+    old_paths: dict[str, str]
+
+
+@dataclass(frozen=True)
 class _Document:
     path: str
+    # The path as the database has it
+    saved_to: str
+    moves: _Moves
     # Its relative addresses start here. It is another folder than that of path if the document was moved.
     old_folder: str
     # Moodle writes the addresses in book chapters relative to this URL, empty for all other documents.
     base_url: str
+
+
+class _WriteProtectedError(Exception):
+    pass
 
 
 class LocalLinks:
@@ -50,25 +66,54 @@ class LocalLinks:
 
     def __init__(self, database: StateRecorder):
         self._database = database
-        # From the path that the addresses in the documents know to the current one
-        self._new_paths = join_moves(database.get_moves_with_outdated_links())
-        self._old_paths = {new_path: old_path for old_path, new_path in self._new_paths.items()}
+        self._all_moves = database.get_moves_with_outdated_links()
+        self._last_known_moves = database.get_last_moves_known_to_documents() if self._all_moves else {}
+        self._moves_since: dict[int, _Moves] = {}
         self._copies: dict[PluginFile, list[str]] | None = None
         self._areas_of_copies: set[tuple[str, ...]] | None = None
 
     def update_documents(self) -> int:
         "@return: The number of changed documents."
         changed = 0
-        for document in self._load_documents():
+        documents = self._load_documents()
+        outdated_documents = []
+        for document in documents:
             try:
-                changed += self._update(document)
+                if self._update(document):
+                    changed += 1
+                    if self._all_moves:
+                        # At once, because a second update could follow a move that the new addresses already know.
+                        self._database.store_updated_links([document.saved_to], self._all_moves[-1].move_id)
+            except _WriteProtectedError:
+                logging.debug('%r is write protected and keeps its addresses', document.path)
+                outdated_documents.append(document)
             except FileNotFoundError:
                 logging.debug('%r is not there anymore', document.path)
             except (OSError, ValueError) as err:
                 logging.warning('The addresses in %r could not be changed to local files: %s', document.path, err)
-        if self._new_paths:
-            self._database.forget_moves_with_outdated_links()
+                outdated_documents.append(document)
+        if self._all_moves:
+            self._forget_known_moves(documents, outdated_documents)
         return changed
+
+    def _forget_known_moves(self, documents: list[_Document], outdated_documents: list[_Document]) -> None:
+        if not outdated_documents:
+            self._database.forget_moves_known_to_all_documents(None)
+            return
+        outdated_paths = {document.saved_to for document in outdated_documents}
+        self._database.store_updated_links(
+            [document.saved_to for document in documents if document.saved_to not in outdated_paths],
+            self._all_moves[-1].move_id,
+        )
+        first_needed = min(self._last_known_moves.get(saved_to, 0) for saved_to in outdated_paths) + 1
+        self._database.forget_moves_known_to_all_documents(first_needed)
+
+    def _get_moves_since(self, last_known_move_id: int) -> _Moves:
+        if last_known_move_id not in self._moves_since:
+            new_paths = join_moves([move for move in self._all_moves if move.move_id > last_known_move_id])
+            old_paths = {new_path: old_path for old_path, new_path in new_paths.items()}
+            self._moves_since[last_known_move_id] = _Moves(new_paths, old_paths)
+        return self._moves_since[last_known_move_id]
 
     def _load_documents(self) -> list[_Document]:
         documents = {}
@@ -79,9 +124,10 @@ class LocalLinks:
                 if chapter is None or not _BOOK_CHAPTER.fullmatch(chapter.path):
                     continue
                 base_url = f'https://{chapter.site}/pluginfile.php/{chapter.path}'
-            path = absolute_path(row.saved_to)
-            old_folder = os.path.dirname(self._old_paths.get(path, path))
-            documents.setdefault(path, _Document(path, old_folder, base_url))
+            path = PT.absolute_path(row.saved_to)
+            moves = self._get_moves_since(self._last_known_moves.get(row.saved_to, 0))
+            old_folder = os.path.dirname(moves.old_paths.get(path, path))
+            documents.setdefault(path, _Document(path, row.saved_to, moves, old_folder, base_url))
         return list(documents.values())
 
     def _update(self, document: _Document) -> bool:
@@ -89,7 +135,7 @@ class LocalLinks:
             # Keeps the bytes of files that were saved with another encoding.
             text = file.read().decode('utf-8', errors='surrogateescape')
 
-        may_change_relative_addresses = bool(document.base_url or self._new_paths)
+        may_change_relative_addresses = bool(document.base_url or document.moves.new_paths)
         if not may_change_relative_addresses and not self._may_name_a_copy(text):
             return False
 
@@ -99,8 +145,7 @@ class LocalLinks:
         if new_text == text:
             return False
         if not os.access(_path_for_access(document.path), os.W_OK):
-            logging.debug('%r is write protected and keeps its addresses', document.path)
-            return False
+            raise _WriteProtectedError(document.path)
         _replace_content(_path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
         return True
 
@@ -124,7 +169,7 @@ class LocalLinks:
         old_target = _relative_target(parts.scheme, parts.netloc, parts.path, document.old_folder)
         target = self._find_copy(moodle_file)
         if target is None and old_target is not None:
-            target = self._new_paths.get(old_target, old_target)
+            target = document.moves.new_paths.get(old_target, old_target)
         if target is None or not os.path.isfile(_path_for_access(target)):
             return None
 
@@ -153,7 +198,7 @@ class LocalLinks:
         paths_of_files: dict[PluginFile, list[str]] = {}
         contents_of_paths: dict[str, set] = {}
         for row in self._database.get_current_files():
-            path = absolute_path(row.saved_to)
+            path = PT.absolute_path(row.saved_to)
             moodle_file = _listed_file(row)
             contents_of_paths.setdefault(path, set()).add(moodle_file or (row.content_type, row.content_fileurl))
             if moodle_file is not None:
@@ -166,7 +211,7 @@ class LocalLinks:
         }
 
 
-def join_moves(moves: list[MovedFile]) -> dict[str, str]:
+def join_moves(moves: list[StoredMove]) -> dict[str, str]:
     """
     @param moves: Oldest first. A file can have moved several times, and another file can have taken an old path.
     @return: The current path of each file by its path before the first move
@@ -174,7 +219,7 @@ def join_moves(moves: list[MovedFile]) -> dict[str, str]:
     first_path_of: dict[str, str] = {}
     new_paths: dict[str, str] = {}
     for move in moves:
-        old_path, new_path = absolute_path(move.old_path), absolute_path(move.new_path)
+        old_path, new_path = PT.absolute_path(move.old_path), PT.absolute_path(move.new_path)
         if old_path not in first_path_of and old_path in new_paths:
             # This file came to the path after another one had left it, so no address in a document means it.
             continue
@@ -209,18 +254,10 @@ def _encoded_relative_address(target: str, folder: str, fragment: str) -> str | 
     return address
 
 
-_LONG_PATH_PREFIX = '\\\\?\\'
-
-
-def absolute_path(path: str) -> str:
-    # The prefix is set only for runs with --max-path-length-workaround, but the database keeps the paths of all runs.
-    return os.path.abspath(path.removeprefix(_LONG_PATH_PREFIX))
-
-
 def _path_for_access(absolute_path: str) -> str:
     "Without the prefix, Windows does not find files with a long path."
     if sys.platform == 'win32' and not absolute_path.startswith('\\\\'):
-        return _LONG_PATH_PREFIX + absolute_path
+        return PT.LONG_PATH_PREFIX + absolute_path
     return absolute_path
 
 

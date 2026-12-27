@@ -16,12 +16,20 @@ downloaded a second time for another description.
 
 A move is stored right after the file moved on disk, and undone on disk if it can not be stored. If the file can not
 be moved, for example because it is open on Windows, the task fails and the next run tries again. This rules out a
-second copy next to a blocked one. The old file is touched only if no other database entry has the same path. Archives
-of older versions, where the move is missing in the database, are repaired when the file is found at its new path with
-the size and time Moodle lists. Copies that older versions downloaded twice stay, because nothing is deleted unasked.
+second copy next to a blocked one. If several database entries name one path, nothing tells whose file is there, so it
+is neither moved nor renamed. An entry deleted on Moodle does not count when a later download took its path, because
+downloads only take free paths. Two entries with the same address, such as one video in two links, keep the file where
+it is.
 
-Links in saved pages are updated at the end of a run. The moves they still lack are kept in the table
-`moves_with_outdated_links` until then, so an interrupted run leaves no broken links.
+Archives of older versions, where the move is missing in the database, are repaired when the file is found at its new
+path with the size and time Moodle lists. For generated pages, such as quiz attempts, the time and the name decide,
+because Moodle lists no size for them. If two files of one name moved to one folder, or the student changed the file, it
+is downloaded again. Copies that older versions downloaded twice stay, because nothing is deleted unasked.
+
+Links in saved pages are updated at the end of a run. `moves_with_outdated_links` keeps the moves that at least one page
+lacks, and `documents_with_updated_links` up to which move a page is current. So an interrupted run or a page that is
+open in another program gets its links later, and no link follows a move twice. This rules out a repair from the paths
+alone, because a new file can be at the old path of a moved one.
 
 ## 2026-12-27: Saved pages lead to the downloaded files
 
