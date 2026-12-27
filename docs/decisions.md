@@ -14,11 +14,11 @@ in the middle of a write to the database, and waiting without a limit for a Mood
 
 ## 2026-12-27: Saved pages and descriptions keep the line ends of Moodle
 
-A saved page is written as Moodle sends it, on every platform. A description is Markdown, whose line breaks
-are `\n`, and only code blocks keep the line ends of Moodle. Windows does not get its own line ends, because
-the conversion doubled the line ends Moodle already sends and gave different files for the same course.
-Files that are already saved stay as they are, so an archive on Windows can hold both kinds. This rules out text files without `newline=''` for content
-of Moodle.
+A saved page is written as Moodle sends it, on every platform. A description is Markdown, whose line
+breaks are `\n`, and only code blocks keep the line ends of Moodle. Windows does not get its own line
+ends, because the conversion doubled the line ends Moodle already sends and gave different files for the
+same course. Files that are already saved stay as they are, so an archive on Windows can hold both kinds.
+This rules out text files without `newline=''` for content of Moodle.
 
 ## 2026-12-27: Saved pages lead to the downloaded files
 

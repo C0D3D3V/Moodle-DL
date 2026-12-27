@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import functools
 import logging
 import os
@@ -24,6 +25,7 @@ import aiofiles
 import aiohttp
 import html2text
 from yarl import URL
+from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.extractors import add_additional_extractors
@@ -273,6 +275,8 @@ class Task:
         """
         if data['status'] == 'error':
             return
+        if data['status'] == 'downloading' and self.status.skip_requested:
+            raise DownloadCancelled
 
         tmp_file_name = data.get('tmpfilename')
         if tmp_file_name is None or tmp_file_name == '':
@@ -477,6 +481,8 @@ class Task:
         try:
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
+        except DownloadCancelled:
+            raise RuntimeError('Download skipped by user') from None
         except Exception as yt_err:
             logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
             self.status.yt_dlp_failed_with_error = True
@@ -967,7 +973,8 @@ class Task:
             self.opts.global_opts.use_all_ciphers,
         )
         with Timer() as watch:
-            async with self._open_client_session() as session:
+            # Closes the file on every way out, because Windows does not delete an open file.
+            async with self._open_client_session() as session, contextlib.AsyncExitStack() as open_files:
                 while done_tries < self.MAX_DL_RETRIES:
                     try:
                         if done_tries > 0:
@@ -998,12 +1005,11 @@ class Task:
                                     f"[{self.task_id}] Server did not response with requested range data"
                                 )
 
-                            file_obj = file_obj or await aiofiles.open(dest_path, "wb")
+                            if file_obj is None:
+                                file_obj = await open_files.enter_async_context(aiofiles.open(dest_path, "wb"))
                             async for chunk in resp.content.iter_chunked(self.CHUNK_SIZE):
                                 if self.status.skip_requested:
                                     logging.info('[%d] Download skipped by user', self.task_id)
-                                    if file_obj is not None and not file_obj.closed:
-                                        await file_obj.close()
                                     self.report_received_bytes(-total_bytes_received)
                                     raise RuntimeError('Download skipped by user')
                                 bytes_received = len(chunk)
@@ -1023,12 +1029,6 @@ class Task:
 
                         logging.debug('[%d] Successfully downloaded %s', self.task_id, dest_path)
                         break
-
-                    except asyncio.CancelledError:
-                        # Windows does not delete an open file.
-                        if file_obj is not None:
-                            await file_obj.close()
-                        raise
 
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError) as err:
                         if done_tries == 0:

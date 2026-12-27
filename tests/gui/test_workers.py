@@ -37,7 +37,7 @@ from moodle_dl.gui.main_window import MainWindow
 QStandardPaths.setTestModeEnabled(True)
 moodle_dl.gui.SECONDS_FOR_WORKERS_AT_EXIT = {seconds_for_workers}
 for kind in ('information', 'warning', 'critical'):
-    setattr(QMessageBox, kind, lambda *args: print('MESSAGE BOX', *args[1:]))
+    setattr(QMessageBox, kind, lambda *args: print('MESSAGE BOX', *args[1:], flush=True))
 show = MainWindow.show
 def show_and_close_during_the_download(window):
     show(window)
@@ -69,7 +69,7 @@ def test_a_worker_whose_owner_is_gone_runs_to_its_end(qtbot):
     may_end.set()
 
     qtbot.waitUntil(has_ended.is_set, timeout=WAIT_MS)
-    qtbot.waitUntil(lambda: not any(isinstance(worker, Worker) for worker in AsyncWorker._running), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: not AsyncWorker._running, timeout=WAIT_MS)
 
 
 @pytest.mark.parametrize(

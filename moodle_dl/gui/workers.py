@@ -41,7 +41,10 @@ class AsyncWorker(QThread):
     def wait_for_running(cls, timeout_seconds: float) -> bool:
         "@return: False if a worker still runs after the timeout."
         deadline = time.monotonic() + timeout_seconds
-        return all(worker.wait(max(0, int((deadline - time.monotonic()) * 1000))) for worker in list(cls._running))
+        for worker in list(cls._running):
+            if worker.wait(max(0, int((deadline - time.monotonic()) * 1000))):
+                cls._running.discard(worker)
+        return not cls._running
 
     @classmethod
     def silence_running(cls) -> None:
@@ -216,6 +219,9 @@ class DownloadWorker(AsyncWorker):
                 self.download_service = FakeDownloadService(self.changed_courses, self.config, self.opts, self.database)
             else:
                 self.download_service = DownloadService(self.changed_courses, self.config, self.opts, self.database)
+
+            if self._cancel_requested:
+                self.request_cancel()
 
             self.download_started.emit(self.download_service)
 
