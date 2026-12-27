@@ -34,7 +34,7 @@ PYTHON_TOOL_ENV = {'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1'}
 
 POLL_SECONDS = 0.05
 SECONDS_TO_STOP = 5
-# A test that runs this script itself needs a moment to stop its own gates.
+# A test that runs this script itself needs a moment to pass the signal on to its own gates.
 SECONDS_FOR_CHILDREN_TO_STOP = 0.5
 
 
@@ -74,7 +74,7 @@ class StopSignals:
 
     def __init__(self) -> None:
         self.received: int | None = None
-        for name in ('SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'):
+        for name in ('SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGBREAK'):
             number = getattr(signal, name, None)
             if number is not None and signal.getsignal(number) != signal.SIG_IGN:
                 signal.signal(number, self._remember)
@@ -218,6 +218,9 @@ def main() -> int:
     env.pop('PYTEST_ADDOPTS', None)
     sys.stdout.reconfigure(errors='backslashreplace')
 
+    if hasattr(signal, 'SIGCHLD'):
+        # If the caller ignores it, the system throws the exit status of the gates away.
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     signals = StopSignals()
     steps = [[fix] for fix in FIXES] if args.fix else []
     steps.append(gates(args.fast))

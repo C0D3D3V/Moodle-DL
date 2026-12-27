@@ -126,6 +126,11 @@ def wait_until(condition, seconds: float = 30) -> None:
         time.sleep(0.02)
 
 
+def assert_soon_stopped(*pid_files: Path) -> None:
+    # Clearly shorter than SLEEP, or a process that was left behind would end by itself in time.
+    wait_until(lambda: not any(is_running(path) for path in pid_files), seconds=10)
+
+
 def has_text(path: Path) -> bool:
     return path.exists() and path.read_text() != ''
 
@@ -162,6 +167,12 @@ def test_the_two_test_gates_run_all_tests_and_get_no_environment_of_their_own():
     assert without_gui.command == [*ci.PYTEST, *ci.WORKERS, '-m', 'not gui']
     assert gui.command == [*ci.PYTEST, '-m', 'gui']
     assert without_gui.env == gui.env == {}
+
+
+def test_the_ruff_gates_only_check():
+    commands = [gate.command for gate in ci.gates(fast=True)[:2]]
+
+    assert commands == [['ruff', 'check'], ['ruff', 'format', '--check']]
 
 
 def test_gates_run_at_the_same_time(tmp_path):
@@ -216,12 +227,21 @@ def test_fixes_run_one_after_the_other_before_the_gates(tmp_path):
     assert log.read_text() == 'abc'
 
 
-def test_pytest_options_of_the_user_do_not_reach_the_gates():
-    show = python('import os; print("options:", os.environ.get("PYTEST_ADDOPTS"))')
+def test_the_gates_get_no_pytest_options_of_the_user_and_open_no_windows(monkeypatch):
+    monkeypatch.delenv('QT_QPA_PLATFORM', raising=False)
+    show = python('import os; print("seen:", os.environ.get("PYTEST_ADDOPTS"), os.environ["QT_QPA_PLATFORM"])')
 
     _, output = run_ci([('tests', show)], env={'PYTEST_ADDOPTS': '-k nothing'})
 
-    assert 'options: None' in output
+    assert 'seen: None offscreen' in output
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no SIGCHLD')
+def test_a_red_gate_is_red_if_the_caller_ignores_the_end_of_children():
+    status, output = run_ci([('red', python('import sys; sys.exit(3)'))], ignored=[signal.SIGCHLD])
+
+    assert status == 1
+    assert '<== red: FAILED (exit 3)' in output
 
 
 @pytest.mark.parametrize('options', [[], ci.WORKERS], ids=['one process', 'workers'])
@@ -259,7 +279,7 @@ def test_an_interrupted_run_leaves_no_gate_behind(tmp_path, sent_signal):
 
     assert process.returncode == 128 + sent_signal
     assert 'Interrupted' in output
-    wait_until(lambda: not is_running(gate_pid) and not is_running(worker_pid))
+    assert_soon_stopped(gate_pid, worker_pid)
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows can not send these signals to one process')
@@ -274,7 +294,7 @@ def test_a_second_signal_does_not_save_processes_that_ignore_the_first(tmp_path)
     process.communicate(timeout=30)
 
     assert process.returncode == 128 + signal.SIGTERM
-    wait_until(lambda: not is_running(worker_pid))
+    assert_soon_stopped(worker_pid)
 
 
 @pytest.mark.skipif(not hasattr(os, 'waitid'), reason='Needs Python 3.13 on macOS, not possible on Windows')
@@ -284,7 +304,7 @@ def test_a_gate_that_ends_leaves_no_worker_behind(tmp_path):
     status, _ = run_ci([('leaves a worker', python(IGNORE_SIGTERM_AND_START_A_WORKER, worker_pid, 0))])
 
     assert status == 0
-    wait_until(lambda: not is_running(worker_pid))
+    assert_soon_stopped(worker_pid)
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows can not send these signals to one process')
