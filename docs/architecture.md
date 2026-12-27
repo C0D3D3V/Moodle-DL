@@ -21,6 +21,8 @@ moodle_dl/
     core_handler.py           site info, enrolled courses, course contents
     page_guard.py             which URLs may be requested, so that no request logs a view
     pluginfile.py             recognises a file of Moodle by its address
+    activity_updates.py       asks Moodle which activities changed since a time
+    remembered_answers.py     keeps the answers of web service functions that log a view, calls them only after a change
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     mods/                     one class per activity type (assign, book, calendar, data, folder,
@@ -55,7 +57,8 @@ wizards.
    - `core_course_get_contents` per course, in parallel;
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
-     switched off and using the last known timestamp per module to load only newer content;
+     switched off and using the last known timestamp per module to load only newer content; submissions and
+     lesson pages come from `remembered_answers.py` unless Moodle reports a change;
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects;
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,

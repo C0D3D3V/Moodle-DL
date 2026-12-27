@@ -76,6 +76,17 @@ again. New files of a course, section, module, discussion or submission go into 
 there is one with the longer cut name. That rules out a database migration and a second folder with
 almost the same name.
 
+## 2026-12-27: Submissions and lessons are read again only after a change
+
+Their data is only reachable through web service functions that log a view. The options stay, off by default
+and with the label, and Moodle is asked again only when it reports a change of the activity
+(`core_course_check_updates`, which logs nothing). The last answer is kept in `moodle_state.db` and used instead
+of the call, so a skipped activity looks the same to the rest of the sync and none of its files look deleted.
+Moodle does not report that a hidden grade becomes visible or that another member of the group changed the
+submission. So an assignment that is graded or has a group submission is asked on every sync until the answer
+contains feedback; these calls log no view. Where Moodle can not say whether something changed (before 3.2, or
+if the function is not allowed), the activity is not read again. This rules out reading them on every sync.
+
 ## 2026-12-27: On the Moodle site only files are requested, and an opened page is remembered first
 
 An allow list of scripts that serve files decides which URLs of the Moodle site may be requested, with or

@@ -17,6 +17,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Saved pages offline | `tests/core/test_local_links.py` | pages, descriptions and book chapters lead to the downloaded files, also after a change, a move or a late download, and never to a wrong one; files with the same name stay apart |
 | Addresses of Moodle files | `tests/core/test_pluginfile.py`, `tests/core/test_address_replacer.py` | all addresses of one file are recognised; only addresses in tags and Markdown links change, never text or code |
 | Read only page requests | `tests/core/test_page_guard.py`, `tests/core/test_view_logging.py` | no request of a sync opens a Moodle page that logs a view, also not through a redirect; the opt in opens a page once |
+| Submissions and lessons | `tests/core/test_remembered_answers.py` | they are read again only after a change that Moodle reports; new feedback, grades and pages arrive, also after a failed or interrupted sync |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, a video through yt-dlp, no import that yt-dlp has deprecated |
 | The cookie file | `tests/core/test_cookie_file.py` | odd lines are repaired or skipped, a file that can not be read costs no normal download, values are censored |
 | CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
@@ -38,6 +39,7 @@ the fixer removes the marker.
 - `webservice/pluginfile.php/...`: serves registered files when the token is right and records each
   download in `FakeMoodle.downloads`;
 - `enable_web_login()` adds the autologin and web pages for a browser session (`FakeMoodle.pages`).
+  `report_change()` lets `core_course_check_updates` report a change of an activity.
   `FakeMoodle.requests` records every request, `requests_that_log_a_view` those that log a view in Moodle.
 
 Every mod listing call answers "no instances" by default, so a scenario only describes what it tests:

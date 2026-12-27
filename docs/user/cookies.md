@@ -30,8 +30,18 @@ off by default:
 - If `video_passwords` lists several passwords for the domain of your Moodle, only the first one is used.
 - If an option is off, the log names the activities that were skipped.
 
-Two other options also log a view, without a cookie and on every run: `download_submissions` (feedback viewed) and
-`download_lessons` (lesson page viewed). Both are off by default.
+## Submissions and lessons
+
+`download_submissions` and `download_lessons` do not need a cookie, but Moodle logs a view here too: that you looked at
+the feedback of an assignment, or at a page of a lesson. Both options are off by default.
+
+> **Teachers see a view, and the activity may count as completed.**
+
+- Moodle-DL remembers what it read and asks again only when Moodle reports a change of the activity, for example a new
+  grade or a corrected page. A run without changes logs nothing.
+- A change shortly before a run can be read twice.
+- If your Moodle can not say whether an activity changed (before Moodle 3.2, or if the site does not allow the question),
+  it is read only once, and later feedback does not arrive. The log then lists the ids of these activities.
 
 ## Your own cookies
 

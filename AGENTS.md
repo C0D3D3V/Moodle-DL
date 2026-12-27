@@ -51,6 +51,9 @@ start or finish attempts, mark activities as viewed or completed, change prefere
   reference and the GUI with "Teachers see a view, and the activity may count as completed" or equally
   clear words; the page is fetched only for the first download of a module, never on later syncs; and
   the request only reads. It never covers anything that submits, posts, enrols or changes data.
+- **The same exception for submissions and lessons,** whose data is only reachable through web service
+  functions that log a view (`mod_assign_get_submission_status`, `mod_lesson_get_page_data`). They keep their
+  options with the label, and Moodle is asked again only when it reports a change of the activity.
 - `tests/core/test_sync.py::test_sync_only_calls_read_only_web_service_functions` enforces this for the
   sync path; extend its scenario when you add a content provider.
 

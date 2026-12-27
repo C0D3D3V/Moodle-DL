@@ -127,13 +127,14 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | COV-91 | Moved and renamed items are detected | partial | T-011, #186 |
 | COV-92 | Size known before download | partial (Moodle files only) | T-013, #209 |
 | COV-93 | Incremental check instead of full rescan | missing | T-034 |
-| COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site, and the event log and completion table of a real Moodle 4.5 and 5.3; exception: the opt in of COV-32). Two web service functions still log one on every sync, if submissions or lessons are switched on | T-065, T-004 |
+| COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site, and the event log and completion table of a real Moodle 4.5 and 5.3; exceptions: the opt in of COV-32, and submissions and lessons, off by default, which log one again only after a change). Missing: a check of all web service functions | T-004 |
 
 ## Revision history
 
 | Date | Change |
 |---|---|
 | 2026-12-27 | COV-13: saved pages show their downloaded files offline; the breadth numbers do not change |
+| 2026-12-27 | COV-94 still partial: submissions and lessons log a view again only after a change of the activity |
 | 2026-12-27 | COV-94 partial: no page request logs a view, two web service functions still do; COV-32 is an opt in per activity type; COV-58 corrected |
 | 2026-10-16 | First assessment from the code and the open GitHub issues. |
 | 2026-10-23 | T-000: every open row decided; 16 rows added from the walk through Moodle 4.5 and 5.x, the Moodle app and third party plugins; pdfannotator corrected to missing. |

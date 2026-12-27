@@ -248,7 +248,7 @@ The following snippet provides the above config file with comments for each opti
             "create_directory_structure": false
         }
     },
-    "download_submissions": true, # can be true or false. Determines whether submissions are being downloaded.
+    "download_submissions": true, # can be true or false. Determines whether submissions are being downloaded, with feedback and grade. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
     "download_descriptions": true, # can be true or false. Determines whether descriptions of moodle sections are being downloaded.
     "download_links_in_descriptions": true, # can be true or false. Determines whether links in the descriptions of moodle sections are being downloaded.
     "download_linked_files": true, # can be true or false. If there is a link to an external file, this option determines whether this file is downloaded.
@@ -266,7 +266,7 @@ The following snippet provides the above config file with comments for each opti
          "twitch.tv"
     ],
     "download_databases": true,  # can be true or false. Determines whether databases are being downloaded. 
-    "download_lessons": true,
+    "download_lessons": true, # can be true or false, default false. Determines whether the pages of lessons you worked on are being downloaded. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
     "download_forums": true,
     "download_quizzes": true,
     "download_workshops": true,

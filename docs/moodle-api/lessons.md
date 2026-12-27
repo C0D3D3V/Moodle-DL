@@ -149,3 +149,9 @@ Interestingly, this function often still returns the page data even though `mod_
 
 
 To finally download all pages as a single html file you need to merge all pages into one HTML file and add a stylesheed (https://your.moodle/theme/styles.php/boost/-1/all)
+
+### Which of these functions log a view
+
+`mod_lesson_get_page_data` triggers `content_page_viewed` or `question_viewed` for each page, `mod_lesson_get_user_attempt`
+triggers nothing. `core_course_check_updates` (3.2) logs nothing either and reports changed `pages` and `answers`.
+Moodle checks deadline, password and time limit before it triggers the event, so a rejected call logs nothing.
