@@ -316,6 +316,22 @@ def test_an_overloaded_server_is_asked_again(workdir, fake_moodle, configured, m
     assert len(saved(workdir)) == 30
 
 
+def test_a_linked_site_that_is_overloaded_for_a_moment_is_asked_again(workdir, fake_moodle, monkeypatch):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    answers = [Response('Busy', 503), Response('Busy', 503), Response(PDF, mimetype='application/pdf')]
+    with HTTPServer(host='127.0.0.1', port=0) as site:
+        site.expect_request('/notes.pdf', method='HEAD').respond_with_data(PDF, content_type='application/pdf')
+        site.expect_request('/notes.pdf', method='GET').respond_with_handler(lambda _request: answers.pop(0))
+        link = resource_module(501, 'Link', site.url_for('/notes.pdf'), 'Link', 0, 1)
+        link['modname'] = 'url'
+        set_modules(fake_moodle, link)
+
+        _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
+
+    assert failed == []
+    assert PDF in saved(workdir).values()
+
+
 def test_a_server_that_stays_overloaded_does_not_hold_up_the_run(workdir, fake_moodle, configured, monkeypatch):
     waits = []
 
