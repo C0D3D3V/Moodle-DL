@@ -12,9 +12,9 @@ from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.mods import (
+    ALL_MODS,
     fetch_mods_files,
     get_all_mods,
-    get_all_mods_classes,
     get_mod_plurals,
     log_extent_of_full_sync,
 )
@@ -254,7 +254,6 @@ class MoodleService:
 
         download_also_with_cookie = config.get_download_also_with_cookie() and are_cookies_valid
 
-        all_mods_classes = get_all_mods_classes()
         filtered_changes = []
 
         for course in changes:
@@ -282,7 +281,7 @@ class MoodleService:
             for file in course.files:
                 # Filter files based on module options
                 modules_conditions_met = True
-                for mod in all_mods_classes:
+                for mod in ALL_MODS:
                     if not mod.download_condition(config, file):
                         modules_conditions_met = False
                         break

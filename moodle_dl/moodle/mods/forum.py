@@ -10,7 +10,7 @@ from typing import NamedTuple
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
-from moodle_dl.moodle.mods import MoodleMod
+from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.types import Course, File, is_off_course_page_excluded
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import run_with_final_message

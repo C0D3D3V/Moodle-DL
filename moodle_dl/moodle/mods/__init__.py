@@ -2,22 +2,21 @@ import asyncio
 import logging
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.mods.assign import AssignMod
+from moodle_dl.moodle.mods.book import BookMod
+from moodle_dl.moodle.mods.calendar import CalendarMod
 from moodle_dl.moodle.mods.common import MoodleMod
+from moodle_dl.moodle.mods.data import DataMod
+from moodle_dl.moodle.mods.folder import FolderMod
+from moodle_dl.moodle.mods.forum import ForumMod
+from moodle_dl.moodle.mods.lesson import LessonMod
+from moodle_dl.moodle.mods.page import PageMod
+from moodle_dl.moodle.mods.quiz import QuizMod
+from moodle_dl.moodle.mods.workshop import WorkshopMod
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.types import Course
-
-from moodle_dl.moodle.mods.assign import AssignMod  # isort:skip
-from moodle_dl.moodle.mods.book import BookMod  # isort:skip
-from moodle_dl.moodle.mods.calendar import CalendarMod  # isort:skip
-from moodle_dl.moodle.mods.data import DataMod  # isort:skip
-from moodle_dl.moodle.mods.folder import FolderMod  # isort:skip
-from moodle_dl.moodle.mods.forum import ForumMod  # isort:skip
-from moodle_dl.moodle.mods.lesson import LessonMod  # isort:skip
-from moodle_dl.moodle.mods.page import PageMod  # isort:skip
-from moodle_dl.moodle.mods.quiz import QuizMod  # isort:skip
-from moodle_dl.moodle.mods.workshop import WorkshopMod  # isort:skip
 
 ALL_MODS = [
     AssignMod,
@@ -31,10 +30,6 @@ ALL_MODS = [
     QuizMod,
     WorkshopMod,
 ]
-
-
-def get_all_mods_classes() -> list[MoodleMod]:
-    return ALL_MODS
 
 
 def get_all_mods(

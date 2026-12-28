@@ -68,7 +68,7 @@ moodle_dl/
 ```
 
 `lint-imports` enforces that L0 to L2 never import `cli`, `gui`, `main` or Qt, and that `cli` never
-imports `gui`. The core never imports `readchar` either: only the prompts of the wizards read the keyboard.
+imports `gui`. The core never imports `readchar` either: only `cli/prompts.py` needs it.
 
 ### 1.2 One sync run
 
@@ -148,7 +148,7 @@ then sees every event of the web view of the SSO login, and the process crashes.
 | Logic duplicated between `main.py` and `gui/workers.py` | fixes land in one front end only | T-001 |
 | Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
-| Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004 |
+| Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
 | Global `PathTools.restricted_filenames` | hidden state between runs and tests | T-001 |
 
 ## 2. Target
