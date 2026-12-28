@@ -70,6 +70,49 @@ arrives. If Moodle does not have a noted file, it is asked for again after a wee
 reported in every run, like the files of all other activities. A note is only used for the site that is configured now,
 because the token must not reach another one. The same holds for saved error messages of files that Moodle does not list.
 
+## 2026-12-28: The user starts a full sync, nothing searches old archives by itself
+
+Older versions missed files in forums and calendars, and a normal sync never looks at old posts and events again. One option,
+`--full-sync`, reads all of it once more. An automatic search with tables of its own was built and rejected: it would
+serve one job only, and the next forgotten kind of file would need another one. The full sync is the normal sync without the last timestamps, so
+content that is skipped for the same reason is read without new code. Only recognising it in the archive can need a rule. The release notes say when to run it.
+
+What it finds is reported like any new file. A saved post is recognised by its id, an attachment by its address, and both
+keep their place, because a renamed author would otherwise bring a second copy of every post. Edited posts are normal changes with
+an old version. Submissions and lessons are left out, because reading them again can log a view.
+
+A broken discussion is skipped if Moodle still answers for the forum. If it does not, the run ends before anything is saved.
+A normal sync asks only for discussions that are newer than the last saved post. So if the skipped one has new posts, no
+post of this forum is saved that is as new or newer (with one exception, see below), and the next normal sync asks for all of
+them. A discussion that stays
+broken holds the newer posts of its forum back in every run, because the normal sync ends at it too.
+
+A full sync can read for minutes, and somebody can write in a discussion that it has already read. So it also leaves out
+posts that were written after Moodle sent the list of discussions: those that are newer than the `Date` of the first page and
+than every discussion in the list. The next sync brings them. Being newer than the list is not enough as a rule, because a post can be
+newer than its discussion for good, and then it would never arrive.
+
+Posts that have the start time of their discussion as their time are always saved, also if another discussion was skipped,
+because teachers see them before the start. A normal sync then does not find the new posts of the skipped one, the next full
+sync does.
+
+Limits: two posts of the same second, a post written while Moodle builds the list, an answer without `Date` or with the wrong
+time, and before Moodle 3.7 a new post that is edited during the run. After a scheduled discussion was saved, a normal sync
+finds nothing older than its start time, in this forum. A normal sync has no such rule at all.
+
+## 2026-12-28: Events with the same time and name are separate files
+
+Moodle-DL stores no id of an event, so an event and another one with the same time and name look like two versions of one
+file. In every sync, an event with the same time of change and the same size of its page as a saved one is that one. The size alone can
+differ, because the page contains a date in the language of the system. So of the others, events with the same time of change
+are the same, but only if as many saved as listed ones are left. Otherwise one of them can be new, and a second copy is better
+than a loss: if the pages have another size and an event came or went, all events of this name arrive once more.
+
+If one saved and one listed event are left for a name, it was edited and gets an old version. If more are left, nothing tells
+which one was edited. Then each listed one becomes a file of its own and nothing is replaced, because a wrong guess would mark
+a valid text as old, and old versions are offered for deletion. The outdated text then stays next to the new one. If one
+event was deleted and another one with its name was added, the text of the deleted one becomes the old version.
+
 ## 2026-12-27: CI tests macOS only on main
 
 macOS jobs run for a few minutes but wait up to 17 minutes for a runner, and some never get one, which kept finished

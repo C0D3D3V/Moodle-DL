@@ -423,6 +423,19 @@ def get_parser():
     )
 
     parser.add_argument(
+        '-fs',
+        '--full-sync',
+        dest='full_sync',
+        default=False,
+        action='store_true',
+        help=(
+            'Read everything again that is normally read only after a change (forums and calendars), and download what'
+            + ' is missing. Useful once after an update, because older versions did not download all files.'
+            + ' It can take several minutes. Submissions and lessons are not read again.'
+        ),
+    )
+
+    parser.add_argument(
         '-mplw',
         '--max-path-length-workaround',
         dest='max_path_length_workaround',

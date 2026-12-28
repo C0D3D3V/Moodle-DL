@@ -28,10 +28,15 @@ class AssignMod(MoodleMod):
     MOD_NAME = 'assign'
     MOD_PLURAL_NAME = 'assignments'
     MOD_MIN_VERSION = 2012120300  # 2.4
+    LOGS_VIEW_IF_READ_AGAIN = 'submissions'
+
     # The changes that matter for a submission, its feedback and its grade. The names come from
     # course_check_module_updates_since() in course/lib.php and assign_check_updates_since() in mod/assign/lib.php,
     # Moodle v4.5.0.
     SUBMISSION_AREAS = ('configuration', 'submissions', 'grades', 'gradeitems', 'outcomes')
+
+    def is_switched_on(self) -> bool:
+        return self.config.get_download_submissions()
 
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
