@@ -59,6 +59,5 @@ class DiscordShooter:
                 'An unexpected error happened on'
                 + " Discord's servers."
                 + f' Status code: {str(response.status_code)}'
-                + f'\nHeader: {response.headers}'
                 + f'\nResponse: {response.text}'
             )

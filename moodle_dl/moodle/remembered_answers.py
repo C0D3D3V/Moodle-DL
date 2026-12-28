@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import NamedTuple
 
 from moodle_dl.answer_store import AnswerStore
-from moodle_dl.censoring import censor_nested
+from moodle_dl.censoring import censor_nested, censor_registered
 from moodle_dl.moodle.activity_updates import fetch_activity_updates
 from moodle_dl.moodle.request_helper import (
     CALL_TIMEOUT_SECONDS,
@@ -134,7 +134,7 @@ class RememberedAnswers:
             if not isinstance(answer, dict):
                 raise RequestRejectedError(f'Moodle answered {function} with something else than an object.')
             # Moodle should send no token, but what is stored here can be shared with others.
-            selection = select(censor_nested(answer))
+            selection = select(censor_nested(answer, censor_registered))
         except (RequestRejectedError, ConnectionError) as err:
             if remembered is None:
                 if isinstance(err, ConnectionError):

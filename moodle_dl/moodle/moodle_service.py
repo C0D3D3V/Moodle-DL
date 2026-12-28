@@ -1,7 +1,7 @@
 import base64
 import logging
 import re
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.censoring import register_secret
@@ -31,7 +31,11 @@ from moodle_dl.moodle.view_logging import (
 )
 from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import PathTools as PT
-from moodle_dl.utils import determine_ext, is_base_64
+from moodle_dl.utils import determine_ext
+
+_HOST_NAME = re.compile(r'[\w-]+(\.[\w-]+)*\.?')
+# Moodle creates tokens with 32 letters and digits.
+_MIN_TOKEN_LENGTH = 32
 
 
 class MoodleService:
@@ -54,26 +58,23 @@ class MoodleService:
         return response.get('token', ''), response.get('privatetoken', '')
 
     @staticmethod
-    def extract_token(address: str) -> str:
+    def extract_token(address: str) -> tuple[str, str | None] | None:
         """
-        Extracts a token from a returned URL
+        Extracts the token and the private token from a returned URL. They are censored in all logs from now on.
+        @return: None if there is no token in it
         See https://github.com/moodle/moodle/blob/master/admin/tool/mobile/launch.php for details
         """
         splitted = address.split('token=')
 
         if len(splitted) < 2:
-            if is_base_64(address):
-                register_secret(address)
-                decoded = str(base64.b64decode(address))
-            else:
-                logging.error(
-                    'This might not be the correct url. The token was not found in the input.'
-                    ' Have you perhaps only inserted the token instead of the whole URL?'
-                )
-                return None
-        else:
-            register_secret(splitted[1])
-            decoded = str(base64.b64decode(splitted[1]))
+            logging.error(
+                'This might not be the correct url. The token was not found in the input.'
+                ' Have you perhaps only inserted the token instead of the whole URL?'
+            )
+            return None
+
+        register_secret(splitted[1])
+        decoded = str(base64.b64decode(splitted[1]))
 
         splitted = decoded.split(':::')
         if len(splitted) < 2:
@@ -366,3 +367,30 @@ class MoodleService:
             moodle_path = '/'
 
         return moodle_domain, moodle_path
+
+    @staticmethod
+    def parse_moodle_url(address: str) -> MoodleURL:
+        """
+        @param address: Typed by the user, with http:// or https://
+        @return: The address without query. A user name and a password in it stay, because a server can ask for them.
+        @raise ValueError: Moodle can not have this address. The message does not repeat it, because it can be the
+            answer of a login or a token that was pasted into the wrong field.
+        """
+        try:
+            parts = urlsplit(address.strip())
+            host = parts.hostname or ''
+            has_valid_port = parts.port != 0
+        except ValueError:
+            host, has_valid_port = '', False
+        is_ip_v6 = ':' in host
+        is_like_a_token = '.' not in host and not is_ip_v6 and len(host) >= _MIN_TOKEN_LENGTH
+        if (
+            not has_valid_port
+            or parts.scheme not in ('http', 'https')
+            or not (is_ip_v6 or _HOST_NAME.fullmatch(host))
+            or is_like_a_token
+            or 'token=' in unquote(parts.path)
+        ):
+            raise ValueError('This is not an address of a Moodle. Copy it from your browser.')
+        domain, path = MoodleService.split_moodle_url(address.strip())
+        return MoodleURL(use_http=parts.scheme == 'http', domain=domain, path=path)

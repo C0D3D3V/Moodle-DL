@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.error_text import describe_address, describe_error
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.theme import ICON_IN_A_CARD, SPACE, SPACE_LARGE, icon_size
 from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, PageScroll, button, field, text_label
@@ -74,6 +75,9 @@ try:
         """QWebEnginePage that intercepts moodledl:// navigations."""
 
         token_received = Signal(str)
+
+        def javaScriptConsoleMessage(self, _level, _message, _line_number, _source_id) -> None:
+            "Qt would print what a page logs, and a page can log the answer of the login."
 
         def acceptNavigationRequest(self, url, nav_type, is_main_frame):
             logging.debug('Navigation request: type=%s scheme=%s', nav_type, url.scheme())
@@ -350,14 +354,13 @@ class LoginPage(QWidget):
         url_text = url_text.strip()
         if not url_text:
             raise ValueError(self.tr('Enter the address of your Moodle.'))
-        if not url_text.startswith('http://') and not url_text.startswith('https://'):
+        if '://' not in url_text:
             url_text = 'https://' + url_text
 
-        use_http = url_text.startswith('http://')
-        domain, path = MoodleService.split_moodle_url(url_text)
-        if not domain:
-            raise ValueError(self.tr('This is not an address of a Moodle. Copy it from your browser.'))
-        return MoodleURL(use_http=use_http, domain=domain, path=path)
+        try:
+            return MoodleService.parse_moodle_url(url_text)
+        except ValueError:
+            raise ValueError(self.tr('This is not an address of a Moodle. Copy it from your browser.')) from None
 
     def _read_address(self) -> MoodleURL | None:
         "The address of the first field. None if it can not be used, and the page says why."
@@ -472,7 +475,7 @@ class LoginPage(QWidget):
             self.config.set_tokens(token, private_token)
             self.login_successful.emit()
         except Exception as e:
-            self.token_status.show_text(self.tr('The token could not be saved: {}').format(e), 'error')
+            self.token_status.show_text(self.tr('The token could not be saved: {}').format(describe_error(e)), 'error')
         finally:
             self.token_login_btn.setEnabled(True)
             self.token_login_btn.setText(self.tr('Save token'))
@@ -520,7 +523,7 @@ class LoginPage(QWidget):
             f'{moodle_url.url_base}admin/tool/mobile/launch.php'
             f'?service=moodle_mobile_app&passport={passport}&urlscheme=moodledl'
         )
-        logging.debug('Opening the SSO login of %s', moodle_url.url_base)
+        logging.debug('Opening the SSO login of %s', describe_address(moodle_url.url_base))
 
         self.sso_open_btn.setEnabled(False)
         self.sso_open_btn.setText(self.tr('Opening...'))

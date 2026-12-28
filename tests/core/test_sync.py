@@ -232,6 +232,9 @@ def test_lone_surrogate_in_a_book_chapter_does_not_stop_the_table_of_contents(fa
     assert 'Chapter ?' in toc_path.read_text(encoding='utf-8')
 
 
+NEW_COOKIE = 'cookie0that1nobody2knows3'
+
+
 def failing_module(site, modname):
     url = f'{site.base_url}webservice/pluginfile.php/1/mod_resource/content/0/a.mp4'
     return {**resource_module(501, 'Lecture', url, 'a.mp4', 7, 1_700_000_000), 'modname': modname}
@@ -247,7 +250,11 @@ def test_token_is_in_no_failure_message_and_no_log(workdir, fake_moodle, httpser
         if 'pluginfile.php' not in request.path:
             return answer(request)
         assert request.args['token'] == TOKEN
-        return Response(status=200 if request.method == 'HEAD' else 500, content_type='video/mp4')
+        return Response(
+            status=200 if request.method == 'HEAD' else 500,
+            content_type='video/mp4',
+            headers={'Set-Cookie': f'MoodleSession={NEW_COOKIE}'},
+        )
 
     httpserver.clear()
     httpserver.expect_request(re.compile('.*')).respond_with_handler(fail_for_downloads)
@@ -260,14 +267,22 @@ def test_token_is_in_no_failure_message_and_no_log(workdir, fake_moodle, httpser
 
     _, (failed_task,) = sync(config, opts)
 
-    assert '[censored]' in failed_task.status.get_error_text()
-    assert TOKEN not in failed_task.status.get_error_text()
+    assert failed_task.status.get_error_text().endswith('/webservice/pluginfile.php/1/mod_resource/content/0/a.mp4?...')
     assert 'Error while trying to download file' in log.getvalue()
-    assert TOKEN not in log.getvalue()
+    for secret in (TOKEN, NEW_COOKIE):
+        assert secret not in failed_task.status.get_error_text()
+        assert secret not in log.getvalue()
 
 
-def test_recorded_answers_do_not_hold_the_token(configured, fake_moodle, workdir):
+def test_recorded_answers_do_not_hold_the_token_or_other_keys(configured, fake_moodle, workdir):
     add_lecture_course(fake_moodle)
+    module = fake_moodle.course_contents[101][0]['modules'][0]
+    module['description'] = '<img src="https://moodle.invalid/tokenpluginfile.php/key0in1an2address/17/intro/a.png">'
+    answer_about_site = fake_moodle.ws['core_webservice_get_site_info']
+    fake_moodle.ws['core_webservice_get_site_info'] = lambda form: {
+        **answer_about_site(form),
+        'userprivateaccesskey': 'key0of1the2site3info',
+    }
     config, opts = configured
     opts.log_responses = True
 
@@ -275,7 +290,10 @@ def test_recorded_answers_do_not_hold_the_token(configured, fake_moodle, workdir
 
     recorded = (workdir / 'responses.log').read_text(encoding='utf-8')
     assert 'core_course_get_contents' in recorded
-    assert TOKEN not in recorded
+    assert '"userprivateaccesskey": "[censored]"' in recorded
+    assert 'tokenpluginfile.php/[censored]/17/intro/a.png' in recorded
+    for secret in (TOKEN, 'key0of1the2site3info', 'key0in1an2address'):
+        assert secret not in recorded
 
 
 def test_new_token_is_censored_as_soon_as_it_is_saved(configured):

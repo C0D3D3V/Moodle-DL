@@ -45,7 +45,6 @@ class TelegramShooter:
             raise RuntimeError(
                 'An Unexpected Error happened on side of the Telegram System!'
                 + f' Status-Code: {str(response.status_code)}'
-                + f'\nHeader: {response.headers}'
                 + f'\nResponse: {response.text}'
             )
 

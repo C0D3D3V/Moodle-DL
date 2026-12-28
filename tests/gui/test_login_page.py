@@ -23,6 +23,7 @@ SSO_TOKEN = '4b1f0c7de92a83655fd1b07ac3e84926'
 SSO_PRIVATE_TOKEN = 'Zk3vQ9xWc7RtLm2YpA8sNd5HgJf6BeUo1iTqXyVzKrMwPnCbDhGjEaSl4F0u7OvI'
 SSO_ANSWER = base64.b64encode(f'{"0a1b2c3d" * 4}:::{SSO_TOKEN}:::{SSO_PRIVATE_TOKEN}'.encode()).decode()
 CALLBACK = f'moodledl://token={SSO_ANSWER}'
+PASSWORD = 'correct-horse-battery'
 LENGTH_OF_A_PIECE = 8
 
 
@@ -84,12 +85,19 @@ WAYS_IN = {
     'javascript': lambda page: page._on_js_location_result(CALLBACK),
 }
 UNREADABLE_CALLBACK = CALLBACK.replace('token=', 'token%3D')
+DEFERRED = 'SSO navigation without a readable address'
 WAYS_THAT_FAIL = {
-    'navigation': lambda page: answer_through_navigation(page, UnparsedUrl(toString=UNREADABLE_CALLBACK)),
-    'navigation of QUrl': lambda page: answer_through_navigation(page, QUrl(UNREADABLE_CALLBACK)),
-    'scheme handler': lambda page: answer_through_scheme_handler(page, UnparsedUrl(path=UNREADABLE_CALLBACK)),
-    'signal': lambda page: page._on_sso_token_received(UNREADABLE_CALLBACK),
-    'cut off answer': lambda page: page._on_sso_title_changed(CALLBACK[:80]),
+    'navigation': (lambda page: answer_through_navigation(page, UnparsedUrl(toString=UNREADABLE_CALLBACK)), DEFERRED),
+    'navigation of QUrl': (lambda page: answer_through_navigation(page, QUrl(UNREADABLE_CALLBACK)), DEFERRED),
+    'scheme handler': (
+        lambda page: answer_through_scheme_handler(page, UnparsedUrl(path=UNREADABLE_CALLBACK)),
+        'SSO scheme handler without a readable address',
+    ),
+    'signal': (lambda page: page._on_sso_token_received(UNREADABLE_CALLBACK), 'but it contains no token'),
+    'cut off answer': (
+        lambda page: page._on_sso_title_changed(CALLBACK[:80]),
+        'The login did not work: Incorrect padding',
+    ),
 }
 
 
@@ -124,23 +132,45 @@ def test_answer_of_the_sso_login_is_saved_but_not_logged(page, qtbot, caplog, wa
     assert pieces_in(caplog.text, SSO_TOKEN, SSO_PRIVATE_TOKEN, SSO_ANSWER) == set()
 
 
-@pytest.mark.parametrize('way_in', WAYS_THAT_FAIL.values(), ids=WAYS_THAT_FAIL)
-def test_unusable_answer_of_the_sso_login_is_neither_logged_nor_shown(page, qtbot, caplog, way_in):
+@pytest.mark.parametrize(('way_in', 'expected'), WAYS_THAT_FAIL.values(), ids=WAYS_THAT_FAIL)
+def test_unusable_answer_of_the_sso_login_is_neither_logged_nor_shown(page, qtbot, caplog, way_in, expected):
     way_in(page)
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
 
-    assert 'SSO' in caplog.text or page.sso_status.text()
+    assert expected in caplog.text + page.sso_status.text()
     assert pieces_in(caplog.text + page.sso_status.text(), SSO_TOKEN, SSO_PRIVATE_TOKEN, SSO_ANSWER) == set()
 
 
-def test_passport_and_addresses_of_the_sso_login_are_not_logged(page, caplog, monkeypatch):
+@pytest.mark.parametrize('user', ['', f'student:{PASSWORD}@'], ids=['plain address', 'address with a password'])
+def test_opening_the_sso_login_logs_only_the_address_of_the_moodle(page, caplog, monkeypatch, user):
     passport = 'f00dfeedc0ffee11decafbad99887766'
     monkeypatch.setattr(login_page.secrets, 'token_hex', lambda _length: passport)
     # Without the web engine the page stops after it has built the address.
     monkeypatch.setattr(login_page, '_SSOInterceptPage', None)
-    page.url_input.setText('https://moodle.invalid')
+    page.url_input.setText(f'https://{user}moodle.invalid')
 
     page._on_sso_open_clicked()
 
     assert 'Opening the SSO login of https://moodle.invalid/' in caplog.text
-    assert pieces_in(caplog.text, passport) == set()
+    assert pieces_in(caplog.text, passport, PASSWORD) == set()
+
+
+@pytest.mark.parametrize('pasted', [CALLBACK, SSO_ANSWER, SSO_TOKEN, SSO_PRIVATE_TOKEN])
+@pytest.mark.parametrize('method', ['sso', 'normal'])
+def test_answer_in_the_address_field_is_neither_logged_nor_shown(page, qtbot, caplog, monkeypatch, pasted, method):
+    monkeypatch.setattr(login_page, '_SSOInterceptPage', None)
+    page.url_input.setText(pasted)
+    page.username_input.setText('student')
+    page.password_input.setText(PASSWORD)
+    page.login_methods[method].radio.click()
+
+    page._on_return_pressed()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    assert page.address_status.text() == 'This is not an address of a Moodle. Copy it from your browser.'
+    assert pieces_in(caplog.text, SSO_TOKEN, SSO_PRIVATE_TOKEN, SSO_ANSWER) == set()
+
+
+def test_messages_of_web_pages_do_not_reach_the_console():
+    "The method of Qt prints them."
+    assert 'javaScriptConsoleMessage' in vars(login_page._SSOInterceptPage)
