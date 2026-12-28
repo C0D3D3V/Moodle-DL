@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-10-23
+> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-12-28
 
 Milestones, the current focus and what comes next. Where we stand is in [coverage.md](coverage.md)
 (content kinds) and [gaps.md](gaps.md) (ranked shortfalls); [ROADMAP.md](../ROADMAP.md) is the one page

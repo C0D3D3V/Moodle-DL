@@ -15,7 +15,7 @@ from requests.exceptions import RequestException
 from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_address, describe_answer, describe_error
-from moodle_dl.http_connections import HttpConnections, broke_connection
+from moodle_dl.http_connections import HttpConnections
 from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
@@ -183,14 +183,12 @@ class RequestHelper:
         url = self._get_REST_POST_URL(self.url_base, function)
 
         error_ctr = 0
-        needs_new_connection = False
         async with self.connections.open_session() as session, self.semaphore:
             while error_ctr < self.MAX_RETRIES:
                 try:
                     async with session.request(
                         'POST',
                         url,
-                        on_new_connection=needs_new_connection,
                         data=data_urlencoded,
                         headers=self.RQ_HEADER,
                         timeout=timeout,
@@ -214,7 +212,6 @@ class RequestHelper:
                         raise BadStatusError(req_err.status, url) from None
 
                     error_ctr += 1
-                    needs_new_connection = broke_connection(req_err)
                     if error_ctr < self.MAX_RETRIES:
                         logging.debug(
                             "The %sth connection error occurred, retrying. %s", error_ctr, describe_error(req_err)

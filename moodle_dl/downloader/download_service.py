@@ -8,7 +8,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.downloader.stored_paths import StoredPaths
 from moodle_dl.downloader.task import Task
-from moodle_dl.http_connections import HttpConnections
+from moodle_dl.http_connections import HttpConnections, cancel_and_wait
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.pending_files import note_files_listed_only_once
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
@@ -158,10 +158,7 @@ class DownloadService:
             await asyncio.wait(dl_tasks)
         finally:
             # Without its connections, a task that still runs would report a failed download.
-            unfinished = {status_logger_task, *dl_tasks}
-            for unfinished_task in unfinished:
-                unfinished_task.cancel()
-            await asyncio.wait(unfinished)
+            await cancel_and_wait({status_logger_task, *dl_tasks})
 
         for error in self._get_error_answers(self.get_failed_tasks()):
             if error.concerns_all_files or error.other_affected_files > 0:

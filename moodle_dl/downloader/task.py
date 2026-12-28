@@ -37,7 +37,7 @@ from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.error_text import describe_error_with_type, describe_traceback
-from moodle_dl.http_connections import HttpConnections, HttpSession, broke_connection
+from moodle_dl.http_connections import HttpConnections, HttpSession
 from moodle_dl.moodle.error_answers import (
     MoodleErrorAnswer,
     check_address_of_answer,
@@ -468,8 +468,9 @@ class Task:
         """
         async with self._open_session() as session:
             try:
+                # Some servers wrongly send the content too, which must not arrive as the answer to the next request.
                 async with session.request(
-                    "HEAD", dl_url, headers=self.RQ_HEADER, timeout=20, raise_for_status=True
+                    "HEAD", dl_url, on_new_connection=True, headers=self.RQ_HEADER, timeout=20, raise_for_status=True
                 ) as resp:
                     if resp.url != dl_url:
                         if resp.history and len(resp.history) > 0:
@@ -1142,7 +1143,7 @@ class Task:
         try:
             headers = self.RQ_HEADER.copy()
             headers['Range'] = 'bytes=0-4'
-            async with session.request("GET", url, on_new_connection=True, headers=headers) as resp:
+            async with session.request("GET", url, headers=headers) as resp:
                 return resp.headers.get('Content-Range') is not None and resp.status == 206
         except Exception as err:
             logging.debug("Failed to check if download can be continued on fail: %s", err)
@@ -1176,7 +1177,6 @@ class Task:
         first_headers = {}
         file_obj = None
         headers = self.RQ_HEADER.copy()
-        needs_new_connection = False
         with Timer() as watch:
             # Closes the file on every way out, because Windows does not delete an open file.
             async with self._open_session() as session, contextlib.AsyncExitStack() as open_files:
@@ -1198,7 +1198,6 @@ class Task:
                         async with session.request(
                             "GET",
                             dl_url,
-                            on_new_connection=needs_new_connection,
                             headers=headers,
                             timeout=timeout,
                         ) as resp:
@@ -1269,7 +1268,6 @@ class Task:
                             can_continue_on_fail = await self.check_range_download_opt(dl_url, session)
 
                         done_tries += 1
-                        needs_new_connection = broke_connection(err)
                         if (
                             (not can_continue_on_fail and total_bytes_received > 0)
                             or isinstance(err, ContentRangeError)

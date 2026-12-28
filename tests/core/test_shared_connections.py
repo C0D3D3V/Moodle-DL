@@ -4,8 +4,10 @@ import asyncio
 import gc
 import logging
 import re
+import socketserver
 import ssl
 import threading
+import time
 import warnings
 from pathlib import Path
 
@@ -109,6 +111,45 @@ def test_a_redirected_web_service_call_does_not_take_the_token_along(workdir, fa
 
     assert other_site.log
     assert TOKEN not in received_by(other_site)
+
+
+class AnswersHeadWithContent(socketserver.StreamRequestHandler):
+    "Wrong, but it happens. The content arrives shortly after the headers."
+
+    content = b''
+    disable_nagle_algorithm = True
+
+    def handle(self):
+        while request := self.rfile.readline():
+            while self.rfile.readline().strip():
+                pass
+            self.wfile.write(
+                b'HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nContent-Length: %d\r\n\r\n' % len(self.content)
+            )
+            if request.startswith(b'HEAD'):
+                time.sleep(0.001)
+            self.wfile.write(self.content)
+
+
+# The second content would pass for an answer itself.
+@pytest.mark.parametrize('content', [PDF, b'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nWRONG'])
+def test_a_linked_file_arrives_from_a_server_that_answers_head_with_content(workdir, fake_moodle, monkeypatch, content):
+    monkeypatch.setattr(AnswersHeadWithContent, 'content', content)
+    with socketserver.ThreadingTCPServer(('127.0.0.1', 0), AnswersHeadWithContent) as server:
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, args=(0.01,)).start()
+        address = f'http://127.0.0.1:{server.server_address[1]}/slides.pdf'
+        link = {'type': 'url', 'filename': 'Link', 'filepath': '/', 'filesize': 0, 'fileurl': address}
+        module = {'id': 900, 'name': 'Link', 'modname': 'url', 'url': '', 'contents': [link]}
+        fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
+
+        try:
+            _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
+        finally:
+            server.shutdown()
+
+    assert failed == []
+    assert [path.read_bytes() for path in workdir.rglob('*.pdf')] == [content]
 
 
 def test_a_cookie_that_moodle_sets_for_one_file_is_not_sent_with_the_next(workdir, fake_moodle, monkeypatch):

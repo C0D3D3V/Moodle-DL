@@ -7,7 +7,7 @@ from pathlib import Path
 import aiohttp
 import pytest
 
-from moodle_dl.http_connections import HttpConnections, broke_connection
+from moodle_dl.http_connections import HttpConnections
 from tests.conftest import make_opts
 
 HEAD = b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n'
@@ -199,6 +199,85 @@ def test_a_server_that_refuses_a_new_connection_is_not_asked_twice():
     assert len(server.requests) == 1
 
 
+WRONG = b'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nWRONG'
+
+
+@pytest.mark.parametrize('method', ['POST', 'GET'])
+@pytest.mark.parametrize(
+    ('late_bytes', 'seconds'),
+    [(WRONG, 0), (WRONG, 0.02), (WRONG[:20], 0.02), (b'ok\r\n', 0.02), (b'<p>Warning</p>', 0.02), (b'H', 0.02)],
+)
+def test_bytes_after_an_answer_never_become_the_next_answer(method, late_bytes, seconds):
+    class TalkativeServer(RawServer):
+        async def _handle(self, reader, writer):
+            self.connections += 1
+            with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
+                while await reader.readuntil(b'\r\n\r\n'):
+                    writer.write(OK if seconds else OK + late_bytes)
+                    if seconds:
+                        await asyncio.sleep(seconds)
+                        writer.write(late_bytes)
+            writer.close()
+
+    server = TalkativeServer(None)
+
+    async def work(connections):
+        contents = []
+        for _ in range(3):
+            contents.append(await fetch(connections, server.url, method))
+            await asyncio.sleep(2 * seconds)
+        return contents
+
+    assert run_with(server, work) == [b'ok'] * 3
+
+
+@pytest.mark.parametrize('method', ['POST', 'GET'])
+def test_bytes_that_arrive_together_with_the_next_answer_cost_no_request(method):
+    async def answer(_server, _connection, number):
+        return OK if number == 1 else b'<p>Warning</p>' + OK
+
+    server = RawServer(answer)
+
+    async def work(connections):
+        return [await fetch(connections, server.url, method) for _ in range(3)]
+
+    assert run_with(server, work) == [b'ok'] * 3
+
+
+def test_a_session_uses_no_kept_connection_after_one_broke():
+    asked = []
+
+    async def answer(_server, connection, number):
+        asked.append(connection)
+        await asyncio.sleep(0.02)
+        return OK if number == 1 and connection != 3 else None
+
+    server = RawServer(answer)
+
+    async def work(connections):
+        await asyncio.gather(*(fetch(connections, server.url) for _ in range(2)))
+        async with connections.open_session() as session:
+            with pytest.raises(aiohttp.ServerDisconnectedError):
+                async with session.request('POST', server.url):
+                    pass
+            async with session.request('POST', server.url) as response:
+                return await response.read()
+
+    assert run_with(server, work) == b'ok'
+    assert asked[2] in (1, 2)
+    assert asked[3:] == [3, 4]
+
+
+def test_a_task_can_not_open_a_second_session():
+    async def work(connections):
+        async with connections.open_session():
+            with pytest.raises(RuntimeError, match='already'):
+                async with connections.open_session():
+                    pass
+
+    run_with(RawServer(always_ok), work)
+
+
 def test_an_answer_that_nobody_read_to_its_end_does_not_reach_the_next_request():
     size = 3_000_000
 
@@ -319,18 +398,29 @@ def test_connections_need_at_least_one_slot():
         connect(max_per_host=0)
 
 
-@pytest.mark.parametrize(
-    'error, is_broken',
-    [
-        (aiohttp.ServerDisconnectedError(), True),
-        (aiohttp.ClientPayloadError(), True),
-        (TimeoutError(), True),
-        (ConnectionResetError(), True),
-        (ValueError(), False),
-    ],
-)
-def test_errors_that_end_a_connection(error, is_broken):
-    assert broke_connection(error) is is_broken
+def test_a_task_that_already_cleans_up_is_not_cancelled_again():
+    server = RawServer(always_ok)
+    cleaned_up = []
+
+    async def run():
+        async with server.run():
+            async with connect() as connections:
+
+                async def work():
+                    async with connections.open_session():
+                        try:
+                            await asyncio.sleep(30)
+                        finally:
+                            await asyncio.sleep(0.05)
+                            cleaned_up.append(True)
+
+                task = asyncio.create_task(work())
+                await asyncio.sleep(0.01)
+                task.cancel()
+                await asyncio.sleep(0.01)
+            assert cleaned_up == [True]
+
+    asyncio.run(run())
 
 
 def test_tasks_that_still_use_a_session_are_cancelled_at_the_end():

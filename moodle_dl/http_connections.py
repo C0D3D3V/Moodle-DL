@@ -5,6 +5,7 @@ import sys
 from collections.abc import AsyncIterator, Sequence
 
 import aiohttp
+from aiohttp.http_exceptions import HttpProcessingError
 
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import SslHelper
@@ -17,7 +18,8 @@ class HttpConnections:
     for example because another one failed, and all connections are closed.
     """
 
-    # The default of Apache is 5, and on many servers an open connection occupies a whole process.
+    # Afterwards a connection is not used again. It is closed after twice this time at the latest, because on many
+    # servers an open connection occupies a whole process.
     MAX_UNUSED_SECONDS = 4
     # A connection can be dead without notice, for example after the computer slept. Then nothing ever arrives.
     MAX_SECONDS_FOR_ANSWER = 60
@@ -43,7 +45,7 @@ class HttpConnections:
         )
         options = {'resolver': resolver, 'ssl': ssl_context, 'limit': 0, 'limit_per_host': self._max_per_host}
         self._kept = await self._open_connectors.enter_async_context(
-            aiohttp.TCPConnector(keepalive_timeout=self.MAX_UNUSED_SECONDS, **options)
+            _KeepingConnector(keepalive_timeout=self.MAX_UNUSED_SECONDS, **options)
         )
         self._new = await self._open_connectors.enter_async_context(aiohttp.TCPConnector(force_close=True, **options))
         return self
@@ -51,10 +53,7 @@ class HttpConnections:
     async def __aexit__(self, *_exc_info) -> None:
         self._kept = self._new = None
         try:
-            if unfinished := self._tasks_with_session - {asyncio.current_task()}:
-                for task in unfinished:
-                    task.cancel()
-                await asyncio.wait(unfinished)
+            await cancel_and_wait(self._tasks_with_session - {asyncio.current_task()})
         finally:
             await self._open_connectors.aclose()
 
@@ -64,12 +63,14 @@ class HttpConnections:
     ) -> AsyncIterator['HttpSession']:
         """
         Sessions share only connections. Each has its own cookies, so those that a server sets, or that the user has,
-        do not reach the requests of another session. A task can have one open session.
+        do not reach the requests of another session. A task can have one open session, for one call or one file.
         """
         if self._kept is None:
             raise aiohttp.ClientConnectionError('The connections of this run are not open')
         jar = cookie_jar if cookie_jar is not None else aiohttp.CookieJar()
         task = asyncio.current_task()
+        if task in self._tasks_with_session:
+            raise RuntimeError('This task already has an open session')
         self._tasks_with_session.add(task)
         try:
             yield HttpSession(self._kept, self._new, self.MAX_SECONDS_FOR_ANSWER, jar, trace_configs)
@@ -93,21 +94,31 @@ class HttpSession:
         self._max_seconds_for_answer = max_seconds_for_answer
         self._cookie_jar = cookie_jar
         self._trace_configs = trace_configs
+        self._needs_new_connection = False
 
     @contextlib.asynccontextmanager
     async def request(
         self, method: str, url: str, *, on_new_connection: bool = False, **options
     ) -> AsyncIterator[aiohttp.ClientResponse]:
         """
-        Like ClientSession.request() of aiohttp. A request that fails because its kept connection was dead is sent
-        again, so it must only read.
-        @param on_new_connection: For another try after broke_connection(), because all kept ones can be dead
+        Like ClientSession.request() of aiohttp. A request whose kept connection was dead is sent again, and aiohttp
+        itself repeats a GET, so it can arrive up to four times and must only read. After a broken connection, all later
+        requests of the session use new ones, because all kept ones can be dead.
+        @param on_new_connection: Also close the connection afterwards
         """
-        response = None if on_new_connection else await self._send_on_kept_connection(method, url, options)
-        if response is None:
-            response = await self._send(self._new, self._trace_configs, method, url, options)
-        async with response:
-            yield response
+        try:
+            response = None
+            if not (on_new_connection or self._needs_new_connection):
+                response = await self._send_on_kept_connection(method, url, options)
+            if response is None:
+                response = await self._send(self._new, self._trace_configs, method, url, options)
+            async with response:
+                yield response
+        except (aiohttp.ClientError, OSError) as err:
+            # A bad status is a complete answer, so its connection can still be in use.
+            if not isinstance(err, aiohttp.ClientResponseError):
+                self._needs_new_connection = True
+            raise
 
     async def _send(
         self,
@@ -131,17 +142,29 @@ class HttpSession:
         try:
             async with asyncio.timeout(None) as attempt.answer_limit:
                 return await self._send(self._kept, trace_configs, method, url, options)
-        except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError, TimeoutError) as err:
-            is_dead = attempt.answer_limit.expired() or not isinstance(err, TimeoutError)
-            if not attempt.uses_kept_connection or not is_dead:
+        except (aiohttp.ClientError, TimeoutError) as err:
+            if not attempt.uses_kept_connection or not attempt.failed_because_of_connection(err):
                 raise
-            logging.debug('A kept connection was dead (%s), using a new one', type(err).__name__)
+            logging.debug('A kept connection was not usable (%s), using a new one', type(err).__name__)
             return None
 
 
-def broke_connection(error: Exception) -> bool:
-    "Whether the request ended without a complete answer. Its connection is closed then."
-    return isinstance(error, (aiohttp.ClientError, OSError))
+async def cancel_and_wait(tasks: set[asyncio.Task]) -> None:
+    for task in tasks:
+        # A second cancel would interrupt the cleanup of the task.
+        if not task.cancelling():
+            task.cancel()
+    if tasks:
+        await asyncio.wait(tasks)
+
+
+class _KeepingConnector(aiohttp.TCPConnector):
+    async def connect(self, *args, **kwargs) -> aiohttp.connector.Connection:
+        # aiohttp does not look whether something arrived on the unused connection. The next request would take it for
+        # its own answer.
+        while (connection := await super().connect(*args, **kwargs)).protocol.should_close:
+            connection.close()
+        return connection
 
 
 class _Attempt:
@@ -149,6 +172,14 @@ class _Attempt:
 
     uses_kept_connection = False
     answer_limit: asyncio.Timeout
+
+    def failed_because_of_connection(self, error: Exception) -> bool:
+        if isinstance(error, aiohttp.ClientResponseError):
+            # Not a bad status, but something that is no HTTP, like the rest of an earlier answer.
+            return isinstance(error.__cause__, HttpProcessingError)
+        if isinstance(error, TimeoutError):
+            return self.answer_limit.expired()
+        return isinstance(error, (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError))
 
     def watch(self, max_seconds_for_answer: float) -> aiohttp.TraceConfig:
         async def use_kept_connection(*_) -> None:
