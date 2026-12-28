@@ -252,17 +252,17 @@ def test_every_button_can_be_read_in_every_state(qtbot, every_theme, kind):
     inside = push_button.rect().adjusted(8, 6, -8, -6)
     measured = {'normal': drawn_contrast(push_button, inside)}
     without_mouse = push_button.grab().toImage()
+    # The mouse can still stand there since the last test, and only a move is noticed.
+    qtbot.mouseMove(push_button, QPoint(1, 1))
     qtbot.mouseMove(push_button)
-    qtbot.waitUntil(push_button.underMouse)
+    qtbot.waitUntil(lambda: push_button.grab().toImage() != without_mouse)
     measured['hover'] = drawn_contrast(push_button, inside)
-    differs_below_the_mouse = push_button.grab().toImage() != without_mouse
     push_button.setDown(True)
     measured['pressed'] = drawn_contrast(push_button, inside)
     push_button.setDown(False)
     push_button.setEnabled(False)
     measured['disabled'] = drawn_contrast(push_button, inside)
 
-    assert differs_below_the_mouse
     assert {state: value for state, value in measured.items() if value < 4.5} == {}
 
 
