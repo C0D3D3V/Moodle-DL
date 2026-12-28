@@ -4,6 +4,14 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-28: The requests of a run share connections, not sessions
+
+A sync keeps its connections open between requests, but each web service call and each file has a session of its own.
+A session also carries cookies and the check that no page logs a view. A shared one would send a cookie that a server
+set for one file along with the next. A request whose kept connection turns out to be dead is sent once more on a
+new one, without counting as a failed try, because every request of a sync only reads. An unused connection is closed
+after 4 seconds, before most servers do it, so that it does not occupy a process there.
+
 ## 2026-12-28: Notifications are short, in the language of the user, and have their words in one place
 
 The subject names the courses and the count. A run sends one message about new files, with "and 12 more" at the end of a long list, and

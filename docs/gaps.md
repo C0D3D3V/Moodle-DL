@@ -1,6 +1,6 @@
 # Where Moodle-DL falls short
 
-> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-10-23 · **Change:** T-000 research: new gaps G14 and G15, measured speed numbers, new tickets
+> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-12-28 · **Change:** G11: a sync keeps its connections open, new speed numbers
 
 Every known shortfall, one entry each, ranked by how much it holds back the goal: everything a student
 can see, downloaded fast and configurably, and usable by agents for learning. This is the work list:
@@ -26,7 +26,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 | G8 | GUI completeness | usability | medium high | 30 to 50 h | T-027, T-028, T-029 |
 | G9 | Login as comfortable as the Moodle app | access | high | 15 to 25 h | T-025 |
 | G10 | Verification against real Moodle | quality | high | 20 to 35 h | T-035, T-004, T-007 |
-| G11 | Large downloads and incremental sync | performance | medium high | 16 to 26 h | T-013, T-034, T-061 |
+| G11 | Large downloads and incremental sync | performance | medium high | 12 to 20 h | T-013, T-034 |
 | G12 | Distribution and languages | platforms | low medium | 14 to 26 h + human | T-009, T-031, T-051, T-059 |
 | G13 | Phones and server mode | platforms | medium (long term) | 2 to 3 h, then spike 6 to 10 h | T-052, T-036 |
 
@@ -123,12 +123,14 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G11. Large downloads and incremental sync
 - **Missing:** size preflight for external media and a confirmation or limit for huge playlists and
   channels (#209, #237); incremental checks with `core_course_get_updates_since` instead of a full
-  rescan; connection reuse.
+  rescan. The first calls of a run (account, list of courses) and the cookie login still open a connection each (T-081).
 - **Evidence (measured 2026-10-23, `scripts/bench_sync.py`, 50 courses, 2000 files, 200 external
-  links):** first sync 21.3 s at 0 ms latency, 44.5 s at 50 ms; 67.8 s at 50 ms plus 100 ms per new
-  connection (no links), because 2911 requests open 2751 TCP connections. The second sync makes 161 web
+  links):** first sync 21.3 s at 0 ms latency, 44.5 s at 50 ms. The second sync makes 161 web
   service calls (a full rescan). Each external HTML link costs a HEAD and two GETs and a new `YoutubeDL`
   (9.6 s in constructors for 150 links). One database commit per file costs about 5 s on ext4.
+- **Done, measured 2026-12-28** with 50 ms latency plus 100 ms per new connection, no links: a sync keeps its connections
+  open. First sync 65.6 s before and 25.0 s after, second sync 4.0 s and 1.7 s, 2116 and 17 connections, the same
+  number of web service calls. What is left is 5 downloads at a time: with 20 the first sync takes 8.5 s.
 
 ## G12. Distribution and languages
 - **Missing:** standalone builds that survive Python upgrades (#222); more languages (#123, the GUI and the

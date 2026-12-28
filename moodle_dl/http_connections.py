@@ -3,7 +3,6 @@ import contextlib
 import logging
 import sys
 from collections.abc import AsyncIterator, Sequence
-from types import SimpleNamespace
 
 import aiohttp
 
@@ -70,29 +69,30 @@ class HttpConnections:
         if self._kept is None:
             raise aiohttp.ClientConnectionError('The connections of this run are not open')
         jar = cookie_jar if cookie_jar is not None else aiohttp.CookieJar()
-        options = {
-            'cookie_jar': jar,
-            'connector_owner': False,
-            'trace_configs': [_trace_of_kept_connections(self.MAX_SECONDS_FOR_ANSWER), *trace_configs],
-        }
-        async with (
-            aiohttp.ClientSession(connector=self._kept, **options) as kept,
-            aiohttp.ClientSession(connector=self._new, **options) as new,
-        ):
-            task = asyncio.current_task()
-            self._tasks_with_session.add(task)
-            try:
-                yield HttpSession(kept, new)
-            finally:
-                self._tasks_with_session.discard(task)
+        task = asyncio.current_task()
+        self._tasks_with_session.add(task)
+        try:
+            yield HttpSession(self._kept, self._new, self.MAX_SECONDS_FOR_ANSWER, jar, trace_configs)
+        finally:
+            self._tasks_with_session.discard(task)
 
 
 class HttpSession:
     "Created by HttpConnections.open_session()"
 
-    def __init__(self, kept: aiohttp.ClientSession, new: aiohttp.ClientSession):
+    def __init__(
+        self,
+        kept: aiohttp.TCPConnector,
+        new: aiohttp.TCPConnector,
+        max_seconds_for_answer: float,
+        cookie_jar: aiohttp.CookieJar,
+        trace_configs: Sequence[aiohttp.TraceConfig],
+    ):
         self._kept = kept
         self._new = new
+        self._max_seconds_for_answer = max_seconds_for_answer
+        self._cookie_jar = cookie_jar
+        self._trace_configs = trace_configs
 
     @contextlib.asynccontextmanager
     async def request(
@@ -105,16 +105,32 @@ class HttpSession:
         """
         response = None if on_new_connection else await self._send_on_kept_connection(method, url, options)
         if response is None:
-            response = await self._new.request(method, url, **options)
+            response = await self._send(self._new, self._trace_configs, method, url, options)
         async with response:
             yield response
+
+    async def _send(
+        self,
+        connector: aiohttp.TCPConnector,
+        trace_configs: Sequence[aiohttp.TraceConfig],
+        method: str,
+        url: str,
+        options: dict,
+    ) -> aiohttp.ClientResponse:
+        # Closing it leaves all connections open, also the one of the answer. It is not created earlier, because
+        # thousands of calls can wait for their turn, and it needs several kilobytes.
+        async with aiohttp.ClientSession(
+            connector=connector, connector_owner=False, cookie_jar=self._cookie_jar, trace_configs=list(trace_configs)
+        ) as session:
+            return await session.request(method, url, **options)
 
     async def _send_on_kept_connection(self, method: str, url: str, options: dict) -> aiohttp.ClientResponse | None:
         "@return: None if the kept connection was dead. Without a kept connection, a new one is opened and kept."
         attempt = _Attempt()
+        trace_configs = [attempt.watch(self._max_seconds_for_answer), *self._trace_configs]
         try:
             async with asyncio.timeout(None) as attempt.answer_limit:
-                return await self._kept.request(method, url, trace_request_ctx=attempt, **options)
+                return await self._send(self._kept, trace_configs, method, url, options)
         except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError, TimeoutError) as err:
             is_dead = attempt.answer_limit.expired() or not isinstance(err, TimeoutError)
             if not attempt.uses_kept_connection or not is_dead:
@@ -129,24 +145,21 @@ def broke_connection(error: Exception) -> bool:
 
 
 class _Attempt:
+    "After a redirect, it describes the connection of the last request."
+
     uses_kept_connection = False
     answer_limit: asyncio.Timeout
 
+    def watch(self, max_seconds_for_answer: float) -> aiohttp.TraceConfig:
+        async def use_kept_connection(*_) -> None:
+            self.uses_kept_connection = True
+            self.answer_limit.reschedule(asyncio.get_running_loop().time() + max_seconds_for_answer)
 
-def _trace_of_kept_connections(max_seconds_for_answer: float) -> aiohttp.TraceConfig:
-    "After a redirect, the attempt describes the connection of the last request."
+        async def open_new_connection(*_) -> None:
+            self.uses_kept_connection = False
+            self.answer_limit.reschedule(None)
 
-    async def use_kept_connection(_session, context: SimpleNamespace, _params) -> None:
-        if (attempt := context.trace_request_ctx) is not None:
-            attempt.uses_kept_connection = True
-            attempt.answer_limit.reschedule(asyncio.get_running_loop().time() + max_seconds_for_answer)
-
-    async def open_new_connection(_session, context: SimpleNamespace, _params) -> None:
-        if (attempt := context.trace_request_ctx) is not None:
-            attempt.uses_kept_connection = False
-            attempt.answer_limit.reschedule(None)
-
-    trace_config = aiohttp.TraceConfig()
-    trace_config.on_connection_reuseconn.append(use_kept_connection)
-    trace_config.on_connection_create_start.append(open_new_connection)
-    return trace_config
+        trace_config = aiohttp.TraceConfig()
+        trace_config.on_connection_reuseconn.append(use_kept_connection)
+        trace_config.on_connection_create_start.append(open_new_connection)
+        return trace_config
