@@ -157,6 +157,14 @@ kind of a widget (`primary`, `danger`, `flat`...). A long explanation goes as `m
 icon ([gui-design.md](gui-design.md)). Do not install a Python event filter on the application: PySide6
 then sees every event of the web view of the SSO login, and the process crashes.
 
+**Does the built-in browser start?** Chromium ends its whole process if it can not start, for example without a sandbox. So
+`gui/browser_check.py` tries it in a second process before the first login in the web view, and never at the start of the program. That process is
+Moodle-DL itself with the hidden option `--check-built-in-browser`, which `main()` handles before all others: a package calls its own program, because
+it has no Python to call, and otherwise Python runs `main()` with `-P`, so that no file of the current folder is taken for a module. It keeps the
+environment of the program, because the browser needs the libraries of the package (the browser of the system gets the clean one, see
+`packaged_program.py`). It shows a page in a window that stays invisible, and its exit status is the answer. After 10 seconds without one it is stopped and
+counts as failed. The answer is remembered until the program ends, and the reason of a failure stands in the log. The login then goes on in the normal browser.
+
 ### 1.3 Data model
 
 - `File` (one row in the `files` table) is identified by course, section, module, content path and
@@ -246,7 +254,7 @@ reference for what "download this activity completely" means.
 Login lives in the core as one service that offers every method of the Moodle app: site check
 (`tool_mobile_get_public_config`), password, browser SSO, embedded browser SSO, identity providers,
 QR code, and the token lifecycle (expiry, re-login). Front ends only render the steps (a browser
-window in the GUI, a loopback callback or pasted URL in the CLI, URLs in MCP, a web page in server
+window or a pasted link in the GUI, a pasted link in the CLI, URLs in MCP, a web page in server
 mode). Ticket T-025.
 
 ### 2.5 Platforms

@@ -11,15 +11,19 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
 from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
+from moodle_dl.core.web_login import TypeOfLogin, WebAnswerProblem, WebLogin
 from moodle_dl.gui import gui_settings
 from moodle_dl.gui.i18n import install_translators, size_text
 from moodle_dl.gui.main_window import MainWindow
+from moodle_dl.gui.pages import login_in_built_in_browser
 from moodle_dl.gui.pages.download_page import Phase
 from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleDlOpts
 from tests.conftest import make_opts
+from tests.gui.fake_browser import FakeWebLoginView
 
 FONT, FONT_SIZE = 'Noto Sans', 10
 WINDOW_SIZE = 960, 640
@@ -144,6 +148,7 @@ class _FirstUse:
         for method, name in (('sso', 'login-sso'), ('token', 'login-token')):
             login.login_methods[method].radio.setChecked(True)
             self.camera.take(self.window, name)
+        self.look_at_the_logins_in_a_browser()
         login.login_methods['normal'].radio.setChecked(True)
         login.username_input.setText(self.site.username)
         if self.camera.wants('login-failed'):
@@ -161,6 +166,37 @@ class _FirstUse:
             self.see_courses_that_can_not_be_loaded()
         else:
             login.login_btn.click()
+
+    def look_at_the_logins_in_a_browser(self) -> None:
+        "Without web pages, which would not be drawn here."
+        page = self.window.login_page
+        site = MoodleService.parse_moodle_url(SHOWN_ADDRESS)
+        by_default, in_a_browser = (
+            WebLogin(site, SHOWN_ADDRESS, 'admin/tool/mobile/launch.php', type_of_login)
+            for type_of_login in (TypeOfLogin.APP, TypeOfLogin.BROWSER)
+        )
+        login_in_built_in_browser.WebLoginView = FakeWebLoginView
+        for name, signal in (
+            ('login-built-in-browser', 'page_shown'),
+            ('login-page-not-loaded', 'login_not_offered'),
+            ('login-only-password', 'only_password_can_help'),
+        ):
+            if self.camera.wants(name):
+                page._show_web_login(by_default, wants_built_in_browser=True, does_browser_start=True)
+                getattr(page.built_in_browser.web_view, signal).emit()
+                self.camera.take(self.window, name)
+                page.built_in_browser.back_btn.click()
+        if self.camera.wants('login-normal-browser'):
+            page._show_web_login(by_default, wants_built_in_browser=False, does_browser_start=True)
+            self.camera.take(self.window, 'login-normal-browser')
+            page.normal_browser.back_btn.click()
+        if self.camera.wants('login-instead-of-built-in-browser'):
+            page._show_web_login(in_a_browser, wants_built_in_browser=True, does_browser_start=False)
+            self.camera.take(self.window, 'login-instead-of-built-in-browser')
+            page.normal_browser.link_input.setText(SHOWN_ADDRESS)
+            page.normal_browser.show_refused_link(WebAnswerProblem.NO_ANSWER)
+            self.camera.take(self.window, 'login-wrong-link')
+            page.normal_browser.back_btn.click()
 
     def see_courses_that_can_not_be_loaded(self) -> None:
         page = self.window.config_page

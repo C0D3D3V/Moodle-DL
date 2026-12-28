@@ -38,7 +38,7 @@ First enter the **Address of your Moodle**. Open your Moodle in the browser and 
 | What you do in the browser | Choose |
 |---|---|
 | You type your user name and password directly into Moodle. | **User name and password**. Fill in both fields and press **Log in**. |
-| Moodle sends you to a page of your university, and you log in there. This is called single sign on (SSO). | **Login page of my university**. Press **Open the login page** and log in on the page that opens. After that, Moodle-DL continues by itself. **Back** or the Escape key leads you out again. |
+| Moodle sends you to a page of your university, and you log in there. This is called single sign on (SSO). | **Login page of my university**. Press **Open the login page** and log in on the page that opens. After that, Moodle-DL continues by itself. **Back** or the Escape key leads you out again. If it does not work, use [your normal browser](#log-in-with-your-normal-browser). |
 | You already have a token, a text of 32 letters and digits. | **Token**. Paste it and press **Save token**. |
 
 If you are not sure, try the first way. If Moodle does not accept your password, try the login page of your university. Not every Moodle offers that way to
@@ -46,6 +46,21 @@ Moodle-DL.
 
 Moodle-DL does not save your password. It saves a token, a kind of key for your account, so you log in only once. **Log out** at the bottom left
 removes the token. Your files and settings stay.
+
+### Log in with your normal browser
+
+**Log in with my normal browser** stands beside **Open the login page**. It helps if your university refuses the login inside of Moodle-DL, or if your browser
+already knows your password. Moodle-DL also leads you there by itself if the login page can not open in its window.
+
+The page shows you each step. In short: open the login page with the button, log in as always, click the link on the last page with the right mouse button, choose
+**Copy link**, then press **Paste** and **Log in** in Moodle-DL. Some Moodles first need a page that shows an error. That is expected.
+
+- **The link is a key to your account.** Show it to nobody. After the login, Moodle-DL removes it from the clipboard, if nothing else was copied since. A program
+  that keeps a history of the clipboard can still have it.
+- **No link at the end?** Then your Moodle probably asks for a second code after the password, or it is an old version, and no browser helps. Use user name and password. If you
+  have no password for Moodle itself, ask the support of your university. When Moodle-DL notices this in its own window, **Copy a text for the support** gives you the words for it.
+
+More about the link and its errors is in [the guide for the command line](token-from-moodle-app.md#if-it-does-not-work).
 
 ## Choose your courses
 
@@ -254,7 +269,7 @@ You can do everything without a mouse. On a Mac, press Cmd in place of Ctrl, and
 | Ctrl+D | start the download, on the page **Download** |
 | Ctrl+S | save, on the pages **Courses**, **Settings** and **Notifications** |
 | Alt+1, Alt+2, Alt+3, Alt+4 | open **Download**, **Courses**, **Settings**, **Notifications** |
-| Escape | close a window without doing anything, or leave the login page of your university |
+| Escape | close a window without doing anything, or leave the login in a browser |
 
 In the list of found files, Shift+Tab leads from the list to **Skip this time** and **Always skip**.
 

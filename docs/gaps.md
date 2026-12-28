@@ -109,10 +109,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   options, notifications per channel) are not in the GUI; no view of the downloaded library.
 
 ## G9. Login as comfortable as the Moodle app
-- **Works:** user name and password, and the login on the page of the university (#234), in the window and with a normal
-  browser on the command line.
-- **Missing:** the site check the Moodle app does (#177), the login with the normal browser in the window, identity
-  provider buttons, re-login on expired tokens. The QR code waits for an app on the phone.
+- **Works:** user name and password, and the login on the page of the university (#234), in the window and with the
+  normal browser, also if the built-in browser does not start.
+- **Missing:** the site check the Moodle app does (#177), identity provider buttons, re-login on expired tokens. The QR code waits for an app on the phone.
 - **Impact:** login is the first step for every student and the most common reason the tool fails.
 
 ## G10. Verification against real Moodle
