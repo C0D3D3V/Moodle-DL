@@ -2,6 +2,7 @@
 
 import asyncio
 import gc
+import logging
 import re
 import ssl
 import threading
@@ -138,9 +139,13 @@ def leaks(caplog):
         def find() -> list[str]:
             gc.collect()
             messages = [str(warning.message) for warning in caught if warning.category is ResourceWarning]
-            messages += [record.getMessage() for record in caplog.records if record.name == 'asyncio']
+            messages += [
+                record.getMessage()
+                for record in caplog.records
+                if record.name == 'asyncio' and record.levelno >= logging.WARNING
+            ]
             # Databases are left to the garbage collector.
-            return [message for message in messages if 'sqlite3' not in message and 'selector' not in message]
+            return [message for message in messages if 'sqlite3' not in message]
 
         yield find
 
