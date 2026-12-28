@@ -291,6 +291,8 @@ def test_a_cookie_that_moodle_sets_for_one_file_is_not_sent_with_the_next(workdi
 @pytest.fixture
 def leaks(caplog):
     "Names every connection that was not closed. asyncio and aiohttp tell it when the object is deleted."
+    # What earlier tests left behind does not count.
+    gc.collect()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always', ResourceWarning)
 
