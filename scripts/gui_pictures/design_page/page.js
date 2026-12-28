@@ -6,7 +6,7 @@ const icon = name => D.icons[name].replace('<svg', '<svg class="icon" aria-hidde
 const list = items => `<ul class="rules">${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>`;
 const THEMES = { light: 'Light', dark: 'Dark', contrast: 'High contrast' };
 const LANGUAGES = { en: 'English', de: 'German' };
-const SIZES = { wide: '1080 x 720', small: '800 x 600', large: '800 x 600, font 200 %', dialog: 'Normal font' };
+const SIZES = { wide: '1080 x 720', small: '800 x 600', dialog: 'Normal font', large: '800 x 600, font 200 %' };
 const ICONS = { overview: 'landmark', login: 'log-in', download: 'download', courses: 'graduation-cap', settings: 'settings', notifications: 'bell', dialogs: 'info', style: 'sliders-horizontal', mails: 'mail', words: 'languages', accessibility: 'eye', decisions: 'list-checks' };
 const chosen = { theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', language: 'en', size: 'wide', state: {}, mail: 'news', scheme: 'light' };
 
