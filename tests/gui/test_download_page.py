@@ -230,6 +230,21 @@ def test_running_download_shows_its_progress(page, running_download):
     assert actions == ['', 'Skip sheet.pdf']
 
 
+def test_names_get_the_room_of_the_buttons_after_the_run(page, running_download, held_notifications):
+    table, model = page.table_view, page.table_view.model()
+
+    def look():
+        return table.isColumnHidden(model.COL_ACTION), table.columnWidth(model.COL_FILENAME), table.rowHeight(0)
+
+    was_hidden, width_before, height_before = look()
+    page._on_download_finished([])
+    is_hidden, width_after, height_after = look()
+
+    assert (was_hidden, is_hidden) == (False, True)
+    assert width_after > width_before
+    assert height_after == height_before
+
+
 def test_space_skips_the_file_that_is_loading(page, running_download, qtbot):
     press_space_on_row(page, 0, qtbot)
     press_space_on_row(page, 1, qtbot)

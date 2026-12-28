@@ -58,6 +58,8 @@ class FileTableModel(QAbstractTableModel):
     COLUMN_COUNT = 6
 
     hidden_columns: frozenset[int] = frozenset()
+    # A row needs room for the bar below the state, also after the last bar is gone, so that nothing jumps.
+    has_progress = False
 
     def file_row(self, row: int) -> FileRow:
         raise NotImplementedError
@@ -250,7 +252,7 @@ class FileTable(QTableView):
         self.horizontalHeader().setHidden(self.room == _Room.THREE_LINES)
         if self.room == _Room.THREE_LINES:
             row_height = 3 * metrics.height() + 14
-        elif self.room == _Room.TWO_LINES or model.COL_ACTION not in model.hidden_columns:
+        elif self.room == _Room.TWO_LINES or model.has_progress:
             row_height = max(2 * metrics.height() + 8, 44)
         else:
             row_height = max(metrics.height() + 16, 40)

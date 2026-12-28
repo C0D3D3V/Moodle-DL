@@ -455,7 +455,7 @@ class DownloadPage(QWidget):
 
     def _on_download_finished(self, failed: list) -> None:
         self._poll_timer.stop()
-        self._task_model.end_run()
+        self._show_end_of_the_run_in_the_list()
         self._phase = Phase.NOTIFYING
         self._show_result()
         self._download_service = None
@@ -465,6 +465,11 @@ class DownloadPage(QWidget):
         )
         if failed:
             self._show_failed_files(failed)
+
+    def _show_end_of_the_run_in_the_list(self) -> None:
+        self._task_model.end_run()
+        # It has fewer columns now.
+        self.table_view.show_model(self._task_model)
 
     def _show_result(self) -> None:
         icon, color_role, headline, details = self._task_model.describe_result(
@@ -505,7 +510,7 @@ class DownloadPage(QWidget):
         self.unsetCursor()
         self._download_service = None
         self._phase = Phase.DONE
-        self._task_model.end_run()
+        self._show_end_of_the_run_in_the_list()
         self.panel.show_state('circle-alert', 'error', self.tr('The download stopped with an error'), error_msg)
         self.progress_bar.hide()
         self._offer_scan(is_first=False, is_next_step=True)

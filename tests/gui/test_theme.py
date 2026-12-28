@@ -47,6 +47,7 @@ from moodle_dl.gui.widgets.file_table import FileRow, FileTable, FileTableModel,
 from moodle_dl.gui.widgets.forms import button, lines_field  # noqa: E402
 from moodle_dl.gui.widgets.message import Message  # noqa: E402
 from moodle_dl.gui.widgets.side_navigation import SideNavigation  # noqa: E402
+from moodle_dl.notifications import ChannelState  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.contrast import contrast  # noqa: E402
 from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
@@ -400,9 +401,23 @@ def sample_tabs() -> QTabBar:
 
 def sample_list() -> ChannelList:
     names = ChannelList()
-    names.set_entries([ChannelEntry('Sample', 'send', True), ChannelEntry('Other', 'bell', False)])
+    names.set_entries([ChannelEntry(state.name, 'send', state) for state in ChannelState])
     names.setCurrentRow(0)
     return names
+
+
+def test_state_of_every_channel_can_be_read(qtbot, every_theme):
+    names = sample_list()
+    qtbot.addWidget(names)
+    names.show()
+    measured = {}
+    for row, state in enumerate(ChannelState):
+        for chosen in range(len(ChannelState)):
+            names.setCurrentRow(chosen)
+            right_half = names.visualItemRect(names.item(row)).adjusted(names.width() * 3 // 5, 6, -6, -6)
+            measured[state.name, chosen == row] = drawn_contrast(names.viewport(), right_half)
+
+    assert {state: value for state, value in measured.items() if value < 4.5} == {}
 
 
 def sample_tree() -> QTreeWidget:

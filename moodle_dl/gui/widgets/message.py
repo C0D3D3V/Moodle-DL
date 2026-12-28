@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
+from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.theme import SPACE, SPACE_MEDIUM, set_kind
@@ -24,7 +25,7 @@ class Message(QFrame):
         self._icon = QLabel()
         layout.addWidget(self._icon, 0, Qt.AlignmentFlag.AlignTop)
         self._label = TextLabel()
-        self._label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._label.make_selectable()
         layout.addWidget(self._label, 1)
         self.hide()
 
@@ -44,6 +45,13 @@ class Message(QFrame):
         if is_announced:
             announce(self, text)
         self.text_changed.emit(text)
+
+    def show_failed_save(self, error: OSError) -> None:
+        "For a file with settings that could not be written."
+        advice = self.tr(
+            'This could not be saved. Check that the disk is not full and that config.json can be changed.'
+        )
+        self.show_text(f'{advice}\n{describe_error(error)}', 'error')
 
     def _limit_width(self) -> None:
         self.ensurePolished()

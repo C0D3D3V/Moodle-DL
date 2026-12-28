@@ -5,21 +5,25 @@ from PySide6.QtWidgets import QFrame, QToolButton, QVBoxLayout, QWidget
 
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.icon_loader import set_icon
-from moodle_dl.gui.theme import SPACE, SPACE_MEDIUM, icon_size, set_kind
+from moodle_dl.gui.theme import SPACE, SPACE_MEDIUM, current_theme, info_button_size, set_kind
 from moodle_dl.gui.widgets.adaptive import TextLabel
 from moodle_dl.gui.widgets.page_scroll import page_scroll_around
 
 
-class Explanation(QFrame):
-    "The text that an `InfoButton` opens."
+class Explanation(QWidget):
+    "The text that an `InfoButton` opens. `gap_below` is only there while it is open."
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, gap_below: int = 0) -> None:
         super().__init__()
-        set_kind(self, 'explanation')
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE, SPACE_MEDIUM, SPACE, SPACE_MEDIUM)
+        outside = QVBoxLayout(self)
+        outside.setContentsMargins(0, 0, 0, gap_below)
+        self.frame = QFrame()
+        set_kind(self.frame, 'explanation')
+        outside.addWidget(self.frame)
+        inside = QVBoxLayout(self.frame)
+        inside.setContentsMargins(SPACE, SPACE_MEDIUM, SPACE, SPACE_MEDIUM)
         self.label = TextLabel(text)
-        layout.addWidget(self.label)
+        inside.addWidget(self.label)
         self.hide()
 
 
@@ -39,9 +43,12 @@ class InfoButton(QToolButton):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(self.tr('Info: {}').format(about))
         self.setToolTip(self.tr('More about this'))
-        side = max(28, icon_size() + 10)
-        self.setFixedSize(side, side)
+        self._fit()
+        current_theme().changed.connect(self._fit)
         self.clicked.connect(self._toggle)
+
+    def _fit(self) -> None:
+        self.setFixedSize(info_button_size(), info_button_size())
 
     def is_open(self) -> bool:
         return not self._explanation.isHidden()

@@ -21,8 +21,8 @@ from moodle_dl.gui.widgets.channel_panel import ChannelPanel
 from moodle_dl.gui.widgets.forms import button, field, lines_field, option, text_label
 from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.widgets.page_scroll import PageScroll
-from moodle_dl.gui.widgets.save_bar import SAVE_KEY
+from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
+from moodle_dl.gui.widgets.save_bar import SAVE_KEY, on_changes_in
 
 DEFAULT_MAIL_PORT = 587
 
@@ -282,6 +282,7 @@ class LengthPanel(QWidget):
         layout.addWidget(buttons)
         self.status = Message()
         layout.addWidget(self.status)
+        on_changes_in(self, self.status.clear)
 
     def load(self) -> None:
         self.status.clear()
@@ -289,9 +290,13 @@ class LengthPanel(QWidget):
         self.complete_texts.setChecked(self.config.has_complete_texts_in_notifications())
 
     def _on_save(self) -> None:
-        for checkbox in (self.complete_lists, self.complete_texts):
-            self.config.set_property(checkbox.objectName(), checkbox.isChecked())
-        self.status.show_text(self.tr('Saved. It applies from the next message on.'), 'success')
+        try:
+            for checkbox in (self.complete_lists, self.complete_texts):
+                self.config.set_property(checkbox.objectName(), checkbox.isChecked())
+            self.status.show_text(self.tr('Saved. It applies from the next message on.'), 'success')
+        except OSError as error:
+            self.status.show_failed_save(error)
+        bring_into_sight(self.status)
 
 
 class NotificationsPage(QWidget):

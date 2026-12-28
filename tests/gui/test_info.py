@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QAccessible  # noqa: E402
 from PySide6.QtWidgets import QCheckBox, QDialog, QLineEdit, QVBoxLayout  # noqa: E402
 
-from moodle_dl.gui.widgets.forms import field, label_with_info, option  # noqa: E402
+from moodle_dl.gui.widgets.forms import LabelWithInfo, field, option  # noqa: E402
 from moodle_dl.gui.widgets.info import InfoButton, close_explanations  # noqa: E402
 from tests.gui.helpers import shot  # noqa: E402
 
@@ -24,7 +24,7 @@ def dialog(qtbot):
     opened.line = QLineEdit()
     layout.addLayout(option(opened.tick, 'A mail can get long.', 'Without the tick, a long list ends early.'))
     layout.addLayout(field('step', 'Size of a step', opened.line, more='Leave this as it is.'))
-    layout.addLayout(label_with_info('Videos', 'heading', 'videos', 'Moodle offers them only through a page.'))
+    layout.addLayout(LabelWithInfo('Videos', 'heading', 'videos', 'Moodle offers them only through a page.'))
     qtbot.addWidget(opened)
     opened.resize(600, 400)
     opened.show()

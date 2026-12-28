@@ -31,12 +31,10 @@ from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noq
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
 from moodle_dl.gui.theme import SPACE_SMALL, icon_size, scaled_font  # noqa: E402
-from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
 from moodle_dl.gui.widgets.file_table import _MARGIN  # noqa: E402
-from moodle_dl.gui.widgets.forms import ElidedCheckBox  # noqa: E402
-from moodle_dl.gui.widgets.page_scroll import PageScroll  # noqa: E402
 from moodle_dl.gui.widgets.row_keys import RowKeys  # noqa: E402
 from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
+from tests.gui.layout_checks import cut_off_texts, description, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -54,11 +52,6 @@ def shown_controls(top: QWidget) -> list[QWidget]:
         and not isinstance(widget, QHeaderView)
         and not isinstance(widget.parentWidget(), (QAbstractSpinBox, QComboBox, QLineEdit, QTabBar, QAbstractItemView))
     ]
-
-
-def description(widget: QWidget) -> str:
-    text = widget.text() if isinstance(widget, QAbstractButton) else widget.accessibleName()
-    return f'{type(widget).__name__} "{text}" {widget.objectName()}'
 
 
 def controls_without_a_name(top: QWidget) -> list[str]:
@@ -93,33 +86,6 @@ def backwards(top: QWidget, first: QWidget, qtbot) -> list[str]:
         qtbot.keyClick(focused, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
         focused = top.focusWidget()
     return [names[0], *reversed(names[1:])]
-
-
-def cut_off_texts(top: QWidget) -> list[str]:
-    cut_off = []
-    for widget in top.findChildren(QWidget):
-        if not widget.isVisibleTo(top):
-            continue
-        if isinstance(widget, TextLabel) and widget.text():
-            is_cut = widget.height() < widget.minimumHeight()
-        elif isinstance(widget, QAbstractButton) and widget.text() and not isinstance(widget, ElidedCheckBox):
-            needed = widget.minimumSizeHint()
-            is_cut = widget.width() < needed.width() or widget.height() < needed.height()
-        elif isinstance(widget, QTextEdit):
-            is_cut = widget.viewport().height() < 3 * widget.fontMetrics().lineSpacing()
-        else:
-            continue
-        if is_cut:
-            cut_off.append(description(widget) if isinstance(widget, QAbstractButton) else widget.text())
-    return cut_off
-
-
-def pages_that_scroll_sideways(top: QWidget) -> list[str]:
-    return [
-        f'{scroll.objectName()} scrolls sideways'
-        for scroll in top.findChildren(PageScroll)
-        if scroll.isVisibleTo(top) and scroll.horizontalScrollBar().maximum() > 0
-    ]
 
 
 def too_small_targets(top: QWidget) -> list[str]:

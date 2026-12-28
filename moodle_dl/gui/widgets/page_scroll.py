@@ -1,5 +1,5 @@
 import shiboken6
-from PySide6.QtCore import QElapsedTimer, QEvent, Qt
+from PySide6.QtCore import QElapsedTimer, QEvent, QPoint, Qt
 from PySide6.QtWidgets import QFrame, QScrollArea, QVBoxLayout, QWidget
 
 from moodle_dl.gui.later import call_later
@@ -21,8 +21,9 @@ class PageScroll(QScrollArea):
         self, page: QWidget | None = None, margins: tuple[int, int, int, int] = (0, 0, SPACE_SMALL, 0)
     ) -> None:
         super().__init__()
-        self._followed: QWidget | None = None
-        self._followed_until: QWidget | None = None
+        # The last one wins if there is no room for all of them.
+        self._followed: list[QWidget] = []
+        self._followed_with_focus_on: QWidget | None = None
         self._followed_since = QElapsedTimer()
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -39,27 +40,48 @@ class PageScroll(QScrollArea):
 
     def follow(self, focused: QWidget, until: QWidget | None = None) -> None:
         "`until` is a widget below that should be in sight too, for example a message."
-        if focused is not self._followed or until is not None:
-            self._followed_until = until
-        self._followed = focused
+        is_same = bool(self._followed) and focused is self._followed[-1]
+        if until is not None:
+            self._followed = [until, focused]
+        elif not is_same:
+            self._followed = [focused]
+        self._start_to_follow(focused)
+
+    def follow_message(self, message: QWidget) -> None:
+        "The result of an action is more important than the button that was pressed."
+        focused = self.window().focusWidget()
+        is_on_the_page = focused is not None and self.widget().isAncestorOf(focused)
+        self._followed = [focused, message] if is_on_the_page else [message]
+        self._start_to_follow(focused)
+
+    def _start_to_follow(self, focused: QWidget | None) -> None:
+        self._followed_with_focus_on = focused
         self._followed_since.start()
         self._show_followed()
 
     def show_top(self) -> None:
-        self._followed = None
+        self._followed = []
         self.verticalScrollBar().setValue(0)
 
     def _show_followed(self) -> None:
-        if self._followed is None or not shiboken6.isValid(self._followed):
+        if not self._followed or not all(shiboken6.isValid(widget) for widget in self._followed):
             return
-        if self._followed_since.elapsed() < _FOLLOW_MILLISECONDS and self._followed is self.window().focusWidget():
-            until = self._followed_until
-            if until is not None and shiboken6.isValid(until):
-                self.ensureWidgetVisible(until, 0, 0)
-                self.ensureWidgetVisible(self._followed, 0, 0)
-            else:
-                # The control after it is in sight too, for example the button below the last field.
-                self.ensureWidgetVisible(self._followed, 0, _SEEN_AROUND_THE_FOCUS)
+        has_focus_moved = self._followed_with_focus_on is not self.window().focusWidget()
+        if self._followed_since.elapsed() >= _FOLLOW_MILLISECONDS or has_focus_moved:
+            return
+        if self._followed == [self._followed_with_focus_on]:
+            # The control after it is in sight too, for example the button below the last field.
+            self.ensureWidgetVisible(self._followed[0], 0, _SEEN_AROUND_THE_FOCUS)
+            return
+        for widget in self._followed:
+            self._show(widget)
+
+    def _show(self, widget: QWidget) -> None:
+        if widget.height() > self.viewport().height():
+            # Qt would show its middle.
+            self.verticalScrollBar().setValue(widget.mapTo(self.widget(), QPoint(0, 0)).y())
+        else:
+            self.ensureWidgetVisible(widget, 0, 0)
 
     def eventFilter(self, page, event) -> bool:
         if page is self.widget() and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
@@ -76,3 +98,11 @@ def page_scroll_around(widget: QWidget) -> PageScroll | None:
     while ancestor is not None and not isinstance(ancestor, PageScroll):
         ancestor = ancestor.parentWidget()
     return ancestor
+
+
+def bring_into_sight(message: QWidget) -> None:
+    "Also if a page that scrolls stands inside of another one."
+    scroll = page_scroll_around(message)
+    while scroll is not None:
+        scroll.follow_message(message)
+        scroll = page_scroll_around(scroll)

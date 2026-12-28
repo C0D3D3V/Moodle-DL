@@ -50,6 +50,10 @@
         <translation>Fragt vor dem Löschen nach.</translation>
     </message>
     <message>
+        <source>The data of your paused channels cannot be read, because config.json is damaged there. Before anything replaces them, the file is copied to config.json.broken.</source>
+        <translation>Die Daten deiner pausierten Kanäle sind nicht lesbar, weil config.json dort beschädigt ist. Bevor sie ersetzt werden, wird die Datei nach config.json.broken kopiert.</translation>
+    </message>
+    <message>
         <source>Turn on</source>
         <translation>Einschalten</translation>
     </message>
@@ -433,7 +437,7 @@
     </message>
     <message>
         <source>Untick a section to leave it out.</source>
-        <translation>Abschnitte ohne Kreuz werden ausgelassen.</translation>
+        <translation>Abschnitte ohne Haken werden ausgelassen.</translation>
     </message>
     <message>
         <source>Load sections again</source>
@@ -1149,6 +1153,13 @@ auf deinem Computer</translation>
     <message>
         <source>Stay logged in</source>
         <translation>Angemeldet bleiben</translation>
+    </message>
+</context>
+<context>
+    <name>Message</name>
+    <message>
+        <source>This could not be saved. Check that the disk is not full and that config.json can be changed.</source>
+        <translation>Das konnte nicht gespeichert werden. Prüfe, ob die Festplatte voll ist und ob config.json geändert werden darf.</translation>
     </message>
 </context>
 <context>

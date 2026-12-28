@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QCheckBox, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractSpinBox, QCheckBox, QLineEdit, QTextEdit, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.dialogs.confirm import confirm
@@ -12,7 +12,8 @@ from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import button, field, option, text_label
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.widgets.save_bar import SAVE_KEY
+from moodle_dl.gui.widgets.page_scroll import bring_into_sight
+from moodle_dl.gui.widgets.save_bar import SAVE_KEY, on_changes_in
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import TestMessageWorker
 from moodle_dl.notifications import ChannelState, get_channel_state, get_service_class
@@ -65,6 +66,7 @@ class ChannelPanel(QWidget):
         # Below the buttons, so that it does not move them away from the mouse.
         self.status = Message()
         layout.addWidget(self.status)
+        on_changes_in(self, self._forget_the_last_result)
 
     def field(self, config_key: str, label: str, widget: QWidget, help_text: str = '') -> QVBoxLayout:
         self._labels[widget] = label
@@ -90,19 +92,31 @@ class ChannelPanel(QWidget):
 
     def load(self) -> None:
         self.status.clear()
-        self.show_settings(self._settings_in_the_config())
+        self.show_settings(self.config.get_saved_notification_config(self.config_key))
         self._saved_settings = self.settings()
         self._show_state()
+        self._show_what_always_counts()
+
+    def _show_what_always_counts(self) -> None:
         if self.state() == ChannelState.PAUSED:
             self.status.show_text(self._text_of_a_pause(), 'info', is_announced=False)
+        elif self.config.has_damaged_paused_channels():
+            text = self.tr(
+                'The data of your paused channels cannot be read, because config.json is damaged there. Before anything'
+                ' replaces them, the file is copied to config.json.broken.'
+            )
+            self.status.show_text(text, 'warning', is_announced=False)
+        else:
+            self.status.clear()
+
+    def _forget_the_last_result(self) -> None:
+        "It does not fit any more to what the fields contain now."
+        is_test_running = not self.test_btn.isEnabled()
+        if not is_test_running:
+            self._show_what_always_counts()
 
     def state(self) -> ChannelState:
         return get_channel_state(self.config, self.config_key)
-
-    def _settings_in_the_config(self) -> dict:
-        return self.config.get_notification_config(self.config_key) or self.config.get_paused_notification_config(
-            self.config_key
-        )
 
     def _show_state(self) -> None:
         is_paused = self.state() == ChannelState.PAUSED
@@ -114,7 +128,7 @@ class ChannelPanel(QWidget):
         )
         set_icon(self.pause_btn, 'bell' if is_paused else 'circle-pause')
         self.pause_btn.setHidden(self.state() == ChannelState.OFF)
-        self.delete_btn.setVisible(bool(self._settings_in_the_config()))
+        self.delete_btn.setVisible(bool(self.config.get_saved_notification_config(self.config_key)))
 
     def _text_of_a_pause(self) -> str:
         return self.tr('{} is paused. It sends no messages and no error reports. What you filled in stays.').format(
@@ -155,6 +169,7 @@ class ChannelPanel(QWidget):
             names = ', '.join(self._labels[widget] for widget in empty)
             self.status.show_text(self.tr('Fill in first: {}').format(names), 'error')
             empty[0].setFocus()
+            bring_into_sight(self.status)
         return not empty
 
     @staticmethod
@@ -164,7 +179,8 @@ class ChannelPanel(QWidget):
     def _on_save(self) -> None:
         if not self._are_filled_in(self.fields_for_saving()):
             return
-        self.config.update_notification_config(self.config_key, self.settings())
+        if not self._is_written(self._save_settings):
+            return
         self.config.remember_system_language(language_of_system())
         self._saved_settings = self.settings()
         if self.state() == ChannelState.PAUSED:
@@ -173,19 +189,38 @@ class ChannelPanel(QWidget):
             text, level = self.tr('Saved. {} is on. You get a message when Moodle-DL finds something new.'), 'success'
         self._report(text.format(self.title), level)
 
+    def _save_settings(self) -> None:
+        if self.state() == ChannelState.OFF:
+            # Incomplete settings can stand among the paused ones, and saving turns a channel on that was off.
+            self.config.resume_notifications(self.config_key)
+        self.config.update_notification_config(self.config_key, self.settings())
+
+    def _is_written(self, change: Callable[[], None]) -> bool:
+        "Changes the config. If the file can not be written, nothing changes and the page says so."
+        try:
+            change()
+        except OSError as error:
+            self.status.show_failed_save(error)
+            bring_into_sight(self.status)
+            return False
+        return True
+
     def _report(self, text: str, level: str) -> None:
         "After every change of the state."
         self._show_state()
         self.status.show_text(text, level)
         self._on_changed()
+        bring_into_sight(self.status)
 
     def _on_pause_or_turn_on(self) -> None:
         if self.state() == ChannelState.PAUSED:
-            self.config.resume_notifications(self.config_key)
+            if not self._is_written(lambda: self.config.resume_notifications(self.config_key)):
+                return
             text = self.tr('{} is on again. What was new during the pause is not sent later.').format(self.title)
             level = 'success'
         else:
-            self.config.pause_notifications(self.config_key)
+            if not self._is_written(lambda: self.config.pause_notifications(self.config_key)):
+                return
             text, level = self._text_of_a_pause(), 'info'
         if self.settings() != self._saved_settings:
             text += ' ' + self.tr('Your changes are not saved yet.')
@@ -207,7 +242,8 @@ class ChannelPanel(QWidget):
             is_dangerous=True,
         ):
             return
-        self.config.delete_notification_config(self.config_key)
+        if not self._is_written(lambda: self.config.delete_notification_config(self.config_key)):
+            return
         self.show_settings({})
         self._saved_settings = self.settings()
         self.fields_for_a_test()[0].setFocus()
@@ -219,6 +255,7 @@ class ChannelPanel(QWidget):
         self.test_btn.setEnabled(False)
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self.status.show_text(self.tr('The test message is sent...'), 'info')
+        bring_into_sight(self.status)
         self._workers.start(
             TestMessageWorker(self.config, self.config_key, self.settings()),
             {
@@ -229,17 +266,19 @@ class ChannelPanel(QWidget):
         )
 
     def _on_test_success(self) -> None:
-        self._end_test()
-        self.status.show_text(self._with_pause(self.tr('The test message was sent.')), 'success')
+        self._show_result_of_the_test(self.tr('The test message was sent.'), 'success')
 
     def _on_test_failed(self, error_msg: str) -> None:
-        self._end_test()
-        self.status.show_text(self._with_pause(self.tr('The test did not work: {}').format(error_msg)), 'error')
+        self._show_result_of_the_test(self.tr('The test did not work: {}').format(error_msg), 'error')
 
-    def _with_pause(self, text: str) -> str:
-        if self.state() != ChannelState.PAUSED:
-            return text
-        return f'{text} ' + self.tr('{} stays paused.').format(self.title)
+    def _show_result_of_the_test(self, text: str, level: str) -> None:
+        self._end_test()
+        if self.state() == ChannelState.PAUSED:
+            text += '\n' + self.tr('{} stays paused.').format(self.title)
+        self.status.show_text(text, level)
+        # Who types in a field meanwhile keeps it in sight.
+        if not isinstance(self.window().focusWidget(), (QAbstractSpinBox, QLineEdit, QTextEdit)):
+            bring_into_sight(self.status)
 
     def _end_test(self) -> None:
         self.test_btn.setEnabled(True)

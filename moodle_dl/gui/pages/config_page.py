@@ -21,11 +21,11 @@ from moodle_dl.gui.widgets.course_row import CourseRow
 from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.forms import (
     ChoiceGroup,
+    LabelWithInfo,
     SearchField,
     Section,
     add_sections,
     button,
-    label_with_info,
     option,
     option_indent,
     text_label,
@@ -238,7 +238,7 @@ class ConfigPage(QWidget):
 
     def _add_view_once_options(self, section: Section) -> None:
         section.content.addLayout(
-            label_with_info(
+            LabelWithInfo(
                 self.tr('The page is opened once per activity'),
                 'label',
                 'view_logging_videos',
@@ -389,6 +389,9 @@ class ConfigPage(QWidget):
         self._show_number_of_chosen_courses()
 
     def _show_number_of_chosen_courses(self) -> None:
+        if not self._course_checkboxes:
+            self.tabs.setTabText(0, self.tr('Which courses'))
+            return
         chosen = sum(cb.isChecked() for cb in self._course_checkboxes.values())
         self.tabs.setTabText(0, self.tr('Which courses ({} of {})').format(chosen, len(self._course_checkboxes)))
 
@@ -399,9 +402,9 @@ class ConfigPage(QWidget):
         title = self.tr('Your courses could not be loaded')
         advice = self.tr('Load them again, or log out and log in again.')
         if self._course_rows:
-            self.courses_status.show_text(f'{title}: {error_msg}\n{advice}', 'error')
+            self.courses_status.show_text(f'{title}. {advice}\n{error_msg}', 'error')
         else:
-            self._show_no_courses('circle-alert', 'error', title, f'{error_msg}\n{advice}')
+            self._show_no_courses('circle-alert', 'error', title, f'{advice}\n{error_msg}')
         logging.error('Failed to fetch courses: %s', error_msg)
 
     def _on_filter_changed(self, text: str) -> None:
@@ -447,7 +450,7 @@ class ConfigPage(QWidget):
         self._remove_courses()
         self.course_filter_input.clear()
         self._can_choose_courses(False)
-        self.tabs.setTabText(0, self.tr('Which courses'))
+        self._show_number_of_chosen_courses()
 
     def _remove_courses(self) -> None:
         for row in self._course_rows.values():
@@ -458,12 +461,15 @@ class ConfigPage(QWidget):
 
     def _on_save(self) -> None:
         """Save course selection and download options."""
-        if self._course_checkboxes and not self._save_chosen_courses():
+        try:
+            if self._course_checkboxes and not self._save_chosen_courses():
+                return
+            # The object name of an option is its key in config.json.
+            for checkbox in self.options_tab.findChildren(QCheckBox):
+                self.config.set_property(checkbox.objectName(), checkbox.isChecked())
+        except OSError as error:
+            self.save_bar.message.show_failed_save(error)
             return
-
-        # The object name of an option is its key in config.json.
-        for checkbox in self.options_tab.findChildren(QCheckBox):
-            self.config.set_property(checkbox.objectName(), checkbox.isChecked())
 
         self.save_bar.message.show_text(self.tr('Your choice is saved.'), 'success')
         self.config_saved.emit()

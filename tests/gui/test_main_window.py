@@ -231,6 +231,10 @@ def test_saving_options_while_the_courses_can_not_be_loaded_keeps_the_chosen_cou
     page = main_window.config_page
     qtbot.waitUntil(lambda: 'It broke' in page.no_courses.text(), timeout=WAIT_MS)
     shot(main_window, 'courses-error')
+    # What to do stands before the technical details.
+    text = page.no_courses.text()
+    assert text.index('Load them again') < text.index('It broke')
+    assert page.tabs.tabText(0) == 'Which courses'
     # The page offers the button only once.
     offered = [button.isVisible() for button in (page.fetch_again_btn, page.fetch_btn)]
 

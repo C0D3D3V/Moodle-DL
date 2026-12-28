@@ -303,7 +303,20 @@ class SettingsPage(QWidget):
             self.misc_path_input.setText(path)
 
     def _on_save(self) -> None:
-        """Save all settings."""
+        try:
+            has_new_language = self._save_all()
+        except OSError as error:
+            self.save_bar.message.show_failed_save(error)
+            return
+        if has_new_language:
+            text = self.tr('Settings saved. Restart Moodle-DL to see the new language.')
+        else:
+            text = self.tr('Settings saved.')
+        self.save_bar.message.show_text(text, 'success')
+        self.config_saved.emit()
+
+    def _save_all(self) -> bool:
+        "@return: Whether the language changed"
         selected_lang = self.lang_combo.currentData()
         language_changed = selected_lang != self.config.get_language_choice()
         self.config.set_property('language', selected_lang)
@@ -358,9 +371,4 @@ class SettingsPage(QWidget):
         blacklist = [d.strip() for d in bl_text.splitlines() if d.strip()] if bl_text else []
         self.config.set_property('download_domains_blacklist', blacklist)
 
-        if language_changed:
-            text = self.tr('Settings saved. Restart Moodle-DL to see the new language.')
-        else:
-            text = self.tr('Settings saved.')
-        self.save_bar.message.show_text(text, 'success')
-        self.config_saved.emit()
+        return language_changed

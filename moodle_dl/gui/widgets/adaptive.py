@@ -1,12 +1,25 @@
 """Widgets that need less width with a large font, a small window or a long translation, so that nothing is cut off."""
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt
-from PySide6.QtWidgets import QGridLayout, QLabel, QLayout, QSizePolicy, QWidget
+from PySide6.QtGui import QClipboard, QFont, QFontMetrics, QGuiApplication, QTextLayout, QTextOption
+from PySide6.QtWidgets import QGridLayout, QLabel, QLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from moodle_dl.gui.later import call_later
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM
+from moodle_dl.gui.theme import (
+    FONT_FACTORS,
+    SPACE,
+    SPACE_LARGE,
+    SPACE_MEDIUM,
+    current_theme,
+    info_button_size,
+    scaled_font,
+)
 
 _LETTERS_OF_A_COLUMN = 24
+# A longer word, for example an address in an error, is broken before it makes the page wider.
+_LETTERS_OF_A_WORD = 24
+# Has no width, and Qt may start a new line there.
+_BREAK = '\u200b'
 
 
 def _set_minimum_height(widget: QWidget, height: int) -> None:
@@ -17,16 +30,53 @@ def _set_minimum_height(widget: QWidget, height: int) -> None:
     call_later(widget, widget.updateGeometry)
 
 
+def _with_breaks(text: str, font: QFont, width: int) -> str:
+    "Breaks the words that are wider than a line, because a label only wraps between words."
+    option = QTextOption()
+    option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+    return '\n'.join(_BREAK.join(_lines(paragraph, font, width, option)) for paragraph in text.split('\n'))
+
+
+def _lines(paragraph: str, font: QFont, width: int, option: QTextOption) -> list[str]:
+    layout = QTextLayout(paragraph, font)
+    layout.setTextOption(option)
+    # Qt counts in UTF-16.
+    encoded = paragraph.encode('utf-16-le', 'surrogatepass')
+    lines = []
+    layout.beginLayout()
+    while (line := layout.createLine()).isValid():
+        line.setLineWidth(max(1, width))
+        start, end = line.textStart(), line.textStart() + line.textLength()
+        lines.append(encoded[2 * start : 2 * end].decode('utf-16-le', 'surrogatepass'))
+    layout.endLayout()
+    return lines
+
+
 class TextLabel(QLabel):
     "Wraps, and is always as high as its text. Qt squeezes a label that wraps when the window is low."
 
     def __init__(self, text: str = '') -> None:
-        super().__init__(text)
+        super().__init__()
+        self._text = ''
+        self._widest_word = 0
         self._possible_texts: list[str] = []
         # Names and errors of Moodle must not be read as HTML.
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setWordWrap(True)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setText(text)
+
+    def make_selectable(self) -> None:
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        QGuiApplication.clipboard().changed.connect(self._copy_without_breaks)
+
+    def _copy_without_breaks(self, mode: QClipboard.Mode) -> None:
+        if _BREAK not in self.selectedText():
+            return
+        clipboard = QGuiApplication.clipboard()
+        copied = clipboard.text(mode)
+        if _BREAK in copied:
+            clipboard.setText(copied.replace(_BREAK, ''), mode)
 
     def hasHeightForWidth(self) -> bool:
         "Layouts inside of layouts do not use it reliably, so the label sets its height itself."
@@ -36,16 +86,29 @@ class TextLabel(QLabel):
         return QSize(super().sizeHint().width(), self.minimumHeight())
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(super().minimumSizeHint().width(), self.minimumHeight())
+        margins = self.contentsMargins()
+        widest = min(self._widest_word, _LETTERS_OF_A_WORD * self.fontMetrics().averageCharWidth())
+        return QSize(widest + margins.left() + margins.right(), self.minimumHeight())
 
     def keep_room_for(self, possible_texts: list[str]) -> None:
         "The label is as high as the longest of these texts, so that nothing moves when its text changes."
         self._possible_texts = possible_texts
         self._fit_height()
 
+    def text(self) -> str:
+        return self._text
+
     def setText(self, text: str) -> None:
-        super().setText(text)
+        self._text = text
+        self._show(text)
+        self._fit()
+
+    def setContentsMargins(self, *margins) -> None:
+        super().setContentsMargins(*margins)
         self._fit_height()
+
+    def clear(self) -> None:
+        self.setText('')
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -54,16 +117,31 @@ class TextLabel(QLabel):
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
-            self._fit_height()
+            self._fit()
+
+    def _fit(self) -> None:
+        self._widest_word = self._size_of(self._text, width=1).width()
+        self._fit_height()
+
+    def _show(self, text: str) -> None:
+        if text == super().text():
+            return
+        super().setText(text)
+        # Otherwise a screen reader reads the text with the breaks.
+        self.setAccessibleName(self._text if _BREAK in text else '')
+
+    def _size_of(self, text: str, width: int) -> QSize:
+        flags = int(Qt.TextFlag.TextWordWrap) | int(self.alignment())
+        return self.fontMetrics().boundingRect(0, 0, width, 100_000, flags, text).size()
 
     def _fit_height(self) -> None:
         # Not heightForWidth(): it never returns less than the minimum height, so the label would only grow.
         margins = self.contentsMargins()
         width = self.width() - margins.left() - margins.right()
-        flags = int(Qt.TextFlag.TextWordWrap) | int(self.alignment())
-        metrics = self.fontMetrics()
-        texts = [text for text in (self.text(), *self._possible_texts) if text]
-        heights = [metrics.boundingRect(0, 0, width, 100_000, flags, text).height() for text in texts]
+        # The painter can need a little more width than the measured one.
+        self._show(self._text if self._widest_word <= width else _with_breaks(self._text, self.font(), width - 1))
+        texts = [text for text in (super().text(), *self._possible_texts) if text]
+        heights = [self._size_of(text, width).height() for text in texts]
         _set_minimum_height(self, max(heights) + margins.top() + margins.bottom() if heights else 0)
 
 
@@ -75,6 +153,22 @@ class LabelBesideAnIcon(TextLabel):
         # The painter can need a little more width than the measured one.
         width = self.fontMetrics().horizontalAdvance(self.text()) + margins.left() + margins.right() + 2
         return QSize(width, self.minimumHeight())
+
+
+def make_room_for_an_info_icon(label: TextLabel, kind: str) -> None:
+    "So that an info icon behind the label stands in the middle of its first line."
+    first_line = QFontMetrics(scaled_font(FONT_FACTORS.get(kind, 1), bold=True)).height()
+    room = max(0, info_button_size() - first_line)
+    label.setContentsMargins(0, room // 2, 0, room - room // 2)
+
+
+class FieldLayout(QVBoxLayout):
+    "A field with its label above it."
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.label: TextLabel | None = None
+        self.has_info_icon = False
 
 
 class FlowRow(QWidget):
@@ -203,6 +297,7 @@ class Columns(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setHorizontalSpacing(SPACE_LARGE)
         self._grid.setVerticalSpacing(SPACE)
+        self._items = items
         self._cells = []
         for item in items:
             cell = QWidget()
@@ -211,6 +306,7 @@ class Columns(QWidget):
             self._cells.append(cell)
         self._number_of_columns = 0
         self._arrange(2)
+        current_theme().changed.connect(self._align_labels)
 
     def _arrange(self, number_of_columns: int) -> None:
         if number_of_columns == self._number_of_columns:
@@ -221,6 +317,20 @@ class Columns(QWidget):
             self._grid.addWidget(cell, row, column, Qt.AlignmentFlag.AlignTop)
         self._grid.setColumnStretch(0, 1)
         self._grid.setColumnStretch(1, number_of_columns - 1)
+        self._align_labels()
+
+    def _align_labels(self) -> None:
+        "The info icon makes a label higher, and the fields of a row shall stand in line."
+        for start in range(0, len(self._items), self._number_of_columns):
+            row = [
+                item for item in self._items[start : start + self._number_of_columns] if isinstance(item, FieldLayout)
+            ]
+            is_with_icon = any(item.has_info_icon for item in row)
+            for item in row:
+                if is_with_icon:
+                    make_room_for_an_info_icon(item.label, 'label')
+                else:
+                    item.label.setContentsMargins(0, 0, 0, 0)
 
     def _widest_cell(self) -> int:
         return max((cell.minimumSizeHint().width() for cell in self._cells), default=0)

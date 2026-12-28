@@ -32,17 +32,19 @@ from moodle_dl.gui.theme import (
     TICK_BORDER,
     TICK_GAP,
     TICK_PADDING,
+    current_theme,
     icon_size,
     scaled_font,
     set_kind,
     tick_size,
 )
-from moodle_dl.gui.widgets.adaptive import LabelBesideAnIcon, TextLabel
+from moodle_dl.gui.widgets.adaptive import FieldLayout, LabelBesideAnIcon, TextLabel, make_room_for_an_info_icon
 from moodle_dl.gui.widgets.info import Explanation, InfoButton
 from moodle_dl.gui.widgets.painting import paint_icon
 
 # Fusion leaves it between the icon and the text.
 GAP_BEHIND_A_RADIO_ICON = 4
+GAP_BELOW_A_LABEL = 3
 
 
 def option_indent() -> int:
@@ -78,25 +80,28 @@ def separator() -> QFrame:
     return line
 
 
-def label_with_info(text: str, kind: str, subject: str, more: str) -> QVBoxLayout:
+class LabelWithInfo(QVBoxLayout):
     "A label with an icon behind it, which opens `more`. `subject` is the object name of what is explained."
-    layout = QVBoxLayout()
-    layout.setSpacing(SPACE_SMALL)
-    explanation = Explanation(more)
-    info_button = InfoButton(text, subject, explanation)
-    label = LabelBesideAnIcon(text)
-    set_kind(label, kind)
-    # The icon stands in the middle of the first line.
-    first_line = QFontMetrics(scaled_font(FONT_FACTORS.get(kind, 1), bold=True)).height()
-    label.setContentsMargins(0, max(0, (info_button.height() - first_line) // 2), 0, 0)
-    row = QHBoxLayout()
-    row.setSpacing(SPACE_SMALL)
-    row.addWidget(label, 0, Qt.AlignmentFlag.AlignTop)
-    row.addWidget(info_button, 0, Qt.AlignmentFlag.AlignTop)
-    row.addStretch()
-    layout.addLayout(row)
-    layout.addWidget(explanation)
-    return layout
+
+    def __init__(self, text: str, kind: str, subject: str, more: str, gap_below_more: int = 0) -> None:
+        super().__init__()
+        self.setSpacing(SPACE_SMALL)
+        self._kind = kind
+        explanation = Explanation(more, gap_below_more)
+        self.label = LabelBesideAnIcon(text)
+        set_kind(self.label, kind)
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_SMALL)
+        row.addWidget(self.label, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(InfoButton(text, subject, explanation), 0, Qt.AlignmentFlag.AlignTop)
+        row.addStretch()
+        self.addLayout(row)
+        self.addWidget(explanation)
+        self._fit()
+        current_theme().changed.connect(self._fit)
+
+    def _fit(self) -> None:
+        make_room_for_an_info_icon(self.label, self._kind)
 
 
 def field(
@@ -106,18 +111,21 @@ def field(
     help_text: str = '',
     beside: QWidget | None = None,
     more: str = '',
-) -> QVBoxLayout:
+) -> FieldLayout:
     "The label stands above the field, so that long translations fit. `more` is opened with an icon behind the label."
     widget.setObjectName(object_name)
-    layout = QVBoxLayout()
-    layout.setSpacing(3)
+    layout = FieldLayout()
+    layout.setSpacing(GAP_BELOW_A_LABEL)
     widget.setAccessibleName(label)
     if more:
-        layout.addLayout(label_with_info(label, 'label', object_name, more))
+        name = LabelWithInfo(label, 'label', object_name, more, SPACE_SMALL - GAP_BELOW_A_LABEL)
+        layout.addLayout(name)
+        layout.label = name.label
+        layout.has_info_icon = True
     else:
-        name = text_label(label, 'label')
-        name.setBuddy(widget)
-        layout.addWidget(name)
+        layout.label = text_label(label, 'label')
+        layout.label.setBuddy(widget)
+        layout.addWidget(layout.label)
     if help_text:
         layout.addWidget(text_label(help_text, 'help'))
         widget.setAccessibleDescription(help_text)
@@ -183,25 +191,33 @@ class Section(QGroupBox):
         super().__init__()
         self._title = title
         self.setAccessibleName(title)
-        icon_role = 'accent'
+        self._icon = icon
+        self._icon_role = 'warning' if kind else 'accent'
+        self._icon_label = QLabel()
+        self._heading = text_label(title, 'heading')
         self.content = QVBoxLayout(self)
         self.content.setSpacing(SPACE_MEDIUM)
         self.content.setContentsMargins(0, 0, 0, SPACE_SMALL)
         if kind:
             set_kind(self, kind)
-            icon_role = 'warning'
             self.content.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
         heading = QHBoxLayout()
         heading.setSpacing(SPACE_MEDIUM)
         if icon:
-            icon_label = QLabel()
-            set_label_icon(icon_label, icon, icon_role, icon_size())
-            # In the middle of the first line of the heading.
-            line_height = QFontMetrics(scaled_font(FONT_FACTORS['heading'], bold=True)).height()
-            icon_label.setFixedHeight(max(line_height, icon_size()))
-            heading.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
-        heading.addWidget(text_label(title, 'heading'), 1)
+            heading.addWidget(self._icon_label, 0, Qt.AlignmentFlag.AlignTop)
+            self._fit_icon()
+            current_theme().changed.connect(self._fit_icon)
+        heading.addWidget(self._heading, 1, Qt.AlignmentFlag.AlignTop)
         self.content.addLayout(heading)
+
+    def _fit_icon(self) -> None:
+        "Its middle is the middle of the capital letters in the first line, which stand below the middle of the line."
+        metrics = QFontMetrics(scaled_font(FONT_FACTORS['heading'], bold=True))
+        gap_above_the_icon = round(metrics.ascent() - metrics.capHeight() / 2 - icon_size() / 2)
+        set_label_icon(self._icon_label, self._icon, self._icon_role, icon_size())
+        self._icon_label.setContentsMargins(0, max(0, gap_above_the_icon), 0, 0)
+        self._icon_label.setFixedHeight(icon_size() + max(0, gap_above_the_icon))
+        self._heading.setContentsMargins(0, max(0, -gap_above_the_icon), 0, 0)
 
     def title(self) -> str:
         return self._title

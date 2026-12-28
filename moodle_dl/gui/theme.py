@@ -265,6 +265,10 @@ def icon_size(factor: float = 1) -> int:
     return round(max(18, QFontMetrics(QApplication.font()).height()) * factor)
 
 
+def info_button_size() -> int:
+    return max(28, icon_size() + 10)
+
+
 def tick_size() -> int:
     "The size of a check box without its text."
     return max(20, icon_size())

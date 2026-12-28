@@ -6,7 +6,7 @@ from moodle_dl.config import ConfigHelper, exclude_sections
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM, SPACE_SMALL, set_kind
 from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.widgets.page_scroll import PageScroll
+from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.row_keys import RowKeys
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchSectionsWorker
@@ -161,5 +161,10 @@ class CourseOptionsDialog(QDialog):
             changes['excluded_sections'] = exclude_sections(
                 self.config.get_excluded_sections(self.course_id), list(self._section_checkboxes), chosen_ids
             )
-        self.config.update_options_of_course(self.course_id, changes)
+        try:
+            self.config.update_options_of_course(self.course_id, changes)
+        except OSError as error:
+            self.sections_status.show_failed_save(error)
+            bring_into_sight(self.sections_status)
+            return
         self.accept()

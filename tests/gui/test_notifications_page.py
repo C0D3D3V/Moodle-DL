@@ -136,6 +136,85 @@ def test_pausing_neither_saves_nor_loses_what_was_typed(open_notifications):
     assert saved_config(page)['paused_notifications']['ntfy']['topic'] == 'robin_moodle'
 
 
+def test_saving_turns_a_channel_on_whose_paused_data_were_not_complete(open_notifications):
+    page = open_notifications
+    page.config.set_property('paused_notifications', {'ntfy': {'server': 'https://ntfy.invalid'}})
+    page.on_show()
+
+    save_ntfy(page)
+
+    assert page.ntfy.status.text().startswith('Saved. ntfy is on.')
+    assert spoken_entries(page)[3] == 'ntfy, On'
+    assert saved_config(page)['ntfy']['topic'] == 'robin_moodle'
+
+
+def test_a_result_goes_away_with_the_next_change(open_notifications):
+    page = open_notifications
+    save_ntfy(page)
+
+    page.ntfy.topic_input.setText('a')
+    while_on = page.ntfy.status.text()
+    page.ntfy.save_btn.click()
+    page.ntfy.pause_btn.click()
+    page.ntfy.save_btn.click()
+    page.ntfy.send_errors.click()
+    while_paused = page.ntfy.status.text()
+    page.length.save_btn.click()
+    page.length.complete_texts.click()
+
+    assert while_on == ''
+    assert while_paused.startswith('ntfy is paused.')
+    assert page.length.status.text() == ''
+
+
+def test_a_failed_test_of_a_paused_channel_ends_with_a_line_of_its_own(open_notifications):
+    page = open_notifications
+    save_ntfy(page)
+    page.ntfy.pause_btn.click()
+
+    page.ntfy._on_test_failed('url: /sendMessage')
+
+    assert page.ntfy.status.text() == 'The test did not work: url: /sendMessage\nntfy stays paused.'
+
+
+def test_the_page_says_that_a_change_was_not_written(open_notifications, monkeypatch, answer):
+    page = open_notifications
+    save_ntfy(page)
+    before = saved_config(page)
+
+    def fail(*_args):
+        raise PermissionError(13, 'Permission denied')
+
+    monkeypatch.setattr('moodle_dl.config.ConfigHelper._write', fail)
+    answer(True)
+    said = []
+    for button in (page.ntfy.pause_btn, page.ntfy.save_btn, page.ntfy.delete_btn, page.length.save_btn):
+        page.ntfy.status.clear()
+        page.length.status.clear()
+        button.click()
+        said.append(page.ntfy.status.text() or page.length.status.text())
+
+    assert [text.partition('.')[0] for text in said] == ['This could not be saved'] * 4
+    assert spoken_entries(page)[3] == 'ntfy, On'
+    assert page.ntfy.topic_input.text() == 'robin_moodle'
+    assert shown_buttons(page.ntfy)[1] == 'Pause'
+    assert saved_config(page) == before
+
+
+def test_the_page_says_that_the_data_of_paused_channels_are_damaged(open_notifications):
+    page = open_notifications
+    page.config.set_property('paused_notifications', [{'telegram': {'token': '1:fake'}}])
+
+    page.on_show()
+    text = page.ntfy.status.text()
+    save_ntfy(page)
+    page.ntfy.pause_btn.click()
+
+    assert text.startswith('The data of your paused channels cannot be read')
+    assert '1:fake' in Path(f'{page.config.config_path}.broken').read_text(encoding='utf-8')
+    assert page.ntfy.status.text().startswith('ntfy is paused.')
+
+
 def test_a_paused_channel_says_so_when_the_page_is_opened(open_notifications, monkeypatch):
     page = open_notifications
     save_ntfy(page)
