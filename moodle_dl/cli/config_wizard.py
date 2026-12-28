@@ -1,7 +1,7 @@
 import shutil
 import sys
 
-from moodle_dl.config import ConfigHelper, view_logging_option
+from moodle_dl.config import ConfigHelper, exclude_sections, view_logging_option
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
@@ -230,12 +230,8 @@ class ConfigWizard:
         print('')
         selected_sections = Cutie.select_multiple(options=choices, ticked_indices=defaults)
 
-        dont_download_section_ids = []
-        for i, section in enumerate(sections):
-            if i not in selected_sections:
-                dont_download_section_ids.append(section.get("id"))
-
-        return dont_download_section_ids
+        section_ids = [section.get('id') for section in sections]
+        return exclude_sections(excluded, section_ids, [section_ids[i] for i in selected_sections])
 
     def _set_options_of_courses(self, courses: list[Course]):
         """
@@ -304,22 +300,22 @@ class ConfigWizard:
             if selected_course == 0:
                 break
             sel = choices_courses[selected_course - 1]
-            self._change_settings_of(sel, options_of_courses)
+            self._change_settings_of(sel)
 
         self.section_seperator()
         Log.success('No further changes to single courses. Their saved settings are kept.')
         Log.info('All following questions apply to all courses that are downloaded.')
 
-    def _change_settings_of(self, course: Course, options_of_courses: dict):
+    def _change_settings_of(self, course: Course):
         """
         Ask for a new Name for the course.
         Then asks if a file structure should be created.
         """
 
-        current_course_settings = options_of_courses.get(str(course.id), None)
+        current_course_settings = self.config.get_options_of_course(course.id)
 
         # create default settings
-        if current_course_settings is None:
+        if not current_course_settings:
             current_course_settings = {
                 'original_name': course.fullname,
                 'overwrite_name_with': None,
@@ -379,8 +375,7 @@ class ConfigWizard:
                 current_course_settings.update({'excluded_sections': dont_download_section_ids})
 
         if changed:
-            options_of_courses.update({str(course.id): current_course_settings})
-            self.config.set_property('options_of_courses', options_of_courses)
+            self.config.update_options_of_course(course.id, current_course_settings)
 
     def _select_should_download_submissions(self):
         """

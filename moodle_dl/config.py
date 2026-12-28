@@ -20,6 +20,15 @@ def view_logging_option(mod: str) -> str:
     return f'download_{mod}_and_log_view'
 
 
+def exclude_sections(excluded_ids: list[int], offered_ids: list[int], chosen_ids: list[int]) -> list[int]:
+    """
+    The new excluded_sections after the user chose from the offered sections. A section that was not offered,
+    because Moodle does not list it at the moment, stays excluded.
+    """
+    not_offered = [section_id for section_id in excluded_ids if section_id not in offered_ids]
+    return not_offered + [section_id for section_id in offered_ids if section_id not in chosen_ids]
+
+
 class ConfigHelper:
     "Handles the saving, formatting and loading of the local configuration."
 
@@ -217,7 +226,21 @@ class ConfigHelper:
 
     def get_options_of_courses(self) -> dict:
         # return a stored dictionary of options for courses
-        return self.get_property_or('options_of_courses', {})
+        options_of_courses = self.get_property_or('options_of_courses', {})
+        if not isinstance(options_of_courses, dict):
+            logging.error('options_of_courses in config.json must be an object. It is ignored.')
+            return {}
+        return options_of_courses
+
+    def get_options_of_course(self, course_id: int) -> dict:
+        # return a copy of the options of one course, empty if the course has none
+        options = self.get_options_of_courses().get(str(course_id))
+        return dict(options) if isinstance(options, dict) else {}
+
+    def update_options_of_course(self, course_id: int, changes: dict):
+        # keeps the options of the course that are not in changes, and the options of all other courses
+        options = {**self.get_options_of_course(course_id), **changes}
+        self.set_property('options_of_courses', {**self.get_options_of_courses(), str(course_id): options})
 
     def get_dont_download_course_ids(self) -> list:
         # return a stored list of ids that should not be downloaded

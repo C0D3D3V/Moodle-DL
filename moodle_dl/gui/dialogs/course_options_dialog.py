@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moodle_dl.config import ConfigHelper
+from moodle_dl.config import ConfigHelper, exclude_sections
 from moodle_dl.gui.style_utils import set_status_text
 from moodle_dl.gui.workers import FetchSectionsWorker
 
@@ -89,9 +89,8 @@ class CourseOptionsDialog(QDialog):
 
     def _load_options(self) -> None:
         """Load existing per-course options from config."""
-        options = self.config.get_property_or('options_of_courses', {})
-        course_opts = options.get(str(self.course_id), {})
-        self.custom_name_input.setText(course_opts.get('overwrite_name_with', ''))
+        course_opts = self.config.get_options_of_course(self.course_id)
+        self.custom_name_input.setText(course_opts.get('overwrite_name_with') or '')
         self.cb_create_dir.setChecked(course_opts.get('create_directory_structure', True))
 
     def _on_fetch_sections(self) -> None:
@@ -120,9 +119,7 @@ class CourseOptionsDialog(QDialog):
         self._section_checkboxes.clear()
 
         # Load excluded sections from config
-        options = self.config.get_property_or('options_of_courses', {})
-        course_opts = options.get(str(self.course_id), {})
-        excluded = set(course_opts.get('excluded_sections', []))
+        excluded = self._excluded_sections()
 
         for section in sections:
             section_id = section['id']
@@ -140,22 +137,17 @@ class CourseOptionsDialog(QDialog):
 
     def _on_save(self) -> None:
         """Save per-course options to config."""
-        options = self.config.get_property_or('options_of_courses', {})
-        if not isinstance(options, dict):
-            options = {}
-
-        course_opts = {}
-        custom_name = self.custom_name_input.text().strip()
-        if custom_name:
-            course_opts['overwrite_name_with'] = custom_name
-        course_opts['create_directory_structure'] = self.cb_create_dir.isChecked()
-
-        # Save excluded sections
+        changes = {
+            'overwrite_name_with': self.custom_name_input.text().strip() or None,
+            'create_directory_structure': self.cb_create_dir.isChecked(),
+        }
         if self._section_checkboxes:
-            excluded = [sid for sid, cb in self._section_checkboxes.items() if not cb.isChecked()]
-            if excluded:
-                course_opts['excluded_sections'] = excluded
-
-        options[str(self.course_id)] = course_opts
-        self.config.set_property('options_of_courses', options)
+            chosen_ids = [section_id for section_id, cb in self._section_checkboxes.items() if cb.isChecked()]
+            changes['excluded_sections'] = exclude_sections(
+                self._excluded_sections(), list(self._section_checkboxes), chosen_ids
+            )
+        self.config.update_options_of_course(self.course_id, changes)
         self.accept()
+
+    def _excluded_sections(self) -> list[int]:
+        return self.config.get_options_of_course(self.course_id).get('excluded_sections') or []
