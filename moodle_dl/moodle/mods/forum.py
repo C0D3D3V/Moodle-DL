@@ -11,7 +11,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
 from moodle_dl.moodle.mods import MoodleMod
-from moodle_dl.types import Course, File
+from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, SECTION_ID_WITH_INSTANCE_ID, Course, File
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import run_with_final_message
 
@@ -183,12 +183,15 @@ class ForumMod(MoodleMod):
     def _is_in_excluded_section(self, course_id: int, module_id: int, core_contents: dict[int, list[dict]]) -> bool:
         "MoodleService.filter_courses() would drop its posts, so they would be asked for in each sync."
         excluded_ids = self.config.get_excluded_sections(course_id)
-        return any(
-            section.get('id', 0) in excluded_ids
+        section_ids = [
+            section.get('id', 0)
             for section in core_contents.get(course_id, [])
             for module in section.get('modules', [])
             if module.get('id', 0) == module_id
-        )
+        ]
+        if not section_ids:
+            section_ids = [SECTION_ID_WITH_INSTANCE_ID, SECTION_ID_OFF_COURSE_PAGE]
+        return any(section_id in excluded_ids for section_id in section_ids)
 
     async def add_forum_posts(self, forums: dict[int, dict[int, dict]]):
         """

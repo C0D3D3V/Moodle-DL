@@ -18,11 +18,12 @@ VIEW_LOGGING_MODS = {
 # The label of every option whose downloads log a view.
 VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
 
-# For activities that Moodle does not list on the course page. The section ids are not from Moodle. They tell whether
-# the module_id of an entry is the course module id or the instance id, see File.has_instance_id.
-SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
-SECTION_ID_OFF_COURSE_PAGE = -3
+# Section ids that are not from Moodle. An entry with SECTION_ID_WITH_INSTANCE_ID can also be from Moodle, see
+# File.has_instance_id.
 SECTION_ID_WITH_INSTANCE_ID = -1
+SECTION_ID_OF_EVENTS = -2
+SECTION_ID_OFF_COURSE_PAGE = -3
+SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
 
 # The hash of an HTML file that has everything. Otherwise ResultBuilder hashes the names of the parts it has.
 HASH_OF_COMPLETE_HTML = hashlib.sha1(b'').hexdigest()
@@ -129,9 +130,6 @@ class File:
         # The row of a file that Moodle lists only once and that did not arrive yet
         self.pending_id = None
 
-        # The id of the activity in old entries of always_skip_files, if it is not its course module id
-        self.instance_id = None
-
         # To manage the corresponding moved or changed files
         self.old_file = None
         self.new_file = None
@@ -191,15 +189,18 @@ class File:
 
     @property
     def has_instance_id(self) -> bool:
-        "Whether module_id is the id of the activity among those of its type, and not the course module id."
+        """
+        Whether module_id is no course module id, but the id among the activities of the same type. Such an entry is of
+        an activity that was not on the course page, and its id can be the course module id of another activity.
+        """
         return self.section_id == SECTION_ID_WITH_INSTANCE_ID and str(self.section_name).endswith(
             SECTION_NAME_OFF_COURSE_PAGE.format('')
         )
 
     @property
-    def mod_name(self) -> str:
-        "The type of the activity, without a prefix like that of cookie_mod-description-forum"
-        return self.module_modname.rpartition('-')[2]
+    def activity_key(self) -> tuple[str, int]:
+        "Compare this instead of module_id if one of the files is an entry of the archive."
+        return ('instance' if self.has_instance_id else 'module', self.module_id)
 
     @property
     def lacks_parts(self) -> bool:
@@ -285,7 +286,7 @@ class UnreadPart:
 
     def covers(self, file: File) -> bool:
         return (
-            file.module_id == self.module_id
+            file.activity_key == ('module', self.module_id)
             # The modname of links has a prefix, for example cookie_mod-description-assign
             and file.module_modname.endswith(self.module_modname)
             and self.contains(file)

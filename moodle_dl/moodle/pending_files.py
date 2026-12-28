@@ -115,11 +115,11 @@ def _identify(file: File) -> tuple:
     if moodle_file is not None and file.content_type != 'description-url':
         # Without the site, because its address can change, and without the folder, because it contains the subject of
         # a discussion.
-        return (file.module_id, file.content_type, moodle_file.path)
+        return (file.activity_key, file.content_type, moodle_file.path)
     post_id = parse_post_id(file.content_filename) if file.module_modname == 'forum' else None
     if file.content_type == 'description' and post_id is not None:
-        return (file.module_id, file.content_type, post_id)
+        return (file.activity_key, file.content_type, post_id)
     if file.content_type == 'description' and file.content_fileurl:
-        return (file.module_id, file.content_type, file.content_fileurl)
+        return (file.activity_key, file.content_type, file.content_fileurl)
     # Several posts can have the same link.
-    return (file.module_id, file.content_type, file.content_fileurl, file.content_filepath, file.content_filename)
+    return (file.activity_key, file.content_type, file.content_fileurl, file.content_filepath, file.content_filename)

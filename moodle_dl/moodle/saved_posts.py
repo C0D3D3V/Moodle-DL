@@ -31,7 +31,7 @@ class SavedPosts:
         self._time_of_unknown_discussions: dict[tuple[str, int], int] = {}
         for file in saved_texts:
             self._add(file)
-            _raise_time(self._time_of_last_reading, _key_of_forum(file), _get_known_time(file))
+            _raise_time(self._time_of_last_reading, file.activity_key, _get_known_time(file))
         for file in noted_files:
             if file.module_modname == 'forum' and file.content_type == 'description':
                 self._add(file)
@@ -43,7 +43,7 @@ class SavedPosts:
         self._post_ids.add(parse_post_id(file.content_filename))
         discussion_id = _parse_discussion_id(file.content_fileurl)
         if discussion_id is None:
-            _raise_time(self._time_of_unknown_discussions, _key_of_forum(file), _get_known_time(file))
+            _raise_time(self._time_of_unknown_discussions, file.activity_key, _get_known_time(file))
         else:
             _raise_time(self._time_of_discussion, discussion_id, _get_known_time(file))
 
@@ -64,10 +64,6 @@ class SavedPosts:
             self._time_of_discussion.get(discussion_id, 0),
             _get_time_of_forum(self._time_of_unknown_discussions, module_id, forum_id),
         )
-
-
-def _key_of_forum(file: File) -> tuple[str, int]:
-    return ('instance' if file.has_instance_id else 'module', file.module_id)
 
 
 def _get_time_of_forum(times: Mapping[tuple[str, int], int], module_id: int, forum_id: int) -> int:

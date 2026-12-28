@@ -1,6 +1,6 @@
 """
-Activities that Moodle does not list on the course page are known by their course module id. Entries with the instance
-id, which older versions stored, get it without a download.
+Activities that Moodle does not list on the course page are known by their course module id. Archives can have entries
+with the instance id. They stay as they are and never belong to another activity.
 """
 
 import asyncio
@@ -11,11 +11,11 @@ from dataclasses import replace
 import pytest
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.moodle.always_skip import always_skip_key
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, UnreadPart
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_forum import CREATED, PDF, Forum, complete, names
-from tests.fake_moodle import file_error, moodle_error, section
+from tests.fake_moodle import file_error, section
 
 LISTING = 'mod_forum_get_forum_discussions'
 READING = 'mod_forum_get_discussion_posts'
@@ -113,43 +113,48 @@ def test_second_sync_of_a_forum_that_is_not_on_the_course_page_reads_no_discussi
 @pytest.mark.parametrize('run', [sync, full_sync, preview])
 @pytest.mark.parametrize('has_note', [True, False])
 @pytest.mark.parametrize('has_addresses', [True, False])
-def test_old_archive_is_corrected_without_a_download(fake_moodle, configured, forum, run, has_note, has_addresses):
+def test_forum_of_an_old_archive_is_not_read_and_not_saved_again(
+    fake_moodle, configured, forum, run, has_note, has_addresses
+):
     sync(*configured)
     if not has_note:
         execute(configured, 'DROP TABLE remembered_answers;')
     if not has_addresses and run is not full_sync:
         # Older versions stored none.
         execute(configured, "UPDATE files SET content_fileurl = '' WHERE content_type = 'description';")
-    corrected = entries(configured)
     store_instance_id(configured, MODULE_ID, FORUM_ID)
-    assert ids_of(configured, 'Questions') == {FORUM_ID}
+    old = entries(configured)
 
     assert_nothing_happens(fake_moodle, configured, run)
-    assert entries(configured) == corrected
+    assert entries(configured) == old
     if run is not full_sync:
         assert fake_moodle.calls_of(READING) == []
 
 
-def test_deleted_and_replaced_entries_are_corrected_too(fake_moodle, configured, forum):
-    sync(*configured)
-    execute(configured, "UPDATE files SET deleted = 1 WHERE content_filename = '2.pdf';")
-    execute(configured, "UPDATE files SET modified = 1 WHERE content_filename = '3.pdf';")
-    corrected = entries(configured)
-    store_instance_id(configured, MODULE_ID, FORUM_ID)
-
-    assert_nothing_happens(fake_moodle, configured)
-    assert entries(configured) == corrected
-
-
-def test_new_post_in_an_old_archive_arrives_alone(fake_moodle, configured, forum):
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_new_post_in_an_old_archive_arrives_alone(fake_moodle, configured, forum, run):
     sync(*configured)
     store_instance_id(configured, MODULE_ID, FORUM_ID)
     forum.add_reply(1, 50, CREATED + 100)
 
-    changes, _ = sync(*configured)
+    changes, _ = run(*configured)
 
     assert [file.content_filename for file in changed_files(changes)] == ['[50] Unknown response to [1]']
-    assert ids_of(configured, 'Questions') == {MODULE_ID}
+    assert_nothing_happens(fake_moodle, configured, run)
+
+
+def test_changed_post_in_an_old_archive_is_a_new_version(fake_moodle, configured, forum, workdir):
+    sync(*configured)
+    store_instance_id(configured, MODULE_ID, FORUM_ID)
+    read = fake_moodle.ws[READING]
+    fake_moodle.ws[READING] = lambda form: {
+        'posts': [{**post, 'message': 'edited', 'attachments': []} for post in read(form)['posts']]
+    }
+
+    changes, _ = full_sync(*configured)
+
+    assert [file.modified for file in changed_files(changes)] == [True, True, True]
+    assert_nothing_happens(fake_moodle, configured, full_sync)
 
 
 def test_forum_of_an_old_archive_that_is_now_on_the_course_page_is_not_downloaded_again(fake_moodle, configured, forum):
@@ -158,23 +163,6 @@ def test_forum_of_an_old_archive_that_is_now_on_the_course_page_is_not_downloade
     show_on_course_page(fake_moodle, (MODULE_ID, 'forum'))
 
     assert_nothing_happens(fake_moodle, configured)
-    assert ids_of(configured, 'Questions') == {MODULE_ID}
-
-
-def test_forum_that_moodle_does_not_list_now_keeps_its_entries_until_it_comes_back(fake_moodle, configured, forum):
-    sync(*configured)
-    corrected = entries(configured)
-    store_instance_id(configured, MODULE_ID, FORUM_ID)
-    old = entries(configured)
-    listed = fake_moodle.ws[FORUMS]
-    fake_moodle.ws[FORUMS] = []
-
-    assert_nothing_happens(fake_moodle, configured)
-    assert entries(configured) == old
-
-    fake_moodle.ws[FORUMS] = listed
-    assert_nothing_happens(fake_moodle, configured)
-    assert entries(configured) == corrected
 
 
 def test_file_that_did_not_arrive_in_an_old_archive_arrives_once(fake_moodle, configured, forum, workdir):
@@ -190,100 +178,7 @@ def test_file_that_did_not_arrive_in_an_old_archive_arrives_once(fake_moodle, co
     assert [file.content_filename for file in changed_files(changes)] == ['2.pdf']
     assert len(fake_moodle.downloads) == 1
     assert names(workdir) == complete(forum)
-    assert ids_of(configured, 'Questions') == {MODULE_ID}
     assert_nothing_happens(fake_moodle, configured)
-
-
-def add_forums(site, *forums):
-    "Forums with one intro and one post each. The number of the post is the course module id."
-    site.ws[FORUMS] = lambda _form: [
-        {'id': forum_id, 'course': 101, 'cmid': module_id, 'name': f'Forum {module_id}', 'intro': f'Intro {module_id}'}
-        for forum_id, module_id in forums
-    ]
-    module_id_of = {str(forum_id): module_id for forum_id, module_id in forums}
-    site.ws[LISTING] = lambda form: {
-        'discussions': [
-            {
-                'discussion': module_id_of[form['forumid']],
-                'subject': 'Hello',
-                'timemodified': CREATED,
-                'created': CREATED,
-            }
-        ]
-        if form['page'] == '0'
-        else []
-    }
-    site.ws[READING] = lambda form: {
-        'posts': [
-            {
-                'id': int(form['discussionid']),
-                'urls': {'view': f'{site.base_url}mod/forum/discuss.php?d={form["discussionid"]}'},
-                'message': f'post {form["discussionid"]}',
-                'timecreated': CREATED,
-                'attachments': [],
-            }
-        ]
-    }
-
-
-def test_ids_that_mean_several_forums_go_to_the_right_one(fake_moodle, configured):
-    "20 is a course module on the page and an instance, 30 is a course module off the page and an instance."
-    fake_moodle.add_course(101, 'Linear Algebra', [])
-    show_on_course_page(fake_moodle, (20, 'forum'))
-    add_forums(fake_moodle, (5, 20), (20, 30), (30, 40))
-    sync(*configured)
-    corrected = entries(configured)
-    store_instance_id(configured, 30, 20)
-    store_instance_id(configured, 40, 30)
-    assert ids_of(configured, 'Forum 30') == ids_of(configured, 'forum') == {20}
-
-    for _run in range(2):
-        assert_nothing_happens(fake_moodle, configured)
-        assert fake_moodle.calls_of(READING) == []
-        assert entries(configured) == corrected
-
-
-def test_entry_of_another_type_course_or_section_stays(fake_moodle, configured, forum):
-    sync(*configured)
-    corrected = entries(configured)
-    store_instance_id(configured, MODULE_ID, FORUM_ID)
-    copy = (
-        'INSERT INTO files (course_id, course_fullname, module_id, section_name, section_id, module_name,'
-        ' content_filepath, content_filename, content_fileurl, content_filesize, content_timemodified, module_modname,'
-        ' content_type, content_isexternalfile, saved_to, time_stamp, notified)'
-        " SELECT {course}, course_fullname, module_id, {section}, -1, 'other', content_filepath, 'other',"
-        " content_fileurl, content_filesize, content_timemodified, {modname}, content_type, 0, '', 0, 1"
-        ' FROM files WHERE file_id = 1;'
-    )
-    execute(configured, copy.format(course=102, section='section_name', modname='module_modname'))
-    execute(configured, copy.format(course='course_id', section='section_name', modname="'quiz'"))
-    # Moodle itself gives -1 to the section of stealth activities.
-    execute(configured, copy.format(course='course_id', section="''", modname='module_modname'))
-
-    preview(*configured)
-
-    assert entries(configured)[: len(corrected)] == corrected
-    assert ids_of(configured, 'other') == {FORUM_ID}
-
-
-def test_instance_id_that_moodle_names_twice_is_not_replaced(fake_moodle, configured, forum):
-    sync(*configured)
-    store_instance_id(configured, MODULE_ID, FORUM_ID)
-    old = entries(configured)
-    fake_moodle.ws[FORUMS] = [*fake_moodle.ws[FORUMS], {'id': FORUM_ID, 'course': 101, 'cmid': 777, 'name': 'Copy'}]
-
-    preview(*configured)
-
-    assert entries(configured) == old
-
-
-@pytest.mark.parametrize('instance_id', [None, 'abc', [1], 2**70, -1])
-def test_damaged_instance_id_does_not_stop_the_sync(fake_moodle, configured, forum, instance_id):
-    sync(*configured)
-    store_instance_id(configured, MODULE_ID, FORUM_ID)
-    fake_moodle.ws[FORUMS] = [{**fake_moodle.ws[FORUMS][0], 'id': instance_id}]
-
-    sync(*configured)
 
 
 def add_other_activities(site):
@@ -312,86 +207,131 @@ def add_other_activities(site):
     site.ws['mod_assign_get_assignments'] = {'courses': [{'id': 101, **site.ws['mod_assign_get_assignments']}]}
 
 
-def test_all_other_types_have_the_course_module_id_and_old_archives_get_it(fake_moodle, workdir):
+def changes_of(configured, run=sync):
+    changes, failed = run(*configured)
+    assert failed == []
+    return [
+        (file.module_modname, file.content_filename, file.modified, file.moved, file.deleted)
+        for file in changed_files(changes)
+    ]
+
+
+def test_all_other_types_have_the_course_module_id(fake_moodle, workdir):
     configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_books=True)
     fake_moodle.add_course(101, 'Linear Algebra', [])
     add_other_activities(fake_moodle)
     sync(*configured)
-    corrected = entries(configured)
+
     types = {row[0] for row in execute(configured, 'SELECT DISTINCT module_modname FROM files;')}
-    assert types >= {'assign', 'book', 'data', 'folder', 'lesson', 'page', 'quiz', 'workshop'}
-    module_ids = {row[0] for row in execute(configured, 'SELECT DISTINCT module_id FROM files;')}
-    assert module_ids == set(range(701, 709))
-    for module_id in module_ids:
-        store_instance_id(configured, module_id, 7)
-
+    assert types == {'assign', 'book', 'data', 'folder', 'lesson', 'page', 'quiz', 'workshop'}
+    assert {row[0] for row in execute(configured, 'SELECT DISTINCT module_id FROM files;')} == set(range(701, 709))
     assert_nothing_happens(fake_moodle, configured)
-    assert entries(configured) == corrected
 
 
-def old_skip_entry(file, module_id):
-    file.module_id = module_id
-    return always_skip_key(101, file)
-
-
-def test_always_skipped_file_of_an_old_archive_stays_skipped(fake_moodle, configured, forum, workdir):
-    [attachment] = [file for file in changed_files(preview(*configured)[0]) if file.content_filename == '2.pdf']
-    configured[0].set_property('always_skip_files', [old_skip_entry(attachment, FORUM_ID)])
-
-    for _run in range(2):
-        sync(*configured)
-        assert '2.pdf' not in names(workdir)
-        store_instance_id(configured, MODULE_ID, FORUM_ID)
-
-
-def test_skip_entry_that_another_forum_can_have_does_not_hide_a_file(fake_moodle, configured, workdir):
+def test_other_types_of_an_old_archive_save_only_their_texts_again_and_only_once(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_books=True)
     fake_moodle.add_course(101, 'Linear Algebra', [])
-    show_on_course_page(fake_moodle, (20, 'forum'))
-    add_forums(fake_moodle, (5, 20), (20, 30))
-    [intro] = [
-        file
-        for file in changed_files(preview(*configured)[0])
-        if file.module_id == 20 and file.content_filename == 'Forum intro'
+    add_other_activities(fake_moodle)
+    sync(*configured)
+    files_before = names(workdir)
+    for module_id in range(701, 709):
+        store_instance_id(configured, module_id, 7)
+    fake_moodle.downloads.clear()
+
+    changes = changes_of(configured)
+
+    new = [change for change in changes if not any(change[2:])]
+    assert len(new) == 8
+    assert all(name.endswith(' intro') for _, name, *_ in new)
+    # The files keep their place on disk and get a new entry.
+    assert [change for change in changes if change not in new] == [
+        (modname, 'notes.pdf', False, True, False) for modname, name, *_ in changes if name == 'notes.pdf'
     ]
-    configured[0].set_property('always_skip_files', [old_skip_entry(intro, 20)])
-
-    changes, _ = sync(*configured)
-
-    assert [file.module_id for file in changed_files(changes) if file.content_filename == 'Forum intro'] == [30]
+    assert fake_moodle.downloads == []
+    assert len(names(workdir)) == len(files_before) + 8
+    assert_nothing_happens(fake_moodle, configured)
 
 
-def test_course_that_excludes_the_old_section_id_still_gets_no_such_activity(fake_moodle, configured, forum, workdir):
-    configured[0].set_property('options_of_courses', {'101': {'excluded_sections': [-1]}})
+def make_page(site, instance_id, module_id, content):
+    file = {
+        'filename': 'notes.pdf',
+        'filepath': '/',
+        'filesize': len(content),
+        'timemodified': CREATED,
+        'fileurl': site.add_file(f'{module_id}/mod_page/intro/0/notes.pdf', content),
+    }
+    ids = {'id': instance_id, 'course': 101, 'coursemodule': module_id}
+    return {**ids, 'name': f'Page {module_id}', 'intro': '', 'introfiles': [file]}
+
+
+@pytest.mark.parametrize('content', [PDF, PDF + b'more'], ids=['same size', 'other size'])
+def test_entry_with_the_same_number_is_not_the_file_of_another_activity(fake_moodle, configured, workdir, content):
+    fake_moodle.add_course(101, 'Linear Algebra', [])
+    hidden, listed = make_page(fake_moodle, 20, 900, PDF), make_page(fake_moodle, 3, 20, content)
+    fake_moodle.ws['mod_page_get_pages_by_courses'] = {'pages': [hidden]}
+    sync(*configured)
+    store_instance_id(configured, 900, 20)
+    old = entries(configured)
+    fake_moodle.ws['mod_page_get_pages_by_courses'] = {'pages': [listed]}
+
+    assert changes_of(configured) == [('page', 'notes.pdf', False, False, False)]
+    assert entries(configured)[:1] == old
+    assert sorted(path.read_bytes() for path in workdir.rglob('*.pdf')) == sorted([PDF, content])
+    assert_nothing_happens(fake_moodle, configured)
+
+
+def test_unread_activity_does_not_cover_an_entry_with_the_same_number(fake_moodle, configured):
+    fake_moodle.add_course(101, 'Linear Algebra', [])
+    fake_moodle.ws['mod_page_get_pages_by_courses'] = {'pages': [make_page(fake_moodle, 20, 900, PDF)]}
+    sync(*configured)
+    store_instance_id(configured, 900, 20)
+    [course] = StateRecorder(*configured).get_stored_files()
+
+    assert not UnreadPart('page', 20, lambda _file: True).covers(course.files[0])
+    assert UnreadPart('page', 900, lambda _file: True).covers(replace_ids(course.files[0], 900))
+
+
+def replace_ids(file, module_id):
+    file.module_id, file.section_id = module_id, SECTION_ID_OFF_COURSE_PAGE
+    return file
+
+
+@pytest.mark.parametrize('name_of_section', ['', 'Week 1'])
+def test_section_id_of_moodle_does_not_mean_an_instance_id(fake_moodle, configured, forum, name_of_section):
+    "Moodle itself gives -1 to the section of stealth activities."
+    show_on_course_page(fake_moodle, (MODULE_ID, 'forum'))
+    fake_moodle.course_contents[101][0].update(id=-1, name=name_of_section)
+    sync(*configured)
+
+    [course] = StateRecorder(*configured).get_stored_files()
+    assert not any(file.has_instance_id for file in course.files)
+    assert_nothing_happens(fake_moodle, configured)
+
+
+@pytest.mark.parametrize('section_id', [-1, -3])
+def test_excluded_forum_is_not_read(fake_moodle, configured, forum, workdir, section_id):
+    configured[0].set_property('options_of_courses', {'101': {'excluded_sections': [section_id]}})
 
     sync(*configured)
 
     assert not list(workdir.rglob('*.pdf'))
+    assert fake_moodle.calls_of(LISTING) == []
 
 
-def test_unread_submission_of_an_old_archive_is_not_reported_as_deleted(fake_moodle, workdir):
-    configured = load_configured(workdir, fake_moodle, download_submissions=True)
-    fake_moodle.add_course(101, 'Linear Algebra', [])
-    fake_moodle.ws['mod_assign_get_assignments'] = {
-        'courses': [{'id': 101, 'assignments': [{'id': 2, 'cmid': 602, 'name': 'Task', 'intro': ''}]}]
-    }
-    fake_moodle.ws['mod_assign_get_submissions'] = {'assignments': []}
-    file = {
-        'filename': 'solution.pdf',
-        'filepath': '/',
-        'filesize': len(PDF),
-        'timemodified': CREATED,
-        'fileurl': fake_moodle.add_file('45/assignsubmission_file/submission_files/9/solution.pdf', PDF),
-    }
-    submission = {
-        'id': 9,
-        'timemodified': CREATED,
-        'plugins': [{'type': 'file', 'name': 'File', 'fileareas': [{'area': 'submission_files', 'files': [file]}]}],
-    }
-    fake_moodle.ws['mod_assign_get_submission_status'] = {'lastattempt': {'submission': submission}}
-    changes, _ = sync(*configured)
-    assert 'solution.pdf' in [file.content_filename for file in changed_files(changes)]
-    execute(configured, 'DROP TABLE remembered_answers;')
-    store_instance_id(configured, 602, 2)
-    fake_moodle.ws['mod_assign_get_submission_status'] = moodle_error('x', 'x')
+def test_text_does_not_multiply_if_an_older_version_ran_in_between(fake_moodle, configured, forum):
+    listed = fake_moodle.ws[FORUMS][0]
+    listed['intro'] = 'one'
+    sync(*configured)
+    execute(
+        configured,
+        'INSERT INTO files SELECT NULL, course_id, course_fullname, ?, section_name, module_name, content_filepath,'
+        ' content_filename, content_fileurl, content_filesize, content_timemodified, module_modname, content_type,'
+        ' content_isexternalfile, saved_to, hash, time_stamp, old_file_id, modified, moved, deleted, notified, -1'
+        " FROM files WHERE content_filename = 'Forum intro';",
+        FORUM_ID,
+    )
 
-    assert_nothing_happens(fake_moodle, configured)
+    for number in range(3):
+        listed['intro'] = f'text {number}'
+        assert changes_of(configured) == [('forum', 'Forum intro', True, False, False)]
+        assert_nothing_happens(fake_moodle, configured)

@@ -4,11 +4,10 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods import MoodleMod
 from moodle_dl.moodle.moodle_constants import (
     course_events_module_id,
-    course_events_section_id,
     moodle_event_footer,
     moodle_event_header,
 )
-from moodle_dl.types import Course, File
+from moodle_dl.types import SECTION_ID_OF_EVENTS, Course, File
 from moodle_dl.utils import PathTools as PT
 
 # TODO: should we use locale.setlocale(locale.LC_TIME, "") to set localized version of Date format
@@ -103,7 +102,7 @@ class CalendarMod(MoodleMod):
                 core_contents[course_id] = []
             core_contents[course_id].append(
                 {
-                    'id': course_events_section_id,
+                    'id': SECTION_ID_OF_EVENTS,
                     'name': 'Events',
                     'modules': [{'id': course_events_module_id, 'name': 'Events', 'modname': 'calendar'}],
                 }
