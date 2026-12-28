@@ -3,6 +3,7 @@ import contextlib
 import json
 import re
 import sqlite3
+import ssl
 import subprocess
 import sys
 from pathlib import Path
@@ -65,6 +66,17 @@ def fake_moodle(httpserver) -> FakeMoodle:
     site = FakeMoodle(base_url=httpserver.url_for('/'))
     httpserver.expect_request(re.compile('.*')).respond_with_handler(site.handle)
     return site
+
+
+@pytest.fixture
+def https_moodle():
+    "Its certificate is valid for 127.0.0.1, but nobody has signed it."
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(Path(__file__).parent / 'fixtures' / 'self_signed_localhost.pem')
+    with HTTPServer(host='127.0.0.1', port=0, ssl_context=context) as server:
+        site = FakeMoodle(base_url=server.url_for('/'))
+        server.expect_request(re.compile('.*')).respond_with_handler(site.handle)
+        yield site
 
 
 def make_opts(path: Path, *extra_args: str) -> MoodleDlOpts:

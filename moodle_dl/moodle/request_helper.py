@@ -341,6 +341,7 @@ class RequestHelper:
                 data=urllib.parse.urlencode(data),
                 headers=self.RQ_HEADER,
                 timeout=60,
+                hooks={'response': self._refuse_to_give_up_encryption},
             )
         except RequestException as error:
             raise ConnectionError(f"Connection error: {describe_error(error)}") from None
@@ -374,9 +375,23 @@ class RequestHelper:
             self.opts.skip_cert_verify, self.opts.allow_insecure_ssl, self.opts.use_all_ciphers
         )
         try:
-            return session.get(url, headers=self.RQ_HEADER, timeout=60, allow_redirects=allow_redirects)
+            return session.get(
+                url,
+                headers=self.RQ_HEADER,
+                timeout=60,
+                allow_redirects=allow_redirects,
+                hooks={'response': self._refuse_to_give_up_encryption},
+            )
         except RequestException as error:
             raise ConnectionError(f"Connection error: {describe_error(error)}") from None
+
+    @staticmethod
+    def _refuse_to_give_up_encryption(response: requests.Response, **_) -> None:
+        "Runs before a redirect is followed."
+        if response.is_redirect:
+            target = urllib.parse.urljoin(response.url, response.headers['Location'])
+            if response.url.startswith('https://') and urllib.parse.urlsplit(target).scheme == 'http':
+                raise UnencryptedMoodleError()
 
     @staticmethod
     def _check_response_code(response):
@@ -494,6 +509,16 @@ class NoWebServiceError(ConnectionError):
 
     def __init__(self):
         super().__init__('The Moodle Mobile API does not appear to be available at this time.')
+
+
+class UnencryptedMoodleError(ValueError):
+    "The user asked for https, and the server leads to http."
+
+    def __init__(self) -> None:
+        super().__init__(
+            'This login would go on without encryption, so others in the network could read it. If you accept that,'
+            ' enter the address with http:// in front.'
+        )
 
 
 class BusyMoodleError(ConnectionError):

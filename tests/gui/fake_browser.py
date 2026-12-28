@@ -8,6 +8,7 @@ class FakeWebLoginView(QWidget):
     answer_received = Signal(str)
     page_shown = Signal()
     login_not_offered = Signal()
+    unencrypted_page_refused = Signal()
 
     def __init__(self, web_login, accept_any_certificate, parent=None):
         super().__init__(parent)
@@ -23,4 +24,5 @@ class FakeWebLoginView(QWidget):
 
     def close_pages(self):
         self.is_open = False
+        self.web_login.end()
         self.deleteLater()

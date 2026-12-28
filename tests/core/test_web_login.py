@@ -11,11 +11,11 @@ from werkzeug import Response
 
 from moodle_dl.censoring import censor
 from moodle_dl.core import web_login
+from moodle_dl.core.login import log_in_with_password
 from moodle_dl.core.session import Session
 from moodle_dl.core.web_login import (
     NextStep,
     TypeOfLogin,
-    UnencryptedMoodleError,
     WebAnswerError,
     WebAnswerProblem,
     log_in_with_web_answer,
@@ -23,7 +23,12 @@ from moodle_dl.core.web_login import (
 )
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import NoWebServiceError, RequestHelper, RequestRejectedError
+from moodle_dl.moodle.request_helper import (
+    NoWebServiceError,
+    RequestHelper,
+    RequestRejectedError,
+    UnencryptedMoodleError,
+)
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN
 from tests.fake_web_login import PUBLIC_CONFIG, make_answer
 
@@ -128,6 +133,25 @@ def test_a_password_for_the_web_server_stays_in_the_address(session, fake_moodle
     assert login.site.url_base == address
 
 
+@pytest.mark.parametrize(
+    'typed', ['HTTPS://u:geheim@Moodle.invalid', 'https://u:geheim@moodle.invalid:443/login/index.php']
+)
+def test_the_password_for_the_web_server_also_stays_with_another_spelling(session, monkeypatch, typed):
+    monkeypatch.setattr(RequestHelper, 'fetch_public_config', lambda _client: {'wwwroot': 'https://moodle.invalid'})
+
+    login = start_web_login(session, MoodleService.parse_moodle_url(typed))
+
+    assert login.site.url_base == 'https://u:geheim@moodle.invalid/'
+
+
+def test_the_password_for_the_web_server_never_goes_to_another_host(session, monkeypatch):
+    monkeypatch.setattr(RequestHelper, 'fetch_public_config', lambda _client: {'wwwroot': 'https://other.invalid'})
+
+    login = start_web_login(session, MoodleService.parse_moodle_url('https://u:geheim@moodle.invalid'))
+
+    assert login.start_address.startswith('https://other.invalid/')
+
+
 def test_the_real_address_of_the_moodle_is_used(session, fake_moodle, other_name_of_the_moodle):
     login = start_web_login(session, MoodleService.parse_moodle_url(other_name_of_the_moodle))
 
@@ -155,12 +179,57 @@ def other_name_of_the_moodle(fake_moodle, monkeypatch):
     return other_name
 
 
-def test_https_is_never_given_up_silently(session, fake_moodle, monkeypatch):
+def test_a_moodle_that_knows_only_https_leads_to_its_home_page(session, monkeypatch):
+    def answer(client):
+        if client.url_base.startswith('http://'):
+            raise RequestRejectedError('Moved', 'redirecterrordetected')
+        return {'wwwroot': 'https://moodle.invalid'}
+
+    monkeypatch.setattr(RequestHelper, 'fetch_public_config', answer)
+    monkeypatch.setattr(RequestHelper, 'fetch_redirect', lambda *_: (303, 'https://moodle.invalid'))
+
+    login = start_web_login(session, MoodleService.parse_moodle_url('http://moodle.invalid'))
+
+    assert login.site.url_base == 'https://moodle.invalid/'
+
+
+@pytest.mark.parametrize('target', ['https://other.invalid/', 'https://moodle.invalid/start/', '/', 'javascript:x'])
+def test_other_redirects_do_not_name_the_moodle(session, monkeypatch, target):
+    def refuse(_client):
+        raise RequestRejectedError('Moved', 'redirecterrordetected')
+
+    monkeypatch.setattr(RequestHelper, 'fetch_public_config', refuse)
+    monkeypatch.setattr(RequestHelper, 'fetch_redirect', lambda *_: (303, target))
+
+    with pytest.raises(RequestRejectedError):
+        start_web_login(session, MoodleService.parse_moodle_url('https://moodle.invalid/moodle'))
+
+
+def test_https_is_never_given_up_silently(session, monkeypatch):
     public_config = {'wwwroot': 'http://moodle.invalid', 'typeoflogin': 2}
     monkeypatch.setattr(RequestHelper, 'fetch_public_config', lambda _client: public_config)
 
     with pytest.raises(UnencryptedMoodleError, match='without encryption'):
         start_web_login(session, MoodleService.parse_moodle_url('https://moodle.invalid'))
+    login = start_web_login(session, MoodleService.parse_moodle_url('http://moodle.invalid'))
+    assert login.may_be_unencrypted
+
+
+LOGINS_THAT_ASK_THE_MOODLE = {
+    'web page': (PUBLIC_CONFIG, start_web_login),
+    'password': ('/login/token.php', lambda session, site: log_in_with_password(session, site, 'student', 'geheim')),
+}
+
+
+@pytest.mark.parametrize(('page', 'log_in'), LOGINS_THAT_ASK_THE_MOODLE.values(), ids=LOGINS_THAT_ASK_THE_MOODLE)
+def test_a_redirect_to_http_is_not_followed(session, https_moodle, fake_moodle, page, log_in):
+    session.opts.skip_cert_verify = True
+    https_moodle.web_login.redirects[page] = fake_moodle.base_url.rstrip('/') + page
+
+    with pytest.raises(UnencryptedMoodleError):
+        log_in(session, MoodleService.parse_moodle_url(https_moodle.base_url))
+
+    assert fake_moodle.requests == []
 
 
 NOT_A_MOODLE = {
@@ -173,6 +242,7 @@ NOT_A_MOODLE = {
     'no data': [{'error': False}],
     'data of another type': [{'error': False, 'data': 'x'}],
     'an address that is none': [{'error': False, 'data': {'wwwroot': 'javascript:alert(1)'}}],
+    'an address that hides its host': [{'error': False, 'data': {'wwwroot': 'https://moodle.example@evil.invalid'}}],
     'an address of another type': [{'error': False, 'data': {'wwwroot': 7}}],
 }
 
@@ -188,8 +258,9 @@ def test_an_answer_that_is_not_of_a_moodle_is_told_apart(start, fake_moodle, ans
 
 
 @pytest.mark.parametrize('switch', ['enablewebservices', 'enablemobilewebservice'])
-def test_a_moodle_that_allows_no_apps_says_so_before_the_login(start, fake_moodle, switch):
-    with_config(fake_moodle, **{switch: 0})
+@pytest.mark.parametrize('off', [0, '0', False])
+def test_a_moodle_that_allows_no_apps_says_so_before_the_login(start, fake_moodle, switch, off):
+    with_config(fake_moodle, **{switch: off})
 
     with pytest.raises(NoWebServiceError):
         start()
@@ -207,30 +278,52 @@ def test_an_error_of_moodle_keeps_its_code(start, fake_moodle):
 
 # --- Steps of a browser ---
 
+LOGIN, HOME, MY, ELSEWHERE = 'login/index.php', '', 'my/', None
+WAIT, TO_LOGIN, TO_START = NextStep.WAIT, NextStep.OPEN_THE_LOGIN_PAGE, NextStep.OPEN_THE_START_AGAIN
+GIVE_UP, TRY_AT_LOGIN = NextStep.GIVE_UP, NextStep.GIVE_UP_AT_THE_LOGIN_PAGE
 
-def test_steps_with_the_default_settings_of_moodle(start):
+# The type of login, and what happens on each page. A star says that somebody is logged in there.
+WAYS_THROUGH_THE_PAGES = {
+    'default settings': (1, [(LAUNCH_PAGE, TO_LOGIN), (LOGIN, WAIT), (ELSEWHERE, WAIT)]),
+    'home page before the login': (
+        1,
+        [(LAUNCH_PAGE, TO_LOGIN), (LOGIN, WAIT), (HOME, WAIT), (LOGIN, WAIT), (HOME, WAIT), (LOGIN, WAIT)],
+    ),
+    'the start is opened again by hand': (1, [(LAUNCH_PAGE, TO_LOGIN), (LOGIN, WAIT), (LAUNCH_PAGE, TO_LOGIN)]),
+    'login that Moodle 4.1 forgets': (
+        1,
+        [
+            (LAUNCH_PAGE, TO_LOGIN),
+            (LOGIN, WAIT),
+            (MY, TO_START),
+            (LAUNCH_PAGE, TRY_AT_LOGIN),
+            (LOGIN, WAIT),
+            (MY, GIVE_UP),
+        ],
+    ),
+    'login that a plugin forgets': (2, [(LOGIN, WAIT), (ELSEWHERE, WAIT), (f'{HOME}*', TO_START), (LOGIN, WAIT)]),
+    'home page before the login of a university': (2, [(LOGIN, WAIT), (HOME, WAIT), (LOGIN, WAIT), (MY, TO_START)]),
+    'error of launch.php': (2, [(LAUNCH_PAGE, GIVE_UP)]),
+}
+
+
+@pytest.mark.parametrize(('type_of_login', 'way'), WAYS_THROUGH_THE_PAGES.values(), ids=WAYS_THROUGH_THE_PAGES)
+def test_way_through_the_pages(start, fake_moodle, type_of_login, way):
+    fake_moodle.web_login.type_of_login = type_of_login
     login = start()
 
-    pages = [LAUNCH_PAGE, 'login/index.php', None, LAUNCH_PAGE]
-    steps = [login.find_next_step(page) for page in pages]
+    steps = [login.find_next_step(page and page.rstrip('*'), (page or '').endswith('*')) for page, _ in way]
 
-    assert steps == [NextStep.OPEN_THE_LOGIN_PAGE, NextStep.WAIT, NextStep.WAIT, NextStep.GIVE_UP]
+    assert steps == [step for _, step in way]
 
 
-@pytest.mark.parametrize('home', ['', 'my/', 'my/courses.php'])
-def test_a_login_that_forgets_its_target_is_led_back_once(start, fake_moodle, home):
-    fake_moodle.web_login.type_of_login = 2
+def test_a_login_that_leads_in_a_circle_ends(start):
     login = start()
 
-    steps = [login.find_next_step(page) for page in (None, home, home)]
+    steps = [login.find_next_step(LAUNCH_PAGE, False) for _ in range(30)]
 
-    assert steps == [NextStep.WAIT, NextStep.OPEN_THE_START_AGAIN, NextStep.GIVE_UP]
-
-
-def test_an_error_of_a_moodle_with_web_login_is_the_end(start, fake_moodle):
-    fake_moodle.web_login.type_of_login = 2
-
-    assert start().find_next_step(LAUNCH_PAGE) is NextStep.GIVE_UP
+    assert steps[0] is TO_LOGIN
+    assert set(steps[10:]) == {GIVE_UP}
 
 
 # --- Answers ---

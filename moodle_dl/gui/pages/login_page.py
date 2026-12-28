@@ -33,7 +33,12 @@ from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, button, field, 
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import LoginWorker, SSOTokenWorker, StartWebLoginWorker
+from moodle_dl.gui.workers import (
+    LoginWorker,
+    SSOTokenWorker,
+    StartWebLoginWorker,
+    explain_missing_encryption,
+)
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
 
@@ -55,7 +60,6 @@ class LoginPage(QWidget):
         self.config = config
         self.opts = opts
         self._workers = WorkerSlot(self)
-        self._web_login: WebLogin | None = None
         self._web_view: QWidget | None = None
 
         self._setup_ui()
@@ -477,12 +481,12 @@ class LoginPage(QWidget):
     def _open_browser(self, web_login: WebLogin) -> None:
         self._show_opening_browser(False)
         self._close_web_view()
-        self._web_login = web_login
         view = WebLoginView(web_login, self.opts.skip_cert_verify)
         view.set_accessible_name(self.tr('Login page of your university'))
         view.answer_received.connect(self._on_answer_received)
         view.page_shown.connect(self._explain_browser)
         view.login_not_offered.connect(self._on_login_not_offered)
+        view.unencrypted_page_refused.connect(self._on_unencrypted_page_refused)
         self._web_view = view
         self._place_of_the_web_view.addWidget(view)
         self.browser_message.show_text(self.tr('The login page is loading...'), 'info')
@@ -504,12 +508,15 @@ class LoginPage(QWidget):
             'warning',
         )
 
+    def _on_unencrypted_page_refused(self) -> None:
+        self.browser_message.show_text(explain_missing_encryption(), 'error')
+
     def _on_answer_received(self, answer: str) -> None:
         self.browser_message.show_text(self.tr('Logged in. Moodle-DL checks the answer...'), 'info')
         # The tokens are about to be saved, so there is no way back any more.
         self.sso_back_btn.setEnabled(False)
         self._workers.start(
-            SSOTokenWorker(self.config, self.opts, self._web_login, answer),
+            SSOTokenWorker(self.config, self.opts, self._web_view.web_login, answer),
             {
                 'login_successful': self._on_sso_login_success,
                 'login_failed': self._on_sso_login_failed,
@@ -529,7 +536,6 @@ class LoginPage(QWidget):
     def _close_web_view(self) -> None:
         if self._web_view is None:
             return
-        self._web_login.end()
         self._place_of_the_web_view.removeWidget(self._web_view)
         self._web_view.close_pages()
         self._web_view = None

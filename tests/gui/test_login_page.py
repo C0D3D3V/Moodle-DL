@@ -12,7 +12,7 @@ from moodle_dl.gui.pages import login_page  # noqa: E402
 from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
 from tests.conftest import make_opts  # noqa: E402
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN  # noqa: E402
-from tests.fake_web_login import make_answer  # noqa: E402
+from tests.fake_web_login import PUBLIC_CONFIG, make_answer  # noqa: E402
 from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 
@@ -128,6 +128,34 @@ def test_the_browser_says_what_happens(page, browser):
 
     beginnings = ('The login page is loading', 'Log in on the page of your university', 'The page did not load')
     assert [text.startswith(start) for text, start in zip(shown, beginnings, strict=True)] == [True] * 3
+
+
+def test_a_page_without_encryption_is_explained(page, browser):
+    browser.unencrypted_page_refused.emit()
+
+    assert page.browser_message.text().startswith('This login would go on without encryption')
+    assert page.sso_back_btn.isEnabled()
+    shot(page, 'login-web-page-unencrypted')
+
+
+@pytest.mark.parametrize('method', ['sso', 'normal'])
+def test_a_moodle_that_leads_to_http_is_explained_in_the_language_of_the_user(
+    page, german, qtbot, https_moodle, fake_moodle, method
+):
+    page.opts.skip_cert_verify = True
+    for address in (PUBLIC_CONFIG, '/login/token.php'):
+        https_moodle.web_login.redirects[address] = fake_moodle.base_url.rstrip('/') + address
+    page.url_input.setText(https_moodle.base_url)
+    page.username_input.setText('student')
+    page.password_input.setText(PASSWORD)
+    page.login_methods[method].radio.click()
+
+    with qtbot.waitSignal(page.login_failed, timeout=WAIT_MS):
+        page._on_return_pressed()
+
+    message = page.sso_status if method == 'sso' else page.normal_status
+    assert 'ohne Verschl\u00fcsselung' in message.text()
+    assert fake_moodle.requests == []
 
 
 def test_opening_twice_starts_one_login(page, qtbot, fake_moodle):

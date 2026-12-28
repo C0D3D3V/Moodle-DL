@@ -1,7 +1,7 @@
 """
 The login page of Moodle-DL with its real browser, in a process of its own: a browser that can not start ends its
-whole process. The arguments are the folder, the address of the Moodle, and options of moodle-dl. A user who types
-into the pages is played by JavaScript.
+whole process. The arguments are the folder, the address of the Moodle, name and password, and options of moodle-dl.
+JavaScript plays the user, who first visits the addresses in VISITS (a JSON list), and then types.
 """
 
 import json
@@ -50,15 +50,19 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
     page.url_input.setText(address)
     page.login_methods['sso'].radio.click()
 
-    saves_on_disk = []
+    report = {}
+    visits = json.loads(os.environ.get('VISITS', '[]'))
 
     def end(result: str, status: int) -> None:
-        print(json.dumps({'result': result, 'saves_on_disk': saves_on_disk}), flush=True)
+        print(json.dumps(report | {'result': result}), flush=True)
         page.cleanup()
         # The browser is deleted by the event loop.
         QTimer.singleShot(0, lambda: app.exit(status))
 
-    def type_name_and_password() -> None:
+    def play_the_user() -> None:
+        if visits:
+            page._web_view._page.runJavaScript(f'location.href = {json.dumps(visits.pop(0))}')
+            return
         # Moodle still sends requests when the page is there, and a login beside them loses its session.
         pause = int(os.environ.get('PAUSE_BEFORE_TYPING_MS', '0'))
         script = LOG_IN % f'{json.dumps(user)}, {json.dumps(password)}'
@@ -68,8 +72,11 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
 
     def open_browser_and_listen(web_login) -> None:
         open_browser(web_login)
-        saves_on_disk.append(not page._web_view._profile.isOffTheRecord())
-        page._web_view.page_shown.connect(type_name_and_password)
+        browser_page = page._web_view._page
+        report['saves_on_disk'] = not browser_page.profile().isOffTheRecord()
+        report['unknown_schemes'] = browser_page.settings().unknownUrlSchemePolicy().name
+        page._web_view.page_shown.connect(play_the_user)
+        page._web_view.unencrypted_page_refused.connect(lambda: end('unencrypted', 6))
         page._web_view.login_not_offered.connect(lambda: end('not offered', 3))
 
     page._open_browser = open_browser_and_listen

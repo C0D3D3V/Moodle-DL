@@ -867,6 +867,13 @@
     </message>
 </context>
 <context>
+    <name>Login</name>
+    <message>
+        <source>This login would go on without encryption, so others in the network could read it. If you accept that, enter the address with http:// in front.</source>
+        <translation>Diese Anmeldung würde ohne Verschlüsselung weitergehen, also könnten andere im Netzwerk sie mitlesen. Wenn du das in Kauf nimmst, gib die Adresse mit http:// davor ein.</translation>
+    </message>
+</context>
+<context>
     <name>LoginPage</name>
     <message>
         <source>Log in to Moodle</source>

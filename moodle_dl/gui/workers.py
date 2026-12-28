@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable
 from typing import ClassVar
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QCoreApplication, QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
@@ -23,7 +23,7 @@ from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.moodle.request_helper import RequestRejectedError, UnencryptedMoodleError
 from moodle_dl.types import MoodleDlOpts, MoodleURL, TaskState
 
 
@@ -101,6 +101,14 @@ class AsyncWorker(QThread):
         raise NotImplementedError
 
 
+def explain_missing_encryption() -> str:
+    return QCoreApplication.translate(
+        'Login',
+        'This login would go on without encryption, so others in the network could read it. If you accept that, enter'
+        ' the address with http:// in front.',
+    )
+
+
 class _WorkerOfALogin(AsyncWorker):
     "Asks an address that is perhaps no Moodle, and tells the kinds of failures apart."
 
@@ -120,6 +128,8 @@ class _WorkerOfALogin(AsyncWorker):
             self.apps_refused.emit(describe_error(error))
         elif kind is LoginFailureKind.MOODLE_PROBLEM:
             self.moodle_has_problem.emit(describe_error(error))
+        elif isinstance(error, UnencryptedMoodleError):
+            self.login_failed.emit(explain_missing_encryption())
         elif isinstance(error, (RequestRejectedError, RuntimeError, ValueError)):
             self.login_failed.emit(describe_error(error))
         else:

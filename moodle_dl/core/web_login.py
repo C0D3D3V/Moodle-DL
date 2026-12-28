@@ -12,21 +12,29 @@ import secrets
 from enum import Enum, IntEnum, auto
 from http import HTTPStatus
 from typing import Any
-from urllib.parse import unquote, urlencode, urljoin
+from urllib.parse import unquote, urlencode, urljoin, urlsplit
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.core.login import save_login
 from moodle_dl.core.session import Session
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import NoWebServiceError, RequestHelper, RequestRejectedError
+from moodle_dl.moodle.request_helper import (
+    NoWebServiceError,
+    RequestHelper,
+    RequestRejectedError,
+    UnencryptedMoodleError,
+)
 from moodle_dl.types import MoodleURL
 
 LOGIN_PAGE = 'login/index.php'
 _LAUNCH_PAGE = 'admin/tool/mobile/launch.php'
 # Sites can rename the folder `admin`.
 _LAUNCH_PAGE_OF_A_SITE = re.compile(r'[\w.-]+(/[\w.-]+)*/tool/mobile/launch\.php')
-# Where Moodle leads to after a login that has lost its target.
-_HOME_PAGES = frozenset({'', 'index.php', 'my/', 'my/index.php', 'my/courses.php'})
+# Where Moodle leads to after a login that has lost its target. The second ones are shown only after a login.
+_HOME_PAGES = frozenset({'', 'index.php'})
+_HOME_PAGES_OF_USERS = frozenset({'my/', 'my/index.php', 'my/courses.php'})
+# Otherwise a login that leads in a circle would never end.
+_MOST_STEPS = 8
 _PASSPORT_BYTES = 16
 _ANSWER = re.compile(r'[a-z][a-z0-9+.-]*://token=(?P<coded>[a-z0-9+/]+={0,2})/?(#.*)?', re.IGNORECASE)
 _TOKEN = re.compile(r'[A-Za-z0-9]{32}')
@@ -53,14 +61,6 @@ class WebAnswerError(ValueError):
         self.problem = problem
 
 
-class UnencryptedMoodleError(ValueError):
-    def __init__(self) -> None:
-        super().__init__(
-            'This Moodle works only without encryption, so others in the network can read your login. If you accept'
-            ' that, enter its address with http:// in front.'
-        )
-
-
 class TypeOfLogin(IntEnum):
     "The setting typeoflogin of the Moodle, which says how the Moodle app logs in"
 
@@ -74,6 +74,8 @@ class NextStep(Enum):
     WAIT = auto()
     OPEN_THE_LOGIN_PAGE = auto()
     OPEN_THE_START_AGAIN = auto()
+    # The user can try it once more there, but it will probably not work.
+    GIVE_UP_AT_THE_LOGIN_PAGE = auto()
     GIVE_UP = auto()
 
 
@@ -83,14 +85,23 @@ class WebLogin:
     several times.
     """
 
-    def __init__(self, site: MoodleURL, wwwroot: str, launch_page: str, type_of_login: TypeOfLogin):
+    def __init__(
+        self,
+        site: MoodleURL,
+        wwwroot: str,
+        launch_page: str,
+        type_of_login: TypeOfLogin,
+        may_be_unencrypted: bool = False,
+    ):
         """
         @param wwwroot: The address of the Moodle as it knows it, which is a part of its signature
         @param launch_page: Below the address of the site
+        @param may_be_unencrypted: The user typed http, so pages without encryption can be opened.
         """
         self.site = site
         self.type_of_login = type_of_login
         self.launch_page = launch_page
+        self.may_be_unencrypted = may_be_unencrypted
         self.login_address = site.url_base + LOGIN_PAGE
         self._passport = secrets.token_hex(_PASSPORT_BYTES)
         register_secret(self._passport)
@@ -107,7 +118,7 @@ class WebLogin:
             for scheme in ('https://', 'http://')
         }
         self._has_ended = False
-        self._was_login_page_opened = False
+        self._steps = 0
         self._was_start_opened_again = False
 
     @property
@@ -119,18 +130,28 @@ class WebLogin:
         "After a success, or if the user gives up. No answer fits any more."
         self._has_ended = True
 
-    def find_next_step(self, page: str | None) -> NextStep:
+    def find_next_step(self, page: str | None, is_logged_in: bool) -> NextStep:
         """
-        What a browser does that shows a page without an answer
+        What a browser does that shows a page without an answer. As long as nobody is logged in, the user can move
+        freely on the pages of the Moodle.
         @param page: Its path below the address of the site. None for a page of another site
+        @param is_logged_in: The page offers to log out.
         """
+        step = self._choose_next_step(page, is_logged_in or page in _HOME_PAGES_OF_USERS)
+        if step in (NextStep.WAIT, NextStep.GIVE_UP):
+            return step
+        self._steps += 1
+        return step if self._steps <= _MOST_STEPS else NextStep.GIVE_UP
+
+    def _choose_next_step(self, page: str | None, is_logged_in: bool) -> NextStep:
         if page == self.launch_page:
-            if self.shows_an_error_first and not self._was_login_page_opened:
-                # Since Moodle 4.3 this error leaves a cookie, and the login page leads back to launch.php.
-                self._was_login_page_opened = True
-                return NextStep.OPEN_THE_LOGIN_PAGE
-            return NextStep.GIVE_UP
-        if page in _HOME_PAGES:
+            if not self.shows_an_error_first:
+                return NextStep.GIVE_UP
+            # Since Moodle 4.3 this error leaves a cookie, and a login on any page then leads back to launch.php.
+            if self._was_start_opened_again:
+                return NextStep.GIVE_UP_AT_THE_LOGIN_PAGE
+            return NextStep.OPEN_THE_LOGIN_PAGE
+        if is_logged_in and page in _HOME_PAGES | _HOME_PAGES_OF_USERS:
             if self._was_start_opened_again:
                 return NextStep.GIVE_UP
             self._was_start_opened_again = True
@@ -177,26 +198,43 @@ def start_web_login(session: Session, site: MoodleURL) -> WebLogin:
     if not isinstance(site, MoodleURL):
         raise ValueError('site must be a MoodleURL')
     config = _fetch_public_config(session, site)
-    if not config.get('enablewebservices', 1) or not config.get('enablemobilewebservice', 1):
+    if any(str(config.get(switch, 1)) in ('0', 'False') for switch in ('enablewebservices', 'enablemobilewebservice')):
         raise NoWebServiceError()
     wwwroot = config.get('httpswwwroot') or config.get('wwwroot')
-    if not isinstance(wwwroot, str):
+    real_site = _parse_address_of_a_server(wwwroot) if isinstance(wwwroot, str) else None
+    if real_site is None:
         raise NoWebServiceError()
-    try:
-        real_site = MoodleService.parse_moodle_url(wwwroot)
-    except ValueError:
-        raise NoWebServiceError() from None
     if real_site.use_http and not site.use_http:
         raise UnencryptedMoodleError()
-    if real_site.url_for_links == site.url_for_links:
-        # It can have a user name and a password for the web server.
-        real_site = site
     return WebLogin(
-        real_site,
+        _keep_password_of_the_web_server(site, real_site),
         wwwroot.rstrip('/'),
         _find_launch_page(config.get('launchurl'), wwwroot),
         _read_type_of_login(config.get('typeoflogin')),
+        may_be_unencrypted=site.use_http,
     )
+
+
+def _parse_address_of_a_server(address: str) -> MoodleURL | None:
+    "None also with a user name, because https://moodle.example@evil.example looks like the first one."
+    try:
+        site = MoodleService.parse_moodle_url(address)
+    except ValueError:
+        return None
+    return None if '@' in site.domain else site
+
+
+def _keep_password_of_the_web_server(typed: MoodleURL, real: MoodleURL) -> MoodleURL:
+    user, at_sign, _ = typed.domain.rpartition('@')
+    if not at_sign or _host_and_port(typed) != _host_and_port(real):
+        return real
+    return MoodleURL(real.use_http, f'{user}@{real.domain}', real.path)
+
+
+def _host_and_port(site: MoodleURL) -> tuple[str | None, int | None]:
+    "@return: The port is None if it is the one of the scheme."
+    parts = urlsplit(site.url_base)
+    return parts.hostname, None if parts.port == (80 if site.use_http else 443) else parts.port
 
 
 def _read_type_of_login(value: Any) -> TypeOfLogin:
@@ -229,15 +267,14 @@ def _fetch_public_config(session: Session, site: MoodleURL) -> dict[str, Any]:
 def _find_real_site(client: RequestHelper, site: MoodleURL) -> MoodleURL | None:
     status, location = client.fetch_redirect(LOGIN_PAGE)
     address = urljoin(site.url_base + LOGIN_PAGE, location)
-    if status == HTTPStatus.OK or not address.endswith('/' + LOGIN_PAGE):
+    if status == HTTPStatus.OK:
         return None
-    try:
-        real_site = MoodleService.parse_moodle_url(address.removesuffix(LOGIN_PAGE))
-    except ValueError:
+    real_site = _parse_address_of_a_server(address.removesuffix(LOGIN_PAGE))
+    if real_site is None:
         return None
-    if real_site.use_http and not site.use_http:
-        raise UnencryptedMoodleError()
-    return real_site
+    # If only the scheme is wrong, Moodle leads to its home page. Every other page can belong to something else.
+    has_only_another_scheme = (_host_and_port(real_site), real_site.path) == (_host_and_port(site), site.path)
+    return real_site if address.endswith('/' + LOGIN_PAGE) or has_only_another_scheme else None
 
 
 def log_in_with_web_answer(session: Session, web_login: WebLogin, answer: str) -> None:
