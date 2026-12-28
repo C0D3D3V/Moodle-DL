@@ -11,6 +11,7 @@ from werkzeug import Response
 from moodle_dl.failures import RunFailureKind, classify_failed_run, describe_for_a_bug_report
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import MoodleURL
+from tests.conftest import call_async
 from tests.fake_moodle import TOKEN, moodle_error
 
 COOKIE = 'abcdef0123456789abcdef'
@@ -33,7 +34,7 @@ def fail(request, fake_moodle, configured, monkeypatch):
             if request.param == 'sync':
                 client.post(CONTENTS)
             else:
-                asyncio.run(client.async_post(CONTENTS))
+                asyncio.run(call_async(client, CONTENTS))
         return failure.value
 
     return call

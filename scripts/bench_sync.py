@@ -32,7 +32,7 @@ from pathlib import Path
 
 import yt_dlp
 from werkzeug import Request, Response
-from werkzeug.serving import WSGIRequestHandler, make_server
+from werkzeug.serving import make_server
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -42,6 +42,7 @@ from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
 from moodle_dl.moodle.moodle_service import MoodleService  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import FakeMoodle, resource_module, section  # noqa: E402
+from tests.keep_alive import KeepAliveRequestHandler  # noqa: E402
 
 MODULES_PER_SECTION = 8
 DISCUSSIONS_PER_FORUM = 2
@@ -221,9 +222,7 @@ def install_mod_answers(site: FakeMoodle, scenario: Scenario) -> None:
     site.ws['mod_assign_get_submission_status'] = submission_status
 
 
-class KeepAliveRequestHandler(WSGIRequestHandler):
-    protocol_version = 'HTTP/1.1'
-
+class SilentRequestHandler(KeepAliveRequestHandler):
     def log_request(self, *args, **kwargs):
         pass
 
@@ -297,10 +296,10 @@ def serve_fake_site(settings: dict, ready) -> None:
         latency_seconds=settings['latency_ms'] / 1000, handshake_seconds=settings['handshake_ms'] / 1000
     )
     try:
-        server = make_server('::', 0, counter, threaded=True, request_handler=KeepAliveRequestHandler)
+        server = make_server('::', 0, counter, threaded=True, request_handler=SilentRequestHandler)
         external_host = 'localhost'
     except OSError:
-        server = make_server('127.0.0.1', 0, counter, threaded=True, request_handler=KeepAliveRequestHandler)
+        server = make_server('127.0.0.1', 0, counter, threaded=True, request_handler=SilentRequestHandler)
         external_host = '127.0.0.1'
     base_url = f'http://127.0.0.1:{server.server_port}/'
     counter.site = FakeMoodle(base_url=base_url)

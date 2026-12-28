@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import os
-import sys
 import urllib
 from email.utils import parsedate_to_datetime
 from http import HTTPStatus
@@ -16,6 +15,7 @@ from requests.exceptions import RequestException
 from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_address, describe_answer, describe_error
+from moodle_dl.http_connections import HttpConnections, broke_connection
 from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
@@ -71,6 +71,8 @@ class RequestHelper:
         # Semaphore for async requests
         # Keep in mind Semaphore needs to be initialized in the same async loop as it is used
         self.semaphore = asyncio.Semaphore(opts.max_parallel_api_calls)
+        # Must be open during async requests. The blocking ones do not use them.
+        self.connections = HttpConnections(opts.max_parallel_api_calls, opts)
 
         self.log_responses_to = None
         if opts.log_responses:
@@ -179,23 +181,19 @@ class RequestHelper:
         data = self._get_POST_DATA(function, self.token, data)
         data_urlencoded = self.recursive_urlencode(data)
         url = self._get_REST_POST_URL(self.url_base, function)
-        ssl_context = SslHelper.get_ssl_context(
-            self.opts.skip_cert_verify, self.opts.allow_insecure_ssl, self.opts.use_all_ciphers
-        )
 
         error_ctr = 0
-        connector = aiohttp.TCPConnector(
-            resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
-        )
-        async with self.semaphore, aiohttp.ClientSession(connector=connector) as session:
+        needs_new_connection = False
+        async with self.connections.open_session() as session, self.semaphore:
             while error_ctr < self.MAX_RETRIES:
                 try:
-                    async with session.post(
+                    async with session.request(
+                        'POST',
                         url,
+                        on_new_connection=needs_new_connection,
                         data=data_urlencoded,
                         headers=self.RQ_HEADER,
                         timeout=timeout,
-                        ssl=ssl_context,
                         raise_for_status=True,
                     ) as resp:
                         resp_json = replace_lone_surrogates(await resp.json())
@@ -216,6 +214,7 @@ class RequestHelper:
                         raise BadStatusError(req_err.status, url) from None
 
                     error_ctr += 1
+                    needs_new_connection = broke_connection(req_err)
                     if error_ctr < self.MAX_RETRIES:
                         logging.debug(
                             "The %sth connection error occurred, retrying. %s", error_ctr, describe_error(req_err)

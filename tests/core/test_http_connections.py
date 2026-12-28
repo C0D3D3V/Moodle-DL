@@ -1,12 +1,14 @@
 import asyncio
 import contextlib
+import gzip
 import time
+from pathlib import Path
 
 import aiohttp
 import pytest
 
 from moodle_dl.http_connections import HttpConnections, broke_connection
-from moodle_dl.utils import SslHelper
+from tests.conftest import make_opts
 
 HEAD = b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n'
 OK = HEAD + b'\r\nok'
@@ -59,7 +61,7 @@ class RawServer:
 
 
 def connect(max_per_host=5) -> HttpConnections:
-    return HttpConnections(max_per_host, SslHelper.get_ssl_context(False, False, False))
+    return HttpConnections(max_per_host, make_opts(Path.cwd()))
 
 
 async def fetch(connections, url, method='POST', **options) -> bytes:
@@ -260,6 +262,21 @@ def test_cookies_of_a_session_do_not_reach_another_one():
     run_with(server, work)
 
     assert ['secret' in request for request in server.requests] == [False, True, False]
+    assert server.connections == 1
+
+
+def test_compressed_answers():
+    content = gzip.compress(b'long text ' * 1000)
+
+    async def answer(_server, _connection, _number):
+        return b'HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n' % len(content) + content
+
+    server = RawServer(answer)
+
+    async def work(connections):
+        return [await fetch(connections, server.url) for _ in range(2)]
+
+    assert run_with(server, work) == [b'long text ' * 1000] * 2
     assert server.connections == 1
 
 

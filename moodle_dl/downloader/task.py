@@ -7,7 +7,6 @@ import os
 import posixpath
 import re
 import shutil
-import sys
 import threading
 import time
 import urllib
@@ -38,6 +37,7 @@ from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.error_text import describe_error_with_type, describe_traceback
+from moodle_dl.http_connections import HttpConnections, HttpSession, broke_connection
 from moodle_dl.moodle.error_answers import (
     MoodleErrorAnswer,
     check_address_of_answer,
@@ -64,7 +64,6 @@ from moodle_dl.types import (
 from moodle_dl.utils import (
     LINK_TEMPLATES,
     MoodleDLCookieJar,
-    SslHelper,
     Timer,
     convert_to_aiohttp_cookie_jar,
     format_bytes,
@@ -112,6 +111,7 @@ class Task:
         thread_pool: ThreadPoolExecutor,
         callback: Callable[[], None],
         stored_paths: StoredPaths,
+        connections: HttpConnections,
     ):
         self.task_id = task_id
         self.file = file
@@ -119,6 +119,7 @@ class Task:
         self.opts = options
         self.thread_pool = thread_pool
         self.callback = callback
+        self._connections = connections
 
         self.destination = self.gen_path(options.download_path, course, file)
         self.filename = PT.to_valid_name(self.file.content_filename, is_file=True)
@@ -465,14 +466,11 @@ class Task:
         Do a Head request to collect some information about the URL
         @return: If download should be aborted then None; else HeadInfo
         """
-        ssl_context = SslHelper.get_ssl_context(
-            self.opts.global_opts.skip_cert_verify,
-            self.opts.global_opts.allow_insecure_ssl,
-            self.opts.global_opts.use_all_ciphers,
-        )
-        async with self._open_client_session() as session:
+        async with self._open_session() as session:
             try:
-                async with session.request("HEAD", dl_url, headers=self.RQ_HEADER, ssl=ssl_context, timeout=20) as resp:
+                async with session.request(
+                    "HEAD", dl_url, headers=self.RQ_HEADER, timeout=20, raise_for_status=True
+                ) as resp:
                     if resp.url != dl_url:
                         if resp.history and len(resp.history) > 0:
                             logging.debug('[%d] URL was %s time(s) redirected', self.task_id, len(resp.history))
@@ -1132,27 +1130,20 @@ class Task:
             self.opts.moodle_url, sends_cookies_to, mod if mod in self.opts.view_logging_mods else None
         )
 
-    def _open_client_session(self) -> aiohttp.ClientSession:
+    def _open_session(self) -> contextlib.AbstractAsyncContextManager[HttpSession]:
         cookie_jar = self.get_cookie_jar()
 
         def sends_cookies_to(url: str) -> bool:
             return cookie_jar is not None and bool(cookie_jar.filter_cookies(URL(url)))
 
-        return aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(
-                resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
-            ),
-            cookie_jar=cookie_jar,
-            raise_for_status=True,
-            trace_configs=[trace_config_of_guard(self._page_guard(sends_cookies_to))],
-        )
+        return self._connections.open_session(cookie_jar, [trace_config_of_guard(self._page_guard(sends_cookies_to))])
 
-    async def check_range_download_opt(self, url, session):
+    async def check_range_download_opt(self, url: str, session: HttpSession) -> bool:
         try:
             headers = self.RQ_HEADER.copy()
             headers['Range'] = 'bytes=0-4'
-            resp = await session.request("GET", url, headers=headers)
-            return resp.headers.get('Content-Range') is not None and resp.status == 206
+            async with session.request("GET", url, on_new_connection=True, headers=headers) as resp:
+                return resp.headers.get('Content-Range') is not None and resp.status == 206
         except Exception as err:
             logging.debug("Failed to check if download can be continued on fail: %s", err)
         return False
@@ -1185,14 +1176,10 @@ class Task:
         first_headers = {}
         file_obj = None
         headers = self.RQ_HEADER.copy()
-        ssl_context = SslHelper.get_ssl_context(
-            self.opts.global_opts.skip_cert_verify,
-            self.opts.global_opts.allow_insecure_ssl,
-            self.opts.global_opts.use_all_ciphers,
-        )
+        needs_new_connection = False
         with Timer() as watch:
             # Closes the file on every way out, because Windows does not delete an open file.
-            async with self._open_client_session() as session, contextlib.AsyncExitStack() as open_files:
+            async with self._open_session() as session, contextlib.AsyncExitStack() as open_files:
                 while done_tries < self.MAX_DL_RETRIES:
                     try:
                         if done_tries > 0:
@@ -1211,10 +1198,9 @@ class Task:
                         async with session.request(
                             "GET",
                             dl_url,
+                            on_new_connection=needs_new_connection,
                             headers=headers,
-                            ssl=ssl_context,
                             timeout=timeout,
-                            raise_for_status=False,
                         ) as resp:
                             if resp.status not in self.RETRYABLE_STATUSES:
                                 await check_status_of_answer(resp, self.opts.moodle_url)
@@ -1283,6 +1269,7 @@ class Task:
                             can_continue_on_fail = await self.check_range_download_opt(dl_url, session)
 
                         done_tries += 1
+                        needs_new_connection = broke_connection(err)
                         if (
                             (not can_continue_on_fail and total_bytes_received > 0)
                             or isinstance(err, ContentRangeError)

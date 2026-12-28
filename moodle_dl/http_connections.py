@@ -1,12 +1,14 @@
 import asyncio
 import contextlib
 import logging
-import ssl
 import sys
 from collections.abc import AsyncIterator, Sequence
 from types import SimpleNamespace
 
 import aiohttp
+
+from moodle_dl.types import MoodleDlOpts
+from moodle_dl.utils import SslHelper
 
 
 class HttpConnections:
@@ -21,12 +23,12 @@ class HttpConnections:
     # A connection can be dead without notice, for example after the computer slept. Then nothing ever arrives.
     MAX_SECONDS_FOR_ANSWER = 60
 
-    def __init__(self, max_per_host: int, ssl_context: ssl.SSLContext):
+    def __init__(self, max_per_host: int, opts: MoodleDlOpts):
         "@param max_per_host: At least the number of requests that run at the same time. Further ones wait"
         if max_per_host < 1:
             raise ValueError(f'max_per_host must be at least 1, not {max_per_host}')
         self._max_per_host = max_per_host
-        self._ssl_context = ssl_context
+        self._opts = opts
         self._kept: aiohttp.TCPConnector | None = None
         self._new: aiohttp.TCPConnector | None = None
         self._open_connectors = contextlib.AsyncExitStack()
@@ -37,7 +39,10 @@ class HttpConnections:
             raise RuntimeError('The connections are already open')
         resolver = aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
         self._open_connectors.push_async_callback(resolver.close)
-        options = {'resolver': resolver, 'ssl': self._ssl_context, 'limit': 0, 'limit_per_host': self._max_per_host}
+        ssl_context = SslHelper.get_ssl_context(
+            self._opts.skip_cert_verify, self._opts.allow_insecure_ssl, self._opts.use_all_ciphers
+        )
+        options = {'resolver': resolver, 'ssl': ssl_context, 'limit': 0, 'limit_per_host': self._max_per_host}
         self._kept = await self._open_connectors.enter_async_context(
             aiohttp.TCPConnector(keepalive_timeout=self.MAX_UNUSED_SECONDS, **options)
         )

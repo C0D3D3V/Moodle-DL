@@ -137,8 +137,9 @@ async def cancel_download(config, opts, when):
     download = asyncio.create_task(service.real_run())
     while not when(service):
         await asyncio.sleep(0.01)
-    # asyncio.run() cancels all other tasks too, as it does after Ctrl+C.
+    # As after Ctrl+C: asyncio.run() waits for the end of the run.
     download.cancel()
+    await asyncio.wait({download})
 
 
 @pytest.mark.parametrize('connection_breaks', [False, True], ids=['stalled', 'waits for the next try'])
