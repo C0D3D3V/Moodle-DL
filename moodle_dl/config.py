@@ -122,12 +122,12 @@ class ConfigHelper:
         "The address of every download contains the token, and error messages can show addresses."
         for key in ('token', 'privatetoken'):
             register_secret(str(self._whole_config.get(key) or ''))
-        # The settings of the channels, also of the paused ones
+        # Tokens and webhooks of the channels, also of the paused ones. Not their passwords: a password can be a normal
+        # word, and replacing it everywhere would garble paths and texts. censor() finds it by the name of its field.
         for settings in (*self._whole_config.values(), *self._paused_channels().values()):
             if not isinstance(settings, dict):
                 continue
-            for key in ('token', 'password'):
-                register_secret(str(settings.get(key) or ''))
+            register_secret(str(settings.get('token') or ''))
             webhook_urls = settings.get('webhook_urls')
             for url in webhook_urls if isinstance(webhook_urls, list) else []:
                 register_secret(str(url or '').partition('://')[2].partition('/')[2].strip('/ '))

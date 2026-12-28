@@ -129,21 +129,33 @@ def test_incomplete_settings_count_as_off(load_config, place):
 
 
 @pytest.mark.parametrize('is_paused', [False, True], ids=['on', 'paused'])
-def test_secrets_of_every_saved_channel_are_censored(load_config, is_paused):
+def test_tokens_and_webhooks_of_every_saved_channel_are_censored(load_config, is_paused):
     number = '1' if is_paused else '2'
     channels = {
         'telegram': {'token': f'{number}:telegramtoken', 'chat_id': '42'},
         'discord': {'webhook_urls': [f'https://discord.invalid/api/webhooks/{number}/hooksecret', None]},
-        'mail': {'password': f'mailpassword{number}'},
-        'xmpp': {'password': f'xmpppassword{number}'},
     }
 
     load_config(**({'paused_notifications': channels} if is_paused else channels))
 
-    text = censor(f'{number}:telegramtoken api/webhooks/{number}/hooksecret mailpassword{number} xmpppassword{number}')
+    text = censor(f'{number}:telegramtoken api/webhooks/{number}/hooksecret')
     assert 'secret' not in text
-    assert 'password' not in text
     assert 'telegramtoken' not in text
+
+
+@pytest.mark.parametrize('password', ['a', '1234', 'moodle', 'Documents'])
+def test_a_password_is_censored_in_its_field_and_a_normal_word_stays_readable(load_config, workdir, password):
+    mail = {'sender': 'a@example.org', 'password': password}
+    config = load_config(paused_notifications={'mail': mail})
+    log_line = f'Saved /home/robin/Documents/moodle/{password}.pdf from https://moodle.example/1234'
+
+    config.update_notification_config('mail', {'target': 'b@example.org'})
+
+    assert censor(log_line) == log_line
+    assert f"'{password}'" not in censor(f'The settings are {mail}')
+    # Only what is logged is censored, not what is saved or used.
+    assert saved_config(workdir)['paused_notifications']['mail']['password'] == password
+    assert config.get_paused_notification_config('mail')['password'] == password
 
 
 @pytest.fixture
