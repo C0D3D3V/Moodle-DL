@@ -341,6 +341,8 @@ class MoodleDlOpts:
     download_chunk_size: int
     ignore_ytdl_errors: bool
     without_downloading_files: bool
+    # Read everything again that a sync normally reads only after a change
+    full_sync: bool
     max_path_length_workaround: bool
     allow_insecure_ssl: bool
     use_all_ciphers: bool

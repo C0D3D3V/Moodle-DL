@@ -10,16 +10,19 @@ from moodle_dl.moodle.always_skip import remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.embedded_files import settle_embedded_files
+from moodle_dl.moodle.full_sync import use_places_of_saved_posts
 from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
     get_all_mods_classes,
     get_mod_plurals,
+    log_extent_of_full_sync,
 )
 from moodle_dl.moodle.pending_files import add_pending_files
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
+from moodle_dl.moodle.same_named_events import separate_same_named_events
 from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
 from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
@@ -115,7 +118,7 @@ class MoodleService:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
-        again, and for notes of files that turn out to be saved.
+        again, and for notes: of files that turn out to be saved, and of missing events, see same_named_events.py.
         It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
@@ -156,7 +159,10 @@ class MoodleService:
             database.get_last_timestamp_per_mod_module(),
             self.config,
             remembered_answers,
+            self.opts.full_sync,
         )
+        if self.opts.full_sync:
+            log_extent_of_full_sync(mods)
         fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
         await remembered_answers.finish_sync()
 
@@ -166,6 +172,9 @@ class MoodleService:
         )
 
         logging.debug('Checking for changes...')
+        if self.opts.full_sync:
+            use_places_of_saved_posts(courses, database)
+        separate_same_named_events(courses, database)
         database.restore_reappeared_activities(
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )

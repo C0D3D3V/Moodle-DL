@@ -27,6 +27,7 @@ below explain every option in `config.json`.
 
 ## Running
 
+- [Read everything again after an update: `--full-sync`](full-sync.md)
 - [Run Moodle-DL periodically or via Telegram](periodic-runs.md)
 - [Telegram notifications](telegram.md)
 - [Run with Docker](docker.md)

@@ -23,6 +23,10 @@ class CalendarMod(MoodleMod):
     MOD_NAME = 'calendar'
     MOD_PLURAL_NAME = 'events'
     MOD_MIN_VERSION = 2013051400  # 2.5
+    READ_AFTER_CHANGE = 'calendars'
+
+    def is_switched_on(self) -> bool:
+        return self.config.get_download_calendars()
 
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
@@ -32,10 +36,10 @@ class CalendarMod(MoodleMod):
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:
         result = {}
-        if not self.config.get_download_calendars():
+        if not self.is_switched_on():
             return result
 
-        last_timestamp = self.last_timestamps.get(self.MOD_NAME, {}).get(course_events_module_id, 0)
+        last_timestamp = 0 if self.is_full_sync else self.get_last_timestamp(course_events_module_id)
         calendar_req_data = {
             'options': {'timestart': last_timestamp, 'userevents': 0},
             'events': self.get_data_for_mod_entries_endpoint(courses),

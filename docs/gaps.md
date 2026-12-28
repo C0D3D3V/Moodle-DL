@@ -65,8 +65,11 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   SIGINT/SIGTERM with a persistent list of failed items (#209 comments), blocking HTTP inside async
   download code (`downloader/task.py`, ruff `ASYNC210`). Error messages of Moodle in JSON that older versions saved as
   files are replaced, but HTML pages saved under the name of a file are not recognised, and neither are new messages
-  that an older version saves after the archive was searched once. Attachments and pictures of old forum posts that
-  an older version failed to download, or never downloaded, are still missing in its archives (T-074).
+  that an older version saves after the archive was searched once. A normal sync does not find what an
+  older version missed in forums and calendars, only `--full-sync` does. It stops reading the list of a forum at the first
+  old discussion, but Moodle lists pinned and starred ones first, so a pinned old discussion hides all newer posts below
+  it (seen on 4.5, T-078). An event that is added for a date before the last change of a saved one is not found either. A run in another time zone
+  saves each event again, because its name contains the local time.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 

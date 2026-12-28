@@ -31,21 +31,11 @@ def add_pending_files(
     change_of = {course.id: course for course in changes}
     ids_of_changed_files = {id(file) for change in changes for file in change.files}
     listed_files = _ListedFiles(courses)
-    # Files with the same name, for example two events, are told apart by their content first.
-    listed_file_of = {
-        pending.file.pending_id: listed_files.take(pending.course_id, pending.file, with_same_content=True)
-        for pending in pending_files
-    }
     skipped_files = 0
     for pending in pending_files:
         file = pending.file
-        listed_file = listed_file_of[file.pending_id]
-        # Two events with the same time and name look like one that is stored. Only the note tells that one is missing.
-        is_missing_event = (
-            listed_file is not None and file.content_type == 'html' and id(listed_file) not in ids_of_changed_files
-        )
-        listed_file = listed_file or listed_files.take(pending.course_id, file)
-        if listed_file is not None and not is_missing_event:
+        listed_file = listed_files.take(pending.course_id, file)
+        if listed_file is not None:
             if id(listed_file) in ids_of_changed_files:
                 # What Moodle lists now is newer.
                 listed_file.pending_id = file.pending_id
@@ -83,13 +73,9 @@ class _ListedFiles:
             for file in course.files:
                 self._files_of_key.setdefault((course.id, *_key(file)), []).append(file)
 
-    def take(self, course_id: int, noted_file: File, with_same_content: bool = False) -> File | None:
+    def take(self, course_id: int, noted_file: File) -> File | None:
         files = self._files_of_key.get((course_id, *_key(noted_file)), [])
-        for position, file in enumerate(files):
-            # The hash of an event is that of an empty text.
-            if not with_same_content or (file.hash, file.html_content) == (noted_file.hash, noted_file.html_content):
-                return files.pop(position)
-        return None
+        return files.pop(0) if files else None
 
 
 def _is_wanted(file: File, config: ConfigHelper) -> bool:
