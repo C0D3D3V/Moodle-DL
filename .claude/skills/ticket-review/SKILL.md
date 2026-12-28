@@ -105,6 +105,8 @@ Check every point and note only real findings.
 - Does it block a planned ticket (`plan/ticket-index.md`), for example a data model or a config key that
   a later ticket cannot build on, or logic in a front end that T-001 must move again?
 - Does it contradict an entry in `docs/decisions.md`? Then the decision or the code must change.
+- A new entry in `docs/decisions.md` that belongs into the document of its topic, or has more than five sentences, is a
+  finding (docs/agents.md section 6).
 
 ### AGENTS.md
 
