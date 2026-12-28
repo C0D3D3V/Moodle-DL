@@ -106,7 +106,8 @@ The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWo
 
 A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
 still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
-use the database at the same time.
+use the database at the same time. Give every dialog a parent: without one, the garbage collector of Python can delete it
+inside the thread of a worker, and the process crashes.
 
 The look of the GUI has one source: `gui/theme.py` holds the colours of the light, dark and high contrast theme, the
 spacing and the style sheet, and `gui/icons/` the icons. Pages are built from the parts in `gui/widgets/` and only name the

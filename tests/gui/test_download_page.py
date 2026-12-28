@@ -560,6 +560,7 @@ def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(qtbo
         fake_moodle.add_file(path, b'forgotten')
     page.scan_btn.click()
     wait_for(qtbot, page, 'No new files')
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
 
     page.full_scan_btn.setFocus()
     qtbot.keyClick(page.full_scan_btn, Qt.Key.Key_Space)
