@@ -37,7 +37,8 @@ section id tells which id an entry has: -1 means instance id, -3 course module i
 In the first sync after the update, texts and generated pages of these activities (an intro, the text of a page) are saved a second time, as
 `Page intro_01.md`, and reported as new. Attachments are not downloaded again. Posts of forums are neither read nor saved again, because the forum looks
 up its entries under both ids. After that, nothing is reported again. An old entry that nothing matches is not reported as deleted,
-because Moodle most likely still has the file. So a real deletion of such a file is not reported either.
+because Moodle most likely still has the file. So a real deletion of such a file is not reported either. A link that is only in a deleted
+page of this kind is not saved again when another page has it: the file stays in the old folder.
 
 The other option was to correct the entries as soon as Moodle names both ids. It would save these few copies, but it needs a translation of the
 database, the notes and the skip entries for a rare case. If an older version ran in between, two entries of the same text got the same id, and each

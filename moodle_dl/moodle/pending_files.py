@@ -111,15 +111,18 @@ def _key(file: File) -> tuple[str, ...]:
 
 
 def _identify(file: File) -> tuple:
+    # Without the id of the activity, because a note can have its instance id. The type and the kind of the text count,
+    # because a page or an intro can show the same file, and a filter can drop it there.
+    kind = (file.module_modname, file.content_type, file.has_optional_text)
     moodle_file = parse_pluginfile_url(file.content_fileurl)
     if moodle_file is not None and file.content_type != 'description-url':
         # Without the site, because its address can change, and without the folder, because it contains the subject of
         # a discussion.
-        return (file.activity_key, file.content_type, moodle_file.path)
+        return (*kind, moodle_file.path)
     post_id = parse_post_id(file.content_filename) if file.module_modname == 'forum' else None
     if file.content_type == 'description' and post_id is not None:
-        return (file.activity_key, file.content_type, post_id)
+        return (*kind, post_id)
     if file.content_type == 'description' and file.content_fileurl:
-        return (file.activity_key, file.content_type, file.content_fileurl)
-    # Several posts can have the same link.
-    return (file.activity_key, file.content_type, file.content_fileurl, file.content_filepath, file.content_filename)
+        return (*kind, file.content_fileurl)
+    # Several posts can have the same link, also in several forums.
+    return (*kind, file.module_name, file.content_fileurl, file.content_filepath, file.content_filename)

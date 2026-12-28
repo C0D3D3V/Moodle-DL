@@ -181,6 +181,84 @@ def test_file_that_did_not_arrive_in_an_old_archive_arrives_once(fake_moodle, co
     assert_nothing_happens(fake_moodle, configured)
 
 
+@pytest.mark.parametrize('run', [sync, full_sync])
+@pytest.mark.parametrize('name', ['2.pdf', '2.png'])
+def test_missing_file_of_an_old_archive_arrives_once_if_moodle_lists_its_post_again(
+    fake_moodle, configured, forum, workdir, run, name
+):
+    path = forum.attachment(2) if name == '2.pdf' else forum.picture(2)
+    fake_moodle.file_errors[path] = file_error('x', status=500)
+    sync(*configured)
+    store_instance_id(configured, MODULE_ID, FORUM_ID)
+    forum.add_reply(2, 50, CREATED + 100)
+
+    _, failed = run(*configured)
+    assert len(failed) == 1
+    fake_moodle.file_errors.clear()
+    changes, _ = run(*configured)
+
+    assert [file.content_filename for file in changed_files(changes)] == [name]
+    assert [file for file in names(workdir) if file.startswith('2')] == ['2.pdf', '2.png']
+    assert_nothing_happens(fake_moodle, configured, run)
+
+
+def test_missing_picture_of_a_post_arrives_although_a_page_without_download_shows_it(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_forums=True)
+    forum = Forum(fake_moodle, 1)
+    fake_moodle.file_errors[forum.picture(1)] = file_error('x', status=500)
+    sync(*configured)
+    fake_moodle.file_errors.clear()
+    address = f'{fake_moodle.base_url}webservice/pluginfile.php/{forum.picture(1)}'
+    page = {'id': 3, 'course': 101, 'coursemodule': 700, 'name': 'Page', 'intro': f'<img src="{address}">'}
+    fake_moodle.ws['mod_page_get_pages_by_courses'] = {'pages': [page]}
+    fake_moodle.ws[FORUMS][0]['intro'] = page['intro']
+
+    sync(*configured)
+
+    assert '1.png' in names(workdir)
+
+
+def test_edited_post_goes_to_its_newest_copy(fake_moodle, configured, forum, workdir):
+    "The forum came onto the course page while an older version ran, which saved all posts again."
+    sync(*configured)
+    show_on_course_page(fake_moodle, (MODULE_ID, 'forum'))
+    execute(configured, 'DROP TABLE remembered_answers;')
+    execute(configured, 'UPDATE files SET module_id = 999;')
+    sync(*configured)
+    execute(configured, 'UPDATE files SET module_id = 601 WHERE module_id = 999;')
+    store_instance_id(configured, MODULE_ID, FORUM_ID)
+    read = fake_moodle.ws[READING]
+    fake_moodle.ws[READING] = lambda form: {
+        'posts': [{**post, 'message': 'edited' if post['id'] == 2 else post['message']} for post in read(form)['posts']]
+    }
+    forum.add_reply(2, 50, CREATED + 100)
+
+    sync(*configured)
+
+    edited = [path for path in workdir.rglob('*.md') if 'edited' in path.read_text()]
+    assert len(edited) == 1
+    assert 'Week 1' in edited[0].parts
+    assert_nothing_happens(fake_moodle, configured)
+
+
+def test_forum_whose_id_is_that_of_an_old_entry_is_read(fake_moodle, configured, forum):
+    sync(*configured)
+    store_instance_id(configured, MODULE_ID, FORUM_ID)
+    # Older versions stored none.
+    execute(configured, "UPDATE files SET content_fileurl = '' WHERE content_type = 'description';")
+    execute(configured, 'DROP TABLE remembered_answers;')
+    fake_moodle.ws[FORUMS] = [{'id': 9, 'course': 101, 'cmid': FORUM_ID, 'name': 'Another'}]
+    for number in (1, 2, 3):
+        del forum.subjects[number]
+        # Not newer than the posts of the old entries
+        forum.add_discussion(number + 3, CREATED)
+
+    changes, _ = sync(*configured)
+
+    texts = [file.content_filename for file in changed_files(changes) if file.content_type == 'description']
+    assert sorted(texts) == ['[4] Unknown', '[5] Unknown', '[6] Unknown']
+
+
 def add_other_activities(site):
     "Each has the instance id 7, a file and an intro."
     keys = {

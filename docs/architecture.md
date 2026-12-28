@@ -30,7 +30,7 @@ moodle_dl/
     saved_error_answers.py    replaces such errors that older versions saved as files
     pending_files.py          tries files again that Moodle lists only once, like those of forum posts
     saved_posts.py            up to which time the archive knows a forum discussion
-    full_sync.py              finds saved posts that Moodle lists again under another name or id
+    places_of_saved_posts.py  finds saved posts that Moodle lists again under another name or id
     same_named_events.py      keeps events with the same time and name apart
     html_addresses.py         finds the addresses in the tags of a text
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions

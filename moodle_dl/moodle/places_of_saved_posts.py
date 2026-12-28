@@ -1,7 +1,7 @@
 """
-A full sync lists every saved post again. Its author, discussion or section can have another name by now, so this step
-comes before the comparison, which knows files only by their names. A normal sync lists the posts of a discussion again
-if one is new, and entries can have the instance id of the forum.
+Moodle lists saved posts again, all of them in a full sync, and those of a discussion with news in a normal one. The
+comparison knows files only by their names and their activity. But an author, a discussion or a section can have another
+name by now, and an entry can have the instance id of the forum.
 """
 
 from moodle_dl.database import StateRecorder
@@ -19,15 +19,12 @@ def use_places_of_saved_posts(courses: list[Course], database: StateRecorder, is
     saved_files = {course.id: course.files for course in database.get_stored_files()}
     for course in courses:
         # Archives can have several copies of a post. The last one is the newest.
-        entry_of_key = {
-            _key_of_post(entry): entry
-            for entry in saved_files.get(course.id, [])
-            if is_full_sync or entry.has_instance_id
-        }
+        entry_of_key = {_key_of_post(entry): entry for entry in saved_files.get(course.id, [])}
         for file in course.files:
             key = _key_of_post(file)
-            if key is not None and key in entry_of_key:
-                _use_place(file, entry_of_key[key])
+            entry = entry_of_key.get(key) if key is not None else None
+            if entry is not None and (is_full_sync or entry.has_instance_id):
+                _use_place(file, entry)
 
 
 def _use_place(file: File, entry: File) -> None:

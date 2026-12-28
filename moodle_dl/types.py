@@ -25,6 +25,11 @@ SECTION_ID_OF_EVENTS = -2
 SECTION_ID_OFF_COURSE_PAGE = -3
 SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
 
+
+def is_off_course_page_excluded(excluded_section_ids: list[int]) -> bool:
+    return SECTION_ID_WITH_INSTANCE_ID in excluded_section_ids or SECTION_ID_OFF_COURSE_PAGE in excluded_section_ids
+
+
 # The hash of an HTML file that has everything. Otherwise ResultBuilder hashes the names of the parts it has.
 HASH_OF_COMPLETE_HTML = hashlib.sha1(b'').hexdigest()
 

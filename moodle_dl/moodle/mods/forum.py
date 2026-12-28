@@ -11,7 +11,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
 from moodle_dl.moodle.mods import MoodleMod
-from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, SECTION_ID_WITH_INSTANCE_ID, Course, File
+from moodle_dl.types import Course, File, is_off_course_page_excluded
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import run_with_final_message
 
@@ -190,7 +190,7 @@ class ForumMod(MoodleMod):
             if module.get('id', 0) == module_id
         ]
         if not section_ids:
-            section_ids = [SECTION_ID_WITH_INSTANCE_ID, SECTION_ID_OFF_COURSE_PAGE]
+            return is_off_course_page_excluded(excluded_ids)
         return any(section_id in excluded_ids for section_id in section_ids)
 
     async def add_forum_posts(self, forums: dict[int, dict[int, dict]]):
@@ -252,9 +252,12 @@ class ForumMod(MoodleMod):
             yield PageOfDiscussions(new_discussions, is_full, server_time)
             page_num += 1
 
+    def _get_time_of_last_reading(self, forum: dict) -> int:
+        return self.saved_posts.get_time_of_last_reading(forum.get('_cmid', 0), _get_int(forum, 'id'))
+
     async def load_all_discussions(self, forum: dict):
         "Adds the posts of all discussions to the forum dict. An old discussion that is broken costs only itself."
-        time_of_last_reading = self.saved_posts.get_time_of_last_reading(forum.get('_cmid', 0), _get_int(forum, 'id'))
+        time_of_last_reading = self._get_time_of_last_reading(forum)
         pages = [page async for page in self._iterate_pages_of_discussions(forum, discussions_per_page=100)]
         discussions = [discussion for page in pages for discussion in page.new_discussions]
         server_time = pages[0].server_time if pages else None
@@ -348,7 +351,7 @@ class ForumMod(MoodleMod):
         posts_of_others = await self._load_posts(other_discussions, partial(self._fetch_posts_unless_broken, forum))
         await self._remember_discussions(forum, posts_of_newest + posts_of_others, known_discussions)
 
-        time_of_last_reading = self.saved_posts.get_time_of_last_reading(module_id, _get_int(forum, 'id'))
+        time_of_last_reading = self._get_time_of_last_reading(forum)
         for discussion, posts in posts_of_newest + posts_of_others:
             # Of an old discussion only what is missing: a saved post can have another name on Moodle by now.
             is_newer = discussion.time_modified > time_of_last_reading
@@ -367,8 +370,7 @@ class ForumMod(MoodleMod):
         list until another one was listed at this place before. All below it was listed then too.
         @return: Those at the top, before the first old one, and all others
         """
-        module_id = forum.get('_cmid', 0)
-        time_of_last_reading = self.saved_posts.get_time_of_last_reading(module_id, _get_int(forum, 'id'))
+        time_of_last_reading = self._get_time_of_last_reading(forum)
         newest, others = [], []
         is_at_top = True
         async for page in self._iterate_pages_of_discussions(forum, DISCUSSIONS_PER_PAGE):

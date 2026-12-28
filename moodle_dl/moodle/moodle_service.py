@@ -11,7 +11,6 @@ from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_alway
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.embedded_files import settle_embedded_files
-from moodle_dl.moodle.full_sync import use_places_of_saved_posts
 from moodle_dl.moodle.mods import (
     fetch_mods_files,
     get_all_mods,
@@ -20,6 +19,7 @@ from moodle_dl.moodle.mods import (
     log_extent_of_full_sync,
 )
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
+from moodle_dl.moodle.places_of_saved_posts import use_places_of_saved_posts
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
@@ -30,7 +30,7 @@ from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
 )
-from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, SECTION_ID_WITH_INSTANCE_ID, Course, MoodleDlOpts, MoodleURL
+from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, MoodleDlOpts, MoodleURL, is_off_course_page_excluded
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import determine_ext
 
@@ -354,8 +354,8 @@ class MoodleService:
     @staticmethod
     def should_download_section(section_id: int, dont_download_sections_ids: list[int]) -> bool:
         "Checks if a section is not in blacklist"
-        if section_id == SECTION_ID_OFF_COURSE_PAGE and SECTION_ID_WITH_INSTANCE_ID in dont_download_sections_ids:
-            return False
+        if section_id == SECTION_ID_OFF_COURSE_PAGE:
+            return not is_off_course_page_excluded(dont_download_sections_ids)
         return section_id not in dont_download_sections_ids or len(dont_download_sections_ids) == 0
 
     @staticmethod
