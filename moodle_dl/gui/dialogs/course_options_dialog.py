@@ -1,11 +1,12 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLineEdit, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper, exclude_sections
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_SMALL
-from moodle_dl.gui.widgets.forms import ElidedCheckBox, PageScroll, Section, button, field, text_label
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM, SPACE_SMALL, set_kind
+from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.row_keys import RowKeys
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchSectionsWorker
@@ -59,9 +60,13 @@ class CourseOptionsDialog(QDialog):
         section_choice.content.addWidget(self.sections_hint)
         self.sections_status = Message()
         section_choice.content.addWidget(self.sections_status)
-        self.sections_list_layout = QVBoxLayout()
-        self.sections_list_layout.setSpacing(SPACE_SMALL)
-        section_choice.content.addLayout(self.sections_list_layout)
+        self.sections_list = QFrame()
+        set_kind(self.sections_list, 'card')
+        self.sections_list.hide()
+        self.sections_list_layout = QVBoxLayout(self.sections_list)
+        self.sections_list_layout.setContentsMargins(SPACE_MEDIUM, SPACE_SMALL, SPACE_MEDIUM, SPACE_SMALL)
+        self.sections_list_layout.setSpacing(0)
+        section_choice.content.addWidget(self.sections_list)
         self.load_sections_btn = button('load_sections', self.tr('Load sections'), 'refresh-cw')
         self.load_sections_btn.clicked.connect(self._on_fetch_sections)
         section_choice.content.addWidget(self.load_sections_btn, 0, Qt.AlignmentFlag.AlignLeft)
@@ -111,9 +116,12 @@ class CourseOptionsDialog(QDialog):
 
         # Clear existing checkboxes
         for cb in self._section_checkboxes.values():
-            self.sections_list_layout.removeWidget(cb)
-            cb.deleteLater()
+            row = cb.parentWidget()
+            self.sections_list_layout.removeWidget(row)
+            row.deleteLater()
         self._section_checkboxes.clear()
+        self.sections_list.setVisible(bool(sections))
+        self.load_sections_btn.setText(self.tr('Load sections again'))
 
         # Load excluded sections from config
         excluded = self.config.get_excluded_sections(self.course_id)
@@ -124,9 +132,16 @@ class CourseOptionsDialog(QDialog):
                 continue
             cb = ElidedCheckBox(str(section.get('name') or '') or self.tr('Section {}').format(section_id))
             cb.setObjectName(f'section_{section_id}')
-            cb.setAccessibleDescription(f'ID {section_id}')
             cb.setChecked(section_id not in excluded)
-            self.sections_list_layout.addWidget(cb)
+            cb.setAccessibleDescription(f'ID {section_id}')
+            row = QWidget()
+            columns = QHBoxLayout(row)
+            columns.setContentsMargins(0, 0, SPACE_SMALL, 0)
+            columns.addWidget(cb, 1)
+            id_label = QLabel(f'ID {section_id}')
+            set_kind(id_label, 'help')
+            columns.addWidget(id_label)
+            self.sections_list_layout.addWidget(row)
             self._section_checkboxes[section_id] = cb
         self._section_keys.set_rows([[cb] for cb in self._section_checkboxes.values()], after=self.cb_create_dir)
 
@@ -146,5 +161,10 @@ class CourseOptionsDialog(QDialog):
             changes['excluded_sections'] = exclude_sections(
                 self.config.get_excluded_sections(self.course_id), list(self._section_checkboxes), chosen_ids
             )
-        self.config.update_options_of_course(self.course_id, changes)
+        try:
+            self.config.update_options_of_course(self.course_id, changes)
+        except OSError as error:
+            self.sections_status.show_failed_save(error)
+            bring_into_sight(self.sections_status)
+            return
         self.accept()

@@ -1,0 +1,12 @@
+[
+ {"date": "2026-12-28", "title": "Navigation at the side", "reason": "Every page has its place, there is room for more pages, and the order is simple for the keyboard and for screen readers. Not chosen: a guided way step by step (daily use needs more clicks), and the courses as navigation (dense, and narrow in small windows)."},
+ {"date": "2026-12-28", "title": "A tick means skip", "reason": "Everything is downloaded unless you say otherwise. Ticks that mean \"download\" would change what a tick does for people who already use the program. The page says it in a sentence, because the maintainer found it easy to misunderstand."},
+ {"date": "2026-12-28", "title": "The same look on Linux, Windows and macOS", "reason": "One look can be tested, and the pictures in the guide fit everywhere. Colours follow light, dark and high contrast, the font is the one of the system."},
+ {"date": "2026-12-28", "title": "Lucide for all icons", "reason": "One drawing style with a free licence (ISC). Icons of the system are missing on Windows and macOS. Services like Telegram get a generic icon, because their logos are trademarks."},
+ {"date": "2026-12-28", "title": "Long explanations open in the page", "reason": "The short sentence stays, the rest opens below it. A floating window would cover the option, would be larger than the screen with a large font, and is often not read by screen readers."},
+ {"date": "2026-12-28", "title": "A channel can be paused", "reason": "Decided by the maintainer: the data stay, nothing is sent, one press turns it on again. Deleting is a second action and asks first."},
+ {"date": "2026-12-28", "title": "Passwords and topics get a warning at their field", "reason": "The password stands as plain text in config.json, and everybody who knows a topic of ntfy can read along. Both was said only in the guide or not at all."},
+ {"date": "2026-12-28", "title": "The full scan stands small and asks first", "reason": "It is needed about once after an update. As a row of its own it took the room of the file list."},
+ {"date": "2026-12-28", "title": "Ribbon as program icon and in the mails", "reason": "A light teal ribbon belongs to the colours of the program and can not be confused with the logo of Moodle. Mails have their header as text and one small picture, so they can be read with blocked pictures."},
+ {"date": "2026-12-28", "title": "A designer is asked before each change", "reason": "Implementer and designer agree first, then it is built. Rejected variants are not kept here."}
+]

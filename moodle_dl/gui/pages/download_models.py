@@ -176,7 +176,7 @@ _PROBLEMS = {Outcome.FAILED, Outcome.NOT_AVAILABLE, Outcome.UNFINISHED}
 class TaskTableModel(FileTableModel):
     """The files of a run."""
 
-    hidden_columns = frozenset({FileTableModel.COL_SELECT})
+    has_progress = True
 
     def __init__(self) -> None:
         super().__init__()
@@ -194,6 +194,11 @@ class TaskTableModel(FileTableModel):
         self._skipped_task_ids: set[int] = set()
         self._is_run_over = False
         self._reported_rows: list[FileRow] = []
+
+    @property
+    def hidden_columns(self) -> frozenset[int]:
+        "After a run nothing can be skipped any more, so the names get the room of the buttons."
+        return frozenset({self.COL_SELECT, self.COL_ACTION} if self._is_run_over else {self.COL_SELECT})
 
     def possible_states(self) -> list[str]:
         return list(self._words.values())
@@ -300,7 +305,8 @@ class TaskTableModel(FileTableModel):
             details.append(self.tr('Scan again to try them once more.'))
         if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
             icon, color_role = 'triangle-alert', 'warning'
-            headline = self.tr('Finished, but some files could not be downloaded')
+            missing = counts[Outcome.FAILED] + counts[Outcome.NOT_AVAILABLE]
+            headline = self.tr('Finished, {} of {} files not downloaded').format(missing, counts.total())
         elif counts[Outcome.SKIPPED]:
             icon, color_role = 'circle-check', 'success'
             headline = self.tr('Finished, without the files that you skipped')

@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from werkzeug import Request, Response
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from tests.fake_moodle import FakeMoodle, file_error, resource_module, section
+from tests.fake_moodle import FakeMoodle, file_error, moodle_error, resource_module, section
 
 COURSES = {
     2184: 'Linear Algebra 1',
@@ -21,6 +21,42 @@ COURSES = {
 }
 # In the order of the course page. A course without an entry has only the sections of its files.
 SECTIONS = {2184: ['General', 'Vector spaces', 'Eigenvalues', 'Exam preparation', 'Archive']}
+
+GERMAN = {
+    'Linear Algebra 1': 'Lineare Algebra 1',
+    'Introduction to Programming': 'Einführung in die Programmierung',
+    'Macroeconomics': 'Makroökonomie',
+    'Academic Writing': 'Wissenschaftliches Schreiben',
+    'History of Science': 'Wissenschaftsgeschichte',
+    'Statistics for Beginners': 'Statistik für den Einstieg',
+    'Laboratory Safety 2026': 'Laborsicherheit 2026',
+    'General': 'Allgemeines',
+    'Vector spaces': 'Vektorräume',
+    'Eigenvalues': 'Eigenwerte',
+    'Exam preparation': 'Klausurvorbereitung',
+    'Archive': 'Archiv',
+    'Week 8': 'Woche 8',
+    'Week 9': 'Woche 9',
+    'Lectures': 'Vorlesungen',
+    'Handouts': 'Handzettel',
+    'Exam': 'Klausur',
+    'Assignments': 'Aufgaben',
+    'Dates': 'Termine',
+    'Lecture 11 Change of basis.pdf': 'Vorlesung 11 Basiswechsel.pdf',
+    'Solutions sheet 06.pdf': 'Lösungen Blatt 06.pdf',
+    'Slides week 8.pdf': 'Folien Woche 8.pdf',
+    'Supply and demand.pptx': 'Angebot und Nachfrage.pptx',
+    'How to cite.pdf': 'Richtig zitieren.pdf',
+    'Seminar plan winter term.pdf': 'Seminarplan Wintersemester.pdf',
+    'Lecture 12 Eigenvalues.pdf': 'Vorlesung 12 Eigenwerte.pdf',
+    'Exercise sheet 07.pdf': 'Übungsblatt 07.pdf',
+    'recursion_examples.zip': 'rekursion_beispiele.zip',
+    'Lecture 12 Recording.mp4': 'Vorlesung 12 Aufzeichnung.mp4',
+    'Old exam 2019.pdf': 'Altklausur 2019.pdf',
+    'Group assignment 3.pdf': 'Gruppenarbeit 3.pdf',
+    'Reading list.pdf': 'Leseliste.pdf',
+    '[4711] Anna Berger': '[4711] Anna Berger',
+}
 
 KB, MB = 1024, 1024**2
 FIRST_UPLOAD = 1_790_000_000
@@ -42,6 +78,11 @@ class Material:
     def address(self) -> str:
         return f'{self.number}/mod_resource/content/1/{self.filename}'
 
+    def in_language(self, language: str) -> 'Material':
+        if language == 'en':
+            return self
+        return replace(self, section=GERMAN[self.section], filename=GERMAN[self.filename])
+
     def changed(self) -> 'Material':
         return replace(self, size_bytes=self.size_bytes + 9 * KB, changed_at=SECOND_UPLOAD)
 
@@ -60,7 +101,16 @@ EXERCISES = Material(813, 2184, 'Eigenvalues', 'Exercise sheet 07.pdf', 310 * KB
 EXAMPLES = Material(814, 2201, 'Week 9', 'recursion_examples.zip', 1 * MB + 800 * KB)
 RECORDING = Material(815, 2184, 'Eigenvalues', 'Lecture 12 Recording.mp4', 48 * MB)
 OLD_EXAM = Material(816, 2236, 'Exam', 'Old exam 2019.pdf', 2 * MB)
+# Found by the last scan, for a download that the user cancels.
+READING_LIST = Material(818, 2267, 'General', 'Reading list.pdf', 5 * MB)
 ASSIGNMENT = Material(817, 2250, 'Assignments', 'Group assignment 3.pdf', 640 * KB)
+
+POST_FILE = Material(819, 2184, 'General', '[4711] Anna Berger', 0)
+POST = {
+    'en': 'Dear all,\n\nthe lecture on Thursday starts at **10:15** in room B 204. Bring your questions about sheet 7.',
+    'de': 'Liebe Studierende,\n\ndie Vorlesung am Donnerstag beginnt um **10:15** Uhr in Raum B 204. Bringt eure Fragen'
+    ' zu Blatt 7 mit.',
+}
 
 FILES_OF_LAST_WEEK = [LECTURE_11, SOLUTIONS, SLIDES, SUPPLY, CITATIONS, SEMINAR_PLAN]
 FILES_OF_THIS_WEEK = [
@@ -80,10 +130,14 @@ FILES_OF_THIS_WEEK = [
 
 
 class DemoSite(FakeMoodle):
-    "Can also stop in the middle of a file, so that a running download can be looked at."
+    "Can also stop in the middle of a file or of an answer, so that a running download or scan can be looked at."
 
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, language: str) -> None:
         super().__init__(base_url=base_url, username='robin', password='only for the demo')
+        self._language = language
+        self._may_answer = threading.Event()
+        self._may_answer.set()
+        self.refuses_the_token = False
         # How much of a file is sent before the site waits, by the name of the file.
         self._held_files: dict[str, int] = {}
         self._may_go_on = threading.Event()
@@ -91,8 +145,9 @@ class DemoSite(FakeMoodle):
     def show_files(self, materials: list[Material]) -> None:
         self.ws['core_enrol_get_users_courses'] = []
         for course_id, name in COURSES.items():
-            files = [material for material in materials if material.course_id == course_id]
-            section_names = dict.fromkeys([*SECTIONS.get(course_id, []), *(file.section for file in files)])
+            files = [self.shown(material) for material in materials if material.course_id == course_id]
+            section_names = [self.text(section_name) for section_name in SECTIONS.get(course_id, [])]
+            section_names = dict.fromkeys([*section_names, *(file.section for file in files)])
             sections = [
                 section(
                     course_id * 100 + number,
@@ -102,7 +157,14 @@ class DemoSite(FakeMoodle):
                 )
                 for number, section_name in enumerate(section_names)
             ]
-            self.add_course(course_id, name, sections)
+            self.add_course(course_id, self.text(name), sections)
+
+    def text(self, name: str) -> str:
+        return name if self._language == 'en' else GERMAN[name]
+
+    def shown(self, file: Material) -> Material:
+        "The file as the site offers it, with its names in the language of the site."
+        return file.in_language(self._language)
 
     def _module(self, file: Material) -> dict:
         url = self.add_file(file.address, bytes(file.size_bytes), 'application/octet-stream')
@@ -110,16 +172,41 @@ class DemoSite(FakeMoodle):
         return resource_module(file.number, name, url, file.filename, file.size_bytes, file.changed_at)
 
     def refuse(self, file: Material) -> None:
-        self.file_errors[file.address] = file_error('nopermissions', 'You do not have the permission to see this file')
+        self.file_errors[self.shown(file).address] = file_error(
+            'nopermissions', 'You do not have the permission to see this file'
+        )
 
     def hold(self, file: Material, sent_bytes: int) -> None:
         "Sends only the beginning of the file, until go_on()."
-        self._held_files[file.filename] = sent_bytes
+        self._may_go_on.clear()
+        self._held_files[self.shown(file).filename] = sent_bytes
 
     def go_on(self) -> None:
         self._may_go_on.set()
 
+    @contextlib.contextmanager
+    def waiting(self) -> Iterator[None]:
+        "Inside of it, every question of the web service waits for its answer."
+        self._may_answer.clear()
+        try:
+            yield
+        finally:
+            self._may_answer.set()
+
+    @contextlib.contextmanager
+    def refusing(self) -> Iterator[None]:
+        "Inside of it, the site says that the login has expired."
+        self.refuses_the_token = True
+        try:
+            yield
+        finally:
+            self.refuses_the_token = False
+
     def handle(self, request: Request) -> Response:
+        if request.path.endswith('/webservice/rest/server.php'):
+            self._may_answer.wait()
+            if self.refuses_the_token:
+                return self._json(moodle_error('invalidtoken', 'Invalid token - token expired'))
         response = super().handle(request)
         sent_first = self._held_files.get(request.path.rpartition('/')[2])
         if sent_first is None:
@@ -140,7 +227,7 @@ class _SilentRequestHandler(WSGIRequestHandler):
 
 
 @contextlib.contextmanager
-def running_demo_site() -> Iterator[DemoSite]:
+def running_demo_site(language: str = 'en') -> Iterator[DemoSite]:
     "The site on a free port of this computer."
     server = make_server(
         '127.0.0.1',
@@ -149,11 +236,12 @@ def running_demo_site() -> Iterator[DemoSite]:
         threaded=True,
         request_handler=_SilentRequestHandler,
     )
-    site = DemoSite(f'http://127.0.0.1:{server.server_port}/')
+    site = DemoSite(f'http://127.0.0.1:{server.server_port}/', language)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield site
     finally:
         site.go_on()
+        site._may_answer.set()
         server.shutdown()
         server.server_close()

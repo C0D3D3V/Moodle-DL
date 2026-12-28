@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (  # noqa: E402
     QComboBox,
     QLabel,
     QLineEdit,
-    QListWidget,
     QMenu,
     QPushButton,
     QRadioButton,
@@ -43,10 +42,12 @@ from moodle_dl.gui.theme import (  # noqa: E402
     build_style_sheet,
     high_contrast_colors,
 )
+from moodle_dl.gui.widgets.channel_list import _LOOK_OF_A_STATE, ChannelEntry, ChannelList  # noqa: E402
 from moodle_dl.gui.widgets.file_table import FileRow, FileTable, FileTableModel, _Room  # noqa: E402
 from moodle_dl.gui.widgets.forms import button, lines_field  # noqa: E402
 from moodle_dl.gui.widgets.message import Message  # noqa: E402
 from moodle_dl.gui.widgets.side_navigation import SideNavigation  # noqa: E402
+from moodle_dl.notifications import ChannelState  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.contrast import contrast  # noqa: E402
 from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
@@ -398,11 +399,18 @@ def sample_tabs() -> QTabBar:
     return tabs
 
 
-def sample_list() -> QListWidget:
-    names = QListWidget()
-    names.addItems(['Sample', 'Other'])
+def sample_list() -> ChannelList:
+    names = ChannelList()
+    names.set_entries([ChannelEntry(state.name, 'send', state) for state in ChannelState])
     names.setCurrentRow(0)
     return names
+
+
+def test_colors_of_the_channel_states_are_checked_for_their_contrast():
+    "On the ground of the list, and of the chosen channel."
+    pairs = {(color_role, ground) for _icon, color_role in _LOOK_OF_A_STATE.values() for ground in ('surface', 'soft')}
+
+    assert pairs <= set(TEXT_PAIRS)
 
 
 def sample_tree() -> QTreeWidget:

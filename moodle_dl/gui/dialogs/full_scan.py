@@ -18,17 +18,20 @@ def ask_for_full_scan(parent: QWidget, config: ConfigHelper) -> bool:
                 'A full scan reads old forum posts and calendar events again, but forums and calendars are switched'
                 ' off. You find them under Courses, What to download.',
             ),
+            is_warning=False,
         )
         return False
 
     paragraphs = [
         translate(
             'FullScan',
-            'A normal scan asks only for new forum posts and calendar events. A full scan reads all old ones again'
-            ' and finds what an older version of Moodle-DL missed.',
+            'This reads all old forum posts and calendar events again and finds what an older version of Moodle-DL'
+            ' missed. Once after an update is enough.',
         ),
-        translate('FullScan', 'Once after an update of Moodle-DL is enough. It can take some minutes.'),
-        translate('FullScan', 'Everything else, also submissions and lessons, is read as in every scan.'),
+        translate(
+            'FullScan',
+            'It can take some minutes. Everything else, also submissions and lessons, is read as in every scan.',
+        ),
     ]
     if 'forums' in switched_off:
         paragraphs.append(translate('FullScan', 'Forums are switched off, so they are left out.'))
@@ -40,4 +43,5 @@ def ask_for_full_scan(parent: QWidget, config: ConfigHelper) -> bool:
         '\n\n'.join(paragraphs),
         action=translate('FullScan', 'Start full scan'),
         keep=translate('FullScan', 'Cancel'),
+        icon='refresh-cw',
     )

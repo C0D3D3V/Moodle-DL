@@ -157,7 +157,36 @@ without the picture. `tests/gui/test_gui_pictures.py` compares the script, the l
 | the pictures in `uploads.json` | Moodle-DL contributors, made by `scripts/make_gui_pictures.py`; all courses, files and names in them are invented | GPL-3.0, like Moodle-DL |
 | icons in these pictures | [Lucide](https://lucide.dev), see `moodle_dl/gui/icons/LICENSE` | ISC |
 
-## 8. Releasing
+## 8. The design book
+
+A private artifact shows all pages, states and dialogs of the GUI in light, dark and high contrast, English and German, two window sizes and with a font of
+200 percent, with their rules and decisions. It is the reference for every change of the GUI ([gui-design.md](gui-design.md)). Only the maintainer can open
+the artifact. Everybody else makes the same pages with the command below on `main`, and compares with them. The pictures, colours, icons, words and
+mails come from the program:
+
+```sh
+uv run python scripts/make_design_page.py    # into ui-shots/design, which git ignores, three to six minutes
+```
+
+The script writes only into a new or empty folder, or one that it made before, and takes only its own files away.
+
+The texts lie in `scripts/gui_pictures/design_page/`: `pages.json` (states and rules of each page), `rules.json` (icons, texts, accessibility, keys),
+`words.json`, `decisions.json` and `open.json`. The principles come from section 2 of [gui-design.md](gui-design.md). A state without a text stops the script. A new state gets its picture in `scripts/gui_pictures/first_use.py`, like those of the guide.
+
+After each change of the GUI:
+
+1. The implementer adapts the texts and the way through the program in the same branch, runs the script and looks at the pages that changed
+   (open `ui-shots/design/index.html`).
+2. The reviewer runs it too and compares the pages with the agreed design in the ticket and with the published book.
+3. After the merge, the orchestrator runs it on `main` in the main checkout and updates the artifact "Moodle-DL design book"
+   (<https://claude.ai/artifact/Qf6YHbb32Huq3zySG3sKE7>, slug `bf93ddc1-01f9-496c-bf53-1b421c261f10`) with the tools of the `claude-artifacts` server:
+   - `get_artifact` with the slug gives the live version, `list_files` its files with their SHA-256. `ui-shots/design/files.json` has the same for the new ones.
+   - `publish_files` with the slug, `base_version` and, for each file that differs, `as` (the path as in `files.json`) and `path` (its absolute path). Files that
+     are not made any more go into `remove`. `files.json` itself is not published. One call takes 256 files and 64 MB. The tool only reads files below the
+     folder of the session.
+   - It stays private. Variants that were rejected leave the texts now.
+
+## 9. Releasing
 
 Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
 `docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`. Before a release, the macOS job of the

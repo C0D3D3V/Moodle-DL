@@ -12,6 +12,7 @@ Section 1 describes the code as it is. Section 2 describes where it is going; ti
 moodle_dl/
   types.py, utils.py      L0  data classes (File, Course, MoodleURL, MoodleDlOpts, TaskStatus...), path and SSL helpers
   config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
+  private_file.py         L0  writes config.json and its copies: private, and replaced in one step if possible
   config_migrations.py    L0  moves renamed config keys to their current place when config.json is loaded
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
   censoring.py            L0  replaces secrets in everything that is logged or reported
@@ -123,7 +124,8 @@ of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for
 
 The look of the GUI has one source: `gui/theme.py` holds the colours of the light, dark and high contrast theme, the
 spacing and the style sheet, and `gui/icons/` the icons. Pages are built from the parts in `gui/widgets/` and only name the
-kind of a widget (`primary`, `danger`, `flat`...). Do not install a Python event filter on the application: PySide6
+kind of a widget (`primary`, `danger`, `flat`...). A long explanation goes as `more` to `option()` or `field()`, which put it behind an info
+icon ([gui-design.md](gui-design.md)). Do not install a Python event filter on the application: PySide6
 then sees every event of the web view of the SSO login, and the process crashes.
 
 ### 1.3 Data model

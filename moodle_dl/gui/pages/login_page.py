@@ -19,9 +19,17 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_address, describe_error
 from moodle_dl.gui.icon_loader import set_label_icon
-from moodle_dl.gui.theme import ICON_IN_A_CARD, SPACE, SPACE_LARGE, icon_size
-from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, PageScroll, button, field, text_label
+from moodle_dl.gui.theme import (
+    ICON_IN_A_CARD,
+    SPACE,
+    SPACE_BESIDE_A_PAGE,
+    SPACE_BESIDE_THE_LOGIN,
+    SPACE_LARGE,
+    icon_size,
+)
+from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import LoginWorker, SSOTokenWorker
 from moodle_dl.moodle.moodle_service import MoodleService
@@ -124,6 +132,10 @@ except ImportError:
     _SSOSchemeHandler = None
 
 
+_LETTERS_WITH_WELCOME = 90
+_LETTERS_WITH_MUCH_ROOM = 125
+
+
 class LoginPage(QWidget):
     login_successful = Signal()
     login_failed = Signal(str)
@@ -156,12 +168,12 @@ class LoginPage(QWidget):
         columns.setContentsMargins(0, 0, 0, 0)
         columns.setSpacing(0)
         self._welcome = self._build_welcome()
-        columns.addWidget(self._welcome, 2)
+        columns.addWidget(self._welcome, 1)
 
-        self._form = PageScroll(margins=(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE))
+        self._form = PageScroll()
         form = self._form.content
         form.addStretch()
-        form.addWidget(text_label(self.tr('Log in to Moodle'), 'title'))
+        form.addWidget(text_label(self.tr('Log in to Moodle'), 'headline'))
         self.logged_out_message = Message()
         form.addWidget(self.logged_out_message)
 
@@ -213,17 +225,18 @@ class LoginPage(QWidget):
         for fields in self._fields.values():
             form.addWidget(fields)
         form.addStretch()
-        columns.addWidget(self._form, 3)
+        columns.addWidget(self._form, 2)
         return view
 
     def _build_welcome(self) -> QFrame:
         welcome = QFrame()
         welcome.setObjectName('welcome')
         layout = QVBoxLayout(welcome)
-        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
+        layout.setContentsMargins(SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
         layout.setSpacing(SPACE_LARGE)
         layout.addStretch()
-        layout.addWidget(text_label(self.tr('Your course files, on your computer'), 'title'))
+        layout.addWidget(text_label(self.tr('Your course files,\non your computer'), 'welcome title'))
+        layout.addSpacing(SPACE)
         for icon, step, explanation in (
             ('log-in', self.tr('Log in once'), self.tr('Your password is not saved.')),
             ('list-checks', self.tr('Choose your courses'), self.tr('And what to download from them.')),
@@ -252,7 +265,7 @@ class LoginPage(QWidget):
         self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.password_input.returnPressed.connect(self._on_login_clicked)
         layout.addLayout(field('password', self.tr('Password'), self.password_input))
-        self.login_btn = button('log_in', self.tr('Log in'), 'log-in', 'primary')
+        self.login_btn = button('log_in', self.tr('Log in'), 'log-in', 'primary', is_large=True)
         self.login_btn.clicked.connect(self._on_login_clicked)
         layout.addWidget(self.login_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self.normal_status = Message()
@@ -261,7 +274,9 @@ class LoginPage(QWidget):
 
     def _build_sso_fields(self) -> QWidget:
         fields, layout = self._new_fields()
-        self.sso_open_btn = button('open_login_page', self.tr('Open the login page'), 'log-in', 'primary')
+        self.sso_open_btn = button(
+            'open_login_page', self.tr('Open the login page'), 'log-in', 'primary', is_large=True
+        )
         self.sso_open_btn.clicked.connect(self._on_sso_open_clicked)
         layout.addWidget(self.sso_open_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self.sso_status = Message()
@@ -278,7 +293,7 @@ class LoginPage(QWidget):
         self.private_token_input.setPlaceholderText(self.tr('Optional'))
         self.private_token_input.returnPressed.connect(self._on_token_login_clicked)
         layout.addLayout(field('private_token', self.tr('Private token'), self.private_token_input))
-        self.token_login_btn = button('save_token', self.tr('Save token'), 'key-round', 'primary')
+        self.token_login_btn = button('save_token', self.tr('Save token'), 'key-round', 'primary', is_large=True)
         self.token_login_btn.clicked.connect(self._on_token_login_clicked)
         layout.addWidget(self.token_login_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self.token_status = Message()
@@ -338,7 +353,10 @@ class LoginPage(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         # The form needs the width more than the welcome does, also with a large font.
-        self._welcome.setVisible(self.width() > 90 * self.fontMetrics().averageCharWidth())
+        letters = self.width() // self.fontMetrics().averageCharWidth()
+        self._welcome.setVisible(letters > _LETTERS_WITH_WELCOME)
+        beside = SPACE_BESIDE_THE_LOGIN if letters > _LETTERS_WITH_MUCH_ROOM else SPACE_BESIDE_A_PAGE
+        self._form.content.setContentsMargins(beside, SPACE_LARGE, beside, SPACE_LARGE)
 
     def _prefill_url(self) -> None:
         """Pre-fill Moodle URL fields from existing config."""
@@ -487,8 +505,7 @@ class LoginPage(QWidget):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
 
         try:
-            self.config.set_moodle_URL(moodle_url)
-            self.config.set_tokens(token, private_token)
+            self.config.save_login(moodle_url, token, private_token)
             self.login_successful.emit()
         except Exception as e:
             self.token_status.show_text(self.tr('The token could not be saved: {}').format(describe_error(e)), 'error')

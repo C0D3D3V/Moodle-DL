@@ -229,8 +229,14 @@ def test_saving_options_while_the_courses_can_not_be_loaded_keeps_the_chosen_cou
     main_window = window()
     main_window.act_config.trigger()
     page = main_window.config_page
-    qtbot.waitUntil(lambda: 'It broke' in page.courses_status.text(), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: 'It broke' in page.no_courses.text(), timeout=WAIT_MS)
     shot(main_window, 'courses-error')
+    # What to do stands before the technical details.
+    text = page.no_courses.text()
+    assert text.index('Load them again') < text.index('It broke')
+    assert page.tabs.tabText(0) == 'Which courses'
+    # The page offers the button only once.
+    offered = [button.isVisible() for button in (page.fetch_again_btn, page.fetch_btn)]
 
     page.opt_forums.setChecked(True)
     page.save_btn.click()
@@ -240,6 +246,7 @@ def test_saving_options_while_the_courses_can_not_be_loaded_keeps_the_chosen_cou
     assert saved['download_course_ids'] == [303]
     assert saved['course_filter_mode'] == 'whitelist'
     assert page.save_bar.message.text() == 'Your choice is saved.'
+    assert offered == [True, False]
 
 
 def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):

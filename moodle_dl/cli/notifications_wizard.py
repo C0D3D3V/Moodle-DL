@@ -4,7 +4,7 @@ from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.language import language_of_environment
-from moodle_dl.notifications import send_test_message
+from moodle_dl.notifications import ChannelState, get_channel_state, send_test_message
 from moodle_dl.notifications.telegram.telegram_shooter import RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
 
@@ -25,6 +25,35 @@ class NotificationsWizard:
         for service in services:
             service()
 
+    def _shall_set_up(self, channel: str, name: str) -> bool:
+        "Asks whether the channel is wanted. @return: False if there is nothing to type in."
+        state = get_channel_state(self.config, channel)
+        if state == ChannelState.PAUSED:
+            print(f'Notifications via {name} are paused. Your settings are kept.')
+            if Cutie.prompt_yes_or_no('Do you want to turn them on again with these settings?'):
+                self.config.resume_notifications(channel)
+                print(f'{name} is on again. What was new during the pause is not sent later.')
+                return False
+        if Cutie.prompt_yes_or_no(f'Do you want to activate Notifications via {name}?'):
+            return True
+        if self.config.get_saved_notification_config(channel):
+            self._delete_or_pause(channel, name, state)
+        return False
+
+    def _delete_or_pause(self, channel: str, name: str, state: ChannelState) -> None:
+        if state == ChannelState.OFF:
+            question = 'The saved settings are not complete, so nothing is sent there. Do you want to delete them?'
+        else:
+            question = 'Do you want to delete the settings? If not, they are only paused.'
+        if Cutie.prompt_yes_or_no(question):
+            self.config.delete_notification_config(channel)
+            print(f'The settings are deleted. {name} is off.')
+        elif state == ChannelState.OFF:
+            print(f'The settings are kept. {name} is off.')
+        else:
+            self.config.pause_notifications(channel)
+            print(f'{name} is paused. It sends no messages and no error reports. Your settings are kept.')
+
     def _is_test_message_delivered(self, channel: str, channel_config: dict) -> bool:
         print('Sending a test message...')
         try:
@@ -44,17 +73,14 @@ class NotificationsWizard:
         while answer not in ['y', 'n']:
             answer = input('Do you want to also get error reports there? [y/n]   ')
         self.config.update_notification_config(channel, {**channel_config, 'send_error_msg': answer == 'y'})
+        self.config.resume_notifications(channel)
         # The runs of cron do not know it, and the messages shall come in the language of the test message.
         self.config.remember_system_language(language_of_environment())
 
     def interactively_configure_mail(self) -> None:
         "Guides the user through the configuration of the mail notification."
 
-        do_mail = Cutie.prompt_yes_or_no('Do you want to activate Notifications via mail?')
-
-        if not do_mail:
-            self.config.remove_property('mail')
-        else:
+        if self._shall_set_up('mail', 'mail'):
             print('[The following Inputs are not validated!]')
 
             while True:
@@ -82,11 +108,7 @@ class NotificationsWizard:
     def interactively_configure_telegram(self) -> None:
         "Guides the user through the configuration of the telegram notification."
 
-        do_telegram = Cutie.prompt_yes_or_no('Do you want to activate Notifications via Telegram?')
-
-        if not do_telegram:
-            self.config.remove_property('telegram')
-        else:
+        if self._shall_set_up('telegram', 'Telegram'):
             print('[The following Inputs are not validated!]')
             print(
                 'Open the following link for help in setting up telegram notifications:'
@@ -104,11 +126,7 @@ class NotificationsWizard:
     def interactively_configure_discord(self) -> None:
         "Guides the user through the configuration of the discord notification."
 
-        do_discord = Cutie.prompt_yes_or_no('Do you want to activate Notifications via Discord?')
-
-        if not do_discord:
-            self.config.remove_property('discord')
-        else:
+        if self._shall_set_up('discord', 'Discord'):
             print('[The following Inputs are not validated!]')
             while True:
                 webhook_urls = input('Discord webhook URLs separated by commas: ').split(',')
@@ -120,11 +138,7 @@ class NotificationsWizard:
     def interactively_configure_ntfy(self) -> None:
         "Guides the user through the configuration of the ntfy notification."
 
-        do_ntfy = Cutie.prompt_yes_or_no('Do you want to activate Notifications via ntfy?')
-
-        if not do_ntfy:
-            self.config.remove_property('ntfy')
-        else:
+        if self._shall_set_up('ntfy', 'ntfy'):
             print('[The following Inputs are not validated!]')
             while True:
                 topic = input('ntfy topic: ')
@@ -139,11 +153,7 @@ class NotificationsWizard:
     def interactively_configure_xmpp(self) -> None:
         "Guides the user through the configuration of the xmpp notification."
 
-        do_xmpp = Cutie.prompt_yes_or_no('Do you want to activate Notifications via XMPP?')
-
-        if not do_xmpp:
-            self.config.remove_property('xmpp')
-        else:
+        if self._shall_set_up('xmpp', 'XMPP'):
             print('[The following Inputs are not validated!]')
             while True:
                 xmpp_cfg = {

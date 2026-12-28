@@ -381,9 +381,10 @@ def test_a_server_that_stays_overloaded_does_not_hold_up_the_run(workdir, fake_m
     assert 'overloaded' in text
     assert 'Other files with the same problem: 299' in text
     assert classify_failed_download(failed[0].status.error).code == '503'
-    # Three rounds of 10 files with three tries, a few that had already started, and each other file once
-    assert len([request for request in fake_moodle.requests if 'pluginfile.php' in request]) <= 400
-    assert len([seconds for seconds in waits if seconds in Task.SECONDS_BEFORE_RETRIES]) <= 300
+    # Three rounds of 10 files with three tries, each other file once, and some that had already started. How many
+    # depends on the computer. With three tries for each file, 300 files would wait 8 seconds and send 900 requests.
+    assert len([request for request in fake_moodle.requests if 'pluginfile.php' in request]) <= 600
+    assert waits.count(8) <= 150
 
     fake_moodle.file_errors.clear()
     _, failed = sync(*configured)

@@ -1,0 +1,7 @@
+[
+ {"title": "Doing something with files", "rule": "One word for one thing, in buttons, texts, the guide and the messages. To tick is what you do with a box, never \"select\".", "words": ["Scan Moodle", "Scan again", "Full scan...", "Start download", "Tick all", "Tick none", "Skip this time", "Always skip", "Stop skipping", "Cancel all"]},
+ {"title": "States of a file", "rule": "One or two words, so that they always fit.", "words": ["New", "Changed", "Moved", "Always skipped", "Waiting", "Downloading", "Done", "Failed", "Not available", "Skipped", "Cancelled", "Not finished"]},
+ {"title": "States and actions of a channel", "rule": "Off means not set up. Pause and not \"turn off\", because the data stay.", "words": ["On", "Off", "Paused", "Pause", "Turn on", "Send a test", "Delete data..."]},
+ {"title": "Two things that are easy to mix up", "rule": "\"Missing\" is a file that is gone from the disk. \"Outdated\" is an old version that is still there. A download that failed is neither.", "words": ["Missing files", "Outdated copies"]},
+ {"title": "What teachers see", "rule": "These words stand wherever an option leaves a trace on Moodle.", "words": ["Teachers see a view, and the activity may count as completed"]}
+]

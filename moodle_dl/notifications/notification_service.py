@@ -32,8 +32,7 @@ class NotificationService(metaclass=ABCMeta):
                 logging.debug('%s notifications are not configured, skipping.', self.CHANNEL)
             return {}
 
-        missing_keys = [key for key in self.REQUIRED_KEYS if not channel_config.get(key)]
-        if missing_keys:
+        if missing_keys := self._missing_keys(channel_config):
             logging.error(
                 '%s in config.json is incomplete, no notifications are sent there. Missing: %s',
                 self.CHANNEL,
@@ -41,6 +40,15 @@ class NotificationService(metaclass=ABCMeta):
             )
             return {}
         return channel_config
+
+    @classmethod
+    def _missing_keys(cls, channel_config: dict) -> list[str]:
+        return [key for key in cls.REQUIRED_KEYS if not channel_config.get(key)]
+
+    @classmethod
+    def can_use(cls, channel_config: dict) -> bool:
+        "Whether these settings are enough to send something."
+        return bool(channel_config) and not cls._missing_keys(channel_config)
 
     def is_configured(self) -> bool:
         return bool(self.channel_config)

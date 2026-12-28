@@ -1,7 +1,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout
 
-from moodle_dl.gui.theme import SPACE, set_kind
+from moodle_dl.gui.theme import SPACE, SPACE_SMALL, set_kind
 from moodle_dl.gui.widgets.forms import ElidedCheckBox, button, option_indent, text_label
 
 
@@ -18,7 +18,7 @@ class CourseRow(QFrame):
         self.searchable_text = f'{name} (id: {course_id})'.lower()
         set_kind(self, 'row')
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 2, 0, 4)
+        layout.setContentsMargins(SPACE_SMALL, 2, SPACE_SMALL, 4)
         layout.setSpacing(SPACE)
 
         texts = QVBoxLayout()

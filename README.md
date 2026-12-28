@@ -11,8 +11,8 @@
 <!-- PyPI shows this file too and needs absolute addresses. -->
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/9fe70b68-aa9d-4133-a77c-5e826e97c338">
-    <img src="https://github.com/user-attachments/assets/6c20ca4f-3687-4e57-a076-b6594cfe8ff4" width="800" alt="The Download page of Moodle-DL after a scan: 8 files to download, 64.4 MB in total. A list shows new, changed and moved files of several courses. Above it is the button Start download.">
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/57555cec-60bc-4b28-950b-6eef7be9630c">
+    <img src="https://github.com/user-attachments/assets/67099162-8572-42fd-bc65-cb312390c41a" width="800" alt="The Download page of Moodle-DL after a scan: 8 files to download, 64.4 MB in total. A list shows new, changed and moved files of several courses. Above it is the button Start download.">
   </picture>
 </p>
 

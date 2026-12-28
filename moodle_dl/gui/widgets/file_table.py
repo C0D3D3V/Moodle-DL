@@ -4,19 +4,21 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyledItemDelegate, QTableView
 
 from moodle_dl.gui.accessibility import show_full_text
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import icon_pixmap
 from moodle_dl.gui.theme import SPACE_SMALL, current_theme, icon_size, scaled_font, tick_size
+from moodle_dl.gui.widgets.painting import paint_icon, paint_icon_and_text, paint_text
 
 _MARGIN = 9
 _BAR_HEIGHT = 8
-_MIN_BUTTON_HEIGHT = 26
 _PERCENT_WIDTH_SAMPLE = '100 %'
 _LETTERS_OF_A_NAME = 30
+# The painter can need a little more width than the measured one.
+_ROUNDING = 4
 
 SELECT_ALL_KEY = 'Ctrl+A'
 
@@ -56,6 +58,8 @@ class FileTableModel(QAbstractTableModel):
     COLUMN_COUNT = 6
 
     hidden_columns: frozenset[int] = frozenset()
+    # A row needs room for the bar below the state, also after the last bar is gone, so that nothing jumps.
+    has_progress = False
 
     def file_row(self, row: int) -> FileRow:
         raise NotImplementedError
@@ -206,7 +210,7 @@ class FileTable(QTableView):
         if model is None:
             return
         metrics = QFontMetrics(scaled_font(1, bold=True))
-        letter = metrics.averageCharWidth()
+        letter = self.fontMetrics().averageCharWidth()
         viewport_width = self.viewport().width()
 
         def width_of(texts: list[str]) -> int:
@@ -216,7 +220,7 @@ class FileTable(QTableView):
         widths = {
             model.COL_SELECT: width_of([model.headers()[model.COL_SELECT]]),
             model.COL_SIZE: width_of([size_text(1023 * 1024**2), model.unknown_size_text()]),
-            model.COL_STATUS: width_of(model.possible_states()) + icon_size() + SPACE_SMALL,
+            model.COL_STATUS: width_of(model.possible_states()) + icon_size() + SPACE_SMALL + _ROUNDING,
             model.COL_ACTION: action_width,
         }
         fixed = {column: width for column, width in widths.items() if column not in model.hidden_columns}
@@ -246,8 +250,12 @@ class FileTable(QTableView):
             fixed = dict.fromkeys(fixed, icon_column)
         # Its long words would take the width from the names. The sentence above the list says what a tick does.
         self.horizontalHeader().setHidden(self.room == _Room.THREE_LINES)
-        lines = 3 if self.room == _Room.THREE_LINES else 2
-        row_height = max(lines * metrics.height() + 14, 40)
+        if self.room == _Room.THREE_LINES:
+            row_height = 3 * metrics.height() + 14
+        elif self.room == _Room.TWO_LINES or model.has_progress:
+            row_height = max(2 * metrics.height() + 8, 44)
+        else:
+            row_height = max(metrics.height() + 16, 40)
         self.verticalHeader().setDefaultSectionSize(row_height)
         self.setMinimumHeight(3 * row_height)
         fixed[model.COL_FILENAME] = viewport_width - sum(fixed.values())
@@ -339,7 +347,8 @@ class _CellDelegate(QStyledItemDelegate):
             self._paint_name(painter, rect, view, model, file_row)
         else:
             color = 'muted' if file_row.is_crossed_out else 'ink'
-            self._paint_text(painter, rect, index.data(), scaled_font(1), color, model._alignment(column))
+            dots = Qt.TextElideMode.ElideRight if column == model.COL_COURSE else Qt.TextElideMode.ElideMiddle
+            paint_text(painter, rect, index.data(), scaled_font(1), color, model._alignment(column), dots)
         painter.restore()
 
     def editorEvent(self, *_args) -> bool:
@@ -363,46 +372,33 @@ class _CellDelegate(QStyledItemDelegate):
             if rect.right() >= view.viewport().width() - 3:
                 painter.fillRect(rect.adjusted(rect.width() - 2, 0, 0, 0), focus)
 
-    @staticmethod
-    def _paint_text(painter, rect: QRect, text: str, font: QFont, color: str, alignment) -> None:
-        painter.setFont(font)
-        painter.setPen(QColor(getattr(current_theme().colors, color)))
-        elided = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, rect.width())
-        painter.drawText(rect, int(alignment), elided)
-
     def _paint_name(self, painter, rect: QRect, view, model, file_row: FileRow) -> None:
-        font = _bold_font()
+        font = scaled_font(1, bold=True)
         font.setStrikeOut(file_row.is_crossed_out)
         color = 'muted' if file_row.is_crossed_out else 'ink'
-        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         if view.room == _Room.ALL_COLUMNS:
-            self._paint_text(painter, rect, file_row.name, font, color, left)
+            paint_text(painter, rect, file_row.name, font, color)
             return
         number_of_lines = 3 if view.room == _Room.THREE_LINES else 2
-        height = (rect.height() - 10) // number_of_lines
-        lines = [QRect(rect.x(), rect.y() + 5 + number * height, rect.width(), height) for number in range(3)]
-        self._paint_text(painter, lines[0], file_row.name, font, color, left)
-        self._paint_text(painter, lines[1], details_of(model, file_row), scaled_font(0.93), 'muted', left)
+        height = (rect.height() - 8) // number_of_lines
+        lines = [QRect(rect.x(), rect.y() + 4 + number * height, rect.width(), height) for number in range(3)]
+        paint_text(painter, lines[0], file_row.name, font, color)
+        paint_text(painter, lines[1], details_of(model, file_row), scaled_font(0.93), 'muted')
         if view.room == _Room.THREE_LINES:
             state = file_row.state if file_row.percent is None else f'{file_row.state} {file_row.percent} %'
-            self._paint_icon_and_word(painter, lines[2], view, file_row, state)
+            self._paint_word_of_the_state(painter, lines[2], view, file_row, state)
 
     @staticmethod
-    def _paint_icon_and_word(painter, rect: QRect, view, file_row: FileRow, word: str) -> None:
-        color = getattr(current_theme().colors, file_row.state_color)
-        size = icon_size() - 1
-        pixmap = icon_pixmap(file_row.state_icon, color, size, view.devicePixelRatioF())
-        painter.drawPixmap(rect.x(), rect.y() + (rect.height() - size) // 2, pixmap)
-        text_rect = rect.adjusted(icon_size() + SPACE_SMALL, 0, 0, 0)
-        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        _CellDelegate._paint_text(painter, text_rect, word, _bold_font(), file_row.state_color, left)
+    def _paint_word_of_the_state(painter, rect: QRect, view, file_row: FileRow, word: str) -> None:
+        font = scaled_font(1, bold=True)
+        paint_icon_and_text(painter, rect, view, file_row.state_icon, word, font, file_row.state_color)
 
     def _paint_state(self, painter, rect: QRect, view, file_row: FileRow) -> None:
         colors = current_theme().colors
         word_rect = QRect(rect)
         if file_row.percent is not None:
             word_rect.setHeight(rect.height() * 3 // 5)
-        self._paint_icon_and_word(painter, word_rect, view, file_row, file_row.state)
+        self._paint_word_of_the_state(painter, word_rect, view, file_row, file_row.state)
         if file_row.percent is None:
             return
         painter.setFont(scaled_font(0.93))
@@ -425,23 +421,17 @@ class _CellDelegate(QStyledItemDelegate):
     def _paint_action(painter, rect: QRect, view, file_row: FileRow, word: str) -> None:
         if not file_row.action:
             return
-        colors = current_theme().colors
         if view.has_short_actions:
-            _paint_icon(painter, rect, view, 'skip-forward', colors.accent)
+            paint_icon(painter, rect, view, 'skip-forward', 'accent', tick_size())
             return
-        height = max(_MIN_BUTTON_HEIGHT, view.fontMetrics().height() + 8)
-        button = QRectF(rect.x() + 0.5, rect.center().y() - height / 2 + 0.5, rect.width() - 1, height - 1)
-        painter.setPen(QPen(QColor(colors.control), 1))
-        painter.setBrush(QColor(colors.surface))
-        painter.drawRoundedRect(button, 6, 6)
-        _CellDelegate._paint_text(painter, button.toRect(), word, _bold_font(), 'ink', Qt.AlignmentFlag.AlignCenter)
+        paint_text(painter, rect, word, scaled_font(1, bold=True), 'accent', Qt.AlignmentFlag.AlignCenter)
 
     @staticmethod
     def _paint_tick(painter, rect: QRect, view, file_row: FileRow) -> None:
         colors = current_theme().colors
         if file_row.is_ticked is None:
             if file_row.action:
-                _paint_icon(painter, rect, view, 'undo-2', colors.accent)
+                paint_icon(painter, rect, view, 'undo-2', 'accent', tick_size())
             return
         size = tick_size()
         box = QRectF(rect.x() + 1, rect.center().y() - size / 2 + 1, size - 2, size - 2)
@@ -452,16 +442,3 @@ class _CellDelegate(QStyledItemDelegate):
         if file_row.is_ticked:
             tick = icon_pixmap(f'{colors.pictures}/check', '', size - 6, view.devicePixelRatioF())
             painter.drawPixmap(round(box.x()) + 2, round(box.y()) + 2, tick)
-
-
-def _bold_font() -> QFont:
-    font = scaled_font(1)
-    font.setWeight(QFont.Weight.DemiBold)
-    return font
-
-
-def _paint_icon(painter, rect: QRect, view, name: str, color: str) -> None:
-    size = tick_size()
-    painter.drawPixmap(
-        rect.x(), rect.center().y() - size // 2, icon_pixmap(name, color, size, view.devicePixelRatioF())
-    )

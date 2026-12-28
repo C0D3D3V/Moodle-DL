@@ -70,7 +70,10 @@ def test_no_header_and_no_page_of_the_server_is_in_the_text(fail):
 
 
 def test_a_refused_certificate_is_not_a_missing_connection(fail, monkeypatch):
-    def refuse(*_args, **_kwargs):
+    def refuse(*_args, sock=None, **_kwargs):
+        if sock is not None:
+            # asyncio does it too. Otherwise a later test finds the open socket.
+            sock.close()
         raise ssl.SSLCertVerificationError(1, 'certificate verify failed: certificate has expired')
 
     monkeypatch.setattr(ssl.SSLContext, 'wrap_socket', refuse)

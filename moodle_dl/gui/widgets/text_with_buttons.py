@@ -12,11 +12,11 @@ _LETTERS_BESIDE_THE_BUTTONS = 38
 class TextWithButtons(QFrame):
     "An icon, texts and buttons in one line, or the buttons in a second line if there is not enough room."
 
-    def __init__(self, icon_factor: float) -> None:
+    def __init__(self, icon_factor: float, margins: tuple[int, int, int, int]) -> None:
         super().__init__()
         self._icon_size = icon_size(icon_factor)
         self._layout = QGridLayout(self)
-        self._layout.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
+        self._layout.setContentsMargins(*margins)
         self._layout.setHorizontalSpacing(SPACE)
         self._layout.setColumnStretch(1, 1)
         self._icon = QLabel()

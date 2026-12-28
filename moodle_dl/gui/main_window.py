@@ -15,7 +15,7 @@ from moodle_dl.gui.pages.login_page import LoginPage
 from moodle_dl.gui.pages.notifications_page import NotificationsPage
 from moodle_dl.gui.pages.settings_page import SettingsPage
 from moodle_dl.gui.theme import current_theme
-from moodle_dl.gui.widgets.forms import PageScroll
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.side_navigation import SideNavigation
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
@@ -118,7 +118,8 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self.navigation.show_names(self.width() > _LETTERS_WITH_NAMES * self.fontMetrics().averageCharWidth())
+        are_names_shown = self.width() > _LETTERS_WITH_NAMES * self.fontMetrics().averageCharWidth()
+        self.navigation.show_names(are_names_shown, self.width())
 
     def event(self, event) -> bool:
         # Not with an event filter of the application: Python would see every event of the web view, and crash.
@@ -214,14 +215,16 @@ class MainWindow(QMainWindow):
             self.tr('Log out?'),
             self.tr('Running downloads are cancelled. Your files and settings stay on this computer.'),
             action=self.tr('Log out'),
+            icon='log-out',
             keep=self.tr('Stay logged in'),
         ):
             return
 
         self.download_page.log_out()
         self.config_page.forget_courses()
-        self.config.remove_property('token')
-        self.config.remove_property('privatetoken')
+        with self.config.in_one_write():
+            self.config.remove_property('token')
+            self.config.remove_property('privatetoken')
         self._set_logged_in(False)
         self._navigate(self.PAGE_LOGIN)
         self.login_page.show_logged_out()

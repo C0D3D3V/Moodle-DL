@@ -11,7 +11,7 @@ from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from moodle_dl.notifications.xmpp.xmpp_service import XmppService
 from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
 from tests.conftest import run_cli, write_config
-from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, resource_module, section
+from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, file_error, resource_module, section
 
 PDF = b'%PDF-1.4 notes\n'
 TELEGRAM_TOKEN = '110201543:AAfaketokenfaketoken'
@@ -413,3 +413,30 @@ def test_the_wizard_sends_a_test_message_and_asks_for_error_reports(run_with_cha
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['discord'] == {'webhook_urls': [f'{messenger.url}/hook'], 'send_error_msg': True}
     assert saved['system_language'] == 'de'
+
+
+def test_a_paused_channel_gets_no_news_and_no_error_reports(run_with_channels, fake_moodle, messenger, workdir):
+    fake_moodle.file_errors[''] = file_error('nopermissions')
+    paused = {'telegram': {**telegram(), 'send_error_msg': True}}
+
+    failing = run_with_channels(prepare=messenger.redirect_telegram, paused_notifications=paused)
+    fake_moodle.file_errors.clear()
+    working = run_with_channels(prepare=messenger.redirect_telegram, paused_notifications=paused)
+
+    assert (failing.returncode, working.returncode) == (0, 0)
+    assert list(workdir.rglob('notes.pdf'))
+    assert messenger.received == []
+
+
+@pytest.mark.parametrize('others', ['all are paused', 'another one is on'])
+def test_what_was_new_during_a_pause_is_not_sent_later(run_with_channels, messenger, others):
+    discord = {'webhook_urls': [f'{messenger.url}/api/{WEBHOOK_SECRET}']}
+    is_other_on = others == 'another one is on'
+    other = {'discord': discord} if is_other_on else {}
+
+    run_with_channels(prepare=messenger.redirect_telegram, paused_notifications={'telegram': telegram()}, **other)
+    during_the_pause = len(messenger.received)
+    run_with_channels(prepare=messenger.redirect_telegram, telegram=telegram(), **other)
+
+    assert during_the_pause == (1 if is_other_on else 0)
+    assert len(messenger.received) == during_the_pause
