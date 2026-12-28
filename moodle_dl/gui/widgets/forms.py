@@ -225,6 +225,10 @@ class PageScroll(QScrollArea):
         self._followed_since.start()
         self._show_followed()
 
+    def show_top(self) -> None:
+        self._followed = None
+        self.verticalScrollBar().setValue(0)
+
     def _show_followed(self) -> None:
         if self._followed is None or not shiboken6.isValid(self._followed):
             return

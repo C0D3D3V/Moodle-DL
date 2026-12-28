@@ -148,7 +148,7 @@ class DownloadPage(QWidget):
         while ancestor is not None and not isinstance(ancestor, PageScroll):
             ancestor = ancestor.parentWidget()
         if ancestor is not None:
-            ancestor.verticalScrollBar().setValue(0)
+            ancestor.show_top()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

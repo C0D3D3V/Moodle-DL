@@ -487,3 +487,17 @@ def test_the_focus_never_leaves_the_visible_part_of_a_page(window_with_courses, 
 
     assert page.cb_verbose.hasFocus() or window_with_courses.focusWidget() is page.cb_verbose
     qtbot.waitUntil(lambda: not page.cb_verbose.visibleRegion().isEmpty(), timeout=WAIT_MS)
+
+
+def test_new_state_is_in_sight_in_a_small_window(large_font, window_with_courses, qtbot):
+    window_with_courses.resize(640, 460)
+    page = window_with_courses.download_page
+    page.table_view.setFocus()
+    scroll = window_with_courses.stack.currentWidget()
+    scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
+    assert page.panel.headline.visibleRegion().isEmpty()
+
+    page._on_download_error('No space left')
+    qtbot.wait(50)
+
+    assert page.panel.headline.visibleRegion().boundingRect().size() == page.panel.headline.size()
