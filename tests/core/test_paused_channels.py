@@ -56,8 +56,8 @@ def test_pausing_and_resuming_write_the_file_once(load_config, workdir, monkeypa
     written = []
     save = ConfigHelper._save
 
-    def save_and_look(self, whole_config):
-        save(self, whole_config)
+    def save_and_look(self, *arguments):
+        save(self, *arguments)
         written.append(saved_config(workdir))
 
     monkeypatch.setattr(ConfigHelper, '_save', save_and_look)
@@ -144,6 +144,27 @@ def test_damaged_settings_of_one_channel_are_kept_before_they_are_replaced(load_
     )
     assert json.loads(first)['paused_notifications'] == {'telegram': 'text'}
     assert json.loads(second)['ntfy'] == ['topic']
+
+
+@pytest.mark.parametrize('change', ['resume', 'save'])
+def test_a_damaged_value_of_a_paused_channel_is_kept_too(load_config, workdir, change):
+    config = load_config(telegram='old text', paused_notifications={'telegram': TELEGRAM})
+
+    if change == 'resume':
+        config.resume_notifications('telegram')
+    else:
+        config.update_notification_config('telegram', {'chat_id': '43'})
+
+    copy = json.loads((workdir / 'config.json.broken').read_text(encoding='utf-8'))
+    assert copy['telegram'] == 'old text'
+
+
+def test_deleting_on_purpose_makes_no_copy(load_config, workdir):
+    config = load_config(telegram='old text')
+
+    config.delete_notification_config('telegram')
+
+    assert [path.name for path in workdir.glob('config*')] == ['config.json']
 
 
 def test_a_readable_file_gets_no_copy(load_config, workdir):

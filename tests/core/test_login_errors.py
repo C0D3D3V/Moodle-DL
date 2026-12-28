@@ -2,6 +2,7 @@
 
 import base64
 import smtplib
+from types import SimpleNamespace
 
 import pytest
 
@@ -78,8 +79,10 @@ def error_of_a_mail(mail_server, login_error: Exception, password: str = 'geheim
     return raised.value
 
 
-def error_of_a_chat(monkeypatch, login_error: Exception | None, password: str = 'geheim7') -> Exception:
+def error_of_a_chat(monkeypatch, login_error: Exception | None, password: str = 'geheim7', stream=None) -> Exception:
     class Client:
+        Dispatcher = SimpleNamespace(Stream=stream or SimpleNamespace(features=None))
+
         def __init__(self, **_options):
             pass
 
@@ -122,7 +125,7 @@ def test_a_login_error_does_not_repeat_what_the_server_answered(monkeypatch, mai
 @pytest.mark.parametrize(
     ('login_error', 'expected'),
     [
-        (smtplib.SMTPAuthenticationError(454, b'secret'), 'could not check the login (454). Try it again later.'),
+        (smtplib.SMTPAuthenticationError(454, b'secret'), 'could not check the login (454). Try again later.'),
         (smtplib.SMTPHeloError(501, b'secret'), 'refused the login (501).'),
         (smtplib.SMTPNotSupportedError('secret'), 'offers no way to log in that Moodle-DL knows.'),
         (smtplib.SMTPException('secret'), 'offers no way to log in that Moodle-DL knows.'),
@@ -150,6 +153,51 @@ def test_a_password_that_can_not_be_sent_is_not_quoted(mail_server):
 def test_a_refused_login_to_a_chat_server_says_so(monkeypatch):
     "The library returns without an error then."
     assert 'The XMPP server refused the login.' in describe_error(error_of_a_chat(monkeypatch, None))
+
+
+class Stream:
+    def __init__(self, *mechanisms: str):
+        offered = ''.join(f'<mechanism>{name}</mechanism>' for name in mechanisms)
+        namespace = 'urn:ietf:params:xml:ns:xmpp-sasl'
+        self.features = xmpp_shooter.xmpp.simplexml.NodeBuilder(
+            f'<features><mechanisms xmlns="{namespace}">{offered}</mechanisms></features>'
+        ).getDom()
+
+
+@pytest.mark.parametrize(
+    ('mechanisms', 'expected'),
+    [
+        (('SCRAM-SHA-1', 'EXTERNAL'), 'The XMPP server offers no way to log in that Moodle-DL knows.'),
+        (('SCRAM-SHA-1', 'PLAIN'), 'The XMPP server refused the login.'),
+    ],
+)
+def test_a_chat_server_without_a_known_login_has_not_refused_the_password(monkeypatch, mechanisms, expected):
+    error = error_of_a_chat(monkeypatch, None, stream=Stream(*mechanisms))
+
+    assert describe_error(error).startswith(expected)
+
+
+def test_a_chat_server_with_the_old_login_gets_the_message(monkeypatch):
+    sent = []
+
+    class Client:
+        def __init__(self, **_options):
+            pass
+
+        def connect(self):
+            return True
+
+        def auth(self, **_login):
+            return 'old_auth'
+
+        def send(self, message):
+            sent.append(message)
+
+    monkeypatch.setattr(xmpp_shooter.xmpp, 'Client', Client)
+
+    XmppShooter(f'{USER}@jabber.sample', 'geheim7', 'b@jabber.sample').send('text')
+
+    assert len(sent) == 1
 
 
 def test_a_mail_that_was_sent_counts_as_sent_although_the_goodbye_failed(mail_server):

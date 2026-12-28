@@ -119,8 +119,7 @@ class LoginWorker(AsyncWorker):
         try:
             service = MoodleService(self.config, self.opts)
             token, privatetoken = service.obtain_login_token(self.username, self.password, self.moodle_url)
-            self.config.set_moodle_URL(self.moodle_url)
-            self.config.set_tokens(token, privatetoken)
+            self.config.save_login(self.moodle_url, token, privatetoken)
             self.login_successful.emit()
         except RequestRejectedError as e:
             if e.error_code == 'invalidlogin':
@@ -158,8 +157,7 @@ class SSOTokenWorker(AsyncWorker):
                 self.login_failed.emit(self.tr('Could not extract token from SSO response.'))
                 return
             token, privatetoken = result
-            self.config.set_moodle_URL(self.moodle_url)
-            self.config.set_tokens(token, privatetoken)
+            self.config.save_login(self.moodle_url, token, privatetoken)
             self.login_successful.emit()
         except (RuntimeError, ValueError) as e:
             self.login_failed.emit(describe_error(e))

@@ -29,6 +29,7 @@ from moodle_dl.run_options import (
     format_command_line_flags,
     get_saved_run_options,
     save_run_options,
+    use_changed_run_options,
 )
 
 
@@ -303,11 +304,17 @@ class SettingsPage(QWidget):
             self.misc_path_input.setText(path)
 
     def _on_save(self) -> None:
+        has_new_language = self.lang_combo.currentData() != self.config.get_language_choice()
         try:
-            has_new_language = self._save_all()
+            with self.config.in_one_write():
+                changed_run_options = self._save_all()
         except OSError as error:
             self.save_bar.message.show_failed_save(error)
             return
+        self._loaded_max_file_size_mb = self.spin_max_file_size.value()
+        use_changed_run_options(self.opts, self.config, changed_run_options)
+        set_log_verbosity(self.opts)
+        self._show_flags_of_this_session()
         if has_new_language:
             text = self.tr('Settings saved. Restart Moodle-DL to see the new language.')
         else:
@@ -315,11 +322,9 @@ class SettingsPage(QWidget):
         self.save_bar.message.show_text(text, 'success')
         self.config_saved.emit()
 
-    def _save_all(self) -> bool:
-        "@return: Whether the language changed"
-        selected_lang = self.lang_combo.currentData()
-        language_changed = selected_lang != self.config.get_language_choice()
-        self.config.set_property('language', selected_lang)
+    def _save_all(self) -> set[str]:
+        "@return: The names of the run options that changed"
+        self.config.set_property('language', self.lang_combo.currentData())
 
         # Save paths
         dl_path = self.download_path_input.text().strip()
@@ -330,8 +335,7 @@ class SettingsPage(QWidget):
         if misc_path:
             self.config.set_property('misc_files_path', misc_path)
 
-        save_run_options(
-            self.opts,
+        changed_run_options = save_run_options(
             self.config,
             {
                 'max_parallel_api_calls': self.spin_api_calls.value(),
@@ -344,8 +348,6 @@ class SettingsPage(QWidget):
                 'verbose': self.cb_verbose.isChecked(),
             },
         )
-        set_log_verbosity(self.opts)
-        self._show_flags_of_this_session()
         self.config.set_property('restricted_filenames', self.cb_restricted_filenames.isChecked())
 
         # Save download filters
@@ -360,7 +362,6 @@ class SettingsPage(QWidget):
         max_size_mb = self.spin_max_file_size.value()
         if max_size_mb != self._loaded_max_file_size_mb:
             self.config.set_property('max_file_size', max_size_mb * 1024 * 1024)
-            self._loaded_max_file_size_mb = max_size_mb
 
         # Save domain filtering
         wl_text = self.domain_whitelist_input.toPlainText().strip()
@@ -371,4 +372,4 @@ class SettingsPage(QWidget):
         blacklist = [d.strip() for d in bl_text.splitlines() if d.strip()] if bl_text else []
         self.config.set_property('download_domains_blacklist', blacklist)
 
-        return language_changed
+        return changed_run_options

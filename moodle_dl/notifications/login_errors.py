@@ -31,12 +31,12 @@ def describe_failed_login(server: str) -> Iterator[None]:
 def _describe(error: Exception, server: str) -> str:
     if isinstance(error, smtplib.SMTPResponseException):
         if _FIRST_PASSING_CODE <= error.smtp_code <= _LAST_PASSING_CODE:
-            return f'The {server} could not check the login ({error.smtp_code}). Try it again later.'
+            return f'The {server} could not check the login ({error.smtp_code}). Try again later.'
         return refused_login(server, f' ({error.smtp_code})')
     if isinstance(error, UnicodeError):
         return f'The user name or the password has characters that the {server} can not take.'
     if isinstance(error, smtplib.SMTPException) and not isinstance(error, smtplib.SMTPServerDisconnected):
-        return f'The {server} offers no way to log in that Moodle-DL knows.'
+        return no_known_login(server)
     return f'The connection to the {server} broke during the login ({type(error).__name__}).'
 
 
@@ -45,3 +45,7 @@ def refused_login(server: str, code: str = '') -> str:
         f'The {server} refused the login{code}. Check the user name and the password.'
         ' Some services need a password that you make there for this program.'
     )
+
+
+def no_known_login(server: str) -> str:
+    return f'The {server} offers no way to log in that Moodle-DL knows.'

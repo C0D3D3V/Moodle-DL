@@ -201,16 +201,24 @@ def test_the_page_says_that_a_change_was_not_written(open_notifications, monkeyp
     assert saved_config(page) == before
 
 
-def test_the_page_says_that_the_data_of_paused_channels_are_damaged(open_notifications):
+def test_the_page_says_once_that_paused_channels_are_damaged_and_until_they_are_not(open_notifications):
     page = open_notifications
+    was_hidden = page.damage.isHidden()
     page.config.set_property('paused_notifications', [{'telegram': {'token': '1:fake'}}])
 
     page.on_show()
-    text = page.ntfy.status.text()
+    shot(page.window(), 'notifications-damaged')
+    text = page.damage.text()
+    texts_of_the_channels = {panel.status.text() for _icon, panel in page._channels}
     save_ntfy(page)
+    text_after_a_save = page.damage.text()
     page.ntfy.pause_btn.click()
 
-    assert text.startswith('The data of your paused channels cannot be read')
+    assert was_hidden
+    assert text.startswith('Your paused channels cannot be read, because config.json is damaged. Repair the file, or')
+    assert texts_of_the_channels == {''}
+    assert text_after_a_save == text
+    assert page.damage.isHidden()
     assert '1:fake' in Path(f'{page.config.config_path}.broken').read_text(encoding='utf-8')
     assert page.ntfy.status.text().startswith('ntfy is paused.')
 

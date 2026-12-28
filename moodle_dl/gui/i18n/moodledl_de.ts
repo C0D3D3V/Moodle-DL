@@ -50,10 +50,6 @@
         <translation>Fragt vor dem Löschen nach.</translation>
     </message>
     <message>
-        <source>The data of your paused channels cannot be read, because config.json is damaged there. Before anything replaces them, the file is copied to config.json.broken.</source>
-        <translation>Die Daten deiner pausierten Kanäle sind nicht lesbar, weil config.json dort beschädigt ist. Bevor sie ersetzt werden, wird die Datei nach config.json.broken kopiert.</translation>
-    </message>
-    <message>
         <source>Turn on</source>
         <translation>Einschalten</translation>
     </message>
@@ -1238,6 +1234,10 @@ auf deinem Computer</translation>
     <message>
         <source>Length of messages</source>
         <translation>Länge der Nachrichten</translation>
+    </message>
+    <message>
+        <source>Your paused channels cannot be read, because config.json is damaged. Repair the file, or set the channels up again. Before Moodle-DL replaces the damaged part, it keeps a copy as config.json.broken.</source>
+        <translation>Deine pausierten Kanäle sind nicht lesbar, weil config.json beschädigt ist. Repariere die Datei, oder richte die Kanäle neu ein. Bevor Moodle-DL den beschädigten Teil ersetzt, legt es eine Kopie als config.json.broken an.</translation>
     </message>
 </context>
 <context>

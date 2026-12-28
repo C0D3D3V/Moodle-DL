@@ -20,11 +20,12 @@ from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.theme import SPACE, set_kind
 from moodle_dl.gui.widgets.forms import button, separator
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import bring_into_sight
 
 SAVE_KEY = 'Ctrl+S'
 
 
-_LETTERS_BESIDE_THE_BUTTON = 24
+_LETTERS_BESIDE_THE_BUTTON = 40
 
 
 def on_changes_in(page: QWidget, react: Callable[[], None]) -> None:
@@ -71,6 +72,8 @@ class SaveBar(QFrame):
     def _on_message(self, text: str) -> None:
         self._hint.setHidden(bool(text))
         self._arrange()
+        if text:
+            bring_into_sight(self.message)
 
     def _arrange(self) -> None:
         information = self.message if self.message.text() else self._hint

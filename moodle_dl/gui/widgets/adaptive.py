@@ -71,12 +71,13 @@ class TextLabel(QLabel):
         QGuiApplication.clipboard().changed.connect(self._copy_without_breaks)
 
     def _copy_without_breaks(self, mode: QClipboard.Mode) -> None:
-        if _BREAK not in self.selectedText():
+        selected = self.selectedText()
+        if _BREAK not in selected:
             return
         clipboard = QGuiApplication.clipboard()
-        copied = clipboard.text(mode)
-        if _BREAK in copied:
-            clipboard.setText(copied.replace(_BREAK, ''), mode)
+        # Not what another program copied. Qt has another sign for a new line in a selection.
+        if clipboard.text(mode) == selected.replace('\u2029', '\n'):
+            clipboard.setText(clipboard.text(mode).replace(_BREAK, ''), mode)
 
     def hasHeightForWidth(self) -> bool:
         "Layouts inside of layouts do not use it reliably, so the label sets its height itself."

@@ -1,6 +1,9 @@
 import xmpp
 
-from moodle_dl.notifications.login_errors import LoginError, describe_failed_login, refused_login
+from moodle_dl.notifications.login_errors import LoginError, describe_failed_login, no_known_login, refused_login
+
+# Of the library, see SASL.FeaturesHandler
+_KNOWN_MECHANISMS = {'DIGEST-MD5', 'PLAIN'}
 
 
 class XmppShooter:
@@ -17,12 +20,25 @@ class XmppShooter:
             if not self.connection.connect():
                 raise ConnectionError('XMPP server is not reachable')
             with describe_failed_login('XMPP server'):
-                self.connection.auth(user=self.jid.getNode(), password=self.password, resource=self.jid.getResource())
-                # The library raises no error for a refused login, it only never gets to this step.
-                if not hasattr(self.connection, 'Bind'):
-                    raise LoginError(refused_login('XMPP server'))
-            if self.connection.Bind.session != 1:
+                way = self.connection.auth(
+                    user=self.jid.getNode(), password=self.password, resource=self.jid.getResource()
+                )
+                # The library raises no error for a failed login, it only never gets to the step after it.
+                if not way and not hasattr(self.connection, 'Bind'):
+                    describe = refused_login if self._offers_known_login() else no_known_login
+                    raise LoginError(describe('XMPP server'))
+            # The old way to log in has no such step.
+            if way != 'old_auth' and self.connection.Bind.session != 1:
                 raise ConnectionError('XMPP Session could not be opend')
             self.is_connected = True
 
         self.connection.send(xmpp.protocol.Message(to=self.recipient, body=message))
+
+    def _offers_known_login(self) -> bool:
+        features = self.connection.Dispatcher.Stream.features
+        mechanisms = features and features.getTag('mechanisms', namespace=xmpp.protocol.NS_SASL)
+        if not mechanisms:
+            # The library has tried the old way.
+            return True
+        offered = {mechanism.getData() for mechanism in mechanisms.getTags('mechanism')}
+        return not offered.isdisjoint(_KNOWN_MECHANISMS)

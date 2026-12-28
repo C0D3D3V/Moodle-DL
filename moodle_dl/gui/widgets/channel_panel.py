@@ -100,12 +100,6 @@ class ChannelPanel(QWidget):
     def _show_what_always_counts(self) -> None:
         if self.state() == ChannelState.PAUSED:
             self.status.show_text(self._text_of_a_pause(), 'info', is_announced=False)
-        elif self.config.has_damaged_paused_channels():
-            text = self.tr(
-                'The data of your paused channels cannot be read, because config.json is damaged there. Before anything'
-                ' replaces them, the file is copied to config.json.broken.'
-            )
-            self.status.show_text(text, 'warning', is_announced=False)
         else:
             self.status.clear()
 
@@ -169,7 +163,7 @@ class ChannelPanel(QWidget):
             names = ', '.join(self._labels[widget] for widget in empty)
             self.status.show_text(self.tr('Fill in first: {}').format(names), 'error')
             empty[0].setFocus()
-            bring_into_sight(self.status)
+            bring_into_sight(self.status, field_to_correct=empty[0])
         return not empty
 
     @staticmethod

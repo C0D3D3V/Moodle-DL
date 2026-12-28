@@ -505,8 +505,7 @@ class LoginPage(QWidget):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
 
         try:
-            self.config.set_moodle_URL(moodle_url)
-            self.config.set_tokens(token, private_token)
+            self.config.save_login(moodle_url, token, private_token)
             self.login_successful.emit()
         except Exception as e:
             self.token_status.show_text(self.tr('The token could not be saved: {}').format(describe_error(e)), 'error')

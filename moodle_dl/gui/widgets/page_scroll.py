@@ -1,6 +1,6 @@
 import shiboken6
 from PySide6.QtCore import QElapsedTimer, QEvent, QPoint, Qt
-from PySide6.QtWidgets import QFrame, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from moodle_dl.gui.later import call_later
 from moodle_dl.gui.theme import SPACE, SPACE_SMALL, set_kind
@@ -40,9 +40,11 @@ class PageScroll(QScrollArea):
 
     def follow(self, focused: QWidget, until: QWidget | None = None) -> None:
         "`until` is a widget below that should be in sight too, for example a message."
-        is_same = bool(self._followed) and focused is self._followed[-1]
+        is_same = bool(self._followed) and focused is self._followed_with_focus_on
         if until is not None:
-            self._followed = [until, focused]
+            # The name of a field stands directly above it.
+            names = [label for label in self.widget().findChildren(QLabel) if label.buddy() is focused]
+            self._followed = [until, focused, *names]
         elif not is_same:
             self._followed = [focused]
         self._start_to_follow(focused)
@@ -77,11 +79,11 @@ class PageScroll(QScrollArea):
             self._show(widget)
 
     def _show(self, widget: QWidget) -> None:
-        if widget.height() > self.viewport().height():
-            # Qt would show its middle.
-            self.verticalScrollBar().setValue(widget.mapTo(self.widget(), QPoint(0, 0)).y())
-        else:
-            self.ensureWidgetVisible(widget, 0, 0)
+        "Unlike ensureWidgetVisible(), which shows only the cursor of a text field, and the middle of a high widget."
+        scroll_bar, height = self.verticalScrollBar(), self.viewport().height()
+        top = widget.mapTo(self.widget(), QPoint(0, 0)).y()
+        at_the_lower_edge = top + widget.height() - height
+        scroll_bar.setValue(min(top, max(scroll_bar.value(), at_the_lower_edge)))
 
     def eventFilter(self, page, event) -> bool:
         if page is self.widget() and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
@@ -100,9 +102,15 @@ def page_scroll_around(widget: QWidget) -> PageScroll | None:
     return ancestor
 
 
-def bring_into_sight(message: QWidget) -> None:
-    "Also if a page that scrolls stands inside of another one."
+def bring_into_sight(message: QWidget, field_to_correct: QWidget | None = None) -> None:
+    """
+    Also if a page that scrolls stands inside of another one.
+    @param field_to_correct: Has the focus, and wins if there is no room for both
+    """
     scroll = page_scroll_around(message)
     while scroll is not None:
-        scroll.follow_message(message)
+        if field_to_correct is None:
+            scroll.follow_message(message)
+        else:
+            scroll.follow(field_to_correct, until=message)
         scroll = page_scroll_around(scroll)

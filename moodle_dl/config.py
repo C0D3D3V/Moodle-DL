@@ -2,9 +2,9 @@ import contextlib
 import json
 import logging
 import os
-import shutil
 import sys
 import threading
+from collections.abc import Iterator
 from http.cookiejar import LoadError
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,7 @@ from moodle_dl.language import (
     find_supported_language,
     language_of_environment,
 )
+from moodle_dl.private_file import DamagedFileError, create_private_file, replace_private_file
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
@@ -47,6 +48,8 @@ class ConfigHelper:
         self._lock = threading.RLock()
         self.opts = opts
         self._is_file_unreadable = False
+        # Not None while in_one_write() collects changes
+        self._replaced_values: list | None = None
         self._reported_problems: set[str] = set()
         self.config_path = str(Path(opts.path) / 'config.json')
 
@@ -74,44 +77,69 @@ class ConfigHelper:
                     f'Configuration could not be loaded from {self.config_path}\n{err_load!s}'
                 ) from err_load
 
-    def _save(self, whole_config: dict):
-        "The options only change if they could be written, so that the program never shows what the file does not have."
+    @contextlib.contextmanager
+    def in_one_write(self) -> Iterator[None]:
+        "All changes in this block are written together at its end. After an error none of them counts."
+        with self._lock:
+            if self._replaced_values is not None:
+                yield
+                return
+            before = self._whole_config
+            self._replaced_values = []
+            try:
+                yield
+                changed, replaced_values = self._whole_config, self._replaced_values
+            finally:
+                self._whole_config = before
+                self._replaced_values = None
+            self._save(changed, *replaced_values)
+
+    def _save(self, whole_config: dict, *replaced_values: Any):
+        """
+        The options only change if they could be written, so that the program never shows what the file does not have.
+        @param replaced_values: Old values that must be objects. Nobody can say what a damaged one contains, so a copy
+            of the file is kept.
+        """
         # TODO: Use dataclass and write that back to file, so that all options are always present
-        config_formatted = json.dumps(whole_config, indent=4).encode('utf-8')
         with self._lock:
             self._register_secrets(whole_config)
-            if self._is_file_unreadable:
-                self._keep_copy_of_the_file()
-            content_before = Path(self.config_path).read_bytes() if self.is_present() else None
+            if self._replaced_values is not None:
+                self._replaced_values += replaced_values
+                self._whole_config = whole_config
+                return
+            is_part_damaged = any(value and not isinstance(value, dict) for value in replaced_values)
+            copy_path = self._keep_copy_of_the_file() if self._is_file_unreadable or is_part_damaged else None
             try:
-                self._write(config_formatted)
-            except OSError:
-                # For example because the disk is full. The place of the old content is free again.
-                if content_before is not None:
-                    with contextlib.suppress(OSError):
-                        self._write(content_before)
+                self._write(json.dumps(whole_config, indent=4).encode('utf-8'))
+            except DamagedFileError:
                 raise
+            except OSError:
+                if copy_path is not None:
+                    # Nothing was replaced, and each try would leave another one.
+                    copy_path.unlink(missing_ok=True)
+                raise
+            if copy_path is not None:
+                logging.warning('The damaged configuration was kept as %s', copy_path)
+            self._is_file_unreadable = False
             self._whole_config = whole_config
 
     def _write(self, content: bytes):
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-        with os.fdopen(os.open(self.config_path, flags=flags, mode=0o600), mode='wb') as config_file:
-            config_file.write(content)
+        replace_private_file(Path(self.config_path), content)
 
-    def _keep_copy_before_replacing(self, *values: Any):
-        "For values that must be objects. Nobody can say what a damaged one contains, so it is never just overwritten."
-        if any(value and not isinstance(value, dict) for value in values):
-            self._keep_copy_of_the_file()
-
-    def _keep_copy_of_the_file(self):
+    def _keep_copy_of_the_file(self) -> Path | None:
+        "@return: None if there is nothing to copy or a copy already has the same content."
+        if not self.is_present():
+            return None
+        content = Path(self.config_path).read_bytes()
         copy_path = Path(self.config_path + '.broken')
         number = 1
         while copy_path.exists():
+            if copy_path.is_file() and copy_path.read_bytes() == content:
+                return None
             number += 1
             copy_path = Path(f'{self.config_path}.broken{number}')
-        shutil.copy2(self.config_path, copy_path)
-        self._is_file_unreadable = False
-        logging.warning('The damaged configuration was kept as %s', copy_path)
+        create_private_file(copy_path, content)
+        return copy_path
 
     def get_property(self, key: str) -> any:
         # return a property if configured
@@ -130,9 +158,8 @@ class ConfigHelper:
     def set_property(self, key: str, value: any):
         # sets a property in the JSON object
         with self._lock:
-            if isinstance(value, dict):
-                self._keep_copy_before_replacing(self.get_property_or(key))
-            self._save({**self._whole_config, key: value})
+            replaced_values = [self.get_property_or(key)] if isinstance(value, dict) else []
+            self._save({**self._whole_config, key: value}, *replaced_values)
 
     @staticmethod
     def _register_secrets(whole_config: dict):
@@ -272,9 +299,13 @@ class ConfigHelper:
     def update_options_of_course(self, course_id: int, changes: dict):
         # keeps the options of the course that are not in changes, and the options of all other courses
         with self._lock:
-            self._keep_copy_before_replacing(self.get_options_of_courses().get(str(course_id)))
+            all_options = self.get_options_of_courses()
             options = {**self.get_options_of_course(course_id), **changes}
-            self.set_property('options_of_courses', {**self.get_options_of_courses(), str(course_id): options})
+            self._save(
+                {**self._whole_config, 'options_of_courses': {**all_options, str(course_id): options}},
+                self.get_property_or('options_of_courses'),
+                all_options.get(str(course_id)),
+            )
 
     def get_name_of_course(self, course_id: int, fullname: str) -> str:
         # return the name the user gave the course, or else its name on Moodle
@@ -412,15 +443,17 @@ class ConfigHelper:
             whole_config[channel] = settings
         paused = {name: value for name, value in self._paused_channels().items() if name != channel}
         if paused_settings is not None:
-            self._keep_copy_before_replacing(
-                self.get_property_or('paused_notifications'), self._paused_channels().get(channel)
-            )
             paused[channel] = paused_settings
         if paused:
             whole_config['paused_notifications'] = paused
         elif not self.has_damaged_paused_channels():
             whole_config.pop('paused_notifications', None)
-        self._save(whole_config)
+
+        replaced_values = [self.get_property_or(channel), self._paused_channels().get(channel)]
+        if paused:
+            replaced_values.append(self.get_property_or('paused_notifications'))
+        is_deleted_on_purpose = settings is None and paused_settings is None
+        self._save(whole_config, *([] if is_deleted_on_purpose else replaced_values))
 
     def has_damaged_paused_channels(self) -> bool:
         paused = self.get_property_or('paused_notifications')
@@ -552,6 +585,12 @@ class ConfigHelper:
         return self.get_property_or('misc_files_path', self.opts.path)
 
     # ---------------------------- SETTERS ------------------------------------
+
+    def save_login(self, moodle_url: MoodleURL, moodle_token: str, moodle_privatetoken: str):
+        # In one write, so that a token never stands beside the address of another site.
+        with self.in_one_write():
+            self.set_moodle_URL(moodle_url)
+            self.set_tokens(moodle_token, moodle_privatetoken)
 
     def set_moodle_URL(self, moodle_url: MoodleURL):
         self.set_property('moodle_domain', moodle_url.domain)

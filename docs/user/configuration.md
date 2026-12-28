@@ -46,7 +46,8 @@ copies that file to `config.json.broken` (then `config.json.broken2` and so on).
 repair it and rename it back, or delete it.
 
 It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,
-`options_of_courses` or the settings of a channel must be an object.
+`options_of_courses` or the settings of a channel must be an object. Only you can read the copy. If saving fails, no copy stays. An older copy
+is never overwritten.
 
 ## Settings that also exist as a command line flag
 

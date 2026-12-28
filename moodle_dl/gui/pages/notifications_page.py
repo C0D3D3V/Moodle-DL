@@ -291,8 +291,9 @@ class LengthPanel(QWidget):
 
     def _on_save(self) -> None:
         try:
-            for checkbox in (self.complete_lists, self.complete_texts):
-                self.config.set_property(checkbox.objectName(), checkbox.isChecked())
+            with self.config.in_one_write():
+                for checkbox in (self.complete_lists, self.complete_texts):
+                    self.config.set_property(checkbox.objectName(), checkbox.isChecked())
             self.status.show_text(self.tr('Saved. It applies from the next message on.'), 'success')
         except OSError as error:
             self.status.show_failed_save(error)
@@ -314,6 +315,8 @@ class NotificationsPage(QWidget):
         layout.addWidget(
             text_label(self.tr('Moodle-DL can send you a message when it has found something new.'), 'muted')
         )
+        self.damage = Message()
+        layout.addWidget(self.damage)
 
         self.length = LengthPanel(self.config)
         self.telegram = TelegramPanel(self.tr('Telegram'), self.config, self._show_which_channels_are_on)
@@ -368,6 +371,7 @@ class NotificationsPage(QWidget):
         entries = [ChannelEntry(panel.title, icon, panel.state()) for icon, panel in self._channels]
         entries.append(ChannelEntry(self.tr('Length of messages'), 'sliders-horizontal', has_line_above=True))
         self.channel_list.set_entries(entries)
+        self._show_damage()
         for number, entry in enumerate(entries):
             state = self.channel_list.state_text(entry)
             text = f'{entry.name}: {state}' if state else entry.name
@@ -375,6 +379,16 @@ class NotificationsPage(QWidget):
                 self.channel_choice.setItemText(number, text)
             else:
                 self.channel_choice.addItem(text)
+
+    def _show_damage(self) -> None:
+        if not self.config.has_damaged_paused_channels():
+            self.damage.clear()
+        elif not self.damage.text():
+            text = self.tr(
+                'Your paused channels cannot be read, because config.json is damaged. Repair the file, or set the'
+                ' channels up again. Before Moodle-DL replaces the damaged part, it keeps a copy as config.json.broken.'
+            )
+            self.damage.show_text(text, 'warning', is_announced=False)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

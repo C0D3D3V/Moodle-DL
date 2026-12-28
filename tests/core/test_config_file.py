@@ -1,11 +1,14 @@
 """Writing config.json never loses what is saved, and the program never believes something that is not in the file."""
 
+import errno
 import json
 import os
 
 import pytest
 
+from moodle_dl import private_file
 from moodle_dl.config import ConfigHelper
+from moodle_dl.types import MoodleURL
 from tests.conftest import make_opts
 
 SAVED = {'token': 'a-token', 'telegram': {'token': '1:fake', 'chat_id': '42'}, 'options_of_courses': {'1': {'a': 1}}}
@@ -36,31 +39,252 @@ def everything_in(config: ConfigHelper, keys) -> dict:
     return {key: value for key, value in values.items() if value is not None}
 
 
+class Disk:
+    "Lets chosen writes fail in their middle, as on a full disk."
+
+    def __init__(self, monkeypatch):
+        self.failing_writes: set[int] = set()
+        self.number_of_writes = 0
+        write = private_file._write_to_disk
+
+        def write_or_fail(file, content):
+            self.number_of_writes += 1
+            if self.number_of_writes in self.failing_writes:
+                file.write(content[: len(content) // 2])
+                file.flush()
+                raise OSError(errno.ENOSPC, 'No space left on device')
+            write(file, content)
+
+        monkeypatch.setattr(private_file, '_write_to_disk', write_or_fail)
+
+
 @pytest.fixture
-def full_disk(monkeypatch):
-    "The first write ends after some bytes, as on a full disk. The next one works."
-    write = ConfigHelper._write
-    calls = []
+def disk(monkeypatch) -> Disk:
+    return Disk(monkeypatch)
 
-    def write_a_part(self, content):
-        calls.append(content)
-        if len(calls) == 1:
-            write(self, content[:5])
-            raise OSError(28, 'No space left on device')
-        write(self, content)
 
-    monkeypatch.setattr(ConfigHelper, '_write', write_a_part)
+@pytest.fixture(params=[True, False], ids=['replaced', 'written over'])
+def way(request, monkeypatch):
+    "Docker can mount the file alone, and then it can not be replaced."
+    if not request.param:
+        monkeypatch.setattr(private_file, '_is_replaced', lambda *_: False)
+    return request.param
+
+
+def files_in(workdir) -> set[str]:
+    return {path.name for path in workdir.glob('config*')}
 
 
 @pytest.mark.parametrize('change', CHANGES.values(), ids=CHANGES)
-def test_after_a_failed_write_file_and_program_have_the_old_options(load_config, workdir, full_disk, change):
+def test_after_a_failed_write_file_and_program_have_the_old_options(load_config, workdir, disk, way, change):
+    config = load_config(SAVED)
+    # The copy beside the file, and the file itself if it is written over.
+    for failing_write in (1,) if way else (1, 2):
+        disk.number_of_writes, disk.failing_writes = 0, {failing_write}
+
+        with pytest.raises(OSError, match='No space left'):
+            change(config)
+
+        assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == SAVED
+        assert everything_in(config, [*SAVED, 'language', 'paused_notifications']) == SAVED
+        assert files_in(workdir) == {'config.json'}
+
+
+@pytest.mark.parametrize('new', [{'a': 1}, {'a': 'long' * 5000}], ids=['shorter', 'longer'])
+def test_a_file_that_is_written_over_has_exactly_the_new_content(load_config, workdir, monkeypatch, new):
+    monkeypatch.setattr(private_file, '_is_replaced', lambda *_: False)
     config = load_config(SAVED)
 
-    with pytest.raises(OSError, match='No space left'):
-        change(config)
+    with config.in_one_write():
+        for key in SAVED:
+            config.remove_property(key)
+        config.set_property('a', new['a'])
 
-    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == SAVED
-    assert everything_in(config, [*SAVED, 'language', 'paused_notifications']) == SAVED
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == new
+    assert files_in(workdir) == {'config.json'}
+
+
+def test_if_even_the_old_content_can_not_be_written_a_complete_file_stays(load_config, workdir, disk, monkeypatch):
+    monkeypatch.setattr(private_file, '_is_replaced', lambda *_: False)
+    config = load_config(SAVED)
+    disk.failing_writes = {2, 3}
+
+    with pytest.raises(OSError, match='is damaged now. All settings are in ') as raised:
+        config.set_property('language', 'de')
+
+    (rest,) = files_in(workdir) - {'config.json'}
+    assert rest in str(raised.value)
+    assert json.loads((workdir / rest).read_text(encoding='utf-8')) == {**SAVED, 'language': 'de'}
+
+
+def test_nothing_stays_of_a_first_file_that_could_not_be_written(workdir, disk):
+    config = ConfigHelper(make_opts(workdir))
+    disk.failing_writes = {1}
+
+    with pytest.raises(OSError, match='No space left'):
+        config.set_property('token', 'a-token')
+
+    assert files_in(workdir) == set()
+
+
+posix_only = pytest.mark.skipif(os.name == 'nt', reason='Windows has no such rights')
+
+
+@posix_only
+def test_a_new_file_belongs_only_to_its_owner_and_an_old_one_keeps_its_rights(workdir, way):
+    path = workdir / 'config.json'
+    config = ConfigHelper(make_opts(workdir))
+
+    config.set_property('token', 'a-token')
+    mode_of_a_new_file = path.stat().st_mode & 0o777
+    path.chmod(0o640)
+    config.set_property('token', 'another-token')
+
+    assert mode_of_a_new_file == 0o600
+    assert path.stat().st_mode & 0o777 == 0o640
+
+
+@posix_only
+@pytest.mark.parametrize('may_give_away', [True, False])
+def test_the_file_keeps_its_group(load_config, workdir, monkeypatch, may_give_away):
+    path = workdir / 'config.json'
+    config = load_config(SAVED)
+    other_groups = [group for group in os.getgroups() if group != path.stat().st_gid]
+    if not other_groups:
+        pytest.skip('The user has only one group')
+    os.chown(path, -1, other_groups[0])
+    if not may_give_away:
+
+        def refuse(*_args):
+            raise PermissionError(errno.EPERM, 'Operation not permitted')
+
+        monkeypatch.setattr(private_file.os, 'chown', refuse)
+
+    config.set_property('language', 'de')
+
+    assert path.stat().st_gid == other_groups[0]
+    assert json.loads(path.read_text(encoding='utf-8'))['language'] == 'de'
+    assert files_in(workdir) == {'config.json'}
+
+
+@posix_only
+def test_a_link_to_the_file_stays_a_link(load_config, workdir, tmp_path):
+    config = load_config(SAVED)
+    real_path = tmp_path / 'real.json'
+    (workdir / 'config.json').rename(real_path)
+    (workdir / 'config.json').symlink_to(real_path)
+
+    config.set_property('language', 'de')
+
+    assert (workdir / 'config.json').is_symlink()
+    assert json.loads(real_path.read_text(encoding='utf-8'))['language'] == 'de'
+
+
+@pytest.mark.skipif(os.name == 'nt' or getattr(os, 'geteuid', lambda: 0)() == 0, reason='The folder can be written')
+def test_a_file_in_a_write_protected_folder_can_still_be_changed(load_config, workdir):
+    config = load_config(SAVED)
+    workdir.chmod(0o500)
+    try:
+        config.set_property('language', 'de')
+    finally:
+        workdir.chmod(0o700)
+
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == {**SAVED, 'language': 'de'}
+
+
+DAMAGED = {**SAVED, 'paused_notifications': ['text']}
+
+
+@posix_only
+def test_a_copy_of_a_damaged_file_is_readable_only_for_its_owner_from_the_start(load_config, workdir, monkeypatch):
+    config = load_config(DAMAGED)
+    modes = []
+    write = private_file._write_to_disk
+
+    def look_and_write(file, content):
+        modes.append(os.fstat(file.fileno()).st_mode & 0o777)
+        write(file, content)
+
+    monkeypatch.setattr(private_file, '_write_to_disk', look_and_write)
+
+    config.pause_notifications('telegram')
+
+    assert files_in(workdir) == {'config.json', 'config.json.broken'}
+    assert modes == [0o600, 0o600]
+
+
+def test_failed_saves_leave_no_copies(load_config, workdir, disk):
+    config = load_config(DAMAGED)
+    # The copy fails, then only the save after it.
+    for failing_writes in ({1}, {2}, {2}):
+        disk.number_of_writes, disk.failing_writes = 0, failing_writes
+        with pytest.raises(OSError, match='No space left'):
+            config.pause_notifications('telegram')
+
+    assert files_in(workdir) == {'config.json'}
+
+
+def test_an_older_copy_stays_and_the_same_content_is_kept_once(load_config, workdir, disk):
+    older = workdir / 'config.json.broken'
+    older.write_text('{"token": "valuable"', encoding='utf-8')
+    config = load_config(DAMAGED)
+    content = (workdir / 'config.json').read_bytes()
+    (workdir / 'config.json.broken2').write_bytes(content)
+    disk.failing_writes = {1}
+    with pytest.raises(OSError, match='No space left'):
+        config.pause_notifications('telegram')
+
+    config.pause_notifications('telegram')
+
+    assert files_in(workdir) == {'config.json', 'config.json.broken', 'config.json.broken2'}
+    assert older.read_text(encoding='utf-8') == '{"token": "valuable"'
+    assert (workdir / 'config.json.broken2').read_bytes() == content
+
+
+def test_a_damaged_file_that_the_user_deleted_does_not_stop_a_login(workdir):
+    path = workdir / 'config.json'
+    path.write_text('{', encoding='utf-8')
+    config = ConfigHelper(make_opts(workdir))
+    with pytest.raises(ConfigHelper.NoConfigError):
+        config.load()
+    path.unlink()
+
+    config.save_login(MoodleURL(False, 'moodle.example', '/'), 'a-token', None)
+
+    assert json.loads(path.read_text(encoding='utf-8'))['token'] == 'a-token'
+    assert files_in(workdir) == {'config.json'}
+
+
+def test_a_block_of_changes_is_written_once_or_not_at_all(load_config, workdir, disk):
+    config = load_config(SAVED)
+    disk.failing_writes = {1}
+
+    def change():
+        with config.in_one_write():
+            config.set_property('language', 'de')
+            config.remove_property('token')
+            config.set_property('a', 1)
+
+    with pytest.raises(OSError, match='No space left'):
+        change()
+    after_the_error = everything_in(config, [*SAVED, 'language', 'a'])
+    change()
+
+    assert after_the_error == SAVED
+    assert disk.number_of_writes == 2
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved == {key: value for key, value in SAVED.items() if key != 'token'} | {'language': 'de', 'a': 1}
+
+
+def test_an_error_between_two_changes_saves_none_of_them(load_config, workdir):
+    config = load_config(SAVED)
+
+    with pytest.raises(RuntimeError), config.in_one_write():
+        config.set_property('language', 'de')
+        raise RuntimeError
+
+    config.set_property('a', 1)
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == {**SAVED, 'a': 1}
 
 
 @pytest.mark.skipif(os.name == 'nt' or getattr(os, 'geteuid', lambda: 0)() == 0, reason='The file can be written')

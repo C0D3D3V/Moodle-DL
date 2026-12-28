@@ -461,12 +461,25 @@ class ConfigPage(QWidget):
 
     def _on_save(self) -> None:
         """Save course selection and download options."""
+        # Without loaded courses, saving keeps the old choice.
+        has_courses = bool(self._course_checkboxes)
+        ticked = [course_id for course_id, cb in self._course_checkboxes.items() if cb.isChecked()]
+        if has_courses and not ticked and self.radio_whitelist.isChecked():
+            self.tabs.setCurrentIndex(0)
+            tell(
+                self,
+                self.tr('No course is ticked'),
+                self.tr('Tick at least one course, then save again.'),
+                is_warning=False,
+            )
+            return
         try:
-            if self._course_checkboxes and not self._save_chosen_courses():
-                return
-            # The object name of an option is its key in config.json.
-            for checkbox in self.options_tab.findChildren(QCheckBox):
-                self.config.set_property(checkbox.objectName(), checkbox.isChecked())
+            with self.config.in_one_write():
+                if has_courses:
+                    self._save_chosen_courses(ticked)
+                # The object name of an option is its key in config.json.
+                for checkbox in self.options_tab.findChildren(QCheckBox):
+                    self.config.set_property(checkbox.objectName(), checkbox.isChecked())
         except OSError as error:
             self.save_bar.message.show_failed_save(error)
             return
@@ -474,25 +487,13 @@ class ConfigPage(QWidget):
         self.save_bar.message.show_text(self.tr('Your choice is saved.'), 'success')
         self.config_saved.emit()
 
-    def _save_chosen_courses(self) -> bool:
-        "@return: False if the choice is not possible. Call it only with loaded courses, or the saved choice is lost."
-        use_blacklist = self.radio_blacklist.isChecked()
-        ticked = [course_id for course_id, cb in self._course_checkboxes.items() if cb.isChecked()]
-        not_ticked = [course_id for course_id, cb in self._course_checkboxes.items() if not cb.isChecked()]
-        if use_blacklist:
+    def _save_chosen_courses(self, ticked: list[int]) -> None:
+        if self.radio_blacklist.isChecked():
+            not_ticked = [course_id for course_id in self._course_checkboxes if course_id not in ticked]
             self.config.set_property('dont_download_course_ids', not_ticked)
             self.config.remove_property('download_course_ids')
+            self.config.set_property('course_filter_mode', 'blacklist')
         else:
-            if not ticked:
-                self.tabs.setCurrentIndex(0)
-                tell(
-                    self,
-                    self.tr('No course is ticked'),
-                    self.tr('Tick at least one course, then save again.'),
-                    is_warning=False,
-                )
-                return False
             self.config.set_property('download_course_ids', ticked)
             self.config.remove_property('dont_download_course_ids')
-        self.config.set_property('course_filter_mode', 'blacklist' if use_blacklist else 'whitelist')
-        return True
+            self.config.set_property('course_filter_mode', 'whitelist')

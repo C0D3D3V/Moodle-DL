@@ -65,13 +65,19 @@ def get_saved_run_options(config: ConfigHelper) -> dict[str, Any]:
     return saved
 
 
-def save_run_options(opts: MoodleDlOpts, config: ConfigHelper, values: dict[str, Any]) -> None:
-    "Save the options the user chose. A flag stays in effect for this session unless its option was changed."
+def save_run_options(config: ConfigHelper, values: dict[str, Any]) -> set[str]:
+    "Save the options the user chose. @return: The names of those that changed, for use_changed_run_options()"
     previous = {**RUN_OPTION_DEFAULTS, **get_saved_run_options(config)}
-    for name, value in values.items():
-        config.set_property(name, value)
-        if value != previous[name]:
-            opts.command_line_options.pop(name, None)
+    with config.in_one_write():
+        for name, value in values.items():
+            config.set_property(name, value)
+    return {name for name, value in values.items() if value != previous[name]}
+
+
+def use_changed_run_options(opts: MoodleDlOpts, config: ConfigHelper, changed: set[str]) -> None:
+    "Call it after the options are written. A flag stays in effect for this session unless its option was changed."
+    for name in changed:
+        opts.command_line_options.pop(name, None)
     use_saved_run_options(opts, config)
 
 

@@ -92,8 +92,7 @@ class MoodleWizard:
         if automated is True and moodle_token is None:
             sys.exit(1)
 
-        self.config.set_tokens(moodle_token, moodle_privatetoken)
-        self.config.set_moodle_URL(moodle_url)
+        self.config.save_login(moodle_url, moodle_token, moodle_privatetoken)
 
         Log.success('Token successfully saved!')
 
@@ -143,8 +142,7 @@ class MoodleWizard:
             if moodle_token is None:
                 raise ValueError('Invalid URL!')
 
-        self.config.set_tokens(moodle_token, moodle_privatetoken)
-        self.config.set_moodle_URL(moodle_url)
+        self.config.save_login(moodle_url, moodle_token, moodle_privatetoken)
 
         Log.success('Token successfully saved!')
 
