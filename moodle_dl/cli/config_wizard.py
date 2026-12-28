@@ -2,6 +2,7 @@ import shutil
 import sys
 
 from moodle_dl.config import ConfigHelper, exclude_sections, view_logging_option
+from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
@@ -38,7 +39,7 @@ class ConfigWizard:
             courses = self.core_handler.fetch_courses(user_id)
 
         except (RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
-            Log.error(f'Error while communicating with the Moodle System! ({error})')
+            Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')
             sys.exit(1)
 
         self._select_courses_to_download(courses)
@@ -102,7 +103,7 @@ class ConfigWizard:
             all_visible_courses = self.core_handler.fetch_all_visible_courses(log_all_courses_to)
 
         except (RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
-            Log.error(f'Error while communicating with the Moodle System! ({error})')
+            Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')
             sys.exit(1)
 
         # Filter out courses the user is enroled in

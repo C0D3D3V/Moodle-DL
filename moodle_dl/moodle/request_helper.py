@@ -12,7 +12,9 @@ import aiohttp
 import requests
 from requests.exceptions import RequestException
 
+from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.config import ConfigHelper
+from moodle_dl.error_text import describe_address, describe_answer, describe_error
 from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
@@ -36,6 +38,9 @@ def replace_lone_surrogates(value: Any) -> Any:
 
 # Time limit of a web service call.
 CALL_TIMEOUT_SECONDS = 60
+
+# The key of the autologin. In answers, `key` is also the name of harmless fields.
+_SECRET_FIELDS_OF_REQUESTS = frozenset({'key'})
 
 
 class RequestHelper:
@@ -100,7 +105,7 @@ class RequestHelper:
             )
         except RequestException as error:
             self.log_failed_request(url, data)
-            raise ConnectionError(f"Connection error: {str(error)}") from None
+            raise ConnectionError(f"Connection error: {describe_error(error)}") from None
 
         if cookie_jar_path is not None:
             for cookie in session.cookies:
@@ -141,7 +146,7 @@ class RequestHelper:
             response = session.get(url, headers=self.RQ_HEADER, timeout=60, hooks={'response': check_redirect})
         except RequestException as error:
             self.log_failed_request(url, None)
-            raise ConnectionError(f"Connection error: {str(error)}") from None
+            raise ConnectionError(f"Connection error: {describe_error(error)}") from None
 
         if cookie_jar_path is not None:
             session.cookies.save(ignore_discard=True, ignore_expires=True)
@@ -207,7 +212,7 @@ class RequestHelper:
                         req_err.status not in [408, 409, 429]  # pylint: disable=no-member
                     ):
                         # 408 (timeout) or 409 (conflict) and 429 (too many requests)
-                        raise ConnectionError(f"Connection error: {req_err}") from None
+                        raise ConnectionError(f"Connection error: {describe_error(req_err)}") from None
                     if isinstance(req_err, aiohttp.client_exceptions.ContentTypeError):
                         raise RequestRejectedError(
                             'The Moodle Mobile API does not appear to be available at this time.'
@@ -215,10 +220,12 @@ class RequestHelper:
 
                     error_ctr += 1
                     if error_ctr < self.MAX_RETRIES:
-                        logging.debug("The %sth connection error occurred, retrying. %s", error_ctr, req_err)
+                        logging.debug(
+                            "The %sth connection error occurred, retrying. %s", error_ctr, describe_error(req_err)
+                        )
                         await asyncio.sleep(1)
                         continue
-                    raise ConnectionError(f"Connection error: {req_err}") from None
+                    raise ConnectionError(f"Connection error: {describe_error(req_err)}") from None
 
         return resp_json, server_time
 
@@ -256,7 +263,9 @@ class RequestHelper:
             except RetryableRequestError as req_err:
                 error_ctr += 1
                 if error_ctr < self.MAX_RETRIES:
-                    logging.debug("Retryable Moodle error (attempt %s), retrying. %s", error_ctr, req_err)
+                    logging.debug(
+                        "Retryable Moodle error (attempt %s), retrying. %s", error_ctr, describe_error(req_err)
+                    )
                     sleep(1)
                     continue
                 raise
@@ -265,12 +274,14 @@ class RequestHelper:
                 # that something went wrong, which could be fixed by a restart.
                 error_ctr += 1
                 if error_ctr < self.MAX_RETRIES:
-                    logging.debug("The %sth Connection Error occurred, retrying. %s", error_ctr, str(req_err))
+                    logging.debug(
+                        "The %sth Connection Error occurred, retrying. %s", error_ctr, describe_error(req_err)
+                    )
                     sleep(1)
                     continue
-                raise ConnectionError(f"Connection error: {req_err}") from None
+                raise ConnectionError(f"Connection error: {describe_error(req_err)}") from None
             except RequestException as req_err:
-                raise ConnectionError(f"Connection error: {req_err}") from None
+                raise ConnectionError(f"Connection error: {describe_error(req_err)}") from None
 
         self.log_response(function, data, response.url, json_result)
 
@@ -279,10 +290,10 @@ class RequestHelper:
     def log_response(self, function: str, data: dict[str, str], url: str, json_result: dict):
         if self.opts.log_responses and function not in ['tool_mobile_get_autologin_key']:
             with open(self.log_responses_to, 'a', encoding='utf-8') as response_log_file:
-                response_log_file.write(f'URL: {url}\n')
+                response_log_file.write(f'URL: {censor(url)}\n')
                 response_log_file.write(f'Function: {function}\n\n')
-                response_log_file.write(f'Data: {data}\n\n')
-                response_log_file.write(json.dumps(json_result, indent=4, ensure_ascii=False))
+                response_log_file.write(f'Data: {censor_fields(data, _SECRET_FIELDS_OF_REQUESTS)}\n\n')
+                response_log_file.write(json.dumps(censor_fields(json_result), indent=4, ensure_ascii=False))
                 response_log_file.write('\n\n\n')
 
     @staticmethod
@@ -332,7 +343,7 @@ class RequestHelper:
                 timeout=60,
             )
         except RequestException as error:
-            raise ConnectionError(f"Connection error: {str(error)}") from None
+            raise ConnectionError(f"Connection error: {describe_error(error)}") from None
 
         return self._initial_parse(response, f'{self.url_base}login/token.php', data)
 
@@ -343,8 +354,8 @@ class RequestHelper:
             raise RequestRejectedError(
                 'An Unexpected Error happened on side of the Moodle System!'
                 + f' Status-Code: {str(response.status_code)}'
-                + f'\nHeader: {response.headers}'
-                + f'\nResponse: {response.text}'
+                + f'\nAddress: {describe_address(response.url)}'
+                + f'\nAnswer: {describe_answer(response)}'
             )
 
     def _initial_parse(self, response, url: str, data: dict) -> object:
@@ -366,19 +377,18 @@ class RequestHelper:
             raise RequestRejectedError(
                 'An Unexpected Error occurred while trying'
                 + ' to parse the json response! Moodle'
-                + f' response: {response.text}.\nError: {error}'
+                + f' answer: {describe_answer(response)}.\nError: {describe_error(error)}'
             ) from None
 
         self.check_json_for_moodle_error(resp_json, url, data)
         return resp_json
 
     def log_failed_request(self, url: str, data: dict):
-        if data is not None and isinstance(data, dict):
-            data = data.copy()
-            for censor in ['privatetoken', 'password', 'wstoken', 'key']:
-                if censor in data:
-                    data[censor] = 'censored'
-        logging.debug('Details about the failed request:\nURL: %s\nBody: %s', url, data)
+        logging.debug(
+            'Details about the failed request:\nURL: %s\nBody: %s',
+            describe_address(url),
+            censor_fields(data, _SECRET_FIELDS_OF_REQUESTS),
+        )
 
     def check_json_for_moodle_error(self, resp_json: dict, url: str, data: dict):
         # Check for known errors
@@ -387,9 +397,7 @@ class RequestHelper:
             error_code = resp_json.get('errorcode', '')
             error_msg = (
                 'The Moodle System rejected the Request.'
-                + f" Details: {resp_json.get('error', '')} (Error code: {error_code},"
-                + f" Stacktrace: {resp_json.get('stacktrace', '')}, Debug info: {resp_json.get('debuginfo', '')},"
-                + f" Reproduction link: {resp_json.get('reproductionlink', '')})"
+                + f" Details: {resp_json.get('error', '')} (Error code: {error_code})"
             )
             if error_code in self.RETRYABLE_MOODLE_ERRORS:
                 raise RetryableRequestError(error_msg)

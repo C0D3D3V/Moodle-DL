@@ -119,7 +119,7 @@ def test_error_of_a_worker_does_not_show_the_token(qtbot):
 
     worker.run()
 
-    assert messages == ['Failed: https://moodle.invalid/?token=[censored]']
+    assert messages == ['Failed: https://moodle.invalid/?...']
 
 
 def test_window_with_a_run_that_downloads_no_files_saves_the_state_and_closes(qtbot, fake_moodle, workdir):

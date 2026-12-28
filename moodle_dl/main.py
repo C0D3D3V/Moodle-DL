@@ -3,7 +3,6 @@ import asyncio
 import logging
 import os
 import sys
-import traceback
 
 import requests  # noqa: F401 pylint: disable=unused-import
 import sentry_sdk
@@ -30,6 +29,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.error_text import describe_error, describe_traceback, shorten_addresses
 from moodle_dl.logging_setup import (
     log_environment,
     set_log_verbosity,
@@ -95,7 +95,7 @@ def connect_sentry(config: ConfigHelper) -> bool:
                 # The command line can contain a password or a token.
                 disabled_integrations=[ArgvIntegration()],
                 # An event also carries the URLs of earlier requests, and they contain the token.
-                before_send=lambda event, _hint: censor_nested(event),
+                before_send=lambda event, _hint: censor_nested(event, shorten_addresses),
             )
             return True
     except sentry_sdk.utils.BadDsn:
@@ -137,9 +137,10 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
         if sentry_connected:
             sentry_sdk.capture_exception(base_err)
 
-        short_error = str(base_err)
-        if not short_error or short_error.isspace():
-            short_error = traceback.format_exc(limit=1)
+        short_error = describe_error(base_err)
+        if short_error == type(base_err).__name__:
+            # Without a message, only the place in the code helps.
+            short_error = describe_traceback(base_err)
 
         notify_about_error(notify_services, short_error)
 
@@ -587,9 +588,9 @@ def main(args=None):
             ProcessLock.unlock(config.get_misc_files_path())
 
         if opts.verbose or check_debug():
-            logging.error(traceback.format_exc(), extra={'exception': base_err})
+            logging.error(describe_traceback(base_err), extra={'exception': base_err})
         else:
-            logging.error('Exception: %s', base_err)
+            logging.error('Exception: %s', describe_error(base_err))
 
         logging.debug('Exception-Handling completed. Exiting...')
 

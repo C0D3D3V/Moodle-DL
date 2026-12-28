@@ -16,6 +16,7 @@ from werkzeug import Response  # noqa: E402
 
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
+from moodle_dl.gui.i18n import key_text  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
@@ -543,6 +544,30 @@ def test_every_new_state_is_read_out_loud(window_with_courses, qtbot, fake_moodl
     assert announced[-1].endswith('No space left')
 
 
+def test_scan_again_before_the_last_scan_has_ended_starts_by_itself(page, qtbot, monkeypatch):
+    announced = []
+    monkeypatch.setattr('moodle_dl.gui.pages.download_page.announce', lambda _page, text: announced.append(text))
+    may_end = threading.Event()
+    run = FetchWorker.run
+    monkeypatch.setattr(FetchWorker, 'run', lambda worker: (run(worker), may_end.wait(WAIT_MS / 1000)))
+    page.scan_btn.click()
+    wait_for(qtbot, page, '2 files to download')
+
+    page.scan_btn.click()
+    headline_while_waiting = page.panel.headline.text()
+    may_end.set()
+    wait_for(qtbot, page, '2 files to download')
+
+    assert headline_while_waiting == 'The last run is still ending...'
+    assert [text.partition('. ')[0] for text in announced] == [
+        'Looking for new files...',
+        '2 files to download',
+        'The last run is still ending...',
+        'Looking for new files...',
+        '2 files to download',
+    ]
+
+
 def test_hint_does_not_say_that_skipped_files_are_downloaded(page, qtbot):
     press_space_on_row(page, 0, qtbot)
     page.skip_bar.always_skip_btn.click()
@@ -831,7 +856,7 @@ def test_ctrl_a_ticks_all_files(page_with_many_files, qtbot):
         qtbot.keyClick(page.table_view, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
 
     assert page._preview_model.selected_rows() == set(range(40)) - {3}
-    assert 'Ctrl+A ticks all files.' in page.skip_bar.skip_btn.toolTip()
+    assert f'{key_text("Ctrl+A")} ticks all files.' in page.skip_bar.skip_btn.toolTip()
 
 
 def test_file_that_is_always_skipped_stays_the_same_when_one_above_it_is_skipped(page_with_many_files):
@@ -919,7 +944,7 @@ def test_shortcuts_are_shown_only_while_they_work(window_with_courses):
     after_an_error = page.shortcuts.text()
     page._show_scanning()
 
-    assert found == 'F5 scans, Ctrl+D starts the download'
+    assert found == f'F5 scans, {key_text("Ctrl+D")} starts the download'
     assert after_an_error == 'F5 scans'
     assert page.shortcuts.text() == ''
 

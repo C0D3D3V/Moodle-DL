@@ -15,6 +15,7 @@ moodle_dl/
   config_migrations.py    L0  moves renamed config keys to their current place when config.json is loaded
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
   censoring.py            L0  replaces secrets in everything that is logged or reported
+  error_text.py           L0  describes errors and addresses without headers, queries and passwords
   logging_setup.py        L0  log handlers, verbosity
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new

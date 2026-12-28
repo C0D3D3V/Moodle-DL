@@ -1,6 +1,7 @@
 from getpass import getpass
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.error_text import describe_error
 from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
 from moodle_dl.notifications.mail.mail_formater import create_full_welcome_mail
 from moodle_dl.notifications.mail.mail_shooter import MailShooter
@@ -58,7 +59,7 @@ class NotificationsWizard:
                 try:
                     mail_shooter.send(target, 'Hey!', welcome_content[0], welcome_content[1])
                 except OSError as e:
-                    print(f'Error while sending the test mail: {str(e)}')
+                    print(f'Error while sending the test mail: {describe_error(e)}')
                     continue
                 else:
                     input(
@@ -109,7 +110,7 @@ class NotificationsWizard:
                     telegram_shooter = TelegramShooter(telegram_token, telegram_chatID)
                     telegram_shooter.send('This is a test message from moodle-dl!')
                 except (ConnectionError, RuntimeError, RequestRejectedError) as e:
-                    print(f'Error while sending the test message: {str(e)}')
+                    print(f'Error while sending the test message: {describe_error(e)}')
                     continue
 
                 else:
@@ -156,7 +157,7 @@ class NotificationsWizard:
                         DiscordShooter(webhook_url).send_msg('This is a test message from moodle-dl!')
 
                 except (ConnectionError, RuntimeError, RequestRejectedError) as e:
-                    print(f'Error while sending the test message: {str(e)}')
+                    print(f'Error while sending the test message: {describe_error(e)}')
                     continue
 
                 else:
@@ -195,7 +196,7 @@ class NotificationsWizard:
                     ntfy_shooter.send(title='', message='This is a test message from moodle-dl!')
 
                 except (ConnectionError, RuntimeError) as e:
-                    print(f'Error while sending the test message: {str(e)}')
+                    print(f'Error while sending the test message: {describe_error(e)}')
                     continue
 
                 else:
@@ -234,7 +235,7 @@ class NotificationsWizard:
                     OSError,
                     RuntimeError,
                 ) as e:
-                    print(f'Error while sending the test message: {str(e)}')
+                    print(f'Error while sending the test message: {describe_error(e)}')
                     continue
 
                 else:
