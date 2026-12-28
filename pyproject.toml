@@ -129,6 +129,7 @@ source_modules = [
     "moodle_dl.censoring",
     "moodle_dl.config",
     "moodle_dl.config_migrations",
+    "moodle_dl.core",
     "moodle_dl.database",
     "moodle_dl.downloader",
     "moodle_dl.error_text",
@@ -151,7 +152,43 @@ source_modules = [
 forbidden_modules = ["moodle_dl.cli", "moodle_dl.gui", "moodle_dl.main", "PySide6", "readchar"]
 
 [[tool.importlinter.contracts]]
-name = "The CLI never imports the GUI"
+name = "Front ends use the core, the core uses the modules below it, never the other way round"
+type = "layers"
+containers = ["moodle_dl"]
+# A new module has to be put into a layer. Below the front ends, also into the list of the first contract.
+exhaustive = true
+layers = [
+    "main",
+    "cli | gui",
+    "core",
+    """
+    answer_store :
+    censoring :
+    config :
+    config_migrations :
+    database :
+    downloader :
+    error_text :
+    failures :
+    file_comparison :
+    http_connections :
+    language :
+    logging_setup :
+    moodle :
+    notifications :
+    old_files :
+    path_identity :
+    private_file :
+    run_options :
+    sqlite_transaction :
+    types :
+    utils :
+    version
+    """,
+]
+
+[[tool.importlinter.contracts]]
+name = "The CLI never imports Qt"
 type = "forbidden"
 source_modules = ["moodle_dl.cli"]
-forbidden_modules = ["moodle_dl.gui", "PySide6"]
+forbidden_modules = ["PySide6"]

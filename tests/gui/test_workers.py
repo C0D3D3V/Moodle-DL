@@ -9,6 +9,7 @@ from werkzeug import Response
 
 pytest.importorskip('PySide6')
 
+import shiboken6  # noqa: E402
 from PySide6.QtCore import QObject  # noqa: E402
 
 from moodle_dl.gui.worker_slot import WorkerSlot  # noqa: E402
@@ -158,6 +159,21 @@ def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_not
     assert 'MESSAGE BOX' not in result.stdout
     assert ('did not end in time' in result.stderr + result.stdout) == (seconds_for_workers < 1)
     assert [path for path in (workdir / 'Databases').rglob('*') if path.is_file()] == []
+
+
+def test_a_finished_worker_is_deleted_without_the_garbage_collector(qtbot):
+    class Worker(AsyncWorker):
+        async def do_work(self):
+            pass
+
+    owner, worker = QObject(), Worker()
+    slot = WorkerSlot(owner)
+
+    with qtbot.waitSignals([slot.ended, worker.destroyed], timeout=WAIT_MS):
+        slot.start(worker, {})
+
+    assert not shiboken6.isValid(worker)
+    assert not slot.is_running
 
 
 def test_page_is_told_when_a_worker_ends_without_a_result(qtbot):

@@ -30,6 +30,8 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Submissions and lessons | `tests/core/test_remembered_answers.py` | they are read again only after a change that Moodle reports; new feedback, grades and pages arrive, also after a failed or interrupted sync; an activity that can not be read keeps its files |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, a video through yt-dlp, no import that yt-dlp has deprecated |
 | The cookie file | `tests/core/test_cookie_file.py` | odd lines are repaired or skipped, a file that can not be read costs no normal download, values are censored |
+| The same in every way | `tests/contract/` | the core, the command line and the window save the same login in one write and list the same courses and sections with the same calls, and none of them shows a secret |
+| Functions of the core | `tests/core/test_core_session.py` | a wrong argument is named before anything happens, a session notices a new login |
 | CLI end to end | `tests/cli/test_cli.py` | the real entry point in a subprocess: `--version`, `--help`, usage errors (exit 2), missing config hint, sync and idempotence, `--without-downloading-files` |
 | Settings from the GUI in a CLI run | `tests/gui/test_settings_reach_cli.py` | what the settings, notifications and download pages save applies to a `moodle-dl` subprocess, with a fake Telegram and Discord endpoint |
 | Notifications of a CLI run | `tests/cli/test_notifications.py` | a dead or incomplete channel never stops the run or the other channels, no bot token or webhook in the log |
@@ -39,7 +41,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Program icon | `tests/gui/test_app_icon.py` | the window has the icon in all sizes, the PNG files belong to the drawings |
 | No fixed waits | `tests/tools/test_no_fixed_waits.py` | no test sleeps to give something enough time (see "Waiting" below) |
 | The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
-| Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash |
+| Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash; a finished worker is deleted at once |
 | Paused channels | `tests/core/test_paused_channels.py`, `tests/gui/test_notifications_page.py` | a paused channel keeps its settings and gets nothing, also not from a run on the command line; what the wizard asks; damaged settings |
 | Errors of a login | `tests/core/test_login_errors.py` | an error of a mail or chat server says what happened and never what the server answered, because the answer can hold the password |
 | Writing config.json | `tests/core/test_config_file.py` | after a failed write at any point, the file and the program have the old options and nothing is left over; the file keeps its rights, its group and a link to it; copies of damaged files are private, and there is one for each content; changes that belong together are written once |
@@ -128,7 +130,7 @@ Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `co
 ### Adding a scenario from a real site
 
 1. Run `moodle-dl --log-responses` against the site and pick the responses you need. Prefer the local
-   instance (section 5): its data is invented and everyone can record it again.
+   instance (section 6): its data is invented and everyone can record it again.
 2. Anonymise them: names, emails, user ids, course names, hostnames, tokens, file names that identify a
    person ([AGENTS.md](../AGENTS.md) section 2).
 3. Put them into the test (small) or under `tests/fixtures/<scenario>/<wsfunction>.json` (large) and
@@ -165,7 +167,13 @@ other fonts and smooths letters in another way. A rough limit with a clear reaso
 `CONTROL_PAIRS` of `gui/theme.py`. Whether a control really uses readable colours in each state is checked with `drawn_contrast()` in `test_theme.py`. It enlarges
 the picture, so that letters of every font are areas in the colour that the program has chosen.
 
-## 5. A real Moodle
+## 5. Contract tests
+
+`tests/contract/` checks what must be the same in the core, on the command line and in the window. A test takes the fixture `way` and runs
+once for each; `ways.py` says how each does the work (the window with the marker `gui`). Compare what the user gets: files, `config.json`,
+messages and the calls that Moodle received.
+
+## 6. A real Moodle
 
 The fake site proves that the code does what we believe Moodle answers. Whether Moodle answers that way shows
 only a real one: `tools/moodle_instance.py` starts it locally, seeded with every standard activity
@@ -177,7 +185,7 @@ only a real one: `tools/moodle_instance.py` starts it locally, seeded with every
 
 The `moodle-check` skill in `.claude/skills/` has the steps.
 
-## 6. Planned
+## 7. Planned
 
 - **Real Moodle oracle** (nightly): the local instance in CI with the supported LTS and latest versions,
   and a sync of the seeded courses whose download tree is compared with a

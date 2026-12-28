@@ -1,0 +1,100 @@
+"""A login saves the same in every way, all at once, and shows no secret. A failed one says why."""
+
+import json
+
+import pytest
+
+from tests.conftest import run_cli, write_config
+from tests.contract.ways import WRITES_THE_CONFIG, sso_answer
+from tests.fake_moodle import PRIVATE_TOKEN, TOKEN
+
+OLD_LOGIN = {'token': 'tokenoftheoldlogin0123', 'privatetoken': 'privateoftheoldlogin0123'}
+PASSWORD = 'correct horse'
+WRONG_PASSWORD = 'geheim-7-wrong'
+ASK_FOR_A_TOKEN = 'POST /login/token.php'
+ANSWER_WITHOUT_PARTS = 'https://moodle.invalid/?token=TmV2ZXI='
+
+
+def saved(config_path) -> dict:
+    return json.loads(config_path.read_text(encoding='utf-8'))
+
+
+@pytest.fixture
+def config_path(way, workdir, fake_moodle):
+    "The old login belongs to another site, if this way asks for the address."
+    path = write_config(workdir, fake_moodle, **OLD_LOGIN, some_future_key=1)
+    if way.asks_for_the_address:
+        old_site = {'moodle_domain': 'old.invalid', 'moodle_path': '/old/', 'use_http': False}
+        path.write_text(json.dumps(saved(path) | old_site), encoding='utf-8')
+    return path
+
+
+LOGINS = {
+    'password': (lambda way, site: way.log_in_with_password(site, 'student', PASSWORD), PRIVATE_TOKEN),
+    'sso answer': (
+        lambda way, site: way.log_in_with_sso_answer(site, sso_answer(TOKEN, PRIVATE_TOKEN)),
+        PRIVATE_TOKEN,
+    ),
+    'token': (lambda way, site: way.log_in_with_token(site, TOKEN), OLD_LOGIN['privatetoken']),
+}
+
+
+@pytest.mark.parametrize(('log_in', 'private_token'), LOGINS.values(), ids=LOGINS)
+def test_a_login_is_saved_in_one_write_and_shows_no_secret(way, config_path, fake_moodle, log_in, private_token):
+    before = saved(config_path)
+
+    login = log_in(way, fake_moodle.base_url)
+
+    assert login.is_successful, login.shown
+    new_login = {'token': TOKEN, 'privatetoken': private_token}
+    new_site = {'moodle_domain': fake_moodle.domain, 'moodle_path': '/', 'use_http': True}
+    assert saved(config_path) == before | new_login | new_site
+    assert login.shown.count(WRITES_THE_CONFIG) == 1
+    secrets = (TOKEN, PRIVATE_TOKEN, PASSWORD, sso_answer(TOKEN, PRIVATE_TOKEN).partition('=')[2], *OLD_LOGIN.values())
+    assert [secret for secret in secrets if secret in login.shown] == []
+    assert set(fake_moodle.requests) <= {ASK_FOR_A_TOKEN}
+
+
+NO_TOKEN = {
+    'core': 'NoTokenInAnswerError',
+    'command line': 'Invalid URL!',
+    'gui': 'The login did not work: Could not extract token from SSO response.',
+}
+FAILED_LOGINS = {
+    'wrong password': (
+        lambda way, site: way.log_in_with_password(site, 'student', WRONG_PASSWORD),
+        [ASK_FOR_A_TOKEN],
+        {
+            'core': 'Error code: invalidlogin',
+            'command line': 'Login Failed!',
+            'gui': 'Moodle does not know this combination of user name and password.',
+        },
+    ),
+    'no answer of a login': (lambda way, site: way.log_in_with_sso_answer(site, ANSWER_WITHOUT_PARTS), [], NO_TOKEN),
+    'answer without a token': (lambda way, site: way.log_in_with_sso_answer(site, sso_answer('', '')), [], NO_TOKEN),
+}
+
+
+@pytest.mark.parametrize(('log_in', 'requests', 'reasons'), FAILED_LOGINS.values(), ids=FAILED_LOGINS)
+def test_a_failed_login_says_why_and_keeps_the_old_one(way, config_path, fake_moodle, log_in, requests, reasons):
+    before = config_path.read_bytes()
+
+    login = log_in(way, fake_moodle.base_url)
+
+    assert not login.is_successful
+    assert reasons[way.name] in login.shown
+    assert fake_moodle.requests == requests
+    assert config_path.read_bytes() == before
+    assert WRITES_THE_CONFIG not in login.shown
+    assert [secret for secret in (WRONG_PASSWORD, 'TmV2ZXI=') if secret in login.shown] == []
+
+
+def test_a_login_that_is_killed_while_it_is_saved_leaves_the_old_one(workdir, fake_moodle):
+    config_path = write_config(workdir, fake_moodle, **OLD_LOGIN)
+    before = config_path.read_bytes()
+    killed = 'import os\nos.replace = lambda *_: os._exit(9)\n'
+
+    result = run_cli('--path', str(workdir), '--new-token', '--token', TOKEN, prepare=killed)
+
+    assert result.returncode == 9
+    assert config_path.read_bytes() == before

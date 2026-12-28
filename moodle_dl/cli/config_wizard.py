@@ -3,13 +3,13 @@ import sys
 
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper, exclude_sections, view_logging_option
+from moodle_dl.core.courses import fetch_all_visible_courses, fetch_courses, fetch_sections
+from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
-from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
+from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
 from moodle_dl.utils import Log
-from moodle_dl.utils import PathTools as PT
 
 
 class ConfigWizard:
@@ -17,17 +17,10 @@ class ConfigWizard:
         self.config = config
         self.opts = opts
 
-        self.core_handler = CoreHandler(
-            RequestHelper(config, opts, self.config.get_moodle_URL(), self.config.get_token())
-        )
-
-    def get_user_id_and_version(self) -> tuple[int, int]:
-        user_id, version = self.config.get_userid_and_version()
-        if user_id is None or version is None:
-            user_id, version = self.core_handler.fetch_userid_and_version()
-        else:
-            self.core_handler.version = version
-        return user_id, version
+        self.session = Session(opts, config)
+        # Without a login they raise an error before the first question.
+        config.get_moodle_URL()
+        config.get_token()
 
     def interactively_acquire_config(self):
         """
@@ -36,8 +29,7 @@ class ConfigWizard:
         """
         courses = []
         try:
-            user_id, _ = self.get_user_id_and_version()
-            courses = self.core_handler.fetch_courses(user_id)
+            courses = fetch_courses(self.session)
 
         except (RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
             Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')
@@ -98,10 +90,8 @@ class ConfigWizard:
         courses = []
         all_visible_courses = []
         try:
-            user_id, _ = self.get_user_id_and_version()
-            courses = self.core_handler.fetch_courses(user_id)
-            log_all_courses_to = PT.make_path(self.config.get_misc_files_path(), 'all_courses.json')
-            all_visible_courses = self.core_handler.fetch_all_visible_courses(log_all_courses_to)
+            courses = fetch_courses(self.session)
+            all_visible_courses = fetch_all_visible_courses(self.session)
 
         except (RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
             Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')
@@ -370,7 +360,7 @@ class ConfigWizard:
 
         if change_excluded_sections:
             Log.info('Please wait for a moment, the information about the course sections gets downloaded.')
-            sections = self.core_handler.fetch_sections(course.id)
+            sections = fetch_sections(self.session, course.id)
 
             dont_download_section_ids = self._select_sections_to_download(sections, excluded_sections)
 

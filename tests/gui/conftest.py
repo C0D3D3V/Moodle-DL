@@ -8,6 +8,7 @@ import pytest
 from tests.conftest import make_opts, write_config
 from tests.fake_moodle import resource_module, section
 from tests.gui.helpers import WAIT_MS
+from tests.gui.isolation import nothing_outlives_the_test, own_qt_settings
 
 if sys.platform == 'win32':
     # The offscreen platform finds no fonts on Windows by itself and draws boxes in place of letters.
@@ -16,16 +17,8 @@ if sys.platform == 'win32':
 
 @pytest.fixture(autouse=True)
 def isolated_qt_settings(tmp_path, monkeypatch):
-    "Keep QSettings (for example the window geometry) out of the real profile and out of other tests that run now."
-    from PySide6.QtCore import QSettings, QStandardPaths
-
-    def settings_of_this_test(*_):
-        return QSettings(str(tmp_path / 'qt-settings.ini'), QSettings.Format.IniFormat)
-
-    monkeypatch.setattr('moodle_dl.gui.gui_settings.QSettings', settings_of_this_test)
-    QStandardPaths.setTestModeEnabled(True)
-    yield
-    QStandardPaths.setTestModeEnabled(False)
+    with own_qt_settings(tmp_path, monkeypatch):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -40,11 +33,9 @@ def theme(qapp):
 
 
 @pytest.fixture(autouse=True)
-def no_thread_outlives_its_test(isolated_qt_settings):
-    from moodle_dl.gui.workers import AsyncWorker
-
-    yield
-    assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
+def nothing_outlives_its_test(isolated_qt_settings):
+    with nothing_outlives_the_test():
+        yield
 
 
 @pytest.fixture

@@ -96,8 +96,8 @@ and use a web service function instead of scraping HTML whenever one exists.
 
 ## 5. Engineering rules
 
-1. **Layering.** The core (`config`, `database`, `downloader`, `moodle`, `notifications`, `types`,
-   `utils`) never imports a front end (`cli`, `gui`, `main`, later `mcp`) or Qt. Front ends never import
+1. **Layering.** The core (`config`, `core`, `database`, `downloader`, `moodle`, `notifications`,
+   `types`, `utils`) never imports a front end (`cli`, `gui`, `main`, later `mcp`) or Qt. Front ends never import
    each other. `lint-imports` enforces this (contracts in `pyproject.toml`); a new package gets a
    contract in the same change.
 2. **One implementation, many front ends.** Business logic lives in the core and is called the same way
