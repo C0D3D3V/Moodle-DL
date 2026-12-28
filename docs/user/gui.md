@@ -55,7 +55,7 @@ After the login you see the page **Courses** with all your courses.
 
 - A ticked course is downloaded. At the first time, all courses are ticked. Untick the ones you do not want.
 - Many courses? Type a part of the name into **Find a course**. **Tick all** and **Tick none** then change only the courses you see.
-- **When a new course appears in Moodle:** choose **Leave it out until I tick it**, or **Download it too**. At the first time, the second answer is chosen.
+- **When a new course appears in Moodle** you choose **Leave it out until I tick it**, or **Download it too**. At the first time, the second answer is chosen.
 - Press **Save** at the bottom right. Moodle-DL uses your choice only after you saved it.
 
 ### Options of a course
@@ -83,9 +83,11 @@ The files, folders and text pages that your teachers put into a course are alway
 ### What "Teachers see a view" means
 
 Moodle keeps a log of who opened what. Teachers can read it. Moodle-DL downloads almost everything without a trace in this log. For some things that is not
-possible. They stand in the coloured boxes with an eye, further down on the same tab.
+possible. They stand in the coloured box with an eye, further down on the same tab.
 
-<img src="https://github.com/user-attachments/assets/6bdb9d4d-9f1d-409d-82ff-3530d55d1630" width="800" alt="Two coloured boxes with an eye. Both begin with: Teachers see a view, and the activity may count as completed. The first one has the options Submissions and Lessons, the second one has videos of external tools.">
+<img src="https://github.com/user-attachments/assets/6bdb9d4d-9f1d-409d-82ff-3530d55d1630" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages you have not reached yet, and videos of external tools.">
+
+An **i** in a circle behind an option opens a longer explanation below it. Press it once more to close it.
 
 If you tick one of these options, it looks to Moodle as if you had opened the activity yourself. This has two effects:
 
@@ -99,7 +101,7 @@ Nothing is submitted, answered or changed. All these options are off until you t
 
 Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a scan. It downloads nothing yet.
 
-<img src="https://github.com/user-attachments/assets/6c20ca4f-3687-4e57-a076-b6594cfe8ff4" width="800" alt="The page Download after a scan. At the top: 8 files to download, 64.4 MB in total, 1 more file is always skipped, with the buttons Scan again and Start download. Below is a list of files with a check box, the course, the size and the state.">
+<img src="https://github.com/user-attachments/assets/6c20ca4f-3687-4e57-a076-b6594cfe8ff4" width="800" alt="The page Download after a scan. At the top: 8 files to download, 64.4 MB in 5 courses, 1 more file is always skipped, with the buttons Scan again and Start download. Below is a list of files with a check box, the course, the size and the state.">
 
 1. Look at the list. The column **State** says why a file is in it:
 
@@ -136,7 +138,7 @@ one at any time. If there is nothing new, you read **No new files**.
 
 If files could not be downloaded, a window lists them with the reason. After that they stand at the top of the list.
 
-<img src="https://github.com/user-attachments/assets/64745908-b000-4e2b-b633-9bae9d1b2120" width="800" alt="The end of a download: Finished, but some files could not be downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
+<img src="https://github.com/user-attachments/assets/64745908-b000-4e2b-b633-9bae9d1b2120" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
 
 Press **Scan again** and start the download once more. Often the connection was only lost for a moment. If the same file fails again and again, open it in the browser. If that does not
 work either, tell your teacher. Hold the mouse over the word **Failed** to read the reason again.
@@ -148,7 +150,7 @@ If the scan itself does not work, check your internet connection. If it keeps ha
 You need this rarely: once after an update of Moodle-DL, or if a forum post or a date is missing. **Full scan...** at the top right explains what it does and asks before
 it starts. If it does not work, **Scan again** starts a normal scan. More about it: [Read everything again](full-sync.md).
 
-<img src="https://github.com/user-attachments/assets/cf44b244-64bd-4d78-8ffd-010d3f13de1d" width="480" alt="The question: Start a full scan? A normal scan asks only for new forum posts and calendar events. A full scan reads all old ones again. The buttons are Cancel and Start full scan.">
+<img src="https://github.com/user-attachments/assets/cf44b244-64bd-4d78-8ffd-010d3f13de1d" width="480" alt="The question: Start a full scan? This reads all old forum posts and calendar events again and finds what an older version of Moodle-DL missed. The buttons are Cancel and Start full scan.">
 
 ## Leave files out
 
@@ -192,16 +194,16 @@ Tick the ones you do not need any more and press **Delete**. Moodle-DL asks once
 
 ## Settings
 
-<img src="https://github.com/user-attachments/assets/999ba476-5fc1-4c6d-a5e6-89e0a2fe4707" width="800" alt="The page Settings with the language of the program, the folders for downloads and for the database, and the number of downloads at a time. At the bottom right is the button Save settings.">
+<img src="https://github.com/user-attachments/assets/999ba476-5fc1-4c6d-a5e6-89e0a2fe4707" width="800" alt="The page Settings with the language of the program, the folders for downloads and for the database, and the file filters. At the bottom right is the button Save settings.">
 
-Most students need only the first two groups and the file filters.
+Most students need only the first three groups.
 
 - **Language:** English, German, or the language of your system. The program changes after a restart, notifications at once.
 - **Folders:** where your files are saved, and where Moodle-DL remembers what it has downloaded. Files that you already have do not move with a change
-  ([more about the folders](download-folder.md)).
-- **Speed:** how much happens at the same time. If your Moodle or your internet connection is slow, smaller numbers can help.
+  ([more about the folders](download-folder.md)). **Only simple characters in file names** helps if a program or a device can not read umlauts.
 - **File filters:** leave out file types, for example `exe, iso`, or files above a size.
 - **Websites:** for linked files. You can allow only some websites, or forbid some.
+- **Speed:** how much happens at the same time. If your Moodle or your internet connection is slow, smaller numbers can help.
 - **Connection and log:** only for problems. **Detailed log** helps if you want to report an error. Do not tick **Do not check certificates** without a good reason:
   others in your network could then read your data.
 
@@ -211,14 +213,27 @@ Press **Save settings** at the end. If you started Moodle-DL with flags on the c
 
 Moodle-DL can send you a message when it has found something new. This is most useful together with [runs in the background](periodic-runs.md).
 
-<img src="https://github.com/user-attachments/assets/a4386fce-e4b1-4dbe-bbcd-92ad0cb718e1" width="800" alt="The page Notifications. A list on the left has Telegram, Discord, Email, ntfy and XMPP, each with the word on or off, and below them Length of messages. On the right are the fields for Telegram and the buttons Save, Send a test and Turn off.">
+<img src="https://github.com/user-attachments/assets/a4386fce-e4b1-4dbe-bbcd-92ad0cb718e1" width="800" alt="The page Notifications. A list on the left has Telegram, Discord, Email, ntfy and XMPP, each with an icon and the word On or Off, and below a line Length of messages. On the right are the fields for Telegram and the buttons Send a test, Pause, Save and Delete data.">
 
-1. Choose a channel in the list: Telegram, Discord, Email, ntfy or XMPP. For Telegram there is [a guide](telegram.md).
+1. Choose a channel in the list: Telegram, Discord, Email, ntfy or XMPP. For Telegram there is [a guide](telegram.md). In a narrow window or with a large font, a field at
+   the top takes the place of the list.
 2. Fill in the fields and press **Send a test**. Look whether the message arrives.
-3. Press **Save**. The list now says **on**.
+3. Press **Save**, or Ctrl+S. The list now says **On**.
 
-**Turn off** ends the messages of this channel and removes what you filled in. With **Also send error reports** you also get a message about files that could
-not be downloaded, and about errors that stop a run on the command line. The message says why, and what you can do. The passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else.
+| In the list | Meaning |
+|---|---|
+| **Off** | The channel is not set up. |
+| **On** | You get messages. |
+| **Paused** | What you filled in is still there, but nothing is sent. |
+
+**Pause** stops the messages for a while, also those of runs on the command line. The button then says **Turn on**: one press, and the messages start again. What was new during the
+pause is not sent later. **Delete data...** removes everything that is saved for this channel. It asks first, and you cannot undo it.
+
+With **Also send error reports** you also get a message about files that could not be downloaded, and about errors that stop a run on the command line. The message says why, and what
+you can do.
+
+The passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else. With ntfy, everyone who knows the name of the topic can read along, so
+choose one that nobody guesses.
 
 **Length of messages**, the last entry in the list, applies to all channels:
 
@@ -237,7 +252,7 @@ You can do everything without a mouse. On a Mac, press Cmd in place of Ctrl, and
 | Ctrl+A | tick all files, while you are in a list of files |
 | F5 | scan, on the page **Download** |
 | Ctrl+D | start the download, on the page **Download** |
-| Ctrl+S | save, on the pages **Courses** and **Settings** |
+| Ctrl+S | save, on the pages **Courses**, **Settings** and **Notifications** |
 | Alt+1, Alt+2, Alt+3, Alt+4 | open **Download**, **Courses**, **Settings**, **Notifications** |
 | Escape | close a window without doing anything, or leave the login page of your university |
 

@@ -4,6 +4,17 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-28: A paused channel has a place of its own in config.json
+
+The settings of a paused channel move from its key to `paused_notifications`. No sender has to check a flag, and an older version of Moodle-DL finds no
+channel there and sends nothing. Moving is one write of the file. If a channel stands in both places, it is on. Saving keeps it paused. What was new during a pause counts as sent. This rules
+out a flag inside of the channel.
+
+## 2026-12-28: The GUI is designed before it is built, and the design book shows the real program
+
+A designer and the implementer agree before each change ([gui-design.md](gui-design.md)). The design book is made by a script from the program, so it can not
+show something that does not exist. This rules out drawn mock-ups as a reference after the build.
+
 ## 2026-12-28: Notifications are short, in the language of the user, and have their words in one place
 
 The subject names the courses and the count. A run sends one message about new files, with "and 12 more" at the end of a long list, and

@@ -156,7 +156,31 @@ without the picture. `tests/gui/test_gui_pictures.py` compares the script, the l
 | the pictures in `uploads.json` | Moodle-DL contributors, made by `scripts/make_gui_pictures.py`; all courses, files and names in them are invented | GPL-3.0, like Moodle-DL |
 | icons in these pictures | [Lucide](https://lucide.dev), see `moodle_dl/gui/icons/LICENSE` | ISC |
 
-## 8. Releasing
+## 8. The design book
+
+A private artifact shows all pages, states and dialogs of the GUI in light, dark and high contrast, English and German, two window sizes and with a font of
+200 percent, with their rules and decisions. It is the reference for every change of the GUI ([gui-design.md](gui-design.md)). Its pictures, colours,
+icons, words and mails come from the program:
+
+```sh
+uv run python scripts/make_design_page.py    # into ui-shots/design, which git ignores, about three minutes
+```
+
+The texts lie in `scripts/gui_pictures/design_page/`: `pages.json` (states and rules of each page), `words.json`, `decisions.json` and `open.json`. The script
+stops if a state has no text. A new state gets its picture in `scripts/gui_pictures/first_use.py`, like those of the guide.
+
+After each change of the GUI:
+
+1. The implementer adapts the texts and the way through the program in the same branch, runs the script and looks at the pages that changed
+   (open `ui-shots/design/index.html`).
+2. The reviewer runs it too and compares the pages with the agreed design in the ticket and with the published book.
+3. After the merge, the orchestrator runs it on `main` and publishes it. Slug: DESIGN_SLUG.
+   - `get_artifact` with the slug gives the live version.
+   - `publish_files` with this slug, `base_version` and `mode: "patch"`. For each file that the script names as changed: `as` is its path in the folder, `path` its absolute
+     path. Files that are "not made any more" go into `remove`. If the last run was on another computer, publish all files except `files.json` with `mode: "replace"`.
+   - It stays private. Variants that were rejected leave the texts now.
+
+## 9. Releasing
 
 Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
 `docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`. Before a release, the macOS job of the

@@ -38,11 +38,14 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Program icon | `tests/gui/test_app_icon.py` | the window has the icon in all sizes, the PNG files belong to the drawings |
 | The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
 | Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash |
+| Paused channels | `tests/core/test_paused_channels.py`, `tests/gui/test_notifications_page.py` | a paused channel keeps its settings and gets nothing, also not from a run on the command line; what the wizard asks; damaged settings |
+| Secrets of a login | `tests/core/test_login_secrets.py` | an error of a mail or chat server never shows the password, also not in base64 |
+| Info icon | `tests/gui/test_info.py` | keyboard, Escape in a dialog, what a screen reader hears |
 | Look of the GUI | `tests/gui/test_theme.py` | colours reach the contrast of WCAG 2.2 AA in the light, dark and high contrast theme, measured in pictures of buttons, controls, lists, messages and pages; the focus of every kind of control can be seen; only `gui/theme.py` has colours, icons and fonts follow the system |
 | Accessibility of the GUI | `tests/gui/test_accessibility.py` | every control has a name, the keyboard reaches every control in a fixed order, the keys of long lists, click targets are at least 24 x 24, German texts are not cut off at 800 x 600, also with a large font |
 | Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
-| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the script makes exactly the pictures that are uploaded, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
+| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide and the design book work, every state has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
 The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same

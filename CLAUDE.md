@@ -83,6 +83,10 @@ Moodle site on the offscreen platform and can write screenshots:
 QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/md-shots uv run pytest tests/gui -q
 ```
 
+Before you change the GUI, a designer is asked, and the agreement stands in the ticket ([docs/gui-design.md](docs/gui-design.md)). The
+design book shows how everything looks and why (`uv run python scripts/make_design_page.py`,
+[docs/development.md](docs/development.md) section 8).
+
 Open the PNGs and check them. Add a `shot(...)` call for every state your change affects. CI uploads
 the screenshots of every GUI job as an artifact.
 
