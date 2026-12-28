@@ -30,7 +30,9 @@ lands, use the CLI.
 
 ## 3. Verifying GUI work
 
-Before a change of the GUI is built, a designer agrees with it ([gui-design.md](gui-design.md) section 1). A pure bug fix needs none.
+Before a change of the GUI is built, a designer agrees with it ([gui-design.md](gui-design.md) section 1).
+A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or
+dialog that was already agreed. A new kind goes to the designer first.
 
 Look at the result of every GUI change:
 

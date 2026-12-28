@@ -164,7 +164,7 @@ the artifact. Everybody else makes the same pages with the command below on `mai
 mails come from the program:
 
 ```sh
-uv run python scripts/make_design_page.py    # into ui-shots/design, which git ignores, about three minutes
+uv run python scripts/make_design_page.py    # into ui-shots/design, which git ignores, three to six minutes
 ```
 
 The script writes only into a new or empty folder, or one that it made before, and takes only its own files away.

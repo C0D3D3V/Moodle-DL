@@ -6,14 +6,14 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
 pytest.importorskip('PySide6')
 
 from PySide6.QtGui import QImage  # noqa: E402
-from PySide6.QtWidgets import QLabel, QLineEdit, QPlainTextEdit, QWidget  # noqa: E402
+from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QPlainTextEdit, QWidget  # noqa: E402
 
 from moodle_dl.gui.theme import LIGHT  # noqa: E402
 
@@ -179,6 +179,29 @@ def test_camera_refuses_a_state_without_a_text(camera, qtbot):
         camera.take(page, 'new-state')
 
 
+@pytest.mark.parametrize('kind', ['list', 'label'])
+def test_the_temporary_folder_is_found_in_every_spelling_and_every_list(camera, qtbot, tmp_path, kind):
+    page = QWidget()
+    text = f'C:\\\\Temp\\\\{tmp_path.name}\\\\other'
+    if kind == 'list':
+        QListWidget(page).addItem(text)
+    else:
+        QLabel(text, page)
+    qtbot.addWidget(page)
+
+    with pytest.raises(ValueError, match='would show'):
+        camera.take(page, 'settings')
+
+
+def test_a_path_of_windows_is_replaced_in_every_spelling(camera, monkeypatch):
+    folder = PureWindowsPath('C:/Users/Real Name/Temp/moodle-dl-x7/Moodle')
+    monkeypatch.setattr(camera, '_real_folder', folder)
+
+    assert camera._shown_path(repr(str(folder / 'config.json'))) == "'/home/robin/Moodle/config.json'"
+    assert camera._shown_path(str(folder / 'a.pdf')) == '/home/robin/Moodle/a.pdf'
+    assert camera._shown_path(folder.as_posix()) == '/home/robin/Moodle'
+
+
 @pytest.mark.parametrize('kind', [QLabel, QLineEdit, QPlainTextEdit])
 def test_no_picture_shows_the_real_folder(camera, qtbot, tmp_path, kind):
     page = QWidget()
@@ -226,6 +249,31 @@ def test_design_page_takes_only_its_own_files_away(make_design_page, made, tmp_p
     printed = capsys.readouterr().out
     assert 'Changed: pictures/b.webp\n' in printed
     assert printed.endswith('take them away: pictures/a.webp\n')
+
+
+def test_after_an_interruption_the_files_that_are_missing_count_as_changed(
+    make_design_page, made, tmp_path, monkeypatch, capsys
+):
+    out = tmp_path / 'out'
+    make_design_page.replace_page(made, out)
+    (made / 'pictures' / 'b.webp').write_text('new', encoding='utf-8')
+    (made / 'pictures' / 'c.webp').write_text('c', encoding='utf-8')
+    with monkeypatch.context() as patch:
+        patch.setattr(make_design_page.shutil, 'copyfile', lambda *_: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            make_design_page.replace_page(made, out)
+    capsys.readouterr()
+
+    make_design_page.replace_page(made, out)
+
+    assert 'Changed: pictures/b.webp, pictures/c.webp\n' in capsys.readouterr().out
+
+
+def test_design_page_does_not_guess_what_a_damaged_list_of_files_contained(make_design_page, made, tmp_path):
+    (tmp_path / 'files.json').write_text('{"design.js": "a', encoding='utf-8')
+
+    with pytest.raises(SystemExit, match='can not be read'):
+        make_design_page.replace_page(made, tmp_path)
 
 
 @pytest.mark.parametrize('manifest', [None, '["a"]', '{"other.js": ""}'])

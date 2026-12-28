@@ -11,7 +11,7 @@
   "An error names the reason and the next step. Technical details come last."],
  "accessibility": [
   "Everything works with the keyboard. Lists are one stop of Tab, the arrow keys lead through them.",
-  "The control with the focus has an edge of 3 px. The focus is never lost when something disappears.",
+  "The control with the focus has an edge of 3 px, a list a dark edge and a frame around the current row. The focus is never lost when something disappears.",
   "Every control has a name and says its state. New states are read out without moving the focus.",
   "Text has a contrast of at least 4.5 : 1, controls and icons 3 : 1, also below the mouse and with the focus.",
   "Click targets are at least 24 x 24 px.",
@@ -21,7 +21,7 @@
   "Moving bars stand still if the system asks for less motion."],
  "focus": [
   {"id": "focus-button", "title": "A button", "shows": "The button Start download has the focus."},
-  {"id": "focus-list", "title": "A list", "shows": "The list has the focus. Its edge is thicker, and the current file has a frame."},
+  {"id": "focus-list", "title": "A list", "shows": "The list has the focus. Its edge is dark, and the current file has a frame."},
   {"id": "focus-dialog", "title": "A dialog", "shows": "The button that changes nothing has the focus when a question opens."}],
  "keys": [
   ["Alt+1 to Alt+4", "Download, Courses, Settings, Notifications"],

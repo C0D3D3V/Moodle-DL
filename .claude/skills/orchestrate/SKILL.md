@@ -105,7 +105,8 @@ Set the ticket to `in progress (<agent>, <date>, branch <branch>)` and add the r
 
 Before the implementer builds, start a designer with the brief from [briefs.md](briefs.md#designer). Pass its result on, and the objections of the
 implementer back, until both agree. The agreement stands in the ticket, then it is built. Only what both agree on is built; what the maintainer has to
-decide goes the usual way. A pure bug fix without a new look needs no designer (docs/gui-design.md section 1).
+decide goes the usual way. A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or dialog that was
+already agreed. A new kind of message or dialog goes to the designer first (docs/gui-design.md section 1).
 
 ### 3. Review loop
 

@@ -1,16 +1,18 @@
 """Waits for the window and saves what it shows. Import it only after the environment is prepared."""
 
 import json
+import re
 import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QAbstractItemView,
     QApplication,
     QComboBox,
     QDialog,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPlainTextEdit,
     QTextEdit,
+    QTreeView,
     QTreeWidget,
     QTreeWidgetItemIterator,
     QWidget,
@@ -65,7 +68,9 @@ class Camera:
         self._app = app
         self._theme = theme
         self._out = out
-        self._real_folder = str(real_folder)
+        self._real_folder = real_folder
+        # Its random name finds the folder in every spelling, and also what lies beside it.
+        self._name_of_the_temporary_folder = real_folder.parent.name
         self._described_states = described_states()
         self._errors: list[BaseException] = []
         self._focused: QWidget | None = None
@@ -178,23 +183,29 @@ class Camera:
 
     def _hide_real_folder(self, widget: QWidget) -> None:
         for line in widget.findChildren(QLineEdit):
-            if self._real_folder in line.text():
+            if self._is_real(line.text()):
                 line.setText(self._shown_path(line.text()))
         for text_field in widget.findChildren(QPlainTextEdit):
-            if self._real_folder in text_field.toPlainText():
+            if self._is_real(text_field.toPlainText()):
                 text_field.setPlainText(self._shown_path(text_field.toPlainText()))
         for tree in widget.findChildren(QTreeWidget):
             items = QTreeWidgetItemIterator(tree)
             while item := items.value():
                 for column in range(tree.columnCount()):
-                    if self._real_folder in item.text(column):
+                    if self._is_real(item.text(column)):
                         item.setText(column, self._shown_path(item.text(column)))
                 items += 1
-        if self._real_folder in '\n'.join(_shown_texts(widget)):
+        if any(self._is_real(text) for text in _shown_texts(widget)):
             raise ValueError(f'The picture would show {self._real_folder}')
 
-    def _shown_path(self, path: str) -> str:
-        return path.replace(self._real_folder, SHOWN_FOLDER).replace('\\', '/')
+    def _is_real(self, text: str) -> bool:
+        return self._name_of_the_temporary_folder in text
+
+    def _shown_path(self, text: str) -> str:
+        # As the system writes it, as an error quotes it on Windows, and with "/".
+        for spelling in (str(self._real_folder), repr(str(self._real_folder))[1:-1], self._real_folder.as_posix()):
+            text = text.replace(spelling, SHOWN_FOLDER)
+        return re.sub(r'\\+', '/', text)
 
 
 class GuideCamera(Camera):
@@ -268,8 +279,16 @@ def _shown_texts(top: QWidget) -> Iterator[str]:
             yield widget.toPlainText()
         elif isinstance(widget, QComboBox):
             yield widget.currentText()
-        elif isinstance(widget, QTreeWidget):
-            items = QTreeWidgetItemIterator(widget)
-            while item := items.value():
-                yield from (item.text(column) for column in range(widget.columnCount()))
-                items += 1
+        elif isinstance(widget, QAbstractItemView) and widget.model() is not None:
+            yield from _texts_in(widget, QModelIndex())
+
+
+def _texts_in(view: QAbstractItemView, parent: QModelIndex) -> Iterator[str]:
+    model = view.model()
+    # PySide6 hides columnCount() of a list.
+    number_of_columns = 1 if isinstance(model, QAbstractListModel) else model.columnCount(parent)
+    for row in range(model.rowCount(parent)):
+        for column in range(number_of_columns):
+            yield str(model.index(row, column, parent).data() or '')
+        if isinstance(view, QTreeView):
+            yield from _texts_in(view, model.index(row, 0, parent))

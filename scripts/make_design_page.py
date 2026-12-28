@@ -3,7 +3,7 @@
     uv run python scripts/make_design_page.py                  # into ui-shots/design, which git ignores
     uv run python scripts/make_design_page.py --out /tmp/design
 
-The folder is ready to publish, and also opens in a browser from the disk. Takes about three minutes. Needs the
+The folder is ready to publish, and also opens in a browser from the disk. Takes three to six minutes. Needs the
 font Noto Sans, but no network and no display. The settings of the user are neither read nor changed.
 
 The texts of the page, its style and its code lie in gui_pictures/design_page/. Colours, sizes, icons, words, mails and
@@ -59,7 +59,10 @@ def read_manifest(out: Path) -> dict[str, str]:
     "The files of the last run with their SHA-256. Stops if the folder has files that this script did not make."
     manifest = out / MANIFEST
     if manifest.is_file():
-        files = json.loads(manifest.read_text(encoding='utf-8'))
+        try:
+            files = json.loads(manifest.read_text(encoding='utf-8'))
+        except ValueError:
+            raise SystemExit(f'{manifest} can not be read. Choose an empty or a new folder.') from None
         if isinstance(files, dict) and 'design.js' in files:
             return files
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
@@ -76,8 +79,8 @@ def replace_page(made: Path, out: Path) -> None:
         if path.is_file()
     }
     out.mkdir(parents=True, exist_ok=True)
-    # First, so that the next run knows its files also if this one is interrupted.
-    (out / MANIFEST).write_text(json.dumps(before | now, indent=1), encoding='utf-8')
+    # First, so that after an interruption the next run knows its files, and which of them were not written yet.
+    (out / MANIFEST).write_text(json.dumps(dict.fromkeys(now, '') | before, indent=1), encoding='utf-8')
     gone = sorted(before.keys() - now.keys())
     for name in gone:
         (out / name).unlink(missing_ok=True)

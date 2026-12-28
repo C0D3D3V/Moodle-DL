@@ -13,7 +13,8 @@ The design book shows every page, state and dialog of the real program with its 
 4. Pictures of the real result are compared with the agreement. After the merge the design book is made and published again, and
    rejected variants are taken out.
 
-A wrong word or a broken state is a bug and needs no designer, unless the fix changes what the user sees elsewhere.
+A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or dialog that
+was already agreed. A new kind of message or dialog goes to the designer first.
 
 ## 2. Principles
 
