@@ -7,7 +7,7 @@ from moodle_dl.types import MoodleDlOpts
 # The options that can be given as a command line flag and saved in config.json under the same name.
 RUN_OPTION_DEFAULTS: dict[str, Any] = {
     'max_parallel_api_calls': 10,
-    'max_parallel_downloads': 5,
+    'max_parallel_downloads': 10,
     'max_parallel_yt_dlp': 5,
     'download_chunk_size': 102400,
     'allow_insecure_ssl': False,

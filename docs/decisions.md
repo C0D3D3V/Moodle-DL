@@ -15,6 +15,28 @@ out a flag inside of the channel.
 A designer and the implementer agree before each change ([gui-design.md](gui-design.md)). The design book is made by a script from the program, so it can not
 show something that does not exist. This rules out drawn mock-ups as a reference after the build.
 
+## 2026-12-28: 10 files are downloaded at the same time
+
+The default of `max_parallel_downloads` was 5. A small file mostly waits for the answer of the server, so 10 at a time take
+half as long at 50 ms latency. Large files are limited by the line and take the same time with 5 and with 10. A lower limit
+for large files was built and taken out again, because it made nothing faster. A number that adapts itself was not faster than 10 either, and
+it needs far more code.
+
+## 2026-12-28: The requests of a run share connections, not sessions
+
+A sync keeps its connections open between requests, but each web service call and each file has a session of its own.
+A session also carries cookies and the check that no page logs a view. A shared one would send a cookie that a server
+set for one file along with the next. A request whose kept connection turns out to be dead is sent once more on a
+new one, without counting as a failed try, because every request of a sync only reads.
+
+A server that mixes up its answers must not put the content of one file into another. Before a kept connection is
+used again, everything that arrived in the meantime is read, and if there was something, the connection is closed. This
+can not see an answer that arrives only after the next request was sent. So a file of Moodle that came over a kept
+connection and has another size than Moodle lists is loaded once more on a new one, and files without a known size, links
+and HEAD requests always use a new connection. What is left, if such a server sends one answer twice: two files of exactly
+the same size, answers of the web service, and an error of another file, which costs a good file this run.
+
+A connection is not used again after 4 seconds without a request, because many servers close it after 5.
 ## 2026-12-28: Notifications are short, in the language of the user, and have their words in one place
 
 The subject names the courses and the count. A run sends one message about new files, with "and 12 more" at the end of a long list, and
@@ -148,6 +170,9 @@ rest of the run, with one message, and only if the request had the token. A miss
 seconds, so each file is tried three times within ten seconds, and the run stops when three files in a row fail, each
 started after the one before had failed. This does not depend on the number of parallel downloads. Stopping at once would cost
 all other files of a run at a busy hour, and never stopping would send thousands of requests to a server in trouble.
+
+The status 503 without an error of Moodle does not stop the run, because a cache or firewall can send it for single files in every run, and all files
+behind them would never arrive. After three such failures in a row, each further file is asked for only once, until one arrives.
 
 A link to a file of the site counts as saved if Moodle asks for a login or does not have the file, because a later run
 would not change that. After any other error the link is a failure and is tried again. A web page

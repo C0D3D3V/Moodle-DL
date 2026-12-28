@@ -24,7 +24,7 @@ from moodle_dl.moodle.request_helper import BadStatusError, RequestHelper
 from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
 from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
-from tests.conftest import load_configured, run_cli
+from tests.conftest import call_async, load_configured, run_cli
 
 SECRET = 'secret0that1nobody2has3registered'
 
@@ -287,7 +287,7 @@ def test_failed_call_names_its_function_in_the_error_and_in_the_log(workdir, fak
     helper = RequestHelper(config, opts, config.get_moodle_URL(), config.get_token())
     caplog.set_level(logging.DEBUG)
 
-    asynchronous = error_of(lambda: asyncio.run(helper.async_post('mod_quiz_get_quizzes_by_courses')))
+    asynchronous = error_of(lambda: asyncio.run(call_async(helper, 'mod_quiz_get_quizzes_by_courses')))
     synchronous = error_of(lambda: helper.post('core_webservice_get_site_info'))
 
     assert 'wsfunction=mod_quiz_get_quizzes_by_courses' in str(asynchronous)

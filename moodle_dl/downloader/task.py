@@ -7,7 +7,6 @@ import os
 import posixpath
 import re
 import shutil
-import sys
 import threading
 import time
 import urllib
@@ -38,6 +37,7 @@ from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.error_text import describe_error_with_type, describe_traceback
+from moodle_dl.http_connections import HttpConnections, HttpSession
 from moodle_dl.moodle.error_answers import (
     MoodleErrorAnswer,
     check_address_of_answer,
@@ -47,7 +47,7 @@ from moodle_dl.moodle.error_answers import (
     has_date_of_error,
     is_saved_error_answer,
 )
-from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
+from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError, find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
 from moodle_dl.types import (
@@ -64,7 +64,6 @@ from moodle_dl.types import (
 from moodle_dl.utils import (
     LINK_TEMPLATES,
     MoodleDLCookieJar,
-    SslHelper,
     Timer,
     convert_to_aiohttp_cookie_jar,
     format_bytes,
@@ -92,6 +91,9 @@ class Task:
     SECONDS_BETWEEN_MOVES = (0.2, 0.5, 1, 2, 3, 3.5)
     # Timeout, conflict, too many requests
     RETRYABLE_STATUSES = (408, 409, 429)
+    # Also an overloaded server. Links to other sites are not tried again after a HEAD request with this status, because
+    # sites that keep out programs send it in every run.
+    RETRYABLE_STATUSES_OF_DOWNLOADS = (*RETRYABLE_STATUSES, 503)
     MISSING_COOKIES = 'Moodle cookies are missing. Set a private token so that moodle-dl can obtain moodle cookies'
 
     RQ_HEADER = {
@@ -112,6 +114,8 @@ class Task:
         thread_pool: ThreadPoolExecutor,
         callback: Callable[[], None],
         stored_paths: StoredPaths,
+        connections: HttpConnections,
+        is_moodle_overloaded: Callable[[], bool],
     ):
         self.task_id = task_id
         self.file = file
@@ -119,6 +123,8 @@ class Task:
         self.opts = options
         self.thread_pool = thread_pool
         self.callback = callback
+        self._connections = connections
+        self._is_moodle_overloaded = is_moodle_overloaded
 
         self.destination = self.gen_path(options.download_path, course, file)
         self.filename = PT.to_valid_name(self.file.content_filename, is_file=True)
@@ -465,14 +471,12 @@ class Task:
         Do a Head request to collect some information about the URL
         @return: If download should be aborted then None; else HeadInfo
         """
-        ssl_context = SslHelper.get_ssl_context(
-            self.opts.global_opts.skip_cert_verify,
-            self.opts.global_opts.allow_insecure_ssl,
-            self.opts.global_opts.use_all_ciphers,
-        )
-        async with self._open_client_session() as session:
+        async with self._open_session() as session:
             try:
-                async with session.request("HEAD", dl_url, headers=self.RQ_HEADER, ssl=ssl_context, timeout=20) as resp:
+                # Some servers wrongly send the content too, which must not arrive as the answer to the next request.
+                async with session.request(
+                    "HEAD", dl_url, on_new_connection=True, headers=self.RQ_HEADER, timeout=20, raise_for_status=True
+                ) as resp:
                     if resp.url != dl_url:
                         if resp.history and len(resp.history) > 0:
                             logging.debug('[%d] URL was %s time(s) redirected', self.task_id, len(resp.history))
@@ -505,8 +509,13 @@ class Task:
                 )
                 return None
             except aiohttp.ClientResponseError as head_err:
-                check_for_maintenance(dl_url, self.opts.moodle_url, head_err.status, head_err.message)
-                if head_err.status in self.RETRYABLE_STATUSES:
+                # After redirects, the address that answered
+                url = str(head_err.request_info.real_url)
+                check_for_maintenance(url, self.opts.moodle_url, head_err.status, head_err.message)
+                is_overloaded_moodle = (
+                    head_err.status == 503 and find_path_on_moodle(url, self.opts.moodle_url) is not None
+                )
+                if head_err.status in self.RETRYABLE_STATUSES or is_overloaded_moodle:
                     logging.warning(
                         '[%d] Head request failed with status: %s %s', self.task_id, head_err.status, head_err.message
                     )
@@ -852,7 +861,7 @@ class Task:
 
         self.set_path(True)
 
-        await self.download_url(url_to_download, self.file.saved_to)
+        await self.download_url(url_to_download, self.file.saved_to, on_new_connection=True)
 
     def is_filtered_external_domain(self):
         """
@@ -990,7 +999,12 @@ class Task:
         url = self.add_token_to_url(self.file.content_fileurl)
         is_embedded = self.file.content_type == EMBEDDED_FILE_TYPE
         try:
-            await self.download_url(url, self.file.saved_to, max_size=self.opts.max_file_size if is_embedded else 0)
+            await self.download_url(
+                url,
+                self.file.saved_to,
+                max_size=self.opts.max_file_size if is_embedded else 0,
+                on_new_connection=self._listed_size == 0,
+            )
         except (MoodleErrorAnswer, aiohttp.ClientResponseError) as err:
             is_missing = err.says_file_is_not_there if isinstance(err, MoodleErrorAnswer) else err.status == 404
             if not is_missing or not (is_embedded or self.file.may_be_gone):
@@ -1040,6 +1054,12 @@ class Task:
             self._download_page_with_token,
             self._download_moodle_file,
         )
+
+    @property
+    def _listed_size(self) -> int:
+        "What Moodle tells about the file, 0 if it is not known"
+        size = self.file.content_filesize
+        return size if isinstance(size, int) and size > 0 else 0
 
     async def real_run(self) -> None:
         try:
@@ -1132,27 +1152,20 @@ class Task:
             self.opts.moodle_url, sends_cookies_to, mod if mod in self.opts.view_logging_mods else None
         )
 
-    def _open_client_session(self) -> aiohttp.ClientSession:
+    def _open_session(self) -> contextlib.AbstractAsyncContextManager[HttpSession]:
         cookie_jar = self.get_cookie_jar()
 
         def sends_cookies_to(url: str) -> bool:
             return cookie_jar is not None and bool(cookie_jar.filter_cookies(URL(url)))
 
-        return aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(
-                resolver=aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
-            ),
-            cookie_jar=cookie_jar,
-            raise_for_status=True,
-            trace_configs=[trace_config_of_guard(self._page_guard(sends_cookies_to))],
-        )
+        return self._connections.open_session(cookie_jar, [trace_config_of_guard(self._page_guard(sends_cookies_to))])
 
-    async def check_range_download_opt(self, url, session):
+    async def check_range_download_opt(self, url: str, session: HttpSession) -> bool:
         try:
             headers = self.RQ_HEADER.copy()
             headers['Range'] = 'bytes=0-4'
-            resp = await session.request("GET", url, headers=headers)
-            return resp.headers.get('Content-Range') is not None and resp.status == 206
+            async with session.request("GET", url, headers=headers) as resp:
+                return resp.headers.get('Content-Range') is not None and resp.status == 206
         except Exception as err:
             logging.debug("Failed to check if download can be continued on fail: %s", err)
         return False
@@ -1177,22 +1190,22 @@ class Task:
                     self.status.external_total_size = content_length
                 self.callback(DlEvent.TOTAL_SIZE, self, content_length=content_length)
 
-    async def download_url(self, dl_url: str, dest_path: str, timeout: int = None, max_size: int = 0):
-        "@param max_size: Raise FileNotAvailableError if the server announces this many bytes or more, 0 for no limit"
+    async def download_url(
+        self, dl_url: str, dest_path: str, timeout: int = None, max_size: int = 0, on_new_connection: bool = False
+    ):
+        """
+        @param max_size: Raise FileNotAvailableError if the server announces this many bytes or more, 0 for no limit
+        @param on_new_connection: If nothing else can tell whether the answer belongs to this file
+        """
         total_bytes_received = 0
         done_tries = 0
         can_continue_on_fail = False
         first_headers = {}
         file_obj = None
         headers = self.RQ_HEADER.copy()
-        ssl_context = SslHelper.get_ssl_context(
-            self.opts.global_opts.skip_cert_verify,
-            self.opts.global_opts.allow_insecure_ssl,
-            self.opts.global_opts.use_all_ciphers,
-        )
         with Timer() as watch:
             # Closes the file on every way out, because Windows does not delete an open file.
-            async with self._open_client_session() as session, contextlib.AsyncExitStack() as open_files:
+            async with self._open_session() as session, contextlib.AsyncExitStack() as open_files:
                 while done_tries < self.MAX_DL_RETRIES:
                     try:
                         if done_tries > 0:
@@ -1211,10 +1224,9 @@ class Task:
                         async with session.request(
                             "GET",
                             dl_url,
+                            on_new_connection=on_new_connection,
                             headers=headers,
-                            ssl=ssl_context,
                             timeout=timeout,
-                            raise_for_status=False,
                         ) as resp:
                             if resp.status not in self.RETRYABLE_STATUSES:
                                 await check_status_of_answer(resp, self.opts.moodle_url)
@@ -1267,22 +1279,31 @@ class Task:
                         check_downloaded_answer(
                             dl_url, str(resp.url), self.opts.moodle_url, resp.headers, self.file, dest_path
                         )
+                        # Moodle can also change a file while it sends it, so on a new connection every size is right.
+                        if session.used_kept_connection and total_bytes_received != self._listed_size:
+                            session.needs_new_connection = True
+                            raise OtherSizeError(f'[{self.task_id}] Got {total_bytes_received} bytes')
 
                         logging.debug('[%d] Successfully downloaded %s', self.task_id, dest_path)
                         break
 
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError, MoodleErrorAnswer) as err:
                         is_error_answer = isinstance(err, MoodleErrorAnswer)
-                        is_final_error = (is_error_answer and not err.can_pass_in_seconds) or (
-                            isinstance(err, aiohttp.ClientResponseError) and err.status not in self.RETRYABLE_STATUSES
+                        is_final_error = (
+                            is_error_answer and (not err.can_pass_in_seconds or self._is_moodle_overloaded())
+                        ) or (
+                            isinstance(err, aiohttp.ClientResponseError)
+                            and err.status not in self.RETRYABLE_STATUSES_OF_DOWNLOADS
                         )
                         if is_error_answer:
                             # What arrived is not the start of the file.
                             can_continue_on_fail = False
-                        elif done_tries == 0 and not is_final_error:
+                        elif done_tries == 0 and total_bytes_received > 0 and not isinstance(err, OtherSizeError):
                             can_continue_on_fail = await self.check_range_download_opt(dl_url, session)
 
-                        done_tries += 1
+                        if not isinstance(err, OtherSizeError):
+                            # That happens only once, because the session uses only new connections afterwards.
+                            done_tries += 1
                         if (
                             (not can_continue_on_fail and total_bytes_received > 0)
                             or isinstance(err, ContentRangeError)
@@ -1308,7 +1329,10 @@ class Task:
                             logging.debug(
                                 '[%d] Download error occurred: %s', self.task_id, describe_error_with_type(err)
                             )
-                            await asyncio.sleep(self.SECONDS_BEFORE_RETRIES[done_tries - 1] if is_error_answer else 1)
+                            if not isinstance(err, OtherSizeError):
+                                await asyncio.sleep(
+                                    self.SECONDS_BEFORE_RETRIES[done_tries - 1] if is_error_answer else 1
+                                )
                             continue
 
                         # No more tries
@@ -1357,6 +1381,10 @@ def _copy_to_disk(source: str, target: str, should_stop: threading.Event) -> Non
 
 class ContentRangeError(ConnectionError):
     pass
+
+
+class OtherSizeError(ContentRangeError):
+    "The answer can belong to another request on the same connection, if the server mixes them up."
 
 
 class FileNotAvailableError(Exception):

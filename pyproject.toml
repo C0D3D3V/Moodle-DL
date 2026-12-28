@@ -133,6 +133,7 @@ source_modules = [
     "moodle_dl.downloader",
     "moodle_dl.failures",
     "moodle_dl.file_comparison",
+    "moodle_dl.http_connections",
     "moodle_dl.language",
     "moodle_dl.logging_setup",
     "moodle_dl.moodle",

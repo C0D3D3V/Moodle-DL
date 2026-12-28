@@ -8,6 +8,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.downloader.stored_paths import StoredPaths
 from moodle_dl.downloader.task import Task
+from moodle_dl.http_connections import HttpConnections, cancel_and_wait
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.pending_files import note_files_listed_only_once
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
@@ -30,9 +31,12 @@ class DownloadService:
 
         self.status = DownloadStatus()
         self._failures_in_a_row = 0
+        # Whether these failures are overloads or missing databases
+        self._counts_overloads = False
         # Seconds of time.monotonic()
         self._last_counted_failure = 0.0
         self._refusal_of_all_files: MoodleErrorAnswer | None = None
+        self._connections = HttpConnections(opts.max_parallel_downloads, opts)
         self.all_tasks = self.gen_all_tasks()
 
     def gen_all_tasks(self) -> list:
@@ -53,6 +57,8 @@ class DownloadService:
                         thread_pool=thread_pool,
                         callback=self.status_callback,
                         stored_paths=stored_paths,
+                        connections=self._connections,
+                        is_moodle_overloaded=self._is_moodle_overloaded,
                     )
                     all_tasks.append(task)
                     if not task.is_local_move and isinstance(course_file.content_filesize, int):
@@ -102,6 +108,9 @@ class DownloadService:
             elif event == DlEvent.TOTAL_SIZE_UPDATE:
                 self.status.bytes_to_download += extra_args['content_length_diff']
 
+    def _is_moodle_overloaded(self) -> bool:
+        return self._counts_overloads and self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW
+
     def _stop_if_moodle_refuses_all_files(self, failed_task: Task) -> None:
         error = failed_task.status.error
         if (
@@ -110,6 +119,9 @@ class DownloadService:
             or not isinstance(error, MoodleErrorAnswer)
         ):
             return
+        if error.is_overload != self._counts_overloads:
+            self._counts_overloads = error.is_overload
+            self._failures_in_a_row = 0
         if not error.can_pass_in_seconds:
             self._failures_in_a_row = 0
         elif failed_task.status.started_at >= self._last_counted_failure:
@@ -117,7 +129,8 @@ class DownloadService:
             self._failures_in_a_row += 1
             self._last_counted_failure = time.monotonic()
 
-        if error.concerns_all_files or self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW:
+        has_too_many_failures = self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW
+        if error.concerns_all_files or (has_too_many_failures and not error.is_overload):
             logging.error('No more files are requested from Moodle in this run. %s', error)
             self._refusal_of_all_files = error
             for task in self.all_tasks:
@@ -135,23 +148,26 @@ class DownloadService:
         note_files_listed_only_once(((task.course.id, task.file) for task in self.all_tasks), self.database)
 
         if len(self.all_tasks) > 0:
-            await self._run_all_tasks()
+            async with self._connections:
+                await self._run_all_tasks()
 
         await asyncio.to_thread(self._link_documents_to_local_files)
 
     async def _run_all_tasks(self):
         status_logger_task = asyncio.create_task(self.log_download_status())
-
         dl_tasks = set()
-        for task in self.all_tasks:
-            if len(dl_tasks) >= self.opts.max_parallel_downloads:
-                # Wait for some download to finish before adding a new one
-                _done, dl_tasks = await asyncio.wait(dl_tasks, return_when=asyncio.FIRST_COMPLETED)
-            dl_tasks.add(asyncio.create_task(task.run()))
+        try:
+            for task in self.all_tasks:
+                if len(dl_tasks) >= self.opts.max_parallel_downloads:
+                    # Wait for some download to finish before adding a new one
+                    _done, dl_tasks = await asyncio.wait(dl_tasks, return_when=asyncio.FIRST_COMPLETED)
+                dl_tasks.add(asyncio.create_task(task.run()))
 
-        # Wait for the remaining downloads to finish
-        await asyncio.wait(dl_tasks)
-        status_logger_task.cancel()
+            # Wait for the remaining downloads to finish
+            await asyncio.wait(dl_tasks)
+        finally:
+            # Without its connections, a task that still runs would report a failed download.
+            await cancel_and_wait({status_logger_task, *dl_tasks})
 
         for error in self._get_error_answers(self.get_failed_tasks()):
             if error.concerns_all_files or error.other_affected_files > 0:
