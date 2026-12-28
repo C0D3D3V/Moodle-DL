@@ -103,9 +103,14 @@ class MoodleErrorAnswer(Exception):
         return self.code in _CODES_FOR_ALL_FILES
 
     @property
+    def is_overload(self) -> bool:
+        "Unlike a missing database, it can concern single files."
+        return self.code == '' and self.status == HTTPStatus.SERVICE_UNAVAILABLE
+
+    @property
     def can_pass_in_seconds(self) -> bool:
         "Such an error is tried again after a longer time."
-        return self.code == 'dbconnectionfailed'
+        return self.code == 'dbconnectionfailed' or self.is_overload
 
     @property
     def says_file_is_not_there(self) -> bool:
@@ -114,6 +119,8 @@ class MoodleErrorAnswer(Exception):
     @property
     def is_lasting_without_token(self) -> bool:
         "Whether a request without the token gets the same answer in every run. A web page is most likely a login."
+        if self.can_pass_in_seconds:
+            return False
         return self.code == '' or self.code in _CODES_WITHOUT_VALID_TOKEN or self.says_file_is_not_there
 
     def __str__(self) -> str:
@@ -187,16 +194,22 @@ async def check_status_of_answer(response: ClientResponse, moodle_url: MoodleURL
     check_for_maintenance(str(response.url), moodle_url, response.status, response.reason)
     if response.ok or not is_file_script(find_path_on_moodle(str(response.url), moodle_url)):
         return
+    error = await _read_error_answer(response)
+    if error is None and response.status == HTTPStatus.SERVICE_UNAVAILABLE:
+        error = MoodleErrorAnswer('The server is overloaded or not available', status=response.status)
+    if error is not None:
+        raise error
+
+
+async def _read_error_answer(response: ClientResponse) -> MoodleErrorAnswer | None:
     if _media_type(response.headers) != 'application/json':
-        return
+        return None
     content = b''
     async for chunk in response.content.iter_chunked(MAX_ERROR_ANSWER_BYTES):
         content += chunk
         if len(content) > MAX_ERROR_ANSWER_BYTES:
-            return
-    error = parse_error_answer(content, response.status)
-    if error is not None:
-        raise error
+            return None
+    return parse_error_answer(content, response.status)
 
 
 def check_address_of_answer(requested_url: str, final_url: str, moodle_url: MoodleURL) -> None:

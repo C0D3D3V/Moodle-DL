@@ -25,6 +25,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Files of database entries | `tests/core/test_stored_paths.py` | which file on disk belongs to an entry, and that a file is left alone when nothing can tell |
 | Addresses of Moodle files | `tests/core/test_pluginfile.py`, `tests/core/test_html_addresses.py`, `tests/core/test_address_replacer.py` | all addresses of one file are recognised; only addresses in tags and Markdown links change, never text or code |
 | External programs | `tests/core/test_external_program.py` | the address stays one argument, the files end up in the target folder and overwrite nothing, a program always ends with its children |
+| Shared connections | `tests/core/test_http_connections.py`, `tests/core/test_shared_connections.py` | a sync opens at most one connection for each slot and host, a dead kept connection costs no request, tokens and cookies stay with their site, all connections are closed after an error, a stop and two syncs at once |
 | Read only page requests | `tests/core/test_page_guard.py`, `tests/core/test_view_logging.py` | no request of a sync opens a Moodle page that logs a view, also not through a redirect; the opt in opens a page once |
 | Submissions and lessons | `tests/core/test_remembered_answers.py` | they are read again only after a change that Moodle reports; new feedback, grades and pages arrive, also after a failed or interrupted sync; an activity that can not be read keeps its files |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, a video through yt-dlp, no import that yt-dlp has deprecated |
@@ -97,6 +98,10 @@ Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `co
    person ([AGENTS.md](../AGENTS.md) section 2).
 3. Put them into the test (small) or under `tests/fixtures/<scenario>/<wsfunction>.json` (large) and
    load them into `fake_moodle.ws`.
+
+The test servers keep connections open like a real web server (`tests/keep_alive.py`) and answer each connection in a
+thread of its own, so handlers can run at the same time. `tests/fixtures/self_signed_localhost.pem` is the certificate of
+servers with https, valid for `127.0.0.1`.
 
 Address test servers as `127.0.0.1`. On Windows each connection of requests or urllib to `localhost` takes about
 two seconds, because `::1` is tried first. Use `localhost` only for a second site that must not share cookies with

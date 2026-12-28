@@ -231,7 +231,7 @@ def test_saving_does_not_make_a_flag_of_this_session_permanent(open_page, workdi
     page._on_save()
 
     assert saved_config(workdir)['skip_cert_verify'] is False
-    assert saved_config(workdir)['max_parallel_downloads'] == 5
+    assert saved_config(workdir)['max_parallel_downloads'] == 10
     assert page.opts.skip_cert_verify is True
     assert page.opts.max_parallel_downloads == 2
     assert page.opts.max_parallel_api_calls == 3

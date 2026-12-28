@@ -8,16 +8,20 @@ import sys
 from pathlib import Path
 
 import pytest
+import pytest_httpserver.httpserver
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
+from werkzeug.serving import make_server
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.main import get_parser, post_process_opts
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import File, MoodleDlOpts
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, FakeMoodle
+from tests.keep_alive import KeepAliveRequestHandler
 
 
 def _serve_until_stopped(server: HTTPServer) -> None:
@@ -26,6 +30,14 @@ def _serve_until_stopped(server: HTTPServer) -> None:
 
 # By default a server needs up to half a second to stop, and many tests start one of their own.
 HTTPServer.thread_target = _serve_until_stopped
+
+
+def _make_server_that_keeps_connections(*args, **kwargs):
+    # Without threads, one open connection would block all others.
+    return make_server(*args, **(kwargs | {'threaded': True, 'request_handler': KeepAliveRequestHandler}))
+
+
+pytest_httpserver.httpserver.make_server = _make_server_that_keeps_connections
 
 _connect_to_database = sqlite3.connect
 
@@ -105,6 +117,11 @@ def sync(config, opts):
     downloader = DownloadService(changes, config, opts, database)
     downloader.run()
     return changes, downloader.get_failed_tasks()
+
+
+async def call_async(client: RequestHelper, function: str) -> dict:
+    async with client.connections:
+        return await client.async_post(function)
 
 
 def store_link(

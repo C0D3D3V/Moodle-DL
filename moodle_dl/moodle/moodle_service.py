@@ -158,26 +158,27 @@ class MoodleService:
 
         courses = self.get_courses_list(core_handler, user_id)
 
-        core_contents = await core_handler.async_load_core_contents(courses)
-        remembered_answers = RememberedAnswers(
-            request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
-        )
-        mods = get_all_mods(
-            request_helper,
-            version,
-            user_id,
-            database.get_last_timestamp_per_mod_module(),
-            self.config,
-            remembered_answers,
-            SavedPosts(
-                database.get_all_saved_texts_of_forums(), [pending.file for pending in database.get_pending_files()]
-            ),
-            self.opts.full_sync,
-        )
-        if self.opts.full_sync:
-            log_extent_of_full_sync(mods)
-        fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
-        await remembered_answers.finish_sync()
+        async with request_helper.connections:
+            core_contents = await core_handler.async_load_core_contents(courses)
+            remembered_answers = RememberedAnswers(
+                request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
+            )
+            mods = get_all_mods(
+                request_helper,
+                version,
+                user_id,
+                database.get_last_timestamp_per_mod_module(),
+                self.config,
+                remembered_answers,
+                SavedPosts(
+                    database.get_all_saved_texts_of_forums(), [pending.file for pending in database.get_pending_files()]
+                ),
+                self.opts.full_sync,
+            )
+            if self.opts.full_sync:
+                log_extent_of_full_sync(mods)
+            fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
+            await remembered_answers.finish_sync()
 
         logging.debug('Combine API results...')
         ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(

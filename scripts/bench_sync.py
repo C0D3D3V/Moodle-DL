@@ -32,7 +32,7 @@ from pathlib import Path
 
 import yt_dlp
 from werkzeug import Request, Response
-from werkzeug.serving import WSGIRequestHandler, make_server
+from werkzeug.serving import make_server
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -42,7 +42,9 @@ from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
 from moodle_dl.moodle.moodle_service import MoodleService  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import FakeMoodle, resource_module, section  # noqa: E402
+from tests.keep_alive import KeepAliveRequestHandler  # noqa: E402
 
+LARGE_FILE_BYTES = 10_000_000
 MODULES_PER_SECTION = 8
 DISCUSSIONS_PER_FORUM = 2
 TIMEMODIFIED = 1_700_000_000
@@ -69,11 +71,20 @@ class Scenario:
 
 
 def build_scenario(
-    site: FakeMoodle, course_count: int, file_count: int, file_size: int, external_base: str, with_links: bool
+    site: FakeMoodle,
+    course_count: int,
+    file_count: int,
+    file_size: int,
+    external_base: str,
+    with_links: bool,
+    large_file_count: int = 0,
 ) -> Scenario:
     scenario = Scenario()
     next_id = iter(range(10_000, 10_000_000))
-    content = b'%PDF-1.4 ' + b'x' * max(0, file_size - 9)
+    small_content = b'%PDF-1.4 ' + b'x' * max(0, file_size - 9)
+    large_content = b'%PDF-1.4 ' + b'x' * LARGE_FILE_BYTES
+    files_per_large_file = file_count // large_file_count if large_file_count else file_count + 1
+    file_number = 0
 
     for course_index in range(course_count):
         course_id = 100 + course_index
@@ -82,6 +93,8 @@ def build_scenario(
         for file_index in range(resource_count):
             module_id = next(next_id)
             filename = f'slides{file_index:03d}.pdf'
+            file_number += 1
+            content = large_content if file_number % files_per_large_file == 0 else small_content
             url = site.add_file(f'{module_id}/mod_resource/content/1/{filename}', content)
             modules.append(
                 resource_module(module_id, f'Lecture {file_index}', url, filename, len(content), TIMEMODIFIED)
@@ -221,11 +234,31 @@ def install_mod_answers(site: FakeMoodle, scenario: Scenario) -> None:
     site.ws['mod_assign_get_submission_status'] = submission_status
 
 
-class KeepAliveRequestHandler(WSGIRequestHandler):
-    protocol_version = 'HTTP/1.1'
-
+class SilentRequestHandler(KeepAliveRequestHandler):
     def log_request(self, *args, **kwargs):
         pass
+
+
+class Line:
+    "The bandwidth that all connections share."
+
+    CHUNK_BYTES = 64 * 1024
+
+    def __init__(self, bytes_per_second: float):
+        self._bytes_per_second = bytes_per_second
+        self._free_at = 0.0
+        self._lock = threading.Lock()
+
+    def send(self, content):
+        for part in content:
+            for start in range(0, len(part), self.CHUNK_BYTES):
+                chunk = part[start : start + self.CHUNK_BYTES]
+                with self._lock:
+                    self._free_at = max(self._free_at, time.monotonic()) + len(chunk) / self._bytes_per_second
+                    wait_seconds = self._free_at - time.monotonic()
+                if wait_seconds > 0.001:
+                    time.sleep(wait_seconds)
+                yield chunk
 
 
 @dataclass
@@ -234,6 +267,7 @@ class RequestCounter:
 
     latency_seconds: float
     handshake_seconds: float = 0.0
+    line: Line | None = None
     site: FakeMoodle = None
     requests: Counter = field(default_factory=Counter)
     connections: set[tuple[str, int]] = field(default_factory=set)
@@ -268,7 +302,8 @@ class RequestCounter:
             response = external_response(request.path)
         else:
             response = self.site.handle(request)
-        return response(environ, start_response)
+        content = response(environ, start_response)
+        return self.line.send(content) if self.line else content
 
 
 def request_kind(path: str) -> str:
@@ -294,13 +329,15 @@ def serve_fake_site(settings: dict, ready) -> None:
     and localhost for the external links.
     """
     counter = RequestCounter(
-        latency_seconds=settings['latency_ms'] / 1000, handshake_seconds=settings['handshake_ms'] / 1000
+        latency_seconds=settings['latency_ms'] / 1000,
+        handshake_seconds=settings['handshake_ms'] / 1000,
+        line=Line(settings['mbit'] * 1_000_000 / 8) if settings['mbit'] else None,
     )
     try:
-        server = make_server('::', 0, counter, threaded=True, request_handler=KeepAliveRequestHandler)
+        server = make_server('::', 0, counter, threaded=True, request_handler=SilentRequestHandler)
         external_host = 'localhost'
     except OSError:
-        server = make_server('127.0.0.1', 0, counter, threaded=True, request_handler=KeepAliveRequestHandler)
+        server = make_server('127.0.0.1', 0, counter, threaded=True, request_handler=SilentRequestHandler)
         external_host = '127.0.0.1'
     base_url = f'http://127.0.0.1:{server.server_port}/'
     counter.site = FakeMoodle(base_url=base_url)
@@ -311,6 +348,7 @@ def serve_fake_site(settings: dict, ready) -> None:
         settings['file_size'],
         f'http://{external_host}:{server.server_port}',
         settings['with_links'],
+        settings['large_files'],
     )
     ready.put({'base_url': base_url, 'scenario': scenario.summary()})
     server.serve_forever()
@@ -471,6 +509,10 @@ def parse_args():
     parser.add_argument('--courses', type=int, default=50)
     parser.add_argument('--files', type=int, default=2000, help='resource files over all courses')
     parser.add_argument('--file-size', type=int, default=2048, help='bytes per resource file')
+    parser.add_argument(
+        '--large-files', type=int, default=0, help=f'how many of the resource files have {LARGE_FILE_BYTES} bytes'
+    )
+    parser.add_argument('--mbit', type=float, default=0.0, help='bandwidth of the server, 0 for no limit')
     parser.add_argument('--latency-ms', type=float, default=0.0, help='delay added to every HTTP request')
     parser.add_argument(
         '--handshake-ms',
@@ -500,6 +542,8 @@ def main() -> int:
         'courses': args.courses,
         'files': args.files,
         'file_size': args.file_size,
+        'large_files': args.large_files,
+        'mbit': args.mbit,
         'latency_ms': args.latency_ms,
         'handshake_ms': args.handshake_ms,
         'with_links': not args.no_external_links,

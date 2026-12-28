@@ -17,6 +17,7 @@ from werkzeug.utils import redirect
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.task import Task
+from moodle_dl.failures import classify_failed_download
 from moodle_dl.moodle.error_answers import parse_error_answer
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications import MailService, TelegramService, XmppService
@@ -285,6 +286,7 @@ def test_missing_database_stops_the_run_after_several_files(workdir, fake_moodle
     monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
     set_modules(fake_moodle, *many_resources(fake_moodle, 60))
     fake_moodle.file_errors[''] = file_error('dbconnectionfailed')
+    configured[1].max_parallel_downloads = 5
 
     _, failed = sync(*configured)
 
@@ -292,6 +294,137 @@ def test_missing_database_stops_the_run_after_several_files(workdir, fake_moodle
     assert 'Other files with the same problem: 59' in text
     assert len([request for request in fake_moodle.requests if 'pluginfile.php' in request]) <= 60
     assert names_in_log(caplog, logging.INFO) == {f'{n}.pdf' for n in range(100, 160)}
+
+
+def test_an_overloaded_server_is_asked_again(workdir, fake_moodle, configured, monkeypatch):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    set_modules(fake_moodle, *many_resources(fake_moodle, 30))
+    handle_file = FakeMoodle._handle_file
+    refused = set()
+
+    def refuse_first_request(site, request):
+        if request.path in refused:
+            return handle_file(site, request)
+        refused.add(request.path)
+        return Response('Busy', 503)
+
+    monkeypatch.setattr(FakeMoodle, '_handle_file', refuse_first_request)
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert len(saved(workdir)) == 30
+
+
+def test_a_linked_site_that_is_overloaded_for_a_moment_is_asked_again(workdir, fake_moodle, monkeypatch):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    answers = [Response('Busy', 503), Response('Busy', 503), Response(PDF, mimetype='application/pdf')]
+    with HTTPServer(host='127.0.0.1', port=0) as site:
+        site.expect_request('/notes.pdf', method='HEAD').respond_with_data(PDF, content_type='application/pdf')
+        site.expect_request('/notes.pdf', method='GET').respond_with_handler(lambda _request: answers.pop(0))
+        link = resource_module(501, 'Link', site.url_for('/notes.pdf'), 'Link', 0, 1)
+        link['modname'] = 'url'
+        set_modules(fake_moodle, link)
+
+        _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
+
+    assert failed == []
+    assert PDF in saved(workdir).values()
+
+
+def test_files_that_are_always_refused_keep_no_other_file_away(workdir, fake_moodle, configured, monkeypatch):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    set_modules(fake_moodle, *many_resources(fake_moodle, 41))
+    for number in range(100, 140):
+        fake_moodle.file_errors[f'{number}/mod_resource/content/1/{number}.pdf'] = Response('Busy', 503)
+
+    _, failed = sync(*configured)
+
+    assert set(saved(workdir)) == {'140.pdf'}
+    assert 'Other files with the same problem: 39' in error_texts(failed)[0]
+
+
+def test_a_gap_of_the_database_after_many_refused_files_stops_no_run(workdir, fake_moodle, configured, monkeypatch):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    set_modules(fake_moodle, *many_resources(fake_moodle, 100))
+    path_of_gap = '140/mod_resource/content/1/140.pdf'
+    for number in range(100, 140):
+        fake_moodle.file_errors[f'{number}/mod_resource/content/1/{number}.pdf'] = Response('Busy', 503)
+    handle_file = FakeMoodle._handle_file
+    # As many as there are tries, so that the file fails
+    gaps = [file_error('dbconnectionfailed')] * Task.MAX_DL_RETRIES
+
+    def handle_with_gap(site, request):
+        return gaps.pop() if gaps and path_of_gap in request.path else handle_file(site, request)
+
+    monkeypatch.setattr(FakeMoodle, '_handle_file', handle_with_gap)
+
+    sync(*configured)
+
+    assert set(saved(workdir)) == {f'{number}.pdf' for number in range(141, 200)}
+
+
+def test_a_server_that_stays_overloaded_does_not_hold_up_the_run(workdir, fake_moodle, configured, monkeypatch):
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        await sleep_shortly(seconds)
+
+    monkeypatch.setattr(asyncio, 'sleep', sleep)
+    set_modules(fake_moodle, *many_resources(fake_moodle, 300))
+    fake_moodle.file_errors[''] = Response('Busy', 503)
+
+    _, failed = sync(*configured)
+
+    (text,) = error_texts(failed)
+    assert 'overloaded' in text
+    assert 'Other files with the same problem: 299' in text
+    assert classify_failed_download(failed[0].status.error).code == '503'
+    # Three rounds of 10 files with three tries, a few that had already started, and each other file once
+    assert len([request for request in fake_moodle.requests if 'pluginfile.php' in request]) <= 400
+    assert len([seconds for seconds in waits if seconds in Task.SECONDS_BEFORE_RETRIES]) <= 300
+
+    fake_moodle.file_errors.clear()
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert len(saved(workdir)) == 300
+
+
+@pytest.mark.parametrize('leads_to_moodle', [True, False])
+def test_the_site_that_answers_a_link_decides_whether_it_is_tried_in_the_next_run(
+    workdir, fake_moodle, monkeypatch, leads_to_moodle
+):
+    with HTTPServer(host='localhost', port=0) as other_site:
+        moodle_file = fake_moodle.add_file(NOTES, PDF)
+        other_site.expect_request('/short').respond_with_response(redirect(moodle_file))
+        other_site.expect_request('/busy').respond_with_data('Busy', status=503)
+        fake_moodle.file_errors[NOTES] = (
+            Response('Busy', 503) if leads_to_moodle else redirect(other_site.url_for('/busy'))
+        )
+        address = other_site.url_for('/short') if leads_to_moodle else moodle_file
+        link = resource_module(501, 'Link', address, 'Link', 0, 1)
+        link['modname'] = 'url'
+        set_modules(fake_moodle, link)
+
+        _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
+
+    assert len(failed) == int(leads_to_moodle)
+
+
+def test_nobody_asks_for_a_part_of_a_file_that_did_not_start(workdir, fake_moodle, monkeypatch):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    with HTTPServer(host='127.0.0.1', port=0) as site:
+        site.expect_request('/notes.pdf', method='HEAD').respond_with_data(PDF, content_type='application/pdf')
+        site.expect_request('/notes.pdf', method='GET').respond_with_data('Busy', status=503)
+        link = resource_module(501, 'Link', site.url_for('/notes.pdf'), 'Link', 0, 1)
+        link['modname'] = 'url'
+        set_modules(fake_moodle, link)
+
+        sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
+
+        assert [request.headers.get('Range') for request, _ in site.log if request.method == 'GET'] == [None] * 3
 
 
 @pytest.mark.parametrize('parallel_downloads', [1, 5, 50])
@@ -382,6 +515,7 @@ def test_same_error_of_many_files_is_reported_once(workdir, fake_moodle, configu
         file_error('dbconnectionfailed'),
         unreadable_file_error('notes.pdf'),
         Response('down', '503 Moodle under maintenance'),
+        Response('Busy', 503),
     ],
 )
 def test_linked_file_arrives_after_an_error_that_passes(workdir, fake_moodle, monkeypatch, error):

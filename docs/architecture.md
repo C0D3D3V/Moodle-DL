@@ -17,6 +17,7 @@ moodle_dl/
   censoring.py            L0  replaces secrets in everything that is logged or reported
   error_text.py           L0  describes errors and addresses without headers, queries and passwords
   logging_setup.py        L0  log handlers, verbosity
+  http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
