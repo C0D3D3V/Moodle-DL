@@ -9,12 +9,12 @@ from werkzeug import Response
 
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
-from moodle_dl.core.sync import download, plan_sync, report_failed_run, sync
+from moodle_dl.core.sync import download, plan_sync, report_failed_run, send_news, sync
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
 from tests.conftest import changed_files, load_configured
-from tests.fake_moodle import FakeMoodle, resource_module, section
+from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error
 from tests.waiting import LIMIT_SECONDS, wait_to_be_cancelled, wait_until, wait_until_async
 
 PDF = b'%PDF-1.4 notes\n'
@@ -23,11 +23,7 @@ NAMES = ['done.pdf', 'stalled.pdf']
 
 @pytest.fixture
 def site(fake_moodle):
-    modules = []
-    for number, name in enumerate(NAMES):
-        url = fake_moodle.add_file(f'{number}/mod_resource/content/1/{name}', PDF)
-        modules.append(resource_module(600 + number, name, url, name, len(PDF), 1))
-    fake_moodle.add_course(202, 'Analysis', [section(21, 'Week 1', modules)])
+    assert add_course_with_two_files(fake_moodle, PDF) == NAMES
     return fake_moodle
 
 
@@ -121,9 +117,8 @@ class Run(threading.Thread):
 
 
 def check_that_the_next_sync_completes_it(session, workdir):
-    result = sync(session, RunControl(), [])
+    assert sync(session, RunControl(), []) == []
 
-    assert (result.failed, result.was_stopped) == ([], False)
     assert files_on_disk(workdir) == NAMES
     assert known_files(session) == NAMES
 
@@ -201,9 +196,10 @@ def test_stop_between_scan_and_download(new_session, workdir, channel, telegram)
 
     plan = asyncio.run(plan_sync(session, control))
     control.request_stop()
-    result = asyncio.run(download(session, plan, control))
+    failed = asyncio.run(download(session, plan, control))
+    has_changes = send_news(telegram, plan.database, failed)
 
-    assert (result.failed, result.was_stopped) == ([], True)
+    assert (failed, has_changes, channel) == ([], False, [])
     assert files_on_disk(workdir) == []
     check_that_the_next_sync_completes_it(session, workdir)
 
@@ -222,7 +218,7 @@ def test_stop_during_the_download_keeps_what_has_arrived(new_session, workdir, s
     may_arrive.set()
 
     assert run.error is None
-    assert (run.result.failed, run.result.was_stopped) == ([], True)
+    assert run.result == []
     assert files_on_disk(workdir) == known == ['done.pdf']
     [message] = channel
     assert 'done.pdf' in message
@@ -274,26 +270,51 @@ def test_changes_count_as_sent_only_after_they_were_sent(new_session, telegram, 
     assert not_sent(session) == NAMES
 
 
-@pytest.mark.parametrize('is_waiting', [True, False], ids=['while it waits', 'in its last step'])
-def test_a_stop_ends_the_scan_and_not_the_task_around_it(new_session, monkeypatch, is_waiting):
+def test_a_scan_that_is_stopped_twice_is_no_failure(new_session, monkeypatch):
     control = RunControl()
 
-    async def stop(*_):
+    async def stop_twice(*_):
         control.request_stop()
-        if is_waiting:
-            await wait_to_be_cancelled()
-        return []
+        control.request_stop()
+        await wait_to_be_cancelled()
 
-    monkeypatch.setattr(MoodleService, 'fetch_state', stop)
+    monkeypatch.setattr(MoodleService, 'fetch_state', stop_twice)
 
-    async def scan_and_go_on():
-        with pytest.raises(RunStoppedError):
-            await plan_sync(new_session(), control)
-        # Whatever the stop has put into the event loop is done after this.
-        await asyncio.sleep(0)
-        return asyncio.current_task().cancelling()
+    with pytest.raises(RunStoppedError):
+        sync(new_session(), control, [])
 
-    assert asyncio.run(scan_and_go_on()) == 0
+
+def test_a_scan_makes_calls_at_the_same_time(new_session, site):
+    site.add_course(203, 'Algebra', [])
+    contents = site.ws['core_course_get_contents']
+    both_have_arrived = threading.Barrier(2)
+
+    def answer_together(form):
+        both_have_arrived.wait(LIMIT_SECONDS)
+        return contents(form)
+
+    site.ws['core_course_get_contents'] = answer_together
+
+    assert sync(new_session(), RunControl(), []) == []
+
+    assert not both_have_arrived.broken
+
+
+@pytest.mark.parametrize('is_refused', [False, True])
+def test_no_changes_are_reported_only_if_the_scan_found_none(new_session, site, caplog, is_refused):
+    caplog.set_level('INFO')
+    session = new_session()
+    if is_refused:
+        site.file_errors[''] = file_error('nopermissions')
+
+    sync(session, RunControl(), [])
+    after_the_first = caplog.text
+    site.file_errors.clear()
+    sync(session, RunControl(), [])
+    sync(session, RunControl(), [])
+
+    assert 'No changes found' not in after_the_first
+    assert caplog.text.count('No changes found') == (1 if is_refused else 2)
 
 
 def test_a_scan_that_somebody_else_cancels_is_not_stopped(new_session, monkeypatch):
@@ -336,7 +357,7 @@ def test_one_session_can_sync_again_in_another_event_loop(new_session, site):
 
     results = [sync(session, RunControl(), []) for _ in range(2)]
 
-    assert [result.failed for result in results] == [[], []]
+    assert results == [[], []]
     assert len(site.calls_of('core_course_get_contents')) == 62
 
 

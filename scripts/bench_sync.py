@@ -411,7 +411,7 @@ def run_sync(workdir: Path, base_url: str, usage: YoutubeDlUsage, extra_args: li
     session, control = Session(opts, config), RunControl()
     plan = asyncio.run(plan_sync(session, control))
     fetched = time.perf_counter()
-    result = asyncio.run(download(session, plan, control))
+    failed_downloads = asyncio.run(download(session, plan, control))
     finished = time.perf_counter()
 
     profile_text = ''
@@ -427,7 +427,7 @@ def run_sync(workdir: Path, base_url: str, usage: YoutubeDlUsage, extra_args: li
         fetch_seconds=fetched - started,
         download_seconds=finished - fetched,
         changed_files=sum(len(course.files) for course in plan.courses),
-        failed_tasks=len(result.failed),
+        failed_tasks=len(failed_downloads),
         ws_calls=Counter(stats['ws_calls']),
         requests=Counter({(kind, method): count for kind, method, count in stats['requests']}),
         connections=stats['connections'],

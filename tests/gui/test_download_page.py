@@ -325,6 +325,8 @@ def test_file_that_the_user_skips_is_neither_failed_nor_missing(page, qtbot, sta
 
 
 def test_cancelled_download_says_what_is_done(page, qtbot, stalled_files, monkeypatch):
+    told = []
+    monkeypatch.setattr('moodle_dl.gui.pages.download_page.tell', lambda *args, **_: told.append(args))
     monkeypatch.setattr('moodle_dl.gui.pages.download_page.confirm', lambda *_, **__: True)
     stalled_files.add('sheet.pdf')
     page.start_btn.click()
@@ -339,6 +341,7 @@ def test_cancelled_download_says_what_is_done(page, qtbot, stalled_files, monkey
     shot(page.window(), 'download-cancelled')
     assert states_of_the_files(page) == {'intro.pdf': 'Done', 'sheet.pdf': 'Cancelled'}
     assert page.stats_label.text() == '1 of 2 files are downloaded. The next scan finds the others again.'
+    assert told == []
 
 
 def test_failed_file_is_listed_with_its_reason(page, qtbot, fake_moodle, monkeypatch):

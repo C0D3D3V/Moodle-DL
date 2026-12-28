@@ -48,14 +48,17 @@ class RunControl:
 
     @contextlib.contextmanager
     def scan(self) -> Iterator[None]:
-        "Only inside a task. After a stop, the block ends with a RunStoppedError, whatever else happened in it."
+        """
+        After a stop, the block ends with a RunStoppedError, whatever else happened in it. The task has to end after it,
+        because a late stop can still cancel the task.
+        """
         loop, task = asyncio.get_running_loop(), asyncio.current_task()
-        is_over = is_cancelled = False
+        is_cancelled = False
 
         def cancel() -> None:
             nonlocal is_cancelled
-            # This can come late, and would hit what the task does after the scan.
-            if not is_over and not is_cancelled:
+            # The user can press the button twice.
+            if not is_cancelled:
                 is_cancelled = True
                 task.cancel()
 
@@ -78,10 +81,7 @@ class RunControl:
                 raise
             raise RunStoppedError from error
         finally:
-            is_over = True
             self._stop_work = None
-            if is_cancelled:
-                task.uncancel()
 
     def _raise_if_stopped(self) -> None:
         if self._is_stop_requested:

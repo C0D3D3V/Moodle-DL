@@ -440,3 +440,16 @@ def test_what_was_new_during_a_pause_is_not_sent_later(run_with_channels, messen
 
     assert during_the_pause == (1 if is_other_on else 0)
     assert len(messenger.received) == during_the_pause
+
+
+def test_log_responses_only_reads(run_with_channels, messenger, fake_moodle, workdir):
+    result = run_with_channels('--log-responses', prepare=messenger.redirect_telegram, telegram=telegram())
+
+    assert result.returncode == 0, result.stderr
+    assert 'core_course_get_contents' in (workdir / 'responses.log').read_text(encoding='utf-8')
+    assert fake_moodle.downloads == []
+    assert not (workdir / 'Analysis I').exists()
+    assert messenger.received == []
+    next_result = run_with_channels(prepare=messenger.redirect_telegram, telegram=telegram())
+    assert next_result.returncode == 0, next_result.stderr
+    assert len(fake_moodle.downloads) == len(messenger.received) == 1

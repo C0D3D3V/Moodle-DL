@@ -11,7 +11,7 @@ import pytest
 from werkzeug import Response
 
 from tests.conftest import run_cli, write_config
-from tests.fake_moodle import FakeMoodle, resource_module, section
+from tests.fake_moodle import FakeMoodle, add_course_with_two_files
 from tests.waiting import LIMIT_SECONDS, wait_until
 
 PDF = b'%PDF-1.4 notes\n'
@@ -24,11 +24,7 @@ pytestmark = pytest.mark.skipif(sys.platform == 'win32', reason='Windows sends C
 
 @pytest.fixture
 def site(workdir, fake_moodle, messenger):
-    modules = []
-    for number, name in enumerate(('done.pdf', 'stalled.pdf')):
-        url = fake_moodle.add_file(f'{number}/mod_resource/content/1/{name}', PDF)
-        modules.append(resource_module(600 + number, name, url, name, len(PDF), 1))
-    fake_moodle.add_course(202, 'Analysis', [section(21, 'Week 1', modules)])
+    add_course_with_two_files(fake_moodle, PDF)
     telegram = {'token': '1:fake', 'chat_id': '42', 'send_error_msg': True}
     write_config(workdir, fake_moodle, telegram=telegram, language='en')
     return fake_moodle

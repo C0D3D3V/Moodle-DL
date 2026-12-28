@@ -30,13 +30,6 @@ class SyncPlan:
     database: StateRecorder
 
 
-@dataclass(frozen=True)
-class SyncResult:
-    # Without the files that the user skipped or stopped
-    failed: list[Task]
-    was_stopped: bool
-
-
 async def plan_sync(session: Session, control: RunControl, keep_always_skipped: bool = False) -> SyncPlan:
     """
     Downloads nothing. With `full_sync` in the options of the session it reads everything again.
@@ -54,25 +47,28 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     return SyncPlan(courses, database)
 
 
-async def download(session: Session, plan: SyncPlan, control: RunControl) -> SyncResult:
+async def download(session: Session, plan: SyncPlan, control: RunControl) -> list[Task]:
     """
     After a stop, what has arrived stays and is known to the database, and the next sync finds the rest again. With
     `without_downloading_files` in the options of the session, all files only become known.
+    @return: The failed downloads, without the files that the user skipped or stopped
     """
     logging.debug('Start downloading changed files...')
     service_class = FakeDownloadService if session.opts.without_downloading_files else DownloadService
     service = service_class(plan.courses, session.config, session.opts, plan.database)
     control.start_download(service)
     await service.real_run()
-    failed = [task for task in service.get_failed_tasks() if not task.status.skip_requested]
-    return SyncResult(failed, control.is_stop_requested)
+    return [task for task in service.get_failed_tasks() if not task.status.skip_requested]
 
 
-def send_news(services: list[NotificationService], database: StateRecorder, failed_downloads: list[Task]) -> None:
-    "Also what an earlier run could not send. What no channel has received is sent again after the next run."
-    if not notify_about_pending_changes(services, database):
-        logging.info('No changes found for the configured Moodle-Account.')
+def send_news(services: list[NotificationService], database: StateRecorder, failed_downloads: list[Task]) -> bool:
+    """
+    Also what an earlier run could not send. What no channel has received is sent again after the next run.
+    @return: Whether there were changes to send
+    """
+    has_changes = notify_about_pending_changes(services, database)
     notify_about_failed_downloads(services, failed_downloads)
+    return has_changes
 
 
 def report_failed_run(services: list[NotificationService], error: BaseException) -> None:
@@ -81,13 +77,16 @@ def report_failed_run(services: list[NotificationService], error: BaseException)
         notify_about_error(services, error)
 
 
-def sync(session: Session, control: RunControl, services: list[NotificationService]) -> SyncResult:
+def sync(session: Session, control: RunControl, services: list[NotificationService]) -> list[Task]:
     """
     Blocks until its end, and must not be called inside an event loop. The caller hands an error to report_failed_run().
+    @return: The failed downloads
     @raise RunStoppedError: The user has stopped it before the download. Later, a stop ends it early without an error.
     """
     plan = asyncio.run(plan_sync(session, control))
-    result = asyncio.run(download(session, plan, control))
+    failed_downloads = asyncio.run(download(session, plan, control))
     control.enter(RunPhase.NOTIFYING)
-    send_news(services, plan.database, result.failed)
-    return result
+    has_changes = send_news(services, plan.database, failed_downloads)
+    if not has_changes and not any(course.files for course in plan.courses):
+        logging.info('No changes found for the configured Moodle-Account.')
+    return failed_downloads

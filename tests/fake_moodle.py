@@ -240,5 +240,16 @@ def resource_module(module_id: int, name: str, file_url: str, filename: str, fil
     }
 
 
+def add_course_with_two_files(site: FakeMoodle, content: bytes) -> list[str]:
+    "@return: Their names. A test can let the second one stall."
+    names = ['done.pdf', 'stalled.pdf']
+    modules = []
+    for number, name in enumerate(names):
+        url = site.add_file(f'{number}/mod_resource/content/1/{name}', content)
+        modules.append(resource_module(600 + number, name, url, name, len(content), 1))
+    site.add_course(202, 'Analysis', [section(21, 'Week 1', modules)])
+    return names
+
+
 def section(section_id: int, name: str, modules: list[dict], number: int = 0) -> dict:
     return {'id': section_id, 'name': name, 'section': number, 'visible': 1, 'summary': '', 'modules': modules}

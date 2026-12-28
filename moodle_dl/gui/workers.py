@@ -201,7 +201,6 @@ class DownloadWorker(AsyncWorker):
 
     download_started = Signal(object)  # emits the DownloadService instance
     download_finished = Signal(list)  # emits list of failed task descriptions
-    progress_update = Signal(object)  # emits DownloadStatus
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, changed_courses: list, database: object) -> None:
         super().__init__()
@@ -213,8 +212,7 @@ class DownloadWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         try:
-            result = await download(Session(self.opts, self.config), self.plan, self.control)
-            self.failed_tasks = result.failed
+            self.failed_tasks = await download(Session(self.opts, self.config), self.plan, self.control)
             self.download_finished.emit(
                 [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in self.failed_tasks]
             )

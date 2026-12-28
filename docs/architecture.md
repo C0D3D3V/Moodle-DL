@@ -183,7 +183,7 @@ Front ends never import each other, and only L4 may import argparse prompts, Qt 
 ### 2.2 Operations
 
 `moodle_dl.core` has one `Session` (options, config, database, Moodle client) and one module of plain functions
-for each area. A function takes the session first, has types, refuses a wrong argument with a `ValueError` that names it,
+for each area. A function takes the session first (one that only sends messages takes the channels), has types, refuses a wrong argument with a `ValueError` that names it,
 and returns data without texts for the user. Errors stay exceptions; `failures.py` says which kind one is, and each front
 end has its own sentence for a kind. Long work also takes a `RunControl`, which reports the phases and can be asked to stop. The
 CLI maps options to these functions, the GUI calls them from workers, and an MCP tool is a small function with a
