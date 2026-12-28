@@ -174,10 +174,12 @@ After each change of the GUI:
 1. The implementer adapts the texts and the way through the program in the same branch, runs the script and looks at the pages that changed
    (open `ui-shots/design/index.html`).
 2. The reviewer runs it too and compares the pages with the agreed design in the ticket and with the published book.
-3. After the merge, the orchestrator runs it on `main` and publishes it. Slug: DESIGN_SLUG.
-   - `get_artifact` with the slug gives the live version.
-   - `publish_files` with this slug, `base_version` and `mode: "patch"`. For each file that the script names as changed: `as` is its path in the folder, `path` its absolute
-     path. Files that are "not made any more" go into `remove`. If the last run was on another computer, publish all files except `files.json` with `mode: "replace"`.
+3. After the merge, the orchestrator runs it on `main` in the main checkout and updates the artifact "Moodle-DL design book"
+   (<https://claude.ai/artifact/Qf6YHbb32Huq3zySG3sKE7>, slug `bf93ddc1-01f9-496c-bf53-1b421c261f10`) with the tools of the `claude-artifacts` server:
+   - `get_artifact` with the slug gives the live version, `list_files` its files with their SHA-256. `ui-shots/design/files.json` has the same for the new ones.
+   - `publish_files` with the slug, `base_version` and, for each file that differs, `as` (the path as in `files.json`) and `path` (its absolute path). Files that
+     are not made any more go into `remove`. `files.json` itself is not published. One call takes 256 files and 64 MB. The tool only reads files below the
+     folder of the session.
    - It stays private. Variants that were rejected leave the texts now.
 
 ## 9. Releasing
