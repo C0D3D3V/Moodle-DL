@@ -7,8 +7,9 @@ sync reads all forums and calendars again and downloads what your archive lacks:
 moodle-dl --path ~/moodle --full-sync
 ```
 
-In the GUI, press "Full scan" at the bottom of the Download page. It counts for this one scan, and you see what it found before
-anything is downloaded. If you start the GUI with `--full-sync`, only the first scan is a full one.
+In the GUI, press "Full scan..." at the top of the Download page. The GUI explains it and asks before it starts. It counts for this
+one scan, and you see what it found before anything is downloaded. If you start the GUI with `--full-sync`, only the first scan is a
+full one. The GUI repeats a full scan by itself in one case: it found files, and you change the settings before you download them.
 
 ## When to use it
 
