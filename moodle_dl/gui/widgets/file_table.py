@@ -345,7 +345,8 @@ class _CellDelegate(QStyledItemDelegate):
             self._paint_name(painter, rect, view, model, file_row)
         else:
             color = 'muted' if file_row.is_crossed_out else 'ink'
-            paint_text(painter, rect, index.data(), scaled_font(1), color, model._alignment(column))
+            dots = Qt.TextElideMode.ElideRight if column == model.COL_COURSE else Qt.TextElideMode.ElideMiddle
+            paint_text(painter, rect, index.data(), scaled_font(1), color, model._alignment(column), dots)
         painter.restore()
 
     def editorEvent(self, *_args) -> bool:

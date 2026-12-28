@@ -13,6 +13,8 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtGui import QImage  # noqa: E402
 
+from moodle_dl.gui.theme import LIGHT  # noqa: E402
+
 pytestmark = pytest.mark.gui
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,3 +72,67 @@ def test_docs_use_exactly_the_uploaded_addresses_with_an_alternative_text():
 
 def test_no_picture_lies_in_the_docs_folder():
     assert [path.name for path in (ROOT / 'docs').rglob('*') if path.suffix.lower() in PICTURE_TYPES] == []
+
+
+@pytest.fixture
+def design_content(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    from gui_pictures import design_content
+
+    return design_content
+
+
+@pytest.fixture
+def pictures(tmp_path) -> Path:
+    "Small pictures in place of those of the program, for every state that has a text."
+    folder = tmp_path / 'pictures'
+    pages = json.loads((SCRIPTS / 'gui_pictures' / 'design_page' / 'pages.json').read_text(encoding='utf-8'))
+    for number, state in enumerate(state for page in pages for state in page['states']):
+        for language in ('en', 'de'):
+            (folder / language / state['id']).mkdir(parents=True)
+            for theme in ('light', 'dark', 'contrast'):
+                image = QImage(20, 10, QImage.Format.Format_RGB32)
+                image.fill(number)
+                assert image.save(str(folder / language / state['id'] / f'wide-{theme}.png'))
+    return folder
+
+
+def test_design_page_has_everything_it_shows(qapp, design_content, pictures, tmp_path):
+    out, home = tmp_path / 'design', tmp_path / 'home'
+    home.mkdir()
+
+    design_content.write_page(SCRIPTS / 'gui_pictures' / 'design_page', pictures, out, home)
+
+    design = json.loads((out / 'design.js').read_text(encoding='utf-8').removeprefix('window.DESIGN = ')[:-2])
+    sheets = [size for of in design['pictures'].values() for sizes in of.values() for size in sizes.values()]
+    assert all((out / sheet['file']).is_file() for sheet in sheets)
+    assert sheets[0]['tops'] == {'light': 0, 'dark': 5, 'contrast': 10}
+    assert design['colors']['light']['values']['accent'] == LIGHT.accent
+    assert ['Pause', 'Pausieren'] in [word for group in design['words'] for word in group['words']]
+    mails = {f'{mail["kind"]}-{mail["language"]}' for mail in design['mails']}
+    assert mails == {f'{kind}-{language}' for kind in ('news', 'post', 'failed', 'error') for language in ('en', 'de')}
+    dark, light = (
+        (out / 'mails' / f'news-de-{scheme}.html').read_text(encoding='utf-8') for scheme in ('dark', 'light')
+    )
+    assert '@media all{' in dark.replace(' {', '{')
+    assert '@media not all{' in light.replace(' {', '{')
+    assert 'cid:' not in dark
+
+
+def test_design_page_stops_if_a_state_has_no_text(design_content, pictures, tmp_path):
+    (pictures / 'en' / 'new-state').mkdir()
+
+    with pytest.raises(SystemExit, match=r"Without a text: \['new-state'\]"):
+        design_content.write_page(SCRIPTS / 'gui_pictures' / 'design_page', pictures, tmp_path / 'out', tmp_path)
+
+
+def test_every_state_of_the_way_through_the_program_has_a_text(design_content):
+    "Read from the code, because the whole way takes minutes. The script itself compares the real pictures."
+    code = (SCRIPTS / 'gui_pictures' / 'first_use.py').read_text(encoding='utf-8')
+    pages = json.loads((SCRIPTS / 'gui_pictures' / 'design_page' / 'pages.json').read_text(encoding='utf-8'))
+
+    states = [state['id'] for page in pages for state in page['states']]
+
+    assert len(states) == len(set(states))
+    built_from_parts = {name for name in states if name.startswith(('login-', 'notifications-'))}
+    assert [name for name in states if f"'{name}'" not in code and name not in built_from_parts] == []

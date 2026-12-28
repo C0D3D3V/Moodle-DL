@@ -10,11 +10,22 @@ from moodle_dl.gui.theme import SPACE_SMALL, current_theme, icon_size
 LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 
 
-def paint_text(painter: QPainter, rect: QRect, text: str, font: QFont, color_role: str, alignment=LEFT) -> None:
-    "`color_role` is a field of `theme.Colors`. A text that does not fit gets dots in its middle."
+def paint_text(
+    painter: QPainter,
+    rect: QRect,
+    text: str,
+    font: QFont,
+    color_role: str,
+    alignment=LEFT,
+    dots: Qt.TextElideMode = Qt.TextElideMode.ElideMiddle,
+) -> None:
+    """
+    `color_role` is a field of `theme.Colors`. A text that does not fit gets dots, usually in its middle, because the
+    end of a file name tells it apart from others.
+    """
     painter.setFont(font)
     painter.setPen(QColor(getattr(current_theme().colors, color_role)))
-    elided = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, rect.width())
+    elided = painter.fontMetrics().elidedText(text, dots, rect.width())
     painter.drawText(rect, int(alignment), elided)
 
 

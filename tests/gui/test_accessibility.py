@@ -30,8 +30,9 @@ from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # n
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
-from moodle_dl.gui.theme import icon_size, scaled_font  # noqa: E402
+from moodle_dl.gui.theme import SPACE_SMALL, icon_size, scaled_font  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
+from moodle_dl.gui.widgets.file_table import _MARGIN  # noqa: E402
 from moodle_dl.gui.widgets.forms import ElidedCheckBox  # noqa: E402
 from moodle_dl.gui.widgets.page_scroll import PageScroll  # noqa: E402
 from moodle_dl.gui.widgets.row_keys import RowKeys  # noqa: E402
@@ -472,7 +473,9 @@ def test_list_of_files_fits_into_the_page(request, german, font, width, qtbot):
             model.COL_STATUS if model.COL_STATUS in columns else model.COL_FILENAME
         )
         metrics = QFontMetrics(scaled_font(1, bold=True))
-        assert all(metrics.horizontalAdvance(state) + icon_size() < state_and_name for state in model.possible_states())
+        # With the margins of the cell, the painter shortens no word of the state.
+        room = state_and_name - icon_size() - SPACE_SMALL - 2 * _MARGIN
+        assert all(metrics.horizontalAdvance(state) < room for state in model.possible_states())
 
 
 @pytest.mark.parametrize('font', ['normal font', 'large font'])
