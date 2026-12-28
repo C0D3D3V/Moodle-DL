@@ -1581,6 +1581,25 @@ auf deinem Computer</translation>
     </message>
 </context>
 <context>
+    <name>StartErrorDialog</name>
+    <message>
+        <source>Moodle-DL could not start</source>
+        <translation>Moodle-DL konnte nicht starten</translation>
+    </message>
+    <message>
+        <source>Your course files are unchanged. Try again. If it keeps happening, report it with the text below. Remove private data first, because everyone can read reports.</source>
+        <translation>Deine Kursdateien sind unverändert. Versuche es noch einmal. Wenn das wieder passiert, melde es mit dem Text unten. Entferne vorher private Daten, denn Meldungen kann jeder lesen.</translation>
+    </message>
+    <message>
+        <source>The log has more details: {}</source>
+        <translation>Mehr Einzelheiten stehen im Protokoll: {}</translation>
+    </message>
+    <message>
+        <source>Technical text</source>
+        <translation>Technischer Text</translation>
+    </message>
+</context>
+<context>
     <name>StoredFilesDialog</name>
     <message>
         <source>Space ticks a file, or all files of a course. {} ticks all.</source>

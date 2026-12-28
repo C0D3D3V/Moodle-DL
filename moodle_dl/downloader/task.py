@@ -25,6 +25,8 @@ import html2text
 from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
+from moodle_dl.bundled_tools import with_paths_of_tools
+from moodle_dl.config import problem_of_yt_dlp_options
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
@@ -534,6 +536,8 @@ class Task:
                 raise head_err from None
 
     def _create_youtube_dl(self) -> GuardedYoutubeDL:
+        if problem := problem_of_yt_dlp_options(self.opts.yt_dlp_options):
+            raise ValueError(problem)
         # We try to limit the filename to < 250 chars
         if self.file.content_type == 'description-url':
             filename_template = '%(title).180B (%(id).32B).%(ext)s'
@@ -562,7 +566,8 @@ class Task:
             ydl_opts.update({'cookiefile': StringIO(self.opts.cookies_text)})
 
         ydl = GuardedYoutubeDL(
-            ydl_opts, self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None)
+            with_paths_of_tools(ydl_opts),
+            self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None),
         )
         add_additional_extractors(ydl)
 

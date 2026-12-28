@@ -7,6 +7,8 @@
    
    On MacOs you have to use the absolute path to `moodle-dl` see [#122](https://github.com/C0D3D3V/Moodle-Downloader-2/issues/122). You can get the absolute path to `moodle-dl` by running `which moodle-dl` (normaly the path is ` /Users/your_user/Library/Python/3.13/bin/moodle-dl`)
 
+   If a run has no output at all, for example with `2>&-` or `pythonw` on Windows, it writes to `MoodleDL.log` in the folder instead.
+
    Write `MAILTO=""` in the first line to stop cron from sending mails when an error occurs.
 
 3. Save and you're done! (to save in vim press [ESC], then "`:x`" and then [Enter])

@@ -11,6 +11,10 @@ E.g the following will prevent playlists from being downloaded if the link point
 
 ```
 
+`ffmpeg_location` and `js_runtimes` name the programs that yt-dlp uses, see [Install ffmpeg](ffmpeg.md).
+
+On Windows, yt-dlp and the commands that it starts, for example with `Exec`, do not find a program in the start folder by its name alone. Use its full path.
+
 Please do not set any of the following options (unless you know what you are doing and know the consequences):
 - `logger`
 - `progress_hooks`

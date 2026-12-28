@@ -4,6 +4,7 @@ from urllib.parse import urljoin
 import aiohttp
 from yt_dlp import YoutubeDL
 from yt_dlp.networking.exceptions import RequestError
+from yt_dlp.postprocessor import FFmpegPostProcessor
 
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 
@@ -31,6 +32,11 @@ class GuardedYoutubeDL(YoutubeDL):
         # The constructor of YoutubeDL can already use the cookie jar.
         self._guard = guard
         super().__init__(params)
+
+    def download(self, url_list):
+        # Some parts of yt-dlp ask for ffmpeg without these params. The value counts only for this thread.
+        FFmpegPostProcessor._ffmpeg_location.set(self.params.get('ffmpeg_location'))
+        return super().download(url_list)
 
     def urlopen(self, req):
         self._check(req if isinstance(req, str) else getattr(req, 'url', None) or req.full_url)

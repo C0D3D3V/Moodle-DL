@@ -36,7 +36,7 @@ dependencies = [
     "urllib3>=2.8.0",
     "xmpppy>=0.7.1",
     "yarl>=1.17.0",
-    "yt_dlp>=2026.7.4",
+    "yt_dlp[default]>=2026.7.4",
 ]
 
 [project.optional-dependencies]
@@ -126,6 +126,7 @@ name = "Core never imports a front end (CLI, GUI), Qt or terminal prompts"
 type = "forbidden"
 source_modules = [
     "moodle_dl.answer_store",
+    "moodle_dl.bundled_tools",
     "moodle_dl.censoring",
     "moodle_dl.config",
     "moodle_dl.config_migrations",
@@ -138,9 +139,11 @@ source_modules = [
     "moodle_dl.http_connections",
     "moodle_dl.language",
     "moodle_dl.logging_setup",
+    "moodle_dl.lost_output",
     "moodle_dl.moodle",
     "moodle_dl.notifications",
     "moodle_dl.old_files",
+    "moodle_dl.packaged_program",
     "moodle_dl.path_identity",
     "moodle_dl.private_file",
     "moodle_dl.run_options",
@@ -163,6 +166,7 @@ layers = [
     "core",
     """
     answer_store :
+    bundled_tools :
     censoring :
     config :
     config_migrations :
@@ -174,9 +178,11 @@ layers = [
     http_connections :
     language :
     logging_setup :
+    lost_output :
     moodle :
     notifications :
     old_files :
+    packaged_program :
     path_identity :
     private_file :
     run_options :

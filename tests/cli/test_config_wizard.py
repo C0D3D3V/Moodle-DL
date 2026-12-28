@@ -191,3 +191,15 @@ def test_all_visible_courses_are_added_except_those_of_the_user(
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['download_public_course_ids'] == [103]
+
+
+@pytest.mark.parametrize('options', [{}, {'ffmpeg_location': '/opt/ffmpeg'}])
+def test_ffmpeg_is_named_only_if_there_is_none(configured, tmp_path, monkeypatch, capsys, options):
+    monkeypatch.setenv('PATH', str(tmp_path))
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', lambda *_, **__: False)
+    config, opts = configured
+    config.set_property('yt_dlp_options', options)
+
+    ConfigWizard(config, opts)._select_should_download_linked_files()
+
+    assert ('install ffmpeg' in capsys.readouterr().out) == (not options)
