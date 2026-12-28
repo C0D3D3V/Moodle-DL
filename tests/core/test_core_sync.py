@@ -78,6 +78,14 @@ def stalled_file(monkeypatch):
     may_arrive.set()
 
 
+@pytest.fixture
+def listens_to_ctrl_c():
+    "Python ignores it if the tests were started in the background of a shell script."
+    handler_before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, handler_before)
+
+
 def files_on_disk(workdir) -> list[str]:
     return sorted(path.name for path in workdir.rglob('*.pdf'))
 
@@ -233,7 +241,9 @@ def test_stop_during_the_notifications_loses_none(new_session, channel, telegram
     assert not_sent(session) == []
 
 
-def test_ctrl_c_ends_a_sync_without_downloads_after_the_course_that_is_saved(new_session, site, monkeypatch):
+def test_ctrl_c_ends_a_sync_without_downloads_after_the_course_that_is_saved(
+    new_session, site, monkeypatch, listens_to_ctrl_c
+):
     site.add_course(203, 'Algebra', site.course_contents[202])
     save_file = StateRecorder.save_file
 

@@ -16,6 +16,9 @@ from tests.waiting import LIMIT_SECONDS, wait_until
 
 PDF = b'%PDF-1.4 notes\n'
 
+# A program that was started in the background of a shell script ignores the signal, and so do its children.
+LISTEN_TO_CTRL_C = 'import signal\nsignal.signal(signal.SIGINT, signal.default_int_handler)\n'
+
 pytestmark = pytest.mark.skipif(sys.platform == 'win32', reason='Windows sends Ctrl+C only to a whole console')
 
 
@@ -41,7 +44,13 @@ def may_answer():
 def run_and_press_ctrl_c(workdir, prepare, when) -> str:
     "@return: What the run has printed"
     process = subprocess.Popen(
-        [sys.executable, '-c', f'{prepare}\nfrom moodle_dl.main import main; main()', '--path', str(workdir)],
+        [
+            sys.executable,
+            '-c',
+            f'{LISTEN_TO_CTRL_C}{prepare}\nfrom moodle_dl.main import main; main()',
+            '--path',
+            str(workdir),
+        ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
