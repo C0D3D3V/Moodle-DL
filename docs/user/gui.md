@@ -39,7 +39,7 @@ First enter the **Address of your Moodle**. Open your Moodle in the browser and 
 |---|---|
 | You type your user name and password directly into Moodle. | **User name and password**. Fill in both fields and press **Log in**. |
 | Moodle sends you to a page of your university, and you log in there. This is called single sign on (SSO). | **Login page of my university**. Press **Open the login page** and log in on the page that opens. After that, Moodle-DL continues by itself. **Back** or the Escape key leads you out again. |
-| You already have a token, for example [from the Moodle app](token-from-moodle-app.md). | **Token**. Paste it and press **Save token**. |
+| You already have a token, a text of 32 letters and digits. | **Token**. Paste it and press **Save token**. |
 
 If you are not sure, try the first way. If Moodle does not accept your password, try the login page of your university. Not every Moodle offers that way to
 Moodle-DL.

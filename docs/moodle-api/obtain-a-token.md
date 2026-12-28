@@ -22,16 +22,26 @@ As an answer you get the token as JSON or an error message also as JSON:
     }
 
 
-### Get a token, with SSO login
+### Get a token on a web page (SSO)
 
-Up to version 3.8.1 the downlaoder can automatically copy a token from moodle if you have logged in with SSO. For newer versions this must be done manually. There are two methods:
+Read in Moodle 4.1 to 5.3, tried with 4.5 and 5.3. Our code: `moodle_dl/core/web_login.py`. The Moodle app: `src/core/features/login/services/login-helper.ts`.
 
-After you are logged in to your Moodle, visit this website: https://www.yourmoodle.com/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=12345&urlscheme=moodledownloader
+1. `tool_mobile_get_public_config` (`lib/ajax/service-nologin.php`, no login needed) tells the real address of the site (`httpswwwroot`), the page to open (`launchurl`) and the type of login
+   (`typeoflogin`: 1 in the app, 2 browser, 3 embedded browser).
+2. Open `admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=...&urlscheme=moodlemobile&confirmed=1` in a browser. The passport is a random text of our own.
+3. After the login, the page has a link with the id `launchapp`. Its address is `<scheme>://token=<base64>`.
+4. Decoded, it is `<signature>:::<token>` or `<signature>:::<token>:::<private token>`. The signature is `md5(wwwroot + passport)`. The token has 32 letters and digits, the private token 64.
 
-If you open the link in your browser, no web page should load, instead an error will occur because your browser tries to redirect you, to a none existing website. You browser tries to open `moodledownloader://token=$apptoken`.  Open the developer console (press [Ctr + Shift + I]) and go to the Network Tab, if there is no error, reload the web page. Take a closer look at the error. `$apptoken` is not quite the token we need. According to the [source code](https://github.com/moodle/moodle/blob/master/admin/tool/mobile/launch.php#L100) the token is base64-encoded and contains the passed `passport` parameter. 
-You have to decode the token, for example with [this tool](https://www.base64decode.org/). Then the decoded should consist of two or three sections, which are divided with `::::`.  The normal `token` is in the second section and `privatetoken` is in the third section.
+Traps:
 
+- **The scheme** comes from the setting `forcedurlscheme`, which wins over `urlscheme`. Its default is `moodlemobile`.
+- **Without `confirmed=1`** Moodle redirects to the answer. A browser does not show it, and the web view of Qt gives an empty address.
+- **A shortened answer** can still be valid base64, and anybody can make a link with a token. So Moodle-DL saves an answer only in its full length and with the signature of its own passport.
+- **No answer to a local web server:** `scheme://token=...` leaves no place for a host.
+- **`typeoflogin` 1 is the default,** and then `launch.php` shows an error to everybody who is not just logging in (`pluginnotenabledorconfigured`), unless OAuth2 is on. From 4.3 on it leaves
+  the cookie `tool_mobile_launch` for 15 minutes, and a login at `login/index.php` leads back to it. A page with a
+  footer in between ends the state "just logged in", for example the one for the second factor of Moodle (`tool_mfa`). Then only `login/token.php` works, which never asks for that factor.
+- **The private token** comes only over https, not for administrators, and only right after the login or with a new token.
 
-### The always working method
-
-You can also [extract a token directly from the Moodle app](../user/token-from-moodle-app.md), this works whenever the Moodle app is working.
+What the login creates: a token, if the user has none for the app yet (the Moodle app then uses the same one), the time of its last use, the event `webservice_token_sent`, and the login of the
+browser. It logs no view.

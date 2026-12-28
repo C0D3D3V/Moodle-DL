@@ -11,7 +11,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 
 | Kind | Where | Proves |
 |---|---|---|
-| Unit | `tests/core/test_path_tools.py`, `tests/core/test_moodle_service.py` | file name sanitising and truncation, token extraction from SSO callbacks, course filters, URL splitting |
+| Unit | `tests/core/test_path_tools.py`, `tests/core/test_moodle_service.py` | file name sanitising and truncation, course filters, URL splitting |
 | Sync against the fake site | `tests/core/test_sync.py` | `fetch_state` finds new files, downloads land in course and section folders, a second sync downloads nothing, the sync calls only read only functions |
 | Sync into an older archive | `tests/core/test_existing_archive.py` | long names that an older version cut a few bytes later: nothing is moved, duplicated or downloaded again, and new files join the old ones in their folder |
 | Saved pages offline | `tests/core/test_local_links.py` | pages, descriptions and book chapters lead to the downloaded files, also after a change, a move or a late download, and never to a wrong one; files with the same name stay apart |
@@ -42,6 +42,8 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Texts of the notifications | `tests/core/test_notification_messages.py` | every kind of message in every channel in English and German, hostile names, the limits of the channels with hundreds of files, short and complete lists and texts, pictures of a mail are attached |
 | Texts of posts and pages in notifications | `tests/core/test_readable_text.py`, `tests/core/test_notification_of_a_sync.py` | formulas, code, names and addresses arrive unchanged, markup does not, long and odd texts cost no time, a real sync finds author, subject and text |
 | Language and kinds of failures | `tests/core/test_language.py`, `tests/core/test_failures.py`, `tests/tools/test_core_translations.py` | the language of runs without a desktop, failures are told apart without their text, no text without a translation |
+| Login on a web page | `tests/core/test_web_login.py`, `tests/gui/test_login_page.py` | which page is opened next, an answer that is cut anywhere, foreign or used twice is never saved, nothing secret in the log |
+| The same with a real browser | `tests/gui/test_web_login_in_the_browser.py` | the web view of Qt logs in to the pages of `tests/fake_web_login.py`, in a process of its own (`log_in_on_a_web_page.py`), because Chromium ends its whole process if it can not start |
 | Program icon | `tests/gui/test_app_icon.py` | the window has the icon in all sizes, the PNG files belong to the drawings |
 | No fixed waits | `tests/tools/test_no_fixed_waits.py` | no test sleeps to give something enough time (see "Waiting" below) |
 | The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
@@ -114,6 +116,7 @@ test starts from a string are not checked; they may sleep until the test ends th
   answers unknown functions with Moodle's `invalidrecord` error, all with HTTP 200 like Moodle;
 - `webservice/pluginfile.php/...`: serves registered files when the token is right and records each
   download in `FakeMoodle.downloads`. `FakeMoodle.file_errors` answers with an error instead, see `file_error()`;
+- `web_login` (`tests/fake_web_login.py`) has the pages of a login in a browser, with the settings of a Moodle that nobody has changed;
 - `enable_web_login()` adds the autologin and web pages for a browser session (`FakeMoodle.pages`).
   `report_change()` lets `core_course_check_updates` report a change of an activity.
   `FakeMoodle.requests` records every request, `requests_that_log_a_view` those that log a view in Moodle.

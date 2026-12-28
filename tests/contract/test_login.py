@@ -5,13 +5,15 @@ import json
 import pytest
 
 from tests.conftest import run_cli, write_config
-from tests.contract.ways import WRITES_THE_CONFIG, sso_answer
+from tests.contract.ways import PASSPORT, WRITES_THE_CONFIG
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN
+from tests.fake_web_login import PUBLIC_CONFIG, make_answer
 
 OLD_LOGIN = {'token': 'tokenoftheoldlogin0123', 'privatetoken': 'privateoftheoldlogin0123'}
 PASSWORD = 'correct horse'
 WRONG_PASSWORD = 'geheim-7-wrong'
 ASK_FOR_A_TOKEN = 'POST /login/token.php'
+ASK_FOR_THE_WAY_TO_LOG_IN = f'GET {PUBLIC_CONFIG}'
 ANSWER_WITHOUT_PARTS = 'https://moodle.invalid/?token=TmV2ZXI='
 
 
@@ -29,12 +31,17 @@ def config_path(way, workdir, fake_moodle):
     return path
 
 
+def answer_of(site: str, passport: str = PASSPORT) -> str:
+    return make_answer(site.rstrip('/'), passport, TOKEN, PRIVATE_TOKEN)
+
+
+def names_of(requests: list[str]) -> list[str]:
+    return [request.partition('?')[0] for request in requests]
+
+
 LOGINS = {
     'password': (lambda way, site: way.log_in_with_password(site, 'student', PASSWORD), PRIVATE_TOKEN),
-    'sso answer': (
-        lambda way, site: way.log_in_with_sso_answer(site, sso_answer(TOKEN, PRIVATE_TOKEN)),
-        PRIVATE_TOKEN,
-    ),
+    'web page': (lambda way, site: way.log_in_on_a_web_page(site, answer_of(site)), PRIVATE_TOKEN),
     'token': (lambda way, site: way.log_in_with_token(site, TOKEN), OLD_LOGIN['privatetoken']),
 }
 
@@ -50,15 +57,25 @@ def test_a_login_is_saved_in_one_write_and_shows_no_secret(way, config_path, fak
     new_site = {'moodle_domain': fake_moodle.domain, 'moodle_path': '/', 'use_http': True}
     assert saved(config_path) == before | new_login | new_site
     assert login.shown.count(WRITES_THE_CONFIG) == 1
-    secrets = (TOKEN, PRIVATE_TOKEN, PASSWORD, sso_answer(TOKEN, PRIVATE_TOKEN).partition('=')[2], *OLD_LOGIN.values())
+    answer = answer_of(fake_moodle.base_url).partition('=')[2]
+    secrets = (TOKEN, PRIVATE_TOKEN, PASSWORD, answer, *OLD_LOGIN.values())
     assert [secret for secret in secrets if secret in login.shown] == []
-    assert set(fake_moodle.requests) <= {ASK_FOR_A_TOKEN}
+    assert set(names_of(fake_moodle.requests)) <= {ASK_FOR_A_TOKEN, ASK_FOR_THE_WAY_TO_LOG_IN}
 
 
-NO_TOKEN = {
-    'core': 'NoTokenInAnswerError',
-    'command line': 'Invalid URL!',
-    'gui': 'The login did not work: Could not extract token from SSO response.',
+NOT_COMPLETE = {
+    'core': 'WebAnswerError: The answer of the login is not complete.',
+    'command line': 'The answer of the login is not complete.',
+    'gui': 'The login did not work: The answer of the Moodle is not complete.',
+}
+NO_ANSWER = NOT_COMPLETE | {
+    'core': 'WebAnswerError: This is not the answer of a login.',
+    'command line': 'This is not the answer of a login.',
+}
+OTHER_LOGIN = {
+    'core': 'WebAnswerError: The answer belongs to another login.',
+    'command line': 'The answer belongs to another login.',
+    'gui': 'The login did not work: The answer belongs to another login.',
 }
 FAILED_LOGINS = {
     'wrong password': (
@@ -70,8 +87,21 @@ FAILED_LOGINS = {
             'gui': 'Moodle does not know this combination of user name and password.',
         },
     ),
-    'no answer of a login': (lambda way, site: way.log_in_with_sso_answer(site, ANSWER_WITHOUT_PARTS), [], NO_TOKEN),
-    'answer without a token': (lambda way, site: way.log_in_with_sso_answer(site, sso_answer('', '')), [], NO_TOKEN),
+    'shortened answer': (
+        lambda way, site: way.log_in_on_a_web_page(site, answer_of(site)[:-4]),
+        [ASK_FOR_THE_WAY_TO_LOG_IN],
+        NOT_COMPLETE,
+    ),
+    'answer that somebody else has made': (
+        lambda way, site: way.log_in_on_a_web_page(site, answer_of(site, 'another passport')),
+        [ASK_FOR_THE_WAY_TO_LOG_IN],
+        OTHER_LOGIN,
+    ),
+    'no answer of a login': (
+        lambda way, site: way.log_in_on_a_web_page(site, ANSWER_WITHOUT_PARTS),
+        [ASK_FOR_THE_WAY_TO_LOG_IN],
+        NO_ANSWER,
+    ),
 }
 
 
@@ -83,10 +113,11 @@ def test_a_failed_login_says_why_and_keeps_the_old_one(way, config_path, fake_mo
 
     assert not login.is_successful
     assert reasons[way.name] in login.shown
-    assert fake_moodle.requests == requests
+    assert names_of(fake_moodle.requests) == requests
     assert config_path.read_bytes() == before
     assert WRITES_THE_CONFIG not in login.shown
-    assert [secret for secret in (WRONG_PASSWORD, 'TmV2ZXI=') if secret in login.shown] == []
+    secrets = (WRONG_PASSWORD, 'TmV2ZXI=', TOKEN, answer_of(fake_moodle.base_url).partition('=')[2][:-4])
+    assert [secret for secret in secrets if secret in login.shown] == []
 
 
 def test_a_login_that_is_killed_while_it_is_saved_leaves_the_old_one(workdir, fake_moodle):

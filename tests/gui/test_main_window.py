@@ -3,7 +3,6 @@
 Runs on the `offscreen` Qt platform. Set MOODLE_DL_UI_SHOTS=<dir> to write a PNG of every checked state.
 """
 
-import base64
 import json
 import threading
 
@@ -30,6 +29,8 @@ from moodle_dl.gui.workers import (
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
 from tests.fake_moodle import TOKEN, section  # noqa: E402
+from tests.fake_web_login import make_answer  # noqa: E402
+from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
 from tests.gui.helpers import PDF, WAIT_MS, add_course, let_qt_finish, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -281,15 +282,25 @@ def test_logout_leaves_nothing_of_the_old_login(window_with_courses, monkeypatch
     assert (window_with_courses.download_page._preview_model.rowCount() == 0) is is_confirmed
 
 
-def test_sso_login_goes_on_to_the_courses_after_the_answer_of_the_browser(window, qtbot, fake_moodle, workdir):
+def open_the_browser(page, qtbot, fake_moodle, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.pages.login_page.WebLoginView', FakeWebLoginView)
+    page.url_input.setText(fake_moodle.base_url)
+    page.login_methods['sso'].radio.click()
+    page.sso_open_btn.click()
+    qtbot.waitUntil(lambda: page._web_view is not None, timeout=WAIT_MS)
+    return page._web_view
+
+
+def test_sso_login_goes_on_to_the_courses_after_the_answer_of_the_browser(
+    window, qtbot, fake_moodle, workdir, monkeypatch
+):
     add_course(fake_moodle)
     main_window = window()
     page = main_window.login_page
-    answer = base64.b64encode(f'signature:::{TOKEN}:::private'.encode()).decode()
-    page._sso_moodle_url = page._parse_moodle_url(fake_moodle.base_url)
-    page._views.setCurrentIndex(1)
+    monkeypatch.setattr('moodle_dl.core.web_login.secrets.token_hex', lambda _length: 'passport')
+    browser = open_the_browser(page, qtbot, fake_moodle, monkeypatch)
 
-    page._on_sso_token_received(f'moodledl://token={answer}')
+    browser.answer_received.emit(make_answer(fake_moodle.base_url.rstrip('/'), 'passport', TOKEN))
 
     qtbot.waitUntil(lambda: main_window.stack.currentIndex() == MainWindow.PAGE_CONFIG, timeout=WAIT_MS)
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token'] == TOKEN
@@ -420,20 +431,19 @@ def test_empty_login_field_gets_the_focus(window, address, username, message, fo
     assert page.window().focusWidget().objectName() == focused
 
 
-def test_no_way_back_after_the_answer_of_the_browser(window, fake_moodle, monkeypatch):
-    monkeypatch.setattr('moodle_dl.gui.workers.SSOTokenWorker.start', lambda _worker: None)
+def test_no_way_back_after_the_answer_of_the_browser(window, qtbot, fake_moodle, monkeypatch):
     page = window().login_page
-    page._sso_moodle_url = page._parse_moodle_url(fake_moodle.base_url)
+    browser = open_the_browser(page, qtbot, fake_moodle, monkeypatch)
     could_go_back = page.sso_back_btn.isEnabled()
 
-    page._on_sso_token_received('moodledl://token=made-up')
+    browser.answer_received.emit('moodlemobile://token=made-up')
     can_go_back = page.sso_back_btn.isEnabled()
-    page._on_sso_login_failed('No token')
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
 
     assert could_go_back
     assert not can_go_back
     assert page.sso_back_btn.isEnabled()
-    assert page.sso_status.text() == 'The login did not work: No token'
+    assert page.sso_status.text().startswith('The login did not work: ')
 
 
 def test_shortcuts_follow_the_order_of_the_navigation(window):
