@@ -42,6 +42,7 @@ class MissingFilesDialog(StoredFilesDialog):
             self.tr('Ticked files: {}. The next scan finds them again.').format(len(files)),
             action=self.tr('Download again'),
             keep=self.tr('Cancel'),
+            icon='download',
         ):
             return False
         StateRecorder(self.config, self.opts).batch_delete_files_from_db(files)

@@ -101,6 +101,13 @@ Set the ticket to `in progress (<agent>, <date>, branch <branch>)` and add the r
 - Name the model explicitly (`model: "opus"` for implementers and reviewers). Without it, agents inherit
   the orchestrator's model; if that is Fable, they use up the Fable quota meant for second opinions.
 
+### 2a. A ticket that changes the GUI: first the designer
+
+Before the implementer builds, start a designer with the brief from [briefs.md](briefs.md#designer). Pass its result on, and the objections of the
+implementer back, until both agree. The agreement stands in the ticket, then it is built. Only what both agree on is built; what the maintainer has to
+decide goes the usual way. A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or dialog that was
+already agreed. A new kind of message or dialog goes to the designer first (docs/gui-design.md section 1).
+
 ### 3. Review loop
 
 After every report of an implementer, first check that the main checkout is untouched: `git status --short`
@@ -178,6 +185,9 @@ Then, per ticket:
    the result to `log/devlog.md`.
 5. `git push origin --delete <branch>`, and look at the CI run of `main` (`gh run list --branch main --limit 3`); a
    red run is handled like a red gate in point 2.
+
+6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`, make the design book on `main` and publish the new version
+   (docs/development.md section 8, with the slug and the steps).
 
 Only then the next merge.
 

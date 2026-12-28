@@ -1,11 +1,9 @@
 import json
-from urllib.parse import urlsplit
 
 from requests import Response
 from requests.exceptions import RequestException
-from requests.utils import requote_uri
 
-from moodle_dl.censoring import register_secret
+from moodle_dl.censoring import register_webhook
 from moodle_dl.error_text import describe_answer
 from moodle_dl.notifications.patient_request import PatientSender
 from moodle_dl.utils import SslHelper
@@ -22,8 +20,7 @@ class DiscordShooter:
     def __init__(self, webhook_url: str):
         self.webhook_url = webhook_url
         self._patient_sender = PatientSender()
-        for url in (webhook_url, requote_uri(webhook_url)):
-            register_secret(urlsplit(url).path.strip('/ '))
+        register_webhook(webhook_url)
 
     def send(self, message: dict) -> None:
         "@param message: Has the content and the embeds. Names of files never notify other members of the server."

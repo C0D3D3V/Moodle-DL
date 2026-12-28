@@ -118,9 +118,9 @@ class ConfigWizard:
                 filtered_all_courses.append(visible_course)
 
         # Update Public Courses IDs
-        download_public_course_ids = self.config.get_download_public_course_ids()
+        download_public_course_ids = list(self.config.get_download_public_course_ids())
         # Update Course settings List for all new Courses
-        options_of_courses = self.config.get_options_of_courses()
+        options_of_courses = dict(self.config.get_options_of_courses())
         for course in filtered_all_courses:
             current_course_settings = options_of_courses.get(str(course.id), None)
 
@@ -137,8 +137,9 @@ class ConfigWizard:
             if course.id not in download_public_course_ids:
                 download_public_course_ids.append(course.id)
 
-        self.config.set_property('options_of_courses', options_of_courses)
-        self.config.set_property('download_public_course_ids', download_public_course_ids)
+        with self.config.in_one_write():
+            self.config.set_property('options_of_courses', options_of_courses)
+            self.config.set_property('download_public_course_ids', download_public_course_ids)
 
         Log.success('Configuration successfully updated!')
 
@@ -201,14 +202,15 @@ class ConfigWizard:
             if i in selected_courses:
                 course_ids.append(course.id)
 
-        if use_whitelist:
-            self.config.set_property('course_filter_mode', 'whitelist')
-            self.config.set_property('download_course_ids', course_ids)
-            self.config.remove_property('dont_download_course_ids')
-        elif not use_whitelist:
-            self.config.set_property('course_filter_mode', 'blacklist')
-            self.config.set_property('dont_download_course_ids', course_ids)
-            self.config.remove_property('download_course_ids')
+        with self.config.in_one_write():
+            if use_whitelist:
+                self.config.set_property('course_filter_mode', 'whitelist')
+                self.config.set_property('download_course_ids', course_ids)
+                self.config.remove_property('dont_download_course_ids')
+            else:
+                self.config.set_property('course_filter_mode', 'blacklist')
+                self.config.set_property('dont_download_course_ids', course_ids)
+                self.config.remove_property('download_course_ids')
 
     def _select_sections_to_download(self, sections: list[dict], excluded: list[int]) -> list[int]:
         """

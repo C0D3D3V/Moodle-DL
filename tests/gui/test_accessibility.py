@@ -30,11 +30,11 @@ from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # n
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
-from moodle_dl.gui.theme import icon_size, scaled_font  # noqa: E402
-from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
-from moodle_dl.gui.widgets.forms import ElidedCheckBox  # noqa: E402
+from moodle_dl.gui.theme import SPACE_SMALL, icon_size, scaled_font  # noqa: E402
+from moodle_dl.gui.widgets.file_table import _MARGIN  # noqa: E402
 from moodle_dl.gui.widgets.row_keys import RowKeys  # noqa: E402
 from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
+from tests.gui.layout_checks import cut_off_texts, description, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -52,11 +52,6 @@ def shown_controls(top: QWidget) -> list[QWidget]:
         and not isinstance(widget, QHeaderView)
         and not isinstance(widget.parentWidget(), (QAbstractSpinBox, QComboBox, QLineEdit, QTabBar, QAbstractItemView))
     ]
-
-
-def description(widget: QWidget) -> str:
-    text = widget.text() if isinstance(widget, QAbstractButton) else widget.accessibleName()
-    return f'{type(widget).__name__} "{text}" {widget.objectName()}'
 
 
 def controls_without_a_name(top: QWidget) -> list[str]:
@@ -91,25 +86,6 @@ def backwards(top: QWidget, first: QWidget, qtbot) -> list[str]:
         qtbot.keyClick(focused, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
         focused = top.focusWidget()
     return [names[0], *reversed(names[1:])]
-
-
-def cut_off_texts(top: QWidget) -> list[str]:
-    cut_off = []
-    for widget in top.findChildren(QWidget):
-        if not widget.isVisibleTo(top):
-            continue
-        if isinstance(widget, TextLabel) and widget.text():
-            is_cut = widget.height() < widget.minimumHeight()
-        elif isinstance(widget, QAbstractButton) and widget.text() and not isinstance(widget, ElidedCheckBox):
-            needed = widget.minimumSizeHint()
-            is_cut = widget.width() < needed.width() or widget.height() < needed.height()
-        elif isinstance(widget, QTextEdit):
-            is_cut = widget.viewport().height() < 3 * widget.fontMetrics().lineSpacing()
-        else:
-            continue
-        if is_cut:
-            cut_off.append(description(widget) if isinstance(widget, QAbstractButton) else widget.text())
-    return cut_off
 
 
 def too_small_targets(top: QWidget) -> list[str]:
@@ -156,6 +132,9 @@ TAB_ORDER_OF_PAGES = {
         'download_workshops',
         'download_submissions',
         'download_lessons',
+        # Works although its option can not be ticked yet.
+        'info_download_all_lesson_pages',
+        'info_view_logging_videos',
         'download_lti_and_log_view',
         'download_kalvidres_and_log_view',
         'download_helixmedia_and_log_view',
@@ -167,18 +146,19 @@ TAB_ORDER_OF_PAGES = {
         'browse_download_path',
         'misc_files_path',
         'browse_misc_files_path',
-        'max_parallel_api_calls',
-        'max_parallel_downloads',
-        'max_parallel_yt_dlp',
-        'download_chunk_size',
+        'restricted_filenames',
         'exclude_file_extensions',
         'max_file_size',
         'download_domains_whitelist',
         'download_domains_blacklist',
+        'max_parallel_downloads',
+        'max_parallel_api_calls',
+        'max_parallel_yt_dlp',
+        'info_download_chunk_size',
+        'download_chunk_size',
         'allow_insecure_ssl',
         'use_all_ciphers',
         'skip_cert_verify',
-        'restricted_filenames',
         'verbose',
         'save_settings',
     ],
@@ -200,11 +180,13 @@ TAB_ORDER_OF_PAGES = {
 TAB_ORDER_OF_PAGES['notifications-5'] = [
     'channels',
     'complete_lists_in_notifications',
+    'info_complete_lists_in_notifications',
     'complete_texts_in_notifications',
+    'info_complete_texts_in_notifications',
     'length_save',
 ]
 for number, channel in enumerate(('telegram', 'discord', 'mail', 'ntfy', 'xmpp')):
-    TAB_ORDER_OF_PAGES[f'notifications-{number}'] += [f'{channel}_save', f'{channel}_test', f'{channel}_turn_off']
+    TAB_ORDER_OF_PAGES[f'notifications-{number}'] += [f'{channel}_test', f'{channel}_save']
 
 
 def problems_of(top: QWidget) -> list[str]:
@@ -268,7 +250,7 @@ def dialog(request, qtbot, window_with_courses):
         opened = (MissingFilesDialog if request.param == 'missing files' else OldFilesDialog)(config, opts)
         opened.show()
         qtbot.waitUntil(opened.refresh_btn.isEnabled, timeout=WAIT_MS)
-        opened.first, opened.expected_order = opened.tree, ['stored_files', 'close', 'refresh']
+        opened.first, opened.expected_order = opened.tree, ['stored_files', 'refresh', 'close']
     qtbot.addWidget(opened)
     return opened
 
@@ -428,7 +410,7 @@ def test_german_texts_are_not_cut_off_at_800_x_600(request, german, font, qtbot)
     for name in open_every_page(main_window, qtbot):
         qtbot.wait(50)
         shot(main_window, f'{name}-german-{font.replace(" ", "-")}')
-        found = cut_off_texts(main_window)
+        found = cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
         if found:
             problems[name] = found
 
@@ -457,7 +439,9 @@ def test_list_of_files_fits_into_the_page(request, german, font, width, qtbot):
             model.COL_STATUS if model.COL_STATUS in columns else model.COL_FILENAME
         )
         metrics = QFontMetrics(scaled_font(1, bold=True))
-        assert all(metrics.horizontalAdvance(state) + icon_size() < state_and_name for state in model.possible_states())
+        # With the margins of the cell, the painter shortens no word of the state.
+        room = state_and_name - icon_size() - SPACE_SMALL - 2 * _MARGIN
+        assert all(metrics.horizontalAdvance(state) < room for state in model.possible_states())
 
 
 @pytest.mark.parametrize('font', ['normal font', 'large font'])

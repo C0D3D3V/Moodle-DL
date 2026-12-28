@@ -1,14 +1,14 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QCursor, QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QHeaderView, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.accessibility import show_full_text
 from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.later import call_later
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, icon_size
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, current_theme, icon_size, scaled_font
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY
 from moodle_dl.gui.widgets.forms import button, text_label
@@ -18,7 +18,16 @@ from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.types import File
 
 # How the width is shared by the name, the section and the folder.
-_SHARES_OF_THE_COLUMNS = (2, 1, 3)
+_SHARES_OF_THE_COLUMNS = (9, 4, 7)
+
+
+class _FileTree(QTreeWidget):
+    "The line of a course has another ground than those of its files."
+
+    def drawRow(self, painter, option, index) -> None:
+        if not index.parent().isValid():
+            painter.fillRect(option.rect, QColor(current_theme().colors.background))
+        super().drawRow(painter, option, index)
 
 
 class StoredFilesDialog(QDialog):
@@ -50,6 +59,7 @@ class StoredFilesDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
         layout.setSpacing(SPACE)
+        layout.addWidget(text_label(title, 'headline'))
         layout.addWidget(text_label(explanation))
         self.status_label = Message()
         layout.addWidget(self.status_label)
@@ -59,13 +69,11 @@ class StoredFilesDialog(QDialog):
         self.tick_all_btn.clicked.connect(lambda: self._tick_all(True))
         self.tick_none_btn = button('tick_no_file', self.tr('Tick none'))
         self.tick_none_btn.clicked.connect(lambda: self._tick_all(False))
-        self.refresh_btn = button('refresh', self.tr('Refresh'), 'refresh-cw')
-        self.refresh_btn.clicked.connect(self._load_files)
-        for tool in (self.tick_all_btn, self.tick_none_btn, self.refresh_btn):
+        for tool in (self.tick_all_btn, self.tick_none_btn):
             tools.add(tool)
         layout.addWidget(tools)
 
-        self.tree = QTreeWidget()
+        self.tree = _FileTree()
         self.tree.setAccessibleName(title)
         self.tree.setObjectName('stored_files')
         self.tree.setAccessibleDescription(
@@ -83,12 +91,15 @@ class StoredFilesDialog(QDialog):
         QShortcut(QKeySequence.StandardKey.SelectAll, self.tree).activated.connect(lambda: self._tick_all(True))
         layout.addWidget(self.tree, 1)
 
-        buttons = FlowRow(pushed_right=True)
+        buttons = FlowRow()
+        self.refresh_btn = button('refresh', self.tr('Refresh'), 'refresh-cw')
+        self.refresh_btn.clicked.connect(self._load_files)
+        buttons.add(self.refresh_btn)
         self.action_btn.clicked.connect(self._on_action)
-        buttons.add(self.action_btn)
+        buttons.add_at_the_right(self.action_btn)
         self.close_btn = button('close', self.tr('Close'))
         self.close_btn.clicked.connect(self.accept)
-        buttons.add(self.close_btn)
+        buttons.add_at_the_right(self.close_btn)
         layout.addWidget(buttons)
         self._load_files()
         self.tree.setFocus()
@@ -152,12 +163,14 @@ class StoredFilesDialog(QDialog):
                 file_item = QTreeWidgetItem(texts)
                 for column, tip in enumerate((texts[0], texts[1], path)):
                     file_item.setToolTip(column, tip)
+                file_item.setFont(0, scaled_font(1, bold=True))
                 file_item.setData(0, Qt.ItemDataRole.UserRole, file)
                 file_item.setCheckState(0, Qt.CheckState.Unchecked)
                 course_item.addChild(file_item)
             self.tree.addTopLevelItem(course_item)
             course_item.setExpanded(True)
             course_item.setFirstColumnSpanned(True)
+            course_item.setFont(0, scaled_font(1, bold=True))
         self._share_width()
         self._show_ticks()
         self.show_number_of_files(sum(len(course.files) for course in courses))

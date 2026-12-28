@@ -38,9 +38,18 @@ def themed_pixmap(name: str, color_role: str, size: int, scale: float = 1.0) -> 
     return icon_pixmap(name, getattr(current_theme().colors, color_role), size, scale)
 
 
-def set_icon(target: QAbstractButton | QAction, name: str, color_role: str = 'ink') -> None:
-    "The icon follows when the theme changes. A checked target stands on the accent colour."
-    _remember(target, name, color_role)
+def set_icon(
+    target: QAbstractButton | QAction,
+    name: str,
+    color_role: str = 'ink',
+    color_role_when_checked: str = 'on_accent',
+    is_alone: bool = False,
+) -> None:
+    """
+    The icon follows when the theme changes. The ground of a checked target usually has the accent colour. An icon that
+    is alone has no text behind it, so it needs no gap.
+    """
+    _remember(target, name, color_role, color_role_when_checked, is_alone)
 
 
 def set_label_icon(label: QLabel, name: str, color_role: str, size: int | None = None) -> None:
@@ -49,22 +58,24 @@ def set_label_icon(label: QLabel, name: str, color_role: str, size: int | None =
     _remember(label, name, color_role)
 
 
-def _remember(target: QObject, name: str, color_role: str) -> None:
+def _remember(
+    target: QObject, name: str, color_role: str, color_role_when_checked: str = '', is_alone: bool = False
+) -> None:
     theme = current_theme()
     if theme not in _connected_themes:
         _connected_themes.add(theme)
         theme.changed.connect(_refresh_icons)
-    _themed_icons[target] = (name, color_role)
-    _draw(target, name, color_role)
+    _themed_icons[target] = (name, color_role, color_role_when_checked, is_alone)
+    _draw(target, *_themed_icons[target])
 
 
 def _refresh_icons() -> None:
-    for target, (name, color_role) in list(_themed_icons.items()):
+    for target, icon in list(_themed_icons.items()):
         if shiboken6.isValid(target):
-            _draw(target, name, color_role)
+            _draw(target, *icon)
 
 
-def _draw(target: QObject, name: str, color_role: str) -> None:
+def _draw(target: QObject, name: str, color_role: str, color_role_when_checked: str, is_alone: bool) -> None:
     if isinstance(target, QLabel):
         target.setPixmap(themed_pixmap(name, color_role, target.width(), target.devicePixelRatioF()))
         return
@@ -72,13 +83,14 @@ def _draw(target: QObject, name: str, color_role: str) -> None:
     for size in _ICON_SIZES:
         for role, mode, state in (
             (color_role, QIcon.Mode.Normal, QIcon.State.Off),
-            ('on_accent', QIcon.Mode.Normal, QIcon.State.On),
+            (color_role_when_checked, QIcon.Mode.Normal, QIcon.State.On),
             ('muted', QIcon.Mode.Disabled, QIcon.State.Off),
         ):
-            icon.addPixmap(_with_gap(themed_pixmap(name, role, size)), mode, state)
+            pixmap = themed_pixmap(name, role, size)
+            icon.addPixmap(pixmap if is_alone else _with_gap(pixmap), mode, state)
     target.setIcon(icon)
     if isinstance(target, QAbstractButton):
-        target.setIconSize(button_icon_size())
+        target.setIconSize(QSize(icon_size(), icon_size()) if is_alone else button_icon_size())
 
 
 def button_icon_size() -> QSize:

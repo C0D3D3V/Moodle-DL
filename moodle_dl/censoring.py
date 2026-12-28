@@ -4,6 +4,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from requests.utils import requote_uri
+
 CENSORED = '[censored]'
 
 # Shorter texts are no real secrets, and replacing them would garble the log.
@@ -24,7 +26,12 @@ _UNREGISTERED_SECRETS = re.compile(
     | (?P<folder>tokenpluginfile\.php(?:\\?/|%2F)|rss/file\.php/\d{{1,20}}/)[^/?%{_END_OF_VALUE}]+
     | (?P<field>
         ["'](?:\w*token|sesskey|MoodleSession\w*|{"|".join(sorted(_SECRET_FIELDS))})\\?["']\s{{0,5}}:\s{{0,5}}\\?["']
-      )[^"'\\]+
+      )(?:
+        # JSON inside of another text ends with \" and not with "
+        (?<=\\["'])[^"'\\]+
+        | (?<=[^\\]")(?:[^"\\]|\\.)+
+        | (?<=[^\\]')(?:[^'\\]|\\.)+
+      )
     | (?P<session>\bMoodleSession\w*=)[^;{_END_OF_VALUE}]+
     | (?P<header>\b(?:Set-)?Cookie['"]?:[ \t]{{0,5}}b?['"]?)(?=[^\s=;,'"]{{1,100}}=)[^\r\n\\]+
     """,
@@ -36,6 +43,14 @@ def register_secret(secret: str) -> None:
     "Replace this text in everything that is logged or reported from now on, also in URLs that a library shows."
     if len(secret) >= _MIN_SECRET_LENGTH:
         _secrets.add(secret)
+
+
+def register_webhook(url: str) -> None:
+    "Its path is the secret. Without the query, because a text can show the path alone or with another query."
+    for form in (url, requote_uri(url)):
+        address = re.split(r'[?#]', form, maxsplit=1)[0]
+        host_and_path = address.partition('://')[2] or address
+        register_secret(host_and_path.partition('/')[2].strip('/ '))
 
 
 def censor(text: str) -> str:

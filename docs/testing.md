@@ -39,11 +39,17 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Program icon | `tests/gui/test_app_icon.py` | the window has the icon in all sizes, the PNG files belong to the drawings |
 | The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
 | Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash |
+| Paused channels | `tests/core/test_paused_channels.py`, `tests/gui/test_notifications_page.py` | a paused channel keeps its settings and gets nothing, also not from a run on the command line; what the wizard asks; damaged settings |
+| Errors of a login | `tests/core/test_login_errors.py` | an error of a mail or chat server says what happened and never what the server answered, because the answer can hold the password |
+| Writing config.json | `tests/core/test_config_file.py` | after a failed write at any point, the file and the program have the old options and nothing is left over; the file keeps its rights, its group and a link to it; copies of damaged files are private, and there is one for each content; changes that belong together are written once |
+| Info icon | `tests/gui/test_info.py` | keyboard, Escape in a dialog, what a screen reader hears |
 | Look of the GUI | `tests/gui/test_theme.py` | colours reach the contrast of WCAG 2.2 AA in the light, dark and high contrast theme, measured in pictures of buttons, controls, lists, messages and pages; the focus of every kind of control can be seen; only `gui/theme.py` has colours, icons and fonts follow the system |
+| Pages after an action | `tests/gui/test_after_actions.py` | after a failed scan, test or save, a pause and a save: no page scrolls sideways, also with a long error, and the message is in sight, in German at 800 x 600 with both font sizes |
+| Icons beside texts | `tests/gui/test_forms.py` | the icon of a heading stands beside its first line, the info icon grows with the font |
 | Accessibility of the GUI | `tests/gui/test_accessibility.py` | every control has a name, the keyboard reaches every control in a fixed order, the keys of long lists, click targets are at least 24 x 24, German texts are not cut off at 800 x 600, also with a large font |
 | Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
-| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the script makes exactly the pictures that are uploaded, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
+| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide and the design book work, every state has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
 The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same
@@ -124,6 +130,9 @@ Use `qtbot` from pytest-qt. Create the window through the `window` fixture. Ever
 interact with real widgets (`qtbot.mouseClick`, `setText`), wait for workers with `qtbot.waitUntil`,
 and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>')` for each state; with
 `MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.
+
+A test checks what the user notices: in sight, readable, usable, nothing cut off. It never compares exact sizes, places or pixels, because each system has
+other fonts and smooths letters in another way. A rough limit with a clear reason is fine. Check the contrast of a text with the colours of the theme (`TEXT_PAIRS`).
 
 ## 5. A real Moodle
 

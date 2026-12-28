@@ -14,6 +14,7 @@ not left as an example to copy.
 - **Front ends only present.** A CLI wizard, a Qt page or an MCP tool parses input, calls one core
   function or operation and shows the result. If you need an `if` about Moodle, files or the database in
   a front end, the logic belongs in the core.
+- **The GUI is designed first.** Before a change, a designer and the implementer agree, if [gui-design.md](gui-design.md) section 1 asks for it.
 - **One module, one job.** A content provider handles one Moodle content kind. A new feature goes into a
   new module instead of growing `utils.py`, `task.py` or `result_builder.py`.
 - **No hidden global state.** Pass configuration and collaborators in; don't set class attributes at

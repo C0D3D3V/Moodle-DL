@@ -1,13 +1,11 @@
 import logging
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QHBoxLayout,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -15,14 +13,20 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.gui.icon_loader import themed_pixmap
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM, current_theme, icon_size
+from moodle_dl.gui.i18n import key_text
+from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM, current_theme
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
+from moodle_dl.gui.widgets.channel_list import ChannelEntry, ChannelList
 from moodle_dl.gui.widgets.channel_panel import ChannelPanel
-from moodle_dl.gui.widgets.forms import PageScroll, button, lines_field, option, text_label
+from moodle_dl.gui.widgets.forms import button, field, lines_field, option, text_label
+from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
+from moodle_dl.gui.widgets.save_bar import SAVE_KEY, on_changes_in
 
 DEFAULT_MAIL_PORT = 587
+
+_LETTERS_OF_A_FORM = 40
 
 
 def _line(placeholder: str = '') -> QLineEdit:
@@ -50,7 +54,10 @@ class TelegramPanel(ChannelPanel):
         )
         self.fields.addLayout(
             self.field(
-                'chat_id', self.tr('Chat ID'), self.chat_id_input, self.tr('Send /start to @userinfobot to find it.')
+                'chat_id',
+                self.tr('Chat ID'),
+                self.chat_id_input,
+                self.tr('Write to your bot once, then ask @userinfobot for your ID.'),
             )
         )
         self.add_error_reports_option()
@@ -123,6 +130,7 @@ class MailPanel(ChannelPanel):
                 ]
             )
         )
+        self.add_password_warning()
         self.add_error_reports_option()
 
     def show_settings(self, settings: dict) -> None:
@@ -165,9 +173,16 @@ class NtfyPanel(ChannelPanel):
     config_key = 'ntfy'
 
     def build_fields(self) -> None:
-        self.topic_input = _line('moodle_updates')
+        self.topic_input = _line('moodle-x7k2p9q4')
         self.server_input = _line('https://ntfy.sh/')
-        self.fields.addLayout(self.field('topic', self.tr('Topic'), self.topic_input))
+        self.fields.addLayout(
+            self.field(
+                'topic',
+                self.tr('Topic'),
+                self.topic_input,
+                self.tr('Everyone who knows the name can read along. Choose one that nobody guesses.'),
+            )
+        )
         self.fields.addLayout(
             self.field(
                 'server', self.tr('Server'), self.server_input, self.tr('Leave it empty for the default server.')
@@ -201,6 +216,7 @@ class XmppPanel(ChannelPanel):
         self.fields.addLayout(self.field('sender', self.tr('Address of the sender (JID)'), self.jid_input))
         self.fields.addLayout(self.field('password', self.tr('Password'), self.password_input))
         self.fields.addLayout(self.field('target', self.tr('Address of the recipient (JID)'), self.target_input))
+        self.add_password_warning()
         self.add_error_reports_option()
 
     def show_settings(self, settings: dict) -> None:
@@ -233,15 +249,16 @@ class LengthPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE)
-        layout.addWidget(text_label(self.tr('How long the messages are, in all channels.'), 'help'))
+        layout.addWidget(text_label(self.tr('For all channels'), 'heading'))
         self.complete_lists = QCheckBox(self.tr('Name every file'))
         self.complete_lists.setObjectName('complete_lists_in_notifications')
         layout.addLayout(
             option(
                 self.complete_lists,
-                self.tr(
-                    'If this is off, a long list ends with "and 12 more", and each run sends one message about new'
-                    ' files. If it is on, a first run can send many messages or a very long mail.'
+                self.tr('A first run can then send many messages or a very long mail.'),
+                more=self.tr(
+                    'Without the tick, a long list ends with "and 12 more", and each run sends one message about new'
+                    ' files.'
                 ),
             )
         )
@@ -250,19 +267,22 @@ class LengthPanel(QWidget):
         layout.addLayout(
             option(
                 self.complete_texts,
-                self.tr(
-                    'If this is off, the text of a post or page comes along only if it is the only news, and a long'
+                self.tr('Messages can get very long.'),
+                more=self.tr(
+                    'Without the tick, the text of a post or page comes along only if it is the only news, and a long'
                     ' text is cut.'
                 ),
             )
         )
         buttons = FlowRow()
         self.save_btn = button('length_save', self.tr('Save'), 'save', 'primary')
+        self.save_btn.setToolTip(key_text(SAVE_KEY))
         self.save_btn.clicked.connect(self._on_save)
-        buttons.add(self.save_btn)
+        buttons.add_at_the_right(self.save_btn)
         layout.addWidget(buttons)
         self.status = Message()
         layout.addWidget(self.status)
+        on_changes_in(self, self.status.clear)
 
     def load(self) -> None:
         self.status.clear()
@@ -270,9 +290,14 @@ class LengthPanel(QWidget):
         self.complete_texts.setChecked(self.config.has_complete_texts_in_notifications())
 
     def _on_save(self) -> None:
-        for checkbox in (self.complete_lists, self.complete_texts):
-            self.config.set_property(checkbox.objectName(), checkbox.isChecked())
-        self.status.show_text(self.tr('Saved. It applies from the next message on.'), 'success')
+        try:
+            with self.config.in_one_write():
+                for checkbox in (self.complete_lists, self.complete_texts):
+                    self.config.set_property(checkbox.objectName(), checkbox.isChecked())
+            self.status.show_text(self.tr('Saved. It applies from the next message on.'), 'success')
+        except OSError as error:
+            self.status.show_failed_save(error)
+        bring_into_sight(self.status)
 
 
 class NotificationsPage(QWidget):
@@ -284,69 +309,111 @@ class NotificationsPage(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
+        layout.setContentsMargins(SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_BESIDE_A_PAGE, SPACE_LARGE)
         layout.setSpacing(SPACE)
         layout.addWidget(text_label(self.tr('Notifications'), 'title'))
         layout.addWidget(
-            text_label(self.tr('Moodle-DL can send you a message when it has found something new.'), 'help')
+            text_label(self.tr('Moodle-DL can send you a message when it has found something new.'), 'muted')
         )
+        self.damage = Message()
+        layout.addWidget(self.damage)
+
+        self.length = LengthPanel(self.config)
+        self.telegram = TelegramPanel(self.tr('Telegram'), self.config, self._show_which_channels_are_on)
+        self.discord = DiscordPanel(self.tr('Discord'), self.config, self._show_which_channels_are_on)
+        self.mail = MailPanel(self.tr('Email'), self.config, self._show_which_channels_are_on)
+        self.ntfy = NtfyPanel(self.tr('ntfy'), self.config, self._show_which_channels_are_on)
+        self.xmpp = XmppPanel(self.tr('XMPP'), self.config, self._show_which_channels_are_on)
+        self._channels = [
+            ('send', self.telegram),
+            ('message-circle', self.discord),
+            ('mail', self.mail),
+            ('bell', self.ntfy),
+            ('hash', self.xmpp),
+        ]
+        list_name = self.tr('Channels and length')
+        self.channel_choice = QComboBox()
+        self._narrow_choice = QWidget()
+        self._narrow_choice.setLayout(field('channel', list_name, self.channel_choice))
+        self._narrow_choice.layout().setContentsMargins(0, 0, 0, 0)
+        self._narrow_choice.hide()
+        layout.addWidget(self._narrow_choice)
 
         columns = QHBoxLayout()
-        columns.setSpacing(SPACE)
-        self.channel_list = QListWidget()
+        columns.setSpacing(SPACE_LARGE)
+        self.channel_list = ChannelList()
         self.channel_list.setObjectName('channels')
-        self.channel_list.setAccessibleName(self.tr('Channels and length'))
-        self.channel_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.channel_list.setAccessibleName(list_name)
         columns.addWidget(self.channel_list)
-
-        self.telegram = TelegramPanel(self.config, self._show_which_channels_are_on)
-        self.discord = DiscordPanel(self.config, self._show_which_channels_are_on)
-        self.mail = MailPanel(self.config, self._show_which_channels_are_on)
-        self.ntfy = NtfyPanel(self.config, self._show_which_channels_are_on)
-        self.xmpp = XmppPanel(self.config, self._show_which_channels_are_on)
-        self._channels = [
-            (self.tr('Telegram'), self.telegram),
-            (self.tr('Discord'), self.discord),
-            (self.tr('Email'), self.mail),
-            (self.tr('ntfy'), self.ntfy),
-            (self.tr('XMPP'), self.xmpp),
-        ]
-        self.length = LengthPanel(self.config)
         self.tabs = QStackedWidget()
-        for panel in (*(panel for _name, panel in self._channels), self.length):
+        for panel in (*(panel for _icon, panel in self._channels), self.length):
             scroll = PageScroll()
             scroll.widget().setMaximumWidth(WIDEST_FORM)
             scroll.content.addWidget(panel)
             scroll.content.addStretch()
             self.tabs.addWidget(scroll)
-            self.channel_list.addItem(QListWidgetItem())
         columns.addWidget(self.tabs, 1)
         layout.addLayout(columns, 1)
 
         self._show_which_channels_are_on()
         self.channel_list.currentRowChanged.connect(self.tabs.setCurrentIndex)
+        self.channel_choice.currentIndexChanged.connect(self.tabs.setCurrentIndex)
         self.tabs.currentChanged.connect(self.channel_list.setCurrentRow)
+        self.tabs.currentChanged.connect(self.channel_choice.setCurrentIndex)
         self.channel_list.setCurrentRow(0)
-        current_theme().changed.connect(self._show_which_channels_are_on)
+        current_theme().changed.connect(self._choose_list_or_choice)
+        QShortcut(QKeySequence(SAVE_KEY), self).activated.connect(lambda: self.open_panel().save_btn.click())
+
+    def open_panel(self) -> ChannelPanel | LengthPanel:
+        return [*(panel for _icon, panel in self._channels), self.length][self.tabs.currentIndex()]
 
     def _show_which_channels_are_on(self) -> None:
-        for row, (name, panel) in enumerate(self._channels):
-            state = self.tr('on') if panel.is_on() else self.tr('off')
-            item = self.channel_list.item(row)
-            item.setText(f'{name}: {state}')
-            icon = 'circle-check' if panel.is_on() else 'minus'
-            item.setIcon(QIcon(themed_pixmap(icon, 'success' if panel.is_on() else 'muted', 2 * icon_size())))
-        length_item = self.channel_list.item(len(self._channels))
-        length_item.setText(self.tr('Length of messages'))
-        length_item.setIcon(QIcon(themed_pixmap('sliders-horizontal', 'muted', 2 * icon_size())))
-        self.channel_list.setIconSize(QSize(icon_size(), icon_size()))
-        self.channel_list.setFixedWidth(
-            self.channel_list.sizeHintForColumn(0) + 2 * self.channel_list.frameWidth() + SPACE
-        )
+        entries = [ChannelEntry(panel.title, icon, panel.state()) for icon, panel in self._channels]
+        entries.append(ChannelEntry(self.tr('Length of messages'), 'sliders-horizontal', has_line_above=True))
+        self.channel_list.set_entries(entries)
+        self._show_damage()
+        for number, entry in enumerate(entries):
+            state = self.channel_list.state_text(entry)
+            text = f'{entry.name}: {state}' if state else entry.name
+            if number < self.channel_choice.count():
+                self.channel_choice.setItemText(number, text)
+            else:
+                self.channel_choice.addItem(text)
+
+    def _show_damage(self) -> None:
+        if not self.config.has_damaged_paused_channels():
+            self.damage.clear()
+        elif not self.damage.text():
+            text = self.tr(
+                'Your paused channels cannot be read, because config.json is damaged. Repair the file, or set the'
+                ' channels up again. Before Moodle-DL replaces the damaged part, it keeps a copy as config.json.broken.'
+            )
+            self.damage.show_text(text, 'warning', is_announced=False)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.channel_list.fit_into(self.width())
+        self._choose_list_or_choice()
+
+    def _choose_list_or_choice(self) -> None:
+        "Beside the list, a form would get too narrow in a small window or with a large font."
+        room_for_the_form = self.width() - self.channel_list.width() - 2 * SPACE_BESIDE_A_PAGE - SPACE_LARGE
+        is_narrow = room_for_the_form < _LETTERS_OF_A_FORM * self.fontMetrics().averageCharWidth()
+        if is_narrow == self._narrow_choice.isVisibleTo(self):
+            return
+        gone, shown = self.channel_list, self.channel_choice
+        if not is_narrow:
+            gone, shown = shown, gone
+        had_focus = gone.hasFocus()
+        self._narrow_choice.setVisible(is_narrow)
+        self.channel_list.setHidden(is_narrow)
+        if had_focus:
+            shown.setFocus()
 
     def on_show(self) -> None:
         """Load current notification configuration."""
-        for _name, panel in self._channels:
+        for _icon, panel in self._channels:
             panel.load()
         self.length.load()
+        close_explanations(self)
         self._show_which_channels_are_on()

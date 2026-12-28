@@ -1,32 +1,79 @@
 """Waits for the window and saves what it shows. Import it only after the environment is prepared."""
 
+import json
+import re
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QTreeWidget, QTreeWidgetItemIterator, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractItemView,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QPlainTextEdit,
+    QTextEdit,
+    QTreeView,
+    QTreeWidget,
+    QTreeWidgetItemIterator,
+    QWidget,
+)
 
-from moodle_dl.gui.theme import DARK, LIGHT, Theme
+from moodle_dl.gui.theme import DARK, LIGHT, Colors, Theme
 
 SECONDS_FOR_A_STEP = 30
 NUMBER_OF_COLORS = 128
 # Shown in place of the temporary folder.
 SHOWN_FOLDER = '/home/robin/Moodle'
+PICTURES_OF_THE_GUIDE = {
+    'login',
+    'courses',
+    'course-options',
+    'what-to-download',
+    'seen-by-teachers',
+    'found-files',
+    'ticked-file',
+    'downloading',
+    'failed-file',
+    'full-scan',
+    'missing-files',
+    'outdated-copies',
+    'settings',
+    'notifications',
+}
+ALSO_DARK = {'found-files'}
+DESIGN_PAGE = Path(__file__).parent / 'design_page'
+
+
+def described_states() -> set[str]:
+    "The names of all states that have a text in the design book."
+    pages = json.loads((DESIGN_PAGE / 'pages.json').read_text(encoding='utf-8'))
+    rules = json.loads((DESIGN_PAGE / 'rules.json').read_text(encoding='utf-8'))
+    return {state['id'] for page in [*pages, {'states': rules['focus']}] for state in page['states']}
 
 
 class Camera:
-    def __init__(self, app: QApplication, theme: Theme, out: Path, real_folder: Path, all_dark: bool) -> None:
+    "Drives the window. A subclass decides which pictures it takes, and in which themes and sizes."
+
+    def __init__(self, app: QApplication, theme: Theme, out: Path, real_folder: Path) -> None:
         self.pictures: list[Path] = []
         self._app = app
         self._theme = theme
         self._out = out
-        self._real_folder = str(real_folder)
-        self._all_dark = all_dark
+        self._real_folder = real_folder
+        # Its random name finds the folder in every spelling, and also what lies beside it.
+        self._name_of_the_temporary_folder = real_folder.parent.name
+        self._described_states = described_states()
         self._errors: list[BaseException] = []
+        self._focused: QWidget | None = None
         # PySide6 goes on after an error in a slot, so the next wait raises it again.
         sys.excepthook = self._note_error
 
@@ -44,25 +91,46 @@ class Camera:
             self._app.processEvents()
             time.sleep(0.01)
 
-    def take(self, widget: QWidget, name: str, also_dark: bool = False) -> None:
-        self._hide_real_folder(widget)
-        if also_dark or self._all_dark:
-            self._theme.use(DARK)
-            self._save(widget, f'{name}-dark')
-        self._theme.use(LIGHT)
-        self._save(widget, f'{name}-light')
+    def wants(self, name: str) -> bool:
+        "Whether somebody needs the picture, so that the way to its state is worth going."
+        raise NotImplementedError
+
+    def take(
+        self,
+        widget: QWidget,
+        name: str,
+        scroll: Callable[[], None] = lambda: None,
+        focused: QWidget | None = None,
+    ) -> None:
+        """
+        @param scroll: Shows the part of the page that matters. It is called in every size of the window.
+        @param focused: Has the focus in the picture. Otherwise no control has it.
+        """
+        if name not in self._described_states:
+            raise ValueError(f'The state "{name}" needs a text in design_page/pages.json')
+        if self.wants(name):
+            self._hide_real_folder(widget)
+            self._focused = focused
+            self._take(widget, name, scroll)
 
     def take_dialog(
-        self, open_dialog: Callable[[], None], name: str, prepare: Callable[[QDialog], None] = lambda _dialog: None
+        self,
+        open_dialog: Callable[[], None],
+        name: str,
+        prepare: Callable[[QDialog], None] = lambda _dialog: None,
+        has_focus: bool = False,
     ) -> None:
         def prepare_and_take(dialog: QDialog) -> None:
             prepare(dialog)
-            self.take(dialog, name)
+            self.take(dialog, name, focused=dialog.focusWidget() if has_focus else None)
 
         self.close_dialog(open_dialog, prepare_and_take)
 
     def close_dialog(
-        self, open_dialog: Callable[[], None], look_at: Callable[[QDialog], None] = lambda _dialog: None
+        self,
+        open_dialog: Callable[[], None],
+        look_at: Callable[[QDialog], None] = lambda _dialog: None,
+        is_accepted: bool = False,
     ) -> None:
         "A dialog holds up the caller until it is closed, so a timer looks at it."
         was_closed = False
@@ -78,7 +146,7 @@ class Camera:
                 look_at(dialog)
             finally:
                 was_closed = True
-                dialog.reject()
+                dialog.accept() if is_accepted else dialog.reject()
 
         timer.timeout.connect(look_and_close)
         timer.start(20)
@@ -87,18 +155,26 @@ class Camera:
 
     def _save(self, widget: QWidget, name: str) -> None:
         self._settle()
-        if focused := widget.focusWidget():
+        if self._focused is not None:
+            widget.activateWindow()
+            self._focused.setFocus()
+        elif focused := widget.focusWidget():
             focused.clearFocus()
-            self._settle()
+        self._settle()
         picture = widget.grab()
         painter = QPainter(picture)
         painter.setPen(QColor(self._theme.colors.control))
         painter.drawRect(QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5))
         painter.end()
         path = self._out / f'{name}.png'
-        if not _with_few_colors(picture.toImage()).save(str(path)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not self._write(picture.toImage(), path):
             raise OSError(f'{path} could not be written')
         self.pictures.append(path)
+
+    @staticmethod
+    def _write(image: QImage, path: Path) -> bool:
+        return _with_few_colors(image).save(str(path))
 
     def _settle(self) -> None:
         "The layout moves widgets only when it handles its events, and some of them lead to more."
@@ -107,18 +183,84 @@ class Camera:
 
     def _hide_real_folder(self, widget: QWidget) -> None:
         for line in widget.findChildren(QLineEdit):
-            if self._real_folder in line.text():
+            if self._is_real(line.text()):
                 line.setText(self._shown_path(line.text()))
+        for text_field in widget.findChildren(QPlainTextEdit):
+            if self._is_real(text_field.toPlainText()):
+                text_field.setPlainText(self._shown_path(text_field.toPlainText()))
         for tree in widget.findChildren(QTreeWidget):
             items = QTreeWidgetItemIterator(tree)
             while item := items.value():
                 for column in range(tree.columnCount()):
-                    if self._real_folder in item.text(column):
+                    if self._is_real(item.text(column)):
                         item.setText(column, self._shown_path(item.text(column)))
                 items += 1
+        if any(self._is_real(text) for text in _shown_texts(widget)):
+            raise ValueError(f'The picture would show {self._real_folder}')
 
-    def _shown_path(self, path: str) -> str:
-        return path.replace(self._real_folder, SHOWN_FOLDER).replace('\\', '/')
+    def _is_real(self, text: str) -> bool:
+        return self._name_of_the_temporary_folder in text
+
+    def _shown_path(self, text: str) -> str:
+        # As the system writes it, as an error quotes it on Windows, and with "/".
+        for spelling in (str(self._real_folder), repr(str(self._real_folder))[1:-1], self._real_folder.as_posix()):
+            text = text.replace(spelling, SHOWN_FOLDER)
+        return re.sub(r'\\+', '/', text)
+
+
+class GuideCamera(Camera):
+    "The pictures of the README and the guide: light, one of them dark too, in the size of the window."
+
+    def __init__(self, *args, all_dark: bool) -> None:
+        super().__init__(*args)
+        self._all_dark = all_dark
+
+    def wants(self, name: str) -> bool:
+        return name in PICTURES_OF_THE_GUIDE
+
+    def _take(self, widget: QWidget, name: str, scroll: Callable[[], None]) -> None:
+        self._settle()
+        scroll()
+        if name in ALSO_DARK or self._all_dark:
+            self._theme.use(DARK)
+            self._save(widget, f'{name}-dark')
+        self._theme.use(LIGHT)
+        self._save(widget, f'{name}-light')
+
+
+class DesignCamera(Camera):
+    "The pictures of the design page: every state in every theme, and each window in every size."
+
+    def __init__(
+        self, *args, themes: dict[str, Colors], sizes: dict[str, tuple[int, int]], name_of_dialogs: str
+    ) -> None:
+        """
+        @param name_of_dialogs: In place of the name of a size, because a dialog finds its size by itself.
+        """
+        super().__init__(*args)
+        self._name_of_dialogs = name_of_dialogs
+        self._themes = themes
+        self._sizes = sizes
+
+    def wants(self, name: str) -> bool:
+        return True
+
+    def _take(self, widget: QWidget, name: str, scroll: Callable[[], None]) -> None:
+        size_before = widget.size()
+        sizes = self._sizes if isinstance(widget, QMainWindow) else {self._name_of_dialogs: size_before.toTuple()}
+        for size_name, size in sizes.items():
+            widget.resize(*size)
+            self._settle()
+            scroll()
+            for theme_name, colors in self._themes.items():
+                self._theme.use(colors)
+                self._save(widget, f'{name}/{size_name}-{theme_name}')
+        widget.resize(size_before)
+
+    @staticmethod
+    def _write(image: QImage, path: Path) -> bool:
+        # Only read once more by the script that puts them together, so a fast compression is enough.
+        return image.save(str(path), 'png', 80)
 
 
 def _with_few_colors(image: QImage) -> QImage:
@@ -127,3 +269,26 @@ def _with_few_colors(image: QImage) -> QImage:
     palette = [color for color, _number in Counter(pixels).most_common(NUMBER_OF_COLORS)]
     nearest_color = Qt.ImageConversionFlag.ThresholdDither | Qt.ImageConversionFlag.AvoidDither
     return image.convertToFormat(QImage.Format.Format_Indexed8, palette, nearest_color)
+
+
+def _shown_texts(top: QWidget) -> Iterator[str]:
+    for widget in (top, *top.findChildren(QWidget)):
+        if isinstance(widget, (QAbstractButton, QLabel, QLineEdit)):
+            yield widget.text()
+        elif isinstance(widget, (QPlainTextEdit, QTextEdit)):
+            yield widget.toPlainText()
+        elif isinstance(widget, QComboBox):
+            yield widget.currentText()
+        elif isinstance(widget, QAbstractItemView) and widget.model() is not None:
+            yield from _texts_in(widget, QModelIndex())
+
+
+def _texts_in(view: QAbstractItemView, parent: QModelIndex) -> Iterator[str]:
+    model = view.model()
+    # PySide6 hides columnCount() of a list.
+    number_of_columns = 1 if isinstance(model, QAbstractListModel) else model.columnCount(parent)
+    for row in range(model.rowCount(parent)):
+        for column in range(number_of_columns):
+            yield str(model.index(row, column, parent).data() or '')
+        if isinstance(view, QTreeView):
+            yield from _texts_in(view, model.index(row, 0, parent))

@@ -79,7 +79,7 @@ def german(qapp, isolated_qt_settings):
 def large_font(qapp, theme):
     font_before = qapp.font()
     font = qapp.font()
-    font.setPointSizeF(font.pointSizeF() * 1.8)
+    font.setPointSizeF(font.pointSizeF() * 2)
     qapp.setFont(font)
     theme.apply()
     yield

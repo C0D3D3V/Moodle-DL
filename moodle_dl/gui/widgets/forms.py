@@ -1,7 +1,7 @@
 """Building blocks of the pages: headings, fields with a label above them, options with an explanation."""
 
-import shiboken6
-from PySide6.QtCore import QElapsedTimer, QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, QRect, Qt
+from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
     QButtonGroup,
@@ -10,9 +10,9 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QRadioButton,
-    QScrollArea,
     QSizePolicy,
     QStyle,
     QStyleOptionButton,
@@ -23,24 +23,28 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.gui.accessibility import show_full_text
-from moodle_dl.gui.icon_loader import set_icon, set_label_icon
-from moodle_dl.gui.later import call_later
+from moodle_dl.gui.icon_loader import button_icon_size, set_icon, set_label_icon
 from moodle_dl.gui.theme import (
-    ICON_IN_A_CARD,
+    FONT_FACTORS,
     SPACE,
     SPACE_MEDIUM,
     SPACE_SMALL,
     TICK_BORDER,
     TICK_GAP,
     TICK_PADDING,
+    current_theme,
     icon_size,
+    scaled_font,
     set_kind,
     tick_size,
 )
-from moodle_dl.gui.widgets.adaptive import TextLabel
+from moodle_dl.gui.widgets.adaptive import FieldLayout, LabelBesideAnIcon, TextLabel, make_room_for_an_info_icon
+from moodle_dl.gui.widgets.info import Explanation, InfoButton
+from moodle_dl.gui.widgets.painting import paint_icon
 
-_FOLLOW_MILLISECONDS = 1000
-_SEEN_AROUND_THE_FOCUS = 64
+# Fusion leaves it between the icon and the text.
+GAP_BEHIND_A_RADIO_ICON = 4
+GAP_BELOW_A_LABEL = 3
 
 
 def option_indent() -> int:
@@ -56,11 +60,13 @@ def text_label(text: str, kind: str = '') -> TextLabel:
     return label
 
 
-def button(name: str, text: str, icon: str = '', kind: str = '') -> QPushButton:
+def button(name: str, text: str, icon: str = '', kind: str = '', is_large: bool = False) -> QPushButton:
     "`name` is the object name, so that tests and agents find the button. `kind` is primary, danger, flat or empty."
     push_button = QPushButton(text)
     push_button.setObjectName(name)
     push_button.setAutoDefault(False)
+    if is_large:
+        push_button.setProperty('scale', 'large')
     if kind:
         set_kind(push_button, kind)
     if icon:
@@ -74,17 +80,52 @@ def separator() -> QFrame:
     return line
 
 
+class LabelWithInfo(QVBoxLayout):
+    "A label with an icon behind it, which opens `more`. `subject` is the object name of what is explained."
+
+    def __init__(self, text: str, kind: str, subject: str, more: str, gap_below_more: int = 0) -> None:
+        super().__init__()
+        self.setSpacing(SPACE_SMALL)
+        self._kind = kind
+        explanation = Explanation(more, gap_below_more)
+        self.label = LabelBesideAnIcon(text)
+        set_kind(self.label, kind)
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_SMALL)
+        row.addWidget(self.label, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(InfoButton(text, subject, explanation), 0, Qt.AlignmentFlag.AlignTop)
+        row.addStretch()
+        self.addLayout(row)
+        self.addWidget(explanation)
+        self._fit()
+        current_theme().changed.connect(self._fit)
+
+    def _fit(self) -> None:
+        make_room_for_an_info_icon(self.label, self._kind)
+
+
 def field(
-    object_name: str, label: str, widget: QWidget, help_text: str = '', beside: QWidget | None = None
-) -> QVBoxLayout:
-    "The label stands above the field, so that long translations fit."
+    object_name: str,
+    label: str,
+    widget: QWidget,
+    help_text: str = '',
+    beside: QWidget | None = None,
+    more: str = '',
+) -> FieldLayout:
+    "The label stands above the field, so that long translations fit. `more` is opened with an icon behind the label."
     widget.setObjectName(object_name)
-    layout = QVBoxLayout()
-    layout.setSpacing(3)
-    name = text_label(label, 'label')
-    name.setBuddy(widget)
+    layout = FieldLayout()
+    layout.setSpacing(GAP_BELOW_A_LABEL)
     widget.setAccessibleName(label)
-    layout.addWidget(name)
+    if more:
+        name = LabelWithInfo(label, 'label', object_name, more, SPACE_SMALL - GAP_BELOW_A_LABEL)
+        layout.addLayout(name)
+        layout.label = name.label
+        layout.has_info_icon = True
+    else:
+        layout.label = text_label(label, 'label')
+        layout.label.setBuddy(widget)
+        layout.addWidget(layout.label)
     if help_text:
         layout.addWidget(text_label(help_text, 'help'))
         widget.setAccessibleDescription(help_text)
@@ -111,15 +152,33 @@ def lines_field(example: str) -> QTextEdit:
     return lines
 
 
-def option(widget: QAbstractButton, explanation: str) -> QVBoxLayout:
-    "A check box or radio button with its explanation below it."
+def option(widget: QAbstractButton, explanation: str, more: str = '', icon_width: int = 0) -> QVBoxLayout:
+    """
+    A check box or radio button with one short sentence below it. `more` is opened with an icon behind the name of the
+    option, so nothing that has a consequence may stand only there. The option already needs its object name then.
+    Between the tick and the name can be an icon of the width `icon_width`.
+    """
     layout = QVBoxLayout()
     layout.setSpacing(0)
-    layout.addWidget(widget)
+    if more:
+        opened_text = Explanation(more)
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_SMALL)
+        row.addWidget(widget)
+        row.addWidget(InfoButton(widget.text(), widget.objectName(), opened_text))
+        row.addStretch()
+        layout.addLayout(row)
+    else:
+        layout.addWidget(widget)
     text = text_label(explanation, 'help')
-    text.setContentsMargins(option_indent(), 0, 0, 0)
+    text.setContentsMargins(option_indent() + icon_width, 0, 0, 0)
     widget.setAccessibleDescription(explanation)
     layout.addWidget(text)
+    if more:
+        indented = QHBoxLayout()
+        indented.setContentsMargins(option_indent(), SPACE_SMALL, 0, 0)
+        indented.addWidget(opened_text)
+        layout.addLayout(indented)
     return layout
 
 
@@ -132,25 +191,44 @@ class Section(QGroupBox):
         super().__init__()
         self._title = title
         self.setAccessibleName(title)
-        icon_role = 'accent'
+        self._icon = icon
+        self._icon_role = 'warning' if kind else 'accent'
+        self._icon_label = QLabel()
+        self._heading = text_label(title, 'heading')
         self.content = QVBoxLayout(self)
         self.content.setSpacing(SPACE_MEDIUM)
         self.content.setContentsMargins(0, 0, 0, SPACE_SMALL)
         if kind:
             set_kind(self, kind)
-            icon_role = 'warning'
             self.content.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
         heading = QHBoxLayout()
         heading.setSpacing(SPACE_MEDIUM)
         if icon:
-            icon_label = QLabel()
-            set_label_icon(icon_label, icon, icon_role, icon_size())
-            heading.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
-        heading.addWidget(text_label(title, 'heading'), 1)
+            heading.addWidget(self._icon_label, 0, Qt.AlignmentFlag.AlignTop)
+            self._fit_icon()
+            current_theme().changed.connect(self._fit_icon)
+        heading.addWidget(self._heading, 1, Qt.AlignmentFlag.AlignTop)
         self.content.addLayout(heading)
+
+    def _fit_icon(self) -> None:
+        "Its middle is the middle of the capital letters in the first line, which stand below the middle of the line."
+        metrics = QFontMetrics(scaled_font(FONT_FACTORS['heading'], bold=True))
+        gap_above_the_icon = round(metrics.ascent() - metrics.capHeight() / 2 - icon_size() / 2)
+        set_label_icon(self._icon_label, self._icon, self._icon_role, icon_size())
+        self._icon_label.setContentsMargins(0, max(0, gap_above_the_icon), 0, 0)
+        self._icon_label.setFixedHeight(icon_size() + max(0, gap_above_the_icon))
+        self._heading.setContentsMargins(0, max(0, -gap_above_the_icon), 0, 0)
 
     def title(self) -> str:
         return self._title
+
+
+def add_sections(layout: QVBoxLayout, *sections: Section) -> None:
+    "With a line between them."
+    for number, section in enumerate(sections):
+        if number:
+            layout.addWidget(separator())
+        layout.addWidget(section)
 
 
 class ChoiceGroup(QButtonGroup):
@@ -174,11 +252,11 @@ class ChoiceCard(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(SPACE, SPACE_SMALL, SPACE, SPACE_SMALL)
         self.radio = QRadioButton(name)
-        layout.addLayout(option(self.radio, explanation), 1)
+        set_icon(self.radio, icon, 'accent', color_role_when_checked='accent')
+        layout.addLayout(
+            option(self.radio, explanation, icon_width=button_icon_size().width() + GAP_BEHIND_A_RADIO_ICON), 1
+        )
         self.radio.setAccessibleDescription(f'{question} {explanation}')
-        icon_label = QLabel()
-        set_label_icon(icon_label, icon, 'accent', icon_size(ICON_IN_A_CARD))
-        layout.addWidget(icon_label)
         self.set_chosen(False)
 
     def set_chosen(self, is_chosen: bool) -> None:
@@ -189,66 +267,19 @@ class ChoiceCard(QFrame):
         self.radio.setFocus()
 
 
-class PageScroll(QScrollArea):
-    """
-    Scrolls a page from top to bottom. `content` is the layout of a new page, unless `page` is given.
+class SearchField(QLineEdit):
+    "With a magnifier. An action of QLineEdit would have an icon that does not grow with the font."
 
-    A field that just got the focus stays in sight while the page around it still changes, for example because a
-    message appears.
-    """
-
-    def __init__(
-        self, page: QWidget | None = None, margins: tuple[int, int, int, int] = (0, 0, SPACE_SMALL, 0)
-    ) -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self._followed: QWidget | None = None
-        self._followed_until: QWidget | None = None
-        self._followed_since = QElapsedTimer()
-        self.setWidgetResizable(True)
-        self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        if page is None:
-            page = QWidget()
-            self.content = QVBoxLayout(page)
-            self.content.setContentsMargins(*margins)
-            self.content.setSpacing(SPACE)
-            self.setMinimumHeight(6 * self.fontMetrics().lineSpacing())
-        set_kind(page, 'page')
-        self.setWidget(page)
-        page.installEventFilter(self)
+        self.setTextMargins(icon_size() + SPACE_SMALL, 0, 0, 0)
 
-    def follow(self, focused: QWidget, until: QWidget | None = None) -> None:
-        "`until` is a widget below that should be in sight too, for example a message."
-        if focused is not self._followed or until is not None:
-            self._followed_until = until
-        self._followed = focused
-        self._followed_since.start()
-        self._show_followed()
-
-    def show_top(self) -> None:
-        self._followed = None
-        self.verticalScrollBar().setValue(0)
-
-    def _show_followed(self) -> None:
-        if self._followed is None or not shiboken6.isValid(self._followed):
-            return
-        if self._followed_since.elapsed() < _FOLLOW_MILLISECONDS and self._followed is self.window().focusWidget():
-            until = self._followed_until
-            if until is not None and shiboken6.isValid(until):
-                self.ensureWidgetVisible(until, 0, 0)
-                self.ensureWidgetVisible(self._followed, 0, 0)
-            else:
-                # The control after it is in sight too, for example the button below the last field.
-                self.ensureWidgetVisible(self._followed, 0, _SEEN_AROUND_THE_FOCUS)
-
-    def eventFilter(self, page, event) -> bool:
-        if page is self.widget() and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
-            call_later(self, self._show_followed)
-        return False
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        call_later(self, self._show_followed)
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        icon_area = QRect(SPACE_MEDIUM + 2, 0, icon_size(), self.height())
+        painter = QPainter(self)
+        paint_icon(painter, icon_area, self, 'search', 'muted', icon_size())
+        painter.end()
 
 
 class ElidedCheckBox(QCheckBox):

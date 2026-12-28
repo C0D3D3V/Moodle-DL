@@ -1,0 +1,6 @@
+[
+ {"ticket": "T-025", "title": "Login that finds out by itself which ways a Moodle offers", "text": "Address first, then only the ways that work there."},
+ {"ticket": "T-027", "title": "All options of the configuration", "text": "With the pattern of the notifications: a list at the left, usual options first, a search."},
+ {"ticket": "T-029", "title": "Library and what is new", "text": "A page of its own with the downloaded files, newest first."},
+ {"ticket": "T-088", "title": "Weak spots", "text": "Unsaved changes, a file that stands still, and other findings of the guide."}
+]

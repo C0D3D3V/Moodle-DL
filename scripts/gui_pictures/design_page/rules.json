@@ -1,0 +1,34 @@
+{
+ "icons": [
+  "Lucide, licence ISC, one line width, drawn in a colour of the theme.",
+  "Beside a text an icon is as high as the line, at least 18 px. It grows with the font.",
+  "An icon alone always has a name for screen readers and a tooltip.",
+  "Services get a generic icon and never their logo."],
+ "texts": [
+  "Short sentences in plain language. The user is addressed with \"you\", in German with \"du\".",
+  "A button says what it does. Three dots mean that a question follows.",
+  "A sentence with a consequence is always visible. Reasons and examples open behind the info icon.",
+  "An error names the reason and the next step. Technical details come last."],
+ "accessibility": [
+  "Everything works with the keyboard. Lists are one stop of Tab, the arrow keys lead through them.",
+  "The control with the focus has an edge of 3 px, a list a dark edge and a frame around the current row. The focus is never lost when something disappears.",
+  "Every control has a name and says its state. New states are read out without moving the focus.",
+  "Text has a contrast of at least 4.5 : 1, controls and icons 3 : 1, also below the mouse and with the focus.",
+  "Click targets are at least 24 x 24 px.",
+  "At 800 x 600 with a font of 200 % nothing is cut and no page scrolls sideways, also with a long error.",
+  "The message about an action comes into sight, also in a small window.",
+  "High contrast uses only the colours of the system. Icons, words and edges carry what colours say otherwise.",
+  "Moving bars stand still if the system asks for less motion."],
+ "focus": [
+  {"id": "focus-button", "title": "A button", "shows": "The button Start download has the focus."},
+  {"id": "focus-list", "title": "A list", "shows": "The list has the focus. Its edge is dark, and the current file has a frame."},
+  {"id": "focus-dialog", "title": "A dialog", "shows": "The button that changes nothing has the focus when a question opens."}],
+ "keys": [
+  ["Alt+1 to Alt+4", "Download, Courses, Settings, Notifications"],
+  ["F5", "scan"],
+  ["Ctrl+D", "start the download"],
+  ["Ctrl+S", "save the page or the open channel"],
+  ["Ctrl+A", "tick all files of a list"],
+  ["Space", "tick the current file, or stop skipping it"],
+  ["Escape", "close an explanation, then the dialog"]]
+}

@@ -3,7 +3,10 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from moodle_dl.gui.icon_loader import button_icon_size, set_icon
-from moodle_dl.gui.theme import SPACE, SPACE_SMALL, set_kind
+from moodle_dl.gui.theme import SPACE, SPACE_MEDIUM, SPACE_SMALL, set_kind
+
+_LETTERS_OF_A_WIDE_NAVIGATION = 30
+_SHARE_OF_THE_WINDOW = 0.2
 
 
 class SideNavigation(QScrollArea):
@@ -24,12 +27,13 @@ class SideNavigation(QScrollArea):
         self._entries: dict[QAction, QToolButton] = {}
         self._icons: dict[QAction, str] = {}
         self._headings: list[QLabel] = []
+        self._roomy_width = 0
         self._list = QWidget()
         self._list.setObjectName('side_navigation')
         self._list.setAccessibleName(self.tr('Navigation'))
         self._layout = QVBoxLayout(self._list)
-        self._layout.setContentsMargins(SPACE_SMALL, SPACE, SPACE_SMALL, SPACE)
-        self._layout.setSpacing(2)
+        self._layout.setContentsMargins(SPACE_MEDIUM, SPACE, SPACE_MEDIUM, SPACE)
+        self._layout.setSpacing(4)
         self.setWidget(self._list)
         self._fit_width()
 
@@ -63,8 +67,11 @@ class SideNavigation(QScrollArea):
             set_kind(entry, 'current' if is_current else '')
             entry.setAccessibleDescription(self.tr('This page is open') if is_current else '')
 
-    def show_names(self, are_shown: bool) -> None:
+    def show_names(self, are_shown: bool, width_of_the_window: int) -> None:
         "Without the names, the pages get more room. Tooltips and screen readers still have them."
+        letters_width = _LETTERS_OF_A_WIDE_NAVIGATION * self.fontMetrics().averageCharWidth()
+        roomy_width = min(letters_width, round(_SHARE_OF_THE_WINDOW * width_of_the_window))
+        self._roomy_width = roomy_width if are_shown else 0
         style = Qt.ToolButtonStyle.ToolButtonTextBesideIcon if are_shown else Qt.ToolButtonStyle.ToolButtonIconOnly
         for entry in self._entries.values():
             entry.setToolButtonStyle(style)
@@ -73,9 +80,10 @@ class SideNavigation(QScrollArea):
         self._fit_width()
 
     def _fit_width(self) -> None:
-        "The longest name decides, also with a large font or in another language."
+        "The longest name decides, also with a large font or in another language. A wide window has room for more."
         scroll_bar = self.verticalScrollBar().sizeHint().width() if self.verticalScrollBar().isVisible() else 0
-        self.setFixedWidth(self._list.sizeHint().width() + scroll_bar + SPACE_SMALL)
+        needed = self._list.sizeHint().width() + scroll_bar + SPACE_SMALL
+        self.setFixedWidth(max(needed, self._roomy_width))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QVBo
 
 from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.icon_loader import set_label_icon
-from moodle_dl.gui.theme import ICON_OF_AN_EMPTY_LIST, SPACE, SPACE_LARGE, icon_size
+from moodle_dl.gui.theme import ICON_OF_A_STATE, SPACE_LARGE, SPACE_MEDIUM, icon_size
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import button, text_label
 
@@ -22,10 +22,10 @@ class _MessageDialog(QDialog):
         columns = QHBoxLayout()
         columns.setSpacing(SPACE_LARGE)
         icon_label = QLabel()
-        set_label_icon(icon_label, icon, color_role, icon_size(ICON_OF_AN_EMPTY_LIST))
+        set_label_icon(icon_label, icon, color_role, icon_size(ICON_OF_A_STATE))
         columns.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
         texts = QVBoxLayout()
-        texts.setSpacing(SPACE)
+        texts.setSpacing(SPACE_MEDIUM)
         texts.addWidget(text_label(title, 'headline'))
         texts.addWidget(text_label(text))
         if details:
@@ -37,31 +37,39 @@ class _MessageDialog(QDialog):
             texts.addWidget(self.details, 1)
         columns.addLayout(texts, 1)
         layout.addLayout(columns, 1)
-        self.buttons = FlowRow(pushed_right=True)
+        self.buttons = FlowRow()
         layout.addWidget(self.buttons)
         letter = self.fontMetrics().averageCharWidth()
         self.resize(min(60 * letter, 760), self.sizeHint().height())
 
-    def add_button(self, name: str, text: str, kind: str, is_default: bool, on_clicked) -> None:
-        dialog_button = button(name, text, kind=kind)
+    def add_button(self, name: str, text: str, kind: str, is_default: bool, on_clicked, icon: str = '') -> None:
+        dialog_button = button(name, text, icon, kind)
         dialog_button.clicked.connect(on_clicked)
-        self.buttons.add(dialog_button)
+        self.buttons.add_at_the_right(dialog_button)
         if is_default:
             dialog_button.setDefault(True)
             dialog_button.setFocus()
 
 
-def confirm(parent: QWidget, title: str, text: str, action: str, keep: str, is_dangerous: bool = False) -> bool:
-    "The buttons say what they do. `keep` changes nothing and is the default, also for Escape."
-    icon, color_role = ('triangle-alert', 'warning') if is_dangerous else ('info', 'info')
-    dialog = _MessageDialog(parent, title, text, '', icon, color_role)
+def confirm(
+    parent: QWidget, title: str, text: str, action: str, keep: str, icon: str = '', is_dangerous: bool = False
+) -> bool:
+    """
+    The buttons say what they do. `keep` changes nothing and is the default, also for Escape.
+
+    `icon` is the one of the action. A dangerous action has it only on its button, because the question warns.
+    """
+    question_icon, color_role = ('triangle-alert', 'warning') if is_dangerous else (icon or 'info', 'info')
+    dialog = _MessageDialog(parent, title, text, '', question_icon, color_role)
     dialog.add_button('keep', keep, '', True, dialog.reject)
-    dialog.add_button('do_it', action, 'danger' if is_dangerous else 'primary', False, dialog.accept)
+    dialog.add_button('do_it', action, 'danger' if is_dangerous else 'primary', False, dialog.accept, icon)
     return run_dialog(dialog)
 
 
-def tell(parent: QWidget, title: str, text: str, details: str = '') -> None:
+def tell(parent: QWidget, title: str, text: str, details: str = '', is_warning: bool = True) -> None:
     "For what the user has to see before going on. Everything else is a message on the page."
-    dialog = _MessageDialog(parent, title, text, details, 'triangle-alert', 'warning')
+    dialog = _MessageDialog(
+        parent, title, text, details, *(('triangle-alert', 'warning') if is_warning else ('info', 'info'))
+    )
     dialog.add_button('ok', 'OK', 'primary', True, dialog.accept)
     run_dialog(dialog)

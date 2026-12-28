@@ -1,7 +1,7 @@
 from PySide6.QtCore import Signal
 
 from moodle_dl.gui.i18n import key_text
-from moodle_dl.gui.theme import ICON_IN_A_BAR, set_kind
+from moodle_dl.gui.theme import ICON_IN_A_BAR, SPACE, SPACE_SMALL, set_kind
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY
 from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.text_with_buttons import TextWithButtons
@@ -14,7 +14,7 @@ class SkipBar(TextWithButtons):
     always_skip = Signal()
 
     def __init__(self) -> None:
-        super().__init__(ICON_IN_A_BAR)
+        super().__init__(ICON_IN_A_BAR, (SPACE, SPACE_SMALL, SPACE, SPACE_SMALL))
         set_kind(self, 'selection')
         self.set_icon('list-checks', 'ink')
         self.hint = text_label('')
