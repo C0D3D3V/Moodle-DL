@@ -4,6 +4,13 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-28: yt-dlp gets the full paths of its programs
+
+Moodle-DL looks for ffmpeg, ffprobe and a JavaScript runtime itself and gives yt-dlp full paths: the place in `yt_dlp_options`, then `PATH`, then the
+package. Windows starts a program that is given only by its name from the current folder first, and that is usually the folder with the downloads. This
+rules out an `ffmpeg.exe` beside `config.json` without an entry in `yt_dlp_options`. No new option was added, because yt-dlp has one for each program.
+As before, only deno is taken from `PATH` without being named. The quickjs of a package is offered beside it.
+
 ## 2026-12-28: A paused channel has a place of its own in config.json
 
 The settings of a paused channel move from its key to `paused_notifications`. No sender has to check a flag, and an older version of Moodle-DL finds no

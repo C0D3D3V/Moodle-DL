@@ -1,12 +1,42 @@
 # Install ffmpeg
 
-> FFmpeg is the leading multimedia framework, able to decode, encode, transcode, mux, demux, stream, filter and play pretty much anything that humans and machines have created. It supports the most obscure ancient formats up to the cutting edge.
+Many websites, for example YouTube, store picture and sound of a video in two files. Moodle-DL uses
+[ffmpeg](https://ffmpeg.org/) to join them, and to repair some recordings. Without ffmpeg you still get videos, but often in a lower quality.
 
-Videos uploaded to YouTube or other platforms are often stored on the server in separate files, one file for the video track and one for the audio track. To merge these two files, the Moodle downloader needs ffmpeg.
+Install both programs, `ffmpeg` and `ffprobe`. These packages contain both:
 
-On **Linux** `ffmpeg` can be easily installed using the package manager.
+- **Linux:** the package `ffmpeg` of your distribution, for example `sudo apt install ffmpeg`.
+- **macOS:** `brew install ffmpeg` with [Homebrew](https://brew.sh).
+- **Windows:** `winget install Gyan.FFmpeg` in PowerShell. Then open a new PowerShell window, so that it knows the program.
 
-On **macOS** `ffmpeg` can be installed with one of the available [binaries](https://evermeet.cx/ffmpeg/) or using the [Homebrew](https://brew.sh) package manager by running `brew install ffmpeg`.
+`moodle-dl --verbose` writes at the start which ffmpeg it has found.
 
-On **Windows** this instruction can be followed: http://blog.gregzaal.com/how-to-install-ffmpeg-on-windows/
-Only the download links from ffmpeg.zeranoe.com are out of date, **download ffmpeg from here instead**: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.7z
+## Where Moodle-DL looks
+
+1. The place that you name in `config.json`. It is the path of ffmpeg or of the folder with both programs:
+
+   ```json
+   "yt_dlp_options": {
+       "ffmpeg_location": "C:\\Tools\\ffmpeg\\bin"
+   }
+   ```
+
+2. The folders in the variable `PATH` of your system, where the packages above put it. If ffmpeg and ffprobe are in different folders on Windows,
+   only ffmpeg is used.
+
+Moodle-DL never takes ffmpeg from the folder in which you start it, because that is usually the folder with your downloads. If your `ffmpeg.exe` is
+there, move it to a folder of its own and name that folder in `config.json`.
+
+## YouTube: a JavaScript runtime
+
+YouTube hides some formats behind a small puzzle in JavaScript. Without a program that can solve it, you still get most videos, but some formats are
+missing, and [yt-dlp says](https://github.com/yt-dlp/yt-dlp/wiki/EJS) that this will stop working one day.
+
+Install [deno](https://deno.com/), for example with `pip install deno`, `brew install deno` or `winget install DenoLand.Deno`. Moodle-DL finds it by
+itself. The scripts for the puzzle come with Moodle-DL.
+
+If you want to use another runtime, name it in `yt_dlp_options`. `path` can be left out if the program is in `PATH`:
+
+```json
+"js_runtimes": {"node": {"path": "/usr/bin/node"}}
+```
