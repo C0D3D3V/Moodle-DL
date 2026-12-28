@@ -4,6 +4,14 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-28: The answer of a web login is read from a page of Moodle
+
+After a login in a browser, Moodle sends the token as an address with the scheme of the Moodle app. The web view of Qt loses this address, and each site can choose another scheme.
+With `confirmed=1`, Moodle writes the address into a link on a page. The window reads the link there, only on `launch.php` of the site where the login started, and in a normal browser the user copies it. This rules out
+registering a scheme, and a callback to a local web server, because Moodle leaves no place for a host.
+
+An answer counts only with the signature of its own login and in its full length. So neither a shortened answer nor the prepared link of somebody else is saved.
+
 ## 2026-12-28: A paused channel has a place of its own in config.json
 
 The settings of a paused channel move from its key to `paused_notifications`. No sender has to check a flag, and an older version of Moodle-DL finds no

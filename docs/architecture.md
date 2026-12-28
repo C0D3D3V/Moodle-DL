@@ -46,7 +46,7 @@ moodle_dl/
                               forum, lesson, page, quiz, workshop), listed in mods/__init__.py
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
-    moodle_service.py         login, token extraction, fetch_state(), course and file filters
+    moodle_service.py         login with a password, fetch_state(), course and file filters
   old_files.py            L2  deletes replaced versions, never a file that a current entry names
   path_identity.py        L0  whether two spellings of a path lead to the same file
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
@@ -62,8 +62,8 @@ moodle_dl/
                               news.py says what happened, message_builder.py has all words and makes a Message,
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
-  core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py),
-                              courses and sections (courses.py)
+  core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py, and web_login.py for
+                              a login in a browser), courses and sections (courses.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
   gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n

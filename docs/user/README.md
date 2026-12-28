@@ -18,7 +18,7 @@ The pages below explain single topics and the options in `config.json`. They app
 
 ## Login
 
-- [Copy a token from the Moodle app](token-from-moodle-app.md)
+- [Log in on the page of your university (SSO) on the command line](token-from-moodle-app.md)
 
 ## External content
 
