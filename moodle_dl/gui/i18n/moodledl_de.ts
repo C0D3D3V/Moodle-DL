@@ -644,16 +644,16 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Anmeldeseite meiner Hochschule</translation>
     </message>
     <message>
-        <source>You see the usual page of your university (SSO). Try this first if you are not sure.</source>
-        <translation>Du siehst die gewohnte Seite deiner Hochschule (SSO). Probiere das zuerst, wenn du unsicher bist.</translation>
-    </message>
-    <message>
         <source>User name and password</source>
         <translation>Benutzername und Passwort</translation>
     </message>
     <message>
         <source>If you type them directly into Moodle.</source>
         <translation>Wenn du sie direkt in Moodle eingibst.</translation>
+    </message>
+    <message>
+        <source>If your browser leads you to a page of your university when you log in (SSO).</source>
+        <translation>Wenn dein Browser dich beim Anmelden zu einer Seite deiner Hochschule führt (SSO).</translation>
     </message>
     <message>
         <source>Token</source>
@@ -762,8 +762,8 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation>Das Token konnte nicht gespeichert werden: {}</translation>
     </message>
     <message>
-        <source>The page did not load. It can still appear. If not, go back and check the address.</source>
-        <translation>Die Seite wurde nicht geladen. Sie kann noch erscheinen. Wenn nicht, gehe zurück und prüfe die Adresse.</translation>
+        <source>The page did not load, or this Moodle does not offer this way. If the login does not appear, go back, check the address or choose user name and password.</source>
+        <translation>Die Seite wurde nicht geladen, oder dieses Moodle bietet diesen Weg nicht an. Wenn die Anmeldung nicht erscheint, gehe zurück, prüfe die Adresse oder wähle Benutzername und Passwort.</translation>
     </message>
     <message>
         <source>Log in on the page of your university. Moodle-DL continues by itself.</source>

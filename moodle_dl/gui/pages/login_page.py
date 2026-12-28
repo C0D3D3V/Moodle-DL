@@ -157,7 +157,7 @@ class LoginPage(QWidget):
         self._views.addWidget(self._build_form_view())
         self._views.addWidget(self._build_browser_view())
         layout.addWidget(self._views)
-        self._choose_method('sso' if _SSOInterceptPage is not None else 'normal')
+        self._choose_method('normal')
         self._prefill_url()
 
     def _build_form_view(self) -> QWidget:
@@ -185,16 +185,16 @@ class LoginPage(QWidget):
         self.login_methods: dict[str, ChoiceCard] = {}
         for method, icon, name, explanation in (
             (
-                'sso',
-                'landmark',
-                self.tr('Login page of my university'),
-                self.tr('You see the usual page of your university (SSO). Try this first if you are not sure.'),
-            ),
-            (
                 'normal',
                 'user',
                 self.tr('User name and password'),
                 self.tr('If you type them directly into Moodle.'),
+            ),
+            (
+                'sso',
+                'landmark',
+                self.tr('Login page of my university'),
+                self.tr('If your browser leads you to a page of your university when you log in (SSO).'),
             ),
             ('token', 'key-round', self.tr('Token'), self.tr('For experts who already have a Moodle token.')),
         ):
@@ -464,7 +464,11 @@ class LoginPage(QWidget):
             self._explain_browser()
         else:
             self.browser_message.show_text(
-                self.tr('The page did not load. It can still appear. If not, go back and check the address.'), 'warning'
+                self.tr(
+                    'The page did not load, or this Moodle does not offer this way. If the login does not appear,'
+                    ' go back, check the address or choose user name and password.'
+                ),
+                'warning',
             )
 
     def _explain_browser(self) -> None:
