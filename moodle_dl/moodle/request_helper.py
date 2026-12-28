@@ -14,7 +14,7 @@ from requests.exceptions import RequestException
 
 from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.config import ConfigHelper
-from moodle_dl.error_text import describe_address, describe_error
+from moodle_dl.error_text import describe_address, describe_answer, describe_error
 from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
@@ -355,7 +355,7 @@ class RequestHelper:
                 'An Unexpected Error happened on side of the Moodle System!'
                 + f' Status-Code: {str(response.status_code)}'
                 + f'\nAddress: {describe_address(response.url)}'
-                + f'\nResponse: {response.text}'
+                + f'\nAnswer: {describe_answer(response)}'
             )
 
     def _initial_parse(self, response, url: str, data: dict) -> object:
@@ -377,7 +377,7 @@ class RequestHelper:
             raise RequestRejectedError(
                 'An Unexpected Error occurred while trying'
                 + ' to parse the json response! Moodle'
-                + f' response: {response.text}.\nError: {describe_error(error)}'
+                + f' answer: {describe_answer(response)}.\nError: {describe_error(error)}'
             ) from None
 
         self.check_json_for_moodle_error(resp_json, url, data)
@@ -397,9 +397,7 @@ class RequestHelper:
             error_code = resp_json.get('errorcode', '')
             error_msg = (
                 'The Moodle System rejected the Request.'
-                + f" Details: {resp_json.get('error', '')} (Error code: {error_code},"
-                + f" Stacktrace: {resp_json.get('stacktrace', '')}, Debug info: {resp_json.get('debuginfo', '')},"
-                + f" Reproduction link: {resp_json.get('reproductionlink', '')})"
+                + f" Details: {resp_json.get('error', '')} (Error code: {error_code})"
             )
             if error_code in self.RETRYABLE_MOODLE_ERRORS:
                 raise RetryableRequestError(error_msg)

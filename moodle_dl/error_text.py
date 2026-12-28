@@ -5,6 +5,7 @@ import traceback
 from urllib.parse import urlsplit
 
 import aiohttp
+import requests
 from requests import exceptions as requests_exceptions
 
 from moodle_dl.censoring import censor
@@ -23,6 +24,11 @@ _ERRORS_THAT_REPEAT_THE_ADDRESS = (
     requests_exceptions.InvalidURL,
     requests_exceptions.MissingSchema,
 )
+
+_MESSAGE_FIELDS = ('message', 'error', 'description')
+_CODE_FIELDS = ('errorcode', 'code', 'error_code')
+_MAX_MESSAGE_LENGTH = 300
+_MEDIA_TYPE = re.compile(r'[\w.+-]{1,50}/[\w.+-]{1,50}')
 
 
 def describe_address(address: str) -> str:
@@ -79,8 +85,29 @@ def _describe_error(error: BaseException) -> str:
         # If a header can not be read, the message quotes it.
         reason = re.split(r'\n|[ :]b?["\']', error.message, maxsplit=1)[0].rstrip(' :')
         status = f'{error.status} ' if error.status else ''
-        return f'{status}{reason or type(error).__name__}: {describe_address(str(error.request_info.real_url))}'
+        reason = shorten_addresses(reason) or type(error).__name__
+        return f'{status}{reason}: {describe_address(str(error.request_info.real_url))}'
     return shorten_addresses(str(error).strip())
+
+
+def describe_answer(response: requests.Response) -> str:
+    """
+    Use this and never the content of an answer in an error: also an answer with an error status can hold tokens.
+    @return: The message and the code, if the answer is an error object of Moodle, Telegram or Discord. Otherwise
+        only its type and size.
+    """
+    try:
+        content = response.json()
+    except (ValueError, RecursionError):
+        content = None
+    if isinstance(content, dict):
+        message = next((content[key] for key in _MESSAGE_FIELDS if isinstance(content.get(key), str)), '')
+        code = next((content[key] for key in _CODE_FIELDS if isinstance(content.get(key), (str, int))), '')
+        if message:
+            code_text = f' ({str(code)[:_MAX_MESSAGE_LENGTH]})' if code else ''
+            return shorten_addresses(message[:_MAX_MESSAGE_LENGTH] + code_text)
+    media_type = _MEDIA_TYPE.match(response.headers.get('Content-Type') or '')
+    return f'{media_type.group() if media_type else "unknown type"}, {len(response.content)} bytes'
 
 
 def describe_error_with_type(error: BaseException) -> str:

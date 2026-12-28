@@ -12,7 +12,13 @@ from werkzeug import Response
 from yarl import URL
 
 from moodle_dl.censoring import censor, censor_fields
-from moodle_dl.error_text import describe_address, describe_error, describe_traceback, shorten_addresses
+from moodle_dl.error_text import (
+    describe_address,
+    describe_answer,
+    describe_error,
+    describe_traceback,
+    shorten_addresses,
+)
 from moodle_dl.main import run_main
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
@@ -68,6 +74,7 @@ def test_address_is_described_by_host_and_path(address, described):
             '404 Got more than 8190 bytes when reading: https://moodle.invalid/a.pdf?...',
         ),
         (aiohttp_error(f"Invalid HTTP header: 'Set-Cookie: {SECRET}'"), f'404 Invalid HTTP header: {FILE}'),
+        (aiohttp_error(f'see https://m.invalid/?key={SECRET}'), f'404 see https://m.invalid/?...: {FILE}'),
         (aiohttp_error("Klub'x' down"), f"404 Klub'x' down: {FILE}"),
         (aiohttp_error('', status=0), f'ClientResponseError: {FILE}'),
         (aiohttp_error(None), 'ClientResponseError'),
@@ -115,6 +122,12 @@ def test_traceback_names_the_cause_without_headers_and_query():
         (f'https://user:{SECRET}@moodle.invalid/a', 'https://[censored]@moodle.invalid/a'),
         (f'authtoken={SECRET}&x=1', 'authtoken=[censored]&x=1'),
         (f'"sesskey":"{SECRET}"', '"sesskey":"[censored]"'),
+        (f'{{"token": "{SECRET}", "id": 1}}', '{"token": "[censored]", "id": 1}'),
+        (f'{{\\"privatetoken\\":\\"{SECRET}\\"}}', '{\\"privatetoken\\":\\"[censored]\\"}'),
+        (f"{{'MoodleSession': '{SECRET}'}}", "{'MoodleSession': '[censored]'}"),
+        (f'tokenpluginfile.php\\/{SECRET}\\/1', 'tokenpluginfile.php\\/[censored]\\/1'),
+        (f'Set-Cookie:  \ta={SECRET}', 'Set-Cookie:  \t[censored]'),
+        ('"tokens": "a", "passwordrequired": "yes"', '"tokens": "a", "passwordrequired": "yes"'),
         (f'%2Ftokenpluginfile.php%2F{SECRET}%2F1', '%2Ftokenpluginfile.php%2F[censored]%2F1'),
         (f'/rss/file.php/17/{SECRET}/mod_forum/3/rss.xml', '/rss/file.php/17/[censored]/mod_forum/3/rss.xml'),
         (f'MoodleSessionuni={SECRET}; path=/', 'MoodleSessionuni=[censored]; path=/'),
@@ -160,7 +173,7 @@ def test_refused_request_is_reported_with_status_and_path_but_without_headers(wo
     text = str(raised.value)
     assert '500' in text
     assert f'{fake_moodle.base_url}login/token.php' in text
-    assert 'Out of order' in text
+    assert 'Answer: text/plain, 12 bytes' in text
     assert SECRET not in text
 
 
@@ -178,7 +191,7 @@ def test_refused_notification_is_reported_without_headers(httpserver, monkeypatc
 
     for error in errors:
         assert '500' in str(error)
-        assert 'Out of order' in str(error)
+        assert 'Answer: text/plain, 12 bytes' in str(error)
         assert SECRET not in str(error)
 
 
@@ -240,6 +253,8 @@ def test_addresses_in_a_text_are_shortened(text, shortened):
         '[',
         '"',
         'Cookie:',
+        '"token',
+        '"token": ',
         'MoodleSession',
         'https://a@',
         'a=&',
@@ -320,3 +335,65 @@ def test_unreadable_headers_of_an_answer_are_not_logged(workdir, fake_moodle, fl
     # urllib3 itself logs the address of each request with --verbose.
     lines = [line for line in (log + result.stdout + result.stderr).splitlines() if '"GET /login.php' not in line]
     assert SECRET not in '\n'.join(lines)
+
+
+@pytest.mark.parametrize('status', [203, 500])
+@pytest.mark.parametrize(
+    'answer',
+    [
+        {'token': SECRET, 'privatetoken': SECRET},
+        {'userprivateaccesskey': SECRET, 'sitename': 'A'},
+        {'key': SECRET, 'autologinurl': 'https://moodle.invalid/'},
+    ],
+    ids=['login', 'site info', 'autologin'],
+)
+def test_answer_with_another_status_is_not_quoted(workdir, fake_moodle, httpserver, answer, status):
+    config, opts = load_configured(workdir, fake_moodle)
+    httpserver.clear()
+    httpserver.expect_request('/login/token.php').respond_with_json(answer, status=status)
+    httpserver.expect_request('/webservice/rest/server.php').respond_with_json(answer, status=status)
+    helper = RequestHelper(config, opts, config.get_moodle_URL(), config.get_token())
+
+    # str() shows the text before it is censored.
+    texts = [str(error_of(lambda: helper.get_login({}))), str(error_of(lambda: helper.post('any_function')))]
+
+    for text in texts:
+        assert f'Status-Code: {status}' in text
+        assert 'Answer: application/json, ' in text
+        assert SECRET not in text
+
+
+@pytest.mark.parametrize(
+    ('answer', 'described'),
+    [
+        ({'error': 'It broke', 'errorcode': 'broken', 'debuginfo': SECRET}, 'It broke (broken)'),
+        (
+            {'exception': 'x', 'errorcode': 'broken', 'message': f'See https://m.invalid/?key={SECRET}'},
+            'See https://m.invalid/?... (broken)',
+        ),
+        ({'ok': False, 'error_code': 403, 'description': 'bot was blocked'}, 'bot was blocked (403)'),
+        ({'message': 'Unknown Webhook', 'code': 10015}, 'Unknown Webhook (10015)'),
+        ({'message': 'a' * 5000}, 'a' * 300),
+        ({'message': [SECRET]}, 'application/json, '),
+    ],
+)
+def test_error_object_is_described_by_its_message_and_code(httpserver, answer, described):
+    httpserver.expect_request('/').respond_with_json(answer, status=500)
+
+    assert describe_answer(requests.get(httpserver.url_for('/'), timeout=10)).startswith(described)
+
+
+def test_error_of_moodle_does_not_show_its_debug_information(workdir, fake_moodle):
+    config, opts = load_configured(workdir, fake_moodle)
+    fake_moodle.ws['any_function'] = {
+        'error': 'It broke',
+        'errorcode': 'broken',
+        'debuginfo': SECRET,
+        'stacktrace': SECRET,
+    }
+    helper = RequestHelper(config, opts, config.get_moodle_URL(), config.get_token())
+
+    text = str(error_of(lambda: helper.post('any_function')))
+
+    assert 'It broke (Error code: broken)' in text
+    assert SECRET not in text

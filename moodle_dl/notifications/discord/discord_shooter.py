@@ -5,6 +5,7 @@ from requests.exceptions import RequestException
 from requests.utils import requote_uri
 
 from moodle_dl.censoring import register_secret
+from moodle_dl.error_text import describe_answer
 from moodle_dl.utils import SslHelper
 
 
@@ -59,5 +60,5 @@ class DiscordShooter:
                 'An unexpected error happened on'
                 + " Discord's servers."
                 + f' Status code: {str(response.status_code)}'
-                + f'\nResponse: {response.text}'
+                + f'\nAnswer: {describe_answer(response)}'
             )

@@ -392,6 +392,8 @@ class MoodleService:
             or not (is_ip_v6 or _HOST_NAME.fullmatch(host))
             or is_like_a_token
             or 'token=' in unquote(parts.path)
+            # A slash in a password ends the host, and the rest of the password looks like a folder.
+            or '@' in parts.path
         ):
             raise ValueError('This is not an address of a Moodle. Copy it from your browser.')
         domain, path = MoodleService.split_moodle_url(address.strip())

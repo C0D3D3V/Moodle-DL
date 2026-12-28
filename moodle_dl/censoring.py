@@ -11,21 +11,25 @@ _MIN_SECRET_LENGTH = 8
 
 _secrets: set[str] = set()
 
+# Fields of the requests to Moodle and of its answers. `password` opens a quiz or a lesson.
+_SECRET_FIELDS = {'password', 'privatetoken', 'token', 'userprivateaccesskey', 'wstoken'}
+
 _END_OF_VALUE = r'&\s"\'<>#\\'
 # These are secrets also if nobody has registered them. The patterns run on every line of the log and on whole answers
 # of a server, so none may read a long text again from each of its positions.
 _UNREGISTERED_SECRETS = re.compile(
     rf"""
     (?<=://)[^/?#\s"'<>]+(?=@)
-    | (?P<name>\b(?:\w*token(?:=|%3D)|sesskey(?:=|%3D|":")))[^{_END_OF_VALUE}]+
-    | (?P<folder>tokenpluginfile\.php(?:/|%2F)|rss/file\.php/\d{{1,20}}/)[^/?%{_END_OF_VALUE}]+
+    | (?P<name>\b(?:\w*token(?:=|%3D)|sesskey(?:=|%3D)))[^{_END_OF_VALUE}]+
+    | (?P<folder>tokenpluginfile\.php(?:\\?/|%2F)|rss/file\.php/\d{{1,20}}/)[^/?%{_END_OF_VALUE}]+
+    | (?P<field>
+        ["'](?:\w*token|sesskey|MoodleSession\w*|{"|".join(sorted(_SECRET_FIELDS))})\\?["']\s{{0,5}}:\s{{0,5}}\\?["']
+      )[^"'\\]+
     | (?P<session>\bMoodleSession\w*=)[^;{_END_OF_VALUE}]+
-    | (?P<header>\b(?:Set-)?Cookie['"]?:[ ]?b?['"]?)(?=[^\s=;,'"]{{1,100}}=)[^\r\n\\]+
+    | (?P<header>\b(?:Set-)?Cookie['"]?:[ \t]{{0,5}}b?['"]?)(?=[^\s=;,'"]{{1,100}}=)[^\r\n\\]+
     """,
     re.VERBOSE | re.IGNORECASE,
 )
-# Fields of the requests to Moodle and of its answers. `password` opens a quiz or a lesson.
-_SECRET_FIELDS = {'password', 'privatetoken', 'token', 'userprivateaccesskey', 'wstoken'}
 
 
 def register_secret(secret: str) -> None:
@@ -40,7 +44,7 @@ def censor(text: str) -> str:
 
 
 def _censor_match(match: re.Match) -> str:
-    kept = match['name'] or match['folder'] or match['session'] or match['header'] or ''
+    kept = match['name'] or match['folder'] or match['field'] or match['session'] or match['header'] or ''
     return kept + CENSORED
 
 

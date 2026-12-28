@@ -63,6 +63,7 @@ def test_address_of_a_moodle(address, url_base):
         'https://moodle.example/token%3DTmV2ZXIgc2hvdyB0aGlz',
         'https://moodle example/',
         'https://moodle..example/',
+        'https://user:12/password@moodle.example/',
         'https://moodle.example:TmV2ZXIgc2hvdyB0aGlz/',
         'https://[TmV2ZXIgc2hvdyB0aGlz/',
         'moodle.example',
