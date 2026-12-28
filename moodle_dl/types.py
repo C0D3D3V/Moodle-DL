@@ -18,6 +18,18 @@ VIEW_LOGGING_MODS = {
 # The label of every option whose downloads log a view.
 VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
 
+# Section ids that are not from Moodle. An entry with SECTION_ID_WITH_INSTANCE_ID can also be from Moodle, see
+# File.has_instance_id.
+SECTION_ID_WITH_INSTANCE_ID = -1
+SECTION_ID_OF_EVENTS = -2
+SECTION_ID_OFF_COURSE_PAGE = -3
+SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
+
+
+def is_off_course_page_excluded(excluded_section_ids: list[int]) -> bool:
+    return SECTION_ID_WITH_INSTANCE_ID in excluded_section_ids or SECTION_ID_OFF_COURSE_PAGE in excluded_section_ids
+
+
 # The hash of an HTML file that has everything. Otherwise ResultBuilder hashes the names of the parts it has.
 HASH_OF_COMPLETE_HTML = hashlib.sha1(b'').hexdigest()
 
@@ -181,6 +193,21 @@ class File:
         )
 
     @property
+    def has_instance_id(self) -> bool:
+        """
+        Whether module_id is no course module id, but the id among the activities of the same type. Such an entry is of
+        an activity that was not on the course page, and its id can be the course module id of another activity.
+        """
+        return self.section_id == SECTION_ID_WITH_INSTANCE_ID and str(self.section_name).endswith(
+            SECTION_NAME_OFF_COURSE_PAGE.format('')
+        )
+
+    @property
+    def activity_key(self) -> tuple[str, int]:
+        "Compare this instead of module_id if one of the files is an entry of the archive."
+        return ('instance' if self.has_instance_id else 'module', self.module_id)
+
+    @property
     def lacks_parts(self) -> bool:
         "Whether a part of this HTML file was missing or old when it was built."
         return self.content_type == 'html' and self.hash not in (None, HASH_OF_COMPLETE_HTML)
@@ -264,7 +291,7 @@ class UnreadPart:
 
     def covers(self, file: File) -> bool:
         return (
-            file.module_id == self.module_id
+            file.activity_key == ('module', self.module_id)
             # The modname of links has a prefix, for example cookie_mod-description-assign
             and file.module_modname.endswith(self.module_modname)
             and self.contains(file)
