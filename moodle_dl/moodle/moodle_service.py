@@ -7,6 +7,7 @@ from moodle_dl.answer_store import AnswerStore
 from moodle_dl.censoring import register_secret
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.activity_ids import add_ids_of_old_skip_entries, replace_instance_ids
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
@@ -30,7 +31,13 @@ from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
 )
-from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
+from moodle_dl.types import (
+    SECTION_ID_OFF_COURSE_PAGE,
+    SECTION_ID_WITH_INSTANCE_ID,
+    Course,
+    MoodleDlOpts,
+    MoodleURL,
+)
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import determine_ext
 
@@ -127,8 +134,9 @@ class MoodleService:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
-        again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, and of
-        always skipped files, see pending_files.py.
+        again, for entries that have the instance id of their activity, see activity_ids.py, and for notes: of files
+        that turn out to be saved, of missing events, see same_named_events.py, and of always skipped files, see
+        pending_files.py.
         It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
@@ -185,6 +193,7 @@ class MoodleService:
         )
 
         logging.debug('Checking for changes...')
+        replace_instance_ids(courses, fetched_mods_files, database)
         if self.opts.full_sync:
             use_places_of_saved_posts(courses, database)
         separate_same_named_events(courses, database)
@@ -195,6 +204,7 @@ class MoodleService:
         if not self.opts.without_downloading_files:
             changes = add_files_with_saved_error(changes, courses, database, moodle_url)
         changes = add_pending_files(changes, courses, database, self.config, moodle_url)
+        add_ids_of_old_skip_entries(changes, fetched_mods_files)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(
@@ -355,6 +365,8 @@ class MoodleService:
     @staticmethod
     def should_download_section(section_id: int, dont_download_sections_ids: list[int]) -> bool:
         "Checks if a section is not in blacklist"
+        if section_id == SECTION_ID_OFF_COURSE_PAGE and SECTION_ID_WITH_INSTANCE_ID in dont_download_sections_ids:
+            return False
         return section_id not in dont_download_sections_ids or len(dont_download_sections_ids) == 0
 
     @staticmethod

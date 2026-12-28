@@ -3,7 +3,7 @@ import logging
 import os
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from sqlite3 import Error
 from typing import NamedTuple
@@ -17,7 +17,14 @@ from moodle_dl.file_comparison import (
 )
 from moodle_dl.path_identity import PathsInUse
 from moodle_dl.sqlite_transaction import transaction
-from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
+from moodle_dl.types import (
+    SECTION_ID_OFF_COURSE_PAGE,
+    SECTION_ID_WITH_INSTANCE_ID,
+    Course,
+    File,
+    MoodleDlOpts,
+    MovedFile,
+)
 from moodle_dl.utils import PathTools as PT
 
 
@@ -46,6 +53,12 @@ class PendingFile(NamedTuple):
     file: File
     # Moodle did not have the file lately.
     waits: bool
+
+
+class Activity(NamedTuple):
+    course_id: int
+    mod_name: str
+    instance_id: int
 
 
 class StateRecorder:
@@ -385,6 +398,43 @@ class StateRecorder:
         else:
             file.old_file = File.fromRow(old_row)
         return PendingFile(row['course_id'], file, row['next_try'] > time.time())
+
+    def replace_instance_ids(self, module_ids: Mapping[Activity, int]):
+        """
+        Give entries and notes that have the instance id of their activity its course module id, see
+        File.has_instance_id. The section id changes with it, so no entry is changed twice.
+        """
+        with self._transaction() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute('SELECT * FROM files WHERE section_id = ?;', (SECTION_ID_WITH_INSTANCE_ID,))
+            new_ids = []
+            for row in cursor.fetchall():
+                module_id = self._find_module_id(row['course_id'], File.fromRow(row), module_ids)
+                if module_id is not None:
+                    new_ids.append((module_id, SECTION_ID_OFF_COURSE_PAGE, row['file_id']))
+            cursor.executemany('UPDATE files SET module_id = ?, section_id = ? WHERE file_id = ?;', new_ids)
+
+            cursor.execute(self._CREATE_PENDING_FILES)
+            cursor.execute('SELECT * FROM pending_files;')
+            for row in cursor.fetchall():
+                try:
+                    content = json.loads(row['content'])
+                    module_id = self._find_module_id(row['course_id'], File.fromRow(content), module_ids)
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    # get_pending_files() reports it.
+                    continue
+                if module_id is not None:
+                    content.update(module_id=module_id, section_id=SECTION_ID_OFF_COURSE_PAGE)
+                    cursor.execute(
+                        'UPDATE pending_files SET content = ? WHERE pending_id = ?;',
+                        (json.dumps(content), row['pending_id']),
+                    )
+
+    @staticmethod
+    def _find_module_id(course_id: int, file: File, module_ids: Mapping[Activity, int]) -> int | None:
+        if not file.has_instance_id:
+            return None
+        return module_ids.get(Activity(course_id, file.mod_name, file.module_id))
 
     def postpone_pending_file(self, file: File):
         with self._transaction() as cursor:

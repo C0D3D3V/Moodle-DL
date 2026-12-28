@@ -18,6 +18,12 @@ VIEW_LOGGING_MODS = {
 # The label of every option whose downloads log a view.
 VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
 
+# For activities that Moodle does not list on the course page. The section ids are not from Moodle. They tell whether
+# the module_id of an entry is the course module id or the instance id, see File.has_instance_id.
+SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
+SECTION_ID_OFF_COURSE_PAGE = -3
+SECTION_ID_WITH_INSTANCE_ID = -1
+
 # The hash of an HTML file that has everything. Otherwise ResultBuilder hashes the names of the parts it has.
 HASH_OF_COMPLETE_HTML = hashlib.sha1(b'').hexdigest()
 
@@ -123,6 +129,9 @@ class File:
         # The row of a file that Moodle lists only once and that did not arrive yet
         self.pending_id = None
 
+        # The id of the activity in old entries of always_skip_files, if it is not its course module id
+        self.instance_id = None
+
         # To manage the corresponding moved or changed files
         self.old_file = None
         self.new_file = None
@@ -179,6 +188,18 @@ class File:
             file_hash=row['hash'],
             old_file_id=row['old_file_id'],
         )
+
+    @property
+    def has_instance_id(self) -> bool:
+        "Whether module_id is the id of the activity among those of its type, and not the course module id."
+        return self.section_id == SECTION_ID_WITH_INSTANCE_ID and str(self.section_name).endswith(
+            SECTION_NAME_OFF_COURSE_PAGE.format('')
+        )
+
+    @property
+    def mod_name(self) -> str:
+        "The type of the activity, without a prefix like that of cookie_mod-description-forum"
+        return self.module_modname.rpartition('-')[2]
 
     @property
     def lacks_parts(self) -> bool:
