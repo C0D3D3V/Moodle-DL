@@ -1,5 +1,5 @@
-from moodle_dl.censoring import censor
 from moodle_dl.downloader.task import Task
+from moodle_dl.error_text import describe_error, describe_traceback
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.types import Course
 from moodle_dl.utils import Log
@@ -48,8 +48,11 @@ class ConsoleService(NotificationService):
             print('\n')
 
     def notify_about_error(self, error: BaseException):
-        error_text = censor(str(error).strip() or repr(error))
-        Log.error(f'The following error occurred during execution:\n{error_text}')
+        description = describe_error(error)
+        if description == type(error).__name__:
+            # Without a message, only the place in the code helps.
+            description = describe_traceback(error)
+        Log.error(f'The following error occurred during execution:\n{description}')
 
     def notify_about_failed_downloads(self, failed_downloads: list[Task]):
         if len(failed_downloads) > 0:

@@ -6,9 +6,11 @@ from PySide6.QtWidgets import QDialog, QHeaderView, QPushButton, QTreeWidget, QT
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.accessibility import show_full_text
+from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.later import call_later
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, icon_size
 from moodle_dl.gui.widgets.adaptive import FlowRow
+from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY
 from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.worker_slot import WorkerSlot
@@ -66,7 +68,9 @@ class StoredFilesDialog(QDialog):
         self.tree = QTreeWidget()
         self.tree.setAccessibleName(title)
         self.tree.setObjectName('stored_files')
-        self.tree.setAccessibleDescription(self.tr('Space ticks a file, or all files of a course. Ctrl+A ticks all.'))
+        self.tree.setAccessibleDescription(
+            self.tr('Space ticks a file, or all files of a course. {} ticks all.').format(key_text(SELECT_ALL_KEY))
+        )
         self.tree.setHeaderLabels([self.tr('Name'), self.tr('Section'), self.tr('Folder')])
         self.tree.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
         self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)

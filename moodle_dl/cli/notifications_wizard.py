@@ -1,6 +1,7 @@
 from getpass import getpass
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.error_text import describe_error
 from moodle_dl.language import language_of_environment
 from moodle_dl.notifications import send_test_message
 from moodle_dl.notifications.telegram.telegram_shooter import RequestRejectedError
@@ -29,7 +30,7 @@ class NotificationsWizard:
         try:
             send_test_message(self.config, channel, channel_config)
         except (OSError, RuntimeError, ValueError, RequestRejectedError) as error:
-            print(f'Error while sending the test message: {error}')
+            print(f'Error while sending the test message: {describe_error(error)}')
             return False
         input(
             'Please check if you received the test message.'

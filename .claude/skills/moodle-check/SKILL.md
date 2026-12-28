@@ -108,8 +108,8 @@ python3 tools/moodle_instance.py views                 # only the CSV header: no
 2. Cut it down to the fields and items the test needs. Keep Moodle's types and odd values: they are the
    reason to record.
 3. Anonymise. The seed data is invented, so the site URL is the main thing left: replace it with
-   `http://moodle.invalid`. `responses.log` also holds the token of each request; copy only the answer.
-   Check with `grep -nE 'localhost|token|privatetoken|sesskey'`.
+   `http://moodle.invalid`. Known tokens, keys and passwords are already `[censored]`, others are still possible.
+   Check with `grep -nE 'localhost|token|privatetoken|sesskey|accesskey'`.
 4. Small answers go into the test, large ones to `tests/fixtures/<scenario>/<function>.json`
    (docs/testing.md section 2). When the test loads them, it replaces `http://moodle.invalid` with
    `fake_moodle.base_url`. Files the scenario downloads are registered with `fake_moodle.add_file(...)`.

@@ -16,13 +16,13 @@ from urllib.error import ContentTooShortError
 import aiohttp
 from requests.exceptions import RequestException
 
-from moodle_dl.censoring import censor
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
     PartlyDownloadedActivityError,
     VideoDownloadError,
 )
+from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.error_answers import (
     CODES_FOR_THE_BROWSER,
     CODES_OF_A_REFUSED_LOGIN,
@@ -225,11 +225,13 @@ def _sqlite_code(error: sqlite3.Error) -> int:
 
 def _describe(error: BaseException) -> str:
     "One line in English, without secrets"
-    text = f'{error.reason} ({error.code})' if isinstance(error, MoodleErrorAnswer) else str(error)
-    text = censor(' '.join(text.split()))
+    if isinstance(error, MoodleErrorAnswer):
+        # Its own text also has advice, and the number of the other files.
+        error = RuntimeError(f'{error.reason} ({error.code})')
+    text = ' '.join(describe_error(error).split())
     if len(text) > _LONGEST_ERROR_TEXT:
         text = text[:_LONGEST_ERROR_TEXT] + '...'
-    return text or type(error).__name__
+    return text
 
 
 def describe_for_a_bug_report(error: BaseException) -> str:

@@ -2,6 +2,7 @@ import sys
 from getpass import getpass
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import MoodleDlOpts, MoodleURL
@@ -23,12 +24,9 @@ class MoodleWizard:
         if use_stored_url:
             return self.config.get_moodle_URL()
 
-        url_ok = False
-        while not url_ok:
-            url_ok = True
+        while True:
             moodle_url = input('URL of Moodle:   ')
 
-            use_http = False
             if moodle_url.startswith('http://'):
                 Log.warning(
                     'Warning: You have entered an insecure URL! Are you sure that the Moodle is'
@@ -36,13 +34,14 @@ class MoodleWizard:
                     + ' insecurely! If your Moodle is accessible via `https://`, then run'
                     + ' the process again using `https://` to protect your data.'
                 )
-                use_http = True
             elif not moodle_url.startswith('https://'):
                 Log.error('The url of your moodle must start with `https://`')
-                url_ok = False
+                continue
 
-        moodle_domain, moodle_path = MoodleService.split_moodle_url(moodle_url)
-        return MoodleURL(use_http, moodle_domain, moodle_path)
+            try:
+                return MoodleService.parse_moodle_url(moodle_url)
+            except ValueError as error:
+                Log.error(str(error))
 
     def interactively_acquire_normal_token(self, use_stored_url: bool = False) -> str:
         """
@@ -82,11 +81,13 @@ class MoodleWizard:
                 )
 
             except RequestRejectedError as error:
-                Log.error(f'Login Failed! ({error}) Please try again.')
+                Log.error(f'Login Failed! ({describe_error(error)}) Please try again.')
             except (ValueError, RuntimeError) as error:
-                Log.error(f'Error while communicating with the Moodle System! ({error}) Please try again.')
+                Log.error(
+                    f'Error while communicating with the Moodle System! ({describe_error(error)}) Please try again.'
+                )
             except ConnectionError as error:
-                Log.error(str(error))
+                Log.error(describe_error(error))
 
         if automated is True and moodle_token is None:
             sys.exit(1)

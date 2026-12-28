@@ -10,7 +10,6 @@ import shutil
 import sys
 import threading
 import time
-import traceback
 import urllib
 import urllib.parse as urlparse
 import urllib.request
@@ -38,6 +37,7 @@ from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
+from moodle_dl.error_text import describe_error_with_type, describe_traceback
 from moodle_dl.moodle.error_answers import (
     MoodleErrorAnswer,
     check_address_of_answer,
@@ -304,7 +304,6 @@ class Task:
             msg = msg.replace('\033[K', '')
             msg = msg.replace('\033[0;31m', '')
             msg = msg.replace('\033[0m', '')
-            msg = re.sub('token=([a-zA-Z0-9]+)', 'censored_sensitive_data', msg)
 
             return msg
 
@@ -1087,7 +1086,11 @@ class Task:
             )
             log_level = logging.INFO if is_logged_later else logging.ERROR
             logging.log(
-                log_level, '[%d] Error while trying to download file %r: %r', self.task_id, self.filename, dl_err
+                log_level,
+                '[%d] Error while trying to download file %r: %s',
+                self.task_id,
+                self.filename,
+                describe_error_with_type(dl_err),
             )
 
             if os.path.isfile(self.file.saved_to):
@@ -1103,7 +1106,7 @@ class Task:
                     self.status.bytes_downloaded,
                 )
 
-            logging.debug('[%d] Traceback:\n%s', self.task_id, traceback.format_exc())
+            logging.debug('[%d] %s', self.task_id, describe_traceback(dl_err))
 
             # TODO: Do this in the error handlers of download functions
             # TODO: See download_url; remove only if not recoverable
@@ -1294,11 +1297,13 @@ class Task:
                             total_bytes_received = 0
 
                         if is_final_error:
-                            logging.debug('[%d] Download failed: %r', self.task_id, err)
+                            logging.debug('[%d] Download failed: %s', self.task_id, describe_error_with_type(err))
                             raise err from None
 
                         if done_tries < self.MAX_DL_RETRIES:
-                            logging.debug('[%d] Download error occurred: %s', self.task_id, err)
+                            logging.debug(
+                                '[%d] Download error occurred: %s', self.task_id, describe_error_with_type(err)
+                            )
                             await asyncio.sleep(self.SECONDS_BEFORE_RETRIES[done_tries - 1] if is_error_answer else 1)
                             continue
 

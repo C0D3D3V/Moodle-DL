@@ -102,5 +102,7 @@ def window_with_courses(qtbot, fake_moodle, workdir):
     qtbot.addWidget(main_window)
     main_window.resize(800, 600)
     main_window.show()
-    qtbot.waitUntil(main_window.download_page.start_btn.isEnabled, timeout=WAIT_MS)
+    page = main_window.download_page
+    # The files are shown a moment before the scan has ended, and a new scan waits for that.
+    qtbot.waitUntil(lambda: page.start_btn.isEnabled() and not page._workers.is_running, timeout=WAIT_MS)
     return main_window

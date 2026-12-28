@@ -3,6 +3,7 @@ import json
 import requests
 from requests.exceptions import RequestException
 
+from moodle_dl.error_text import describe_answer
 from moodle_dl.notifications.message import Link
 from moodle_dl.notifications.patient_request import send_patiently
 
@@ -27,4 +28,6 @@ class NtfyShooter:
             # The text of a request error contains the URL, which can hold access data.
             raise ConnectionError(f'ntfy is not reachable ({type(error).__name__})') from None
         if not resp.ok:
-            raise RuntimeError(f'ntfy rejected the message. Status code: {resp.status_code}')
+            raise RuntimeError(
+                f'ntfy rejected the message. Status code: {resp.status_code}. Answer: {describe_answer(resp)}'
+            )

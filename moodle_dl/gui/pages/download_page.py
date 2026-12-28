@@ -11,12 +11,12 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
-from moodle_dl.gui.i18n import size_text
+from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, set_kind
 from moodle_dl.gui.widgets.empty_state import EmptyState
-from moodle_dl.gui.widgets.file_table import FileTable
+from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import PageScroll, button, text_label
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
@@ -45,10 +45,6 @@ _LETTERS_WITH_SHORTCUTS = 65
 
 SCAN_KEY = 'F5'
 START_KEY = 'Ctrl+D'
-
-
-def _key_text(key: str) -> str:
-    return QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
 
 
 class DownloadPage(QWidget):
@@ -137,7 +133,7 @@ class DownloadPage(QWidget):
         for key, target in ((SCAN_KEY, self.scan_btn), (START_KEY, self.start_btn)):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(lambda target=target: target.isVisible() and target.click())
-            target.setToolTip(_key_text(key))
+            target.setToolTip(key_text(key))
 
     # -------------------------------------------------------------------
     # What the page shows in each state
@@ -170,7 +166,7 @@ class DownloadPage(QWidget):
             text
             for run_button, text in (
                 (self.scan_btn, self.tr('F5 scans')),
-                (self.start_btn, self.tr('{} starts the download').format(_key_text(START_KEY))),
+                (self.start_btn, self.tr('{} starts the download').format(key_text(START_KEY))),
             )
             if run_button in buttons
         ]
@@ -331,9 +327,9 @@ class DownloadPage(QWidget):
             self.table_view.setAccessibleName(self.tr('Files'))
             self.table_view.setAccessibleDescription(
                 self.tr(
-                    'Space ticks a file that you want to skip, Ctrl+A ticks all. Shift+Tab leads to the buttons for the'
+                    'Space ticks a file that you want to skip, {} ticks all. Shift+Tab leads to the buttons for the'
                     ' ticked files.'
-                )
+                ).format(key_text(SELECT_ALL_KEY))
                 if is_preview
                 else self.tr('Space skips a file while it is downloaded.')
             )

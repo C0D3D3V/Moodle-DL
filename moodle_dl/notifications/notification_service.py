@@ -1,11 +1,11 @@
 import logging
-import traceback
 from abc import ABCMeta, abstractmethod
 from collections.abc import Callable
 from typing import Any
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.downloader.task import Task
+from moodle_dl.error_text import describe_error, describe_traceback
 from moodle_dl.types import Course
 
 
@@ -53,8 +53,8 @@ class NotificationService(metaclass=ABCMeta):
         return self.is_configured() and self.wants_error_reports(self.channel_config)
 
     def report_failure(self, error: Exception) -> None:
-        logging.error('%s failed: %s', type(self).__name__, error, extra={'exception': error})
-        logging.debug(''.join(traceback.format_exception(type(error), error, error.__traceback__)))
+        logging.error('%s failed: %s', type(self).__name__, describe_error(error), extra={'exception': error})
+        logging.debug(describe_traceback(error))
 
     def _send_each(self, send: Callable[[Any], None], items: list[Any], stop_if_unreachable: bool = True) -> None:
         """

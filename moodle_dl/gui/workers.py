@@ -2,16 +2,15 @@ import asyncio
 import contextlib
 import logging
 import time
-import traceback
 from collections.abc import Callable
 from typing import ClassVar
 
 from PySide6.QtCore import QThread, Signal
 
-from moodle_dl.censoring import censor
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
+from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
@@ -81,9 +80,9 @@ class AsyncWorker(QThread):
             # Without any answer, the page would wait forever.
             self.error_occurred.emit(self.tr('The work was stopped before it was done.'))
         except Exception as e:
-            logging.error('Worker error (%s): %s', type(e).__name__, e)
-            logging.debug(traceback.format_exc())
-            self.error_occurred.emit(censor(str(e)))
+            logging.error('Worker error (%s): %s', type(e).__name__, describe_error(e))
+            logging.debug(describe_traceback(e))
+            self.error_occurred.emit(describe_error(e))
 
     async def do_work(self) -> None:
         raise NotImplementedError
@@ -117,13 +116,13 @@ class LoginWorker(AsyncWorker):
             if e.error_code == 'invalidlogin':
                 self.login_rejected.emit()
             else:
-                self.login_failed.emit(censor(str(e)))
+                self.login_failed.emit(describe_error(e))
         except ConnectionError as e:
-            self.connection_failed.emit(censor(str(e)))
+            self.connection_failed.emit(describe_error(e))
         except (RuntimeError, ValueError) as e:
-            self.login_failed.emit(censor(str(e)))
+            self.login_failed.emit(describe_error(e))
         except Exception as e:
-            self.login_failed.emit(censor(f'{type(e).__name__}: {e}'))
+            self.login_failed.emit(describe_error_with_type(e))
 
 
 class SSOTokenWorker(AsyncWorker):
@@ -150,9 +149,9 @@ class SSOTokenWorker(AsyncWorker):
             self.config.set_tokens(token, privatetoken)
             self.login_successful.emit()
         except (RuntimeError, ValueError) as e:
-            self.login_failed.emit(censor(str(e)))
+            self.login_failed.emit(describe_error(e))
         except Exception as e:
-            self.login_failed.emit(censor(f'{type(e).__name__}: {e}'))
+            self.login_failed.emit(describe_error_with_type(e))
 
 
 class FetchCoursesWorker(AsyncWorker):
@@ -181,9 +180,9 @@ class FetchCoursesWorker(AsyncWorker):
                 result.append({'id': c.id, 'fullname': c.fullname})
             self.courses_fetched.emit(result)
         except (ConnectionError, ValueError, RuntimeError) as e:
-            self.error_occurred.emit(censor(str(e)))
+            self.error_occurred.emit(describe_error(e))
         except Exception as e:
-            self.error_occurred.emit(censor(f'{type(e).__name__}: {e}'))
+            self.error_occurred.emit(describe_error_with_type(e))
 
 
 class FetchWorker(AsyncWorker):
@@ -249,9 +248,9 @@ class DownloadWorker(AsyncWorker):
                 [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in self.failed_tasks]
             )
         except (ConnectionError, ValueError, RuntimeError) as e:
-            self.error_occurred.emit(censor(str(e)))
+            self.error_occurred.emit(describe_error(e))
         except Exception as e:
-            self.error_occurred.emit(censor(f'{type(e).__name__}: {e}'))
+            self.error_occurred.emit(describe_error_with_type(e))
 
     def request_cancel(self) -> None:
         """Request cancellation of all downloads."""
@@ -283,7 +282,7 @@ class TestMessageWorker(AsyncWorker):
             send_test_message(self.config, self.channel, self.settings)
             self.test_successful.emit()
         except Exception as e:
-            self.test_failed.emit(censor(str(e)))
+            self.test_failed.emit(describe_error(e))
 
 
 class NotifyWorker(AsyncWorker):

@@ -3,6 +3,7 @@ import urllib
 from requests.exceptions import RequestException
 
 from moodle_dl.censoring import register_secret
+from moodle_dl.error_text import describe_answer
 from moodle_dl.notifications.patient_request import send_patiently
 from moodle_dl.utils import SslHelper
 
@@ -53,8 +54,7 @@ class TelegramShooter:
             raise RuntimeError(
                 'An Unexpected Error happened on side of the Telegram System!'
                 + f' Status-Code: {str(response.status_code)}'
-                + f'\nHeader: {response.headers}'
-                + f'\nResponse: {response.text}'
+                + f'\nAnswer: {describe_answer(response)}'
             )
 
     def _check_errors(self, response) -> object:
@@ -74,7 +74,7 @@ class TelegramShooter:
             raise RuntimeError(
                 'An Unexpected Error occurred while trying'
                 + ' to parse the json response! Telegram'
-                + f' response: {response.text}.\nError: {error}'
+                + f' answer: {describe_answer(response)}.\nError: {error}'
             ) from error
         # Check for known errors
         if "ok" in response_extracted:

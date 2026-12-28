@@ -8,7 +8,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.gui_settings import open_gui_settings
-from moodle_dl.gui.i18n import language_of_system
+from moodle_dl.gui.i18n import key_text, language_of_system
 from moodle_dl.gui.pages.config_page import ConfigPage
 from moodle_dl.gui.pages.download_page import DownloadPage
 from moodle_dl.gui.pages.login_page import LoginPage
@@ -148,8 +148,9 @@ class MainWindow(QMainWindow):
     def _page_action(self, object_name: str, name: str, number: int, page_index: int) -> QAction:
         "`number` is the place in the navigation, and with Alt the shortcut."
         action = self._action(object_name, name, lambda: self._navigate(page_index))
-        action.setShortcut(QKeySequence(f'Alt+{number}'))
-        action.setToolTip(f'{name} ({action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)})')
+        shortcut = f'Alt+{number}'
+        action.setShortcut(QKeySequence(shortcut))
+        action.setToolTip(f'{name} ({key_text(shortcut)})')
         return action
 
     def _try_auto_login(self) -> None:

@@ -13,6 +13,7 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+from PySide6.QtGui import QKeySequence
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.language import DEFAULT_LANGUAGE, LANGUAGES, SYSTEM_LANGUAGE, find_supported_language
@@ -46,6 +47,11 @@ def language_of_system() -> str:
 def size_text(size_bytes: int) -> str:
     "For example 4.2 MB, written as usual in the language of the GUI."
     return QLocale().formattedDataSize(size_bytes, 1, QLocale.DataSizeFormat.DataSizeTraditionalFormat)
+
+
+def key_text(key: str) -> str:
+    "How the system names a key: Ctrl+A is written with the sign of the Cmd key on a Mac."
+    return QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
 
 
 def install_translators(app, language_choice: str) -> None:
