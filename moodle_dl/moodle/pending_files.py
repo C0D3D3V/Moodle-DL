@@ -23,7 +23,9 @@ def note_files_listed_only_once(files: Iterable[tuple[int, File]], database: Sta
     noted_files = [
         (course_id, file)
         for course_id, file in files
-        if can_be_listed_only_once(file) and not (file.deleted or file.replaces_error_answer)
+        if can_be_listed_only_once(file)
+        # Moodle lists the intro of a forum in each run.
+        and not (file.is_optional_description or file.replaces_error_answer)
     ]
     if noted_files:
         database.store_pending_files(noted_files)

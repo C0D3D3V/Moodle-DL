@@ -718,3 +718,39 @@ def test_always_skipped_post_that_was_edited_arrives_in_its_newest_version(workd
 
     assert was_skipped
     assert ['Edited text' in text for text in contents_of(workdir, '[[]1] Unknown.md')] == [True]
+
+
+def test_intro_of_a_forum_needs_no_note(workdir, fake_moodle):
+    configured = load_configured(workdir, fake_moodle, download_forums=True, download_descriptions=True)
+    forum = Forum(fake_moodle, 1)
+    fake_moodle.ws['mod_forum_get_forums_by_courses'][0]['intro'] = 'Ask here'
+    listed = sync_without(configured, ['Forum intro', *FILES_OF_POST_1])
+
+    noted = {pending.file.content_filename for pending in notes(configured)}
+
+    assert 'Forum intro' in listed
+    assert noted == set(FILES_OF_POST_1)
+    assert forum.subjects == {1: 'Task 1'}
+
+
+def test_link_that_is_always_skipped_in_a_post_arrives_from_another_activity(workdir, fake_moodle):
+    config, opts = load_configured(
+        workdir, fake_moodle, download_forums=True, download_descriptions=True, download_links_in_descriptions=True
+    )
+    forum = Forum(fake_moodle, 1)
+    link = '<a href="https://example.org/slides">Slides</a>'
+    post_of = forum._post
+    forum._post = lambda number: {**post_of(number), 'message': link}
+    label = {'id': 700, 'name': 'Label', 'modname': 'label', 'description': link}
+    activities = [{'id': 601, 'name': 'Questions', 'modname': 'forum'}, label]
+    fake_moodle.course_contents[101] = [section(11, 'Week 1', activities)]
+    found = changed_files(asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts))))
+    (skipped,) = (file for file in found if file.content_type == 'description-url')
+    config.set_property('always_skip_files', [always_skip_key(101, skipped)])
+
+    for _ in range(3):
+        sync(config, opts)
+
+    stored = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert skipped.module_id == 601
+    assert [file.module_id for file in stored if file.content_type == 'description-url'] == [700]
