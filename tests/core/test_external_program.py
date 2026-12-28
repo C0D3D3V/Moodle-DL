@@ -517,17 +517,19 @@ def test_cancelled_program_that_waits_for_a_thread_never_starts(tmp_path, progra
             return job
 
     async def cancel_while_waiting(thread_pool):
-        thread_pool.submit(is_free.wait, LIMIT_SECONDS)
+        thread_pool.submit(is_free.wait)
         has_asked_for_a_thread.clear()
         waiting = asyncio.create_task(run_and_list_files(program(''), tmp_path, thread_pool))
         await wait_until_async(has_asked_for_a_thread.is_set)
         waiting.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await waiting
+        await asyncio.wait({waiting}, timeout=LIMIT_SECONDS)
+        assert waiting.cancelled()
 
     with ThreadPool(max_workers=1) as thread_pool:
-        asyncio.run(asyncio.wait_for(cancel_while_waiting(thread_pool), 20))
-        is_free.set()
+        try:
+            asyncio.run(cancel_while_waiting(thread_pool))
+        finally:
+            is_free.set()
 
     assert program.calls == []
     assert working_folders(tmp_path) == []

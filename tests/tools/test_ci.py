@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -198,19 +199,39 @@ def test_gates_run_at_the_same_time(tmp_path):
     assert output.endswith('All gates passed.\n')
 
 
-def test_a_failed_gate_names_itself_and_shows_its_output_in_the_usual_order(tmp_path):
-    slow_runs, red_runs = tmp_path / 'slow', tmp_path / 'red'
-    slow = python(WAIT_FOR_FILE + 'print("slow output")', slow_runs, red_runs)
-    red = python(WAIT_FOR_FILE + 'print("what is wrong"); sys.exit("and why")', red_runs, slow_runs)
+def test_a_failed_gate_names_itself_and_shows_its_output():
+    first = python('print("first output")')
+    red = python('import sys; print("what is wrong"); sys.exit("and why")')
 
-    status, output = run_ci([('slow', slow), ('red', red), ('green', python('print("green output")'))])
+    status, output = run_ci([('first', first), ('red', red), ('green', python('print("green output")'))])
 
     assert status == 1
-    order = ['slow output', '<== slow: ok', '==> red:', 'what is wrong', '<== red: FAILED (exit 1)']
+    order = ['first output', '<== first: ok', '==> red:', 'what is wrong', '<== red: FAILED (exit 1)']
     order += ['green output', '<== green: ok', 'Failed gates: red\n']
     positions = [output.rindex(text) for text in order]
     assert positions == sorted(positions)
     assert '\nand why\n' in output
+
+
+def test_the_output_keeps_the_usual_order_if_a_later_gate_ends_first(monkeypatch, capsys):
+    ended = []
+
+    class GateRunInTheOtherOrder(ci.GateRun):
+        def update(self):
+            if self.gate.name == 'first' and 'second' not in ended:
+                return
+            super().update()
+            if self.status is not None:
+                ended.append(self.gate.name)
+
+    monkeypatch.setattr(ci, 'GateRun', GateRunInTheOtherOrder)
+    gates = [ci.Gate(name, python(f'print("output of the {name}")')) for name in ('first', 'second')]
+
+    ci.run_at_the_same_time(gates, os.environ, signals=SimpleNamespace(received=None))
+
+    output = capsys.readouterr().out
+    assert ended[0] == 'second'
+    assert output.index('\noutput of the first') < output.index('\noutput of the second')
 
 
 def test_a_gate_with_much_output_does_not_block():
