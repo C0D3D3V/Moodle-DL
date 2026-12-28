@@ -27,6 +27,15 @@ command line are always in English.
 Each channel has the key `send_error_msg`: `true` also reports failed downloads and errors that stop a run. If the key is missing, Telegram, mail
 and XMPP report them, Discord and ntfy do not. The GUI and the wizard always write the key.
 
+A paused channel stands with all its settings in `paused_notifications` and no longer under its own key, for example
+`"paused_notifications": {"telegram": {"token": "...", "chat_id": "..."}}`. Nothing is sent there: no news, no error reports, also not by a
+run on the command line or by an older version of Moodle-DL. If a channel stands in both places, it is on. What was new during a pause is not sent
+later. The settings contain passwords and tokens, so delete the data of a channel that you do not need any more.
+
+- In the GUI use the buttons **Pause**, **Turn on** and **Delete data...**.
+- The wizard (`moodle-dl -ct`, `-cm` and so on) says that a channel is paused and offers to turn it on again with its settings. If you set it up
+  anew, it is on. If you do not want the channel, the wizard asks whether to delete the settings or only pause it.
+
 Courses have the name that you gave them (`overwrite_name_with`). Names of courses, files and people also stand in the subject of a mail and in
 the preview on a locked phone.
 

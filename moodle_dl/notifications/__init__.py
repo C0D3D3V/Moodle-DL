@@ -1,3 +1,5 @@
+from enum import Enum, auto
+
 from moodle_dl.config import ConfigHelper
 from moodle_dl.notifications.console.console_service import ConsoleService
 from moodle_dl.notifications.discord.discord_service import DiscordService
@@ -38,6 +40,24 @@ def get_service_class(channel: str) -> type[RemoteNotificationService]:
         if service_class.CHANNEL == channel:
             return service_class
     raise ValueError(f'There is no notification channel {channel!r}')
+
+
+class ChannelState(Enum):
+    # Nothing is saved, or not enough to send something
+    OFF = auto()
+    ON = auto()
+    # The settings are kept, and nothing is sent.
+    PAUSED = auto()
+
+
+def get_channel_state(config: ConfigHelper, channel: str) -> ChannelState:
+    "@param channel: The key of the channel in config.json"
+    service_class = get_service_class(channel)
+    if service_class.can_use(config.get_notification_config(channel)):
+        return ChannelState.ON
+    if service_class.can_use(config.get_paused_notification_config(channel)):
+        return ChannelState.PAUSED
+    return ChannelState.OFF
 
 
 def send_test_message(config: ConfigHelper, channel: str, channel_config: dict) -> None:

@@ -122,6 +122,15 @@ class ConfigHelper:
         "The address of every download contains the token, and error messages can show addresses."
         for key in ('token', 'privatetoken'):
             register_secret(str(self._whole_config.get(key) or ''))
+        # The settings of the channels, also of the paused ones
+        for settings in (*self._whole_config.values(), *self._paused_channels().values()):
+            if not isinstance(settings, dict):
+                continue
+            for key in ('token', 'password'):
+                register_secret(str(settings.get(key) or ''))
+            webhook_urls = settings.get('webhook_urls')
+            for url in webhook_urls if isinstance(webhook_urls, list) else []:
+                register_secret(str(url or '').partition('://')[2].partition('/')[2].strip('/ '))
 
     def remove_property(self, key):
         # removes a property from the JSON object
@@ -344,8 +353,54 @@ class ConfigHelper:
         return channel_config
 
     def update_notification_config(self, channel: str, settings: dict):
-        # keeps the keys of the channel that are not in settings
-        self.set_property(channel, {**self.get_notification_config(channel), **settings})
+        # keeps the keys of the channel that are not in settings, and a paused channel stays paused
+        with self._lock:
+            if paused := self.get_paused_notification_config(channel):
+                self._set_paused_channels({**self._paused_channels(), channel: {**paused, **settings}})
+            else:
+                self.set_property(channel, {**self.get_notification_config(channel), **settings})
+
+    def get_paused_notification_config(self, channel: str) -> dict:
+        # return the settings of a paused channel, empty if it is not paused. A channel that is also set up is on.
+        if self.get_notification_config(channel):
+            return {}
+        paused = self._paused_channels().get(channel)
+        return paused if isinstance(paused, dict) else {}
+
+    def pause_notifications(self, channel: str):
+        # Its settings move to a place where no service looks for them, so older versions send nothing there either.
+        with self._lock:
+            if settings := self.get_notification_config(channel):
+                self._whole_config.pop(channel)
+                self._set_paused_channels({**self._paused_channels(), channel: settings})
+
+    def resume_notifications(self, channel: str):
+        with self._lock:
+            if settings := self.get_paused_notification_config(channel):
+                self._whole_config[channel] = settings
+                self._forget_paused_channel(channel)
+
+    def delete_notification_config(self, channel: str):
+        # deletes the settings of a channel, also if it is paused
+        with self._lock:
+            self._whole_config.pop(channel, None)
+            self._forget_paused_channel(channel)
+
+    def _paused_channels(self) -> dict:
+        paused = self.get_property_or('paused_notifications') or {}
+        if not isinstance(paused, dict):
+            self._report_once('paused_notifications in config.json must be an object. It is ignored.')
+            return {}
+        return paused
+
+    def _forget_paused_channel(self, channel: str):
+        self._set_paused_channels({name: value for name, value in self._paused_channels().items() if name != channel})
+
+    def _set_paused_channels(self, paused: dict):
+        if paused:
+            self.set_property('paused_notifications', paused)
+        else:
+            self.remove_property('paused_notifications')
 
     def _report_once(self, problem: str):
         # Every channel asks for the same options.
