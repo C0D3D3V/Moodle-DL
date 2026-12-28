@@ -89,7 +89,6 @@ class DiscordPanel(ChannelPanel):
         self.webhooks_input.setAcceptRichText(False)
         # Otherwise the keyboard can not leave the field.
         self.webhooks_input.setTabChangesFocus(True)
-        self.webhooks_input.setFixedHeight(5 * self.fontMetrics().lineSpacing() + 2 * SPACE)
         self.fields.addLayout(
             field(self.tr('Webhook addresses'), self.webhooks_input, self.tr('One address per line.'))
         )

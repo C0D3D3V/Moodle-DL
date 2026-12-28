@@ -98,6 +98,11 @@ wizards.
 The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a
 `QThread` with its own event loop, partly re-implementing what `main.py` does.
 
+The look of the GUI has one source: `gui/theme.py` holds the colours of the light, dark and high contrast theme, the
+spacing and the style sheet, and `gui/icons/` the icons. Pages are built from the parts in `gui/widgets/` and only name the
+kind of a widget (`primary`, `danger`, `flat`...). Do not install a Python event filter on the application: PySide6
+then sees every event of the web view of the SSO login, and the process crashes.
+
 ### 1.3 Data model
 
 - `File` (one row in the `files` table) is identified by course, section, module, content path and

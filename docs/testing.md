@@ -32,6 +32,10 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Notifications of a CLI run | `tests/cli/test_notifications.py` | a dead or incomplete channel never stops the run or the other channels, no bot token or webhook in the log |
 | The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
 | Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash |
+| Look of the GUI | `tests/gui/test_theme.py` | colours of the light and dark theme reach the contrast of WCAG 2.2 AA, only `gui/theme.py` has colours, icons and fonts follow the system |
+| Accessibility of the GUI | `tests/gui/test_accessibility.py` | every control has a name, the keyboard reaches every control, click targets are at least 24 x 24, German texts are not cut off at 800 x 600, also with a large font |
+| Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |
+| Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
 The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same

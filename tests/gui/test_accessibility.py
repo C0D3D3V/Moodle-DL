@@ -86,6 +86,8 @@ def cut_off_texts(top: QWidget) -> list[str]:
         elif isinstance(widget, QAbstractButton) and widget.text() and not isinstance(widget, ElidedCheckBox):
             needed = widget.minimumSizeHint()
             is_cut = widget.width() < needed.width() or widget.height() < needed.height()
+        elif isinstance(widget, QTextEdit):
+            is_cut = widget.viewport().height() < 3 * widget.fontMetrics().lineSpacing()
         else:
             continue
         if is_cut:

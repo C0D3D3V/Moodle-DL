@@ -1,6 +1,6 @@
 import logging
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QScrollArea, QStackedWidget, QWidget
 
@@ -13,7 +13,7 @@ from moodle_dl.gui.pages.download_page import DownloadPage
 from moodle_dl.gui.pages.login_page import LoginPage
 from moodle_dl.gui.pages.notifications_page import NotificationsPage
 from moodle_dl.gui.pages.settings_page import SettingsPage
-from moodle_dl.gui.theme import SPACE
+from moodle_dl.gui.theme import SPACE, current_theme
 from moodle_dl.gui.widgets.forms import scrollable
 from moodle_dl.gui.widgets.side_navigation import SideNavigation
 from moodle_dl.gui.workers import AsyncWorker
@@ -110,6 +110,12 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self.navigation.show_names(self.width() > _LETTERS_WITH_NAMES * self.fontMetrics().averageCharWidth())
+
+    def event(self, event) -> bool:
+        # Not with an event filter of the application: Python would see every event of the web view, and crash.
+        if event.type() == QEvent.Type.ApplicationFontChange:
+            current_theme().apply()
+        return super().event(event)
 
     @staticmethod
     def _show_focused_widget(_previous: QWidget | None, focused: QWidget | None) -> None:

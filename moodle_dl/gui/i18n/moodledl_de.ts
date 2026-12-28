@@ -799,6 +799,13 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
     </message>
 </context>
 <context>
+    <name>LoginWorker</name>
+    <message>
+        <source>Moodle does not know this combination of user name and password.</source>
+        <translation>Moodle kennt diese Kombination aus Benutzername und Passwort nicht.</translation>
+    </message>
+</context>
+<context>
     <name>MailPanel</name>
     <message>
         <source>Also send error reports</source>

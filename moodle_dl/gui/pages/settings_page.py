@@ -193,7 +193,6 @@ class SettingsPage(QWidget):
         list_field.setAcceptRichText(False)
         # Otherwise the keyboard can not leave the field.
         list_field.setTabChangesFocus(True)
-        list_field.setFixedHeight(4 * list_field.fontMetrics().lineSpacing() + 2 * SPACE)
         return list_field
 
     def _build_connection(self) -> Section:

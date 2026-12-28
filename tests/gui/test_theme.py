@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtGui import QColor, QPalette  # noqa: E402
-from PySide6.QtWidgets import QPushButton  # noqa: E402
+from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from moodle_dl.gui.icon_loader import set_icon  # noqa: E402
 from moodle_dl.gui.theme import (  # noqa: E402
@@ -104,3 +104,15 @@ def test_high_contrast_uses_only_the_colors_of_the_system():
 
     assert set(vars(colors).values()) == {'#000000', '#ffff00', '#00ffff', 'dark'}
     assert all(contrast(getattr(colors, text), getattr(colors, ground)) >= 4.5 for text, ground in TEXT_PAIRS)
+
+
+def test_texts_grow_with_the_font_of_the_system(qapp, qtbot, window, large_font):
+    font = qapp.font()
+    main_window = window()
+    title = next(label for label in main_window.findChildren(QLabel) if label.property('kind') == 'title')
+    size_before = title.font().pointSizeF()
+
+    font.setPointSizeF(font.pointSizeF() * 1.5)
+    qapp.setFont(font)
+
+    qtbot.waitUntil(lambda: title.font().pointSizeF() > 1.4 * size_before)

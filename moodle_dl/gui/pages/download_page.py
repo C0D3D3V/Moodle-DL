@@ -34,7 +34,6 @@ class DownloadPage(QWidget):
         self._download_service = None
         self._is_cancelled = False
         self._has_skipped_files = False
-        self._fetched_courses = None
         self._fetched_database = None
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(500)
@@ -271,7 +270,6 @@ class DownloadPage(QWidget):
 
     def _on_fetch_finished(self, courses, database) -> None:
         """Scan complete: populate the preview table."""
-        self._fetched_courses = courses
         self._fetched_database = database
         self.unsetCursor()
         self._phase = Phase.PREVIEW
@@ -580,7 +578,6 @@ class DownloadPage(QWidget):
     def _reset_to_idle(self) -> None:
         self._phase = Phase.IDLE
         self.unsetCursor()
-        self._fetched_courses = None
         self._fetched_database = None
         self._preview_model.set_data([], [])
         self._show_idle()

@@ -1,10 +1,17 @@
 """Fixtures of the GUI tests. They import Qt when they run, because this file is also read without PySide6."""
 
+import os
+import sys
+
 import pytest
 
 from tests.conftest import make_opts, write_config
 from tests.fake_moodle import resource_module, section
 from tests.gui.helpers import WAIT_MS
+
+if sys.platform == 'win32':
+    # The offscreen platform finds no fonts on Windows by itself and draws boxes in place of letters.
+    os.environ.setdefault('QT_QPA_FONTDIR', os.path.join(os.environ['WINDIR'], 'Fonts'))
 
 
 @pytest.fixture(autouse=True)
@@ -70,13 +77,15 @@ def german(qapp, isolated_qt_settings):
 
 
 @pytest.fixture
-def large_font(qapp):
+def large_font(qapp, theme):
     font_before = qapp.font()
     font = qapp.font()
     font.setPointSizeF(font.pointSizeF() * 1.8)
     qapp.setFont(font)
+    theme.apply()
     yield
     qapp.setFont(font_before)
+    theme.apply()
 
 
 @pytest.fixture

@@ -14,7 +14,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestHelper
+from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
 
 
@@ -108,6 +108,11 @@ class LoginWorker(AsyncWorker):
             self.config.set_moodle_URL(self.moodle_url)
             self.config.set_tokens(token, privatetoken)
             self.login_successful.emit()
+        except RequestRejectedError as e:
+            if e.error_code == 'invalidlogin':
+                self.login_failed.emit(self.tr('Moodle does not know this combination of user name and password.'))
+            else:
+                self.login_failed.emit(censor(str(e)))
         except (RuntimeError, ValueError, ConnectionError) as e:
             self.login_failed.emit(censor(str(e)))
         except Exception as e:

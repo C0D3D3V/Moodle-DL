@@ -8,9 +8,14 @@ WAIT_MS = 30_000
 
 
 def shot(widget, name: str) -> None:
+    from PySide6.QtWidgets import QApplication
+
     target = os.environ.get('MOODLE_DL_UI_SHOTS')
     if target:
         Path(target).mkdir(parents=True, exist_ok=True)
+        # The layout moves widgets only when it handles its events.
+        for _ in range(5):
+            QApplication.processEvents()
         widget.grab().save(str(Path(target) / f'{name}.png'))
 
 

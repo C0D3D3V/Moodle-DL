@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QDir, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication, QStyleFactory, QWidget
 
@@ -151,7 +151,6 @@ class Theme(QObject):
         QDir.setSearchPaths(ICON_SEARCH_PATH, [str(ICON_FOLDER)])
         app.setStyle(QStyleFactory.create('Fusion'))
         app.styleHints().colorSchemeChanged.connect(self.apply)
-        app.installEventFilter(self)
         self.apply()
 
     def use(self, colors: Colors | None) -> None:
@@ -174,11 +173,6 @@ class Theme(QObject):
         else:
             is_dark = scheme == Qt.ColorScheme.Dark
         return DARK if is_dark else LIGHT
-
-    def eventFilter(self, obj, event) -> bool:
-        if obj is self._app and event.type() == QEvent.Type.ApplicationFontChange:
-            self.apply()
-        return False
 
 
 _theme: Theme | None = None
@@ -245,7 +239,10 @@ def icon_size() -> int:
 
 def scaled_font(factor: float, bold: bool = False) -> QFont:
     font = QApplication.font()
-    font.setPointSizeF(font.pointSizeF() * factor)
+    if font.pointSizeF() > 0:
+        font.setPointSizeF(font.pointSizeF() * factor)
+    else:
+        font.setPixelSize(round(font.pixelSize() * factor))
     font.setBold(bold)
     return font
 
@@ -259,7 +256,8 @@ def build_style_sheet(colors: Colors, font: QFont) -> str:
     values = {name: getattr(colors, name) for name in Colors.__dataclass_fields__}
     values['pictures'] = f'{ICON_SEARCH_PATH}:{colors.pictures}'
     # A minimum height in the style sheet replaces the one that a control calculates for its text.
-    values['text_height'] = f'{max(22, QFontMetrics(font).height())}px'
+    values['text_height'] = f'{max(22, round(1.15 * QFontMetrics(font).height()))}px'
+    values['text_area_height'] = f'{4 * QFontMetrics(font).lineSpacing() + SPACE}px'
     values |= {'title': size(1.75), 'headline': size(1.3), 'heading': size(1.1), 'small': size(0.93)}
     sheet = _STYLE_SHEET
     # The longest names first, because $success is the start of $success_background.
@@ -303,6 +301,7 @@ QLineEdit, QTextEdit, QSpinBox, QComboBox {
     selection-background-color: $accent; selection-color: $on_accent; min-height: $text_height;
 }
 QLineEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus { border: 3px solid $focus; padding: 2px 7px; }
+QTextEdit { min-height: $text_area_height; max-height: $text_area_height; }
 QLineEdit, QTextEdit { placeholder-text-color: $muted; }
 QLineEdit:read-only { background: $background; }
 QComboBox::drop-down { border: none; width: 28px; }

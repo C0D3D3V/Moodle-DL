@@ -69,6 +69,7 @@ def field(label: str, widget: QWidget, help_text: str = '', beside: QWidget | No
         layout.addWidget(widget)
     else:
         row = QHBoxLayout()
+        row.setSpacing(SPACE_SMALL)
         row.addWidget(widget, 1)
         row.addWidget(beside)
         layout.addLayout(row)

@@ -3,6 +3,7 @@
 Runs on the `offscreen` Qt platform. Set MOODLE_DL_UI_SHOTS=<dir> to write a PNG of every checked state.
 """
 
+import base64
 import json
 
 import pytest
@@ -20,7 +21,7 @@ from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
-from tests.fake_moodle import section  # noqa: E402
+from tests.fake_moodle import TOKEN, section  # noqa: E402
 from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -245,7 +246,7 @@ def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):
     qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
 
     shot(main_window, 'login-error')
-    assert page.normal_status.text().startswith('The login did not work: ')
+    assert page.normal_status.text().startswith('The login did not work: Moodle does not know this combination')
     assert 'If you normally see a page of your university' in page.normal_status.text()
     assert main_window.focusWidget() is page.password_input
 
@@ -263,3 +264,19 @@ def test_logout_leaves_nothing_of_the_old_login(window_with_courses, monkeypatch
     assert window_with_courses.navigation.isVisible() is not is_confirmed
     assert window_with_courses.act_settings.isEnabled() is not is_confirmed
     assert (window_with_courses.download_page._preview_model.rowCount() == 0) is is_confirmed
+
+
+def test_sso_login_goes_on_to_the_courses_after_the_answer_of_the_browser(window, qtbot, fake_moodle, workdir):
+    add_course(fake_moodle)
+    main_window = window()
+    page = main_window.login_page
+    answer = base64.b64encode(f'signature:::{TOKEN}:::private'.encode()).decode()
+    page._sso_moodle_url = page._parse_moodle_url(fake_moodle.base_url)
+    page._views.setCurrentIndex(1)
+
+    page._on_sso_token_received(f'moodledl://token={answer}')
+
+    qtbot.waitUntil(lambda: main_window.stack.currentIndex() == MainWindow.PAGE_CONFIG, timeout=WAIT_MS)
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token'] == TOKEN
+    assert page._views.currentIndex() == 0
+    qtbot.waitUntil(lambda: 303 in main_window.config_page._course_checkboxes, timeout=WAIT_MS)
