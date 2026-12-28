@@ -40,7 +40,6 @@ VIEW_LOGGING_REQUEST = re.compile(
 )
 
 # JSON data, or a Response for a server that fails
-# JSON data, or a Response for a server that fails
 WsAnswer = Any | Callable[[dict[str, str]], Any]
 
 

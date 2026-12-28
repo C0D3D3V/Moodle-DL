@@ -75,14 +75,24 @@ because the token must not reach another one. The same holds for saved error mes
 Older versions missed files in forums and calendars, and a normal sync never looks at old posts and events again. One option,
 `--full-sync`, reads all of it once more. An automatic search with tables of its own was built and rejected: it would
 serve one job only, and the next forgotten kind of file would need another one. The full sync is the normal sync without the last timestamps, so
-content that is skipped for the same reason is covered without new code. The release notes say when to run it.
+content that is skipped for the same reason is read without new code. Only recognising it in the archive can need a rule. The release notes say when to run it.
 
 What it finds is reported like any new file. A saved post is recognised by its id, an attachment by its address, and both
 keep their place, because a renamed author would otherwise bring a second copy of every post. Edited posts are normal changes with
 an old version. Submissions and lessons are left out, because reading them again can log a view.
 
 A broken discussion is skipped if Moodle still answers for the forum. If it does not, the run ends before anything is saved.
-Otherwise new posts that were skipped would be older than the last saved one, and no normal sync would ask for them.
+A normal sync asks only for discussions that are newer than the last saved post. So if the skipped one has new posts, no post of this
+forum is saved that is as new or newer, and the next normal sync asks for all of them. A discussion that stays broken holds the newer
+posts of its forum back in every run, because the normal sync ends at it too.
+
+## 2026-12-28: Events with the same time and name are separate files
+
+Moodle-DL stores no id of an event, so an event and another one with the same time and name look like two versions of one
+file. In every sync, an event with the same time of change as a saved one is that one, also if its page has another size: the page
+contains a date in the language of the system. If one saved and one listed event are left for a name, it was edited and
+gets an old version. In all other cases nothing tells which one was edited, so the event becomes a file of its own and nothing is
+replaced. An edited event can then lie next to its old text.
 
 ## 2026-12-27: CI tests macOS only on main
 

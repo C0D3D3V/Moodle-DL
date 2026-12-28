@@ -12,6 +12,7 @@ from werkzeug import Response
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.utils import PathTools as PT
 from tests.conftest import changed_files, load_configured, run_cli, store_link, sync
 from tests.fake_forum import CREATED, KILL, PDF, Forum, complete, names
 from tests.fake_moodle import moodle_error, section
@@ -128,25 +129,12 @@ def test_file_that_the_student_deleted_does_not_come_back(workdir, fake_moodle, 
     assert names(workdir) == [name for name in complete(forum) if '1' not in name]
 
 
-def test_files_of_a_course_that_was_away_arrive_only_if_they_are_gone(workdir, fake_moodle):
-    configured = load_configured(workdir, fake_moodle, download_forums=True, download_descriptions=True)
-    forum = Forum(fake_moodle, 2)
-    fake_moodle.ws['mod_forum_get_forums_by_courses'][0]['intro'] = 'Ask here'
-    sync(*configured)
-    execute(configured, 'UPDATE files SET deleted = 1')
-    for name in ('2.pdf', '2.png'):
-        (path,) = workdir.rglob(name)
-        path.unlink()
-
-    changes, _ = full_sync(*configured)
-
-    # The intro is listed in each sync and arrives again like the files of other activities.
-    assert names_of(changes) == ['2.pdf', '2.png', 'Forum intro']
-    assert [name for name in names(workdir) if 'intro' not in name] == complete(forum)
-
-
 @pytest.mark.parametrize('restricted', [False, True])
-def test_new_names_of_author_discussion_forum_and_section_give_no_second_copy(workdir, fake_moodle, restricted):
+def test_new_names_of_author_discussion_forum_and_section_give_no_second_copy(
+    workdir, fake_moodle, monkeypatch, restricted
+):
+    # A sync sets it for the whole process.
+    monkeypatch.setattr(PT, 'restricted_filenames', False)
     configured = load_configured(workdir, fake_moodle, download_forums=True, restricted_filenames=restricted)
     forum = Forum(fake_moodle, 1)
     # Without Latin letters, a restricted name is only the number.
@@ -310,6 +298,13 @@ DAMAGED_ANSWERS = [
     {'posts': [None]},
     {'posts': [reply(None)]},
     {'posts': [reply(1, urls={'view': ['x']})]},
+    *[{'posts': [reply(1, message=value)]} for value in (5, {'x': 1}, ['x'])],
+    *[{'posts': [reply(1, timecreated=value)]} for value in ('x', ['x'], float('nan'), float('inf'), 2**70)],
+    *[
+        {'posts': [reply(1, attachments=[{'filename': 'a.pdf', 'url': 'x', key: value}])]}
+        for key in ('filesize', 'timemodified')
+        for value in (float('nan'), 2**70)
+    ],
     {'posts': [reply(1, attachments=5)]},
     {'posts': [reply(1, attachments=[{'filename': 'a.pdf'}])]},
     {'posts': [reply(1, attachments=[{'url': 'x'}])]},
@@ -369,6 +364,95 @@ def test_moodle_in_trouble_ends_the_run_and_loses_no_new_post(workdir, fake_mood
     with pytest.raises(Exception, match='sitemaintenance'):
         full_sync(*configured)
     fake_moodle.ws.update({LISTING: listing, READING: reading})
+
+    sync(*configured)
+
+    assert names(workdir) == complete(forum)
+
+
+def add_discussion(forum, number, changed):
+    forum.subjects[number] = f'Task {number}'
+    forum.modified[number] = CREATED + changed
+    change_posts(
+        forum, lambda n, post: {**post, 'timecreated': CREATED + changed} if n == number and post['id'] == n else post
+    )
+    forum.site.add_file(forum.attachment(number), PDF)
+    forum.site.add_file(forum.picture(number), b'picture')
+
+
+@pytest.mark.parametrize('has_saved_posts', [True, False])
+def test_new_post_of_a_skipped_discussion_arrives_with_the_next_normal_sync(
+    workdir, fake_moodle, configured, caplog, has_saved_posts
+):
+    forum = Forum(fake_moodle, 2)
+    if has_saved_posts:
+        make_old_archive(fake_moodle, configured)
+    # Two of them fail. The older one decides, although the list begins with the newer one.
+    add_discussion(forum, 3, changed=30)
+    add_discussion(forum, 4, changed=40)
+    add_discussion(forum, 5, changed=50)
+    add_discussion(forum, 6, changed=60)
+    answer = fake_moodle.ws[READING]
+    fake_moodle.ws[READING] = lambda form: (
+        Response('Overloaded', status=500) if form['discussionid'] in ('4', '6') else answer(form)
+    )
+
+    full_sync(*configured)
+    first = names(workdir)
+    fake_moodle.ws[READING] = answer
+    sync(*configured)
+    last = names(workdir)
+    changes, _ = full_sync(*configured)
+
+    assert first == [name for name in complete(forum) if not any(number in name for number in '456')]
+    assert "New posts of the forum 'Questions' since" in caplog.text
+    assert last == complete(forum)
+    assert changes == []
+
+
+def test_skipped_old_discussion_holds_no_new_post_back(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    add_discussion(forum, 3, changed=30)
+    answer = fake_moodle.ws[READING]
+    fake_moodle.ws[READING] = lambda form: moodle_error('x', 'x') if form['discussionid'] == '1' else answer(form)
+
+    full_sync(*configured)
+
+    assert names(workdir) == [name for name in complete(forum) if name not in ('1.pdf', '1.png')]
+
+
+@pytest.mark.parametrize(
+    'damage', [{'subject': 5}, {'subject': None}, {'created': 'x'}, {'timemodified': ['x']}, {'created': float('nan')}]
+)
+def test_damaged_entry_in_the_list_of_discussions_ends_no_run(workdir, fake_moodle, configured, damage):
+    Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    answer = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: {'discussions': [{**item, **damage} for item in answer(form)['discussions']]}
+
+    full_sync(*configured)
+
+    assert sorted(path.name for path in workdir.rglob('*.p[dn][fg]')) == ['1.pdf', '1.png', '2.pdf', '2.png']
+
+
+def test_discussion_without_a_usable_id_costs_only_itself(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    answer, read = fake_moodle.ws[LISTING], fake_moodle.ws[READING]
+    fake_moodle.ws[LISTING] = lambda form: {
+        'discussions': [*answer(form)['discussions'], *([{'discussion': 'x'}] if form['page'] == '0' else [])]
+    }
+    fake_moodle.ws[READING] = lambda form: moodle_error('x', 'x') if form['discussionid'] == '0' else read(form)
+
+    full_sync(*configured)
+
+    assert names(workdir) == complete(forum)
+
+
+def test_normal_sync_saves_no_placeholder(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 1)
+    set_replies(forum, reply(7, **PLACEHOLDER))
 
     sync(*configured)
 
@@ -490,15 +574,41 @@ def test_forum_that_is_switched_off_is_not_read(workdir, fake_moodle, configured
     assert 'nothing is read again' in caplog.text
 
 
-def test_run_says_what_it_reads_and_what_it_leaves_out(workdir, fake_moodle):
-    load_configured(workdir, fake_moodle, download_forums=True, download_calendars=True)
+@pytest.mark.parametrize(
+    'options, expected, unexpected',
+    [
+        (
+            {'download_forums': True, 'download_calendars': True},
+            'all calendars and forums are read again',
+            'log a view',
+        ),
+        ({'download_forums': True, 'download_lessons': True}, 'all forums are read again', 'submissions'),
+        (
+            {'download_submissions': True, 'download_lessons': True},
+            'submissions and lessons are still',
+            'all lessons are',
+        ),
+    ],
+)
+def test_run_says_what_it_reads_and_what_it_leaves_out(workdir, fake_moodle, caplog, options, expected, unexpected):
+    configured = load_configured(workdir, fake_moodle, **options)
     fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [])])
+    caplog.set_level('INFO')
 
-    result = run_cli('--path', str(workdir), '--full-sync')
+    full_sync(*configured)
 
-    assert result.returncode == 0
-    assert 'all forums and calendars are read again' in result.stdout + result.stderr
-    assert 'submissions and lessons are still read only after a change' in result.stdout + result.stderr
+    assert expected in caplog.text
+    assert unexpected not in caplog.text
+
+
+def test_forums_of_a_moodle_before_2_8_are_not_named_as_read(fake_moodle, configured, caplog):
+    fake_moodle.site_version = '2014051200'
+    Forum(fake_moodle, 1)
+    caplog.set_level('INFO')
+
+    full_sync(*configured)
+
+    assert 'nothing is read again' in caplog.text
 
 
 class Calendar:
@@ -543,19 +653,102 @@ def test_event_that_an_older_version_missed_arrives(workdir, calendar, with_cale
     assert again == []
 
 
-def test_events_with_the_same_time_and_name_stay_apart(workdir, calendar, with_calendar):
-    calendar.add('Exam', description='group A')
-    calendar.add('Exam', description='the other group')
-    sync(*with_calendar)
-    changes, _ = full_sync(*with_calendar)
-    calendar.add('Exam', description='a third one')
+def copies_of(workdir, *descriptions):
+    texts = texts_of_events(workdir)
+    return [sum(f'{description}</div>' in text for text in texts) for description in descriptions]
 
-    found, _ = full_sync(*with_calendar)
+
+@pytest.mark.parametrize('both_at_first', [True, False])
+@pytest.mark.parametrize('runs', [[sync, sync, sync], [full_sync, sync, sync, full_sync], [sync, full_sync, sync]])
+def test_events_with_the_same_time_and_name_stay_apart(workdir, calendar, with_calendar, both_at_first, runs):
+    calendar.add('Exam', description='group A', changed=5)
+    if both_at_first:
+        calendar.add('Exam', description='the other group', changed=6)
+    sync(*with_calendar)
+    if not both_at_first:
+        calendar.add('Exam', description='the other group', changed=6)
+
+    changes = [names_of(run(*with_calendar)[0]) for run in runs]
+
+    assert [len(names) for names in changes] == [0 if both_at_first else 1] + [0] * (len(runs) - 1)
+    assert copies_of(workdir, 'group A', 'the other group') == [1, 1]
+    assert len(texts_of_events(workdir)) == 2
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_edited_event_and_a_new_one_with_the_same_name_arrive_together(workdir, calendar, with_calendar, run):
+    calendar.add('Exam', description='room 1', changed=5)
+    sync(*with_calendar)
+    calendar.events.clear()
+    calendar.add('Exam', description='room 20', changed=6)
+    calendar.add('Exam', description='another group', changed=7)
+
+    run(*with_calendar)
+    changes, _ = run(*with_calendar)
+
+    assert changes == []
+    assert copies_of(workdir, 'room 1', 'room 20', 'another group') == [1, 1, 1]
+
+
+@pytest.mark.parametrize('is_other_deleted', [True, False])
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_edited_event_does_not_replace_another_one_with_the_same_name(
+    workdir, calendar, with_calendar, run, is_other_deleted
+):
+    calendar.add('Exam', description='group A', changed=5)
+    calendar.add('Exam', description='group B', changed=6)
+    sync(*with_calendar)
+    calendar.events[1].update(description='group B, room 2', timemodified=7)
+    if is_other_deleted:
+        del calendar.events[0]
+
+    changes, _ = run(*with_calendar)
+    again, _ = run(*with_calendar)
+
+    assert [file.modified for file in changed_files(changes)] == [False]
+    assert again == []
+    assert copies_of(workdir, 'group A', 'group B', 'group B, room 2') == [1, 1, 1]
+    assert not any('_old' in path.name for path in workdir.rglob('*'))
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_event_page_in_another_language_is_no_edited_event(calendar, with_calendar, run):
+    calendar.add('Exam', description='group A', changed=5)
+    calendar.add('Test', changed=5)
+    sync(*with_calendar)
+    # The date in the page is longer or shorter, depending on the language of the system.
+    execute(with_calendar, 'UPDATE files SET content_filesize = content_filesize + 7')
+
+    changes, _ = run(*with_calendar)
+
+    assert changes == []
+
+
+@pytest.mark.parametrize('saved_events', [1, 2])
+def test_events_changed_at_the_same_time_stay_apart_in_another_language(workdir, calendar, with_calendar, saved_events):
+    calendar.add('Exam', description='the other group', changed=5)
+    calendar.add('Exam', description='group A', changed=5)
+    missing_event = calendar.events.pop(0) if saved_events == 1 else None
+    sync(*with_calendar)
+    execute(with_calendar, 'UPDATE files SET content_filesize = content_filesize + 7')
+    if missing_event is not None:
+        calendar.events.insert(0, missing_event)
+
+    changes, _ = full_sync(*with_calendar)
     again, _ = full_sync(*with_calendar)
 
-    assert changes == again == []
-    assert [file.modified for file in changed_files(found)] == [False]
-    assert len(texts_of_events(workdir)) == 3
+    assert copies_of(workdir, 'the other group') == [1]
+    assert again == []
+    assert saved_events == 1 or changes == []
+
+
+def test_preview_of_a_new_event_leaves_no_note(calendar, with_calendar):
+    calendar.add('Exam')
+    config, opts = with_calendar
+
+    asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts)))
+
+    assert StateRecorder(config, opts).get_pending_files() == []
 
 
 def test_missing_event_of_a_preview_is_noted_only_once(workdir, calendar, with_calendar):

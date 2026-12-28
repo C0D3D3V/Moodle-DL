@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods.common import MoodleMod
@@ -39,6 +40,21 @@ def get_all_mods(
             mod(request_helper, moodle_version, user_id, last_timestamps, config, remembered_answers, is_full_sync)
         )
     return result
+
+
+def log_extent_of_full_sync(mods: list[MoodleMod]) -> None:
+    active_mods = [mod for mod in mods if mod.is_switched_on()]
+    read_again = [mod.READ_AFTER_CHANGE for mod in active_mods if mod.READ_AFTER_CHANGE]
+    left_out = [mod.LOGS_VIEW_IF_READ_AGAIN for mod in active_mods if mod.LOGS_VIEW_IF_READ_AGAIN]
+    if read_again:
+        logging.info('Full sync: all %s are read again. This can take several minutes', ' and '.join(read_again))
+    else:
+        logging.warning('Full sync: nothing is read again, because everything it covers is switched off')
+    if left_out:
+        logging.info(
+            'Full sync: %s are still read only after a change, because reading them again could log a view',
+            ' and '.join(left_out),
+        )
 
 
 async def fetch_mods_files(

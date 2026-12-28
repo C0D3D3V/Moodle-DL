@@ -295,19 +295,12 @@ class StateRecorder:
         Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk. If a current
         entry has the same path, the file there belongs to that one.
         """
-        return self._get_deleted_files_on_disk("content_fileurl LIKE '%pluginfile.php%'")
-
-    def get_deleted_forum_and_calendar_files_on_disk(self) -> list[Course]:
-        "Like get_deleted_moodle_files_on_disk(), also texts and events. They only count as deleted with their course."
-        return self._get_deleted_files_on_disk("module_modname IN ('forum', 'calendar')")
-
-    def _get_deleted_files_on_disk(self, condition: str) -> list[Course]:
         courses: dict[int, Course] = {}
         with self._transaction() as cursor:
             cursor.row_factory = sqlite3.Row
             cursor.execute(
-                f"""SELECT * FROM files
-                WHERE deleted = 1 AND modified = 0 AND moved = 0 AND {condition}
+                """SELECT * FROM files
+                WHERE deleted = 1 AND modified = 0 AND moved = 0 AND content_fileurl LIKE '%pluginfile.php%'
                 AND saved_to NOT IN (
                     SELECT saved_to FROM files WHERE deleted = 0 AND modified = 0 AND moved = 0
                 );"""

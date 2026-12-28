@@ -43,6 +43,11 @@ class LessonMod(MoodleMod):
     MOD_NAME = 'lesson'
     MOD_PLURAL_NAME = 'lessons'
     MOD_MIN_VERSION = 2017051500  # 3.3
+    LOGS_VIEW_IF_READ_AGAIN = 'lessons'
+
+    def is_switched_on(self) -> bool:
+        return self.config.get_download_lessons()
+
     # The changes that matter for the content of a page, see lesson_check_updates_since() in mod/lesson/lib.php (v4.5.0)
     PAGE_AREAS = ('pages', 'answers')
 

@@ -21,6 +21,11 @@ class MoodleMod(metaclass=ABCMeta):
     MOD_PLURAL_NAME = None
     MOD_MIN_VERSION = None
 
+    # What a sync normally reads only after a change, and a full sync always
+    READ_AFTER_CHANGE: str | None = None
+    # What also a full sync reads only after a change, because reading it again can log a view
+    LOGS_VIEW_IF_READ_AGAIN: str | None = None
+
     def __init__(
         self,
         request_helper: RequestHelper,
@@ -34,7 +39,7 @@ class MoodleMod(metaclass=ABCMeta):
         """
         @param last_timestamps: A Dict per mod of timestamps per course module id,
                                 prevents downloading older content of a corse module
-        @param is_full_sync: Read everything, also what a sync skips without a change. Then last_timestamps is empty.
+        @param is_full_sync: Read everything, also what a sync skips without a change
         @param remembered_answers: For functions that log a view, so that they are only called after a change
         """
 
@@ -45,6 +50,14 @@ class MoodleMod(metaclass=ABCMeta):
         self.config = config
         self.remembered_answers = remembered_answers
         self.is_full_sync = is_full_sync
+
+    def is_switched_on(self) -> bool:
+        "Whether the options and the version of Moodle allow the content that READ_AFTER_CHANGE or the other one names"
+        return True
+
+    def get_last_timestamp(self, module_id: int) -> int:
+        "@return: The time of the newest saved content of the module (Unix seconds), 0 if there is none"
+        return self.last_timestamps.get(self.MOD_NAME, {}).get(module_id, 0)
 
     @classmethod
     @abstractmethod

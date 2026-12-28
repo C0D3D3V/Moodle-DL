@@ -40,12 +40,8 @@ def add_pending_files(
     for pending in pending_files:
         file = pending.file
         listed_file = listed_file_of[file.pending_id]
-        # Two events with the same time and name look like one that is stored. Only the note tells that one is missing.
-        is_missing_event = (
-            listed_file is not None and file.content_type == 'html' and id(listed_file) not in ids_of_changed_files
-        )
         listed_file = listed_file or listed_files.take(pending.course_id, file)
-        if listed_file is not None and not is_missing_event:
+        if listed_file is not None:
             if id(listed_file) in ids_of_changed_files:
                 # What Moodle lists now is newer.
                 listed_file.pending_id = file.pending_id

@@ -68,8 +68,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   that an older version saves after the archive was searched once. A normal sync does not find what an
   older version missed in forums and calendars, only `--full-sync` does. It stops reading the list of a forum at the first
   old discussion, but Moodle lists pinned and starred ones first, so a pinned old discussion hides all newer posts below
-  it (seen on 4.5, T-078). An event that is added for a date before the last change of a saved one is not found either. New posts in a discussion
-  that a full sync skipped as broken arrive only with the next full sync.
+  it (seen on 4.5, T-078). An event that is added for a date before the last change of a saved one is not found either. A run in another time zone
+  saves each event again, because its name contains the local time.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 

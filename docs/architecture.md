@@ -28,7 +28,8 @@ moodle_dl/
     error_answers.py          tells an error that Moodle sends instead of a file from the file
     saved_error_answers.py    replaces such errors that older versions saved as files
     pending_files.py          tries files again that Moodle lists only once, like those of forum posts
-    full_sync.py              finds in the archive what a full sync lists again, also under another name
+    full_sync.py              finds saved posts that a full sync lists again under another name
+    same_named_events.py      keeps events with the same time and name apart
     html_addresses.py         finds the addresses in the tags of a text
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
@@ -77,8 +78,10 @@ wizards.
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
-   - in a full sync (`MoodleDlOpts.full_sync`), the mods get no last timestamps, so they read everything, and
-     `match_with_archive()` gives saved posts the names they have in the archive;
+   - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything, and
+     `use_places_of_saved_posts()` gives saved posts the names they have in the archive;
+   - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
+     with the same time and name;
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
      deleted;
    - `add_files_with_saved_error()` adds files whose saved content is an error message of Moodle;
