@@ -5,7 +5,6 @@ import gc
 import logging
 import re
 import socketserver
-import ssl
 import threading
 import warnings
 from collections import Counter
@@ -435,16 +434,6 @@ def test_two_syncs_in_two_threads_do_not_disturb_each_other(tmp_path, fake_moodl
     assert results == {'one': [[], []], 'two': [[], []]}
     assert len(list(tmp_path.rglob('*.pdf'))) == 72
     assert leaks() == []
-
-
-@pytest.fixture
-def https_moodle():
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(SELF_SIGNED)
-    with HTTPServer(host='127.0.0.1', port=0, ssl_context=context) as server:
-        site = FakeMoodle(base_url=server.url_for('/'))
-        server.expect_request(re.compile('.*')).respond_with_handler(site.handle)
-        yield site
 
 
 @pytest.mark.parametrize('other_option', [None, 'allow_insecure_ssl', 'use_all_ciphers'])

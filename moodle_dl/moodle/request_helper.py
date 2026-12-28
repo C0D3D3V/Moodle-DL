@@ -10,7 +10,7 @@ from typing import Any
 
 import aiohttp
 import requests
-from requests.exceptions import RequestException
+from requests.exceptions import InvalidURL, RequestException
 
 from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.config import ConfigHelper
@@ -338,11 +338,60 @@ class RequestHelper:
                 data=urllib.parse.urlencode(data),
                 headers=self.RQ_HEADER,
                 timeout=60,
+                hooks={'response': self._refuse_to_give_up_encryption},
             )
         except RequestException as error:
             raise ConnectionError(f"Connection error: {describe_error(error)}") from None
 
         return self._initial_parse(response, f'{self.url_base}login/token.php', data)
+
+    def fetch_public_config(self) -> dict[str, Any]:
+        "What Moodle tells everybody about its login. It needs no token."
+        function = 'tool_mobile_get_public_config'
+        # Moodle takes the arguments of a GET too. Unlike a POST, it arrives unchanged after a redirect.
+        query = {'info': function, 'args': json.dumps([{'index': 0, 'methodname': function, 'args': {}}])}
+        url = f'{self.url_base}lib/ajax/service-nologin.php'
+        response = self._get_without_login(f'{url}?{urllib.parse.urlencode(query)}', allow_redirects=True)
+        answers = self._initial_parse(response, url, {})
+        answer = answers[0] if isinstance(answers, list) and answers else None
+        if not isinstance(answer, dict):
+            raise NoWebServiceError()
+        if isinstance(answer.get('exception'), dict):
+            self.check_json_for_moodle_error({'exception': '', **answer['exception']}, url, {})
+        if not isinstance(answer.get('data'), dict):
+            raise NoWebServiceError()
+        return answer['data']
+
+    def fetch_redirect(self, page: str) -> tuple[int, str]:
+        "@return: The status of the page and where it leads to, without going there"
+        response = self._get_without_login(self.url_base + page, allow_redirects=False)
+        return response.status_code, response.headers.get('Location', '')
+
+    def _get_without_login(self, url: str, allow_redirects: bool) -> requests.Response:
+        session = SslHelper.custom_requests_session(
+            self.opts.skip_cert_verify, self.opts.allow_insecure_ssl, self.opts.use_all_ciphers
+        )
+        try:
+            return session.get(
+                url,
+                headers=self.RQ_HEADER,
+                timeout=60,
+                allow_redirects=allow_redirects,
+                hooks={'response': self._refuse_to_give_up_encryption},
+            )
+        except RequestException as error:
+            raise ConnectionError(f"Connection error: {describe_error(error)}") from None
+
+    def _refuse_to_give_up_encryption(self, response: requests.Response, **_) -> None:
+        "Runs before a redirect is followed. Somebody who asked for http gets it."
+        if self.moodle_url.use_http or not response.is_redirect:
+            return
+        try:
+            target = urllib.parse.urlsplit(urllib.parse.urljoin(response.url, response.headers['Location']))
+        except ValueError:
+            raise InvalidURL() from None
+        if response.url.startswith('https://') and target.scheme == 'http':
+            raise UnencryptedMoodleError()
 
     @staticmethod
     def _check_response_code(response):
@@ -460,6 +509,16 @@ class NoWebServiceError(ConnectionError):
 
     def __init__(self):
         super().__init__('The Moodle Mobile API does not appear to be available at this time.')
+
+
+class UnencryptedMoodleError(ValueError):
+    "The user asked for https, and the server leads to http."
+
+    def __init__(self) -> None:
+        super().__init__(
+            'Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could'
+            ' read your password. If you accept that, begin the address with http:// instead of https://.'
+        )
 
 
 class BusyMoodleError(ConnectionError):

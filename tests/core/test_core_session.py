@@ -5,11 +5,13 @@ import json
 import pytest
 
 from moodle_dl.core.courses import fetch_all_visible_courses, fetch_courses, fetch_sections
-from moodle_dl.core.login import log_in_with_password, log_in_with_sso_answer, save_login
+from moodle_dl.core.login import log_in_with_password, save_login
 from moodle_dl.core.session import Session
+from moodle_dl.core.web_login import TypeOfLogin, WebLogin, log_in_with_web_answer, start_web_login
 from moodle_dl.types import MoodleURL
 
 SITE = MoodleURL(False, 'moodle.invalid', '/')
+WEB_LOGIN = WebLogin(SITE, 'https://moodle.invalid', 'admin/tool/mobile/launch.php', TypeOfLogin.APP)
 
 
 @pytest.fixture
@@ -24,8 +26,9 @@ def session(configured):
         (log_in_with_password, ('https://moodle.invalid', 'student', 'x'), 'site'),
         (log_in_with_password, (SITE, None, 'x'), 'username'),
         (log_in_with_password, (SITE, 'student', None), 'password'),
-        (log_in_with_sso_answer, (None, 'moodledl://token='), 'site'),
-        (log_in_with_sso_answer, (SITE, None), 'address'),
+        (start_web_login, ('https://moodle.invalid',), 'site'),
+        (log_in_with_web_answer, (None, 'moodlemobile://token='), 'web_login'),
+        (log_in_with_web_answer, (WEB_LOGIN, None), 'answer'),
         (save_login, (None, 'token'), 'site'),
         (save_login, (SITE, ''), 'token'),
         (save_login, (SITE, None), 'token'),

@@ -1,13 +1,15 @@
 # Test SSO without a CAS or OAuth2 server
 
-You have to change this file: [/admin/tool/mobile/launch.php](https://git.in.moodle.com/moodle/moodle/-/blob/master/admin/tool/mobile/launch.php#L63)
+The login on a web page works on every Moodle, because the form of Moodle itself is such a page too. No change to the source of Moodle is needed. Start the
+[local instance](../../tools/moodle-instance/README.md) and choose the type of login:
 
-Just comment out Line 63 like this:
+```sh
+python3 tools/moodle_instance.py exec php admin/cli/cfg.php --component=tool_mobile --name=typeoflogin --set=2
+```
 
-```
-if (empty($SESSION->justloggedin) and
-        $typeoflogin != tool_mobile\api::LOGIN_VIA_BROWSER and
-        $typeoflogin != tool_mobile\api::LOGIN_VIA_EMBEDDED_BROWSER) {
-    // throw new moodle_exception('pluginnotenabledorconfigured', 'tool_mobile');
-}
-```
+| Type | What `launch.php` does without a login |
+|---|---|
+| 1 (default) | shows an error. After that, the login page leads back to it |
+| 2 (browser), 3 (embedded browser) | leads to the login page |
+
+`forcedurlscheme` in the same component is the scheme of the answer. See [Obtain a token](obtain-a-token.md).

@@ -6,20 +6,27 @@ import time
 from collections.abc import Callable
 from typing import ClassVar
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QCoreApplication, QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
-from moodle_dl.core.login import NoTokenInAnswerError, log_in_with_password, log_in_with_sso_answer
+from moodle_dl.core.login import log_in_with_password
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import OutdatedPlanError, SyncPlan, download, plan_sync, send_news
+from moodle_dl.core.web_login import (
+    WebAnswerError,
+    WebAnswerProblem,
+    WebLogin,
+    log_in_with_web_answer,
+    start_web_login,
+)
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
-from moodle_dl.moodle.request_helper import RequestRejectedError
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.moodle.request_helper import RequestRejectedError, UnencryptedMoodleError
+from moodle_dl.types import MoodleDlOpts, MoodleURL
 
 
 class AsyncWorker(QThread):
@@ -96,15 +103,46 @@ class AsyncWorker(QThread):
         raise NotImplementedError
 
 
-class LoginWorker(AsyncWorker):
-    """Performs username/password login to obtain a Moodle token."""
+def explain_missing_encryption() -> str:
+    return QCoreApplication.translate(
+        'Login',
+        'Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read'
+        ' your password. If you accept that, begin the address with http:// instead of https://.',
+    )
 
-    login_successful = Signal()
+
+class _WorkerOfALogin(AsyncWorker):
+    "Asks an address that is perhaps no Moodle, and tells the kinds of failures apart."
+
     login_rejected = Signal()
     connection_failed = Signal(str)
     apps_refused = Signal(str)
     moodle_has_problem = Signal(str)
+    encryption_missing = Signal()
     login_failed = Signal(str)
+
+    def _report(self, error: Exception) -> None:
+        kind = classify_failed_login(error)
+        if kind is LoginFailureKind.WRONG_PASSWORD:
+            self.login_rejected.emit()
+        elif kind is LoginFailureKind.CONNECTION:
+            self.connection_failed.emit(describe_error(error))
+        elif kind is LoginFailureKind.APP_ACCESS:
+            self.apps_refused.emit(describe_error(error))
+        elif kind is LoginFailureKind.MOODLE_PROBLEM:
+            self.moodle_has_problem.emit(describe_error(error))
+        elif isinstance(error, UnencryptedMoodleError):
+            self.encryption_missing.emit()
+        elif isinstance(error, (RequestRejectedError, RuntimeError, ValueError)):
+            self.login_failed.emit(describe_error(error))
+        else:
+            self.login_failed.emit(describe_error_with_type(error))
+
+
+class LoginWorker(_WorkerOfALogin):
+    """Performs username/password login to obtain a Moodle token."""
+
+    login_successful = Signal()
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, username: str, password: str) -> None:
         super().__init__()
@@ -121,41 +159,48 @@ class LoginWorker(AsyncWorker):
         except Exception as e:
             self._report(e)
 
-    def _report(self, error: Exception) -> None:
-        kind = classify_failed_login(error)
-        if kind is LoginFailureKind.WRONG_PASSWORD:
-            self.login_rejected.emit()
-        elif kind is LoginFailureKind.CONNECTION:
-            self.connection_failed.emit(describe_error(error))
-        elif kind is LoginFailureKind.APP_ACCESS:
-            self.apps_refused.emit(describe_error(error))
-        elif kind is LoginFailureKind.MOODLE_PROBLEM:
-            self.moodle_has_problem.emit(describe_error(error))
-        elif isinstance(error, (RequestRejectedError, RuntimeError, ValueError)):
-            self.login_failed.emit(describe_error(error))
-        else:
-            self.login_failed.emit(describe_error_with_type(error))
 
+class StartWebLoginWorker(_WorkerOfALogin):
+    "Prepares the login on the page of the university."
 
-class SSOTokenWorker(AsyncWorker):
-    """Extracts and saves token from SSO callback URL."""
+    web_login_started = Signal(object)
 
-    login_successful = Signal()
-    login_failed = Signal(str)
-
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, callback_url: str) -> None:
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url: MoodleURL) -> None:
         super().__init__()
         self.config = config
         self.opts = opts
         self.moodle_url = moodle_url
-        self.callback_url = callback_url
 
     async def do_work(self) -> None:
         try:
-            log_in_with_sso_answer(Session(self.opts, self.config), self.moodle_url, self.callback_url)
+            self.web_login_started.emit(start_web_login(Session(self.opts, self.config), self.moodle_url))
+        except Exception as e:
+            self._report(e)
+
+
+class SSOTokenWorker(AsyncWorker):
+    "Checks and saves the answer of the login on the page of the university."
+
+    login_successful = Signal()
+    login_failed = Signal(str)
+
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, web_login: WebLogin, answer: str) -> None:
+        super().__init__()
+        self.config = config
+        self.opts = opts
+        self.web_login = web_login
+        self.answer = answer
+
+    async def do_work(self) -> None:
+        try:
+            log_in_with_web_answer(Session(self.opts, self.config), self.web_login, self.answer)
             self.login_successful.emit()
-        except NoTokenInAnswerError:
-            self.login_failed.emit(self.tr('Could not extract token from SSO response.'))
+        except WebAnswerError as e:
+            if e.problem is WebAnswerProblem.OTHER_LOGIN:
+                text = self.tr('The answer belongs to another login. Open the login page again.')
+            else:
+                text = self.tr('The answer of the Moodle is not complete. Open the login page again.')
+            self.login_failed.emit(text)
         except (RuntimeError, ValueError) as e:
             self.login_failed.emit(describe_error(e))
         except Exception as e:

@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import logging
 import re
-import secrets
 
-from PySide6.QtCore import QBuffer, Qt, QUrl, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCursor, QKeySequence
 from PySide6.QtWidgets import (
     QFrame,
@@ -19,7 +18,8 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.login import save_login
 from moodle_dl.core.session import Session
-from moodle_dl.error_text import describe_address, describe_error
+from moodle_dl.core.web_login import WebLogin
+from moodle_dl.error_text import describe_error
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.theme import (
     ICON_IN_A_CARD,
@@ -33,106 +33,19 @@ from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, button, field, 
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import LoginWorker, SSOTokenWorker
+from moodle_dl.gui.workers import (
+    LoginWorker,
+    SSOTokenWorker,
+    StartWebLoginWorker,
+    explain_missing_encryption,
+)
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
 
-# Custom QWebEnginePage that intercepts moodledl:// navigations.
-# This replaces the broken QWebEngineUrlSchemeHandler approach. Qt's URL
-# parser strips token data from custom-scheme URLs, but
-# acceptNavigationRequest() receives the QUrl before scheme-specific parsing.
-# No address, title or part of one may be logged here: the answer of the login holds the tokens in base64.
 try:
-    from PySide6.QtWebEngineCore import QWebEnginePage as _QWebEnginePage
-    from PySide6.QtWebEngineCore import (
-        QWebEngineUrlRequestJob,
-        QWebEngineUrlSchemeHandler,
-    )
-
-    def _extract_sso_url(url) -> str | None:
-        """Try multiple QUrl methods to extract a string containing 'token='."""
-        # Method 1: toString()
-        s = url.toString()
-        if s and 'token=' in s:
-            return s
-
-        # Method 2: toEncoded(): raw bytes may survive when QUrl is "invalid"
-        try:
-            raw = url.toEncoded()
-            if raw:
-                s = bytes(raw).decode('utf-8', errors='replace')
-                if 'token=' in s:
-                    return s
-        except Exception:
-            pass
-
-        # Method 3: path(): with Syntax.Path, data may land here as //token=...
-        path = url.path()
-        if path and 'token=' in path:
-            return path
-
-        # Method 4: authority()/host(): Qt may misparse token=... as authority
-        for accessor in (url.authority, url.host, url.userInfo, url.fragment, url.query):
-            try:
-                val = accessor()
-                if val and 'token=' in val:
-                    return val
-            except Exception:
-                pass
-
-        return None
-
-    class _SSOInterceptPage(_QWebEnginePage):
-        """QWebEnginePage that intercepts moodledl:// navigations."""
-
-        token_received = Signal(str)
-
-        def javaScriptConsoleMessage(self, _level, _message, _line_number, _source_id) -> None:
-            "Qt would print what a page logs, and a page can log the answer of the login."
-
-        def acceptNavigationRequest(self, url, nav_type, is_main_frame):
-            logging.debug('Navigation request: type=%s scheme=%s', nav_type, url.scheme())
-            if url.scheme() == 'moodledl':
-                extracted = _extract_sso_url(url)
-                if extracted:
-                    logging.info('SSO answer received through the navigation')
-                    self.token_received.emit(extracted)
-                    return False  # Block navigation, token captured
-                # Extraction failed, let navigation proceed to scheme handler
-                logging.info('SSO navigation without a readable address, deferring to scheme handler')
-                return True
-            return super().acceptNavigationRequest(url, nav_type, is_main_frame)
-
-    class _SSOSchemeHandler(QWebEngineUrlSchemeHandler):
-        """Fallback handler for moodledl:// scheme."""
-
-        token_received = Signal(str)
-
-        def requestStarted(self, request) -> None:
-            url = request.requestUrl()
-            extracted = _extract_sso_url(url)
-            if extracted:
-                logging.info('SSO answer received through the scheme handler')
-                self.token_received.emit(extracted)
-                request.fail(QWebEngineUrlRequestJob.Error.RequestDenied)
-                return
-            # QUrl extraction failed, serve HTML that reports URL via JavaScript
-            logging.info('SSO scheme handler without a readable address, serving JS title probe')
-            html = (
-                b'<html><head><script>'
-                b'document.title = window.location.href;'
-                b'</script></head>'
-                b'<body>Completing SSO login...</body></html>'
-            )
-            buf = QBuffer(request)
-            buf.setData(html)
-            buf.open(QBuffer.OpenModeFlag.ReadOnly)
-            request.reply(b'text/html', buf)
-
+    from moodle_dl.gui.web_login_view import WebLoginView
 except ImportError:
-    _SSOInterceptPage = None
-    _SSOSchemeHandler = None
-
+    WebLoginView = None
 
 _LETTERS_WITH_WELCOME = 90
 _LETTERS_WITH_MUCH_ROOM = 125
@@ -147,10 +60,7 @@ class LoginPage(QWidget):
         self.config = config
         self.opts = opts
         self._workers = WorkerSlot(self)
-        self._sso_profile = None
-        self._sso_page = None
-        self._sso_scheme_handler = None
-        self._sso_token_received = False
+        self._web_view: QWidget | None = None
 
         self._setup_ui()
 
@@ -322,9 +232,8 @@ class LoginPage(QWidget):
         self.browser_message = Message()
         row.addWidget(self.browser_message, 1)
         layout.addLayout(row)
-        self._sso_webview = None
-        self._sso_webview_container = QVBoxLayout()
-        layout.addLayout(self._sso_webview_container, 1)
+        self._place_of_the_web_view = QVBoxLayout()
+        layout.addLayout(self._place_of_the_web_view, 1)
         return view
 
     def _choose_method(self, method: str) -> None:
@@ -428,6 +337,7 @@ class LoginPage(QWidget):
                 'connection_failed': self._on_connection_failed,
                 'apps_refused': self._on_apps_refused,
                 'moodle_has_problem': self._on_moodle_has_problem,
+                'encryption_missing': self._on_encryption_missing,
                 'login_failed': self._on_worker_login_failed,
                 'error_occurred': self._on_worker_login_failed,
             },
@@ -461,26 +371,32 @@ class LoginPage(QWidget):
         )
 
     def _on_connection_failed(self, error_msg: str) -> None:
-        self._end_failed_login(
-            self.tr('Moodle can not be reached. Check the address and your internet connection.\n{}').format(error_msg),
-            self.url_input,
-        )
+        self._end_failed_login(self._text_of_failed_connection(error_msg), self.url_input)
 
     def _on_apps_refused(self, error_msg: str) -> None:
-        self._end_failed_login(
-            self.tr('This address does not answer like a Moodle that allows apps. Check the address.\n{}').format(
-                error_msg
-            ),
-            self.url_input,
-        )
+        self._end_failed_login(self._text_of_refused_apps(error_msg), self.url_input)
 
     def _on_moodle_has_problem(self, error_msg: str) -> None:
-        self._end_failed_login(
-            self.tr('Moodle has a problem at the moment. Try again later.\n{}').format(error_msg), self.login_btn
-        )
+        self._end_failed_login(self._text_of_problem_of_moodle(error_msg), self.login_btn)
+
+    def _on_encryption_missing(self) -> None:
+        self._end_failed_login(explain_missing_encryption(), self.url_input)
 
     def _on_worker_login_failed(self, error_msg: str) -> None:
         self._end_failed_login(self.tr('The login did not work: {}').format(error_msg), self.password_input)
+
+    def _text_of_failed_connection(self, error_msg: str) -> str:
+        return self.tr('Moodle can not be reached. Check the address and your internet connection.\n{}').format(
+            error_msg
+        )
+
+    def _text_of_refused_apps(self, error_msg: str) -> str:
+        return self.tr('This address does not answer like a Moodle that allows apps. Check the address.\n{}').format(
+            error_msg
+        )
+
+    def _text_of_problem_of_moodle(self, error_msg: str) -> str:
+        return self.tr('Moodle has a problem at the moment. Try again later.\n{}').format(error_msg)
 
     def _end_failed_login(self, text: str, field_to_correct: QWidget) -> None:
         self._show_running_login(False)
@@ -518,123 +434,94 @@ class LoginPage(QWidget):
 
     # --- SSO ---
 
-    def _on_sso_load_finished(self, ok: bool) -> None:
-        """Handle page load completion. Avoids overwriting status after token receipt."""
-        logging.debug('SSO loadFinished: ok=%s, token_received=%s', ok, self._sso_token_received)
-        if self._sso_token_received:
-            return  # Don't overwrite "Token received, verifying..." status
-        if ok:
-            # If this is our scheme handler page, try JS extraction
-            if self._sso_page is not None:
-                self._sso_page.runJavaScript(
-                    "window.location.href",
-                    self._on_js_location_result,
-                )
-            self._explain_browser()
-        else:
-            self.browser_message.show_text(
-                self.tr(
-                    'The page did not load, or this Moodle does not offer this way. If the login does not appear,'
-                    ' go back, check the address or choose user name and password.'
-                ),
-                'warning',
+    def _on_sso_open_clicked(self) -> None:
+        # Enter in a field does not look at the disabled button.
+        if not self.sso_open_btn.isEnabled():
+            return
+        moodle_url = self._read_address()
+        if moodle_url is None:
+            return
+        if WebLoginView is None:
+            self.sso_status.show_text(
+                self.tr('This way needs PySide6-WebEngine, which is not installed. Install it, or choose another way.'),
+                'error',
             )
+            logging.warning('PySide6-WebEngine not available for SSO')
+            return
+
+        self.sso_status.clear()
+        self._show_opening_browser(True)
+        self._workers.start(
+            StartWebLoginWorker(self.config, self.opts, moodle_url),
+            {
+                'web_login_started': self._open_browser,
+                'connection_failed': lambda error: self._end_failed_opening(self._text_of_failed_connection(error)),
+                'apps_refused': lambda error: self._end_failed_opening(self._text_of_refused_apps(error)),
+                'moodle_has_problem': lambda error: self._end_failed_opening(self._text_of_problem_of_moodle(error)),
+                'encryption_missing': lambda: self._end_failed_opening(explain_missing_encryption()),
+                'login_failed': self._on_opening_failed,
+                'error_occurred': self._on_opening_failed,
+            },
+        )
+
+    def _show_opening_browser(self, is_opening: bool) -> None:
+        "The other ways wait, because only one worker runs at a time."
+        self.sso_open_btn.setEnabled(not is_opening)
+        self.sso_open_btn.setText(self.tr('Opening...') if is_opening else self.tr('Open the login page'))
+        for card in self.login_methods.values():
+            card.setEnabled(not is_opening)
+        if is_opening:
+            self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+        else:
+            self.unsetCursor()
+
+    def _on_opening_failed(self, error_msg: str) -> None:
+        self._end_failed_opening(self.tr('The login did not work: {}').format(error_msg))
+
+    def _end_failed_opening(self, text: str) -> None:
+        self._show_opening_browser(False)
+        self._show_error(self.sso_status, text, self.url_input)
+        self.login_failed.emit(text)
+
+    def _open_browser(self, web_login: WebLogin) -> None:
+        self._show_opening_browser(False)
+        self._close_web_view()
+        view = WebLoginView(web_login, self.opts.skip_cert_verify)
+        view.set_accessible_name(self.tr('Login page of your university'))
+        view.answer_received.connect(self._on_answer_received)
+        view.page_shown.connect(self._explain_browser)
+        view.login_not_offered.connect(self._on_login_not_offered)
+        view.unencrypted_page_refused.connect(self._on_unencrypted_page_refused)
+        self._web_view = view
+        self._place_of_the_web_view.addWidget(view)
+        self.browser_message.show_text(self.tr('The login page is loading...'), 'info')
+        self._views.setCurrentIndex(1)
+        view.setFocus()
+        view.open()
 
     def _explain_browser(self) -> None:
         self.browser_message.show_text(
             self.tr('Log in on the page of your university. Moodle-DL continues by itself.'), 'info'
         )
 
-    def _on_sso_open_clicked(self) -> None:
-        """Open the SSO login page in an embedded browser."""
-        moodle_url = self._read_address()
-        if moodle_url is None:
-            return
-
-        self._sso_moodle_url = moodle_url
-        self._sso_token_received = False
-        passport = secrets.token_hex(16)
-        sso_url = (
-            f'{moodle_url.url_base}admin/tool/mobile/launch.php'
-            f'?service=moodle_mobile_app&passport={passport}&urlscheme=moodledl'
+    def _on_login_not_offered(self) -> None:
+        self.browser_message.show_text(
+            self.tr(
+                'The page did not load, or this Moodle does not offer this way. If the login does not appear,'
+                ' go back, check the address or choose user name and password.'
+            ),
+            'warning',
         )
-        logging.debug('Opening the SSO login of %s', describe_address(moodle_url.url_base))
 
-        self.sso_open_btn.setEnabled(False)
-        self.sso_open_btn.setText(self.tr('Opening...'))
-        self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+    def _on_unencrypted_page_refused(self) -> None:
+        self.browser_message.show_text(explain_missing_encryption(), 'error')
 
-        try:
-            from PySide6.QtWebEngineCore import QWebEngineProfile
-            from PySide6.QtWebEngineWidgets import QWebEngineView
-
-            if _SSOInterceptPage is None:
-                raise ImportError('_SSOInterceptPage not available')
-
-            self._cleanup_sso_webview()
-
-            self._sso_profile = QWebEngineProfile('moodledl_sso', self)
-
-            self._sso_scheme_handler = _SSOSchemeHandler(self._sso_profile)
-            self._sso_scheme_handler.token_received.connect(self._on_sso_token_received)
-            self._sso_profile.installUrlSchemeHandler(b"moodledl", self._sso_scheme_handler)
-
-            self._sso_page = _SSOInterceptPage(self._sso_profile, self)
-            self._sso_page.token_received.connect(self._on_sso_token_received)
-
-            self._sso_webview = QWebEngineView()
-            self._sso_webview.setPage(self._sso_page)
-            self._sso_webview.setAccessibleName(self.tr('Login page of your university'))
-            self._sso_webview_container.addWidget(self._sso_webview)
-
-            self.sso_status.clear()
-            self._views.setCurrentIndex(1)
-            self._sso_webview.setFocus()
-            self.browser_message.show_text(self.tr('The login page is loading...'), 'info')
-            # Connect loadFinished AFTER setUrl to skip the about:blank signal
-            self._sso_webview.setUrl(QUrl(sso_url))
-            self._sso_page.loadFinished.connect(self._on_sso_load_finished)
-            self._sso_page.titleChanged.connect(self._on_sso_title_changed)
-
-        except ImportError:
-            self.sso_status.show_text(
-                self.tr('This way needs PySide6-WebEngine, which is not installed. Install it, or choose another way.'),
-                'error',
-            )
-            logging.warning('PySide6-WebEngine not available for SSO')
-        finally:
-            self.sso_open_btn.setEnabled(True)
-            self.sso_open_btn.setText(self.tr('Open the login page'))
-            self.unsetCursor()
-
-    def _on_sso_title_changed(self, title: str) -> None:
-        """Check page title for SSO token data."""
-        if title and 'token=' in title:
-            logging.info('SSO answer received through the page title')
-            self._on_sso_token_received(title)
-
-    def _on_js_location_result(self, href) -> None:
-        """Handle JavaScript location.href result for SSO token extraction."""
-        if self._sso_token_received or not href:
-            return
-        href = str(href)
-        if 'token=' in href:
-            logging.info('SSO answer received through JavaScript')
-            self._on_sso_token_received(href)
-
-    def _on_sso_token_received(self, callback_url: str) -> None:
-        """Process a received SSO callback URL."""
-        if self._sso_token_received:
-            return
-        if not callback_url or 'token=' not in callback_url:
-            logging.warning('SSO answer received, but it contains no token')
-            return
-        self._sso_token_received = True
+    def _on_answer_received(self, answer: str) -> None:
         self.browser_message.show_text(self.tr('Logged in. Moodle-DL checks the answer...'), 'info')
         # The tokens are about to be saved, so there is no way back any more.
         self.sso_back_btn.setEnabled(False)
         self._workers.start(
-            SSOTokenWorker(self.config, self.opts, self._sso_moodle_url, callback_url),
+            SSOTokenWorker(self.config, self.opts, self._web_view.web_login, answer),
             {
                 'login_successful': self._on_sso_login_success,
                 'login_failed': self._on_sso_login_failed,
@@ -643,59 +530,20 @@ class LoginPage(QWidget):
         )
 
     def _leave_browser(self) -> None:
-        self._cleanup_sso_webview()
+        self._close_web_view()
         self._views.setCurrentIndex(0)
         self.sso_back_btn.setEnabled(True)
 
     def cleanup(self) -> None:
         """Public cleanup method. Call before the application exits."""
-        self._cleanup_sso_webview()
+        self._close_web_view()
 
-    def _cleanup_sso_webview(self) -> None:
-        """Remove and clean up the SSO web view, page, handler, and profile.
-
-        Destruction order matters: the page must be deleted before the profile,
-        otherwise Qt emits "Release of profile requested but WebEnginePage
-        still not deleted."
-        """
-        from PySide6.QtWidgets import QApplication
-
-        if self._sso_page is not None:
-            try:
-                self._sso_page.loadFinished.disconnect()
-                self._sso_page.titleChanged.disconnect()
-                self._sso_page.token_received.disconnect()
-            except RuntimeError:
-                pass
-
-        if self._sso_scheme_handler is not None:
-            try:
-                self._sso_scheme_handler.token_received.disconnect()
-            except RuntimeError:
-                pass
-
-        if self._sso_webview is not None:
-            self._sso_webview_container.removeWidget(self._sso_webview)
-            self._sso_webview.setPage(None)
-            self._sso_webview.deleteLater()
-            self._sso_webview = None
-
-        if self._sso_page is not None:
-            self._sso_page.deleteLater()
-            self._sso_page = None
-
-        if self._sso_scheme_handler is not None and self._sso_profile is not None:
-            self._sso_profile.removeUrlSchemeHandler(self._sso_scheme_handler)
-
-        if self._sso_scheme_handler is not None:
-            self._sso_scheme_handler.deleteLater()
-            self._sso_scheme_handler = None
-
-        if self._sso_profile is not None:
-            self._sso_profile.deleteLater()
-            self._sso_profile = None
-
-        QApplication.processEvents()
+    def _close_web_view(self) -> None:
+        if self._web_view is None:
+            return
+        self._place_of_the_web_view.removeWidget(self._web_view)
+        self._web_view.close_pages()
+        self._web_view = None
 
     def _on_sso_login_success(self) -> None:
         self._leave_browser()
