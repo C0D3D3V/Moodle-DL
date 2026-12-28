@@ -23,6 +23,14 @@
         <translation>Speichern</translation>
     </message>
     <message>
+        <source>Also send error reports</source>
+        <translation>Auch Fehlerberichte senden</translation>
+    </message>
+    <message>
+        <source>Files that could not be downloaded, and errors that stop a run, with the reason and what you can do.</source>
+        <translation>Dateien, die nicht heruntergeladen werden konnten, und Fehler, die einen Lauf beenden, mit dem Grund und dem, was du tun kannst.</translation>
+    </message>
+    <message>
         <source>Fill in first: {}</source>
         <translation>Fülle zuerst aus: {}</translation>
     </message>
@@ -696,6 +704,37 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
 </context>
 <context>
+    <name>LengthPanel</name>
+    <message>
+        <source>How long the messages are, in all channels.</source>
+        <translation>Wie lang die Nachrichten sind, in allen Kanälen.</translation>
+    </message>
+    <message>
+        <source>Name every file</source>
+        <translation>Jede Datei nennen</translation>
+    </message>
+    <message>
+        <source>If this is off, a long list ends with &quot;and 12 more&quot;, and each run sends one message about new files. If it is on, a first run can send many messages or a very long mail.</source>
+        <translation>Ohne Haken endet eine lange Liste mit &quot;und 12 weitere&quot;, und jeder Lauf sendet eine Nachricht über neue Dateien. Mit Haken kann ein erster Lauf viele Nachrichten oder eine sehr lange Mail senden.</translation>
+    </message>
+    <message>
+        <source>Always send whole texts</source>
+        <translation>Texte immer ganz senden</translation>
+    </message>
+    <message>
+        <source>If this is off, the text of a post or page comes along only if it is the only news, and a long text is cut.</source>
+        <translation>Ohne Haken kommt der Text eines Beitrags oder einer Seite nur mit, wenn er die einzige Neuigkeit ist, und ein langer Text wird gekürzt.</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Saved. It applies from the next message on.</source>
+        <translation>Gespeichert. Es gilt ab der nächsten Nachricht.</translation>
+    </message>
+</context>
+<context>
     <name>LoginPage</name>
     <message>
         <source>Log in to Moodle</source>
@@ -828,6 +867,18 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 {}</translation>
     </message>
     <message>
+        <source>This address does not answer like a Moodle that allows apps. Check the address.
+{}</source>
+        <translation>Unter dieser Adresse antwortet kein Moodle, das Apps erlaubt. Prüfe die Adresse.
+{}</translation>
+    </message>
+    <message>
+        <source>Moodle has a problem at the moment. Try again later.
+{}</source>
+        <translation>Moodle hat gerade ein Problem. Versuche es später noch einmal.
+{}</translation>
+    </message>
+    <message>
         <source>Enter a token.</source>
         <translation>Gib ein Token ein.</translation>
     </message>
@@ -878,10 +929,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 </context>
 <context>
     <name>MailPanel</name>
-    <message>
-        <source>Also send error reports</source>
-        <translation>Auch Fehlerberichte senden</translation>
-    </message>
     <message>
         <source>Sender</source>
         <translation>Absender</translation>
@@ -1020,10 +1067,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Moodle-DL kann dir eine Nachricht senden, wenn es etwas Neues gefunden hat.</translation>
     </message>
     <message>
-        <source>Channels</source>
-        <translation>Kanäle</translation>
-    </message>
-    <message>
         <source>Telegram</source>
         <translation>Telegram</translation>
     </message>
@@ -1034,6 +1077,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>off</source>
         <translation>aus</translation>
+    </message>
+    <message>
+        <source>Channels and length</source>
+        <translation>Kanäle und Länge</translation>
     </message>
     <message>
         <source>Discord</source>
@@ -1050,6 +1097,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>XMPP</source>
         <translation>XMPP</translation>
+    </message>
+    <message>
+        <source>Length of messages</source>
+        <translation>Länge der Nachrichten</translation>
     </message>
 </context>
 <context>
@@ -1157,14 +1208,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>System default</source>
         <translation>Systemstandard</translation>
-    </message>
-    <message>
-        <source>Language of the program</source>
-        <translation>Sprache des Programms</translation>
-    </message>
-    <message>
-        <source>Changes after a restart.</source>
-        <translation>Ändert sich nach einem Neustart.</translation>
     </message>
     <message>
         <source>Folders</source>
@@ -1293,6 +1336,14 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Browse...</source>
         <translation>Durchsuchen...</translation>
+    </message>
+    <message>
+        <source>Language of the program and of notifications</source>
+        <translation>Sprache des Programms und der Benachrichtigungen</translation>
+    </message>
+    <message>
+        <source>The program changes after a restart, notifications at once.</source>
+        <translation>Das Programm ändert sich nach einem Neustart, Benachrichtigungen sofort.</translation>
     </message>
     <message>
         <source>Choose the download folder</source>
@@ -1518,10 +1569,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 <context>
     <name>TelegramPanel</name>
     <message>
-        <source>Also send error reports</source>
-        <translation>Auch Fehlerberichte senden</translation>
-    </message>
-    <message>
         <source>Bot token</source>
         <translation>Bot-Token</translation>
     </message>
@@ -1540,10 +1587,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 </context>
 <context>
     <name>XmppPanel</name>
-    <message>
-        <source>Also send error reports</source>
-        <translation>Auch Fehlerberichte senden</translation>
-    </message>
     <message>
         <source>Address of the sender (JID)</source>
         <translation>Adresse des Absenders (JID)</translation>

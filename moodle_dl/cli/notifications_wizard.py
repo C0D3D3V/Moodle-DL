@@ -2,15 +2,9 @@ from getpass import getpass
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
-from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
-from moodle_dl.notifications.mail.mail_formater import create_full_welcome_mail
-from moodle_dl.notifications.mail.mail_shooter import MailShooter
-from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
-from moodle_dl.notifications.telegram.telegram_shooter import (
-    RequestRejectedError,
-    TelegramShooter,
-)
-from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
+from moodle_dl.language import language_of_environment
+from moodle_dl.notifications import send_test_message
+from moodle_dl.notifications.telegram.telegram_shooter import RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import Cutie
 
@@ -31,6 +25,28 @@ class NotificationsWizard:
         for service in services:
             service()
 
+    def _is_test_message_delivered(self, channel: str, channel_config: dict) -> bool:
+        print('Sending a test message...')
+        try:
+            send_test_message(self.config, channel, channel_config)
+        except (OSError, RuntimeError, ValueError, RequestRejectedError) as error:
+            print(f'Error while sending the test message: {describe_error(error)}')
+            return False
+        input(
+            'Please check if you received the test message.'
+            + ' If yes, confirm with Return.\nIf not, exit'
+            + ' this program ([CTRL]+[C]) and try again later.'
+        )
+        return True
+
+    def _save(self, channel: str, channel_config: dict) -> None:
+        answer = ''
+        while answer not in ['y', 'n']:
+            answer = input('Do you want to also get error reports there? [y/n]   ')
+        self.config.update_notification_config(channel, {**channel_config, 'send_error_msg': answer == 'y'})
+        # The runs of cron do not know it, and the messages shall come in the language of the test message.
+        self.config.remember_system_language(language_of_environment())
+
     def interactively_configure_mail(self) -> None:
         "Guides the user through the configuration of the mail notification."
 
@@ -41,8 +57,7 @@ class NotificationsWizard:
         else:
             print('[The following Inputs are not validated!]')
 
-            config_valid = False
-            while not config_valid:
+            while True:
                 sender = input('E-Mail-Address of the Sender:   ')
                 server_host = input('Host of the SMTP-Server:   ')
                 server_port = input('Port of the SMTP-Server [STARTTLS, default 587]:   ')
@@ -52,28 +67,6 @@ class NotificationsWizard:
                 username = input('Username for the SMTP-Server:   ')
                 password = getpass('Password for the SMTP-Server [no output]:   ')
                 target = input('E-Mail-Address of the Target:   ')
-
-                print('Testing Mail-Config...')
-                welcome_content = create_full_welcome_mail()
-                mail_shooter = MailShooter(sender, server_host, int(server_port), username, password)
-                try:
-                    mail_shooter.send(target, 'Hey!', welcome_content[0], welcome_content[1])
-                except OSError as e:
-                    print(f'Error while sending the test mail: {describe_error(e)}')
-                    continue
-                else:
-                    input(
-                        'Please check if you received the Welcome-Mail.'
-                        + ' If yes, confirm with Return.\nIf not, exit'
-                        + ' this program ([CTRL]+[C]) and try again later.'
-                    )
-                    config_valid = True
-
-                raw_send_error_msg = ''
-                while raw_send_error_msg not in ['y', 'n']:
-                    raw_send_error_msg = input('Do you want to also get error reports sent by mail? [y/n]   ')
-                do_send_error_msg = raw_send_error_msg == 'y'
-
                 mail_cfg = {
                     'sender': sender,
                     'server_host': server_host,
@@ -81,10 +74,10 @@ class NotificationsWizard:
                     'username': username,
                     'password': password,
                     'target': target,
-                    'send_error_msg': do_send_error_msg,
                 }
-
-                self.config.update_notification_config('mail', mail_cfg)
+                if self._is_test_message_delivered('mail', mail_cfg):
+                    self._save('mail', mail_cfg)
+                    break
 
     def interactively_configure_telegram(self) -> None:
         "Guides the user through the configuration of the telegram notification."
@@ -99,41 +92,14 @@ class NotificationsWizard:
                 'Open the following link for help in setting up telegram notifications:'
                 + ' https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/telegram.md'
             )
-            config_valid = False
-            while not config_valid:
-                telegram_token = input('Telegram Token:    ')
-                telegram_chatID = input('Telegram Chat ID:   ')
-
-                print('Testing Telegram-Config...')
-
-                try:
-                    telegram_shooter = TelegramShooter(telegram_token, telegram_chatID)
-                    telegram_shooter.send('This is a test message from moodle-dl!')
-                except (ConnectionError, RuntimeError, RequestRejectedError) as e:
-                    print(f'Error while sending the test message: {describe_error(e)}')
-                    continue
-
-                else:
-                    input(
-                        'Please check if you received the Testmessage.'
-                        + ' If yes, confirm with Return.\nIf not, exit'
-                        + ' this program ([CTRL]+[C]) and try again later.'
-                    )
-                    config_valid = True
-
-                raw_send_error_msg = ''
-                while raw_send_error_msg not in ['y', 'n']:
-                    raw_send_error_msg = input('Do you want to also get error reports sent in telegram? [y/n]   ')
-
-                do_send_error_msg = raw_send_error_msg == 'y'
-
+            while True:
                 telegram_cfg = {
-                    'token': telegram_token,
-                    'chat_id': telegram_chatID,
-                    'send_error_msg': do_send_error_msg,
+                    'token': input('Telegram Token:    '),
+                    'chat_id': input('Telegram Chat ID:   '),
                 }
-
-                self.config.update_notification_config('telegram', telegram_cfg)
+                if self._is_test_message_delivered('telegram', telegram_cfg):
+                    self._save('telegram', telegram_cfg)
+                    break
 
     def interactively_configure_discord(self) -> None:
         "Guides the user through the configuration of the discord notification."
@@ -144,33 +110,12 @@ class NotificationsWizard:
             self.config.remove_property('discord')
         else:
             print('[The following Inputs are not validated!]')
-            config_valid = False
-            while not config_valid:
-                webhook_urls = input('Discord webhook URLs separated by commas: ')
-                webhook_urls = webhook_urls.split(',')
-                webhook_urls = [webhook_url.strip() for webhook_url in webhook_urls]
-
-                print('Testing Dicord-Config...')
-
-                try:
-                    for webhook_url in webhook_urls:
-                        DiscordShooter(webhook_url).send_msg('This is a test message from moodle-dl!')
-
-                except (ConnectionError, RuntimeError, RequestRejectedError) as e:
-                    print(f'Error while sending the test message: {describe_error(e)}')
-                    continue
-
-                else:
-                    input(
-                        'Please check if you received the Testmessage.'
-                        + ' If yes, confirm with Return.\nIf not, exit'
-                        + ' this program ([CTRL]+[C]) and try again later.'
-                    )
-                    config_valid = True
-
-                discord_cfg = {'webhook_urls': webhook_urls}
-
-                self.config.update_notification_config('discord', discord_cfg)
+            while True:
+                webhook_urls = input('Discord webhook URLs separated by commas: ').split(',')
+                discord_cfg = {'webhook_urls': [webhook_url.strip() for webhook_url in webhook_urls]}
+                if self._is_test_message_delivered('discord', discord_cfg):
+                    self._save('discord', discord_cfg)
+                    break
 
     def interactively_configure_ntfy(self) -> None:
         "Guides the user through the configuration of the ntfy notification."
@@ -181,35 +126,15 @@ class NotificationsWizard:
             self.config.remove_property('ntfy')
         else:
             print('[The following Inputs are not validated!]')
-            config_valid = False
-            while not config_valid:
+            while True:
                 topic = input('ntfy topic: ')
-                do_ntfy_server = Cutie.prompt_yes_or_no('Do you want to set a custom ntfy server?')
-                server = None
-                if do_ntfy_server:
+                server = ''
+                if Cutie.prompt_yes_or_no('Do you want to set a custom ntfy server?'):
                     server = input('ntfy server: ')
-
-                print('Testing server-Config...')
-
-                try:
-                    ntfy_shooter = NtfyShooter(topic=topic, server=server)
-                    ntfy_shooter.send(title='', message='This is a test message from moodle-dl!')
-
-                except (ConnectionError, RuntimeError) as e:
-                    print(f'Error while sending the test message: {describe_error(e)}')
-                    continue
-
-                else:
-                    input(
-                        'Please check if you received the Testmessage.'
-                        + ' If yes, confirm with Return.\nIf not, exit'
-                        + ' this program ([CTRL]+[C]) and try again later.'
-                    )
-                    config_valid = True
-
-                ntfy_cfg = {'topic': topic, 'server': server or ''}
-
-                self.config.update_notification_config('ntfy', ntfy_cfg)
+                ntfy_cfg = {'topic': topic, 'server': server}
+                if self._is_test_message_delivered('ntfy', ntfy_cfg):
+                    self._save('ntfy', ntfy_cfg)
+                    break
 
     def interactively_configure_xmpp(self) -> None:
         "Guides the user through the configuration of the xmpp notification."
@@ -220,43 +145,12 @@ class NotificationsWizard:
             self.config.remove_property('xmpp')
         else:
             print('[The following Inputs are not validated!]')
-            config_valid = False
-            while not config_valid:
-                sender = input('JID of the Sender:   ')
-                password = getpass('Password for the Sender [no output]:   ')
-                target = input('JID of the Target:   ')
-                print('Testing XMPP-Config...')
-
-                try:
-                    xmpp_shooter = XmppShooter(sender, password, target)
-                    xmpp_shooter.send('This is a test message from moodle-dl!')
-                except (
-                    ConnectionError,
-                    OSError,
-                    RuntimeError,
-                ) as e:
-                    print(f'Error while sending the test message: {describe_error(e)}')
-                    continue
-
-                else:
-                    input(
-                        'Please check if you received the Testmessage.'
-                        + ' If yes, confirm with Return.\nIf not, exit'
-                        + ' this program ([CTRL]+[C]) and try again later.'
-                    )
-                    config_valid = True
-
-                raw_send_error_msg = ''
-                while raw_send_error_msg not in ['y', 'n']:
-                    raw_send_error_msg = input('Do you want to also get error reports sent in xmpp? [y/n]   ')
-
-                do_send_error_msg = raw_send_error_msg == 'y'
-
+            while True:
                 xmpp_cfg = {
-                    'sender': sender,
-                    'password': password,
-                    'target': target,
-                    'send_error_msg': do_send_error_msg,
+                    'sender': input('JID of the Sender:   '),
+                    'password': getpass('Password for the Sender [no output]:   '),
+                    'target': input('JID of the Target:   '),
                 }
-
-                self.config.update_notification_config('xmpp', xmpp_cfg)
+                if self._is_test_message_delivered('xmpp', xmpp_cfg):
+                    self._save('xmpp', xmpp_cfg)
+                    break

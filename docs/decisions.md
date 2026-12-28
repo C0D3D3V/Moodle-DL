@@ -4,6 +4,30 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-28: Notifications are short, in the language of the user, and have their words in one place
+
+The subject names the courses and the count. A run sends one message about new files, with "and 12 more" at the end of a long list, and
+the text of a post only if the post is the only news. Pictures, attachments and links of the post do not count as other news. Two options bring back
+complete lists and texts. Discord and ntfy report problems too, but channels that were set up before stay as they were. The maintainer chose
+the texts. This rules out own words in the formatter of a channel.
+
+Texts outside the GUI use gettext and not the Qt catalogs, because the core must work without Qt. Runs of cron do not know the language of
+the user, so the GUI and the wizard save the language they used in `config.json`. This is an exception to the rule that no run
+writes `config.json` by itself: the GUI writes it at its start, but only if the language changed.
+
+A message that Discord refuses is an error like in every other channel, so the changes stay pending. If a chat takes no more messages at the
+moment, Moodle-DL waits as long as it is told, up to a minute each time and ten minutes in all, because complete lists need many messages.
+
+Texts of Moodle are read up to 300,000 characters, also with the option for whole texts, and every pattern on them has to take linear time: a
+long or odd text must not hold up a run.
+
+The kind of a failure comes from the class, the status and the code of the exception (`failures.py`). So an HTTP status and a missing web
+service are `ConnectionError` in both ways to call Moodle, and never a `RequestRejectedError`, which means that Moodle itself refused the call.
+
+The text of a message is read from the saved file. Descriptions are saved as Markdown, and html2text does not mark which signs are its own. So a
+marker, a link or an escape is only removed where it has the exact form that html2text writes, and everything unclear stays: asterisks around a
+few letters are better than a formula that is wrong. This rules out general patterns for Markdown.
+
 ## 2026-12-28: A normal sync compares each listed forum discussion with the archive
 
 Moodle lists pinned discussions first, then starred ones, then the others by their last post or their start, if that is later.

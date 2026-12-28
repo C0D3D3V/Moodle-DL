@@ -23,6 +23,7 @@ jobs:
       - run: uv sync --all-extras
       - run: uv run lint-imports
       - run: uv run python scripts/check_style.py
+      - run: uv run python scripts/core_translations.py
 
   core-and-cli:
     name: Core and CLI (${{ matrix.os }}, Python ${{ matrix.python }})
@@ -132,6 +133,9 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync
+      # The tests open a connection per request. macOS has 16384 ports for them, and blocks each used one for 30 seconds
+      # (twice the msl, in milliseconds).
+      - run: sudo sysctl -w net.inet.ip.portrange.first=16384 net.inet.ip.portrange.hifirst=16384 net.inet.tcp.msl=1000
       - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }}
       - run: uv sync --all-extras
         if: ${{ !cancelled() }}

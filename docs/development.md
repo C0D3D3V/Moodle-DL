@@ -38,7 +38,8 @@ uv run python scripts/ci.py --fix     # format and autofix first
 ```
 
 The gates: `ruff check`, `ruff format --check`, `lint-imports` (layers), `check_style.py` (writing
-style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`. They run at the same time,
+style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`, and
+`core_translations.py` (texts outside the GUI). They run at the same time,
 and the output of each gate is printed as one block, always in this order. `--fix` formats and fixes first,
 before the gates start. The tests without GUI are spread over at most 5 worker processes (pytest-xdist), so that
 gates in several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer. The GUI tests
@@ -110,7 +111,15 @@ The login steps are in the `moodle-check` skill in `.claude/skills/`.
 
 ## 6. Translations
 
-GUI strings go through `self.tr(...)`. After changing them run `uv run python scripts/update_translations.py`,
+There are two sets of catalogs, because the core works without Qt.
+
+**Texts outside the GUI** (the notifications, later the command line) go through gettext: `translations.gettext('...')`, `ngettext` for a number,
+`pgettext` for a short text that needs a context, and `N_('...')` for a text that is translated later. The language comes from
+`ConfigHelper.get_language()`, the catalog from `moodle_dl.language.load_translations()`. After a change run
+`uv run python scripts/core_translations.py --update`, translate the empty entries in `moodle_dl/locale/<lang>/LC_MESSAGES/moodle_dl.po` (with
+Poedit or by hand), run it again and commit `.po` and `.mo`. Without `--update`, the script only checks, as in CI.
+
+**Strings of the GUI** go through `self.tr(...)`. After changing them run `uv run python scripts/update_translations.py`,
 translate the new entries in `moodle_dl/gui/i18n/moodledl_<lang>.ts` and commit `.ts` and `.qm`.
 Details: [../moodle_dl/gui/i18n/README.md](../moodle_dl/gui/i18n/README.md).
 
@@ -143,6 +152,7 @@ without the picture. `tests/gui/test_gui_pictures.py` compares the script, the l
 
 | Asset | Author and source | Licence |
 |---|---|---|
+| the program icon in `moodle_dl/gui/app_icon/` and the picture of the mail header in `moodle_dl/notifications/mail/` | Moodle-DL contributors, own drawings (SVG); `scripts/make_app_icon.py` makes the PNG files | GPL-3.0, like Moodle-DL |
 | the pictures in `uploads.json` | Moodle-DL contributors, made by `scripts/make_gui_pictures.py`; all courses, files and names in them are invented | GPL-3.0, like Moodle-DL |
 | icons in these pictures | [Lucide](https://lucide.dev), see `moodle_dl/gui/icons/LICENSE` | ISC |
 

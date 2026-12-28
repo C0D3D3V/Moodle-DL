@@ -4,17 +4,18 @@ from moodle_dl.notifications.discord.discord_service import DiscordService
 from moodle_dl.notifications.mail.mail_service import MailService
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.notifications.ntfy.ntfy_service import NtfyService
+from moodle_dl.notifications.remote_service import RemoteNotificationService
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
 from moodle_dl.notifications.xmpp.xmpp_service import XmppService
 
-__all__ = ['ConsoleService', 'MailService', 'TelegramService', 'DiscordService', 'NtfyService', 'XmppService']
-
-REMOTE_SERVICES = [
-    Class
-    for name, Class in globals().items()
-    if name.endswith('Service') and name not in ['ConsoleService', 'NotificationService']
+REMOTE_SERVICES: list[type[RemoteNotificationService]] = [
+    DiscordService,
+    MailService,
+    NtfyService,
+    TelegramService,
+    XmppService,
 ]
-ALL_SERVICES = [ConsoleService] + REMOTE_SERVICES
+ALL_SERVICES: list[type[NotificationService]] = [ConsoleService, *REMOTE_SERVICES]
 
 
 def get_remote_notify_services(config: ConfigHelper) -> list[NotificationService]:
@@ -29,3 +30,22 @@ def get_all_notify_services(config: ConfigHelper) -> list[NotificationService]:
     for service in ALL_SERVICES:
         result_list.append(service(config))
     return result_list
+
+
+def get_service_class(channel: str) -> type[RemoteNotificationService]:
+    "@param channel: The key of the channel in config.json"
+    for service_class in REMOTE_SERVICES:
+        if service_class.CHANNEL == channel:
+            return service_class
+    raise ValueError(f'There is no notification channel {channel!r}')
+
+
+def send_test_message(config: ConfigHelper, channel: str, channel_config: dict) -> None:
+    """
+    Send a message with settings that may not be saved yet. Raises an error if it does not arrive.
+    @param channel: The key of the channel in config.json
+    """
+    service = get_service_class(channel)(config, channel_config)
+    if not service.is_configured():
+        raise ValueError(f'The settings of the channel {channel!r} are not complete')
+    service.send_test_message()

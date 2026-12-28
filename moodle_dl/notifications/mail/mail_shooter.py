@@ -1,6 +1,13 @@
-import os
 import smtplib
 from email.message import EmailMessage
+from email.utils import formataddr, formatdate, parseaddr
+from pathlib import Path
+
+from moodle_dl.notifications.remote_service import MessageTooLargeError
+
+_TOO_LARGE = 552
+# RFC 3463. Some servers send it with another status.
+_EXTENDED_CODE_OF_TOO_LARGE = b'5.3.4'
 
 
 class MailShooter:
@@ -15,32 +22,42 @@ class MailShooter:
         self.username = username
         self.password = password
 
-    def send(self, target: str, subject: str, html_content_with_cids: str, inline_png_cids_filenames: {str: str}):
+    def send(self, target: str, subject: str, plain_text: str, html_text: str, pictures: dict[str, str]):
         """
-        Sends an email
-        @params: All parameters required for sending
+        Send a mail. Raise MessageTooLargeError if the server takes only smaller ones.
+        @param pictures: The PNG file in this folder for each content id in the HTML
         """
         msg = EmailMessage()
         msg['Subject'] = subject
-        msg['From'] = self.sender
+        msg['From'] = self._sender_with_name()
         msg['To'] = target
-        msg['Content-Type'] = 'text/html; charset="UTF-8"'
+        msg['Date'] = formatdate(localtime=True)
+        # Nobody wants an out of office reply to it.
+        msg['Auto-Submitted'] = 'auto-generated'
+        msg.set_content(plain_text)
+        msg.add_alternative(html_text, subtype='html')
 
-        msg.set_content('')
-
-        msg.add_alternative(html_content_with_cids, subtype='html')
-
-        # Adds the header images to the email
-        for png_cid in inline_png_cids_filenames:
-            full_path_to_png = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), inline_png_cids_filenames[png_cid])
-            )
-            with open(full_path_to_png, 'rb') as png_file:
-                file_contents = png_file.read()
-                msg.get_payload()[1].add_related(file_contents, 'image', 'png', cid=png_cid)
+        html_part = msg.get_payload()[1]
+        for content_id, file_name in pictures.items():
+            picture = (Path(__file__).parent / file_name).read_bytes()
+            html_part.add_related(picture, 'image', 'png', cid=f'<{content_id}>', disposition='inline')
 
         # Send the email with starttls
         with smtplib.SMTP(self.smtp_server_host, self.smtp_server_port) as smtp_connection:
             smtp_connection.starttls()
             smtp_connection.login(self.username, self.password)
-            smtp_connection.send_message(msg)
+            try:
+                smtp_connection.send_message(msg)
+            except smtplib.SMTPResponseException as error:
+                if error.smtp_code == _TOO_LARGE or _starts_with_code_of_too_large(error.smtp_error):
+                    raise MessageTooLargeError('The mail is too large for the server.') from error
+                raise
+
+    def _sender_with_name(self) -> str:
+        "The name that the user gave the sender stays."
+        name, address = parseaddr(self.sender)
+        return self.sender if name or not address else formataddr(('Moodle-DL', address))
+
+
+def _starts_with_code_of_too_large(answer: bytes | str) -> bool:
+    return (answer if isinstance(answer, bytes) else answer.encode()).startswith(_EXTENDED_CODE_OF_TOO_LARGE)

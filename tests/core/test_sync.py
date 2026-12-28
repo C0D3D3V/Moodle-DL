@@ -15,6 +15,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.file_comparison import files_have_same_path
 from moodle_dl.logging_setup import CensoringFormatter
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.notifications import ConsoleService, TelegramService
 from moodle_dl.notifications.notifier import notify_about_error
 from moodle_dl.types import DownloadStatus, File
 from tests.conftest import changed_files, load_configured, sync
@@ -321,14 +322,14 @@ def test_tokens_in_the_config_file_are_censored_after_loading(workdir, fake_mood
     assert censor('token-in-file-0123 private-in-file-0123') == '[censored] [censored]'
 
 
-def test_error_that_ends_the_run_is_sent_without_the_token():
+def test_error_that_ends_the_run_is_sent_without_the_token(configured, monkeypatch, capsys):
     register_secret('token-in-error-0123')
     messages = []
+    monkeypatch.setattr(TelegramService, 'deliver', lambda _self, items: messages.extend(items))
+    services = [ConsoleService(configured[0]), TelegramService(configured[0], {'token': '1:fake', 'chat_id': '42'})]
 
-    class RecordingService:
-        def notify_about_error(self, text):
-            messages.append(text)
+    notify_about_error(services, RuntimeError('Failed: https://moodle.invalid/?token=token-in-error-0123'))
 
-    notify_about_error([RecordingService()], 'Failed: https://moodle.invalid/?token=token-in-error-0123')
-
-    assert messages == ['Failed: https://moodle.invalid/?token=[censored]']
+    for text in (messages[0], capsys.readouterr().out):
+        assert 'https://moodle.invalid/?...' in text
+        assert 'token-in-error-0123' not in text

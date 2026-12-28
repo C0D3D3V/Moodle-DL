@@ -48,21 +48,10 @@ from moodle_dl.gui.widgets.forms import button, lines_field  # noqa: E402
 from moodle_dl.gui.widgets.message import Message  # noqa: E402
 from moodle_dl.gui.widgets.side_navigation import SideNavigation  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
+from tests.contrast import contrast  # noqa: E402
 from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
-
-
-def luminance(color: str) -> float:
-    "WCAG 2.2, relative luminance"
-    channels = [int(color[start : start + 2], 16) / 255 for start in (1, 3, 5)]
-    red, green, blue = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-
-
-def contrast(first: str, second: str) -> float:
-    darker, lighter = sorted((luminance(first), luminance(second)))
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 @pytest.mark.parametrize('colors', [LIGHT, DARK], ids=['light', 'dark'])

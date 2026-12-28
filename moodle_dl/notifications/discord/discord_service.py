@@ -1,18 +1,25 @@
 import logging
 
-from moodle_dl.downloader.task import Task
-from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter as DF
+from moodle_dl.notifications.chat_formatter import utf16_length
+from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter
 from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
-from moodle_dl.notifications.notification_service import NotificationService
-from moodle_dl.types import Course
+from moodle_dl.notifications.message import Message, MessageKind, Room
+from moodle_dl.notifications.remote_service import RemoteNotificationService
+
+_COLOR_OF_NEWS = 0x0F7F7B
+_COLOR_OF_PROBLEM = 0xA32020
 
 
-class DiscordService(NotificationService):
+class DiscordService(RemoteNotificationService):
     CHANNEL = 'discord'
     REQUIRED_KEYS = ('webhook_urls',)
+    SENDS_ERROR_REPORTS_BY_DEFAULT = False
+    ROOM = Room(entries_in_few_courses=8, entries_in_many_courses=3, groups=8, files_per_problem=8, text_length=1500)
+    # Of the description of an embed. All embeds of a message together have at most 6000, so each message has one.
+    MAX_LENGTH = 4096
 
-    def _load_channel_config(self) -> dict:
-        channel_config = super()._load_channel_config()
+    def _check_channel_config(self, channel_config: dict) -> dict:
+        channel_config = super()._check_channel_config(channel_config)
         if not channel_config:
             return {}
 
@@ -22,34 +29,18 @@ class DiscordService(NotificationService):
             logging.error('webhook_urls of discord in config.json must be a list of URLs. Other values are ignored.')
         return {**channel_config, 'webhook_urls': valid_urls} if valid_urls else {}
 
-    def _send_embeds(self, embeds: []):
-        """
-        Sends a Discord webhook notification
-        """
+    def write(self, message: Message) -> list[dict]:
+        formatter = DiscordFormatter()
+        color = _COLOR_OF_PROBLEM if message.kind == MessageKind.PROBLEM else _COLOR_OF_NEWS
+        texts = formatter.write(message, self.MAX_LENGTH, utf16_length, has_title=False)
+        items = [{'embeds': [{'description': text, 'color': color}]} for text in texts] or [{}]
+        items[0]['content'] = formatter.title(message)
+        return items
+
+    def deliver(self, items: list[dict]) -> None:
         logging.info('Sending Notification via Discord webhooks...')
 
-        self._send_each(
-            lambda webhook_url: DiscordShooter(webhook_url).send(embeds),
-            self.channel_config['webhook_urls'],
-            stop_if_unreachable=False,
-        )
+        def send_all_to(webhook_url: str) -> None:
+            self._send_each(DiscordShooter(webhook_url).send, items)
 
-    def notify_about_changes_in_moodle(self, changes: [Course]) -> None:
-        """
-        Sends out a notification about the downloaded changes.
-        @param changes: A list of changed courses with changed files.
-        """
-        if not self.is_configured():
-            return
-
-        messages = DF.create_full_moodle_diff_messages(changes, self.config.get_moodle_URL().url_base)
-
-        self._send_embeds(messages)
-
-    def notify_about_error(self, error_description: str) -> None:
-        # Not yet implemented
-        pass
-
-    def notify_about_failed_downloads(self, failed_downloads: list[Task]) -> None:
-        # Not yet implemented
-        pass
+        self._send_each(send_all_to, self.channel_config['webhook_urls'], stop_if_unreachable=False)

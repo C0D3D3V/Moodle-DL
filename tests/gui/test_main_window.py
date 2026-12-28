@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QCheckBox,  # noqa: E402
     QDialog,  # noqa: E402
 )
+from werkzeug import Response  # noqa: E402
 
 from moodle_dl.censoring import register_secret  # noqa: E402
 from moodle_dl.config import view_logging_option  # noqa: E402
@@ -364,6 +365,32 @@ def test_address_that_can_not_be_reached_is_not_called_a_wrong_password(window, 
     assert page.normal_status.text().startswith('Moodle can not be reached. Check the address')
     assert 'password' not in page.normal_status.text()
     assert page.window().focusWidget() is page.url_input
+
+
+@pytest.mark.parametrize(
+    ('answer', 'text'),
+    [
+        (Response('Forbidden', 403), 'Unter dieser Adresse antwortet kein Moodle, das Apps erlaubt.'),
+        (Response('<html>Hello</html>'), 'Unter dieser Adresse antwortet kein Moodle, das Apps erlaubt.'),
+        (Response('Error', 500), 'Moodle hat gerade ein Problem.'),
+        (Response('Later', 503), 'Moodle hat gerade ein Problem.'),
+        (Response('Slow down', 429), 'Moodle hat gerade ein Problem.'),
+    ],
+)
+def test_a_server_that_answers_the_login_with_an_error_is_not_called_unreachable(
+    german, window, qtbot, fake_moodle, answer, text
+):
+    fake_moodle._handle_login = lambda _request: answer
+    page = window().login_page
+    page.url_input.setText(fake_moodle.base_url)
+    page.username_input.setText('student')
+    page.password_input.setText('secret')
+
+    page.login_btn.click()
+    qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
+
+    assert page.normal_status.text().startswith(text)
+    shot(page.window(), f'login-answer-{answer.status_code}')
 
 
 @pytest.mark.parametrize(

@@ -1,66 +1,39 @@
-from moodle_dl.types import Course
+import re
+
+from moodle_dl.notifications.chat_formatter import ChatFormatter
+
+_ADDRESS = re.compile(r'(https?://[^\s<>]+)')
+_MARKUP = re.compile(r'([\\*_~`|<>\[\]#])')
+# Lists that start with a sign or a number
+_START_OF_LIST = re.compile(r'^([ \t]*)([-+]|\d+(?=\.))(\.?)(?=\s)', re.MULTILINE)
 
 
-class DiscordFormatter:
-    @classmethod
-    def make_bold(cls, string: str) -> str:
-        """
-        Makes a string bold in a telegram message
-        """
-        return '**' + string + '**'
+class DiscordFormatter(ChatFormatter):
+    "For the Markdown of Discord"
 
-    @classmethod
-    def create_full_moodle_diff_messages(cls, changed_courses: [Course], moodle_url_base) -> [str]:
-        """
-        Creates Discord messages with all changed files. This includes new,
-        modified and deleted files. Files that have changed since the last message.
+    def escape(self, text: str) -> str:
+        # In an address, a backslash would become part of it, and Discord finds no markup there.
+        parts = _ADDRESS.split(text)
+        parts[::2] = [_MARKUP.sub(r'\\\1', part) for part in parts[::2]]
+        return _START_OF_LIST.sub(_escape_start_of_list, ''.join(parts))
 
-        @param changed_courses: A list of all courses with their modified files.
-        @returns embeds to send
-        """
+    def escape_name_of_link(self, text: str) -> str:
+        # Also inside of an address, because it could end the name and begin the address of another link.
+        return _MARKUP.sub(r'\\\1', text).replace('://', r'\://')
 
-        embeds = []
+    def bold(self, escaped_text: str) -> str:
+        return f'**{escaped_text}**'
 
-        for course in changed_courses:
-            new_embed = {
-                'author': {
-                    'name': course.fullname,
-                    'url': f"{moodle_url_base}course/view.php?id={course.id}",
-                    'icon_url': 'https://i.imgur.com/Bt5TFIA.png',
-                },
-                'fields': [],
-            }
+    def link(self, escaped_text: str, address: str) -> str:
+        address = address.replace('(', '%28').replace(')', '%29')
+        return f'[{escaped_text}]({address})'
 
-            for file in course.files:
-                saved_to_path = file.saved_to
-                if file.new_file is not None:
-                    saved_to_path = file.new_file.saved_to
+    def course_heading(self, escaped_name: str, address: str) -> str:
+        return self.link(self.bold(escaped_name), address) if address else self.bold(escaped_name)
 
-                field_name = 'Added'
-                new_embed['color'] = '7268279'  # emerald green
+    def code(self, text: str) -> str:
+        return '```\n' + text.replace('```', "'''") + '\n```'
 
-                if file.modified:
-                    field_name = 'Modified'
-                    new_embed['color'] = '16628340'  # orange
-                elif file.moved:
-                    field_name = 'Moved'
-                    new_embed['color'] = '8246268'  # sky blue
-                elif file.deleted:
-                    field_name = 'Deleted'
-                    new_embed['color'] = '16622767'  # rose
 
-                value = f"• {saved_to_path.replace(f'{course.fullname}/', '')}"
-
-                for field in new_embed['fields']:
-                    if field['name'] == field_name:
-                        field['value'] += f"\n{value}"
-                        break
-                else:
-                    new_embed['fields'].append({'name': field_name, 'value': value})
-
-            for field in new_embed['fields']:
-                value = field['value']
-                field['value'] = value[:1021] + '...' if len(value) > 1024 else value
-            embeds.append(new_embed)
-
-        return embeds
+def _escape_start_of_list(start: re.Match) -> str:
+    return f'{start[1]}{start[2]}\\{start[3]}' if start[3] else f'{start[1]}\\{start[2]}'

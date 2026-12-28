@@ -1,4 +1,4 @@
-"""Where the GUI remembers the language and the window size, and that tests do not change it."""
+"""Where the GUI remembers the window size, and that tests do not change it."""
 
 from pathlib import Path
 

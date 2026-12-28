@@ -156,18 +156,26 @@ def configured(workdir, fake_moodle):
 
 
 class FakeMessenger:
-    "Answers like the Telegram bot API and a Discord webhook, and records what it receives."
+    "Answers like the Telegram bot API, a Discord webhook and ntfy, and records what it receives."
 
     def __init__(self, server: HTTPServer):
         self.url = server.url_for('').rstrip('/')
         self.received = []
         self.status = 200
+        # Answers before all others, for example 429
+        self.first_statuses = []
+        # How long a chat that is too busy wants to be left alone, in the header and in the answer
+        self.retry_after_header = '0.01'
+        self.retry_after_answer = None
         server.expect_request(re.compile('.*')).respond_with_handler(self._handle)
 
     def _handle(self, request: Request) -> Response:
-        body = request.get_json() if request.is_json else request.form.to_dict()
+        body = request.form.to_dict() or json.loads(request.get_data())
         self.received.append((request.path, body))
-        return Response(json.dumps({'ok': True}), status=self.status, content_type='application/json')
+        status = self.first_statuses.pop(0) if self.first_statuses else self.status
+        answer = {'ok': status == 200, 'parameters': {'retry_after': self.retry_after_answer}}
+        headers = {'Retry-After': self.retry_after_header} if self.retry_after_header else {}
+        return Response(json.dumps(answer), status, headers, content_type='application/json')
 
     @property
     def redirect_telegram(self) -> str:

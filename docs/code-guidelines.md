@@ -88,8 +88,8 @@ For code comments, docstrings, Markdown documentation, commit messages and PR te
   parentheses or a new sentence instead.
 - Use only plain ASCII punctuation: straight quotes `"` and `'`, three dots `...` instead of the ellipsis
   character, `->` instead of arrow characters.
-- English for all code, comments and documentation. User facing GUI strings are English in the code and
-  translated through the Qt catalogs.
+- English for all code, comments and documentation. User facing strings are English in the code and
+  translated: in the GUI through the Qt catalogs, elsewhere through gettext ([development.md](development.md) section 6).
 
 `scripts/check_style.py` checks Markdown prose and Python comments and docstrings for these characters
 and for dashes used as punctuation. String literals (user facing text, test data) are not checked.
@@ -127,6 +127,7 @@ and for dashes used as punctuation. String literals (user facing text, test data
 | check_style.py | writing style of prose | `uv run python scripts/check_style.py` |
 | pytest | behaviour, incl. GUI on the offscreen platform | `uv run pytest` |
 | check_translations.py | complete and compiled GUI catalogs | `uv run python scripts/check_translations.py` |
+| core_translations.py | complete and compiled catalogs of all other texts | `uv run python scripts/core_translations.py` |
 
 More ruff rule families are switched on one at a time, each with its own cleanup change, so the gate
 never turns red for unrelated code. Candidates, in order: `ERA` (commented out code), `SIM`, `RET`,

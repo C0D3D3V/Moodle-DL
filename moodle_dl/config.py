@@ -10,6 +10,12 @@ from typing import Any
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.config_migrations import move_flat_notification_keys
+from moodle_dl.language import (
+    DEFAULT_LANGUAGE,
+    SYSTEM_LANGUAGE,
+    find_supported_language,
+    language_of_environment,
+)
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
@@ -40,6 +46,7 @@ class ConfigHelper:
         self._lock = threading.RLock()
         self.opts = opts
         self._is_file_unreadable = False
+        self._reported_problems: set[str] = set()
         self.config_path = str(Path(opts.path) / 'config.json')
 
     def is_present(self) -> bool:
@@ -242,6 +249,11 @@ class ConfigHelper:
         options = {**self.get_options_of_course(course_id), **changes}
         self.set_property('options_of_courses', {**self.get_options_of_courses(), str(course_id): options})
 
+    def get_name_of_course(self, course_id: int, fullname: str) -> str:
+        # return the name the user gave the course, or else its name on Moodle
+        own_name = self.get_options_of_course(course_id).get('overwrite_name_with')
+        return own_name if isinstance(own_name, str) and own_name.strip() else fullname
+
     def get_excluded_sections(self, course_id: int) -> list[int]:
         # return the ids of the sections of a course that should not be downloaded
         excluded_sections = self.get_options_of_course(course_id).get('excluded_sections') or []
@@ -334,6 +346,55 @@ class ConfigHelper:
     def update_notification_config(self, channel: str, settings: dict):
         # keeps the keys of the channel that are not in settings
         self.set_property(channel, {**self.get_notification_config(channel), **settings})
+
+    def _report_once(self, problem: str):
+        # Every channel asks for the same options.
+        if problem not in self._reported_problems:
+            self._reported_problems.add(problem)
+            logging.error(problem)
+
+    def _is_switched_on(self, key: str) -> bool:
+        # return whether an option that is off by default is true, and report every other value than true and false
+        value = self.get_property_or(key, False)
+        if not isinstance(value, bool):
+            self._report_once(f'{key} in config.json must be true or false. It is ignored.')
+        return value is True
+
+    def has_complete_lists_in_notifications(self) -> bool:
+        # return whether a notification names every file, in as many messages as it takes
+        return self._is_switched_on('complete_lists_in_notifications')
+
+    def has_complete_texts_in_notifications(self) -> bool:
+        # return whether the texts of posts, descriptions and pages are always sent, and never cut
+        return self._is_switched_on('complete_texts_in_notifications')
+
+    def get_language_choice(self) -> str:
+        # return the language the user chose, or SYSTEM_LANGUAGE
+        choice = self.get_property_or('language', SYSTEM_LANGUAGE)
+        if choice == SYSTEM_LANGUAGE:
+            return SYSTEM_LANGUAGE
+        language = find_supported_language([str(choice)])
+        if language is None:
+            self._report_once(f'Moodle-DL does not speak the language {choice!r} in config.json. English is used.')
+        return language or DEFAULT_LANGUAGE
+
+    def get_language(self) -> str:
+        # return the language of the texts for the user
+        choice = self.get_language_choice()
+        if choice != SYSTEM_LANGUAGE:
+            return choice
+        # The environment of cron does not name the language that the user sees on the screen.
+        saved_language = find_supported_language([str(self.get_property_or('system_language', ''))])
+        return saved_language or language_of_environment() or DEFAULT_LANGUAGE
+
+    def remember_system_language(self, language: str | None):
+        # saves the language of the system for runs in the background, None if it is not known
+        if language is None or language == self.get_property_or('system_language'):
+            return
+        try:
+            self.set_property('system_language', language)
+        except OSError as error:
+            logging.warning('The language of the system could not be saved: %s', error)
 
     def get_max_file_size(self) -> int:
         # return the max size in bytes of files that should not be downloaded

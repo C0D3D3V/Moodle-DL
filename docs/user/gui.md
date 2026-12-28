@@ -192,11 +192,11 @@ Tick the ones you do not need any more and press **Delete**. Moodle-DL asks once
 
 ## Settings
 
-<img src="https://github.com/user-attachments/assets/64725ff3-35c7-4d10-8fef-a1df24a37594" width="800" alt="The page Settings with the language of the program, the folders for downloads and for the database, and the number of downloads at a time. At the bottom right is the button Save settings.">
+<img src="https://github.com/user-attachments/assets/999ba476-5fc1-4c6d-a5e6-89e0a2fe4707" width="800" alt="The page Settings with the language of the program, the folders for downloads and for the database, and the number of downloads at a time. At the bottom right is the button Save settings.">
 
 Most students need only the first two groups and the file filters.
 
-- **Language:** English, German, or the language of your system. The change is visible after a restart.
+- **Language:** English, German, or the language of your system. The program changes after a restart, notifications at once.
 - **Folders:** where your files are saved, and where Moodle-DL remembers what it has downloaded. Files that you already have do not move with a change
   ([more about the folders](download-folder.md)).
 - **Speed:** how much happens at the same time. If your Moodle or your internet connection is slow, smaller numbers can help.
@@ -211,14 +211,19 @@ Press **Save settings** at the end. If you started Moodle-DL with flags on the c
 
 Moodle-DL can send you a message when it has found something new. This is most useful together with [runs in the background](periodic-runs.md).
 
-<img src="https://github.com/user-attachments/assets/84d56b3f-19df-49fc-9c17-e68be255f1b8" width="800" alt="The page Notifications. A list on the left has Telegram, Discord, Email, ntfy and XMPP, each with the word on or off. On the right are the fields for Telegram and the buttons Save, Send a test and Turn off.">
+<img src="https://github.com/user-attachments/assets/a4386fce-e4b1-4dbe-bbcd-92ad0cb718e1" width="800" alt="The page Notifications. A list on the left has Telegram, Discord, Email, ntfy and XMPP, each with the word on or off, and below them Length of messages. On the right are the fields for Telegram and the buttons Save, Send a test and Turn off.">
 
 1. Choose a channel in the list: Telegram, Discord, Email, ntfy or XMPP. For Telegram there is [a guide](telegram.md).
 2. Fill in the fields and press **Send a test**. Look whether the message arrives.
 3. Press **Save**. The list now says **on**.
 
-**Turn off** ends the messages of this channel and removes what you filled in. **Also send error reports** applies to runs on the command line. The
-passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else.
+**Turn off** ends the messages of this channel and removes what you filled in. With **Also send error reports** you also get a message about files that could
+not be downloaded, and about errors that stop a run on the command line. The message says why, and what you can do. The passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else.
+
+**Length of messages**, the last entry in the list, applies to all channels:
+
+- **Name every file:** if this is off, a long list ends with "and 12 more", and you get one message about new files per run.
+- **Always send whole texts:** if this is off, the text of a post or page comes along only if it is the only news, and a long text is cut.
 
 ## Keyboard, dark mode and large fonts
 

@@ -15,15 +15,21 @@ class NotificationService(metaclass=ABCMeta):
     # The key of the channel in config.json, empty for a service that needs no configuration.
     CHANNEL: str = ''
     REQUIRED_KEYS: tuple[str, ...] = ()
+    # What a channel without send_error_msg does
+    SENDS_ERROR_REPORTS_BY_DEFAULT: bool = True
 
-    def __init__(self, config: ConfigHelper):
+    def __init__(self, config: ConfigHelper, channel_config: dict | None = None):
+        "@param channel_config: Settings that are not saved yet, for a test message"
         self.config = config
-        self.channel_config = self._load_channel_config() if self.CHANNEL else {}
+        if channel_config is None and self.CHANNEL:
+            channel_config = config.get_notification_config(self.CHANNEL)
+        self.channel_config = self._check_channel_config(channel_config or {})
 
-    def _load_channel_config(self) -> dict:
-        channel_config = self.config.get_notification_config(self.CHANNEL)
+    def _check_channel_config(self, channel_config: dict) -> dict:
+        "@return: Empty if the channel can not be used"
         if not channel_config:
-            logging.debug('%s notifications are not configured, skipping.', self.CHANNEL)
+            if self.CHANNEL:
+                logging.debug('%s notifications are not configured, skipping.', self.CHANNEL)
             return {}
 
         missing_keys = [key for key in self.REQUIRED_KEYS if not channel_config.get(key)]
@@ -39,8 +45,12 @@ class NotificationService(metaclass=ABCMeta):
     def is_configured(self) -> bool:
         return bool(self.channel_config)
 
+    @classmethod
+    def wants_error_reports(cls, channel_config: dict) -> bool:
+        return bool(channel_config.get('send_error_msg', cls.SENDS_ERROR_REPORTS_BY_DEFAULT))
+
     def _sends_error_reports(self) -> bool:
-        return self.is_configured() and self.channel_config.get('send_error_msg', True)
+        return self.is_configured() and self.wants_error_reports(self.channel_config)
 
     def report_failure(self, error: Exception) -> None:
         logging.error('%s failed: %s', type(self).__name__, describe_error(error), extra={'exception': error})
@@ -85,12 +95,12 @@ class NotificationService(metaclass=ABCMeta):
         """
 
     @abstractmethod
-    def notify_about_error(self, error_description: str) -> None:
+    def notify_about_error(self, error: BaseException) -> None:
         """
         Sends out a Notification to inform about an error encountered during
         the execution of the program.
         The caller shouldn't care about if the sending was successful.
-        @param error_description: The error text.
+        @param error: What ended the run.
         """
 
     @abstractmethod

@@ -2,15 +2,17 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QTextEdit, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.gui.i18n import language_of_system
 from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
-from moodle_dl.gui.widgets.forms import button, field
+from moodle_dl.gui.widgets.forms import button, field, option
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.gui.workers import TestMessageWorker
+from moodle_dl.notifications import get_service_class
 
 
 class ChannelPanel(QWidget):
@@ -72,9 +74,6 @@ class ChannelPanel(QWidget):
     def fields_for_a_test(self) -> list[QWidget]:
         return self.fields_for_saving()
 
-    def test_worker(self) -> AsyncWorker:
-        raise NotImplementedError
-
     def load(self) -> None:
         self.status.clear()
         self.show_settings(self.config.get_notification_config(self.config_key))
@@ -88,10 +87,23 @@ class ChannelPanel(QWidget):
         value = settings.get(key)
         return '' if value is None else str(value)
 
-    @staticmethod
-    def sends_error_reports(settings: dict) -> bool:
-        """The services send error reports unless a configured channel switches them off."""
-        return bool(settings) and bool(settings.get('send_error_msg', True))
+    def add_error_reports_option(self) -> None:
+        self.send_errors = QCheckBox(self.tr('Also send error reports'))
+        self.send_errors.setObjectName(f'{self.config_key}_send_error_msg')
+        self.fields.addLayout(
+            option(
+                self.send_errors,
+                self.tr(
+                    'Files that could not be downloaded, and errors that stop a run, with the reason and what you can'
+                    ' do.'
+                ),
+            )
+        )
+
+    def show_error_reports_option(self, settings: dict) -> None:
+        "On for a new channel. A saved channel shows what it does."
+        service_class = get_service_class(self.config_key)
+        self.send_errors.setChecked(not settings or service_class.wants_error_reports(settings))
 
     def _are_filled_in(self, required: list[QWidget]) -> bool:
         empty = [widget for widget in required if not self._text_in(widget)]
@@ -109,6 +121,7 @@ class ChannelPanel(QWidget):
         if not self._are_filled_in(self.fields_for_saving()):
             return
         self.config.update_notification_config(self.config_key, self.settings())
+        self.config.remember_system_language(language_of_system())
         self.status.show_text(self.tr('Saved. You get a message when Moodle-DL finds something new.'), 'success')
         self._on_changed()
 
@@ -125,7 +138,7 @@ class ChannelPanel(QWidget):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self.status.show_text(self.tr('The test message is sent...'), 'info')
         self._workers.start(
-            self.test_worker(),
+            TestMessageWorker(self.config, self.config_key, self.settings()),
             {
                 'test_successful': self._on_test_success,
                 'test_failed': self._on_test_failed,
