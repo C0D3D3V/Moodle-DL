@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, Q
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyledItemDelegate, QTableView
 
 from moodle_dl.gui.accessibility import show_full_text
-from moodle_dl.gui.i18n import size_text
+from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import icon_pixmap
 from moodle_dl.gui.theme import SPACE_SMALL, current_theme, icon_size, scaled_font, tick_size
 
@@ -17,6 +17,8 @@ _BAR_HEIGHT = 8
 _MIN_BUTTON_HEIGHT = 26
 _PERCENT_WIDTH_SAMPLE = '100 %'
 _LETTERS_OF_A_NAME = 30
+
+SELECT_ALL_KEY = 'Ctrl+A'
 
 FILE_ROW_ROLE = Qt.ItemDataRole.UserRole + 1
 
@@ -95,7 +97,7 @@ class FileTableModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.TextAlignmentRole:
             return self._alignment(section)
         if role == Qt.ItemDataRole.ToolTipRole and section == self.COL_SELECT:
-            return self.tr('Ctrl+A ticks all files')
+            return self.tr('{} ticks all files').format(key_text(SELECT_ALL_KEY))
         return None
 
     def _alignment(self, column: int) -> Qt.AlignmentFlag:

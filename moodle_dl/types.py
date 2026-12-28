@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from moodle_dl.censoring import censor
+from moodle_dl.error_text import describe_error
 from moodle_dl.utils import PathTools as PT
 
 # Activity types (modname) that can only be downloaded through a page that logs a view, and what they contain.
@@ -394,7 +394,7 @@ class TaskStatus:
 
     def get_error_text(self) -> str:
         "@return: The message for the user. Errors of the HTTP client contain the address with the token."
-        return censor(str(self.error).strip() or repr(self.error))
+        return describe_error(self.error)
 
 
 @dataclass

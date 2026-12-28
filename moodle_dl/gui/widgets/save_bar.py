@@ -1,4 +1,3 @@
-from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QAbstractButton,
     QComboBox,
@@ -13,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.theme import SPACE, set_kind
 from moodle_dl.gui.widgets.forms import button, separator
 from moodle_dl.gui.widgets.message import Message
@@ -34,7 +34,7 @@ class SaveBar(QFrame):
         row.addWidget(self.message, 1)
         row.addStretch()
         self.save_btn: QPushButton = button(name, save_text, 'save', 'primary')
-        shortcut = QKeySequence(SAVE_KEY).toString(QKeySequence.SequenceFormat.NativeText)
+        shortcut = key_text(SAVE_KEY)
         self.save_btn.setToolTip(shortcut)
         hint = QLabel(shortcut)
         set_kind(hint, 'help')

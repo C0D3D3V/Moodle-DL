@@ -1,6 +1,8 @@
 from PySide6.QtCore import Signal
 
+from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.theme import ICON_IN_A_BAR, set_kind
+from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY
 from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.text_with_buttons import TextWithButtons
 
@@ -21,7 +23,7 @@ class SkipBar(TextWithButtons):
         self.skip_btn.clicked.connect(self.skip_this_time)
         self.always_skip_btn = button('always_skip_ticked_files', self.tr('Always skip'), 'ban')
         self.always_skip_btn.clicked.connect(self.always_skip)
-        all_files = self.tr('Ctrl+A ticks all files.')
+        all_files = self.tr('{} ticks all files.').format(key_text(SELECT_ALL_KEY))
         for skip_button, explanation in (
             (self.skip_btn, self.tr('The next scan shows the file again.')),
             (

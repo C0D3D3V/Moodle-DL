@@ -513,8 +513,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Moodle-DL lädt nur angekreuzte Kurse herunter.</translation>
     </message>
     <message>
-        <source>Space ticks a file that you want to skip, Ctrl+A ticks all. Shift+Tab leads to the buttons for the ticked files.</source>
-        <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, Strg+A alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
+        <source>Space ticks a file that you want to skip, {} ticks all. Shift+Tab leads to the buttons for the ticked files.</source>
+        <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, {} alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
     </message>
     <message>
         <source>Scan again to try them once more.</source>
@@ -644,8 +644,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Überspringen</translation>
     </message>
     <message>
-        <source>Ctrl+A ticks all files</source>
-        <translation>Strg+A kreuzt alle Dateien an</translation>
+        <source>{} ticks all files</source>
+        <translation>{} kreuzt alle Dateien an</translation>
     </message>
     <message>
         <source>Skip {}</source>
@@ -1349,8 +1349,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Immer überspringen</translation>
     </message>
     <message>
-        <source>Ctrl+A ticks all files.</source>
-        <translation>Strg+A kreuzt alle Dateien an.</translation>
+        <source>{} ticks all files.</source>
+        <translation>{} kreuzt alle Dateien an.</translation>
     </message>
     <message>
         <source>The next scan shows the file again.</source>
@@ -1384,8 +1384,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 <context>
     <name>StoredFilesDialog</name>
     <message>
-        <source>Space ticks a file, or all files of a course. Ctrl+A ticks all.</source>
-        <translation>Die Leertaste kreuzt eine Datei an, oder alle Dateien eines Kurses. Strg+A kreuzt alle an.</translation>
+        <source>Space ticks a file, or all files of a course. {} ticks all.</source>
+        <translation>Die Leertaste kreuzt eine Datei an, oder alle Dateien eines Kurses. {} kreuzt alle an.</translation>
     </message>
     <message>
         <source>Name</source>
