@@ -1,5 +1,6 @@
 """The script, the list of uploaded pictures and the docs belong together. Nothing here asks for the uploads."""
 
+import ast
 import hashlib
 import json
 import re
@@ -12,6 +13,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtWidgets import QLabel, QLineEdit, QPlainTextEdit, QWidget  # noqa: E402
 
 from moodle_dl.gui.theme import LIGHT  # noqa: E402
 
@@ -83,17 +85,24 @@ def design_content(monkeypatch):
 
 
 @pytest.fixture
-def pictures(tmp_path) -> Path:
+def described_states(monkeypatch) -> set[str]:
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    from gui_pictures.camera import described_states
+
+    return described_states()
+
+
+@pytest.fixture
+def pictures(tmp_path, described_states) -> Path:
     "Small pictures in place of those of the program, for every state that has a text."
     folder = tmp_path / 'pictures'
-    pages = json.loads((SCRIPTS / 'gui_pictures' / 'design_page' / 'pages.json').read_text(encoding='utf-8'))
-    for number, state in enumerate(state for page in pages for state in page['states']):
+    for number, state in enumerate(sorted(described_states)):
         for language in ('en', 'de'):
-            (folder / language / state['id']).mkdir(parents=True)
+            (folder / language / state).mkdir(parents=True)
             for theme in ('light', 'dark', 'contrast'):
                 image = QImage(20, 10, QImage.Format.Format_RGB32)
                 image.fill(number)
-                assert image.save(str(folder / language / state['id'] / f'wide-{theme}.png'))
+                assert image.save(str(folder / language / state / f'wide-{theme}.png'))
     return folder
 
 
@@ -107,6 +116,8 @@ def test_design_page_has_everything_it_shows(qapp, design_content, pictures, tmp
     sheets = [size for of in design['pictures'].values() for sizes in of.values() for size in sizes.values()]
     assert all((out / sheet['file']).is_file() for sheet in sheets)
     assert sheets[0]['tops'] == {'light': 0, 'dark': 5, 'contrast': 10}
+    assert design['principles'][0]['title'] == 'Ask what the student wants to do, not what the setting is called.'
+    assert len(design['principles']) >= 10
     assert design['colors']['light']['values']['accent'] == LIGHT.accent
     assert ['Pause', 'Pausieren'] in [word for group in design['words'] for word in group['words']]
     mails = {f'{mail["kind"]}-{mail["language"]}' for mail in design['mails']}
@@ -126,13 +137,116 @@ def test_design_page_stops_if_a_state_has_no_text(design_content, pictures, tmp_
         design_content.write_page(SCRIPTS / 'gui_pictures' / 'design_page', pictures, tmp_path / 'out', tmp_path)
 
 
-def test_every_state_of_the_way_through_the_program_has_a_text(design_content):
-    "Read from the code, because the whole way takes minutes. The script itself compares the real pictures."
-    code = (SCRIPTS / 'gui_pictures' / 'first_use.py').read_text(encoding='utf-8')
-    pages = json.loads((SCRIPTS / 'gui_pictures' / 'design_page' / 'pages.json').read_text(encoding='utf-8'))
+def names_in_the_way_through_the_program() -> tuple[set[str], set[str]]:
+    "@return: Every text in the code, and the names that are given to the camera directly."
+    tree = ast.parse((SCRIPTS / 'gui_pictures' / 'first_use.py').read_text(encoding='utf-8'))
+    is_text = lambda node: isinstance(node, ast.Constant) and isinstance(node.value, str)  # noqa: E731
+    given = {
+        argument.value
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and getattr(call.func, 'attr', '') in ('take', 'take_dialog', 'wants')
+        for argument in call.args
+        if is_text(argument)
+    }
+    return {node.value for node in ast.walk(tree) if is_text(node)}, given
 
-    states = [state['id'] for page in pages for state in page['states']]
 
-    assert len(states) == len(set(states))
-    built_from_parts = {name for name in states if name.startswith(('login-', 'notifications-'))}
-    assert [name for name in states if f"'{name}'" not in code and name not in built_from_parts] == []
+def test_every_state_of_the_way_through_the_program_has_a_text(described_states):
+    "Read from the code, because the whole way takes minutes. The camera refuses all other names without a text."
+    all_texts, given_to_the_camera = names_in_the_way_through_the_program()
+
+    assert len(given_to_the_camera) > 30
+    assert given_to_the_camera - described_states == set()
+    assert described_states - all_texts == set()
+
+
+@pytest.fixture
+def camera(qapp, theme, tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    from gui_pictures.camera import GuideCamera
+
+    # It takes the place of the hook for errors.
+    monkeypatch.setattr(sys, 'excepthook', sys.excepthook)
+    return GuideCamera(qapp, theme, tmp_path, tmp_path / 'home', all_dark=False)
+
+
+def test_camera_refuses_a_state_without_a_text(camera, qtbot):
+    page = QLabel('text')
+    qtbot.addWidget(page)
+
+    with pytest.raises(ValueError, match='new-state'):
+        camera.take(page, 'new-state')
+
+
+@pytest.mark.parametrize('kind', [QLabel, QLineEdit, QPlainTextEdit])
+def test_no_picture_shows_the_real_folder(camera, qtbot, tmp_path, kind):
+    page = QWidget()
+    path = str(tmp_path / 'home' / 'config.json')
+    widget = kind(path, page)
+    qtbot.addWidget(page)
+
+    if kind is QLabel:
+        with pytest.raises(ValueError, match='would show'):
+            camera.take(page, 'settings')
+    else:
+        camera.take(page, 'settings')
+        shown = widget.text() if kind is QLineEdit else widget.toPlainText()
+        assert shown == '/home/robin/Moodle/config.json'
+
+
+@pytest.fixture
+def make_design_page(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import make_design_page
+
+    return make_design_page
+
+
+@pytest.fixture
+def made(tmp_path) -> Path:
+    folder = tmp_path / 'made'
+    (folder / 'pictures').mkdir(parents=True)
+    for name in ('design.js', 'pictures/a.webp', 'pictures/b.webp'):
+        (folder / name).write_text(name, encoding='utf-8')
+    return folder
+
+
+def test_design_page_takes_only_its_own_files_away(make_design_page, made, tmp_path, capsys):
+    out = tmp_path / 'out'
+    make_design_page.replace_page(made, out)
+    (out / 'pictures' / 'of-the-user.png').write_text('mine', encoding='utf-8')
+    (made / 'pictures' / 'a.webp').unlink()
+    (made / 'pictures' / 'b.webp').write_text('new', encoding='utf-8')
+    capsys.readouterr()
+
+    make_design_page.replace_page(made, out)
+
+    assert sorted(path.name for path in (out / 'pictures').iterdir()) == ['b.webp', 'of-the-user.png']
+    printed = capsys.readouterr().out
+    assert 'Changed: pictures/b.webp\n' in printed
+    assert printed.endswith('take them away: pictures/a.webp\n')
+
+
+@pytest.mark.parametrize('manifest', [None, '["a"]', '{"other.js": ""}'])
+def test_design_page_is_never_written_into_a_folder_of_somebody_else(make_design_page, made, tmp_path, manifest):
+    out = tmp_path / 'home'
+    (out / 'pictures').mkdir(parents=True)
+    (out / 'pictures' / 'holiday.png').write_text('mine', encoding='utf-8')
+    if manifest:
+        (out / 'files.json').write_text(manifest, encoding='utf-8')
+    before = sorted(out.rglob('*'))
+
+    with pytest.raises(SystemExit, match='did not make'):
+        make_design_page.replace_page(made, out)
+
+    assert sorted(out.rglob('*')) == before
+
+
+def test_design_page_and_guide_name_the_same_keys():
+    rules = json.loads((SCRIPTS / 'gui_pictures' / 'design_page' / 'rules.json').read_text(encoding='utf-8'))
+    guide = (ROOT / 'docs' / 'user' / 'gui.md').read_text(encoding='utf-8')
+    keys_of_the_guide = re.findall(r'^\| ((?:Ctrl|Alt)\+\w|F\d|Escape)', guide, re.MULTILINE)
+
+    keys = [key.partition(' ')[0] for key, _use in rules['keys']]
+
+    assert sorted(key for key in keys if key != 'Space') == sorted(keys_of_the_guide)

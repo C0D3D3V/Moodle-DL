@@ -1,18 +1,24 @@
 """Waits for the window and saves what it shows. Import it only after the environment is prepared."""
 
+import json
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QApplication,
+    QComboBox,
     QDialog,
+    QLabel,
     QLineEdit,
     QMainWindow,
+    QPlainTextEdit,
+    QTextEdit,
     QTreeWidget,
     QTreeWidgetItemIterator,
     QWidget,
@@ -41,6 +47,14 @@ PICTURES_OF_THE_GUIDE = {
     'notifications',
 }
 ALSO_DARK = {'found-files'}
+DESIGN_PAGE = Path(__file__).parent / 'design_page'
+
+
+def described_states() -> set[str]:
+    "The names of all states that have a text in the design book."
+    pages = json.loads((DESIGN_PAGE / 'pages.json').read_text(encoding='utf-8'))
+    rules = json.loads((DESIGN_PAGE / 'rules.json').read_text(encoding='utf-8'))
+    return {state['id'] for page in [*pages, {'states': rules['focus']}] for state in page['states']}
 
 
 class Camera:
@@ -52,7 +66,9 @@ class Camera:
         self._theme = theme
         self._out = out
         self._real_folder = str(real_folder)
+        self._described_states = described_states()
         self._errors: list[BaseException] = []
+        self._focused: QWidget | None = None
         # PySide6 goes on after an error in a slot, so the next wait raises it again.
         sys.excepthook = self._note_error
 
@@ -74,21 +90,34 @@ class Camera:
         "Whether somebody needs the picture, so that the way to its state is worth going."
         raise NotImplementedError
 
-    def take(self, widget: QWidget, name: str, scroll: Callable[[], None] = lambda: None) -> None:
-        "`scroll` shows the part of the page that matters. It is called in every size of the window."
+    def take(
+        self,
+        widget: QWidget,
+        name: str,
+        scroll: Callable[[], None] = lambda: None,
+        focused: QWidget | None = None,
+    ) -> None:
+        """
+        @param scroll: Shows the part of the page that matters. It is called in every size of the window.
+        @param focused: Has the focus in the picture. Otherwise no control has it.
+        """
+        if name not in self._described_states:
+            raise ValueError(f'The state "{name}" needs a text in design_page/pages.json')
         if self.wants(name):
             self._hide_real_folder(widget)
+            self._focused = focused
             self._take(widget, name, scroll)
 
-    def _take(self, widget: QWidget, name: str, scroll: Callable[[], None]) -> None:
-        raise NotImplementedError
-
     def take_dialog(
-        self, open_dialog: Callable[[], None], name: str, prepare: Callable[[QDialog], None] = lambda _dialog: None
+        self,
+        open_dialog: Callable[[], None],
+        name: str,
+        prepare: Callable[[QDialog], None] = lambda _dialog: None,
+        has_focus: bool = False,
     ) -> None:
         def prepare_and_take(dialog: QDialog) -> None:
             prepare(dialog)
-            self.take(dialog, name)
+            self.take(dialog, name, focused=dialog.focusWidget() if has_focus else None)
 
         self.close_dialog(open_dialog, prepare_and_take)
 
@@ -121,9 +150,12 @@ class Camera:
 
     def _save(self, widget: QWidget, name: str) -> None:
         self._settle()
-        if focused := widget.focusWidget():
+        if self._focused is not None:
+            widget.activateWindow()
+            self._focused.setFocus()
+        elif focused := widget.focusWidget():
             focused.clearFocus()
-            self._settle()
+        self._settle()
         picture = widget.grab()
         painter = QPainter(picture)
         painter.setPen(QColor(self._theme.colors.control))
@@ -148,6 +180,9 @@ class Camera:
         for line in widget.findChildren(QLineEdit):
             if self._real_folder in line.text():
                 line.setText(self._shown_path(line.text()))
+        for text_field in widget.findChildren(QPlainTextEdit):
+            if self._real_folder in text_field.toPlainText():
+                text_field.setPlainText(self._shown_path(text_field.toPlainText()))
         for tree in widget.findChildren(QTreeWidget):
             items = QTreeWidgetItemIterator(tree)
             while item := items.value():
@@ -155,6 +190,8 @@ class Camera:
                     if self._real_folder in item.text(column):
                         item.setText(column, self._shown_path(item.text(column)))
                 items += 1
+        if self._real_folder in '\n'.join(_shown_texts(widget)):
+            raise ValueError(f'The picture would show {self._real_folder}')
 
     def _shown_path(self, path: str) -> str:
         return path.replace(self._real_folder, SHOWN_FOLDER).replace('\\', '/')
@@ -221,3 +258,18 @@ def _with_few_colors(image: QImage) -> QImage:
     palette = [color for color, _number in Counter(pixels).most_common(NUMBER_OF_COLORS)]
     nearest_color = Qt.ImageConversionFlag.ThresholdDither | Qt.ImageConversionFlag.AvoidDither
     return image.convertToFormat(QImage.Format.Format_Indexed8, palette, nearest_color)
+
+
+def _shown_texts(top: QWidget) -> Iterator[str]:
+    for widget in (top, *top.findChildren(QWidget)):
+        if isinstance(widget, (QAbstractButton, QLabel, QLineEdit)):
+            yield widget.text()
+        elif isinstance(widget, (QPlainTextEdit, QTextEdit)):
+            yield widget.toPlainText()
+        elif isinstance(widget, QComboBox):
+            yield widget.currentText()
+        elif isinstance(widget, QTreeWidget):
+            items = QTreeWidgetItemIterator(widget)
+            while item := items.value():
+                yield from (item.text(column) for column in range(widget.columnCount()))
+                items += 1

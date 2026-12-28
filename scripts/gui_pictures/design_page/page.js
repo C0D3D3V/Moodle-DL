@@ -1,6 +1,6 @@
 {
 const D = window.DESIGN;
-const { pages, decisions, open: later } = D.texts;
+const { pages, decisions, rules, open: later } = D.texts;
 const escape = text => String(text).replace(/[&<>"']/g, sign => `&#${sign.charCodeAt()};`);
 const icon = name => D.icons[name].replace('<svg', '<svg class="icon" aria-hidden="true"');
 const list = items => `<ul class="rules">${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>`;
@@ -42,14 +42,7 @@ function overview() {
     <p>All pictures come from the program itself, made by a script on an invented Moodle. So this book shows what exists, not what is planned. It is made again after every change.</p>
     <p class="muted small">Made on ${D.made.on} from commit ${D.made.commit} with Qt ${D.made.qt}.</p>
     <div class="overview">${pages.map(page => `<a href="#${page.id}">${shot(page.states[0].id, chosen.language, Object.keys(D.pictures[page.states[0].id][chosen.language])[0], chosen.theme, '', true)}<b>${escape(page.title)}</b><span class="muted">${page.states.length} states</span></a>`).join('')}</div>
-    <h2>Principles</h2>${list([
-      'Ask what the student wants to do, not what the setting is called.',
-      'One main button per page. The page says what comes next.',
-      'Consequences are visible before the click. Background opens on demand.',
-      'What is rare stands later, but nothing is hidden behind a hover, a right click or a key.',
-      'A state is an icon and a word, never only a colour.',
-      'Things move only after an action of the user.',
-      'An error says what happened, what stays safe and what to do next.'])}
+    <h2>Principles</h2><ol class="rules">${D.principles.map(({ title, text }) => `<li><b>${escape(title)}</b> ${escape(text)}</li>`).join('')}</ol>
     <h2>Not there yet</h2><div class="scroll"><table><tbody>${later.map(entry => `<tr><td><code>${entry.ticket}</code></td><td><b>${escape(entry.title)}</b><br>${escape(entry.text)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -62,11 +55,11 @@ function style() {
   const lowest = name => `${D.colors[name].text.value.toFixed(1)} : 1 for text, ${D.colors[name].controls.value.toFixed(1)} : 1 for controls`;
   return `<h1>Colours, type, spacing and icons</h1><p>Everything here is read from <code>gui/theme.py</code> and the folder with the icons. No page of the program has a colour or a size of its own.</p>
     <h2>Colours</h2><p>Lowest contrast: light ${lowest('light')}. Dark ${lowest('dark')}. Needed are 4.5 : 1 and 3 : 1. High contrast takes the colours that the user chose in the system. The third column is an example.</p>
-    <div class="scroll"><table><thead><tr><th>Role</th><th>Light</th><th>Dark</th><th>High contrast</th></tr></thead><tbody>${names.map(name => `<tr><td><b>${name.replaceAll('_', ' ')}</b><br><span class="muted small">${USES[name] || 'ground of such a message'}</span></td>${['light', 'dark', 'contrast'].map(theme => `<td>${swatch(D.colors[theme].values[name])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>Role</th><th>Light</th><th>Dark</th><th>High contrast</th></tr></thead><tbody>${names.map(name => `<tr><td><b>${name.replaceAll('_', ' ')}</b><br><span class="muted small">${USES[name] || 'ground of such a message'}</span></td>${Object.keys(THEMES).map(theme => `<td>${swatch(D.colors[theme].values[name])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <h2>Type</h2><p>The font is the one of the system and grows with it. The pictures use ${D.type.font} ${points} pt. Names, buttons and labels are bold, explanations are not.</p>
     ${Object.entries(D.type.factors).map(([name, factor]) => `<p style="font-size:${(16 * factor).toFixed(1)}px;line-height:1.25;font-weight:${name === 'small' ? 400 : 700}">${name[0].toUpperCase() + name.slice(1)} <span class="muted small" style="font-weight:400">x ${factor}</span></p>`).join('')}
     <h2>Spacing</h2><div class="scroll"><table><tbody>${Object.entries(D.spaces).map(([name, pixels]) => `<tr><td><code>${name}</code></td><td>${pixels} px</td><td style="width:45%">${pixels > 200 ? 'a form is never wider' : `<div class="space" style="width:${pixels}px"></div>`}</td></tr>`).join('')}</tbody></table></div>
-    <h2>Icons</h2>${list(['Lucide, licence ISC, one line width, drawn in a colour of the theme.', 'Beside a text an icon is as high as the line, at least 18 px. It grows with the font.', 'An icon alone always has a name for screen readers and a tooltip.', 'Services get a generic icon and never their logo.'])}
+    <h2>Icons</h2>${list(rules.icons)}
     <p class="muted small">Size compared with an icon beside a text: ${Object.entries(D.iconFactors).map(([name, factor]) => `${name.toLowerCase().replaceAll('_', ' ')} x ${factor}`).join(', ')}.</p>
     <ul class="icons">${Object.keys(D.icons).map(name => `<li>${icon(name)}${name}</li>`).join('')}</ul>`;
 }
@@ -79,30 +72,22 @@ function mails() {
     <div class="app">${row('on-light')}${row('on-dark')}</div><p class="muted small">Sizes: ${D.appIcons.join(', ')} px. From 128 px on they are shown at 128 px.</p>
     <h2>Mails</h2><p>These are mails of the program, written by the same code as the real ones. The subject says the most important thing, the reason and the next step come first.</p>
     <div class="bar">${choice('mail', 'Mail', MAILS, chosen.mail)}${choice('language', 'Language', LANGUAGES, chosen.language)}${choice('scheme', 'Mail program', { light: 'Light', dark: 'Dark' }, chosen.scheme)}</div>
-    <p><b>Subject:</b> ${escape(mail.subject)}</p><iframe title="${escape(mail.subject)}" src="mails/${chosen.mail}-${chosen.language}-${chosen.scheme}.html"></iframe>`;
+    <p><b>Subject:</b> ${escape(mail.subject)}</p><iframe sandbox title="${escape(mail.subject)}" src="mails/${chosen.mail}-${chosen.language}-${chosen.scheme}.html"></iframe>`;
 }
 
 function words() {
-  return `<h1>Texts and words</h1><p>The German words come from the catalog of the program.</p>${list([
-      'Short sentences in plain language. The user is addressed with "you", in German with "du".',
-      'A button says what it does. Three dots mean that a question follows.',
-      'A sentence with a consequence is always visible. Reasons and examples open behind the info icon.',
-      'An error names the reason and the next step. Technical details come last.'])}
+  return `<h1>Texts and words</h1><p>The German words come from the catalog of the program.</p>${list(rules.texts)}
     ${D.words.map(group => `<h2>${escape(group.title)}</h2><p>${escape(group.rule)}</p><div class="scroll"><table><thead><tr><th>English</th><th>German</th></tr></thead><tbody>${group.words.map(([english, german]) => `<tr><td>${escape(english)}</td><td lang="de">${escape(german)}</td></tr>`).join('')}</tbody></table></div>`).join('')}`;
 }
 
 function accessibility() {
   return `<h1>Accessibility</h1><p>The aim is WCAG 2.2 AA, as far as it fits a desktop program. Tests check it in rendered pictures and with the information that Qt gives to screen readers.</p>
-    ${list([
-      'Everything works with the keyboard. Lists are one stop of Tab, the arrow keys lead through them.',
-      'The control with the focus has an edge of 3 px. The focus is never lost when something disappears.',
-      'Every control has a name and says its state. New states are read out without moving the focus.',
-      'Text has a contrast of at least 4.5 : 1, controls and icons 3 : 1, also below the mouse and with the focus.',
-      'Click targets are at least 24 x 24 px.',
-      'At 800 x 600 with a font of 200 % nothing is cut and no page scrolls sideways.',
-      'High contrast uses only the colours of the system. Icons, words and edges carry what colours say otherwise.',
-      'Moving bars stand still if the system asks for less motion.'])}
-    <h2>Keys</h2><div class="scroll"><table><tbody>${[['Alt+1 to Alt+4', 'Download, Courses, Settings, Notifications'], ['F5', 'scan'], ['Ctrl+D', 'start the download'], ['Ctrl+S', 'save the page or the open channel'], ['Ctrl+A', 'tick all files of a list'], ['Space', 'tick the current file, or stop skipping it'], ['Escape', 'close an explanation, then the dialog']].map(([key, use]) => `<tr><td><code>${key}</code></td><td>${use}</td></tr>`).join('')}</tbody></table></div>
+    ${list(rules.accessibility)}
+    <h2>The control with the focus</h2>${rules.focus.map(({ id, title, shows }) => {
+      const size = Object.keys(D.pictures[id][chosen.language])[0];
+      return `<h3>${escape(title)}</h3><p>${escape(shows)}</p><div class="stage">${shot(id, chosen.language, size, chosen.theme, shows, true)}</div>`;
+    }).join('')}
+    <h2>Keys</h2><div class="scroll"><table><tbody>${rules.keys.map(([key, use]) => `<tr><td><code>${key}</code></td><td>${use}</td></tr>`).join('')}</tbody></table></div>
     <h2>High contrast</h2><div class="stage">${shot('ticked-file', chosen.language, 'wide', 'contrast', 'The download page in white, black and cyan. The ticked file has a filled box.', true)}</div>
     <h2>Font at 200 percent, 800 x 600</h2><div class="stage">${shot('notifications-paused', chosen.language, 'large', 'light', 'The page Notifications with a large font. One field stands in place of the list of channels.', true)}</div>
     <h2>Not checked yet</h2><p>A pass with a real screen reader (Orca, NVDA, VoiceOver), and the native high contrast mode of Windows.</p>`;
@@ -115,7 +100,7 @@ function decided() {
 const extra = { style: ['Colours and icons', style], mails: ['Icon and mails', mails], words: ['Texts and words', words], accessibility: ['Accessibility', accessibility], decisions: ['Decisions', decided] };
 const views = { overview: ['Overview', overview], ...Object.fromEntries(pages.map(page => [page.id, [page.title, () => programPage(page)]])), ...extra };
 const main = document.getElementById('content');
-const current = () => (views[location.hash.slice(1)] ? location.hash.slice(1) : 'overview');
+const current = () => (Object.hasOwn(views, location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
 
 function show() {
   const id = current();

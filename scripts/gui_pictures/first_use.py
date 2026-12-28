@@ -9,7 +9,7 @@ from PySide6.QtCore import QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
-from gui_pictures import demo_site
+from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
 from moodle_dl.gui import gui_settings
 from moodle_dl.gui.i18n import install_translators, size_text
@@ -57,7 +57,7 @@ def make_design_pictures(out: Path, home: Path, language: str, has_large_font: b
     if has_large_font:
         themes, sizes, name_of_dialogs = {'light': LIGHT}, {'large': DESIGN_SIZES['small']}, 'large'
     else:
-        themes = {'light': LIGHT, 'dark': DARK, 'contrast': high_contrast_colors(high_contrast_system())}
+        themes = dict(zip(THEMES, (LIGHT, DARK, high_contrast_colors(high_contrast_system())), strict=True))
         sizes, name_of_dialogs = DESIGN_SIZES, 'dialog'
     with _demo(home, language, LARGE_FONT_FACTOR if has_large_font else 1, any_font) as (app, workdir, first_use_with):
         camera = DesignCamera(
@@ -134,14 +134,16 @@ class _FirstUse:
         self.cancel_a_download()
         self.turn_a_notification_on()
         self.camera.take_dialog(self.window.act_logout.trigger, 'log-out')
+        if self.camera.wants('focus-dialog'):
+            self.camera.take_dialog(self.window.act_logout.trigger, 'focus-dialog', has_focus=True)
         self.look_at_unreadable_settings()
 
     def log_in(self) -> None:
         login = self.window.login_page
         login.url_input.setText(SHOWN_ADDRESS)
-        for method in ('sso', 'token'):
+        for method, name in (('sso', 'login-sso'), ('token', 'login-token')):
             login.login_methods[method].radio.setChecked(True)
-            self.camera.take(self.window, f'login-{method}')
+            self.camera.take(self.window, name)
         login.login_methods['normal'].radio.setChecked(True)
         login.username_input.setText(self.site.username)
         if self.camera.wants('login-failed'):
@@ -266,6 +268,9 @@ class _FirstUse:
         self.camera.take(self.window, 'found-files')
         self._tick(demo_site.RECORDING)
         self.camera.take(self.window, 'ticked-file')
+        self.camera.take(self.window, 'focus-button', focused=self.page.start_btn)
+        self.page.table_view.setCurrentIndex(self.page._preview_model.index(1, self.page._preview_model.COL_FILENAME))
+        self.camera.take(self.window, 'focus-list', focused=self.page.table_view)
         self._tick(demo_site.RECORDING, is_ticked=False)
 
     def _tick(self, file: demo_site.Material, is_ticked: bool = True) -> None:
@@ -414,9 +419,16 @@ class _FirstUse:
         page.telegram.pause_btn.click()
         self.camera.take(self.window, 'notifications-paused')
         self.camera.take_dialog(page.telegram.delete_btn.click, 'delete-channel')
-        for number, name in enumerate(('discord', 'email', 'ntfy', 'xmpp', 'length'), 1):
+        names = (
+            'notifications-discord',
+            'notifications-email',
+            'notifications-ntfy',
+            'notifications-xmpp',
+            'notifications-length',
+        )
+        for number, name in enumerate(names, 1):
             page.tabs.setCurrentIndex(number)
-            self.camera.take(self.window, f'notifications-{name}')
+            self.camera.take(self.window, name)
         page.tabs.setCurrentWidget(page.tabs.widget(2))
         page.mail.test_btn.click()
         self.camera.take(self.window, 'notifications-empty-fields')

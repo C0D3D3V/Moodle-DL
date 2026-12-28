@@ -34,7 +34,7 @@ A wrong word or a broken state is a bug and needs no designer, unless the fix ch
 Visible, as one short sentence: what a student needs to choose right, and everything with a consequence (teachers see it, something is deleted, others can read
 it, it gets large). The visible sentence must be enough on its own.
 
-Behind the info icon: why, how, examples, details. Give `option()`, `field()` or `label_with_info()` the text as `more`; pages never build the icon themselves. The text opens in
+Behind the info icon: why, how, examples, details. Give `option()`, `field()` or `LabelWithInfo` the text as `more`; pages never build the icon themselves. The text opens in
 the page below the option and does not float, because a floating window covers the option, gets larger than the screen with a large font and is often not read by screen readers.
 
 A text that is only one short sentence gets no icon. A warning never stands only behind an icon, and neither does an error. A tooltip never holds something that is

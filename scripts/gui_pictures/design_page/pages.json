@@ -51,7 +51,7 @@
    {"id": "notifications-length", "title": "Length of messages", "shows": "Two options for all channels, each with an info icon."},
    {"id": "notifications-empty-fields", "title": "Empty fields", "shows": "A test without filled in fields. The message names them."}]},
  {"id": "dialogs", "title": "Dialogs", "text": "A window opens only for a decision, or for a list of its own. Everything else is a message on the page.",
-  "rules": ["The buttons say what they do. The one that changes nothing is the default, also for Escape.", "What deletes or stops something has a red button and a warning in the question.", "The icon in a question is the one of the action.", "Files are chosen with ticks, never only by their colour. The button counts them."],
+  "rules": ["The buttons say what they do. The one that changes nothing is the default, also for Escape.", "What deletes or stops something has a red button and a warning in the question.", "A question has the icon of its action. If it deletes or stops something, it has the yellow triangle, and only the button has the icon of the action.", "Files are chosen with ticks, never only by their colour. The button counts them."],
   "states": [
    {"id": "course-options", "title": "Options of a course", "shows": "Folder name and sections of one course, one section is left out."},
    {"id": "missing-files", "title": "Missing files", "shows": "Files that are no longer in the folder, by course, one is ticked."},

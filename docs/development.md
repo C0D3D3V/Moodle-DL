@@ -159,15 +159,18 @@ without the picture. `tests/gui/test_gui_pictures.py` compares the script, the l
 ## 8. The design book
 
 A private artifact shows all pages, states and dialogs of the GUI in light, dark and high contrast, English and German, two window sizes and with a font of
-200 percent, with their rules and decisions. It is the reference for every change of the GUI ([gui-design.md](gui-design.md)). Its pictures, colours,
-icons, words and mails come from the program:
+200 percent, with their rules and decisions. It is the reference for every change of the GUI ([gui-design.md](gui-design.md)). Only the maintainer can open
+the artifact. Everybody else makes the same pages with the command below on `main`, and compares with them. The pictures, colours, icons, words and
+mails come from the program:
 
 ```sh
 uv run python scripts/make_design_page.py    # into ui-shots/design, which git ignores, about three minutes
 ```
 
-The texts lie in `scripts/gui_pictures/design_page/`: `pages.json` (states and rules of each page), `words.json`, `decisions.json` and `open.json`. The script
-stops if a state has no text. A new state gets its picture in `scripts/gui_pictures/first_use.py`, like those of the guide.
+The script writes only into a new or empty folder, or one that it made before, and takes only its own files away.
+
+The texts lie in `scripts/gui_pictures/design_page/`: `pages.json` (states and rules of each page), `rules.json` (icons, texts, accessibility, keys),
+`words.json`, `decisions.json` and `open.json`. The principles come from section 2 of [gui-design.md](gui-design.md). A state without a text stops the script. A new state gets its picture in `scripts/gui_pictures/first_use.py`, like those of the guide.
 
 After each change of the GUI:
 

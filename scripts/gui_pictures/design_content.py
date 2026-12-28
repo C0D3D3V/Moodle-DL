@@ -13,11 +13,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from xml.etree import ElementTree
 
-from make_gui_pictures import PIXELS_PER_POINT
+from make_gui_pictures import PIXELS_PER_POINT, ROOT
 from PySide6.QtCore import qVersion
 from PySide6.QtGui import QImage, QPainter
 
-from gui_pictures import demo_site
+from gui_pictures import LANGUAGES, THEMES, demo_site
+from gui_pictures.camera import described_states
 from gui_pictures.first_use import FONT, FONT_SIZE, high_contrast_system
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui import app_icon, i18n, theme
@@ -28,18 +29,18 @@ from moodle_dl.types import Course, File, TaskStatus
 from tests.conftest import make_opts
 from tests.contrast import contrast
 
-LANGUAGES = ('en', 'de')
-THEMES = ('light', 'dark', 'contrast')
-ROOT = Path(__file__).resolve().parents[2]
+PRINCIPLES = ROOT / 'docs' / 'gui-design.md'
 
 
 def write_page(source: Path, pictures: Path, out: Path, home: Path) -> None:
-    "Everything that the page needs, ready to publish. `pictures` has the pictures of the ways through the program."
+    """
+    Everything that the page needs, ready to publish.
+    @param pictures: Has the pictures of the ways through the program
+    @param out: Must not exist yet
+    """
     texts = {path.stem: json.loads(path.read_text(encoding='utf-8')) for path in source.glob('*.json')}
-    _check_that_every_state_has_a_text(texts['pages'], pictures)
-    out.mkdir(parents=True, exist_ok=True)
-    for old in ('pictures', 'mails', 'icons'):
-        shutil.rmtree(out / old, ignore_errors=True)
+    _check_that_every_state_has_a_text(pictures)
+    out.mkdir(parents=True)
     for path in source.iterdir():
         if path.suffix in ('.html', '.css', '.js'):
             shutil.copyfile(path, out / path.name)
@@ -47,6 +48,7 @@ def write_page(source: Path, pictures: Path, out: Path, home: Path) -> None:
     design = {
         'made': _made(),
         'texts': texts,
+        'principles': _principles(PRINCIPLES.read_text(encoding='utf-8')),
         'pictures': _write_sheets(pictures, out / 'pictures'),
         'colors': _colors(),
         'type': {'font': FONT, 'points': FONT_SIZE, 'factors': theme.FONT_FACTORS},
@@ -69,8 +71,21 @@ def _made() -> dict[str, str]:
     return {'on': datetime.now(UTC).date().isoformat(), 'commit': commit, 'qt': qVersion()}
 
 
-def _check_that_every_state_has_a_text(pages: list[dict], pictures: Path) -> None:
-    described = {state['id'] for page in pages for state in page.get('states', [])}
+def _principles(guide: str) -> list[dict[str, str]]:
+    "The numbered list in the section about the principles."
+    section = guide.partition('## 2. Principles')[2].partition('\n## ')[0]
+    entries = re.findall(r'^\d+\. \*\*(.+?)\*\*(.*?)(?=^\d+\. |\Z)', section, re.MULTILINE | re.DOTALL)
+    if not entries:
+        raise SystemExit(f'{PRINCIPLES} has no list of principles any more')
+    # The page has other sections.
+    return [
+        {'title': title, 'text': ' '.join(text.replace(' (section 3)', '').replace('`', '').split())}
+        for title, text in entries
+    ]
+
+
+def _check_that_every_state_has_a_text(pictures: Path) -> None:
+    described = described_states()
     shown = {folder.name for folder in (pictures / 'en').iterdir()}
     if described != shown:
         raise SystemExit(
