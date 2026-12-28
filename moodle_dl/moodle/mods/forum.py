@@ -101,25 +101,46 @@ class ForumMod(MoodleMod):
         load_function = self.load_all_discussions if self.is_full_sync else self.load_latest_discussions
         await self.run_async_load_function_on_mod_entries(forums, load_function)
 
-    async def _fetch_page_of_discussions(self, forum: dict, page_num: int, discussions_per_page: int = 10) -> dict:
+    async def _fetch_page_of_discussions(
+        self, forum: dict, page_num: int, discussions_per_page: int = 10
+    ) -> tuple[dict, int | None]:
+        "@return: The answer, and when the server sent it (Unix seconds of its own clock) if it says that"
         data = {'forumid': forum.get('id', 0), 'perpage': discussions_per_page, 'page': page_num}
         if self.version >= 2019052000:  # 3.7
-            answer = await self.client.async_post('mod_forum_get_forum_discussions', data)
+            function = 'mod_forum_get_forum_discussions'
         else:
-            answer = await self.client.async_post('mod_forum_get_forum_discussions_paginated', data)
+            function = 'mod_forum_get_forum_discussions_paginated'
+        answer, server_time = await self.client.async_post_with_server_time(function, data)
         logging.debug(
             'Loaded %(mod_name)s page %(page_num)d of "%(forum_name)s"',
             {'mod_name': self.MOD_NAME, 'page_num': page_num, 'forum_name': forum.get('name', '')},
         )
-        return answer
+        return answer, server_time
 
-    async def _fetch_all_discussions(self, forum: dict) -> list[Discussion]:
-        "Raises an exception if an answer is no list of discussions, so a list that is returned is complete."
+    @staticmethod
+    def _get_end_of_known_time(newest_listed_time: int, server_time: int | None) -> float:
+        """
+        The next sync asks only for discussions that are newer than the last saved post. So a post that was written
+        after the list was fetched must not be saved: an older one can be missing, if its discussion was read before.
+        A post can be newer than its discussion for other reasons too (an edit, a start time), but not later than now.
+        @param server_time: When Moodle sent the list
+        @return: Posts from this time on are left for the next sync
+        """
+        return max(newest_listed_time + 1, server_time) if server_time is not None else math.inf
+
+    async def _fetch_all_discussions(self, forum: dict) -> tuple[list[Discussion], int | None]:
+        """
+        Raises an exception if an answer is no list of discussions, so a list that is returned is complete.
+        @return: The discussions, and when the server sent the first page
+        """
         discussions: dict[int, Discussion] = {}
         hidden_ids = set()
         page_num = 0
+        first_server_time = None
         while True:
-            answer = await self._fetch_page_of_discussions(forum, page_num, discussions_per_page=100)
+            answer, server_time = await self._fetch_page_of_discussions(forum, page_num, discussions_per_page=100)
+            if page_num == 0:
+                first_server_time = server_time
             if not isinstance(answer, dict) or 'discussions' not in answer:
                 raise MalformedAnswerError('The answer of Moodle has no list of discussions.')
             known_count = len(discussions) + len(hidden_ids)
@@ -135,13 +156,14 @@ class ForumMod(MoodleMod):
             # Moodle names a discussion that the student can not see only here, so a page in between can be empty.
             hidden_ids.update(str(warning.get('itemid')) for warning in get_objects(answer, 'warnings'))
             if len(discussions) + len(hidden_ids) == known_count:
-                return list(discussions.values())
+                return list(discussions.values()), first_server_time
             page_num += 1
 
     async def load_all_discussions(self, forum: dict):
         "Adds the posts of all discussions to the forum dict. An old discussion that is broken costs only itself."
         time_of_last_saved_post = self.get_last_timestamp(forum.get('_cmid', 0))
         times_of_skipped_discussions = []
+        discussions, server_time = await self._fetch_all_discussions(forum)
 
         async def load_posts(entry: dict) -> list[ForumPost]:
             discussion = Discussion(**entry)
@@ -151,25 +173,25 @@ class ForumMod(MoodleMod):
             return posts or []
 
         posts = await self.run_async_collect_function_on_list(
-            [asdict(discussion) for discussion in await self._fetch_all_discussions(forum)],
+            [asdict(discussion) for discussion in discussions],
             load_posts,
             'discussion',
             {'collect_id': 'discussion_id', 'collect_name': 'subject'},
         )
 
         times_with_new_posts = [time for time in times_of_skipped_discussions if time > time_of_last_saved_post]
-        # The next sync asks only for discussions that are newer than the last saved post. So nothing is saved that is
-        # as new as a skipped one, otherwise its new post would never arrive.
-        end_time = min(times_with_new_posts, default=math.inf)
+        newest_listed_time = max((discussion.time_modified for discussion in discussions), default=0)
+        # The new post of a skipped discussion must not be older than the last saved one either.
+        end_time = min([self._get_end_of_known_time(newest_listed_time, server_time), *times_with_new_posts])
         listed_posts = [post for post in posts if not post.is_placeholder and post.time < end_time]
         if len(listed_posts) < len(posts) or times_of_skipped_discussions:
             # Another file with the same name must not replace one that is not listed.
             self.add_unread_part(forum, lambda _file: True)
         if times_with_new_posts:
             logging.warning(
-                'New posts of the forum %r since %s are left for the next run, because a discussion was skipped',
+                'The newest posts of the forum %r are left for the next run, because a discussion with new posts was'
+                ' skipped',
                 forum.get('name', ''),
-                datetime.fromtimestamp(end_time),
             )
         forum['files'] += [file for post in listed_posts for file in post.files]
 
@@ -219,9 +241,13 @@ class ForumMod(MoodleMod):
         page_num = 0
         last_timestamp = self.get_last_timestamp(forum.get('_cmid', 0))
         latest_discussions = []
+        newest_listed_time = 0
+        first_server_time = None
         done = False
         while not done:
-            discussions_result = await self._fetch_page_of_discussions(forum, page_num)
+            discussions_result, server_time = await self._fetch_page_of_discussions(forum, page_num)
+            if page_num == 0:
+                first_server_time = server_time
             discussions = discussions_result.get('discussions', [])
 
             if len(discussions) == 0:
@@ -233,6 +259,7 @@ class ForumMod(MoodleMod):
                 if discussion.get('modified', 0) > time_modified:
                     time_modified = discussion.get('modified', 0)
 
+                newest_listed_time = max(newest_listed_time, time_modified)
                 if last_timestamp < time_modified:
                     latest_discussions.append(
                         {
@@ -246,16 +273,16 @@ class ForumMod(MoodleMod):
                     break
             page_num += 1
 
-        forum['files'] += await self.run_async_collect_function_on_list(
+        posts = await self.run_async_collect_function_on_list(
             latest_discussions,
-            self.load_files_of_discussion,
+            lambda discussion: self.fetch_posts(Discussion(**discussion)),
             'discussion',
             {'collect_id': 'discussion_id', 'collect_name': 'subject'},
         )
-
-    async def load_files_of_discussion(self, discussion: dict) -> list[dict]:
-        posts = await self.fetch_posts(Discussion(**discussion))
-        return [file for post in posts if not post.is_placeholder for file in post.files]
+        end_time = self._get_end_of_known_time(newest_listed_time, first_server_time)
+        forum['files'] += [
+            file for post in posts if not post.is_placeholder and post.time < end_time for file in post.files
+        ]
 
     async def fetch_posts(self, discussion: Discussion) -> list[ForumPost]:
         result = []

@@ -52,7 +52,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.is_full_sync = is_full_sync
 
     def is_switched_on(self) -> bool:
-        "Whether the options and the version of Moodle allow the content that READ_AFTER_CHANGE or the other one names"
+        "Whether the user and the version of Moodle allow what READ_AFTER_CHANGE or LOGS_VIEW_IF_READ_AGAIN names"
         return True
 
     def get_last_timestamp(self, module_id: int) -> int:

@@ -83,7 +83,8 @@ an old version. Submissions and lessons are left out, because reading them again
 
 A broken discussion is skipped if Moodle still answers for the forum. If it does not, the run ends before anything is saved.
 A normal sync asks only for discussions that are newer than the last saved post. So if the skipped one has new posts, no post of this
-forum is saved that is as new or newer, and the next normal sync asks for all of them. A discussion that stays broken holds the newer
+forum is saved that is as new or newer, and the next normal sync asks for all of them. The same holds in every sync for a post that was written
+after Moodle sent the list of discussions: another one can have been written in a discussion that was read before. A discussion that stays broken holds the newer
 posts of its forum back in every run, because the normal sync ends at it too.
 
 ## 2026-12-28: Events with the same time and name are separate files
@@ -91,8 +92,9 @@ posts of its forum back in every run, because the normal sync ends at it too.
 Moodle-DL stores no id of an event, so an event and another one with the same time and name look like two versions of one
 file. In every sync, an event with the same time of change as a saved one is that one, also if its page has another size: the page
 contains a date in the language of the system. If one saved and one listed event are left for a name, it was edited and
-gets an old version. In all other cases nothing tells which one was edited, so the event becomes a file of its own and nothing is
-replaced. An edited event can then lie next to its old text.
+gets an old version. If more are left, nothing tells which one was edited. Then each listed one becomes a file of its own and nothing is
+replaced, because a wrong guess would mark a valid text as old, and old versions are offered for deletion. The outdated text then
+stays next to the new one. If one event was deleted and another one with its name was added, the text of the deleted one becomes the old version.
 
 ## 2026-12-27: CI tests macOS only on main
 

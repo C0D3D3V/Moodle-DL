@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sqlite3
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -65,6 +66,10 @@ def set_replies(forum, *replies):
 def change_posts(forum, change):
     build_post = forum._post
     forum._post = lambda number: change(number, build_post(number))
+
+
+def fetch(configured):
+    asyncio.run(MoodleService(*configured).fetch_state(StateRecorder(*configured)))
 
 
 def names_of(changes):
@@ -405,9 +410,74 @@ def test_new_post_of_a_skipped_discussion_arrives_with_the_next_normal_sync(
     changes, _ = full_sync(*configured)
 
     assert first == [name for name in complete(forum) if not any(number in name for number in '456')]
-    assert "New posts of the forum 'Questions' since" in caplog.text
+    assert "The newest posts of the forum 'Questions' are left for the next run" in caplog.text
     assert last == complete(forum)
     assert changes == []
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_post_that_is_written_while_the_run_reads_arrives_with_the_next_normal_sync(
+    workdir, fake_moodle, configured, run
+):
+    configured[1].max_parallel_api_calls = 1
+    forum = Forum(fake_moodle, 2)
+    replies = {1: [], 2: []}
+    forum._posts = lambda number: [forum._post(number), *replies[number]]
+    read = fake_moodle.ws[READING]
+    now = int(time.time())
+
+    def write_after_the_first_answer(form):
+        answer = read(form)
+        if not replies[1]:
+            assert form['discussionid'] == '2'
+            for number, seconds in ((2, 100), (1, 200)):
+                forum.modified[number] = now + seconds
+                replies[number].append(reply(number + 6, timecreated=now + seconds))
+        return answer
+
+    fake_moodle.ws[READING] = write_after_the_first_answer
+    run(*configured)
+    first = names(workdir)
+
+    sync(*configured)
+
+    assert first == complete(forum)
+    assert len(names(workdir)) == len(first) + 2
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_post_that_is_newer_than_its_discussion_arrives(workdir, fake_moodle, configured, run):
+    "The start time of a discussion, or before Moodle 3.7 an edit"
+    forum = Forum(fake_moodle, 1)
+    set_replies(forum, reply(7, timecreated=int(time.time()) - 3600))
+
+    run(*configured)
+
+    assert len(names(workdir)) == len(complete(forum)) + 1
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_listed_post_arrives_although_the_clock_of_the_server_is_slow(workdir, fake_moodle, configured, run):
+    forum = Forum(fake_moodle, 1)
+    future = int(time.time()) + 3600
+    forum.modified[1] = future
+    set_replies(forum, reply(7, timecreated=future))
+
+    run(*configured)
+
+    assert len(names(workdir)) == len(complete(forum)) + 1
+
+
+def test_skipped_discussion_with_an_impossible_time_ends_no_run(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    read = fake_moodle.ws[READING]
+    forum.modified[2] = 10**15
+    fake_moodle.ws[READING] = lambda form: moodle_error('x', 'x') if form['discussionid'] == '2' else read(form)
+
+    full_sync(*configured)
+
+    assert '1.pdf' in names(workdir)
 
 
 def test_skipped_old_discussion_holds_no_new_post_back(workdir, fake_moodle, configured):
@@ -705,10 +775,56 @@ def test_edited_event_does_not_replace_another_one_with_the_same_name(
     changes, _ = run(*with_calendar)
     again, _ = run(*with_calendar)
 
-    assert [file.modified for file in changed_files(changes)] == [False]
+    # Without the other one, nothing tells which of the two saved events was edited.
+    assert [file.modified for file in changed_files(changes)] == [not is_other_deleted]
     assert again == []
     assert copies_of(workdir, 'group A', 'group B', 'group B, room 2') == [1, 1, 1]
-    assert not any('_old' in path.name for path in workdir.rglob('*'))
+    old_versions = [path.read_text('utf-8') for path in workdir.rglob('*_old*')]
+    assert ['group B</div>' in text for text in old_versions] == ([] if is_other_deleted else [True])
+
+
+@pytest.mark.parametrize('has_other_event', [True, False])
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_event_that_is_edited_again_after_a_kill_arrives_once(workdir, calendar, with_calendar, run, has_other_event):
+    calendar.add('Exam', description='version 1', changed=5)
+    if has_other_event:
+        calendar.add('Exam', description='the other group', changed=4)
+    sync(*with_calendar)
+    calendar.events[0].update(description='version 2..', timemodified=6)
+    run_cli('--path', str(workdir), prepare=KILL + 'Task.run = kill')
+    calendar.events[0].update(description='version 3....', timemodified=7)
+
+    run(*with_calendar)
+    changes, _ = run(*with_calendar)
+
+    assert changes == []
+    assert copies_of(workdir, 'version 1', 'version 2..', 'version 3....') == [1, 0, 1]
+    assert ['version 1</div>' in path.read_text('utf-8') for path in workdir.rglob('*_old*')] == [True]
+    assert StateRecorder(*with_calendar).get_pending_files() == []
+
+
+def test_edited_event_beside_another_one_replaces_its_noted_version(workdir, calendar, with_calendar):
+    calendar.add('Exam', description='group A', changed=5)
+    sync(*with_calendar)
+    calendar.add('Exam', description='version 1', changed=6)
+    fetch(with_calendar)
+    calendar.events[1].update(description='version 2..', timemodified=7)
+
+    sync(*with_calendar)
+
+    assert copies_of(workdir, 'group A', 'version 1', 'version 2..') == [1, 0, 1]
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_new_event_that_was_changed_when_an_edited_one_was_saved_arrives(workdir, calendar, with_calendar, run):
+    calendar.add('Exam', description='group A', changed=5)
+    sync(*with_calendar)
+    calendar.events[0].update(timemodified=9)
+    calendar.add('Exam', description='the other group', changed=5)
+
+    run(*with_calendar)
+
+    assert copies_of(workdir, 'the other group') == [1]
 
 
 @pytest.mark.parametrize('run', [sync, full_sync])
@@ -744,11 +860,9 @@ def test_events_changed_at_the_same_time_stay_apart_in_another_language(workdir,
 
 def test_preview_of_a_new_event_leaves_no_note(calendar, with_calendar):
     calendar.add('Exam')
-    config, opts = with_calendar
+    fetch(with_calendar)
 
-    asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts)))
-
-    assert StateRecorder(config, opts).get_pending_files() == []
+    assert StateRecorder(*with_calendar).get_pending_files() == []
 
 
 def test_missing_event_of_a_preview_is_noted_only_once(workdir, calendar, with_calendar):
