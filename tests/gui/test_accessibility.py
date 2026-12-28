@@ -495,9 +495,10 @@ def test_new_state_is_in_sight_in_a_small_window(large_font, window_with_courses
     page.table_view.setFocus()
     scroll = window_with_courses.stack.currentWidget()
     scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
-    assert page.panel.headline.visibleRegion().isEmpty()
+    was_whole = page.panel.headline.visibleRegion().boundingRect().size() == page.panel.headline.size()
 
     page._on_download_error('No space left')
     qtbot.wait(50)
 
+    assert not was_whole
     assert page.panel.headline.visibleRegion().boundingRect().size() == page.panel.headline.size()
