@@ -13,7 +13,7 @@ from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.conftest import load_configured, sync  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
-from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -129,7 +129,7 @@ def test_column_keeps_the_width_that_the_user_gave_it(dialog_with_many_files, qt
 
     dialog.tree.header().resizeSection(0, 333)
     dialog.resize(dialog.width() + 100, dialog.height())
-    qtbot.wait(20)
+    let_qt_finish()
 
     assert dialog.tree.columnWidth(0) == 333
 

@@ -1,11 +1,10 @@
 """Only addresses of links and pictures are replaced, all other text stays."""
 
-import time
-
 import html2text
 import pytest
 
 from moodle_dl.downloader.address_replacer import replace_addresses_in_html, replace_addresses_in_markdown
+from tests.run_time import check_that_work_grows_with_length
 
 OLD = 'https://moodle.invalid/pluginfile.php/1/a/b/x-y.png'
 
@@ -97,32 +96,32 @@ def test_other_markdown_stays(text):
 
 
 @pytest.mark.parametrize(
-    'text',
+    ('start', 'part', 'end'),
     [
-        '<img src= "' * 100_000,
-        '<img src="data:image/png;base64,' + 'A' * 10_000_000 + '">',
-        '<!-- ' * 100_000,
-        '<p ' + 'a' * 100_000 + '>',
-        'src' + ' ' * 100_000,
+        ('', '<img src= "', ''),
+        ('<img src="data:image/png;base64,', 'A', '">'),
+        ('', '<!-- ', ''),
+        ('<p ', 'a', '>'),
+        ('src', ' ', ''),
     ],
     ids=['quotes', 'data', 'comments', 'name', 'spaces'],
 )
-def test_hostile_html_takes_no_long_time(text):
-    start = time.monotonic()
+def test_hostile_html_takes_no_long_time(start, part, end):
+    def replace(length):
+        text = start + (part * length)[:length] + end
+        assert replace_addresses_in_html(text, new_address) == text
 
-    assert replace_addresses_in_html(text, new_address) == text
-
-    assert time.monotonic() - start < 5
+    check_that_work_grows_with_length(replace)
 
 
 @pytest.mark.parametrize(
-    'text',
-    [f'![x](data:image/png;base64,{"A" * 10_000_000})', '](a' * 300_000, '<https://' * 100_000, '`' * 300_001],
+    ('start', 'part', 'end'),
+    [('![x](data:image/png;base64,', 'A', ')'), ('', '](a', ''), ('', '<https://', ''), ('`', '`', '')],
     ids=['data', 'links', 'automatic links', 'code'],
 )
-def test_hostile_markdown_takes_no_long_time(text):
-    start = time.monotonic()
+def test_hostile_markdown_takes_no_long_time(start, part, end):
+    def replace(length):
+        text = start + (part * length)[:length] + end
+        assert replace_addresses_in_markdown(text, new_address) == text
 
-    assert replace_addresses_in_markdown(text, new_address) == text
-
-    assert time.monotonic() - start < 5
+    check_that_work_grows_with_length(replace)

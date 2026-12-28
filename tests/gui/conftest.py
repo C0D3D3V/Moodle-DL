@@ -76,6 +76,12 @@ def german(qapp, isolated_qt_settings):
 
 
 @pytest.fixture
+def messages_are_followed_long(monkeypatch):
+    "A page brings a message into sight only for a second, which can be too short on a busy computer."
+    monkeypatch.setattr('moodle_dl.gui.widgets.page_scroll._FOLLOW_MILLISECONDS', WAIT_MS)
+
+
+@pytest.fixture
 def large_font(qapp, theme):
     font_before = qapp.font()
     font = qapp.font()

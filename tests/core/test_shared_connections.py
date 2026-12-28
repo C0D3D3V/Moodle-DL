@@ -22,6 +22,7 @@ from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import load_configured, sync
 from tests.fake_moodle import SESSION_COOKIE, TOKEN, FakeMoodle, resource_module, section
+from tests.waiting import LIMIT_SECONDS, wait_to_be_cancelled, wait_until_async
 
 PDF = b'%PDF-1.4 slides'
 SELF_SIGNED = Path(__file__).parent.parent / 'fixtures' / 'self_signed_localhost.pem'
@@ -329,7 +330,7 @@ def test_a_failed_scan_stops_the_other_calls_and_closes_all_connections(workdir,
     def contents(form):
         if form['courseid'] == '101':
             return {'exception': 'x', 'errorcode': 'x', 'message': 'x'}
-        may_answer.wait(5)
+        may_answer.wait(LIMIT_SECONDS)
         return []
 
     fake_moodle.ws['core_course_get_contents'] = contents
@@ -352,7 +353,7 @@ def test_a_cancelled_run_closes_all_connections(workdir, fake_moodle, leaks, mon
 
     def wait(*_):
         is_asked.set()
-        may_answer.wait(5)
+        may_answer.wait(LIMIT_SECONDS)
         return Response(PDF)
 
     if phase == 'scan':
@@ -370,8 +371,7 @@ def test_a_cancelled_run_closes_all_connections(workdir, fake_moodle, leaks, mon
 
     async def cancel():
         work = asyncio.create_task(run())
-        while not is_asked.is_set():
-            await asyncio.sleep(0.01)
+        await wait_until_async(is_asked.is_set)
         work.cancel()
         with pytest.raises(asyncio.CancelledError):
             await work
@@ -394,7 +394,7 @@ def test_a_cancelled_run_also_ends_downloads_that_use_no_connection_at_that_mome
     async def wait(task):
         started.append(task)
         try:
-            await asyncio.sleep(30)
+            await wait_to_be_cancelled()
         except asyncio.CancelledError:
             cancelled.append(task)
             raise
@@ -406,8 +406,7 @@ def test_a_cancelled_run_also_ends_downloads_that_use_no_connection_at_that_mome
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
         work = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
-        while len(started) < 2:
-            await asyncio.sleep(0.01)
+        await wait_until_async(lambda: len(started) == 2)
         work.cancel()
         await asyncio.wait({work})
         assert len(cancelled) == 2
@@ -493,7 +492,7 @@ def test_a_broken_download_goes_on_with_a_self_signed_certificate(workdir, https
         def first_part():
             yield content[:5000]
             # aiohttp drops bytes that nobody has read when the connection breaks.
-            first_part_arrived.wait(10)
+            first_part_arrived.wait(LIMIT_SECONDS)
 
         return Response(first_part(), headers={'Content-Length': str(len(content))})
 

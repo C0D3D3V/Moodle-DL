@@ -6,8 +6,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+from tests.waiting import LIMIT_SECONDS, wait_until
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / 'scripts'
@@ -42,9 +45,12 @@ IGNORE_SIGTERM_AND_START_A_WORKER = f"""
 import signal, subprocess, sys, time
 from pathlib import Path
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
+# The worker inherits that and ignores the signal too.
 subprocess.Popen([sys.executable, '-c', {SLEEP!r}, sys.argv[1]])
+signal.signal(signal.SIGTERM, lambda *_: Path(sys.argv[1] + ' was asked to end').touch())
 while not Path(sys.argv[1]).exists():
     time.sleep(0.01)
+Path(sys.argv[1] + ' and its gate run').touch()
 time.sleep(float(sys.argv[2]))
 """
 CRASH_AFTER_THE_LAST_TEST = """
@@ -119,16 +125,18 @@ def is_running(pid_file: Path) -> bool:
     return not state.strip().startswith('Z')
 
 
-def wait_until(condition, seconds: float = 30) -> None:
-    deadline = time.monotonic() + seconds
-    while not condition():
-        assert time.monotonic() < deadline, 'Nothing happened in time'
-        time.sleep(0.02)
+def is_collected(pid_file: Path) -> bool:
+    "True as soon as the parent of an ended process has asked for the exit status."
+    try:
+        os.kill(int(pid_file.read_text()), 0)
+    except ProcessLookupError:
+        return True
+    return False
 
 
 def assert_soon_stopped(*pid_files: Path) -> None:
     # Clearly shorter than SLEEP, or a process that was left behind would end by itself in time.
-    wait_until(lambda: not any(is_running(path) for path in pid_files), seconds=10)
+    wait_until(lambda: not any(is_running(path) for path in pid_files), limit_seconds=10)
 
 
 def has_text(path: Path) -> bool:
@@ -193,18 +201,41 @@ def test_gates_run_at_the_same_time(tmp_path):
     assert output.endswith('All gates passed.\n')
 
 
-def test_a_failed_gate_names_itself_and_shows_its_output_in_the_usual_order():
-    slow = python('import time; time.sleep(0.5); print("slow output")')
+def test_a_failed_gate_names_itself_and_shows_its_output():
+    first = python('print("first output")')
     red = python('import sys; print("what is wrong"); sys.exit("and why")')
 
-    status, output = run_ci([('slow', slow), ('red', red), ('green', python('print("green output")'))])
+    status, output = run_ci([('first', first), ('red', red), ('green', python('print("green output")'))])
 
     assert status == 1
-    order = ['slow output', '<== slow: ok', '==> red:', 'what is wrong', '<== red: FAILED (exit 1)']
+    order = ['first output', '<== first: ok', '==> red:', 'what is wrong', '<== red: FAILED (exit 1)']
     order += ['green output', '<== green: ok', 'Failed gates: red\n']
     positions = [output.rindex(text) for text in order]
     assert positions == sorted(positions)
     assert '\nand why\n' in output
+
+
+def test_the_output_keeps_the_usual_order_if_a_later_gate_ends_first(monkeypatch, capsys):
+    ended = []
+    deadline = time.monotonic() + LIMIT_SECONDS
+
+    class GateRunInTheOtherOrder(ci.GateRun):
+        def update(self):
+            assert time.monotonic() < deadline, 'The gates never end'
+            if self.gate.name == 'first' and 'second' not in ended:
+                return
+            super().update()
+            if self.status is not None:
+                ended.append(self.gate.name)
+
+    monkeypatch.setattr(ci, 'GateRun', GateRunInTheOtherOrder)
+    gates = [ci.Gate(name, python(f'print("output of the {name}")')) for name in ('first', 'second')]
+
+    ci.run_at_the_same_time(gates, os.environ, signals=SimpleNamespace(received=None))
+
+    output = capsys.readouterr().out
+    assert ended[0] == 'second'
+    assert output.index('\noutput of the first') < output.index('\noutput of the second')
 
 
 def test_a_gate_with_much_output_does_not_block():
@@ -225,13 +256,15 @@ def test_a_gate_that_can_not_start_is_red_and_the_others_still_run():
 
 def test_fixes_run_one_after_the_other_before_the_gates(tmp_path):
     log = tmp_path / 'log'
-    write = 'import sys, time; time.sleep(float(sys.argv[2])); open(sys.argv[1], "a").write(sys.argv[3])'
-    fixes = [('format', python(write, log, 0.3, 'a')), ('fix', python(write, log, 0.1, 'b'))]
+    write = 'import sys; open(sys.argv[1], "a").write(sys.argv[2])'
+    fixes = [('format', python(write, log, 'a')), ('fix', python(write, log, 'b'))]
 
-    status, _ = run_ci([('check', python(write, log, 0, 'c'))], '--fix', fixes=fixes)
+    status, output = run_ci([('check', python(write, log, 'c'))], '--fix', fixes=fixes)
 
     assert status == 0
     assert log.read_text() == 'abc'
+    started_together = [line for line in output.splitlines() if line.startswith('Running: ')]
+    assert started_together == ['Running: format', 'Running: fix', 'Running: check']
 
 
 def test_the_gates_get_no_pytest_options_of_the_user_and_open_no_windows(monkeypatch):
@@ -282,7 +315,7 @@ def test_an_interrupted_run_leaves_no_gate_behind(tmp_path, sent_signal):
     wait_until(lambda: has_text(gate_pid) and has_text(worker_pid))
 
     process.send_signal(sent_signal)
-    output, _ = process.communicate(timeout=30)
+    output, _ = process.communicate(timeout=LIMIT_SECONDS)
 
     assert process.returncode == 128 + sent_signal
     assert 'Interrupted' in output
@@ -293,12 +326,12 @@ def test_an_interrupted_run_leaves_no_gate_behind(tmp_path, sent_signal):
 def test_a_second_signal_does_not_save_processes_that_ignore_the_first(tmp_path):
     worker_pid = tmp_path / 'worker'
     process = start_ci([('stubborn', python(IGNORE_SIGTERM_AND_START_A_WORKER, worker_pid, 30))])
-    wait_until(lambda: has_text(worker_pid))
+    wait_until(lambda: has_text(worker_pid) and (tmp_path / 'worker and its gate run').exists())
 
     process.send_signal(signal.SIGTERM)
-    time.sleep(0.3)
+    wait_until((tmp_path / 'worker was asked to end').exists)
     process.send_signal(signal.SIGINT)
-    process.communicate(timeout=30)
+    process.communicate(timeout=LIMIT_SECONDS)
 
     assert process.returncode == 128 + signal.SIGTERM
     assert_soon_stopped(worker_pid)
@@ -316,16 +349,18 @@ def test_a_gate_that_ends_leaves_no_worker_behind(tmp_path):
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows can not send these signals to one process')
 def test_an_interrupt_shows_what_every_gate_has_printed(tmp_path):
-    ready = tmp_path / 'ready'
-    red = 'import sys; from pathlib import Path; Path(sys.argv[1]).touch(); sys.exit("the red reason")'
+    red = 'import os, sys; open(sys.argv[1], "w").write(str(os.getpid())); sys.exit("the red reason")'
     process = start_ci(
-        [('hangs', python(f'print("so far", flush=True){SLEEP}', tmp_path / 'pid')), ('red', python(red, ready))]
+        [
+            ('hangs', python(f'print("so far", flush=True){SLEEP}', tmp_path / 'pid')),
+            ('red', python(red, tmp_path / 'red')),
+        ]
     )
-    wait_until(lambda: has_text(tmp_path / 'pid') and ready.exists())
-    time.sleep(0.5)
+    wait_until(lambda: has_text(tmp_path / 'pid') and has_text(tmp_path / 'red'))
+    wait_until(lambda: is_collected(tmp_path / 'red'))
 
     process.send_signal(signal.SIGINT)
-    output, _ = process.communicate(timeout=30)
+    output, _ = process.communicate(timeout=LIMIT_SECONDS)
 
     assert 'Running: hangs, red\n' in output
     assert 'so far\n<== hangs: interrupted in ' in output
@@ -368,9 +403,9 @@ def test_an_ignored_hangup_does_not_stop_the_gates(tmp_path):
     wait_until(ready.exists)
 
     process.send_signal(signal.SIGHUP)
-    time.sleep(0.3)
+    # A signal reaches the process before it can notice the end of the gate.
     go_on.touch()
-    process.communicate(timeout=30)
+    process.communicate(timeout=LIMIT_SECONDS)
 
     assert process.returncode == 0
 
