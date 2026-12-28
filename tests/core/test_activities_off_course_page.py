@@ -11,6 +11,7 @@ from dataclasses import replace
 import pytest
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.always_skip import always_skip_key
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, UnreadPart
 from tests.conftest import changed_files, load_configured, sync
@@ -209,13 +210,115 @@ def test_missing_picture_of_a_post_arrives_although_a_page_without_download_show
     sync(*configured)
     fake_moodle.file_errors.clear()
     address = f'{fake_moodle.base_url}webservice/pluginfile.php/{forum.picture(1)}'
+    fake_moodle.ws[FORUMS][0]['intro'] = f'<img src="{address}">'
     page = {'id': 3, 'course': 101, 'coursemodule': 700, 'name': 'Page', 'intro': f'<img src="{address}">'}
     fake_moodle.ws['mod_page_get_pages_by_courses'] = {'pages': [page]}
-    fake_moodle.ws[FORUMS][0]['intro'] = page['intro']
 
     sync(*configured)
 
     assert '1.png' in names(workdir)
+
+
+PICTURE = '33/mod_forum/post/9/pic.png'
+
+
+def add_forums(site, texts):
+    """
+    @param texts: The text of the only post of each forum by its course module id, which is also the id of the post
+    @return: The function that writes an answer in the forum
+    """
+    answers = set()
+    site.add_file(PICTURE, b'picture')
+    site.ws[FORUMS] = [
+        {'id': module_id - 100, 'course': 101, 'cmid': module_id, 'name': f'Forum {module_id}'} for module_id in texts
+    ]
+
+    def list_discussions(form):
+        number = int(form['forumid']) + 100
+        discussion = {
+            'discussion': number,
+            'subject': 'Topic',
+            'created': CREATED,
+            'timemodified': CREATED + (number in answers),
+        }
+        return {'discussions': [discussion] if form['page'] == '0' else []}
+
+    def list_posts(form):
+        number = int(form['discussionid'])
+        posts = [(number, texts[number], CREATED)] + [(number + 50, 'answer', CREATED + 1)] * (number in answers)
+        return {
+            'posts': [
+                {'id': post_id, 'message': text, 'timecreated': created, 'attachments': []}
+                for post_id, text, created in posts
+            ]
+        }
+
+    site.ws[LISTING], site.ws[READING] = list_discussions, list_posts
+    return answers.add
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+@pytest.mark.parametrize('is_on_course_page', [True, False])
+def test_waiting_link_in_a_forum_with_a_new_name_arrives_once(fake_moodle, workdir, run, is_on_course_page):
+    options = dict.fromkeys(['download_forums', 'download_linked_files', 'download_links_in_descriptions'], True)
+    configured = load_configured(workdir, fake_moodle, **options)
+    fake_moodle.add_course(101, 'Linear Algebra', [])
+    # Nothing listens at this port.
+    answer = add_forums(fake_moodle, {601: '<a href="http://127.0.0.1:9/slides.pdf">x</a>'})
+    if is_on_course_page:
+        show_on_course_page(fake_moodle, (601, 'forum'))
+    assert len(sync(*configured)[1]) == 1
+    fake_moodle.ws[FORUMS][0]['name'] = 'New name'
+    if is_on_course_page:
+        fake_moodle.course_contents[101][0]['modules'][0]['name'] = 'New name'
+    answer(601)
+
+    assert len(run(*configured)[1]) == 1
+    assert len(execute(configured, 'SELECT * FROM pending_files;')) == 1
+
+
+@pytest.mark.parametrize('is_old_archive', [False, True])
+def test_waiting_picture_arrives_although_it_is_always_skipped_in_another_forum(
+    fake_moodle, configured, workdir, is_old_archive
+):
+    fake_moodle.add_course(101, 'Linear Algebra', [])
+    picture = f'<img src="{fake_moodle.base_url}webservice/pluginfile.php/{PICTURE}">'
+    texts = {601: picture}
+    add_forums(fake_moodle, texts)
+    fake_moodle.file_errors[PICTURE] = file_error('x', status=500)
+    [waiting] = [file for file in changed_files(sync(*configured)[0]) if file.content_filename == 'pic.png']
+    if is_old_archive:
+        store_instance_id(configured, 601, 501)
+    texts[602] = picture
+    add_forums(fake_moodle, texts)
+    waiting.module_id = 602
+    configured[0].set_property('always_skip_files', [always_skip_key(101, waiting)])
+    sync(*configured)
+    fake_moodle.file_errors.clear()
+
+    sync(*configured)
+
+    assert [path.parts[-3] for path in workdir.rglob('pic.png')] == ['Forum 601']
+
+
+def test_missing_picture_of_an_old_archive_arrives_although_a_skipped_page_with_the_same_name_shows_it(
+    fake_moodle, configured, workdir
+):
+    fake_moodle.add_course(101, 'Linear Algebra', [])
+    picture = f'<img src="{fake_moodle.base_url}webservice/pluginfile.php/{PICTURE}">'
+    add_forums(fake_moodle, {601: picture})
+    fake_moodle.file_errors[PICTURE] = file_error('x', status=500)
+    [waiting] = [file for file in changed_files(sync(*configured)[0]) if file.content_filename == 'pic.png']
+    store_instance_id(configured, 601, 501)
+    page = {'id': 3, 'course': 101, 'coursemodule': 700, 'name': 'Forum 601', 'content': picture}
+    fake_moodle.ws['mod_page_get_pages_by_courses'] = {'pages': [page]}
+    waiting.module_id, waiting.content_filepath = 700, '/'
+    configured[0].set_property('always_skip_files', [always_skip_key(101, waiting)])
+    fake_moodle.file_errors.clear()
+
+    sync(*configured)
+
+    assert [path.name for path in workdir.rglob('pic.png')] == ['pic.png']
 
 
 def test_edited_post_goes_to_its_newest_copy(fake_moodle, configured, forum, workdir):
