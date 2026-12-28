@@ -285,7 +285,12 @@ def test_saving_a_channel_keeps_its_unknown_keys(open_page, qtbot, workdir):
     page.ntfy.topic_input.setText('new')
     qtbot.mouseClick(page.ntfy.save_btn, Qt.MouseButton.LeftButton)
 
-    assert saved_config(workdir)['ntfy'] == {'topic': 'new', 'priority': 'high', 'server': ''}
+    assert saved_config(workdir)['ntfy'] == {
+        'topic': 'new',
+        'priority': 'high',
+        'server': '',
+        'send_error_msg': False,
+    }
 
 
 def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot, fake_moodle, workdir, monkeypatch):
@@ -337,3 +342,84 @@ def test_restoring_a_description_keeps_the_file_skipped(open_page, qtbot, workdi
     page._remove_always_skip_entries({1})
 
     assert saved_config(workdir)['always_skip_files'] == [file_entry]
+
+
+def test_the_language_of_the_gui_is_the_language_of_a_cli_run(open_page, workdir, messenger):
+    page = open_page(MainWindow.PAGE_SETTINGS, telegram={'token': '1:fake', 'chat_id': '42'}).settings_page
+    page.lang_combo.setCurrentIndex(page.lang_combo.findData('de'))
+    page._on_save()
+
+    assert 'Restart Moodle-DL' in page.save_bar.message.text()
+    assert saved_config(workdir)['language'] == 'de'
+    run_sync(workdir, prepare=messenger.redirect_telegram)
+    assert 'Neu in Databases: intro.pdf' in messenger.received[0][1]['text']
+
+
+def test_a_run_of_cron_uses_the_language_that_the_gui_showed(open_page, workdir, messenger, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.main_window.language_of_system', lambda: 'de')
+    open_page(MainWindow.PAGE_DOWNLOAD, telegram={'token': '1:fake', 'chat_id': '42'})
+    for name in ('LANGUAGE', 'LC_ALL', 'LC_MESSAGES', 'LANG'):
+        monkeypatch.delenv(name, raising=False)
+
+    run_sync(workdir, prepare=messenger.redirect_telegram)
+
+    assert 'Neu in Databases: intro.pdf' in messenger.received[0][1]['text']
+
+
+def test_a_saved_channel_remembers_the_language_of_the_system(open_page, workdir, monkeypatch):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS).notifications_page
+    monkeypatch.setattr('moodle_dl.gui.widgets.channel_panel.language_of_system', lambda: 'de')
+    page.ntfy.topic_input.setText('moodle')
+
+    page.ntfy._on_save()
+
+    assert saved_config(workdir)['system_language'] == 'de'
+
+
+def test_the_length_of_the_messages_is_saved(open_page, qtbot, workdir):
+    main_window = open_page(MainWindow.PAGE_NOTIFICATIONS, complete_texts_in_notifications=True)
+    page = main_window.notifications_page
+    page.channel_list.setCurrentRow(page.channel_list.count() - 1)
+
+    assert not page.length.complete_lists.isChecked()
+    assert page.length.complete_texts.isChecked()
+    page.length.complete_lists.setChecked(True)
+    page.length.complete_texts.setChecked(False)
+    qtbot.mouseClick(page.length.save_btn, Qt.MouseButton.LeftButton)
+
+    assert saved_config(workdir)['complete_lists_in_notifications'] is True
+    assert saved_config(workdir)['complete_texts_in_notifications'] is False
+    shot(main_window, 'notifications-length-saved')
+
+
+@pytest.mark.parametrize(
+    ('ntfy', 'is_on'),
+    [({}, True), ({'topic': 'moodle'}, False), ({'topic': 'moodle', 'send_error_msg': True}, True)],
+)
+def test_error_reports_are_on_for_a_new_channel_and_off_for_an_older_one(open_page, ntfy, is_on):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS, ntfy=ntfy).notifications_page
+
+    assert page.ntfy.send_errors.isChecked() == is_on
+
+
+def test_a_test_message_uses_the_fields_that_are_not_saved_yet(open_page, qtbot, workdir, messenger):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS, language='de').notifications_page
+    page.discord.webhooks_input.setPlainText(f'{messenger.url}/hook')
+    qtbot.mouseClick(page.discord.test_btn, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(page.discord.test_btn.isEnabled, timeout=WAIT_MS)
+
+    assert 'was sent' in page.discord.status.text()
+    assert 'Testnachricht von Moodle-DL' in messenger.received[0][1]['content']
+    assert 'discord' not in saved_config(workdir)
+
+
+def test_a_download_in_the_gui_reports_failed_files(open_page, qtbot, fake_moodle, messenger, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.pages.download_page.tell', lambda *_args, **_options: None)
+    ntfy = {'topic': 'moodle', 'server': messenger.url, 'send_error_msg': True}
+    page = open_page(MainWindow.PAGE_DOWNLOAD, ntfy=ntfy, language='en').download_page
+    fake_moodle.files.clear()
+
+    qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+
+    wait_for_the_end_of_the_download(qtbot, page)
+    assert messenger.received[-1][1]['title'] == 'Download failed: intro.pdf'

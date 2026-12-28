@@ -4,6 +4,7 @@ from requests.exceptions import RequestException
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.error_text import describe_answer
+from moodle_dl.notifications.patient_request import PatientSender
 from moodle_dl.utils import SslHelper
 
 
@@ -20,10 +21,16 @@ class TelegramShooter:
     def __init__(self, telegram_token: str, telegram_chatid: str):
         self.telegram_token = telegram_token.strip()
         self.telegram_chatid = telegram_chatid
+        self._patient_sender = PatientSender()
         register_secret(self.telegram_token)
 
     def send(self, message: str):
-        payload = {'chat_id': self.telegram_chatid, 'text': message, 'parse_mode': 'HTML'}
+        payload = {
+            'chat_id': self.telegram_chatid,
+            'text': message,
+            'parse_mode': 'HTML',
+            'link_preview_options': '{"is_disabled": true}',
+        }
 
         url = f'{self.API_URL}/bot{self.telegram_token}/sendMessage'
         data_urlencoded = urllib.parse.urlencode(payload)
@@ -32,7 +39,9 @@ class TelegramShooter:
             skip_cert_verify=False, allow_insecure_ssl=False, use_all_ciphers=False
         )
         try:
-            response = session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=60)
+            response = self._patient_sender.send(
+                lambda: session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=60)
+            )
         except RequestException as error:
             # The text of a request error contains the URL, and with it the bot token.
             raise ConnectionError(f'Telegram is not reachable ({type(error).__name__})') from None

@@ -20,8 +20,9 @@ from moodle_dl.error_text import (
     shorten_addresses,
 )
 from moodle_dl.main import run_main
-from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
+from moodle_dl.moodle.request_helper import BadStatusError, RequestHelper
 from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
+from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from tests.conftest import load_configured, run_cli
 
@@ -167,7 +168,7 @@ def test_refused_request_is_reported_with_status_and_path_but_without_headers(wo
     failing_site(httpserver, '/login/token.php')
     helper = RequestHelper(config, opts, config.get_moodle_URL(), None)
 
-    with pytest.raises(RequestRejectedError) as raised:
+    with pytest.raises(BadStatusError) as raised:
         helper.get_login({'username': 'student', 'password': 'a'})
 
     text = str(raised.value)
@@ -185,8 +186,9 @@ def test_refused_notification_is_reported_without_headers(httpserver, monkeypatc
     )
 
     errors = [
-        error_of(lambda: DiscordShooter(httpserver.url_for('/hook')).send_msg('Hello')),
+        error_of(lambda: DiscordShooter(httpserver.url_for('/hook')).send({'content': 'Hello'})),
         error_of(lambda: TelegramShooter('123:telegram-token', '1').send('Hello')),
+        error_of(lambda: NtfyShooter('moodle', httpserver.url_for('/hook')).send('', 'Hello')),
     ]
 
     for error in errors:
@@ -202,7 +204,7 @@ def test_cli_login_does_not_print_cookies_of_a_failed_request(workdir, fake_mood
     result = run_cli('--path', str(workdir), '--new-token', '-u', 'student', '-pw', 'a', '--verbose')
 
     output = result.stdout + result.stderr
-    assert 'Login Failed' in output
+    assert 'The server answered with the HTTP status 500' in output
     assert SECRET not in output
 
 
@@ -285,21 +287,20 @@ def test_failed_call_names_its_function_in_the_error_and_in_the_log(workdir, fak
     assert 'wsfunction=core_webservice_get_site_info' in str(synchronous)
 
 
-def test_error_without_a_message_is_reported_with_its_place(workdir, fake_moodle, monkeypatch):
+def test_error_without_a_message_is_reported_with_its_place(workdir, fake_moodle, monkeypatch, capsys):
     config, opts = load_configured(workdir, fake_moodle)
-    reported = []
 
     async def fail_somewhere(*_args):
         raise AssertionError
 
     monkeypatch.setattr('moodle_dl.main.MoodleService.fetch_state', fail_somewhere)
-    monkeypatch.setattr('moodle_dl.main.notify_about_error', lambda _services, text: reported.append(text))
 
     with pytest.raises(AssertionError):
         run_main(config, opts)
 
-    assert 'in fail_somewhere' in reported[0]
-    assert reported[0].endswith('AssertionError: AssertionError\n')
+    output = capsys.readouterr().out
+    assert 'in fail_somewhere' in output
+    assert 'AssertionError: AssertionError\n' in output
 
 
 SEND_BROKEN_HEADERS = """
@@ -358,7 +359,7 @@ def test_answer_with_another_status_is_not_quoted(workdir, fake_moodle, httpserv
     texts = [str(error_of(lambda: helper.get_login({}))), str(error_of(lambda: helper.post('any_function')))]
 
     for text in texts:
-        assert f'Status-Code: {status}' in text
+        assert f'HTTP status {status}' in text
         assert 'Answer: application/json, ' in text
         assert SECRET not in text
 

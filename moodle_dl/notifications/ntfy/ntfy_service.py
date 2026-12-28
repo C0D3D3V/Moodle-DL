@@ -1,44 +1,40 @@
 import logging
 
-import moodle_dl.notifications.ntfy.ntfy_formatter as NF
-from moodle_dl.downloader.task import Task
-from moodle_dl.notifications.notification_service import NotificationService
+from moodle_dl.notifications.message import Message, MessageKind, Room
+from moodle_dl.notifications.ntfy.ntfy_formatter import NtfyFormatter
 from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
-from moodle_dl.types import Course
+from moodle_dl.notifications.remote_service import RemoteNotificationService
 
 
-class NtfyService(NotificationService):
+class NtfyService(RemoteNotificationService):
     CHANNEL = 'ntfy'
     REQUIRED_KEYS = ('topic',)
+    SENDS_ERROR_REPORTS_BY_DEFAULT = False
+    ROOM = Room(
+        entries_in_few_courses=5,
+        entries_in_many_courses=5,
+        groups=5,
+        files_per_problem=3,
+        text_length=500,
+        counts_many_courses=True,
+    )
+    # The server makes an attachment out of a longer message.
+    MAX_BYTES = 4096
 
-    def _send_messages(self, messages: list[str]):
-        """
-        Sends an message
-        """
-        logging.info("Sending Notification via ntfy...")
-        ntfy_shooter = NtfyShooter(self.channel_config["topic"], self.channel_config.get("server"))
-        self._send_each(lambda message: ntfy_shooter.send(**message), messages)
+    def write(self, message: Message) -> list[dict]:
+        texts = NtfyFormatter().write(message, self.MAX_BYTES, lambda text: len(text.encode()), has_title=False)
+        return [
+            {
+                'title': message.title,
+                # ntfy writes "triggered" for an empty message.
+                'message': text,
+                'link': message.link,
+                'is_problem': message.kind == MessageKind.PROBLEM,
+            }
+            for text in texts or [message.title]
+        ]
 
-    def notify_about_changes_in_moodle(self, changes: list[Course]) -> None:
-        """
-        Sends out a notification about the downloaded changes.
-        @param changes: A list of changed courses with changed files.
-        """
-        if not self.is_configured():
-            return
-
-        messages = NF.create_full_moodle_diff_messages(changes)
-
-        self._send_messages(messages)
-
-    def notify_about_error(self, error_description: str):
-        """
-        Sends out an error message if configured to do so.
-        @param error_description: The error object.
-        """
-
-    def notify_about_failed_downloads(self, failed_downloads: list[Task]):
-        """
-        Sends out an message about failed download if configured to send out error messages.
-        @param failed_downloads: A list of failed Tasks.
-        """
+    def deliver(self, items: list[dict]) -> None:
+        logging.info('Sending Notification via ntfy...')
+        ntfy_shooter = NtfyShooter(self.channel_config['topic'], self.channel_config.get('server'))
+        self._send_each(lambda item: ntfy_shooter.send(**item), items)

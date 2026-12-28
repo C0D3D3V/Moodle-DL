@@ -1,0 +1,261 @@
+"""
+Which kind of failure an exception is, without reading its text. The front ends and the notifications have a sentence
+for each kind.
+"""
+
+import errno
+import os
+import sqlite3
+import ssl
+import traceback
+from dataclasses import dataclass
+from enum import Enum, auto
+from http import HTTPStatus
+from pathlib import Path
+from urllib.error import ContentTooShortError
+
+import aiohttp
+from requests.exceptions import RequestException
+
+from moodle_dl.downloader.errors import (
+    MissingCookiesError,
+    OpenedOnlyOnceError,
+    PartlyDownloadedActivityError,
+    VideoDownloadError,
+)
+from moodle_dl.error_text import describe_error
+from moodle_dl.moodle.error_answers import (
+    CODES_FOR_THE_BROWSER,
+    CODES_OF_A_REFUSED_LOGIN,
+    CODES_OF_MAINTENANCE,
+    MoodleErrorAnswer,
+)
+from moodle_dl.moodle.request_helper import (
+    BadStatusError,
+    BusyMoodleError,
+    NoWebServiceError,
+    RequestHelper,
+    RequestRejectedError,
+    RetryableRequestError,
+)
+from moodle_dl.version import __version__
+
+_PACKAGE_FOLDER = Path(__file__).parent
+_LONGEST_ERROR_TEXT = 300
+_FULL_DISK = (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC))
+_NOT_WRITABLE = (errno.EACCES, errno.EPERM, errno.EROFS)
+# ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION
+_FILE_IN_USE_ON_WINDOWS = (32, 33)
+_CODES_OF_REFUSED_FILES = frozenset({'noguest', 'nopermissions', 'requireloginerror'})
+_CONNECTION_ERRORS = (ConnectionError, TimeoutError, RequestException, aiohttp.ClientError)
+
+
+class DownloadFailureKind(Enum):
+    TIMEOUT = auto()
+    NOT_CONNECTED = auto()
+    CERTIFICATE = auto()
+    INTERRUPTED = auto()
+    REFUSED = auto()
+    MISSING = auto()
+    TOO_MANY_REQUESTS = auto()
+    SERVER = auto()
+    # Every other HTTP status
+    BAD_STATUS = auto()
+    WEB_PAGE = auto()
+    VIDEO = auto()
+    NEEDS_BROWSER_LOGIN = auto()
+    ONCE_ONLY = auto()
+    # An activity that is opened only once, and some of its videos arrived
+    PARTLY = auto()
+    DISK_FULL = auto()
+    NOT_WRITABLE = auto()
+    FILE_IN_USE = auto()
+    LOGIN = auto()
+    BROWSER = auto()
+    MAINTENANCE = auto()
+    OTHER = auto()
+
+
+class RunFailureKind(Enum):
+    LOGIN = auto()
+    BROWSER = auto()
+    CONNECTION = auto()
+    # It answered, but could not do its work.
+    MOODLE_PROBLEM = auto()
+    CERTIFICATE = auto()
+    MAINTENANCE = auto()
+    APP_ACCESS = auto()
+    DISK_FULL = auto()
+    NOT_WRITABLE = auto()
+    UNEXPECTED = auto()
+
+
+@dataclass(frozen=True)
+class DownloadFailure:
+    kind: DownloadFailureKind
+    # The HTTP status or the error code of Moodle, empty if there is none
+    code: str = ''
+    # In English, only if the kind does not explain the failure
+    technical_text: str = ''
+
+
+def classify_failed_download(error: BaseException | None) -> DownloadFailure:
+    kind, code = _kind_of_failed_download(error)
+    explains_nothing = kind in (DownloadFailureKind.OTHER, DownloadFailureKind.NOT_CONNECTED)
+    return DownloadFailure(kind, code, _describe(error) if explains_nothing and error is not None else '')
+
+
+def _kind_of_failed_download(error: BaseException | None) -> tuple[DownloadFailureKind, str]:
+    kinds = DownloadFailureKind
+    if isinstance(error, MoodleErrorAnswer):
+        return _kind_of_error_answer(error)
+    if isinstance(error, aiohttp.ClientResponseError):
+        return _kind_of_status(error.status)
+    if _is_refused_certificate(error):
+        return kinds.CERTIFICATE, ''
+    for error_class, kind in (
+        (MissingCookiesError, kinds.NEEDS_BROWSER_LOGIN),
+        (PartlyDownloadedActivityError, kinds.PARTLY),
+        (OpenedOnlyOnceError, kinds.ONCE_ONLY),
+        (VideoDownloadError, kinds.VIDEO),
+        (TimeoutError, kinds.TIMEOUT),
+        ((aiohttp.ClientConnectorError, ConnectionRefusedError), kinds.NOT_CONNECTED),
+        ((aiohttp.ClientConnectionError, aiohttp.ClientPayloadError), kinds.INTERRUPTED),
+        ((ConnectionError, ContentTooShortError), kinds.INTERRUPTED),
+    ):
+        if isinstance(error, error_class):
+            return kind, ''
+    if _is_full_disk(error):
+        return kinds.DISK_FULL, ''
+    if getattr(error, 'winerror', None) in _FILE_IN_USE_ON_WINDOWS:
+        return kinds.FILE_IN_USE, ''
+    return (kinds.NOT_WRITABLE if _is_not_writable(error) else kinds.OTHER), ''
+
+
+def _kind_of_error_answer(error: MoodleErrorAnswer) -> tuple[DownloadFailureKind, str]:
+    kinds = DownloadFailureKind
+    for codes, kind in (
+        (CODES_OF_A_REFUSED_LOGIN, kinds.LOGIN),
+        (CODES_FOR_THE_BROWSER, kinds.BROWSER),
+        (CODES_OF_MAINTENANCE, kinds.MAINTENANCE),
+        (_CODES_OF_REFUSED_FILES, kinds.REFUSED),
+    ):
+        if error.code in codes:
+            return kind, error.code
+    if error.code == 'filenotfound':
+        return kinds.MISSING, str(int(HTTPStatus.NOT_FOUND))
+    if error.can_pass_in_seconds:
+        return kinds.SERVER, error.code
+    if error.status != HTTPStatus.OK:
+        return _kind_of_status(error.status)
+    return (kinds.OTHER if error.code else kinds.WEB_PAGE), error.code
+
+
+def _kind_of_status(status: int) -> tuple[DownloadFailureKind, str]:
+    kinds = DownloadFailureKind
+    kind_of_status = {
+        HTTPStatus.REQUEST_TIMEOUT: kinds.TIMEOUT,
+        HTTPStatus.GATEWAY_TIMEOUT: kinds.TIMEOUT,
+        HTTPStatus.UNAUTHORIZED: kinds.REFUSED,
+        HTTPStatus.FORBIDDEN: kinds.REFUSED,
+        HTTPStatus.NOT_FOUND: kinds.MISSING,
+        HTTPStatus.GONE: kinds.MISSING,
+        HTTPStatus.TOO_MANY_REQUESTS: kinds.TOO_MANY_REQUESTS,
+    }
+    other_kind = kinds.SERVER if status >= HTTPStatus.INTERNAL_SERVER_ERROR else kinds.BAD_STATUS
+    return kind_of_status.get(status, other_kind), str(int(status))
+
+
+def classify_failed_run(error: BaseException) -> RunFailureKind:
+    kinds = RunFailureKind
+    if isinstance(error, NoWebServiceError):
+        return kinds.APP_ACCESS
+    if isinstance(error, BadStatusError):
+        return _kind_of_run_with_status(error.status)
+    # It comes from the answer of a server, so it can have any type.
+    code = str(error.error_code) if isinstance(error, RequestRejectedError) else ''
+    for codes, kind in (
+        (CODES_OF_A_REFUSED_LOGIN, kinds.LOGIN),
+        (CODES_FOR_THE_BROWSER, kinds.BROWSER),
+        (CODES_OF_MAINTENANCE, kinds.MAINTENANCE),
+    ):
+        if code in codes:
+            return kind
+    if _is_refused_certificate(error):
+        return kinds.CERTIFICATE
+    if isinstance(error, (BusyMoodleError, RetryableRequestError)):
+        return kinds.MOODLE_PROBLEM
+    if isinstance(error, _CONNECTION_ERRORS):
+        return kinds.CONNECTION
+    if _is_full_disk(error):
+        return kinds.DISK_FULL
+    return kinds.NOT_WRITABLE if _is_not_writable(error) else kinds.UNEXPECTED
+
+
+def _kind_of_run_with_status(status: int) -> RunFailureKind:
+    if status == HTTPStatus.SERVICE_UNAVAILABLE:
+        return RunFailureKind.MAINTENANCE
+    passes_by_itself = status >= HTTPStatus.INTERNAL_SERVER_ERROR or status in RequestHelper.RETRYABLE_STATUSES
+    return RunFailureKind.MOODLE_PROBLEM if passes_by_itself else RunFailureKind.APP_ACCESS
+
+
+def _is_refused_certificate(error: BaseException | None) -> bool:
+    "Every library wraps the error of ssl in one of its own."
+    if not isinstance(error, _CONNECTION_ERRORS):
+        return False
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        if isinstance(error, ssl.SSLCertVerificationError):
+            return True
+        seen.add(id(error))
+        error = error.__context__
+    return False
+
+
+def _is_full_disk(error: BaseException | None) -> bool:
+    if isinstance(error, sqlite3.Error):
+        return _sqlite_code(error) == sqlite3.SQLITE_FULL
+    return isinstance(error, OSError) and error.errno in _FULL_DISK
+
+
+def find_folder_of_problem(error: BaseException, download_folder: str, database_folder: str) -> str:
+    "@return: The folder that is full or must not be written to"
+    if isinstance(error, sqlite3.Error):
+        return database_folder
+    path = getattr(error, 'filename', None)
+    if not isinstance(path, str):
+        return download_folder
+    return path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path))
+
+
+def _is_not_writable(error: BaseException | None) -> bool:
+    if isinstance(error, sqlite3.Error):
+        return _sqlite_code(error) in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN)
+    return isinstance(error, OSError) and error.errno in _NOT_WRITABLE
+
+
+def _sqlite_code(error: sqlite3.Error) -> int:
+    # The lower byte is the kind of the error.
+    return (getattr(error, 'sqlite_errorcode', None) or 0) & 0xFF
+
+
+def _describe(error: BaseException) -> str:
+    "One line in English, without secrets"
+    if isinstance(error, MoodleErrorAnswer):
+        # Its own text also has advice, and the number of the other files.
+        error = RuntimeError(f'{error.reason} ({error.code})')
+    text = ' '.join(describe_error(error).split())
+    if len(text) > _LONGEST_ERROR_TEXT:
+        text = text[:_LONGEST_ERROR_TEXT] + '...'
+    return text
+
+
+def describe_for_a_bug_report(error: BaseException) -> str:
+    "One line in English with the place in the code. Without secrets, and without the folder of the installation."
+    place = ''
+    for frame in traceback.extract_tb(error.__traceback__):
+        path = Path(frame.filename)
+        if path.is_relative_to(_PACKAGE_FOLDER):
+            place = f' in {path.relative_to(_PACKAGE_FOLDER).as_posix()}, line {frame.lineno}'
+    text = _describe(error).removeprefix(type(error).__name__)
+    return f'Moodle-DL {__version__}: {type(error).__name__} {text}'.rstrip() + place

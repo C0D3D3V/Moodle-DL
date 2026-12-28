@@ -26,6 +26,12 @@ import html2text
 from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
+from moodle_dl.downloader.errors import (
+    MissingCookiesError,
+    OpenedOnlyOnceError,
+    PartlyDownloadedActivityError,
+    VideoDownloadError,
+)
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
@@ -66,6 +72,14 @@ from moodle_dl.utils import (
     timeconvert,
 )
 from moodle_dl.utils import PathTools as PT
+
+
+def convert_description_to_markdown(text: str) -> str:
+    h2t_handler = html2text.HTML2Text()
+    # Otherwise lines are also broken after a hyphen inside an address. <address> is always broken.
+    h2t_handler.wrap_links = False
+    h2t_handler.use_automatic_links = False
+    return h2t_handler.handle(text).strip()
 
 
 class Task:
@@ -589,7 +603,7 @@ class Task:
         # If we want we could save ydl.cookiejar (Also the cookiejar of moodle-dl)
 
         if self.status.yt_dlp_failed_with_error and not self.opts.global_opts.ignore_ytdl_errors:
-            raise RuntimeError(
+            raise VideoDownloadError(
                 'yt-dlp could not download the URL.'
                 + ' You can ignore this error by running `moodle-dl --ignore-ytdl-errors` once.'
             )
@@ -653,7 +667,7 @@ class Task:
         request or a second password, and the database knows about it before.
         """
         if self.opts.cookies_text is None:
-            raise ValueError(self.MISSING_COOKIES)
+            raise MissingCookiesError(self.MISSING_COOKIES)
 
         url = self.file.content_fileurl
         # Empty until yt_hook_after_move reports a finished file
@@ -664,9 +678,9 @@ class Task:
         self.callback(DlEvent.WILL_LOG_VIEW, self)
         if not await self._run_yt_dlp(ydl, url, password):
             if self.file.saved_to == '':
-                raise RuntimeError(f'yt-dlp could not download the activity. {RETRY_ADVICE}')
+                raise OpenedOnlyOnceError(f'yt-dlp could not download the activity. {RETRY_ADVICE}')
             self.callback(DlEvent.PARTLY_FINISHED, self)
-            raise RuntimeError(
+            raise PartlyDownloadedActivityError(
                 'yt-dlp could not download all videos of the activity. The others are kept. To try again, move them'
                 f' away first. {RETRY_ADVICE}'
             )
@@ -789,7 +803,7 @@ class Task:
             # Without Moodle cookies we should not continue
             # We assume that there are Moodle cookies in the cookie file, if one exists.
             # TODO: Perhaps explicitly check if Moodle cookies are set
-            raise ValueError(self.MISSING_COOKIES)
+            raise MissingCookiesError(self.MISSING_COOKIES)
 
         try:
             infos = await self.get_head_infos(url_to_download)
@@ -908,11 +922,7 @@ class Task:
 
         md_content = ''
         if self.file.text_content is not None:
-            h2t_handler = html2text.HTML2Text()
-            # Otherwise lines are also broken after a hyphen inside an address. <address> is always broken.
-            h2t_handler.wrap_links = False
-            h2t_handler.use_automatic_links = False
-            md_content = h2t_handler.handle(self.file.text_content).strip()
+            md_content = convert_description_to_markdown(self.file.text_content)
             # we could run html.unescape() over to_save, but this could destroy the md file
 
         if md_content == '':
@@ -1042,7 +1052,7 @@ class Task:
 
             if self.file.view_logging_mod is not None:
                 if self.file.moved:
-                    raise FileNotFoundError(f'The file of the activity is gone. {RETRY_ADVICE}')
+                    raise OpenedOnlyOnceError(f'The file of the activity is gone. {RETRY_ADVICE}')
                 await self._download_activity_that_logs_view()
                 return
 

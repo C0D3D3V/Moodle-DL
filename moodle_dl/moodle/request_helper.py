@@ -5,6 +5,7 @@ import os
 import sys
 import urllib
 from email.utils import parsedate_to_datetime
+from http import HTTPStatus
 from time import sleep
 from typing import Any
 
@@ -57,6 +58,7 @@ class RequestHelper:
     }
     MAX_RETRIES = 5
     RETRYABLE_MOODLE_ERRORS = {'ex_unabletolock'}
+    RETRYABLE_STATUSES = (HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.CONFLICT, HTTPStatus.TOO_MANY_REQUESTS)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url: MoodleURL, token: str):
         self.token = token
@@ -199,7 +201,6 @@ class RequestHelper:
                         resp_json = replace_lone_surrogates(await resp.json())
                         server_time = self._parse_server_time(resp.headers.get('Date'))
                     self.check_json_for_moodle_error(resp_json, url, data)
-                    self.log_response(function, data, str(resp.url), resp_json)
                     break
                 except (
                     aiohttp.client_exceptions.ClientError,
@@ -208,15 +209,11 @@ class RequestHelper:
                     ValueError,
                     RetryableRequestError,
                 ) as req_err:
-                    if (isinstance(req_err, aiohttp.client_exceptions.ClientResponseError)) and (
-                        req_err.status not in [408, 409, 429]  # pylint: disable=no-member
-                    ):
-                        # 408 (timeout) or 409 (conflict) and 429 (too many requests)
-                        raise ConnectionError(f"Connection error: {describe_error(req_err)}") from None
-                    if isinstance(req_err, aiohttp.client_exceptions.ContentTypeError):
-                        raise RequestRejectedError(
-                            'The Moodle Mobile API does not appear to be available at this time.'
-                        ) from None
+                    if isinstance(req_err, aiohttp.ContentTypeError):
+                        raise NoWebServiceError() from None
+                    is_bad_status = isinstance(req_err, aiohttp.ClientResponseError)
+                    if is_bad_status and req_err.status not in self.RETRYABLE_STATUSES:
+                        raise BadStatusError(req_err.status, url) from None
 
                     error_ctr += 1
                     if error_ctr < self.MAX_RETRIES:
@@ -225,8 +222,15 @@ class RequestHelper:
                         )
                         await asyncio.sleep(1)
                         continue
+                    if is_bad_status:
+                        raise BadStatusError(req_err.status, url) from None
+                    if isinstance(req_err, json.JSONDecodeError):
+                        raise NoWebServiceError() from None
+                    if isinstance(req_err, RetryableRequestError):
+                        raise BusyMoodleError(str(req_err)) from None
                     raise ConnectionError(f"Connection error: {describe_error(req_err)}") from None
 
+        self.log_response(function, data, str(resp.url), resp_json)
         return resp_json, server_time
 
     @staticmethod
@@ -351,12 +355,7 @@ class RequestHelper:
     def _check_response_code(response):
         # Normally Moodle answer with response 200
         if response.status_code != 200:
-            raise RequestRejectedError(
-                'An Unexpected Error happened on side of the Moodle System!'
-                + f' Status-Code: {str(response.status_code)}'
-                + f'\nAddress: {describe_address(response.url)}'
-                + f'\nAnswer: {describe_answer(response)}'
-            )
+            raise BadStatusError(response.status_code, response.url, describe_answer(response))
 
     def _initial_parse(self, response, url: str, data: dict) -> object:
         """
@@ -372,7 +371,7 @@ class RequestHelper:
         try:
             resp_json = replace_lone_surrogates(response.json())
         except ValueError:
-            raise RequestRejectedError('The Moodle Mobile API does not appear to be available at this time.') from None
+            raise NoWebServiceError() from None
         except Exception as error:
             raise RequestRejectedError(
                 'An Unexpected Error occurred while trying'
@@ -400,7 +399,7 @@ class RequestHelper:
                 + f" Details: {resp_json.get('error', '')} (Error code: {error_code})"
             )
             if error_code in self.RETRYABLE_MOODLE_ERRORS:
-                raise RetryableRequestError(error_msg)
+                raise RetryableRequestError(error_msg, error_code)
             raise RequestRejectedError(error_msg, error_code)
 
         if 'exception' in resp_json:
@@ -410,7 +409,8 @@ class RequestHelper:
             if error_code == 'invalidtoken':
                 raise RequestRejectedError(
                     'Your Moodle token has expired.'
-                    + ' To create a new one run "moodle-dl -nt -u USERNAME -pw PASSWORD" or "moodle-dl -nt -sso"'
+                    + ' To create a new one run "moodle-dl -nt -u USERNAME -pw PASSWORD" or "moodle-dl -nt -sso"',
+                    error_code,
                 )
 
             error_msg = (
@@ -419,7 +419,7 @@ class RequestHelper:
                 + f" Message: {resp_json.get('message', '')})"
             )
             if error_code in self.RETRYABLE_MOODLE_ERRORS:
-                raise RetryableRequestError(error_msg)
+                raise RetryableRequestError(error_msg, error_code)
             raise RequestRejectedError(error_msg, error_code)
 
     @staticmethod
@@ -460,6 +460,27 @@ class RequestRejectedError(Exception):
         "@param error_code: The error code of Moodle, empty if the answer has none"
         super().__init__(message)
         self.error_code = error_code
+
+
+class NoWebServiceError(ConnectionError):
+    "The answer is no JSON, so the web service for apps is switched off or blocked."
+
+    def __init__(self):
+        super().__init__('The Moodle Mobile API does not appear to be available at this time.')
+
+
+class BusyMoodleError(ConnectionError):
+    "Moodle answered every try with an error that passes by itself."
+
+
+class BadStatusError(ConnectionError):
+    "The answer has an HTTP status that Moodle never sends with an answer of a web service."
+
+    def __init__(self, status: int, url: str, answer: str = ''):
+        "@param answer: What describe_answer() says about it"
+        text = f'The server answered with the HTTP status {status}. Address: {describe_address(url)}'
+        super().__init__(f'{text}. Answer: {answer}' if answer else text)
+        self.status = status
 
 
 class RetryableRequestError(RequestRejectedError):

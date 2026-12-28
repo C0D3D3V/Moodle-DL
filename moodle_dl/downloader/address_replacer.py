@@ -18,7 +18,8 @@ _MARKDOWN_ADDRESS = re.compile(
     r'|<(?P<automatic_link>https?://(?:-\r?\n|[^\s<>])+)>'
 )
 
-_LIST_MARKER = re.compile(r'\s*(?:[*+-]|\d+\.)\s')
+# Only these are from html2text. A line of code can begin with a hyphen.
+_LIST_MARKER = re.compile(r'\s*(?:\*|\d+\.)\s')
 
 
 def replace_addresses_in_html(text: str, find_new_address: FindNewAddress) -> str:
@@ -46,7 +47,7 @@ def replace_addresses_in_markdown(text: str, find_new_address: FindNewAddress) -
         return match[0]
 
     return ''.join(
-        block if is_code else _MARKDOWN_ADDRESS.sub(replace, block) for is_code, block in _markdown_blocks(text)
+        block if is_code else _MARKDOWN_ADDRESS.sub(replace, block) for is_code, block in split_into_code_and_text(text)
     )
 
 
@@ -54,7 +55,11 @@ def _join_lines(address: str) -> str:
     return _MARKDOWN_LINE_BREAK.sub('-', address)
 
 
-def _markdown_blocks(text: str) -> Iterator[tuple[bool, str]]:
+def is_list_item(line: str) -> bool:
+    return _LIST_MARKER.match(line) is not None
+
+
+def split_into_code_and_text(text: str) -> Iterator[tuple[bool, str]]:
     """
     Split the text into code blocks and everything else. Code is indented after an empty line. A nested list can look
     the same, so a line that starts like a list item begins no code block.
@@ -65,7 +70,7 @@ def _markdown_blocks(text: str) -> Iterator[tuple[bool, str]]:
     for line in text.splitlines(keepends=True):
         is_empty = line.strip() == ''
         is_indented = line.startswith(('    ', '\t'))
-        starts_code = after_empty_line and _LIST_MARKER.match(line) is None
+        starts_code = after_empty_line and not is_list_item(line)
         line_is_code = is_code if is_empty else is_indented and (is_code or starts_code)
         if line_is_code != is_code:
             yield is_code, ''.join(lines)

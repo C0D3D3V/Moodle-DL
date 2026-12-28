@@ -15,37 +15,33 @@ from pathlib import Path
 from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
 from PySide6.QtGui import QKeySequence
 
-from moodle_dl.gui.gui_settings import open_gui_settings
+from moodle_dl.config import ConfigHelper
+from moodle_dl.language import DEFAULT_LANGUAGE, LANGUAGES, SYSTEM_LANGUAGE, find_supported_language
+from moodle_dl.types import MoodleDlOpts
 
 _I18N_DIR = Path(__file__).parent
 _CATALOG = 'moodledl'
-_SETTINGS_KEY = 'gui/language'
 
-# Languages the GUI can be displayed in. The first element of each tuple is the
-# code stored in settings (``'system'`` follows the OS locale); the second is the
-# label shown in the language picker (kept untranslated: endonyms).
-AVAILABLE_LANGUAGES = [
-    ('system', 'System default'),
-    ('en', 'English'),
-    ('de', 'Deutsch'),
-]
+# The choice in config.json and its label in the language picker. The names of the languages stay untranslated.
+AVAILABLE_LANGUAGES = [(SYSTEM_LANGUAGE, 'System default'), *LANGUAGES.items()]
 
 # QTranslator instances must outlive this function call, otherwise Qt drops them.
 _translators = []
 
 
-def get_language() -> str:
-    """Return the stored UI language code (``'system'`` if unset)."""
-    return open_gui_settings().value(_SETTINGS_KEY, 'system')
+def load_language_choice(opts: MoodleDlOpts) -> str:
+    "@return: SYSTEM_LANGUAGE if there is no readable config.json yet. The window reports what is wrong with it."
+    config = ConfigHelper(opts)
+    try:
+        config.load()
+    except ConfigHelper.NoConfigError:
+        return SYSTEM_LANGUAGE
+    return config.get_language_choice()
 
 
-def set_language(code: str) -> None:
-    """Persist the UI language *code*. Takes effect on next start."""
-    open_gui_settings().setValue(_SETTINGS_KEY, code)
-
-
-def _resolve_locale(code: str) -> QLocale:
-    return QLocale.system() if code == 'system' else QLocale(code)
+def language_of_system() -> str:
+    "The language that the GUI shows if the user leaves the choice to the system."
+    return find_supported_language(QLocale.system().uiLanguages()) or DEFAULT_LANGUAGE
 
 
 def size_text(size_bytes: int) -> str:
@@ -58,14 +54,16 @@ def key_text(key: str) -> str:
     return QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
 
 
-def install_translators(app) -> None:
+def install_translators(app, language_choice: str) -> None:
     """Load and install the Qt and application translation catalogs on *app*.
 
     Must be called after the :class:`QApplication` exists but before any widgets
     are created, so that ``tr()`` calls during UI setup are translated.
     """
-    locale = _resolve_locale(get_language())
-    QLocale.setDefault(locale)
+    is_system = language_choice == SYSTEM_LANGUAGE
+    # Numbers are written as in the region of the user, for example Austria.
+    QLocale.setDefault(QLocale.system() if is_system else QLocale(language_choice))
+    locale = QLocale(language_of_system() if is_system else language_choice)
 
     # Qt's own catalog translates standard dialog buttons (OK/Cancel/Yes/No, ...).
     qt_translator = QTranslator(app)

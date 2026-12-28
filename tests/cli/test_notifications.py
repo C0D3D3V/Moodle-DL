@@ -1,9 +1,13 @@
 """Notifications of a real `moodle-dl` run, against a local stand in for Telegram and Discord."""
 
+import json
+
 import pytest
 
+from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
 from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
+from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from moodle_dl.notifications.xmpp.xmpp_service import XmppService
 from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
 from tests.conftest import run_cli, write_config
@@ -161,7 +165,7 @@ def test_an_unreachable_xmpp_server_is_tried_once(configured, monkeypatch):
     monkeypatch.setattr('xmpp.Client.connect', lambda _client: connects.append(1) or '')
 
     with pytest.raises(ConnectionError, match='XMPP server is not reachable'):
-        XmppService(config)._send_messages(['first', 'second'])
+        XmppService(config).deliver(['first', 'second'])
 
     assert len(connects) == 1
 
@@ -282,3 +286,130 @@ def test_the_xmpp_library_never_prints_what_it_sends(monkeypatch):
     shooter = XmppShooter('bot@example.org', 'a password', 'me@example.org')
 
     assert not shooter.connection._DEBUG.is_active('socket')
+
+
+def test_a_message_that_discord_refuses_is_sent_again_in_the_next_run(run_with_channels, messenger):
+    discord = {'webhook_urls': [f'{messenger.url}/hook']}
+    messenger.status = 400
+
+    refused = run_with_channels(discord=discord)
+    messenger.status = 204
+    run_with_channels(discord=discord)
+    run_with_channels(discord=discord)
+
+    assert refused.returncode == 0, refused.stderr
+    assert 'Status code: 400' in refused.stderr
+    assert 'sent again on the next run' in refused.stderr
+    assert len(messenger.received) == 2
+    assert 'notes.pdf' in messenger.received[1][1]['content']
+
+
+SEND_TO_A_CHAT = {
+    'telegram': lambda url: TelegramShooter(TELEGRAM_TOKEN, '42').send('text'),
+    'discord': lambda url: DiscordShooter(f'{url}/hook').send({'content': 'text'}),
+    'ntfy': lambda url: NtfyShooter('moodle', url).send('', 'text'),
+}
+
+
+@pytest.fixture(params=SEND_TO_A_CHAT)
+def send_to_a_chat(request, messenger, monkeypatch):
+    monkeypatch.setattr(TelegramShooter, 'API_URL', messenger.url)
+    return lambda: SEND_TO_A_CHAT[request.param](messenger.url)
+
+
+@pytest.fixture
+def waited(monkeypatch):
+    "How many seconds the program waited each time, without waiting"
+    seconds = []
+    monkeypatch.setattr('moodle_dl.notifications.patient_request.time.sleep', seconds.append)
+    return seconds
+
+
+@pytest.mark.parametrize(
+    ('header', 'answer', 'seconds'),
+    [('0.5', None, 0.5), (None, 30, 30), (None, None, 5), ('nan', None, 5), ('soon', None, 5), ('-3', None, 0)],
+)
+def test_a_chat_that_was_too_busy_gets_the_message_again(send_to_a_chat, messenger, waited, header, answer, seconds):
+    messenger.retry_after_header, messenger.retry_after_answer = header, answer
+    messenger.first_statuses = [429, 429]
+
+    send_to_a_chat()
+
+    assert waited == [seconds, seconds]
+    assert len(messenger.received) == 3
+
+
+@pytest.mark.parametrize(('wanted_break', 'tries'), [('1', 3), ('3600', 1)])
+def test_a_chat_that_stays_too_busy_is_an_error(send_to_a_chat, messenger, waited, wanted_break, tries):
+    messenger.status = 429
+    messenger.retry_after_header = wanted_break
+
+    with pytest.raises(ConnectionError, match='Too many messages'):
+        send_to_a_chat()
+
+    assert len(messenger.received) == tries
+
+
+def test_all_messages_together_wait_only_for_a_limited_time(messenger, waited, monkeypatch):
+    monkeypatch.setattr(TelegramShooter, 'API_URL', messenger.url)
+    messenger.retry_after_header = '60'
+    shooter = TelegramShooter(TELEGRAM_TOKEN, '42')
+
+    with pytest.raises(ConnectionError, match='Too many messages'):
+        for _ in range(20):
+            messenger.first_statuses = [429]
+            shooter.send('text')
+
+    assert sum(waited) == 600
+
+
+def test_names_never_notify_other_members_of_a_discord_server(messenger):
+    DiscordShooter(f'{messenger.url}/hook').send({'content': '@everyone'})
+
+    assert messenger.received[0][1]['allowed_mentions'] == {'parse': []}
+
+
+@pytest.mark.parametrize(('language', 'title'), [('en', 'New in Analysis I'), ('de', 'Neu in Analysis I')])
+def test_a_run_writes_in_the_language_of_the_config(run_with_channels, messenger, language, title):
+    run_with_channels(prepare=messenger.redirect_telegram, telegram=telegram(), language=language)
+
+    assert title in messenger.received[0][1]['text']
+
+
+def test_an_error_that_ends_the_run_says_what_to_do(run_with_channels, messenger):
+    result = run_with_channels(prepare=messenger.redirect_telegram, telegram=telegram(), token='old', language='de')
+
+    assert result.returncode == 1
+    assert 'Bitte melde dich neu an' in messenger.received[0][1]['text']
+    assert 'moodle-dl --new-token' in messenger.received[0][1]['text']
+
+
+@pytest.mark.parametrize('error', ['KeyboardInterrupt', 'BrokenPipeError'])
+def test_a_run_that_the_user_stops_sends_no_message(run_with_channels, messenger, error):
+    stop = f'from moodle_dl.moodle.moodle_service import MoodleService\ndef stop(*_): raise {error}\n'
+
+    run_with_channels(
+        prepare=f'{messenger.redirect_telegram}\n{stop}MoodleService.fetch_state = stop', telegram=telegram()
+    )
+
+    assert messenger.received == []
+
+
+def test_the_wizard_sends_a_test_message_and_asks_for_error_reports(run_with_channels, messenger, workdir):
+    answers = [f'{messenger.url}/hook', '', 'maybe', 'y']
+    prepare = (
+        f'answers = iter({answers!r})\n'
+        'import builtins, moodle_dl.utils\n'
+        'builtins.input = lambda *_: next(answers)\n'
+        'moodle_dl.utils.Cutie.prompt_yes_or_no = lambda *_: True\n'
+        'import moodle_dl.cli.notifications_wizard as wizard\n'
+        'wizard.language_of_environment = lambda: "de"\n'
+    )
+
+    result = run_with_channels('--change-notification-discord', prepare=prepare)
+
+    assert result.returncode == 0, result.stderr
+    assert 'Moodle-DL' in messenger.received[0][1]['content']
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['discord'] == {'webhook_urls': [f'{messenger.url}/hook'], 'send_error_msg': True}
+    assert saved['system_language'] == 'de'

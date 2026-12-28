@@ -8,7 +8,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.gui_settings import open_gui_settings
-from moodle_dl.gui.i18n import key_text
+from moodle_dl.gui.i18n import key_text, language_of_system
 from moodle_dl.gui.pages.config_page import ConfigPage
 from moodle_dl.gui.pages.download_page import DownloadPage
 from moodle_dl.gui.pages.login_page import LoginPage
@@ -159,6 +159,7 @@ class MainWindow(QMainWindow):
             self.config.load()
             token = self.config.get_token()
             if token:
+                self.config.remember_system_language(language_of_system())
                 self._set_logged_in(True)
                 self._navigate(self.PAGE_DOWNLOAD)
                 return

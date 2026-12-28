@@ -19,9 +19,7 @@ from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.error_answers import parse_error_answer
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.notifications.mail.mail_formater import create_full_failed_downloads_mail
-from moodle_dl.notifications.telegram.telegram_formater import TelegramFormater
-from moodle_dl.notifications.xmpp.xmpp_formater import XmppFormater
+from moodle_dl.notifications import MailService, TelegramService, XmppService
 from moodle_dl.old_files import delete_old_files
 from tests.conftest import changed_files, load_configured, run_cli, sync
 from tests.fake_moodle import TOKEN, FakeFile, FakeMoodle, file_error, resource_module, section, unreadable_file_error
@@ -825,20 +823,27 @@ def test_page_that_needs_the_cookie_is_tried_again_after_maintenance(workdir, fa
     assert PDF in saved(workdir).values()
 
 
-def test_messages_show_tags_of_a_server_as_text(workdir, fake_moodle, configured):
+def test_messages_show_tags_of_a_server_as_text(workdir, fake_moodle, configured, monkeypatch):
     set_modules(fake_moodle, add_resource(fake_moodle))
     fake_moodle.file_errors[NOTES] = file_error('x', 'Use &lt;b&gt; here')
     _, failed = sync(*configured)
     failed[0].file.content_filename = 'a<b>.pdf'
 
-    mail, _ = create_full_failed_downloads_mail(failed)
-    (telegram,) = TelegramFormater.create_full_failed_downloads_messages(failed)
-    (xmpp,) = XmppFormater.create_full_failed_downloads_messages(failed)
+    sent = {}
+    for service_class, required in (
+        (MailService, {'sender': 'a@b.c', 'server_host': 'smtp', 'server_port': 25, 'target': 'd@e.f'}),
+        (TelegramService, {'token': '1:fake', 'chat_id': '42'}),
+        (XmppService, {'sender': 'a@b.c', 'target': 'd@e.f'}),
+    ):
+        monkeypatch.setattr(service_class, 'deliver', lambda self, items: sent.update({self.CHANNEL: items}))
+        service_class(configured[0], required).notify_about_failed_downloads(failed)
+    ((_subject, _plain, mail),) = sent['mail']
+    (telegram,), (xmpp,) = sent['telegram'], sent['xmpp']
 
     assert 'Use &lt;b&gt; here' in mail
     assert 'a&lt;b&gt;.pdf' in mail
     assert 'Use &lt;b&gt; here' in telegram
-    assert '<b>' not in telegram
+    assert 'a<b>' not in telegram
     assert 'Use <b> here' in xmpp
 
 

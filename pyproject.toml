@@ -62,6 +62,7 @@ dev = [
     "pytest-cov>=5.0.0",
     "import-linter>=2.0",
     "pytest-xdist>=3.6.0",
+    "babel>=2.16.0",
 ]
 
 [tool.hatch.version]
@@ -69,10 +70,10 @@ path = "moodle_dl/version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["moodle_dl"]
-# Ship compiled translation catalogs (.qm); the .ts sources stay out of the
+# Ship compiled translation catalogs (.qm, .mo); the .ts and .po sources stay out of the
 # installed package.
-artifacts = ["moodle_dl/gui/i18n/*.qm"]
-exclude = ["moodle_dl/gui/i18n/*.ts"]
+artifacts = ["moodle_dl/gui/i18n/*.qm", "moodle_dl/locale/**/*.mo"]
+exclude = ["moodle_dl/gui/i18n/*.ts", "moodle_dl/locale/**/*.po"]
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -130,7 +131,9 @@ source_modules = [
     "moodle_dl.config_migrations",
     "moodle_dl.database",
     "moodle_dl.downloader",
+    "moodle_dl.failures",
     "moodle_dl.file_comparison",
+    "moodle_dl.language",
     "moodle_dl.logging_setup",
     "moodle_dl.moodle",
     "moodle_dl.notifications",

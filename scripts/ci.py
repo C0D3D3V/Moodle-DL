@@ -55,6 +55,7 @@ def gates(fast: bool) -> list[Gate]:
         Gate('ruff format --check', ['ruff', 'format', '--check']),
         Gate('import layers', ['lint-imports'], PYTHON_TOOL_ENV),
         Gate('writing style', [sys.executable, 'scripts/check_style.py'], PYTHON_TOOL_ENV),
+        Gate('translations (core)', [sys.executable, 'scripts/core_translations.py'], PYTHON_TOOL_ENV),
         Gate('tests (without GUI)', [*PYTEST, *WORKERS, '-m', 'not gui']),
     ]
     if fast:

@@ -16,7 +16,7 @@ if sys.platform == 'win32':
 
 @pytest.fixture(autouse=True)
 def isolated_qt_settings(tmp_path, monkeypatch):
-    "Keep QSettings (window geometry, language) out of the real profile and out of other tests that run now."
+    "Keep QSettings (for example the window geometry) out of the real profile and out of other tests that run now."
     from PySide6.QtCore import QSettings, QStandardPaths
 
     def settings_of_this_test(*_):
@@ -67,8 +67,7 @@ def german(qapp, isolated_qt_settings):
     from moodle_dl.gui import i18n
 
     locale_before = QLocale()
-    i18n.set_language('de')
-    i18n.install_translators(qapp)
+    i18n.install_translators(qapp, 'de')
     yield
     for translator in i18n._translators:
         qapp.removeTranslator(translator)
