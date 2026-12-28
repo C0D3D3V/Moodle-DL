@@ -1,0 +1,96 @@
+import asyncio
+import contextlib
+from collections.abc import Callable, Iterator
+from enum import Enum, auto
+
+from moodle_dl.downloader.download_service import DownloadService
+from moodle_dl.downloader.fake_download_service import FakeDownloadService
+
+
+class RunPhase(Enum):
+    SCANNING = auto()
+    DOWNLOADING = auto()
+    NOTIFYING = auto()
+
+
+class RunStoppedError(Exception):
+    "Somebody has stopped the run before it found out what to download. This is no failure."
+
+
+class RunControl:
+    "Lets other threads watch one run and stop it."
+
+    def __init__(self, on_phase: Callable[[RunPhase], None] | None = None):
+        "@param on_phase: Is called in the thread of the run at the start of each phase"
+        self._on_phase = on_phase
+        # Set when the phase DOWNLOADING begins. Its `status` and `all_tasks` can be read at any time.
+        self.download: DownloadService | FakeDownloadService | None = None
+        self._is_stop_requested = False
+        self._stop_work: Callable[[], None] | None = None
+
+    @property
+    def is_stop_requested(self) -> bool:
+        return self._is_stop_requested
+
+    def request_stop(self) -> None:
+        """
+        From any thread, also before the run has started. A scan ends with a RunStoppedError as soon as it waits for an
+        asynchronous call. A download leaves out the files that are not complete.
+        """
+        self._is_stop_requested = True
+        stop_work = self._stop_work
+        if stop_work is not None:
+            stop_work()
+
+    def enter(self, phase: RunPhase) -> None:
+        if self._on_phase is not None:
+            self._on_phase(phase)
+
+    @contextlib.contextmanager
+    def scan(self) -> Iterator[None]:
+        "Only inside a task. After a stop, the block ends with a RunStoppedError, whatever else happened in it."
+        loop, task = asyncio.get_running_loop(), asyncio.current_task()
+        is_over = is_cancelled = False
+
+        def cancel() -> None:
+            nonlocal is_cancelled
+            # This can come late, and would hit what the task does after the scan.
+            if not is_over and not is_cancelled:
+                is_cancelled = True
+                task.cancel()
+
+        def stop() -> None:
+            # The loop is closed when the run has just ended.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(cancel)
+
+        # Set before the wish is looked at, so that none gets lost between the two. The same in start_download().
+        self._stop_work = stop
+        try:
+            self._raise_if_stopped()
+            self.enter(RunPhase.SCANNING)
+            yield
+            self._raise_if_stopped()
+        except (Exception, asyncio.CancelledError) as error:
+            # Ctrl+C and the exit of the window cancel the task too.
+            is_cancelled_by_others = task.cancelling() > int(is_cancelled)
+            if not self._is_stop_requested or is_cancelled_by_others or isinstance(error, RunStoppedError):
+                raise
+            raise RunStoppedError from error
+        finally:
+            is_over = True
+            self._stop_work = None
+            if is_cancelled:
+                task.uncancel()
+
+    def _raise_if_stopped(self) -> None:
+        if self._is_stop_requested:
+            raise RunStoppedError
+
+    def start_download(self, download: DownloadService | FakeDownloadService) -> None:
+        self.download = download
+        self._stop_work = download.request_stop
+        # The wish can be older than the download.
+        if self._is_stop_requested:
+            download.request_stop()
+        self.enter(RunPhase.DOWNLOADING)

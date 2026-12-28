@@ -2,7 +2,6 @@
 
 import json
 import logging
-import warnings
 
 import pytest
 
@@ -25,17 +24,6 @@ import moodle_dl.main
 from moodle_dl.run_options import RUN_OPTION_DEFAULTS
 moodle_dl.main.run_main = lambda config, opts: print(json.dumps({n: getattr(opts, n) for n in RUN_OPTION_DEFAULTS}))
 """
-
-
-@pytest.fixture
-def root_log_level():
-    "Returns a function that reads the level, and restores what saving the settings changes."
-    loggers = [logging.getLogger(name) for name in (None, 'requests', 'urllib3', 'asyncio')]
-    levels = [logger.level for logger in loggers]
-    with warnings.catch_warnings():
-        yield lambda: loggers[0].level
-    for logger, level in zip(loggers, levels, strict=True):
-        logger.setLevel(level)
 
 
 @pytest.fixture

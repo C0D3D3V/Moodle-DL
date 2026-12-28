@@ -1,6 +1,5 @@
 """The three ways to the core. Each does the same work, and a check compares what the user gets."""
 
-import asyncio
 import base64
 import json
 import logging
@@ -13,15 +12,14 @@ from moodle_dl import config
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.login import log_in_with_password, log_in_with_sso_answer, save_login
+from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
-from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.error_text import describe_error_with_type
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications import get_all_notify_services
-from moodle_dl.notifications.notifier import notify_about_failed_downloads, notify_about_pending_changes
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
-from tests.conftest import make_opts, run_cli, sync
+from tests.conftest import make_opts, run_cli
 from tests.gui.helpers import WAIT_MS
 
 WRITES_THE_CONFIG = 'config.json is written'
@@ -105,16 +103,7 @@ class Core(InThisProcess):
 
     def sync(self, *flags: str) -> None:
         opts, loaded_config = self._opts_and_config(*flags)
-        failed = []
-        if opts.without_downloading_files:
-            database = StateRecorder(loaded_config, opts)
-            changes = asyncio.run(MoodleService(loaded_config, opts).fetch_state(database))
-            FakeDownloadService(changes, loaded_config, opts, database).run()
-        else:
-            _, failed = sync(loaded_config, opts)
-        services = get_all_notify_services(loaded_config)
-        notify_about_pending_changes(services, StateRecorder(loaded_config, opts))
-        notify_about_failed_downloads(services, failed)
+        run_sync(Session(opts, loaded_config), RunControl(), get_all_notify_services(loaded_config))
 
 
 class CommandLine(Way):

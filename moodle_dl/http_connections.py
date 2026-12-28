@@ -33,12 +33,15 @@ class HttpConnections:
         self._opts = opts
         self._kept: aiohttp.TCPConnector | None = None
         self._new: aiohttp.TCPConnector | None = None
+        # Belongs to one event loop, so each opening creates it anew.
+        self.request_slots: asyncio.Semaphore | None = None
         self._open_connectors = contextlib.AsyncExitStack()
         self._tasks_with_session: set[asyncio.Task] = set()
 
     async def __aenter__(self) -> 'HttpConnections':
         if self._kept is not None:
             raise RuntimeError('The connections are already open')
+        self.request_slots = asyncio.Semaphore(self._max_per_host)
         resolver = aiohttp.ThreadedResolver() if sys.platform == 'win32' else aiohttp.AsyncResolver()
         self._open_connectors.push_async_callback(resolver.close)
         ssl_context = SslHelper.get_ssl_context(

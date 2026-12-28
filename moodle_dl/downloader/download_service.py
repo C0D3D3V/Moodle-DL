@@ -136,6 +136,12 @@ class DownloadService:
             for task in self.all_tasks:
                 task.status.refusal_of_all_files = error
 
+    def request_stop(self) -> None:
+        "From any thread. Files that are not complete are skipped."
+        for task in self.all_tasks:
+            if task.status.state in (TaskState.INIT, TaskState.STARTED):
+                task.status.skip_requested = True
+
     def run(self):
         asyncio.run(self.real_run())
 
