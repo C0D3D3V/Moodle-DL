@@ -371,8 +371,9 @@ def test_an_error_that_ends_the_run_says_what_to_do(run_with_channels, messenger
     assert 'moodle-dl --new-token' in messenger.received[0][1]['text']
 
 
-def test_a_run_that_the_user_stops_sends_no_message(run_with_channels, messenger):
-    stop = 'from moodle_dl.moodle.moodle_service import MoodleService\ndef stop(*_): raise KeyboardInterrupt\n'
+@pytest.mark.parametrize('error', ['KeyboardInterrupt', 'BrokenPipeError'])
+def test_a_run_that_the_user_stops_sends_no_message(run_with_channels, messenger, error):
+    stop = f'from moodle_dl.moodle.moodle_service import MoodleService\ndef stop(*_): raise {error}\n'
 
     run_with_channels(
         prepare=f'{messenger.redirect_telegram}\n{stop}MoodleService.fetch_state = stop', telegram=telegram()
@@ -388,6 +389,8 @@ def test_the_wizard_sends_a_test_message_and_asks_for_error_reports(run_with_cha
         'import builtins, moodle_dl.utils\n'
         'builtins.input = lambda *_: next(answers)\n'
         'moodle_dl.utils.Cutie.prompt_yes_or_no = lambda *_: True\n'
+        'import moodle_dl.cli.notifications_wizard as wizard\n'
+        'wizard.language_of_environment = lambda: "de"\n'
     )
 
     result = run_with_channels('--change-notification-discord', prepare=prepare)
@@ -396,3 +399,4 @@ def test_the_wizard_sends_a_test_message_and_asks_for_error_reports(run_with_cha
     assert 'Moodle-DL' in messenger.received[0][1]['content']
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['discord'] == {'webhook_urls': [f'{messenger.url}/hook'], 'send_error_msg': True}
+    assert saved['system_language'] == 'de'

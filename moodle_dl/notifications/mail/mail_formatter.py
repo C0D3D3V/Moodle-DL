@@ -201,7 +201,7 @@ def _row(entry: Entry) -> str:
         f'{html.escape(entry.name)}</div>'
         f'<div class="muted" style="font-size:14px;line-height:20px;overflow-wrap:anywhere;{_MUTED.text}">'
         f'{html.escape(entry.place_and_note)}</div></td>'
-        f'<td align="right" nowrap class="line {color.name}" style="padding:9px 0;{line};vertical-align:top;'
+        f'<td align="right" class="line {color.name}" style="padding:9px 0;{line};vertical-align:top;'
         f'{_FONT};font-size:14px;line-height:22px;font-weight:600;{color.text}">'
         f'{html.escape(entry.state_name)}</td></tr>{text}'
     )

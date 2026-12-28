@@ -333,8 +333,9 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
     commands |= set(re.findall(r'moodle-dl --[\w-]+', login))
 
     assert len(commands) == 3
-    for command in commands:
-        get_parser().parse_args(command.split()[1:])
+    # parse_args() would also take the start of an option.
+    options = {option for action in get_parser()._actions for option in action.option_strings}
+    assert {command.split()[1] for command in commands} <= options
 
 
 @all_channels

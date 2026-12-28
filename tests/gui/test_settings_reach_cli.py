@@ -366,6 +366,16 @@ def test_a_run_of_cron_uses_the_language_that_the_gui_showed(open_page, workdir,
     assert 'Neu in Databases: intro.pdf' in messenger.received[0][1]['text']
 
 
+def test_a_saved_channel_remembers_the_language_of_the_system(open_page, workdir, monkeypatch):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS).notifications_page
+    monkeypatch.setattr('moodle_dl.gui.widgets.channel_panel.language_of_system', lambda: 'de')
+    page.ntfy.topic_input.setText('moodle')
+
+    page.ntfy._on_save()
+
+    assert saved_config(workdir)['system_language'] == 'de'
+
+
 def test_the_length_of_the_messages_is_saved(open_page, qtbot, workdir):
     main_window = open_page(MainWindow.PAGE_NOTIFICATIONS, complete_texts_in_notifications=True)
     page = main_window.notifications_page

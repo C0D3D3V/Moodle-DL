@@ -12,14 +12,14 @@ This page lists the options by hand. It does not yet cover every key the code re
 ## Notifications
 
 These keys apply to all channels (Telegram, Discord, mail, ntfy and XMPP). In the GUI they are under **Settings** (language) and under
-**Notifications**, **Length**.
+**Notifications**, **Length of messages**.
 
 | Key | Values | Default | What it does |
 |---|---|---|---|
 | `language` | `"system"`, `"en"`, `"de"` | `"system"` | The language of the GUI and of the notifications. Every other language gives English |
 | `system_language` | `"en"`, `"de"` | written by Moodle-DL | The language that the GUI or the wizard last used for `"system"`. Runs of cron or Docker do not know the language of your computer, so they use this one. Without it, they use the language of their environment, or else English |
 | `complete_lists_in_notifications` | `true`, `false` | `false` | With `false`, a long list ends with "and 12 more" and a run sends one message about new files. With `true`, every file is named, in as many messages as it takes |
-| `complete_texts_in_notifications` | `true`, `false` | `false` | With `false`, the text of a post, description or page is only sent if it is the only news, up to 1500 characters (ntfy 500). With `true`, these texts are always sent, and never cut |
+| `complete_texts_in_notifications` | `true`, `false` | `false` | With `false`, the text of a post, description or page is only sent if it is the only news, up to 1500 characters (ntfy 500). With `true`, these texts are always sent, and only cut after 300,000 characters, about 100 pages |
 
 If you use Moodle-DL only on the command line and want German messages from cron, add `"language": "de"`. The log and the output on the
 command line are always in English.
@@ -223,7 +223,7 @@ The following snippet provides the above config file with comments for each opti
     "telegram": { # information needed to connect a telegram bot
         "token": "127123404:AAGc0KoobPAABBCgUgrUY5KiRMkUbn4vdE",
         "chat_id": "910011480",
-        "send_error_msg": true # can be true or false. Determines whether to send error messages via telegram
+        "send_error_msg": true # can be true or false, default true. Determines whether to send error messages via telegram
     },
     "discord": { # Webhook URLs for Discord (you could use other services if they use the same embeds data structure)
         "webhook_urls": [
@@ -248,7 +248,7 @@ The following snippet provides the above config file with comments for each opti
         "username": "yourmail@provider.de",
         "password": "verysecurepassword",
         "target": "yourmail@provider.de",
-        "send_error_msg": false # can be true or false. Determines whether to send error messages via email
+        "send_error_msg": false # can be true or false, default true. Determines whether to send error messages via email
     },
     "download_course_ids": [ # course ids to be downloaded
         25685,

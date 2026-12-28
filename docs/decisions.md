@@ -15,7 +15,14 @@ Texts outside the GUI use gettext and not the Qt catalogs, because the core must
 the user, so the GUI and the wizard save the language they used in `config.json`. This is an exception to the rule that no run
 writes `config.json` by itself: the GUI writes it at its start, but only if the language changed.
 
-A message that Discord refuses is an error like in every other channel, so the changes stay pending.
+A message that Discord refuses is an error like in every other channel, so the changes stay pending. If a chat takes no more messages at the
+moment, Moodle-DL waits as long as it is told, up to a minute, because complete lists need many messages.
+
+Texts of Moodle are read up to 300,000 characters, also with the option for whole texts, and every pattern on them has to take linear time: a
+long or odd text must not hold up a run.
+
+The kind of a failure comes from the class, the status and the code of the exception (`failures.py`). So an HTTP status and a missing web
+service are `ConnectionError` in both ways to call Moodle, and never a `RequestRejectedError`, which means that Moodle itself refused the call.
 
 ## 2026-12-27: External programs run in a thread and in a folder of their own
 

@@ -56,7 +56,8 @@ moodle_dl/
   language.py             L0  the language of the user and the catalogs in locale/, without Qt
   notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them.
                               news.py says what happened, message_builder.py has all words and makes a Message,
-                              chat_formatter.py and mail_formatter.py write it, and remote_service.py keeps it short
+                              chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
+                              short, and patient_request.py waits for a chat that is too busy
   cli/                    L3  interactive wizards (config, notifications, database, token)
   gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n
   main.py                 L3  argparse entry point, process lock, run_main()
