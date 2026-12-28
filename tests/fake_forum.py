@@ -61,6 +61,33 @@ class Forum:
         if not is_private:
             self.replies.setdefault(number, []).append((post_id, written))
 
+    def answer_like_moodle_3_6(self):
+        "Other functions, and no address of a post"
+        self.site.site_version = '2018120300'
+        ws = self.site.ws
+        ws['mod_forum_get_forum_discussions_paginated'] = ws.pop('mod_forum_get_forum_discussions')
+        read = ws.pop('mod_forum_get_discussion_posts')
+
+        def read_like_3_6(form):
+            return {
+                'posts': [
+                    {
+                        'id': post['id'],
+                        'parent': post.get('parentid', 0),
+                        'userfullname': None,
+                        'message': post['message'],
+                        # The time of writing, also for a scheduled discussion
+                        'modified': dict(self.replies.get(int(form['discussionid']), [])).get(
+                            post['id'], self.written.get(post['id'], CREATED + post['id'])
+                        ),
+                        'attachments': [],
+                    }
+                    for post in read(form)['posts']
+                ]
+            }
+
+        ws['mod_forum_get_forum_discussion_posts'] = read_like_3_6
+
     def _is_listed(self, number):
         return self.is_teacher or self.start_times.get(number, 0) <= time.time()
 

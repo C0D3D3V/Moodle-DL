@@ -7,27 +7,46 @@ what it rules out.
 ## 2026-12-28: A normal sync compares each listed forum discussion with the archive
 
 Moodle lists pinned discussions first, then starred ones, then the others by their last post or their start, if that is later.
-So the time of the last saved post alone does not tell where the news end. A normal sync now reads a discussion if its last post is
-newer than what the archive has of this discussion. The addresses of the saved posts name it, so the database needs no new table. Archives of
-versions before 2.3.12 and of Moodle before 3.7 have no such address: their posts count for all discussions of their forum.
+So the time of the last saved post alone does not tell where the news end. A normal sync reads a discussion if it is newer than the
+last saved post of the forum, or if its last post is newer than what the archive has of this discussion. The addresses of the
+saved posts name the discussion, so the database needs no new table. Moodle before 3.7 does not send them, so Moodle-DL builds them.
+Posts that were saved without one (up to version 2.3.11, and all of Moodle before 3.7) count for all discussions of their forum.
 
 The list may end at the first discussion that is not kept on top, lacks nothing, and has its place in the list since before
 the last saved post was saved. All below it was listed at that time too. The rest of its page is still compared, which costs
-nothing. This covers scheduled discussions and posts that are written while a sync reads, without a rule for each. A forum with ten or more
-discussions that are pinned, starred or still to start needs one more request per sync, because its first page never shows the news.
+nothing. This covers scheduled discussions and posts that are written while a sync reads, without a rule for each. A forum with
+ten or more discussions that are pinned, starred or still to start needs one more request per sync, because its first page
+never shows the news.
 
-Moodle also raises the time of a discussion for a post that the student can not see, such as a private reply. So `remembered_answers` keeps for
-each discussion until when it was read and which posts it had. Without that, such a discussion would be read in each sync. A
-preview writes the note too, so a post counts as known only if it is saved or noted as a pending file. If the note is lost, some requests are made once more.
+Moodle also raises the time of a discussion for a post that the student can not see, such as a private reply. So
+`remembered_answers` keeps for each discussion until when it was read and which posts it had. Without that, such a discussion
+would be read in each sync. A preview writes the note too, so a post counts as known only if it is saved or noted as a pending file.
 
-At the top, everything newer than the last saved post is still read in each sync, as before, because an edit or an answer that becomes
-visible does not always change the list. Of discussions that are older than the last saved post, only posts that the archive lacks are
-taken, so that a renamed author gives no second copy. They are skipped if they are broken, and the next sync tries them again.
+What is newer than the last saved post is read in each sync until a newer post is saved, because an edit or an answer that
+becomes visible does not always change the list, and a preview may have seen it without saving it. Of older discussions only
+posts that the archive lacks are taken, so that a renamed author gives no second copy.
 
-After the update, posts that a pinned discussion had hidden arrive by themselves if they are near the top. An older one below ten known discussions needs
-`--full-sync`. Rejected: sorting the list otherwise (every order of Moodle begins with the pinned ones), only skipping pinned
-discussions (it leaves the scheduled ones and the posts written during a run), and holding posts back by the `Date` of the
-answer (it lost scheduled discussions).
+Below the first old discussion, a broken one is skipped and tried again in the next sync, with up to four more requests each
+time. Otherwise one below a pinned discussion would end each run. Forums of excluded sections are not asked for, because their
+posts are never saved and would be new in each sync.
+
+After the update, posts that a pinned discussion had hidden arrive by themselves if they are near the top.
+
+Limits. All of these are found only on the pages that are read anyway, usually the first ten discussions, and otherwise by
+`--full-sync`:
+
+- what an older version missed, and a broken discussion that is repaired after ten newer ones were saved;
+- a discussion that becomes visible or moves without a new time, for example after a change of the group;
+- a post that was written during a run in which ten other discussions got newer posts;
+- a scheduled discussion before Moodle 3.7, if that sorts the list only by the last post (not checked, there is no source here).
+
+If the note is lost, or the archive is from an older version, some requests are made once more, and a teacher can miss a reply that
+was written in a scheduled discussion between the reading and the saving. If the clock of the computer was far behind when the archive was
+made, each sync reads more pages until a new post is saved.
+
+Rejected: sorting the list otherwise (every order of Moodle begins with the pinned ones), only skipping pinned discussions (it
+leaves the scheduled ones and the posts written during a run), and holding posts back by the `Date` of the answer (it lost
+scheduled discussions).
 
 ## 2026-12-27: External programs run in a thread and in a folder of their own
 

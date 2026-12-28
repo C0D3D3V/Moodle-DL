@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import pytest
 
+from moodle_dl.answer_store import AnswerStore
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.saved_posts import SavedPosts
@@ -51,6 +52,10 @@ def ids_of_posts(changes):
 def sync_ids(configured, run=sync):
     changes, _ = run(*configured)
     return ids_of_posts(changes)
+
+
+def preview_ids(configured):
+    return ids_of_posts(asyncio.run(MoodleService(*configured).fetch_state(StateRecorder(*configured))))
 
 
 def count_requests(site, configured):
@@ -167,11 +172,12 @@ def scenario_older_private_reply(forum):
 def scenario_private_reply_below_a_pinned_one(forum):
     forum.pinned = {1}
     forum.add_reply(2, 0, CREATED + 100, is_private=True)
-    return 1, 0
+    return 1, 1
 
 
 def scenario_latest_post_is_a_private_reply(forum):
-    # It is newer than the last saved post, so an edit or an answer that became visible can be behind it.
+    # It is newer than the last saved post, so an edit or an answer that became visible can be behind it. It is read
+    # again until a newer post is saved.
     forum.add_reply(3, 0, CREATED + 100, is_private=True)
     return 1, 1
 
@@ -367,6 +373,145 @@ def test_broken_discussion_below_a_pinned_one_does_not_end_the_run(fake_moodle, 
     assert sync_ids(configured) == [3]
 
 
+def test_warning_about_a_broken_discussion_names_the_sync_that_tries_it_again(fake_moodle, configured, caplog):
+    forum = Forum(fake_moodle, 2)
+    forum.pinned = {1}
+    sync(*configured)
+    forum.add_discussion(3, CREATED + 100)
+    fail(fake_moodle, 3)
+
+    sync(*configured)
+    of_normal_sync = caplog.text
+    caplog.clear()
+    full_sync(*configured)
+
+    assert "because Moodle does not send it: " in of_normal_sync
+    assert 'The next sync tries it again' in of_normal_sync
+    assert 'The next full sync tries it again' in caplog.text
+
+
+def test_forum_of_an_excluded_section_is_not_asked_for_until_it_is_included(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 3)
+    forum.pinned = {1}
+    sync(*configured)
+    options = {'101': {'excluded_sections': [11]}}
+    excluded = load_configured(workdir, fake_moodle, download_forums=True, options_of_courses=options)
+    forum.add_discussion(4, CREATED + 100)
+    forum.add_reply(2, 50, CREATED + 200)
+
+    assert count_requests(fake_moodle, excluded) == (0, 0)
+    assert sync_ids(excluded, full_sync) == []
+    assert sync_ids(configured) == [4, 50]
+
+
+def test_post_that_the_user_skips_is_not_asked_for_in_each_sync(fake_moodle, configured):
+    forum = Forum(fake_moodle, 3)
+    sync(*configured)
+    forum.add_reply(2, 50, CREATED + 100)
+    forum.add_reply(3, 51, CREATED + 200)
+    folder = '23-11-14 Task 2'
+    configured[0].set_property('always_skip_files', [f'101::601::description::{folder}::[50] Unknown response to [2]'])
+    first = sync_ids(configured)
+    without_news = count_requests(fake_moodle, configured)
+    configured[0].set_property('always_skip_files', [])
+
+    assert first == [51]
+    assert without_news == (1, 0)
+    assert sync_ids(configured) == [50]
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_first_page_with_only_hidden_discussions_is_not_the_end(fake_moodle, configured, run):
+    Forum(fake_moodle, 3)
+    list_discussions = fake_moodle.ws[LISTING]
+    hidden = [{'item': 'post', 'itemid': number, 'warningcode': '1', 'message': 'x'} for number in range(100, 110)]
+    fake_moodle.ws[LISTING] = lambda form: (
+        {'discussions': [], 'warnings': hidden}
+        if form['page'] == '0'
+        else list_discussions({**form, 'page': str(int(form['page']) - 1)})
+    )
+
+    assert sync_ids(configured, run) == [1, 2, 3]
+
+
+def test_page_with_hidden_discussions_is_not_the_last_one(fake_moodle, configured):
+    Forum(fake_moodle, 15)
+    list_discussions = fake_moodle.ws[LISTING]
+
+    def hide_one(form):
+        items = list_discussions(form)['discussions']
+        return {
+            'discussions': [item for item in items if item['discussion'] != 10],
+            'warnings': [{'itemid': 10}] if form['page'] == '0' else [],
+        }
+
+    fake_moodle.ws[LISTING] = hide_one
+
+    assert sync_ids(configured) == [number for number in range(1, 16) if number != 10]
+
+
+def test_list_ends_although_moodle_repeats_a_full_page(fake_moodle, configured):
+    Forum(fake_moodle, 10)
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: list_discussions({**form, 'page': '0'})
+
+    assert sync_ids(configured) == list(range(1, 11))
+
+
+@pytest.mark.parametrize('warnings', [5, 'x', None, {'a': 1}, [5]])
+def test_damaged_warnings_cost_no_post(fake_moodle, configured, warnings):
+    Forum(fake_moodle, 2)
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: {**list_discussions(form), 'warnings': warnings}
+
+    assert sync_ids(configured) == [1, 2]
+
+
+def test_numbers_that_moodle_sends_as_text_cost_no_post(fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    list_discussions, read = fake_moodle.ws[LISTING], fake_moodle.ws[READING]
+    fake_moodle.ws[LISTING] = lambda form: {
+        'discussions': [
+            {**item, 'discussion': str(item['discussion'])} for item in list_discussions(form)['discussions']
+        ]
+    }
+    fake_moodle.ws[READING] = lambda form: {
+        'posts': [{**post, 'timecreated': str(post['timecreated'])} for post in read(form)['posts']]
+    }
+    first = sync_ids(configured)
+    forum.add_reply(1, 50, CREATED + 100)
+
+    assert first == [1, 2]
+    assert sync_ids(configured) == [50]
+    assert count_requests(fake_moodle, configured) == (1, 0)
+
+
+def test_new_posts_arrive_from_a_moodle_before_3_7(fake_moodle, configured, wait):
+    forum = Forum(fake_moodle, 2)
+    forum.answer_like_moodle_3_6()
+    sync(*configured)
+    # The addresses that older versions did not store
+    execute(configured, "UPDATE files SET content_fileurl = '' WHERE content_type = 'description';")
+    now = int(time.time())
+    forum.pinned = {1}
+    forum.add_discussion(3, now, start=now + 2 * DAY)
+    forum.add_discussion(4, now + 1)
+    forum.add_discussion(5, now + 2)
+    function = 'mod_forum_get_forum_discussion_posts'
+    read = fake_moodle.ws[function]
+    fake_moodle.ws[function] = lambda form: moodle_error('x', 'x') if form['discussionid'] == '4' else read(form)
+    first = sync_ids(configured)
+    fake_moodle.ws[function] = read
+    second = sync_ids(configured)
+    wait(3 * DAY)
+    third = sync_ids(configured)
+
+    assert first == [5]
+    assert second == [4]
+    assert third == [3]
+    assert sync_ids(configured) == []
+
+
 def test_preview_does_not_make_a_post_known(fake_moodle, configured):
     forum = Forum(fake_moodle, 3)
     show = hide(fake_moodle, 2)
@@ -374,15 +519,14 @@ def test_preview_does_not_make_a_post_known(fake_moodle, configured):
     show()
     forum.add_discussion(4, CREATED + 100)
 
-    preview = asyncio.run(MoodleService(*configured).fetch_state(StateRecorder(*configured)))
-
-    assert ids_of_posts(preview) == [2, 4]
+    assert preview_ids(configured) == [2, 4]
     assert sync_ids(configured) == [2, 4]
 
 
-def test_edited_post_below_a_pinned_discussion_arrives_and_is_read_once(fake_moodle, configured):
+@pytest.mark.parametrize('pinned', [set(), {1}])
+def test_edited_post_arrives_although_a_preview_saw_it_first(fake_moodle, configured, pinned):
     forum = Forum(fake_moodle, 3)
-    forum.pinned = {1}
+    forum.pinned = pinned
     sync(*configured)
     list_discussions, read = fake_moodle.ws[LISTING], fake_moodle.ws[READING]
     fake_moodle.ws[LISTING] = lambda form: {
@@ -395,13 +539,38 @@ def test_edited_post_below_a_pinned_discussion_arrives_and_is_read_once(fake_moo
         'posts': [{**post, 'message': post['message'] + ' edited'} for post in read(form)['posts']]
     }
 
+    assert preview_ids(configured) == [3]
     assert sync_ids(configured) == [3]
-    assert count_requests(fake_moodle, configured) == (1, 0)
 
 
-@pytest.mark.parametrize(
-    'note', ['x', '[]', '{"1": 5}', '{"x": [1, 1, [1]]}', '{"2": [null, 1, [1]]}', '{"2": [1, 1, 5]}']
-)
+def test_sync_goes_on_although_the_note_can_not_be_used(fake_moodle, configured, monkeypatch, caplog):
+    forum = Forum(fake_moodle, 2)
+    sync(*configured)
+    forum.add_reply(1, 50, CREATED + 100)
+
+    def refuse(*_args):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(AnswerStore, 'load', refuse)
+    monkeypatch.setattr(AnswerStore, 'save', refuse)
+
+    assert sync_ids(configured) == [50]
+    assert 'What is known about activity 601 can not be loaded: database is locked' in caplog.text
+    assert 'What is known about activity 601 can not be stored: database is locked' in caplog.text
+
+
+def test_moodle_is_not_asked_for_changes_of_an_activity_with_only_a_note(fake_moodle, configured):
+    Forum(fake_moodle, 2)
+    sync(*configured)
+    store = AnswerStore(
+        StateRecorder(*configured).db_file, configured[0].get_moodle_URL().url_base, fake_moodle.user_id
+    )
+
+    assert store.load(601, 'known_discussions') is not None
+    assert store.load_times() == {}
+
+
+@pytest.mark.parametrize('note', ['x', '[]', '{"1": 5}', '{"x": [1, [1]]}', '{"2": [null, [1]]}', '{"2": [1, 5]}'])
 def test_damaged_note_about_the_discussions_costs_no_post(fake_moodle, configured, note):
     forum = Forum(fake_moodle, 2)
     sync(*configured)
@@ -434,7 +603,7 @@ def test_discussion_that_moved_to_another_forum_stays_known():
 
     assert posts.get_known_time_of_discussion(602, 3) == 100
     assert posts.has_all([7])
-    assert posts.get_known_time_of_forum(602) == 0
+    assert posts.get_time_of_last_reading(602) == 0
 
 
 @pytest.mark.parametrize('address', ['', None, 'https://[', 'https://moodle.invalid/mod/forum/discuss.php?d=x'])
@@ -449,4 +618,4 @@ def test_post_with_a_time_in_the_future_is_known_only_until_it_was_saved():
     posts = SavedPosts([make_text(7, 900, 'https://moodle.invalid/mod/forum/discuss.php?d=3#p7', saved=100)])
 
     assert posts.get_known_time_of_discussion(601, 3) == 100
-    assert posts.get_known_time_of_forum(601) == 100
+    assert posts.get_time_of_last_reading(601) == 100

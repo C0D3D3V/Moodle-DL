@@ -25,13 +25,13 @@ class SavedPosts:
         @param noted_files: Files that will be saved later, see pending_files.py
         """
         self._post_ids = set()
-        self._time_of_forum: dict[int, int] = {}
+        self._time_of_last_reading: dict[int, int] = {}
         self._time_of_discussion: dict[int, int] = {}
-        # Versions up to 2.3.11, and Moodle before 3.7, give no address that names the discussion.
+        # Up to version 2.3.11, and for Moodle before 3.7 also later, no address that names the discussion was stored.
         self._time_of_unknown_discussions: dict[int, int] = {}
         for file in saved_texts:
             self._add(file)
-            _raise_time(self._time_of_forum, file.module_id, _get_known_time(file))
+            _raise_time(self._time_of_last_reading, file.module_id, _get_known_time(file))
         for file in noted_files:
             if file.module_modname == 'forum' and file.content_type == 'description':
                 self._add(file)
@@ -50,9 +50,12 @@ class SavedPosts:
     def has_all(self, post_ids: Collection[int]) -> bool:
         return self._post_ids.issuperset(post_ids)
 
-    def get_known_time_of_forum(self, module_id: int) -> int:
-        "@return: Unix seconds. A sync that saved something has read the list of discussions at this time or later."
-        return self._time_of_forum.get(module_id, 0)
+    def get_time_of_last_reading(self, module_id: int) -> int:
+        """
+        Unlike MoodleMod.get_last_timestamp(), it is never the future start of a scheduled discussion.
+        @return: Unix seconds. A sync that saved something has read the list of discussions at about this time or later.
+        """
+        return self._time_of_last_reading.get(module_id, 0)
 
     def get_known_time_of_discussion(self, module_id: int, discussion_id: int) -> int:
         "@return: Unix seconds. The archive has the posts of the discussion up to this time, 0 if it has none."
@@ -65,6 +68,7 @@ def _raise_time(times: dict[int, int], key: int, time: int) -> None:
 
 def _get_known_time(file: File) -> int:
     # The posts of a scheduled discussion have its start as their time, and teachers save them before that.
+    # The reading was a little before the saving, so a post written in between can be taken for a known one.
     # An entry has no time_stamp if it was saved without a download.
     return min(file.content_timemodified, file.time_stamp or file.content_timemodified)
 

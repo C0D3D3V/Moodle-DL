@@ -1,12 +1,14 @@
 import asyncio
 import logging
 import math
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
+from typing import NamedTuple
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
 from moodle_dl.moodle.mods import MoodleMod
 from moodle_dl.types import Course, File
@@ -14,7 +16,7 @@ from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import run_with_final_message
 
 DISCUSSIONS_PER_PAGE = 10
-NAME_OF_READINGS = 'readings_of_discussions'
+NAME_OF_NOTE = 'known_discussions'
 
 
 @dataclass(frozen=True)
@@ -38,16 +40,37 @@ class Discussion:
         return max(self.time_of_last_post, self.start_time)
 
 
+class PageOfDiscussions(NamedTuple):
+    # Those that no page before has listed
+    new_discussions: list[Discussion]
+    is_full: bool
+    # Unix seconds of the clock of the server
+    server_time: int | None
+
+
 @dataclass(frozen=True)
-class Reading:
-    "What is known about a discussion since its posts were read"
+class KnownDiscussion:
+    "What is known about a discussion since its posts were read. It is stored as a note, see to_note()."
 
     # Unix seconds. Newer posts were not there yet.
     includes_posts_until: int
-    # What the list said
-    time_modified: int
     # Those that the student can see. A preview reads them, but does not save them.
     post_ids: list[int]
+
+    @classmethod
+    def from_posts(cls, discussion: Discussion, posts: 'list[ForumPost]') -> 'KnownDiscussion':
+        visible_posts = [post for post in posts if not post.is_placeholder]
+        times = [post.time for post in visible_posts if not post.has_start_time_of_discussion]
+        return cls(max([discussion.time_of_last_post, *times]), [post.post_id for post in visible_posts])
+
+    @classmethod
+    def from_note(cls, note: list) -> 'KnownDiscussion':
+        "Raises TypeError or ValueError if the note is damaged."
+        includes_posts_until, post_ids = note
+        return cls(int(includes_posts_until), [int(post_id) for post_id in post_ids])
+
+    def to_note(self) -> list:
+        return [self.includes_posts_until, self.post_ids]
 
 
 @dataclass(frozen=True)
@@ -65,6 +88,8 @@ class ForumPost:
 def _get_int(item: dict, key: str) -> int:
     "@return: 0 for everything that is no usable number"
     value = item.get(key)
+    if isinstance(value, str) and value.isdecimal() and len(value) < 19:
+        return int(value)
     return int(value) if isinstance(value, (int, float)) and abs(value) < 2**63 else 0
 
 
@@ -82,17 +107,14 @@ def _parse_discussion(item: dict) -> Discussion:
     )
 
 
-def _parse_readings(note: dict) -> dict[int, Reading]:
-    readings = {}
-    for discussion_id, reading in note.items():
+def _parse_note(note: dict) -> dict[int, KnownDiscussion]:
+    known_discussions = {}
+    for discussion_id, note_of_discussion in note.items():
         try:
-            until, time_modified, post_ids = reading
-            readings[int(discussion_id)] = Reading(
-                int(until), int(time_modified), [int(post_id) for post_id in post_ids]
-            )
+            known_discussions[int(discussion_id)] = KnownDiscussion.from_note(note_of_discussion)
         except (TypeError, ValueError):
             logging.debug('Ignored a damaged note about the discussion %r', discussion_id)
-    return readings
+    return known_discussions
 
 
 class ForumMod(MoodleMod):
@@ -146,8 +168,27 @@ class ForumMod(MoodleMod):
                 },
             )
 
-        await self.add_forum_posts(result)
+        await self.add_forum_posts(
+            {
+                course_id: {
+                    module_id: forum
+                    for module_id, forum in forums_of_course.items()
+                    if not self._is_in_excluded_section(course_id, module_id, core_contents)
+                }
+                for course_id, forums_of_course in result.items()
+            }
+        )
         return result
+
+    def _is_in_excluded_section(self, course_id: int, module_id: int, core_contents: dict[int, list[dict]]) -> bool:
+        "MoodleService.filter_courses() would drop its posts, so they would be asked for in each sync."
+        excluded_ids = self.config.get_excluded_sections(course_id)
+        return any(
+            section.get('id', 0) in excluded_ids
+            for section in core_contents.get(course_id, [])
+            for module in section.get('modules', [])
+            if module.get('id', 0) == module_id
+        )
 
     async def add_forum_posts(self, forums: dict[int, dict[int, dict]]):
         """
@@ -176,37 +217,45 @@ class ForumMod(MoodleMod):
         )
         return answer, server_time
 
-    async def _fetch_all_discussions(self, forum: dict) -> tuple[list[Discussion], int | None]:
+    async def _iterate_pages_of_discussions(
+        self, forum: dict, discussions_per_page: int
+    ) -> AsyncIterator[PageOfDiscussions]:
         """
-        Raises an exception if an answer is no list of discussions, so a list that is returned is complete.
-        @return: The discussions, and when the server sent the first page
+        Ends after a page with nothing new. A discussion is listed again if somebody writes while the pages are read.
+        Raises an exception if an answer is no list of discussions, so the pages are complete if there is none.
         """
-        discussions: dict[int, Discussion] = {}
+        listed_ids = set()
         hidden_ids = set()
         page_num = 0
-        first_server_time = None
         while True:
-            answer, server_time = await self._fetch_page_of_discussions(forum, page_num, discussions_per_page=100)
-            if page_num == 0:
-                first_server_time = server_time
+            answer, server_time = await self._fetch_page_of_discussions(forum, page_num, discussions_per_page)
             if not isinstance(answer, dict) or 'discussions' not in answer:
                 raise MalformedAnswerError('The answer of Moodle has no list of discussions.')
-            known_count = len(discussions) + len(hidden_ids)
-            for item in get_objects(answer, 'discussions'):
-                discussion = _parse_discussion(item)
-                discussions[discussion.discussion_id] = discussion
+            discussions = {
+                discussion.discussion_id: discussion
+                for discussion in map(_parse_discussion, get_objects(answer, 'discussions'))
+            }
             # Moodle names a discussion that the student can not see only here, so a page in between can be empty.
-            hidden_ids.update(str(warning.get('itemid')) for warning in get_objects(answer, 'warnings'))
-            if len(discussions) + len(hidden_ids) == known_count:
-                return list(discussions.values()), first_server_time
+            warnings = answer.get('warnings')
+            warnings = warnings if isinstance(warnings, list) else []
+            hidden_ids_of_page = {str(warning.get('itemid')) for warning in warnings if isinstance(warning, dict)}
+            new_discussions = [discussions[key] for key in discussions if key not in listed_ids]
+            if not new_discussions and hidden_ids_of_page <= hidden_ids:
+                return
+            listed_ids.update(discussions)
+            hidden_ids.update(hidden_ids_of_page)
+            is_full = len(answer['discussions']) + len(warnings) >= discussions_per_page
+            yield PageOfDiscussions(new_discussions, is_full, server_time)
             page_num += 1
 
     async def load_all_discussions(self, forum: dict):
         "Adds the posts of all discussions to the forum dict. An old discussion that is broken costs only itself."
         time_of_last_saved_post = self.get_last_timestamp(forum.get('_cmid', 0))
-        discussions, server_time = await self._fetch_all_discussions(forum)
+        pages = [page async for page in self._iterate_pages_of_discussions(forum, discussions_per_page=100)]
+        discussions = [discussion for page in pages for discussion in page.new_discussions]
+        server_time = pages[0].server_time if pages else None
         posts_of_discussions = await self._load_posts(discussions, partial(self._fetch_posts_unless_broken, forum))
-        await self._remember_readings(forum, posts_of_discussions)
+        await self._remember_discussions(forum, posts_of_discussions)
         posts = [post for _, posts in posts_of_discussions for post in posts or []]
         times_of_skipped_discussions = [
             discussion.time_modified for discussion, posts in posts_of_discussions if posts is None
@@ -252,11 +301,11 @@ class ForumMod(MoodleMod):
             # If this fails too, Moodle is in trouble. Then the run ends like any other.
             await self._fetch_page_of_discussions(forum, 0)
         logging.warning(
-            'The discussion %r in the forum %r is skipped, because Moodle does not send it: %r. The next full sync'
-            ' tries it again',
+            'The discussion %r in the forum %r is skipped, because Moodle does not send it: %s. %s tries it again',
             discussion.subject,
             forum.get('name', ''),
-            error,
+            describe_error(error),
+            'The next full sync' if self.is_full_sync else 'The next sync',
         )
         return None
 
@@ -283,13 +332,13 @@ class ForumMod(MoodleMod):
     async def load_latest_discussions(self, forum: dict):
         "Adds the posts of new and changed discussions to the forum dict, and those that the archive lacks"
         module_id = forum.get('_cmid', 0)
-        readings = _parse_readings(await self.remembered_answers.load_note(module_id, NAME_OF_READINGS))
-        newest_discussions, other_discussions = await self._find_discussions_to_read(forum, readings)
+        known_discussions = _parse_note(await self.remembered_answers.load_note(module_id, NAME_OF_NOTE))
+        newest_discussions, other_discussions = await self._find_discussions_to_read(forum, known_discussions)
 
         posts_of_newest = await self._load_posts(newest_discussions, self.fetch_posts)
         # The next sync finds them again, so a broken one does not have to end this run.
         posts_of_others = await self._load_posts(other_discussions, partial(self._fetch_posts_unless_broken, forum))
-        await self._remember_readings(forum, posts_of_newest + posts_of_others, readings)
+        await self._remember_discussions(forum, posts_of_newest + posts_of_others, known_discussions)
 
         time_of_last_saved_post = self.get_last_timestamp(module_id)
         for discussion, posts in posts_of_newest + posts_of_others:
@@ -303,56 +352,40 @@ class ForumMod(MoodleMod):
             ]
 
     async def _find_discussions_to_read(
-        self, forum: dict, readings: dict[int, Reading]
+        self, forum: dict, known_discussions: dict[int, KnownDiscussion]
     ) -> tuple[list[Discussion], list[Discussion]]:
         """
-        Reads the list until a discussion of which nothing is missing was listed at this place before. All below it was
-        listed then too.
-        @return: The discussions at the top that are newer than the last saved post. Then all others with something new
+        Finds the discussions that are newer than the last saved post, or of which the archive lacks a post. Reads the
+        list until another one was listed at this place before. All below it was listed then too.
+        @return: Those at the top, before the first old one, and all others
         """
         module_id = forum.get('_cmid', 0)
         time_of_last_saved_post = self.get_last_timestamp(module_id)
+        time_of_last_reading = self.saved_posts.get_time_of_last_reading(module_id)
         newest, others = [], []
-        listed_ids = set()
         is_at_top = True
-        page_num = 0
-        is_end = False
-        while not is_end:
-            answer, _ = await self._fetch_page_of_discussions(forum, page_num)
-            items = answer.get('discussions', [])
-            # A discussion is listed again if somebody writes while the pages are read.
-            new_discussions = {
-                discussion.discussion_id: discussion
-                for discussion in map(_parse_discussion, items)
-                if discussion.discussion_id not in listed_ids
-            }
-            listed_ids.update(new_discussions)
-            # Instead of a discussion that the student can not see, Moodle sends a warning.
-            is_last_page = len(items) + len(answer.get('warnings') or []) < DISCUSSIONS_PER_PAGE
-            is_end = is_last_page or not new_discussions
-            for discussion in new_discussions.values():
+        async for page in self._iterate_pages_of_discussions(forum, DISCUSSIONS_PER_PAGE):
+            is_end = not page.is_full
+            for discussion in page.new_discussions:
                 is_newer = discussion.time_modified > time_of_last_saved_post
                 is_at_top = is_at_top and is_newer
-                reading = readings.get(discussion.discussion_id)
-                was_edited = is_newer and (reading is None or discussion.time_modified > reading.time_modified)
                 if is_at_top:
-                    # Read in each sync, because a hidden answer can become visible without a change of the list
                     newest.append(discussion)
-                elif was_edited or self._lacks_posts(module_id, discussion, reading):
+                elif is_newer or self._lacks_posts(module_id, discussion, known_discussions):
                     others.append(discussion)
-                elif (
-                    not discussion.is_kept_on_top
-                    and discussion.place_in_list <= self.saved_posts.get_known_time_of_forum(module_id)
-                ):
+                elif not discussion.is_kept_on_top and discussion.place_in_list <= time_of_last_reading:
                     is_end = True
-            page_num += 1
+            if is_end:
+                break
         return newest, others
 
-    def _lacks_posts(self, module_id: int, discussion: Discussion, reading: Reading | None) -> bool:
-        if reading is not None:
-            return discussion.time_of_last_post > reading.includes_posts_until or not self.saved_posts.has_all(
-                reading.post_ids
-            )
+    def _lacks_posts(
+        self, module_id: int, discussion: Discussion, known_discussions: Mapping[int, KnownDiscussion]
+    ) -> bool:
+        known = known_discussions.get(discussion.discussion_id)
+        if known is not None:
+            is_included = discussion.time_of_last_post <= known.includes_posts_until
+            return not (is_included and self.saved_posts.has_all(known.post_ids))
         return discussion.time_of_last_post > self.saved_posts.get_known_time_of_discussion(
             module_id, discussion.discussion_id
         )
@@ -382,31 +415,20 @@ class ForumMod(MoodleMod):
         )
         return list(zip(discussions, posts, strict=True))
 
-    async def _remember_readings(
+    async def _remember_discussions(
         self,
         forum: dict,
         posts_of_discussions: Iterable[tuple[Discussion, list[ForumPost] | None]],
-        known_readings: dict[int, Reading] | None = None,
+        known_discussions: Mapping[int, KnownDiscussion] | None = None,
     ) -> None:
         "Without it, a discussion whose last post the student can not see would be read in each sync."
-        readings = dict(known_readings or {})
+        discussions = dict(known_discussions or {})
         for discussion, posts in posts_of_discussions:
-            if posts is None:
-                readings.pop(discussion.discussion_id, None)
-                continue
-            visible_posts = [post for post in posts if not post.is_placeholder]
-            times = [post.time for post in visible_posts if not post.has_start_time_of_discussion]
-            readings[discussion.discussion_id] = Reading(
-                max([discussion.time_of_last_post, *times]),
-                discussion.time_modified,
-                [post.post_id for post in visible_posts],
-            )
-        if readings != known_readings:
-            note = {
-                discussion_id: [reading.includes_posts_until, reading.time_modified, reading.post_ids]
-                for discussion_id, reading in readings.items()
-            }
-            await self.remembered_answers.save_note(forum.get('_cmid', 0), NAME_OF_READINGS, note)
+            if posts is not None:
+                discussions[discussion.discussion_id] = KnownDiscussion.from_posts(discussion, posts)
+        if discussions != known_discussions:
+            note = {discussion_id: known.to_note() for discussion_id, known in discussions.items()}
+            await self.remembered_answers.save_note(forum.get('_cmid', 0), NAME_OF_NOTE, note)
 
     async def fetch_posts(self, discussion: Discussion) -> list[ForumPost]:
         result = []
@@ -456,8 +478,12 @@ class ForumMod(MoodleMod):
                 is_file=False,
             )
 
-            # Moodle before 3.7 does not send the address of a post.
             post_url = (post.get('urls') or {}).get('view') or ''
+            if self.version < 2019052000:  # 3.7
+                # It does not send the address, but SavedPosts finds the discussion of a post by it.
+                post_url = (
+                    f"{self.client.url_base}mod/forum/discuss.php?d={discussion.discussion_id}#p{post.get('id', 0)}"
+                )
 
             post_text = {
                 'filename': post_filename,
@@ -473,9 +499,10 @@ class ForumMod(MoodleMod):
 
             # A placeholder has no time. Before 3.7, hidden posts are left out, and deleted ones have a time and a mark.
             is_placeholder = post_modified == 0 or bool(post.get('deleted'))
-            has_start_time = post_modified == discussion.start_time
+            post_time = _get_int(post_text, 'timemodified')
+            has_start_time = post_time == discussion.start_time
             result.append(
-                ForumPost(post.get('id', 0), post_modified, is_placeholder, has_start_time, [post_text, *post_files])
+                ForumPost(post.get('id', 0), post_time, is_placeholder, has_start_time, [post_text, *post_files])
             )
 
         return result

@@ -36,7 +36,8 @@ moodle_dl/
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
-    remembered_answers.py     calls web service functions that log a view only after a change
+    remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
+                              which posts a forum discussion had when it was read
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     mods/                     one class per activity type (assign, book, calendar, data, folder,
