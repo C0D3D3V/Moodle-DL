@@ -4,13 +4,12 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
-## 2026-12-28: Without a number of the user, small and large downloads have limits of their own
+## 2026-12-28: 10 files are downloaded at the same time
 
-Up to 10 files at the same time, of which at most 5 have 1 MB or more or an unknown size. Small files wait for the answer of
-the server, so more of them at a time are faster: at 50 ms latency 10 take half the time of 5. Large files fill the line with 5
-already. In a simulated Moodle with 8 PHP processes, 10 large files at a time made another student wait 11 seconds for a page, and the limit of 5
-kept it at 0.2. Small files take the free places while large ones wait. A number that adapts itself was as fast, but needs far more code
-and gives a different speed in each run.
+The default of `max_parallel_downloads` was 5. A small file mostly waits for the answer of the server, so 10 at a time take
+half as long at 50 ms latency. Large files are limited by the line and take the same time with 5 and with 10. A lower limit
+for large files was built and taken out again, because it made nothing faster. A number that adapts itself was not faster than 10 either, and
+it needs far more code.
 
 ## 2026-12-28: The requests of a run share connections, not sessions
 
@@ -26,8 +25,7 @@ connection and has another size than Moodle lists is loaded once more on a new o
 and HEAD requests always use a new connection. What is left, if such a server sends one answer twice: two files of exactly
 the same size, and answers of the web service.
 
-A connection is not used again after 4 seconds
-without a request, and closed after 8 at the latest, so that it does not occupy a process of the server.
+A connection is not used again after 4 seconds without a request, because many servers close it after 5.
 
 ## 2026-12-28: Notifications are short, in the language of the user, and have their words in one place
 

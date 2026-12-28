@@ -368,8 +368,7 @@ class MoodleDlOpts:
     token: str
     path: str
     max_parallel_api_calls: int
-    # None: automatic
-    max_parallel_downloads: int | None
+    max_parallel_downloads: int
     max_parallel_yt_dlp: int
     download_chunk_size: int
     ignore_ytdl_errors: bool

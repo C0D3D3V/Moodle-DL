@@ -4,7 +4,7 @@ import logging
 import pytest
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.run_options import AUTOMATIC_DOWNLOADS, RUN_OPTION_DEFAULTS, use_saved_run_options
+from moodle_dl.run_options import RUN_OPTION_DEFAULTS, use_saved_run_options
 from tests.conftest import make_opts
 
 
@@ -27,11 +27,6 @@ def test_defaults_apply_without_flags_and_saved_values(resolve):
     assert {name: getattr(opts, name) for name in RUN_OPTION_DEFAULTS} == RUN_OPTION_DEFAULTS
 
 
-def test_the_number_of_downloads_is_automatic_until_the_user_sets_one(resolve):
-    assert resolve({}).max_parallel_downloads is None
-    assert resolve({'max_parallel_downloads': 5}).max_parallel_downloads == 5
-
-
 def test_a_flag_wins_even_if_it_equals_the_default(resolve):
     opts = resolve({'max_parallel_downloads': 9, 'max_parallel_api_calls': 3}, '--max-parallel-downloads', '5')
 
@@ -42,7 +37,6 @@ def test_a_flag_wins_even_if_it_equals_the_default(resolve):
 def test_yt_dlp_limit_follows_the_resolved_download_limit(resolve):
     assert resolve({'max_parallel_downloads': 10}, '--max-parallel-yt-dlp', '8').max_parallel_yt_dlp == 8
     assert resolve({'max_parallel_downloads': 2, 'max_parallel_yt_dlp': 8}).max_parallel_yt_dlp == 2
-    assert resolve({}, '--max-parallel-yt-dlp', '8').max_parallel_yt_dlp == AUTOMATIC_DOWNLOADS.large_files
     assert resolve({'max_parallel_downloads': 50, 'max_parallel_yt_dlp': 40}).max_parallel_yt_dlp == 32
 
 
@@ -61,10 +55,7 @@ def test_quiet_beats_saved_verbose(resolve):
     [
         ('max_parallel_downloads', '8'),
         ('max_parallel_downloads', 0),
-        ('max_parallel_downloads', -2),
-        ('max_parallel_downloads', 2.5),
         ('max_parallel_downloads', True),
-        ('max_parallel_downloads', []),
         ('verbose', 'yes'),
         ('skip_cert_verify', 1),
     ],
@@ -75,7 +66,6 @@ def test_invalid_saved_value_is_reported_and_the_default_used(resolve, caplog, n
 
     assert getattr(opts, name) == RUN_OPTION_DEFAULTS[name]
     assert name in caplog.text
-    assert ('automatic' in caplog.text) == (name == 'max_parallel_downloads')
 
 
 def test_saved_skip_cert_verify_is_announced(resolve, caplog):

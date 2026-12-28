@@ -50,7 +50,6 @@ from moodle_dl.moodle.error_answers import (
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError, find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
-from moodle_dl.run_options import SMALL_FILE_BYTES
 from moodle_dl.types import (
     Course,
     DlEvent,
@@ -1055,14 +1054,6 @@ class Task:
             self._download_page_with_token,
             self._download_moodle_file,
         )
-
-    @functools.cached_property
-    def is_small(self) -> bool:
-        "Whether it is done soon. What Moodle tells about a link is not the size of what it leads to."
-        method = self._get_download_method()
-        if self.is_local_move or method in (self.create_description, self.create_html_file, self.create_data_url_file):
-            return True
-        return method == self._download_moodle_file and 0 < self._listed_size < SMALL_FILE_BYTES
 
     @property
     def _listed_size(self) -> int:

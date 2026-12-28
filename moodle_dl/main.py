@@ -43,7 +43,7 @@ from moodle_dl.notifications.notifier import (
     notify_about_pending_changes,
 )
 from moodle_dl.run_options import (
-    describe_default,
+    RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
     use_saved_run_options,
 )
@@ -156,7 +156,7 @@ def _positive_int(value: str) -> int:
 
 def _add_number(parser: argparse.ArgumentParser, short_flag: str, long_flag: str, dest: str, help_text: str):
     "Add a flag for a whole number above 0. The value stays None if it is not given, so config.json can decide."
-    help_text += f' (default: {describe_default(dest)})'
+    help_text += f' (default: {RUN_OPTION_DEFAULTS[dest]})'
     parser.add_argument(short_flag, long_flag, dest=dest, default=None, type=_positive_int, help=help_text)
 
 

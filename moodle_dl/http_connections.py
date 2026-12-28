@@ -19,8 +19,8 @@ class HttpConnections:
     for example because another one failed, and all connections are closed.
     """
 
-    # Afterwards a connection is not used again. It is closed after twice this time at the latest, because on many
-    # servers an open connection occupies a whole process.
+    # Afterwards a connection is not used again, because many servers close an unused one after 5 seconds. aiohttp
+    # closes it after twice this time at the latest.
     MAX_UNUSED_SECONDS = 4
     # A connection can be dead without notice, for example after the computer slept. Then nothing ever arrives.
     MAX_SECONDS_FOR_ANSWER = 60

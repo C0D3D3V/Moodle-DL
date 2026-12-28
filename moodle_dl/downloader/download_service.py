@@ -6,14 +6,12 @@ from http import HTTPStatus
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.download_queue import DownloadQueue
 from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.downloader.stored_paths import StoredPaths
 from moodle_dl.downloader.task import Task
 from moodle_dl.http_connections import HttpConnections, cancel_and_wait
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.pending_files import note_files_listed_only_once
-from moodle_dl.run_options import get_download_limits
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
 from moodle_dl.utils import calc_speed, format_bytes, format_speed
 
@@ -37,8 +35,7 @@ class DownloadService:
         # Seconds of time.monotonic()
         self._last_counted_failure = 0.0
         self._refusal_of_all_files: MoodleErrorAnswer | None = None
-        self._limits = get_download_limits(opts.max_parallel_downloads)
-        self._connections = HttpConnections(self._limits.all_files, opts)
+        self._connections = HttpConnections(opts.max_parallel_downloads, opts)
         self.all_tasks = self.gen_all_tasks()
 
     def gen_all_tasks(self) -> list:
@@ -153,21 +150,20 @@ class DownloadService:
         await asyncio.to_thread(self._link_documents_to_local_files)
 
     async def _run_all_tasks(self):
-        queue = DownloadQueue(self.all_tasks, self._limits)
         status_logger_task = asyncio.create_task(self.log_download_status())
-        running: dict[asyncio.Task, Task] = {}
+        dl_tasks = set()
         try:
-            while True:
-                while (task := queue.take_next(running.values())) is not None:
-                    running[asyncio.create_task(task.run())] = task
-                if not running:
-                    break
-                finished, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
-                for finished_task in finished:
-                    del running[finished_task]
+            for task in self.all_tasks:
+                if len(dl_tasks) >= self.opts.max_parallel_downloads:
+                    # Wait for some download to finish before adding a new one
+                    _done, dl_tasks = await asyncio.wait(dl_tasks, return_when=asyncio.FIRST_COMPLETED)
+                dl_tasks.add(asyncio.create_task(task.run()))
+
+            # Wait for the remaining downloads to finish
+            await asyncio.wait(dl_tasks)
         finally:
             # Without its connections, a task that still runs would report a failed download.
-            await cancel_and_wait({status_logger_task, *running})
+            await cancel_and_wait({status_logger_task, *dl_tasks})
 
         for error in self._get_error_answers(self.get_failed_tasks()):
             if error.concerns_all_files or error.other_affected_files > 0:

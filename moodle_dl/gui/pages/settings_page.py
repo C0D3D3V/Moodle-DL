@@ -22,7 +22,6 @@ from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
-    AUTOMATIC_DOWNLOADS,
     RUN_OPTION_DEFAULTS,
     SAVED_OPTION_LIMITS,
     format_command_line_flags,
@@ -39,8 +38,6 @@ class SettingsPage(QWidget):
         self.config = config
         self.opts = opts
         self._loaded_max_file_size_mb = 0
-        self._are_downloads_automatic = True
-        self._loaded_downloads = AUTOMATIC_DOWNLOADS.large_files
 
         self._setup_ui()
         self._setup_shortcuts()
@@ -158,7 +155,7 @@ class SettingsPage(QWidget):
     def _number_field(self, run_option: str) -> QSpinBox:
         number_field = QSpinBox()
         number_field.setRange(1, SAVED_OPTION_LIMITS[run_option])
-        number_field.setValue(getattr(self.opts, run_option) or AUTOMATIC_DOWNLOADS.large_files)
+        number_field.setValue(getattr(self.opts, run_option))
         return number_field
 
     def _build_file_filters(self) -> Section:
@@ -256,9 +253,7 @@ class SettingsPage(QWidget):
         # Flags of this session are not shown, otherwise saving would make them permanent.
         run_options = {**RUN_OPTION_DEFAULTS, **get_saved_run_options(self.config)}
         self.spin_api_calls.setValue(run_options['max_parallel_api_calls'])
-        self._are_downloads_automatic = run_options['max_parallel_downloads'] is None
-        self.spin_downloads.setValue(run_options['max_parallel_downloads'] or AUTOMATIC_DOWNLOADS.large_files)
-        self._loaded_downloads = self.spin_downloads.value()
+        self.spin_downloads.setValue(run_options['max_parallel_downloads'])
         self.spin_ytdlp.setValue(run_options['max_parallel_yt_dlp'])
         self.spin_chunk.setValue(run_options['download_chunk_size'])
         self.cb_allow_insecure.setChecked(run_options['allow_insecure_ssl'])
@@ -321,15 +316,12 @@ class SettingsPage(QWidget):
         if misc_path:
             self.config.set_property('misc_files_path', misc_path)
 
-        # The field can not show that no number is set.
-        if self.spin_downloads.value() != self._loaded_downloads:
-            self._are_downloads_automatic = False
         save_run_options(
             self.opts,
             self.config,
             {
                 'max_parallel_api_calls': self.spin_api_calls.value(),
-                'max_parallel_downloads': None if self._are_downloads_automatic else self.spin_downloads.value(),
+                'max_parallel_downloads': self.spin_downloads.value(),
                 'max_parallel_yt_dlp': self.spin_ytdlp.value(),
                 'download_chunk_size': self.spin_chunk.value(),
                 'allow_insecure_ssl': self.cb_allow_insecure.isChecked(),

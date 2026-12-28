@@ -334,11 +334,7 @@ def test_a_linked_site_that_is_overloaded_for_a_moment_is_asked_again(workdir, f
 
 def test_files_that_are_always_refused_keep_no_other_file_away(workdir, fake_moodle, configured, monkeypatch):
     monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
-    modules = many_resources(fake_moodle, 41)
-    # Large files stop each other first, because only 5 of them are downloaded at a time.
-    for module in modules[:20]:
-        module['contents'][0]['filesize'] = 0
-    set_modules(fake_moodle, *modules)
+    set_modules(fake_moodle, *many_resources(fake_moodle, 41))
     for number in range(100, 140):
         fake_moodle.file_errors[f'{number}/mod_resource/content/1/{number}.pdf'] = Response('Busy', 503)
 

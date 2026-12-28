@@ -231,31 +231,10 @@ def test_saving_does_not_make_a_flag_of_this_session_permanent(open_page, workdi
     page._on_save()
 
     assert saved_config(workdir)['skip_cert_verify'] is False
-    assert 'max_parallel_downloads' not in saved_config(workdir)
+    assert saved_config(workdir)['max_parallel_downloads'] == 10
     assert page.opts.skip_cert_verify is True
     assert page.opts.max_parallel_downloads == 2
     assert page.opts.max_parallel_api_calls == 3
-
-
-def test_saving_other_settings_keeps_the_number_of_downloads_automatic(open_page, workdir):
-    page = open_page(MainWindow.PAGE_SETTINGS).settings_page
-    page.spin_api_calls.setValue(3)
-    page._on_save()
-    page.on_show()
-    page._on_save()
-
-    assert 'max_parallel_downloads' not in saved_config(workdir)
-    assert page.opts.max_parallel_downloads is None
-
-
-def test_a_saved_number_of_downloads_stays(open_page, workdir):
-    page = open_page(MainWindow.PAGE_SETTINGS).settings_page
-    page.config.set_property('max_parallel_downloads', 5)
-    page.on_show()
-    page._on_save()
-
-    assert saved_config(workdir)['max_parallel_downloads'] == 5
-    assert page.opts.max_parallel_downloads == 5
 
 
 def test_an_option_changed_in_the_gui_replaces_its_flag(open_page):

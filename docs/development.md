@@ -81,6 +81,7 @@ and a cProfile top list. Use it before and after a speed change and quote both n
 ```sh
 uv run python scripts/bench_sync.py --courses 50 --files 2000 --latency-ms 50
 uv run python scripts/bench_sync.py --courses 50 --files 2000 --latency-ms 50 --handshake-ms 100 --no-external-links
+uv run python scripts/bench_sync.py --courses 10 --files 400 --file-size 50000 --large-files 10 --mbit 100 --latency-ms 50
 ```
 
 ## 5. Debugging against a real site
