@@ -9,15 +9,22 @@ from PySide6.QtCore import QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
-from moodle_dl.core.login import NoTokenInAnswerError, log_in_with_password, log_in_with_sso_answer
+from moodle_dl.core.login import log_in_with_password
 from moodle_dl.core.session import Session
+from moodle_dl.core.web_login import (
+    WebAnswerError,
+    WebAnswerProblem,
+    WebLogin,
+    log_in_with_web_answer,
+    start_web_login,
+)
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
-from moodle_dl.types import MoodleDlOpts, TaskState
+from moodle_dl.types import MoodleDlOpts, MoodleURL, TaskState
 
 
 class AsyncWorker(QThread):
@@ -94,30 +101,14 @@ class AsyncWorker(QThread):
         raise NotImplementedError
 
 
-class LoginWorker(AsyncWorker):
-    """Performs username/password login to obtain a Moodle token."""
+class _WorkerOfALogin(AsyncWorker):
+    "Asks an address that is perhaps no Moodle, and tells the kinds of failures apart."
 
-    login_successful = Signal()
     login_rejected = Signal()
     connection_failed = Signal(str)
     apps_refused = Signal(str)
     moodle_has_problem = Signal(str)
     login_failed = Signal(str)
-
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, username: str, password: str) -> None:
-        super().__init__()
-        self.config = config
-        self.opts = opts
-        self.moodle_url = moodle_url
-        self.username = username
-        self.password = password
-
-    async def do_work(self) -> None:
-        try:
-            log_in_with_password(Session(self.opts, self.config), self.moodle_url, self.username, self.password)
-            self.login_successful.emit()
-        except Exception as e:
-            self._report(e)
 
     def _report(self, error: Exception) -> None:
         kind = classify_failed_login(error)
@@ -135,25 +126,68 @@ class LoginWorker(AsyncWorker):
             self.login_failed.emit(describe_error_with_type(error))
 
 
-class SSOTokenWorker(AsyncWorker):
-    """Extracts and saves token from SSO callback URL."""
+class LoginWorker(_WorkerOfALogin):
+    """Performs username/password login to obtain a Moodle token."""
 
     login_successful = Signal()
-    login_failed = Signal(str)
 
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, callback_url: str) -> None:
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, username: str, password: str) -> None:
         super().__init__()
         self.config = config
         self.opts = opts
         self.moodle_url = moodle_url
-        self.callback_url = callback_url
+        self.username = username
+        self.password = password
 
     async def do_work(self) -> None:
         try:
-            log_in_with_sso_answer(Session(self.opts, self.config), self.moodle_url, self.callback_url)
+            log_in_with_password(Session(self.opts, self.config), self.moodle_url, self.username, self.password)
             self.login_successful.emit()
-        except NoTokenInAnswerError:
-            self.login_failed.emit(self.tr('Could not extract token from SSO response.'))
+        except Exception as e:
+            self._report(e)
+
+
+class StartWebLoginWorker(_WorkerOfALogin):
+    "Prepares the login on the page of the university."
+
+    web_login_started = Signal(object)
+
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url: MoodleURL) -> None:
+        super().__init__()
+        self.config = config
+        self.opts = opts
+        self.moodle_url = moodle_url
+
+    async def do_work(self) -> None:
+        try:
+            self.web_login_started.emit(start_web_login(Session(self.opts, self.config), self.moodle_url))
+        except Exception as e:
+            self._report(e)
+
+
+class SSOTokenWorker(AsyncWorker):
+    "Checks and saves the answer of the login on the page of the university."
+
+    login_successful = Signal()
+    login_failed = Signal(str)
+
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, web_login: WebLogin, answer: str) -> None:
+        super().__init__()
+        self.config = config
+        self.opts = opts
+        self.web_login = web_login
+        self.answer = answer
+
+    async def do_work(self) -> None:
+        try:
+            log_in_with_web_answer(Session(self.opts, self.config), self.web_login, self.answer)
+            self.login_successful.emit()
+        except WebAnswerError as e:
+            if e.problem is WebAnswerProblem.OTHER_LOGIN:
+                text = self.tr('The answer belongs to another login. Open the login page again.')
+            else:
+                text = self.tr('The answer of the Moodle is not complete. Open the login page again.')
+            self.login_failed.emit(text)
         except (RuntimeError, ValueError) as e:
             self.login_failed.emit(describe_error(e))
         except Exception as e:

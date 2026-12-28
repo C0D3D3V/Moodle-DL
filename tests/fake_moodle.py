@@ -15,9 +15,12 @@ from urllib.parse import unquote
 from werkzeug import Request, Response
 from werkzeug.utils import redirect
 
-TOKEN = 'faketoken0123456789abcdef'
+from tests.fake_web_login import FakeWebLogin
+
+# As long as those of a real Moodle
+TOKEN = 'faketoken0123456789abcdef0123456'
 SESSION_COOKIE = 'fakesession0123456789'
-PRIVATE_TOKEN = 'fakeprivatetoken0123456789'
+PRIVATE_TOKEN = 'fakeprivatetoken0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKL'
 
 # Listing calls every mod makes on each run. Each answer means "no instances in any course".
 EMPTY_MOD_LISTINGS: dict[str, Any] = {
@@ -90,9 +93,11 @@ class FakeMoodle:
     changes: dict[int, dict[str, int]] = field(default_factory=dict)
     # Files that Moodle answers with file_error(), by the path below webservice/pluginfile.php. '' stands for all files.
     file_errors: dict[str, Response] = field(default_factory=dict)
+    web_login: FakeWebLogin = field(init=False)
 
     def __post_init__(self):
         self.ws.update(EMPTY_MOD_LISTINGS)
+        self.web_login = FakeWebLogin(self.base_url.rstrip('/'), self.username, self.password, TOKEN, PRIVATE_TOKEN)
         self.ws['core_webservice_get_site_info'] = lambda _form: {
             'sitename': 'Fake Moodle',
             'username': self.username,
@@ -162,8 +167,8 @@ class FakeMoodle:
             if request.cookies.get('MoodleSession') != SESSION_COOKIE:
                 return redirect('/login/index.php', 303)
             return Response(self.pages[request.path], content_type='text/html')
-        if request.path == '/login/index.php':
-            return Response('<form id="login"></form>', content_type='text/html')
+        if response := self.web_login.handle(request):
+            return response
         if request.path.endswith('/login/token.php'):
             return self._handle_login(request)
         if request.path.endswith('/webservice/rest/server.php'):

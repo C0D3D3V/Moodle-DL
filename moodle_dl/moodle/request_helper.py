@@ -347,6 +347,37 @@ class RequestHelper:
 
         return self._initial_parse(response, f'{self.url_base}login/token.php', data)
 
+    def fetch_public_config(self) -> dict[str, Any]:
+        "What Moodle tells everybody about its login. It needs no token."
+        function = 'tool_mobile_get_public_config'
+        # Moodle takes the arguments of a GET too. Unlike a POST, it arrives unchanged after a redirect.
+        query = {'info': function, 'args': json.dumps([{'index': 0, 'methodname': function, 'args': {}}])}
+        url = f'{self.url_base}lib/ajax/service-nologin.php'
+        response = self._get_without_login(f'{url}?{urllib.parse.urlencode(query)}', allow_redirects=True)
+        answers = self._initial_parse(response, url, {})
+        answer = answers[0] if isinstance(answers, list) and answers else None
+        if not isinstance(answer, dict):
+            raise NoWebServiceError()
+        if isinstance(answer.get('exception'), dict):
+            self.check_json_for_moodle_error({'exception': '', **answer['exception']}, url, {})
+        if not isinstance(answer.get('data'), dict):
+            raise NoWebServiceError()
+        return answer['data']
+
+    def fetch_redirect(self, page: str) -> tuple[int, str]:
+        "@return: The status of the page and where it leads to, without going there"
+        response = self._get_without_login(self.url_base + page, allow_redirects=False)
+        return response.status_code, response.headers.get('Location', '')
+
+    def _get_without_login(self, url: str, allow_redirects: bool) -> requests.Response:
+        session = SslHelper.custom_requests_session(
+            self.opts.skip_cert_verify, self.opts.allow_insecure_ssl, self.opts.use_all_ciphers
+        )
+        try:
+            return session.get(url, headers=self.RQ_HEADER, timeout=60, allow_redirects=allow_redirects)
+        except RequestException as error:
+            raise ConnectionError(f"Connection error: {describe_error(error)}") from None
+
     @staticmethod
     def _check_response_code(response):
         # Normally Moodle answer with response 200

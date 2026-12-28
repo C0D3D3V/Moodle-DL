@@ -29,7 +29,6 @@ def test_the_window_has_an_icon_in_all_sizes(qapp, window):
 def test_the_program_starts_with_its_icon_and_the_chosen_language(qapp, workdir, fake_moodle, monkeypatch):
     write_config(workdir, fake_moodle, language='de')
     languages = []
-    monkeypatch.setattr(gui_app, 'register_moodledl_scheme', lambda: None)
     # A process can have only one.
     monkeypatch.setattr(gui_app, 'QApplication', lambda _arguments: qapp)
     monkeypatch.setattr(gui_app, 'install_translators', lambda _app, language: languages.append(language))

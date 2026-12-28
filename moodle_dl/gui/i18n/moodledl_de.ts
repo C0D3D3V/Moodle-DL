@@ -1328,8 +1328,12 @@ auf deinem Computer</translation>
 <context>
     <name>SSOTokenWorker</name>
     <message>
-        <source>Could not extract token from SSO response.</source>
-        <translation>Token konnte nicht aus der SSO-Antwort extrahiert werden.</translation>
+        <source>The answer belongs to another login. Open the login page again.</source>
+        <translation>Die Antwort gehört zu einer anderen Anmeldung. Öffne die Anmeldeseite noch einmal.</translation>
+    </message>
+    <message>
+        <source>The answer of the Moodle is not complete. Open the login page again.</source>
+        <translation>Die Antwort von Moodle ist nicht vollständig. Öffne die Anmeldeseite noch einmal.</translation>
     </message>
 </context>
 <context>

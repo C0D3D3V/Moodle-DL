@@ -1,10 +1,8 @@
-import base64
 import logging
 import re
 from urllib.parse import unquote, urlparse, urlsplit
 
 from moodle_dl.answer_store import AnswerStore
-from moodle_dl.censoring import register_secret
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
@@ -59,40 +57,6 @@ class MoodleService:
             raise RuntimeError('Invalid response received from the Moodle System!  No token was received.')
 
         return token, private_token if isinstance(private_token, str) else None
-
-    @staticmethod
-    def extract_token(address: str) -> tuple[str, str | None] | None:
-        """
-        Extracts the token and the private token from a returned URL. They are censored in all logs from now on.
-        @return: None if there is no token in it
-        See https://github.com/moodle/moodle/blob/master/admin/tool/mobile/launch.php for details
-        """
-        splitted = address.split('token=')
-
-        if len(splitted) < 2:
-            logging.error(
-                'This might not be the correct url. The token was not found in the input.'
-                ' Have you perhaps only inserted the token instead of the whole URL?'
-            )
-            return None
-
-        register_secret(splitted[1])
-        decoded = str(base64.b64decode(splitted[1]))
-
-        splitted = decoded.split(':::')
-        if len(splitted) < 2:
-            logging.error('The token could not be decoded. Did you perhaps not copy the complete url?')
-            return None
-
-        token = re.sub(r'[^A-Za-z0-9]+', '', splitted[1])
-        register_secret(token)
-
-        if len(splitted) < 3:
-            return token, None
-
-        secret_token = re.sub(r'[^A-Za-z0-9]+', '', splitted[2])
-        register_secret(secret_token)
-        return (token, secret_token)
 
     def get_courses_list(self, core_handler: CoreHandler, user_id: int) -> list[Course]:
         download_course_ids = self.config.get_download_course_ids()

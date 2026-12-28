@@ -1,15 +1,11 @@
 """
-Each way to log in ends with save_login(). A way with a browser in between is one function for each step, and nothing
-is saved before the last one. After an error the old login is still complete.
+Each way to log in ends with save_login(). A way with a browser in between is in web_login.py, and nothing is saved
+before its last step. After an error the old login is still complete.
 """
 
 from moodle_dl.core.session import Session
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
-
-
-class NoTokenInAnswerError(ValueError):
-    "The answer of a login in the browser is not the one that Moodle sends to an app."
 
 
 def log_in_with_password(session: Session, site: MoodleURL, username: str, password: str) -> None:
@@ -18,19 +14,6 @@ def log_in_with_password(session: Session, site: MoodleURL, username: str, passw
     _check_text('username', username)
     _check_text('password', password)
     token, private_token = MoodleService(session.config, session.opts).obtain_login_token(username, password, site)
-    save_login(session, site, token, private_token)
-
-
-def log_in_with_sso_answer(session: Session, site: MoodleURL, address: str) -> None:
-    """
-    @param address: To which launch.php of Moodle leads the browser at the end, for example moodledl://token=...
-    @raise ValueError: The address is damaged. NoTokenInAnswerError if it holds no token
-    """
-    _check_site(site)
-    _check_text('address', address)
-    token, private_token = MoodleService.extract_token(address) or (None, None)
-    if not token:
-        raise NoTokenInAnswerError('The address holds no token of a login.')
     save_login(session, site, token, private_token)
 
 

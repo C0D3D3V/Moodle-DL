@@ -2,33 +2,15 @@ import base64
 
 import pytest
 
-from moodle_dl.censoring import censor
 from moodle_dl.moodle.moodle_service import MoodleService
 
 
 def sso_callback(token: str, private_token: str = None, scheme: str = 'moodledl://token=') -> str:
-    "The URL Moodle's admin/tool/mobile/launch.php redirects to after an SSO login."
+    "The URL Moodle's admin/tool/mobile/launch.php leads to after a login."
     payload = f'signature:::{token}'
     if private_token is not None:
         payload += f':::{private_token}'
     return scheme + base64.b64encode(payload.encode()).decode()
-
-
-def test_extract_token_reads_token_and_private_token():
-    assert MoodleService.extract_token(sso_callback('abc123', 'secret456')) == ('abc123', 'secret456')
-
-
-def test_extract_token_without_private_token():
-    assert MoodleService.extract_token(sso_callback('abc123')) == ('abc123', None)
-
-
-def test_tokens_of_an_sso_login_are_censored_as_soon_as_they_are_known():
-    token, private_token = 'tokenofthelogin0123', 'privatetokenofthelogin4567'
-    callback = sso_callback(token, private_token)
-
-    MoodleService.extract_token(callback)
-
-    assert censor(f'{callback} {token} {private_token}') == 'moodledl://token=[censored] [censored] [censored]'
 
 
 @pytest.mark.parametrize(
@@ -73,10 +55,6 @@ def test_address_of_a_moodle(address, url_base):
 def test_text_that_is_no_address_of_a_moodle_is_refused_and_not_repeated(address):
     with pytest.raises(ValueError, match=r'^This is not an address of a Moodle\. Copy it from your browser\.$'):
         MoodleService.parse_moodle_url(address)
-
-
-def test_extract_token_rejects_a_bare_word():
-    assert MoodleService.extract_token('not a callback url') is None
 
 
 @pytest.mark.parametrize(

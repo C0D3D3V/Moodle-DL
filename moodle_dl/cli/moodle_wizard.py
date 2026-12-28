@@ -2,8 +2,9 @@ import sys
 from getpass import getpass
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.login import NoTokenInAnswerError, log_in_with_password, log_in_with_sso_answer, save_login
+from moodle_dl.core.login import log_in_with_password, save_login
 from moodle_dl.core.session import Session
+from moodle_dl.core.web_login import WebAnswerError, WebLogin, log_in_with_web_answer, start_web_login
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
@@ -105,38 +106,38 @@ class MoodleWizard:
         if self.opts.token is not None:
             save_login(self.session, moodle_url, self.opts.token)
         else:
-            Log.warning('Please use the Chrome browser for the following procedure')
-            print('1. Log into your Moodle Account')
-            print('2. Open the developer console (press F12) and go to the Network tab')
-            print('3. Then visit the following URL in the same browser tab you have logged in:')
-
-            print(
-                moodle_url.url_base
-                + 'admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=12345&urlscheme=moodledl'
-            )
-            print()
-            print(
-                'If you open the link, no web page should load, instead an error will occur.'
-                + ' In the Network tab of the developer console you opened before there should be an error entry.'
-            )
-
-            print('The script expects a URL that looks something like this:')
-            Log.info('moodledl://token=$apptoken')
-            print(
-                ' Where $apptoken looks random and "moodledl" can also be a different url scheme '
-                + ' like "moodlemobile". In reality $apptoken is a Base64 string containing the token to access moodle.'
-            )
-
-            print(
-                '4. Copy the link address of the website that could not be loaded'
-                + ' (right click the list entry, then click on Copy, then click on copy link address)'
-            )
-
-            token_address = input('Then insert the link address here:   ')
-
             try:
-                log_in_with_sso_answer(self.session, moodle_url, token_address)
-            except NoTokenInAnswerError:
-                raise ValueError('Invalid URL!') from None
+                web_login = start_web_login(self.session, moodle_url)
+                self._explain_web_login(web_login)
+                answer = getpass('Paste the address of the link here [no output]:   ')
+                log_in_with_web_answer(self.session, web_login, answer)
+            except WebAnswerError as error:
+                Log.error(
+                    f'{describe_error(error)} Nothing was saved. Start again and copy the link with a right click.'
+                )
+                sys.exit(1)
+            except (RequestRejectedError, ValueError, ConnectionError) as error:
+                Log.error(f'The login is not possible. ({describe_error(error)})')
+                sys.exit(1)
 
         Log.success('Token successfully saved!')
+
+    @staticmethod
+    def _explain_web_login(web_login: WebLogin) -> None:
+        print('You log in with your normal browser. It can also run on another computer.')
+        print()
+        print('1. Open this address in the browser:')
+        Log.info(web_login.start_address)
+        if web_login.shows_an_error_first:
+            print('   This Moodle probably shows an error there ("Plugin not enabled or configured").')
+            print('   That is expected. Then open this address in the same tab:')
+            Log.info(web_login.login_address)
+            print('   If you are already logged in, log out first and begin with the first address again.')
+        print('2. Log in as always, also on the page of your university.')
+        print('3. At the end, Moodle shows a page with the link "Click here if the app does not open automatically",')
+        print('   in the language of your Moodle. The page can also say that a registration was confirmed.')
+        print('   If the browser asks whether it may open an app, refuse.')
+        print('4. Click on the link with the right mouse button and copy its address. It looks like this:')
+        Log.info('moodlemobile://token=...')
+        print('   This address is a key to your account. Give it to nobody, and copy something else afterwards.')
+        print()

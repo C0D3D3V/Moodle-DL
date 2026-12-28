@@ -1,6 +1,5 @@
 """The three ways to the core. Each does the same work, and a check compares what the user gets."""
 
-import base64
 import json
 import logging
 import subprocess
@@ -11,8 +10,9 @@ from pathlib import Path
 from moodle_dl import config
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
-from moodle_dl.core.login import log_in_with_password, log_in_with_sso_answer, save_login
+from moodle_dl.core.login import log_in_with_password, save_login
 from moodle_dl.core.session import Session
+from moodle_dl.core.web_login import log_in_with_web_answer, start_web_login
 from moodle_dl.error_text import describe_error_with_type
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import make_opts, run_cli
@@ -21,9 +21,8 @@ from tests.gui.helpers import WAIT_MS
 WRITES_THE_CONFIG = 'config.json is written'
 
 
-def sso_answer(*tokens: str) -> str:
-    "To which address Moodle leads the browser after the login"
-    return 'moodledl://token=' + base64.b64encode(':::'.join(('signature', *tokens)).encode()).decode()
+# In place of a random one, so that a test can make the answer before the login has started.
+PASSPORT = 'f00dfeedc0ffee11decafbad99887766'
 
 
 @dataclass
@@ -57,6 +56,7 @@ class InThisProcess(Way):
             write(path, content)
 
         monkeypatch.setattr(config, 'replace_private_file', report_and_write)
+        monkeypatch.setattr('moodle_dl.core.web_login.secrets.token_hex', lambda _length: PASSPORT)
 
     def _opts_and_config(self):
         opts = make_opts(self.folder)
@@ -81,8 +81,11 @@ class Core(InThisProcess):
     def log_in_with_password(self, address: str, username: str, password: str) -> Login:
         return self._log_in(log_in_with_password, address, username, password)
 
-    def log_in_with_sso_answer(self, address: str, answer: str) -> Login:
-        return self._log_in(log_in_with_sso_answer, address, answer)
+    def log_in_on_a_web_page(self, address: str, answer: str) -> Login:
+        def log_in(session, site):
+            log_in_with_web_answer(session, start_web_login(session, site), answer)
+
+        return self._log_in(log_in, address)
 
     def log_in_with_token(self, address: str, token: str) -> Login:
         return self._log_in(save_login, address, token)
@@ -116,8 +119,14 @@ class CommandLine(Way):
     def log_in_with_password(self, _address: str, username: str, password: str) -> Login:
         return self._log_in('--username', username, '--password', password)
 
-    def log_in_with_sso_answer(self, _address: str, answer: str) -> Login:
-        return self._log_in('--sso', prepare=f'import builtins\nbuiltins.input = lambda *_: {answer!r}\n')
+    def log_in_on_a_web_page(self, _address: str, answer: str) -> Login:
+        paste = (
+            'import secrets\n'
+            'from moodle_dl.cli import moodle_wizard\n'
+            f'secrets.token_hex = lambda _length: {PASSPORT!r}\n'
+            f'moodle_wizard.getpass = lambda _prompt: {answer!r}\n'
+        )
+        return self._log_in('--sso', prepare=paste)
 
     def log_in_with_token(self, _address: str, token: str) -> Login:
         return self._log_in('--token', token)
@@ -156,6 +165,7 @@ class Gui(InThisProcess):
     def __init__(self, folder: Path, caplog, capsys, monkeypatch, qtbot):
         super().__init__(folder, caplog, capsys, monkeypatch)
         self.qtbot = qtbot
+        self.monkeypatch = monkeypatch
 
     def _show(self, widget_class, *args):
         opts, loaded_config = self._opts_and_config()
@@ -183,12 +193,18 @@ class Gui(InThisProcess):
 
         return self._log_in(address, fill_in_and_start)
 
-    def log_in_with_sso_answer(self, address: str, answer: str) -> Login:
-        def answer_like_the_browser(page):
-            page._sso_moodle_url = page._read_address()
-            page._on_sso_token_received(answer)
+    def log_in_on_a_web_page(self, address: str, answer: str) -> Login:
+        from tests.gui.fake_browser import FakeWebLoginView
 
-        return self._log_in(address, answer_like_the_browser)
+        self.monkeypatch.setattr('moodle_dl.gui.pages.login_page.WebLoginView', FakeWebLoginView)
+
+        def log_in_in_the_browser(page):
+            page.login_methods['sso'].radio.click()
+            page.sso_open_btn.click()
+            self.qtbot.waitUntil(lambda: page._web_view is not None, timeout=WAIT_MS)
+            page._web_view.answer_received.emit(answer)
+
+        return self._log_in(address, log_in_in_the_browser)
 
     def log_in_with_token(self, address: str, token: str) -> Login:
         def fill_in_and_start(page):
