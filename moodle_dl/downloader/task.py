@@ -25,6 +25,7 @@ import html2text
 from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
+from moodle_dl.bundled_tools import with_paths_of_tools
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
@@ -562,7 +563,8 @@ class Task:
             ydl_opts.update({'cookiefile': StringIO(self.opts.cookies_text)})
 
         ydl = GuardedYoutubeDL(
-            ydl_opts, self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None)
+            with_paths_of_tools(ydl_opts),
+            self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None),
         )
         add_additional_extractors(ydl)
 

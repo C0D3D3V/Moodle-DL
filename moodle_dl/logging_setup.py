@@ -2,17 +2,19 @@ import logging
 import sys
 import warnings
 from logging.handlers import RotatingFileHandler
-from shutil import which
 
 import colorlog
 import urllib3
 
+from moodle_dl.bundled_tools import find_ffmpeg
 from moodle_dl.censoring import censor
 from moodle_dl.error_text import describe_address
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import check_debug
 from moodle_dl.version import __version__
+
+LOG_FILE_NAME = 'MoodleDL.log'
 
 _LIBRARY_LOGGERS = ('requests', 'urllib3', 'asyncio')
 _DETAILED_FORMAT = '%(asctime)s  %(levelname)s  {%(module)s}  %(message)s'
@@ -62,20 +64,30 @@ def setup_logger(opts: MoodleDlOpts) -> None:
     logging.getLogger('urllib3.connection').addFilter(_unreadable_headers_filter)
     app_log.addHandler(ConsoleHandler())
     if opts.log_to_file:
-        file_log_handler = RotatingFileHandler(
-            PT.make_path(opts.log_file_path, 'MoodleDL.log'),
-            mode='a',
-            maxBytes=1 * 1024 * 1024,
-            backupCount=2,
-            encoding='utf-8',
-        )
-        file_log_handler.setFormatter(CensoringFormatter(logging.Formatter(_DETAILED_FORMAT, _DETAILED_DATE_FORMAT)))
-        app_log.addHandler(file_log_handler)
+        add_log_file(opts.log_file_path)
     set_log_verbosity(opts)
 
     if check_debug():
         logging.info('Debug-Mode detected. Errors will be re-risen.')
         app_log.addHandler(ReRaiseOnError())
+
+
+def add_log_file(folder: str) -> None:
+    file_log_handler = RotatingFileHandler(
+        PT.make_path(folder, LOG_FILE_NAME),
+        mode='a',
+        maxBytes=1 * 1024 * 1024,
+        backupCount=2,
+        encoding='utf-8',
+    )
+    file_log_handler.setFormatter(CensoringFormatter(logging.Formatter(_DETAILED_FORMAT, _DETAILED_DATE_FORMAT)))
+    logging.getLogger().addHandler(file_log_handler)
+
+
+def path_of_log_file() -> str | None:
+    "None if this run has no log file."
+    handlers = logging.getLogger().handlers
+    return next((handler.baseFilename for handler in handlers if isinstance(handler, RotatingFileHandler)), None)
 
 
 def set_log_verbosity(opts: MoodleDlOpts) -> None:
@@ -104,4 +116,5 @@ def set_log_verbosity(opts: MoodleDlOpts) -> None:
 def log_environment() -> None:
     logging.debug('moodle-dl version: %s', __version__)
     logging.debug('python version: %s', '.'.join(map(str, sys.version_info[:3])))
-    logging.debug('Is ffmpeg available: %s', which('ffmpeg') is not None)
+    programs = find_ffmpeg()
+    logging.debug('ffmpeg: %s, ffprobe: %s', programs.ffmpeg or 'not found', programs.ffprobe or 'not found')

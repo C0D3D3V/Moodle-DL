@@ -9,8 +9,12 @@ import sys
 from io import StringIO
 from types import SimpleNamespace
 
+import aiohttp
+import brotli
 import pytest
+import requests
 import sentry_sdk
+import yt_dlp_ejs
 from pytest_httpserver import HTTPServer
 from werkzeug import Response
 from yarl import URL
@@ -76,7 +80,10 @@ def sentry_events(httpserver):
 
     def record(request):
         body = request.get_data()
-        bodies.append(gzip.decompress(body) if request.headers.get('Content-Encoding') == 'gzip' else body)
+        decompress = {'gzip': gzip.decompress, 'br': brotli.decompress}.get(
+            request.headers.get('Content-Encoding'), bytes
+        )
+        bodies.append(decompress(body))
         return Response('{}')
 
     httpserver.expect_request('/api/1/envelope/').respond_with_handler(record)
@@ -150,6 +157,29 @@ def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_mood
     assert [path.read_bytes() for path in workdir.rglob('*.mp4')] == [video]
     assert 'Skipping line 14 of the cookie file' in caplog.text
     assert 'skipped-line-value' not in caplog.text + ''.join(capfd.readouterr())
+
+
+def test_answer_of_moodle_compressed_with_brotli_is_read():
+    "yt-dlp brings brotli along, and then aiohttp and requests offer it to every server."
+    content = brotli.compress(json.dumps({'functions': []}).encode())
+    with HTTPServer(host='127.0.0.1') as server:
+        server.expect_request('/').respond_with_data(content, headers={'Content-Encoding': 'br'})
+
+        async def fetch():
+            async with aiohttp.ClientSession() as session, session.get(server.url_for('/')) as response:
+                return response.request_info.headers['Accept-Encoding'], await response.json(content_type=None)
+
+        offered, answer = asyncio.run(fetch())
+        assert requests.get(server.url_for('/'), timeout=60).json() == {'functions': []}
+
+    assert 'br' in offered
+    assert answer == {'functions': []}
+
+
+def test_scripts_for_youtube_are_installed_in_the_version_that_yt_dlp_accepts():
+    from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
+
+    assert yt_dlp_ejs.version == EJSBaseJCP._SCRIPT_VERSION
 
 
 def test_linked_file_is_requested_with_the_cookies_of_the_cookie_file(workdir, fake_moodle):
