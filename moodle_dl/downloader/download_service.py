@@ -2,7 +2,6 @@ import asyncio
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from http import HTTPStatus
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
@@ -32,6 +31,8 @@ class DownloadService:
 
         self.status = DownloadStatus()
         self._failures_in_a_row = 0
+        # Whether these failures are overloads or missing databases
+        self._counts_overloads = False
         # Seconds of time.monotonic()
         self._last_counted_failure = 0.0
         self._refusal_of_all_files: MoodleErrorAnswer | None = None
@@ -108,7 +109,7 @@ class DownloadService:
                 self.status.bytes_to_download += extra_args['content_length_diff']
 
     def _is_moodle_overloaded(self) -> bool:
-        return self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW
+        return self._counts_overloads and self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW
 
     def _stop_if_moodle_refuses_all_files(self, failed_task: Task) -> None:
         error = failed_task.status.error
@@ -118,6 +119,9 @@ class DownloadService:
             or not isinstance(error, MoodleErrorAnswer)
         ):
             return
+        if error.is_overload != self._counts_overloads:
+            self._counts_overloads = error.is_overload
+            self._failures_in_a_row = 0
         if not error.can_pass_in_seconds:
             self._failures_in_a_row = 0
         elif failed_task.status.started_at >= self._last_counted_failure:
@@ -125,8 +129,8 @@ class DownloadService:
             self._failures_in_a_row += 1
             self._last_counted_failure = time.monotonic()
 
-        can_concern_single_files = error.status == HTTPStatus.SERVICE_UNAVAILABLE and error.code == ''
-        if error.concerns_all_files or (self._is_moodle_overloaded() and not can_concern_single_files):
+        has_too_many_failures = self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW
+        if error.concerns_all_files or (has_too_many_failures and not error.is_overload):
             logging.error('No more files are requested from Moodle in this run. %s', error)
             self._refusal_of_all_files = error
             for task in self.all_tasks:

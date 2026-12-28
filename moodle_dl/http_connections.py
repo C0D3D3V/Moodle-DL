@@ -97,7 +97,7 @@ class HttpSession:
         self._trace_configs = trace_configs
         # After a broken connection, all kept ones can be dead.
         self.needs_new_connection = False
-        # By the last request, or by its last redirect
+        # By the last request, or by any of its redirects
         self.used_kept_connection = False
 
     @contextlib.asynccontextmanager
@@ -152,7 +152,7 @@ class HttpSession:
                 raise
             logging.debug('A kept connection was not usable (%s), using a new one', type(err).__name__)
             return None
-        self.used_kept_connection = attempt.uses_kept_connection
+        self.used_kept_connection = attempt.used_any_kept_connection
         return response
 
 
@@ -184,7 +184,7 @@ class _KeepingConnector(aiohttp.TCPConnector):
                 return connection
             try:
                 # What arrived while the program was busy is still in the socket. asyncio needs one round to see it and
-                # one to read it.
+                # one to read it. The third is a reserve.
                 for _ in range(3):
                     await asyncio.sleep(0)
             except BaseException:
@@ -196,9 +196,9 @@ class _KeepingConnector(aiohttp.TCPConnector):
 
 
 class _Attempt:
-    "After a redirect, it describes the connection of the last request."
-
+    # The connection of the last request after redirects
     uses_kept_connection = False
+    used_any_kept_connection = False
     answer_limit: asyncio.Timeout
 
     def failed_because_of_connection(self, error: Exception) -> bool:
@@ -211,7 +211,7 @@ class _Attempt:
 
     def watch(self, max_seconds_for_answer: float) -> aiohttp.TraceConfig:
         async def use_kept_connection(*_) -> None:
-            self.uses_kept_connection = True
+            self.uses_kept_connection = self.used_any_kept_connection = True
             self.answer_limit.reschedule(asyncio.get_running_loop().time() + max_seconds_for_answer)
 
         async def open_new_connection(*_) -> None:

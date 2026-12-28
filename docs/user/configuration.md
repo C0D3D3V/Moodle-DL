@@ -55,7 +55,7 @@ size of 10485760 bytes.
 | `verbose` | `--verbose`, `--no-verbose` (`--quiet` also wins over the saved value) | false |
 
 If a server answers that it is overloaded (HTTP status 503), a download is tried up to three times. While Moodle stays overloaded, each
-further file is asked for only once, so that the run does not take long. A linked file on your Moodle is asked for once. The next run
+further file is asked for only once. If only some files are refused, the run takes about a second longer for each of them. A linked file on your Moodle is asked for once. The next run
 tries again what is missing.
 
 ## Files that are always skipped

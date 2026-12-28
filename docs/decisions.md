@@ -23,7 +23,7 @@ used again, everything that arrived in the meantime is read, and if there was so
 can not see an answer that arrives only after the next request was sent. So a file of Moodle that came over a kept
 connection and has another size than Moodle lists is loaded once more on a new one, and files without a known size, links
 and HEAD requests always use a new connection. What is left, if such a server sends one answer twice: two files of exactly
-the same size, and answers of the web service.
+the same size, answers of the web service, and an error of another file, which costs a good file this run.
 
 A connection is not used again after 4 seconds without a request, because many servers close it after 5.
 
@@ -160,6 +160,9 @@ rest of the run, with one message, and only if the request had the token. A miss
 seconds, so each file is tried three times within ten seconds, and the run stops when three files in a row fail, each
 started after the one before had failed. This does not depend on the number of parallel downloads. Stopping at once would cost
 all other files of a run at a busy hour, and never stopping would send thousands of requests to a server in trouble.
+
+The status 503 without an error of Moodle does not stop the run, because a cache or firewall can send it for single files in every run, and all files
+behind them would never arrive. After three such failures in a row, each further file is asked for only once, until one arrives.
 
 A link to a file of the site counts as saved if Moodle asks for a login or does not have the file, because a later run
 would not change that. After any other error the link is a failure and is tried again. A web page

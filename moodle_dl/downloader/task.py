@@ -1301,7 +1301,9 @@ class Task:
                         elif done_tries == 0 and total_bytes_received > 0 and not isinstance(err, OtherSizeError):
                             can_continue_on_fail = await self.check_range_download_opt(dl_url, session)
 
-                        done_tries += 1
+                        if not isinstance(err, OtherSizeError):
+                            # That happens only once, because the session uses only new connections afterwards.
+                            done_tries += 1
                         if (
                             (not can_continue_on_fail and total_bytes_received > 0)
                             or isinstance(err, ContentRangeError)

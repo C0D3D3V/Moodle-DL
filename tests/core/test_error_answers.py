@@ -344,6 +344,26 @@ def test_files_that_are_always_refused_keep_no_other_file_away(workdir, fake_moo
     assert 'Other files with the same problem: 39' in error_texts(failed)[0]
 
 
+def test_a_gap_of_the_database_after_many_refused_files_stops_no_run(workdir, fake_moodle, configured, monkeypatch):
+    monkeypatch.setattr(asyncio, 'sleep', sleep_shortly)
+    set_modules(fake_moodle, *many_resources(fake_moodle, 100))
+    path_of_gap = '140/mod_resource/content/1/140.pdf'
+    for number in range(100, 140):
+        fake_moodle.file_errors[f'{number}/mod_resource/content/1/{number}.pdf'] = Response('Busy', 503)
+    handle_file = FakeMoodle._handle_file
+    # As many as there are tries, so that the file fails
+    gaps = [file_error('dbconnectionfailed')] * Task.MAX_DL_RETRIES
+
+    def handle_with_gap(site, request):
+        return gaps.pop() if gaps and path_of_gap in request.path else handle_file(site, request)
+
+    monkeypatch.setattr(FakeMoodle, '_handle_file', handle_with_gap)
+
+    sync(*configured)
+
+    assert set(saved(workdir)) == {f'{number}.pdf' for number in range(141, 200)}
+
+
 def test_a_server_that_stays_overloaded_does_not_hold_up_the_run(workdir, fake_moodle, configured, monkeypatch):
     waits = []
 

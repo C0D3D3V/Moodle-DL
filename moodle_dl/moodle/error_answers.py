@@ -103,9 +103,14 @@ class MoodleErrorAnswer(Exception):
         return self.code in _CODES_FOR_ALL_FILES
 
     @property
+    def is_overload(self) -> bool:
+        "Unlike a missing database, it can concern single files."
+        return self.code == '' and self.status == HTTPStatus.SERVICE_UNAVAILABLE
+
+    @property
     def can_pass_in_seconds(self) -> bool:
         "Such an error is tried again after a longer time."
-        return self.code == 'dbconnectionfailed' or (self.code == '' and self.status == HTTPStatus.SERVICE_UNAVAILABLE)
+        return self.code == 'dbconnectionfailed' or self.is_overload
 
     @property
     def says_file_is_not_there(self) -> bool:

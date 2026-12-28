@@ -9,6 +9,7 @@ import ssl
 import threading
 import time
 import warnings
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -166,6 +167,50 @@ def test_a_file_never_gets_the_content_of_another_one(workdir, fake_moodle, monk
         path.rpartition('/')[2]: content for path, content in contents.items()
     }
     assert (len(requested) > 30) == is_size_listed
+
+
+def test_a_redirect_that_belongs_to_another_file_is_noticed(workdir, fake_moodle, monkeypatch):
+    contents = {f'/{number}.pdf': PDF + b'x' * number for number in range(40)}
+    last_names = {}
+
+    def redirect_like_the_request_before(_site, request):
+        name = '/' + request.path.rpartition('/')[2]
+        port = request.environ['REMOTE_PORT']
+        redirected_name = last_names.get(port, name)
+        last_names[port] = name
+        return redirect(storage.url_for(redirected_name))
+
+    monkeypatch.setattr(FakeMoodle, '_handle_file', redirect_like_the_request_before)
+    modules = []
+    for number, content in enumerate(contents.values()):
+        url = fake_moodle.add_file(f'{number}/mod_resource/content/1/{number}.pdf', content)
+        modules.append(resource_module(500 + number, f'File {number}', url, f'{number}.pdf', len(content), 1))
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', modules)])
+    with HTTPServer(host='localhost', port=0) as storage:
+        for name, content in contents.items():
+            storage.expect_request(name).respond_with_data(content, headers={'Connection': 'close'})
+
+        _, failed = sync(*load_configured(workdir, fake_moodle))
+
+    assert failed == []
+    assert {'/' + path.name: path.read_bytes() for path in workdir.rglob('*.pdf')} == contents
+
+
+def test_a_file_of_another_size_arrives_after_two_refusals(workdir, fake_moodle, monkeypatch):
+    monkeypatch.setattr(Task, 'SECONDS_BEFORE_RETRIES', (0, 0))
+    add_courses_with_files(fake_moodle, courses=1, files=15)
+    requests_of_path = Counter()
+
+    def answer(_site, request):
+        requests_of_path[request.path] += 1
+        return Response('Busy', 503) if requests_of_path[request.path] < 3 else Response(PDF * 2)
+
+    monkeypatch.setattr(FakeMoodle, '_handle_file', answer)
+
+    _, failed = sync(*load_configured(workdir, fake_moodle))
+
+    assert failed == []
+    assert [path.read_bytes() for path in workdir.rglob('*.pdf')] == [PDF * 2] * 15
 
 
 def test_a_file_whose_size_moodle_lists_wrongly_arrives_after_one_more_request(workdir, fake_moodle):
