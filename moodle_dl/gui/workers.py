@@ -35,6 +35,9 @@ class AsyncWorker(QThread):
 
     def start(self) -> None:
         self._running.add(self)
+        # Otherwise the garbage collector destroys the object, perhaps in another thread, which can crash the process.
+        # Not in __init__(): Qt calls in the order of the connections, and WorkerSlot must hear of the end before.
+        self.finished.connect(self.deleteLater)
         super().start()
 
     def _on_finished(self) -> None:

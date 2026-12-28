@@ -72,7 +72,7 @@ moodle_dl/
 
 `lint-imports` enforces that L0 to L3 never import `cli`, `gui`, `main` or Qt, that L0 to L2 never import `core`,
 and that `cli` and `gui` never import each other. The core never imports `readchar` either: only `cli/prompts.py` needs it.
-A new module has to be put into two lists in `pyproject.toml`: the layers, and the modules without Qt and prompts.
+A new module below the front ends has to be put into two lists in `pyproject.toml`: the layers, and the modules without Qt and prompts.
 
 ### 1.2 One sync run
 
@@ -119,13 +119,12 @@ A new module has to be put into two lists in `pyproject.toml`: the layers, and t
 The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a
 `QThread` with its own event loop, partly re-implementing what `main.py` does.
 
+A worker is deleted when it has finished: after that, only its Python attributes can be read, not `isFinished()` and other methods of Qt.
 A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
 still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
 use the database at the same time. Give every dialog a parent: without one, the garbage collector of Python can delete it
 inside the thread of a worker, and the process crashes. Open it with `gui/dialogs/run_dialog()`, which deletes it after it was closed. A list
 of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for the Tab key, and arrow keys inside.
-
-Garbage is collected only in the main thread (`gui/garbage_collection.py`), so no worker destroys the Qt objects of a closed dialog.
 
 The look of the GUI has one source: `gui/theme.py` holds the colours of the light, dark and high contrast theme, the
 spacing and the style sheet, and `gui/icons/` the icons. Pages are built from the parts in `gui/widgets/` and only name the

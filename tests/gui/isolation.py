@@ -1,7 +1,6 @@
 """What every test with widgets needs, whatever folder it is in. Imports Qt only when it runs."""
 
 import contextlib
-import gc
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -32,10 +31,6 @@ def nothing_outlives_the_test() -> Iterator[None]:
 
     from moodle_dl.gui.workers import AsyncWorker
 
-    gc.disable()
-    try:
-        yield
-        assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    finally:
-        gc.enable()
+    yield
+    assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

@@ -408,6 +408,8 @@ def test_after_a_logout_a_new_scan_waits_for_the_old_download(page, qtbot, stall
     page.start_btn.click()
     qtbot.waitUntil(lambda: set(states_of_the_files(page).values()) == {'Downloading'}, timeout=WAIT_MS)
     old_download = page._download_worker
+    ends = []
+    old_download.finished.connect(lambda: ends.append(True))
 
     window.act_logout.trigger()
     rows_after_the_logout = page.table_view.model().rowCount()
@@ -424,7 +426,7 @@ def test_after_a_logout_a_new_scan_waits_for_the_old_download(page, qtbot, stall
     assert headline_while_waiting == 'The last run is still ending...'
     assert scans_while_waiting == 0
     assert len(scans) == 1
-    assert old_download.isFinished()
+    assert ends == [True]
     assert page.panel.headline.text() == '2 files to download'
 
 

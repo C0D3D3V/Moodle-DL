@@ -9,9 +9,9 @@ from werkzeug import Response
 
 pytest.importorskip('PySide6')
 
+import shiboken6  # noqa: E402
 from PySide6.QtCore import QObject  # noqa: E402
 
-from moodle_dl.gui.garbage_collection import MainThreadCollector  # noqa: E402
 from moodle_dl.gui.worker_slot import WorkerSlot  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
@@ -145,39 +145,19 @@ def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_not
     assert [path for path in (workdir / 'Databases').rglob('*') if path.is_file()] == []
 
 
-def test_garbage_of_a_worker_is_collected_only_in_the_main_thread(qtbot, qapp, monkeypatch):
-    monkeypatch.setattr('moodle_dl.gui.garbage_collection._MILLISECONDS_BETWEEN_COLLECTIONS', 1)
-    collecting_threads = []
-    garbage_is_gone = threading.Event()
-
-    def note_the_thread(phase, _info):
-        if phase == 'start':
-            collecting_threads.append(threading.current_thread())
-
-    class Garbage:
-        def __init__(self):
-            self.cycle = self
-
-        def __del__(self):
-            garbage_is_gone.set()
-
+def test_a_finished_worker_is_deleted_without_the_garbage_collector(qtbot):
     class Worker(AsyncWorker):
         async def do_work(self):
-            Garbage()
-            many_objects = [[number] for number in range(100_000)]
-            assert many_objects
+            pass
 
-    gc.enable()
-    collector = MainThreadCollector(qapp)
-    gc.callbacks.append(note_the_thread)
-    try:
-        Worker().start()
-        qtbot.waitUntil(garbage_is_gone.is_set, timeout=WAIT_MS)
-    finally:
-        gc.callbacks.remove(note_the_thread)
-        collector.deleteLater()
+    owner, worker = QObject(), Worker()
+    slot = WorkerSlot(owner)
 
-    assert set(collecting_threads) == {threading.main_thread()}
+    with qtbot.waitSignals([slot.ended, worker.destroyed], timeout=WAIT_MS):
+        slot.start(worker, {})
+
+    assert not shiboken6.isValid(worker)
+    assert not slot.is_running
 
 
 def test_page_is_told_when_a_worker_ends_without_a_result(qtbot):

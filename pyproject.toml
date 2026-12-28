@@ -155,7 +155,7 @@ forbidden_modules = ["moodle_dl.cli", "moodle_dl.gui", "moodle_dl.main", "PySide
 name = "Front ends use the core, the core uses the modules below it, never the other way round"
 type = "layers"
 containers = ["moodle_dl"]
-# A new module has to be put into a layer, and also into the list of the first contract.
+# A new module has to be put into a layer. Below the front ends, also into the list of the first contract.
 exhaustive = true
 layers = [
     "main",
