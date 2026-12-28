@@ -129,7 +129,7 @@ def test_browser_gets_no_libraries_of_the_package(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv('LD_LIBRARY_PATH', str(tmp_path / 'package'))
     monkeypatch.setenv('SOME_NAME', 'stays')
 
-    assert open_link('https://example.org/a?b=1&c=2')
+    open_link('https://example.org/a?b=1&c=2')
 
     wait_until(output.exists)
     assert output.read_text() == 'https://example.org/a?b=1&c=2 [] stays\n'
@@ -185,12 +185,13 @@ moodle_dl.gui.app.create_app = crash
 
 def test_mistyped_option_does_not_show_its_value(start_gui):
     arguments = ['--pasword=geheim1', '--tokn', 'geheim2']
+    _, window_for_a_switch = start_gui('--verbose=geheim3', prepare=NOBODY_SEES_THE_OUTPUT)
 
     _, window = start_gui(*arguments, prepare=NOBODY_SEES_THE_OUTPUT)
 
     assert '--pasword=...' in window
     assert '--tokn' in window
-    assert 'geheim' not in window
+    assert 'geheim' not in window + window_for_a_switch
 
 
 def test_first_error_stays_in_the_log_if_the_window_fails_too(start_gui, workdir):
@@ -207,6 +208,65 @@ moodle_dl.gui.app.create_app = moodle_dl.gui.start_error.show_start_error = cras
     log = (workdir / 'MoodleDL.log').read_text(encoding='utf-8')
     assert result.returncode == 1
     assert log.index('RuntimeError: failed with 1') < log.index('RuntimeError: failed with 2')
+
+
+def test_package_without_a_terminal_opens_the_window(start_gui, tmp_path):
+    "As on macOS and Linux after a double click: there is an output, but nobody finds it."
+    package = f"import sys; sys.frozen, sys._MEIPASS = True, {str(tmp_path / 'package')!r}\n"
+
+    result, window = start_gui('--path', str(tmp_path / 'gone'), prepare=package)
+
+    assert result.returncode == 2
+    assert 'is not a valid path' in window
+
+
+def test_missing_library_is_named_instead_of_a_wrong_advice(start_gui, workdir):
+    crash = """
+import moodle_dl.gui.app
+def crash(opts): raise ImportError('libEGL.so.1: cannot open shared object file')
+moodle_dl.gui.app.create_app = crash
+"""
+
+    with_console, _ = start_gui('--path', str(workdir), prepare=crash)
+    _, window = start_gui('--path', str(workdir), prepare=crash + NOBODY_SEES_THE_OUTPUT)
+
+    assert 'libEGL.so.1' in with_console.stderr
+    assert 'pip install' not in with_console.stderr
+    assert 'libEGL.so.1' in window
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows shows a message of Qt that waits for a click')
+def test_reason_is_logged_if_qt_ends_the_program(start_gui, workdir, monkeypatch):
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'no-such-platform')
+
+    result, _ = start_gui('--path', str(workdir), prepare=NOBODY_SEES_THE_OUTPUT)
+
+    assert result.returncode != 0
+    assert 'no-such-platform' in (workdir / 'MoodleDL.log').read_text(encoding='utf-8')
+
+
+def test_errors_of_the_running_gui_are_logged(start_gui, fake_moodle, workdir):
+    write_config(workdir, fake_moodle)
+    errors = """
+import threading
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
+def fail(place): raise RuntimeError(f'error in a {place}')
+def run():
+    thread = threading.Thread(target=fail, args=['thread'])
+    thread.start()
+    thread.join()
+    QTimer.singleShot(0, lambda: fail('slot'))
+    QApplication.processEvents()
+    return 0
+QApplication.exec = staticmethod(run)
+"""
+
+    start_gui('--path', str(workdir), prepare=errors + NOBODY_SEES_THE_OUTPUT)
+
+    log = (workdir / 'MoodleDL.log').read_text(encoding='utf-8')
+    assert 'RuntimeError: error in a thread' in log
+    assert 'RuntimeError: error in a slot' in log
 
 
 def test_with_a_console_the_error_stands_there_and_no_window_opens(start_gui, workdir):

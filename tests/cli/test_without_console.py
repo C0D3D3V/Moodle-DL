@@ -1,5 +1,7 @@
 """A Windows program without a console has no sys.stdout and no sys.stderr."""
 
+import sys
+
 import pytest
 
 from tests.conftest import run_cli, write_config
@@ -57,10 +59,13 @@ def test_log_goes_to_the_user_if_the_folder_can_not_be_written(workdir, user_log
     run_cli('--path', str(workdir), prepare=WITHOUT_CONSOLE)
 
     assert '--init' in user_log()
+    if sys.platform != 'win32':
+        [folder] = {path.parent for path in (workdir.parent / 'profile').rglob('MoodleDL.log')}
+        assert folder.stat().st_mode & 0o077 == 0
 
 
 def test_crash_at_the_start_is_logged(workdir):
-    crash = "import moodle_dl.main\ndef crash(): raise RuntimeError('broken installation')\n"
+    crash = "import moodle_dl.main\ndef crash(*_): raise RuntimeError('broken installation')\n"
     crash += 'moodle_dl.main.log_environment = crash\n'
 
     result = run_cli('--path', str(workdir), prepare=crash + WITHOUT_CONSOLE)

@@ -8,6 +8,7 @@ from typing import Any
 
 from moodle_dl.failures import classify_failed_download, find_folder_of_problem
 from moodle_dl.language import load_translations
+from moodle_dl.logging_setup import LOG_FILE_NAME
 from moodle_dl.notifications.message import Message, Room
 from moodle_dl.notifications.message_builder import FailedFile, MessageBuilder
 from moodle_dl.notifications.news import collect_news, name_of_file
@@ -43,7 +44,7 @@ class RemoteNotificationService(NotificationService):
         if not self._sends_error_reports():
             return
         opts = self.config.opts
-        log_path = os.path.join(opts.log_file_path, 'MoodleDL.log') if opts.log_to_file else ''
+        log_path = os.path.join(opts.log_file_path, LOG_FILE_NAME) if opts.log_to_file else ''
         folder = find_folder_of_problem(error, self.config.get_download_path(), self.config.get_misc_files_path())
         message = self._create_builder().build_error(error, folder, log_path)
         self._send(lambda _room: message)

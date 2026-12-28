@@ -50,7 +50,7 @@ def find_log_folder(wanted_folder: str | None = None) -> str | None:
         return wanted_folder
     folder = _log_folder_of_user()
     try:
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     except OSError:
         return None
     return str(folder) if _can_write_log_in(str(folder)) else None

@@ -62,6 +62,7 @@ class StartErrorDialog(QDialog):
         buttons.accepted.connect(self.accept)
         column.addWidget(buttons)
         ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok_button.setObjectName('close')
         ok_button.setDefault(True)
         ok_button.setFocus()
         self._fit_into_screen()
