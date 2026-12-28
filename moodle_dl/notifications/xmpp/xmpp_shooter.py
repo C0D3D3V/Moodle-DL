@@ -1,6 +1,6 @@
 import xmpp
 
-from moodle_dl.notifications.login_secrets import errors_without_password
+from moodle_dl.notifications.login_errors import LoginError, describe_failed_login, refused_login
 
 
 class XmppShooter:
@@ -16,9 +16,12 @@ class XmppShooter:
         if not self.is_connected:
             if not self.connection.connect():
                 raise ConnectionError('XMPP server is not reachable')
-            with errors_without_password(self.jid.getNode(), self.password):
+            with describe_failed_login('XMPP server'):
                 self.connection.auth(user=self.jid.getNode(), password=self.password, resource=self.jid.getResource())
-            if not hasattr(self.connection, 'Bind') or self.connection.Bind.session != 1:
+                # The library raises no error for a refused login, it only never gets to this step.
+                if not hasattr(self.connection, 'Bind'):
+                    raise LoginError(refused_login('XMPP server'))
+            if self.connection.Bind.session != 1:
                 raise ConnectionError('XMPP Session could not be opend')
             self.is_connected = True
 

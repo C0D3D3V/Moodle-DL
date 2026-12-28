@@ -1,9 +1,11 @@
+import contextlib
 import smtplib
+from collections.abc import Iterator
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, parseaddr
 from pathlib import Path
 
-from moodle_dl.notifications.login_secrets import errors_without_password
+from moodle_dl.notifications.login_errors import describe_failed_login
 from moodle_dl.notifications.remote_service import MessageTooLargeError
 
 _TOO_LARGE = 552
@@ -44,9 +46,9 @@ class MailShooter:
             html_part.add_related(picture, 'image', 'png', cid=f'<{content_id}>', disposition='inline')
 
         # Send the email with starttls
-        with smtplib.SMTP(self.smtp_server_host, self.smtp_server_port) as smtp_connection:
+        with self._connect() as smtp_connection:
             smtp_connection.starttls()
-            with errors_without_password(self.username, self.password):
+            with describe_failed_login('mail server'):
                 smtp_connection.login(self.username, self.password)
             try:
                 smtp_connection.send_message(msg)
@@ -54,6 +56,17 @@ class MailShooter:
                 if error.smtp_code == _TOO_LARGE or _starts_with_code_of_too_large(error.smtp_error):
                     raise MessageTooLargeError('The mail is too large for the server.') from error
                 raise
+
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[smtplib.SMTP]:
+        smtp_connection = smtplib.SMTP(self.smtp_server_host, self.smtp_server_port)
+        try:
+            yield smtp_connection
+        finally:
+            # smtplib raises an error with the answer to the goodbye, but the mail is already sent or has failed.
+            with contextlib.suppress(OSError):
+                smtp_connection.quit()
+            smtp_connection.close()
 
     def _sender_with_name(self) -> str:
         "The name that the user gave the sender stays."
