@@ -299,7 +299,7 @@ def test_error_without_a_message_is_reported_with_its_place(workdir, fake_moodle
     async def fail_somewhere(*_args):
         raise AssertionError
 
-    monkeypatch.setattr('moodle_dl.main.MoodleService.fetch_state', fail_somewhere)
+    monkeypatch.setattr('moodle_dl.moodle.moodle_service.MoodleService.fetch_state', fail_somewhere)
 
     with pytest.raises(AssertionError):
         run_main(config, opts)

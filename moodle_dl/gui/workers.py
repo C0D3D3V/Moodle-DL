@@ -10,14 +10,14 @@ from PySide6.QtCore import QThread, Signal
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.login import NoTokenInAnswerError, log_in_with_password, log_in_with_sso_answer
+from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
+from moodle_dl.core.sync import SyncPlan, download, plan_sync, send_news
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
-from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
-from moodle_dl.types import MoodleDlOpts, TaskState
+from moodle_dl.types import MoodleDlOpts
 
 
 class AsyncWorker(QThread):
@@ -191,54 +191,28 @@ class FetchWorker(AsyncWorker):
         self.opts = opts
 
     async def do_work(self) -> None:
-        moodle = MoodleService(self.config, self.opts)
-        database = StateRecorder(self.config, self.opts)
-
         logging.info('Checking for changes...')
-        changed_courses = await moodle.fetch_state(database, keep_always_skipped=True)
-
-        self.fetch_finished.emit(changed_courses, database)
+        plan = await plan_sync(Session(self.opts, self.config), RunControl(), keep_always_skipped=True)
+        self.fetch_finished.emit(plan.courses, plan.database)
 
 
 class DownloadWorker(AsyncWorker):
-    """Runs the download pipeline with pre-fetched courses and database."""
+    """Downloads what the user has not skipped."""
 
     download_started = Signal(object)  # emits the DownloadService instance
     download_finished = Signal(list)  # emits list of failed task descriptions
-    progress_update = Signal(object)  # emits DownloadStatus
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, changed_courses: list, database: object) -> None:
         super().__init__()
         self.config = config
         self.opts = opts
-        self.changed_courses = changed_courses
-        self.database = database
-        self.download_service = None
-        # Without those that the user skipped
+        self.plan = SyncPlan(changed_courses, database)
+        self.control = RunControl(on_phase=lambda _phase: self.download_started.emit(self.control.download))
         self.failed_tasks: list = []
-        self._cancel_requested = False
 
     async def do_work(self) -> None:
         try:
-            if self.opts.without_downloading_files:
-                from moodle_dl.downloader.fake_download_service import (
-                    FakeDownloadService,
-                )
-
-                self.download_service = FakeDownloadService(self.changed_courses, self.config, self.opts, self.database)
-            else:
-                self.download_service = DownloadService(self.changed_courses, self.config, self.opts, self.database)
-
-            if self._cancel_requested:
-                self.request_cancel()
-
-            self.download_started.emit(self.download_service)
-
-            await self.download_service.real_run()
-
-            self.failed_tasks = [
-                task for task in self.download_service.get_failed_tasks() if not task.status.skip_requested
-            ]
+            self.failed_tasks = await download(Session(self.opts, self.config), self.plan, self.control)
             self.download_finished.emit(
                 [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in self.failed_tasks]
             )
@@ -249,13 +223,7 @@ class DownloadWorker(AsyncWorker):
 
     def request_cancel(self) -> None:
         """Request cancellation of all downloads."""
-        self._cancel_requested = True
-        if self.download_service is not None:
-            # Snapshot task list to avoid race with worker thread
-            tasks = list(self.download_service.all_tasks)
-            for task in tasks:
-                if task.status.state in (TaskState.INIT, TaskState.STARTED):
-                    task.status.skip_requested = True
+        self.control.request_stop()
 
 
 class TestMessageWorker(AsyncWorker):
@@ -293,11 +261,8 @@ class NotifyWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         from moodle_dl.notifications import get_all_notify_services
-        from moodle_dl.notifications.notifier import notify_about_failed_downloads, notify_about_pending_changes
 
-        services = get_all_notify_services(self.config)
-        notify_about_pending_changes(services, self.database)
-        notify_about_failed_downloads(services, self.failed_tasks)
+        send_news(get_all_notify_services(self.config), self.database, self.failed_tasks)
         self.notify_finished.emit()
 
 

@@ -1,7 +1,7 @@
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestHelper
+from moodle_dl.run_options import use_saved_run_options
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 
 
@@ -17,6 +17,16 @@ class Session:
         self._login: tuple[MoodleURL, str] | None = None
         self._connected: tuple[CoreHandler, int] | None = None
 
+    def load_config(self) -> None:
+        """
+        Reads config.json anew, and the run options that no flag of the command line sets.
+        @raise ConfigHelper.NoConfigError: There is none, or it is damaged. Then the old settings stay.
+        """
+        self.config.load()
+        use_saved_run_options(self.opts, self.config)
+        # The client was built with the old options.
+        self._connected = None
+
     def connect(self) -> tuple[CoreHandler, int]:
         """
         Asks Moodle for the user and its version only if config.json does not name them, and only once for each login.
@@ -25,9 +35,6 @@ class Session:
         """
         login = self.config.get_moodle_URL(), self.config.get_token()
         if self._connected is None or self._login != login:
-            moodle_url, token = login
-            core_handler = CoreHandler(RequestHelper(self.config, self.opts, moodle_url, token))
-            user_id, _ = MoodleService(self.config, self.opts).get_user_id_and_version(core_handler)
-            self._connected = core_handler, user_id
+            self._connected = MoodleService(self.config, self.opts).connect()
             self._login = login
         return self._connected

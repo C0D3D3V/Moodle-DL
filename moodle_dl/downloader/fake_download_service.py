@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import platform
@@ -32,42 +33,49 @@ class FakeDownloadService:
         """
         return []
 
-    async def real_run(self):
-        self.run()
+    def request_stop(self) -> None:
+        "Changes nothing: it only writes to the database, which is over in a moment."
 
     def run(self):
+        asyncio.run(self.real_run())
+
+    async def real_run(self):
         # delete files, that should be deleted
         self.database.batch_delete_files(self.courses)
 
-        # save files, that should be saved
         for course in self.courses:
-            for file in course.files:
-                if file.moved and os.path.exists(file.old_file.saved_to):
-                    # Nothing is moved on disk here, so the file stays where it is.
-                    file.saved_to = file.old_file.saved_to
-                    self.database.save_file(file, course.id, course.fullname)
-
-                elif file.deleted is False:
-                    save_destination = Task.gen_path(self.config.get_download_path(), course, file)
-                    filename = PT.to_valid_name(file.content_filename, is_file=True)
-
-                    if file.view_logging_mod is not None:
-                        # yt-dlp would choose the name, and another file can already have the one Moodle knows.
-                        file.saved_to = ''
-
-                    elif file.content_type == 'description':
-                        file.saved_to = str(Path(save_destination) / (filename + '.md'))
-
-                    elif file.content_type == 'html':
-                        file.saved_to = str(Path(save_destination) / (filename + '.html'))
-
-                    elif file.module_modname.startswith('url'):
-                        file.saved_to = str(Path(save_destination) / (filename + '.desktop'))
-                        if os.name == 'nt' or platform.system() == "Darwin":
-                            file.saved_to = str(Path(save_destination) / (filename + '.URL'))
-                    else:
-                        file.saved_to = str(Path(save_destination) / filename)
-
-                    self.database.save_file(file, course.id, course.fullname)
+            self._save_files(course)
+            # Ctrl+C can end the run only here.
+            await asyncio.sleep(0)
 
         logging.info('All files stored in the Database!')
+
+    def _save_files(self, course: Course) -> None:
+        for file in course.files:
+            if file.moved and os.path.exists(file.old_file.saved_to):
+                # Nothing is moved on disk here, so the file stays where it is.
+                file.saved_to = file.old_file.saved_to
+                self.database.save_file(file, course.id, course.fullname)
+
+            elif file.deleted is False:
+                save_destination = Task.gen_path(self.config.get_download_path(), course, file)
+                filename = PT.to_valid_name(file.content_filename, is_file=True)
+
+                if file.view_logging_mod is not None:
+                    # yt-dlp would choose the name, and another file can already have the one Moodle knows.
+                    file.saved_to = ''
+
+                elif file.content_type == 'description':
+                    file.saved_to = str(Path(save_destination) / (filename + '.md'))
+
+                elif file.content_type == 'html':
+                    file.saved_to = str(Path(save_destination) / (filename + '.html'))
+
+                elif file.module_modname.startswith('url'):
+                    file.saved_to = str(Path(save_destination) / (filename + '.desktop'))
+                    if os.name == 'nt' or platform.system() == "Darwin":
+                        file.saved_to = str(Path(save_destination) / (filename + '.URL'))
+                else:
+                    file.saved_to = str(Path(save_destination) / filename)
+
+                self.database.save_file(file, course.id, course.fullname)

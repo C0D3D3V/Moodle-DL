@@ -52,8 +52,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Impact:** the archive helps a student learn only if they also learn what is due and what changed.
 
 ## G1. One core for all front ends
-- **Missing:** the sync, stored files and skipping in `moodle_dl.core`, as login and courses are. Today `gui/workers.py`
-  re-implements parts of `main.py`; the config is an untyped dict; mods carry no metadata.
+- **Missing:** stored files, skipping and the lock of a run in `moodle_dl.core`, as login, courses and the sync are. Today the
+  GUI and `cli/` have rules of their own for them; the config is an untyped dict; mods carry no metadata.
 - **Evidence:** [architecture.md](architecture.md) section 1.4; 19 config keys read by the code are not
   in the user docs (counted 2026-10-16), and the docs listed `videopasswords` and `youtube_dl_options`,
   which the code never read.
