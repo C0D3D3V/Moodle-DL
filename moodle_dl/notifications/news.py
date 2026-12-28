@@ -96,7 +96,7 @@ class CourseNews:
 def collect_news(courses: list[Course], config: ConfigHelper) -> list[CourseNews]:
     "@return: Courses with changes, those with the most changes first"
     try:
-        url_base = _address_for_a_message(config.get_moodle_URL().url_base)
+        url_base = config.get_moodle_URL().url_for_links
     except ValueError:
         url_base = ''
     news = [

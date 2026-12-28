@@ -25,6 +25,7 @@ from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.same_named_events import separate_same_named_events
 from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
+from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
@@ -168,6 +169,9 @@ class MoodleService:
             database.get_last_timestamp_per_mod_module(),
             self.config,
             remembered_answers,
+            SavedPosts(
+                database.get_all_saved_texts_of_forums(), [pending.file for pending in database.get_pending_files()]
+            ),
             self.opts.full_sync,
         )
         if self.opts.full_sync:

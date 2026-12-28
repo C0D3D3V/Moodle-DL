@@ -315,6 +315,11 @@ class MoodleURL:
             self.scheme = 'https://'
         self.url_base = self.scheme + self.domain + self.path
 
+    @property
+    def url_for_links(self) -> str:
+        "Like url_base, but without a user name and a password. Use it for each address that is shown or sent."
+        return self.scheme + self.domain.rpartition('@')[2] + self.path
+
 
 @dataclass
 class MoodleDlOpts:

@@ -28,6 +28,53 @@ The text of a message is read from the saved file. Descriptions are saved as Mar
 marker, a link or an escape is only removed where it has the exact form that html2text writes, and everything unclear stays: asterisks around a
 few letters are better than a formula that is wrong. This rules out general patterns for Markdown.
 
+## 2026-12-28: A normal sync compares each listed forum discussion with the archive
+
+Moodle lists pinned discussions first, then starred ones, then the others by their last post or their start, if that is later.
+So the time of the last saved post alone does not tell where the news end. A normal sync reads a discussion if it is newer than the
+last saved post of the forum, or if its last post is newer than what the archive has of this discussion. The addresses of the
+saved posts name the discussion, so the database needs no new table. Moodle before 3.7 does not send them, so Moodle-DL builds them.
+Posts that were saved without one (up to version 2.3.11, and all of Moodle before 3.7) count for all discussions of their forum.
+
+The list may end at the first discussion that is not kept on top, lacks nothing, and has its place in the list since before
+the last saved post was saved. All below it was listed at that time too. The rest of its page is still compared, which costs
+nothing. This covers scheduled discussions and posts that are written while a sync reads, without a rule for each. A forum with
+ten or more discussions that are pinned, starred or still to start needs one more request per sync, because its first page
+never shows the news.
+
+Moodle also raises the time of a discussion for a post that the student can not see, such as a private reply. So
+`remembered_answers` keeps for each discussion until when it was read and which posts it had. Without that, such a discussion
+would be read in each sync. A preview writes the note too, so a post counts as known only if it is saved or noted as a pending file.
+
+What is newer than the last saved post is read in each sync until a newer post is saved, because an edit or an answer that
+becomes visible does not always change the list, and a preview may have seen it without saving it. Of older discussions only
+posts that the archive lacks are taken, so that a renamed author gives no second copy.
+
+Below the first old discussion, a broken one is skipped and tried again in the next sync, with up to four more requests each
+time. Otherwise one below a pinned discussion would end each run. Forums of excluded sections are not asked for, because their
+posts are never saved and would be new in each sync.
+
+After the update, posts that a pinned discussion had hidden arrive by themselves if they are near the top.
+
+Limits. All of these are found only on the pages that are read anyway, usually the first ten discussions, and otherwise by
+`--full-sync`:
+
+- what an older version missed, and a broken discussion that is repaired after ten newer ones were saved;
+- a discussion that becomes visible or moves without a new time, for example after a change of the group;
+- a post that was written during a run in which ten other discussions got newer posts;
+- a scheduled discussion before Moodle 3.7, if that sorts the list only by the last post (not checked, there is no source here).
+
+An edit that is made during a run can be missed for good if the run also saves a newer post, or for a teacher a scheduled
+discussion. `--full-sync` finds it.
+
+If the note is lost, or the archive is from an older version, some requests are made once more. If the clock of the computer was
+far behind when the archive was made, each sync reads more pages and all discussions that are newer than that clock, until a new
+post is saved.
+
+Rejected: sorting the list otherwise (every order of Moodle begins with the pinned ones), only skipping pinned discussions (it
+leaves the scheduled ones and the posts written during a run), and holding posts back by the `Date` of the answer (it lost
+scheduled discussions).
+
 ## 2026-12-27: External programs run in a thread and in a folder of their own
 
 A program of `external_file_downloaders` starts in a new folder inside the target folder. After success its content
@@ -106,10 +153,10 @@ keep their place, because a renamed author would otherwise bring a second copy o
 an old version. Submissions and lessons are left out, because reading them again can log a view.
 
 A broken discussion is skipped if Moodle still answers for the forum. If it does not, the run ends before anything is saved.
-A normal sync asks only for discussions that are newer than the last saved post. So if the skipped one has new posts, no
-post of this forum is saved that is as new or newer (with one exception, see below), and the next normal sync asks for all of
-them. A discussion that stays
-broken holds the newer posts of its forum back in every run, because the normal sync ends at it too.
+A normal sync reads the list only until it finds what it knows. So if the skipped one has new posts, no post of this forum
+is saved that is as new or newer (with one exception, see below), and the next normal sync asks for all of them. If the
+discussion stays broken, a normal sync ends at it when it is at the top of the list, and so the newer posts of its forum are
+held back in every run. Below an old pinned discussion it is skipped, and the newer posts are saved.
 
 A full sync can read for minutes, and somebody can write in a discussion that it has already read. So it also leaves out
 posts that were written after Moodle sent the list of discussions: those that are newer than the `Date` of the first page and
@@ -117,12 +164,12 @@ than every discussion in the list. The next sync brings them. Being newer than t
 newer than its discussion for good, and then it would never arrive.
 
 Posts that have the start time of their discussion as their time are always saved, also if another discussion was skipped,
-because teachers see them before the start. A normal sync then does not find the new posts of the skipped one, the next full
-sync does.
+because teachers see them before the start. The next normal sync still finds the new posts of the skipped one, if it is on the
+first pages of the list.
 
 Limits: two posts of the same second, a post written while Moodle builds the list, an answer without `Date` or with the wrong
-time, and before Moodle 3.7 a new post that is edited during the run. After a scheduled discussion was saved, a normal sync
-finds nothing older than its start time, in this forum. A normal sync has no such rule at all.
+time, and before Moodle 3.7 a new post that is edited during the run. A normal sync does not leave out such posts. It compares
+each discussion with the archive, see "A normal sync compares each listed forum discussion with the archive".
 
 ## 2026-12-28: Events with the same time and name are separate files
 

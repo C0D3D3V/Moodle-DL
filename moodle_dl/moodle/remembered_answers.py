@@ -1,4 +1,7 @@
-"""Remembers the answers of web service functions that log a view, so that they are only called after a change."""
+"""
+Remembers the answers of web service functions that log a view, so that they are only called after a change, and notes
+about other activities.
+"""
 
 import asyncio
 import json
@@ -41,7 +44,8 @@ class Reading(NamedTuple):
 class RememberedAnswers:
     """
     In each sync, first call fetch_changes(), which finds the answers that a change made outdated. Then fetch() calls
-    Moodle only for answers that are missing or outdated. finish_sync() ends the sync.
+    Moodle only for answers that are missing or outdated. finish_sync() ends the sync. load_note() and save_note()
+    do not depend on fetch_changes().
     """
 
     def __init__(self, client: RequestHelper, moodle_version: int, store: AnswerStore):
@@ -156,6 +160,25 @@ class RememberedAnswers:
         except sqlite3.Error as err:
             logging.warning('An answer for "%s" is not remembered and is fetched again: %s', activity_name, err)
         return Reading(selection, is_up_to_date=True)
+
+    async def load_note(self, module_id: int, name: str) -> dict:
+        "@return: What save_note() stored under this name, empty if there is nothing"
+        self._used_answers.add((module_id, name))
+        try:
+            stored = await self._run_in_store(self.store.load, module_id, name)
+        except sqlite3.Error as err:
+            logging.warning('What is known about activity %d can not be loaded: %s', module_id, err)
+            return {}
+        return (stored.answer if stored is not None else None) or {}
+
+    async def save_note(self, module_id: int, name: str, note: dict) -> None:
+        "Store what answers of Moodle told about an activity. It may get lost, so it must only save requests."
+        self._used_answers.add((module_id, name))
+        try:
+            # The last argument keeps notes out of AnswerStore.load_times(), so changes are not asked for them.
+            await self._run_in_store(self.store.save, module_id, name, note, 0, True)
+        except sqlite3.Error as err:
+            logging.warning('What is known about activity %d can not be stored: %s', module_id, err)
 
     async def finish_sync(self) -> None:
         if self._activities_with_refused_calls:
