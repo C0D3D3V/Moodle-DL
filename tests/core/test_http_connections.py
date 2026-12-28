@@ -13,6 +13,7 @@ from aiohttp.client_proto import ResponseHandler
 
 from moodle_dl.http_connections import HttpConnections
 from tests.conftest import make_opts
+from tests.waiting import LIMIT_SECONDS, wait_to_be_cancelled, wait_until_async
 
 SELF_SIGNED = Path(__file__).parent.parent / 'fixtures' / 'self_signed_localhost.pem'
 HEAD = b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n'
@@ -74,20 +75,13 @@ async def fetch(connections, url, method='POST', **options) -> bytes:
         return await response.read()
 
 
-async def wait_until(condition) -> None:
-    # Less than the 4 seconds after which an unused connection is closed anyway
-    async with asyncio.timeout(3):
-        while not condition():
-            await asyncio.sleep(0.01)
-
-
 async def always_ok(_server, _connection, _number):
     return OK
 
 
 def run_with(server, work, **options):
     async def run():
-        async with asyncio.timeout(20), server.run(), connect(**options) as connections:
+        async with asyncio.timeout(1.5 * LIMIT_SECONDS), server.run(), connect(**options) as connections:
             return await work(connections)
 
     return asyncio.run(run())
@@ -149,7 +143,7 @@ def test_a_kept_connection_without_any_answer_is_given_up(monkeypatch):
 
     async def answer(_server, _connection, number):
         if number > 1:
-            await asyncio.sleep(30)
+            await wait_to_be_cancelled()
         return OK
 
     server = RawServer(answer)
@@ -158,9 +152,7 @@ def test_a_kept_connection_without_any_answer_is_given_up(monkeypatch):
         await fetch(connections, server.url)
         return await fetch(connections, server.url, timeout=aiohttp.ClientTimeout())
 
-    started = time.monotonic()
     assert run_with(server, work) == b'ok'
-    assert time.monotonic() - started < 10
 
 
 def test_a_slow_answer_on_a_new_connection_is_waited_for(monkeypatch):
@@ -174,7 +166,7 @@ def test_a_slow_answer_on_a_new_connection_is_waited_for(monkeypatch):
 def test_the_time_limit_of_a_request_stays():
     async def answer(_server, _connection, number):
         if number > 1:
-            await asyncio.sleep(30)
+            await wait_to_be_cancelled()
         return OK
 
     server = RawServer(answer)
@@ -273,7 +265,7 @@ class TwiceAnsweringServer(threading.Thread):
                 while requests.readline().strip():
                     pass
                 connection.sendall(OK)
-                if not self._may_send.wait(10):
+                if not self._may_send.wait(LIMIT_SECONDS):
                     return
                 self._may_send.clear()
                 connection.sendall(WRONG)
@@ -282,10 +274,10 @@ class TwiceAnsweringServer(threading.Thread):
     def send_second_answer(self) -> None:
         "Afterwards it is in the socket of the client. Blocks its event loop, like a write to the database."
         self._may_send.set()
-        assert self._has_sent.wait(10)
+        assert self._has_sent.wait(LIMIT_SECONDS)
         self._has_sent.clear()
-        # No event tells it: Windows does not show what a socket has received, and asyncio must not run here.
-        time.sleep(0.01)
+        # Windows does not show what a socket has received, and asyncio must not run here.
+        time.sleep(0.01)  # fixed wait: no event tells it
 
     def close(self):
         self._listener.close()
@@ -346,7 +338,8 @@ def test_a_server_that_talks_first_is_not_connected_without_end(version, more):
         opts = make_opts(Path.cwd(), '--skip-cert-verify')
         async with HttpConnections(5, opts) as connections:
             with contextlib.suppress(aiohttp.ClientError, TimeoutError):
-                await fetch(connections, f'https://127.0.0.1:{listener.getsockname()[1]}/', 'GET', timeout=3)
+                url = f'https://127.0.0.1:{listener.getsockname()[1]}/'
+                await fetch(connections, url, 'GET', timeout=LIMIT_SECONDS)
 
     threading.Thread(target=serve, daemon=True).start()
     try:
@@ -493,14 +486,16 @@ def test_an_unused_connection_is_closed_soon(monkeypatch):
 
     async def work(connections):
         await fetch(connections, server.url)
-        await wait_until(lambda: server.open_connections == 0)
+        await wait_until_async(lambda: server.open_connections == 0)
         await fetch(connections, server.url)
 
     run_with(server, work)
     assert server.connections == 2
 
 
-def test_all_connections_are_closed_at_the_end():
+def test_all_connections_are_closed_at_the_end(monkeypatch):
+    # Otherwise the connection would be closed soon anyway.
+    monkeypatch.setattr(HttpConnections, 'MAX_UNUSED_SECONDS', 10 * LIMIT_SECONDS)
     server = RawServer(always_ok)
 
     async def run():
@@ -508,7 +503,7 @@ def test_all_connections_are_closed_at_the_end():
             async with connect() as connections:
                 await fetch(connections, server.url)
                 assert server.open_connections == 1
-            await wait_until(lambda: server.open_connections == 0)
+            await wait_until_async(lambda: server.open_connections == 0)
             with pytest.raises(aiohttp.ClientConnectionError):
                 await fetch(connections, server.url)
             # A second run, for example another scan, opens them again.
@@ -537,7 +532,7 @@ def test_a_task_that_already_cleans_up_is_not_cancelled_again():
                     async with connections.open_session():
                         try:
                             started.set()
-                            await asyncio.sleep(30)
+                            await wait_to_be_cancelled()
                         finally:
                             cleans_up.set()
                             await may_finish.wait()
@@ -555,7 +550,7 @@ def test_a_task_that_already_cleans_up_is_not_cancelled_again():
 
 def test_tasks_that_still_use_a_session_are_cancelled_at_the_end():
     async def answer(_server, _connection, _number):
-        await asyncio.sleep(30)
+        await wait_to_be_cancelled()
 
     server = RawServer(answer)
 
@@ -563,8 +558,7 @@ def test_tasks_that_still_use_a_session_are_cancelled_at_the_end():
         async with server.run():
             async with connect() as connections:
                 waiting = asyncio.create_task(fetch(connections, server.url))
-                while not server.requests:
-                    await asyncio.sleep(0.01)
+                await wait_until_async(lambda: server.requests)
             assert waiting.cancelled()
 
     asyncio.run(run())

@@ -20,6 +20,7 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.utils import PathTools
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import FakeMoodle, resource_module, section
+from tests.waiting import LIMIT_SECONDS, wait_until_async
 
 PDF = b'%PDF-1.4 notes\n'
 
@@ -135,8 +136,7 @@ async def cancel_download(config, opts, when):
     database = StateRecorder(config, opts)
     service = DownloadService(await MoodleService(config, opts).fetch_state(database), config, opts, database)
     download = asyncio.create_task(service.real_run())
-    while not when(service):
-        await asyncio.sleep(0.01)
+    await wait_until_async(lambda: when(service))
     # asyncio.run() cancels all other tasks too, as it does after Ctrl+C.
     download.cancel()
 
@@ -149,7 +149,7 @@ def test_cancelled_download_closes_and_deletes_its_file(
         def chunks():
             yield PDF
             if not connection_breaks:
-                server_may_go_on.wait(30)
+                server_may_go_on.wait(LIMIT_SECONDS)
 
         if 'Range' in request.headers:
             return Response(PDF[:5], status=206, headers={'Content-Range': 'bytes 0-4/1000'})
@@ -196,6 +196,7 @@ def test_cancelled_move_to_another_drive_keeps_the_old_file(workdir, fake_moodle
     sync(config, opts)
     add_module(fake_moodle, module, section_name='Introduction')
     has_started = threading.Event()
+    was_told_to_stop = []
     copy_to_disk = task_module._copy_to_disk
 
     def is_another_drive(*_):
@@ -203,7 +204,7 @@ def test_cancelled_move_to_another_drive_keeps_the_old_file(workdir, fake_moodle
 
     def copy_until_cancelled(source, target, should_stop):
         has_started.set()
-        assert should_stop.wait(30)
+        was_told_to_stop.append(should_stop.wait(LIMIT_SECONDS))
         copy_to_disk(source, target, should_stop)
 
     monkeypatch.setattr(os, 'replace', is_another_drive)
@@ -211,6 +212,7 @@ def test_cancelled_move_to_another_drive_keeps_the_old_file(workdir, fake_moodle
 
     asyncio.run(cancel_download(config, opts, lambda _service: has_started.is_set()))
 
+    assert was_told_to_stop == [True]
     (notes,) = workdir.rglob('notes*.pdf')
     assert notes.parent.name == 'Week 1'
     assert notes.read_bytes() == content

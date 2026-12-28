@@ -33,4 +33,5 @@ def nothing_outlives_the_test() -> Iterator[None]:
 
     yield
     assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
+    # Not let_qt_finish(): it would first deliver the last result, and a page can start its next worker then.
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

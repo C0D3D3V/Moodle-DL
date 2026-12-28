@@ -30,7 +30,7 @@ from moodle_dl.gui.workers import (
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
 from tests.fake_moodle import TOKEN, section  # noqa: E402
-from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
+from tests.gui.helpers import PDF, WAIT_MS, add_course, let_qt_finish, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -317,7 +317,7 @@ def test_courses_of_the_old_login_do_not_arrive_after_a_logout(window, qtbot, fa
     main_window.act_logout.trigger()
     may_answer.set()
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
-    qtbot.wait(50)
+    let_qt_finish()
     courses_after_the_logout = dict(page._course_checkboxes)
     main_window.config.set_tokens(TOKEN, None)
     fake_moodle.ws['core_enrol_get_users_courses'] = []

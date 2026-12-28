@@ -21,6 +21,7 @@ from moodle_dl.types import Course, File
 from tests.conftest import changed_files, load_configured, run_cli, sync
 from tests.fake_forum import CREATED, KILL, PDF, Forum, complete, names
 from tests.fake_moodle import file_error, resource_module, section, unreadable_file_error
+from tests.run_time import SHORT, TIMES_LONGER, check_that_work_grows_with_length
 
 
 @pytest.fixture
@@ -490,12 +491,8 @@ def test_repaired_file_gets_no_note(workdir, fake_moodle, configured):
     assert notes(configured) == []
 
 
-def test_many_notes_are_compared_quickly(configured):
-    config, opts = configured
-    database = StateRecorder(config, opts)
-    moodle_url = config.get_moodle_URL()
-
-    def build_files():
+def test_many_notes_are_compared_quickly(tmp_path, fake_moodle):
+    def build_files(count):
         return [
             File(
                 module_id=601,
@@ -504,25 +501,33 @@ def test_many_notes_are_compared_quickly(configured):
                 module_name='Questions',
                 content_filepath=f'Task {number}',
                 content_filename=f'{number}.pdf',
-                content_fileurl=f'{moodle_url.url_base}webservice/pluginfile.php/33/mod_forum/attachment/{number}/a.pdf',
+                content_fileurl=f'{fake_moodle.base_url}webservice/pluginfile.php/33/mod_forum/attachment/{number}/a.pdf',
                 content_filesize=5,
                 content_timemodified=1,
                 module_modname='forum',
                 content_type='forum_file',
                 content_isexternalfile=False,
             )
-            for number in range(5000)
+            for number in range(count)
         ]
 
-    database.store_pending_files((101, file) for file in build_files())
-    course = Course(101, 'Linear Algebra', build_files()[:2500])
-    start = time.monotonic()
+    runs = {}
+    for length in (SHORT, SHORT * TIMES_LONGER):
+        folder = tmp_path / str(length)
+        folder.mkdir()
+        config, opts = load_configured(folder, fake_moodle, download_forums=True)
+        files = build_files(length // 20)
+        database = StateRecorder(config, opts)
+        database.store_pending_files((101, file) for file in files)
+        runs[length] = (config, database, files)
 
-    changes = add_pending_files([course], [course], database, config, moodle_url)
+    def compare(length):
+        config, database, files = runs[length]
+        course = Course(101, 'Linear Algebra', files[: len(files) // 2])
+        changes = add_pending_files([course], [course], database, config, config.get_moodle_URL())
+        assert len(changes[0].files) == len(files)
 
-    # It takes less than a second. Comparing each note with each file takes more than half a minute.
-    assert time.monotonic() - start < 15
-    assert len(changes[0].files) == 5000
+    check_that_work_grows_with_length(compare)
 
 
 @pytest.mark.parametrize('missing_group', ['A', 'B'])

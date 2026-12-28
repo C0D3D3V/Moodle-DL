@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QLabel  # noqa: E402
 
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
-from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -24,19 +24,19 @@ NO_INTERNET = (
 
 
 @pytest.fixture(params=['normal-font', 'large-font'])
-def small_german_window(request, german, qtbot):
+def small_german_window(request, german, messages_are_followed_long, qtbot):
     if request.param == 'large-font':
         request.getfixturevalue('large_font')
     main_window = request.getfixturevalue('window_with_courses')
     main_window.resize(800, 600)
     main_window.name_of_the_font = request.param
-    with qtbot.waitActive(main_window, timeout=2000):
+    with qtbot.waitActive(main_window, timeout=WAIT_MS):
         main_window.activateWindow()
     return main_window
 
 
 def problems_after(main_window, qtbot, name: str) -> list[str]:
-    qtbot.wait(100)
+    let_qt_finish()
     shot(main_window, f'after-{name}-{main_window.name_of_the_font}')
     return cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
 
@@ -175,26 +175,30 @@ def test_every_action_of_a_channel_brings_its_message_into_sight(
     assert {name: found for name, found in problems.items() if found} == {}
 
 
-def test_the_result_of_a_test_does_not_take_a_field_away_from_who_types(large_font, window_with_courses, qtbot):
+def test_the_result_of_a_test_does_not_take_a_field_away_from_who_types(
+    large_font, messages_are_followed_long, window_with_courses, qtbot
+):
     window_with_courses.act_notifications.trigger()
     panel = window_with_courses.notifications_page.telegram
     panel.token_input.setFocus()
-    qtbot.wait(50)
+    let_qt_finish()
 
     panel._on_test_failed(NO_INTERNET)
-    qtbot.wait(50)
+    let_qt_finish()
 
     assert not panel.token_input.visibleRegion().isEmpty()
 
 
-def test_a_dialog_says_that_its_options_were_not_saved(window_with_courses, qtbot, failing_write):
+def test_a_dialog_says_that_its_options_were_not_saved(
+    messages_are_followed_long, window_with_courses, qtbot, failing_write
+):
     dialog = CourseOptionsDialog(window_with_courses.config, window_with_courses.opts, 303, 'Databases')
     qtbot.addWidget(dialog)
     dialog.show()
     failing_write()
 
     dialog.save_btn.click()
-    qtbot.wait(50)
+    let_qt_finish()
 
     assert dialog.isVisible()
     assert dialog.sections_status.text().startswith('This could not be saved.')

@@ -11,7 +11,6 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 from werkzeug import Response  # noqa: E402
 
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
@@ -28,7 +27,7 @@ from moodle_dl.types import Course, DownloadStatus, File, TaskState, TaskStatus 
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_forum import Forum  # noqa: E402
 from tests.fake_moodle import TOKEN, FakeMoodle, file_error, resource_module, section  # noqa: E402
-from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -443,7 +442,7 @@ def test_result_of_a_scan_that_is_already_queued_does_not_survive_a_logout(page,
     page.scan_btn.click()
 
     page.window().act_logout.trigger()
-    qtbot.wait(50)
+    let_qt_finish()
 
     assert page._preview_model.rowCount() == 0
     assert page.panel.headline.text() == 'Ready to look for new files'
@@ -526,8 +525,7 @@ def test_list_stays_in_place_when_a_file_is_ticked(qtbot, german):
         for ticked in (0, 1, 40):
             bar.show_counts(ticked, 0, 40)
             bar.resize(width, 200)
-            for _ in range(3):
-                QApplication.processEvents()
+            let_qt_finish()
             heights.setdefault(width, set()).add(bar.minimumSizeHint().height())
 
     assert {width: different for width, different in heights.items() if len(different) > 1} == {}
@@ -952,7 +950,7 @@ def test_result_that_arrives_while_the_window_closes_starts_nothing(window_with_
     assert worker.wait(WAIT_MS)
 
     window_with_courses.close()
-    qtbot.wait(20)
+    let_qt_finish()
 
     assert page._phase == Phase.DOWNLOADING
 

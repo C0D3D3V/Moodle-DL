@@ -17,6 +17,7 @@ from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
 from tests.fake_moodle import FakeMoodle  # noqa: E402
 from tests.gui.helpers import WAIT_MS, add_course  # noqa: E402
+from tests.waiting import LIMIT_SECONDS, wait_until  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -28,16 +29,24 @@ QStandardPaths.setTestModeEnabled(True)
 """
 
 CLOSE_WHILE_COURSES_ARE_FETCHED = """
+from pathlib import Path
 from PySide6.QtCore import QTimer
 import moodle_dl.gui
 from moodle_dl.gui.main_window import MainWindow
 moodle_dl.gui.SECONDS_FOR_WORKERS_AT_EXIT = {seconds_for_workers}
 show = MainWindow.show
-def show_and_close_soon(window):
+def show_and_close_while_moodle_works(window):
     show(window)
     QTimer.singleShot(0, window.config_page._on_fetch_courses)
-    QTimer.singleShot(200, window.close)
-MainWindow.show = show_and_close_soon
+    timer = QTimer(window)
+    def close_as_soon_as_moodle_is_asked():
+        if window.config_page._workers.is_running and Path({is_asked!r}).exists():
+            timer.stop()
+            window.close()
+            Path({is_closed!r}).touch()
+    timer.timeout.connect(close_as_soon_as_moodle_is_asked)
+    timer.start(20)
+MainWindow.show = show_and_close_while_moodle_works
 """
 
 CLOSE_WHILE_A_FILE_IS_DOWNLOADED = """
@@ -87,23 +96,30 @@ def test_a_worker_whose_owner_is_gone_runs_to_its_end(qtbot):
 
 
 @pytest.mark.parametrize(
-    ('answer_after_seconds', 'seconds_for_workers'),
-    [(2, 60), (WAIT_MS / 1000, 0)],
+    ('answers', 'seconds_for_workers'),
+    [(True, 60), (False, 0)],
     ids=['worker ends in time', 'worker is stopped'],
 )
 def test_closing_the_window_while_moodle_answers_slowly_is_no_crash(
-    fake_moodle, workdir, answer_after_seconds, seconds_for_workers
+    fake_moodle, workdir, tmp_path, answers, seconds_for_workers
 ):
     write_config(workdir, fake_moodle)
+    is_asked, is_closed = tmp_path / 'is asked', tmp_path / 'is closed'
     program_has_ended = threading.Event()
     answer = fake_moodle.ws['core_webservice_get_site_info']
 
     def answer_late(form):
-        program_has_ended.wait(answer_after_seconds)
+        is_asked.touch()
+        if answers:
+            wait_until(is_closed.exists)
+        else:
+            program_has_ended.wait(LIMIT_SECONDS)
         return answer(form)
 
     fake_moodle.ws['core_webservice_get_site_info'] = answer_late
-    prepare = CLOSE_WHILE_COURSES_ARE_FETCHED.format(seconds_for_workers=seconds_for_workers)
+    prepare = CLOSE_WHILE_COURSES_ARE_FETCHED.format(
+        seconds_for_workers=seconds_for_workers, is_asked=str(is_asked), is_closed=str(is_closed)
+    )
 
     result = run_gui(workdir, prepare)
     program_has_ended.set()

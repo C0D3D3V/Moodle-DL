@@ -39,13 +39,14 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Texts of posts and pages in notifications | `tests/core/test_readable_text.py`, `tests/core/test_notification_of_a_sync.py` | formulas, code, names and addresses arrive unchanged, markup does not, long and odd texts cost no time, a real sync finds author, subject and text |
 | Language and kinds of failures | `tests/core/test_language.py`, `tests/core/test_failures.py`, `tests/tools/test_core_translations.py` | the language of runs without a desktop, failures are told apart without their text, no text without a translation |
 | Program icon | `tests/gui/test_app_icon.py` | the window has the icon in all sizes, the PNG files belong to the drawings |
+| No fixed waits | `tests/tools/test_no_fixed_waits.py` | no test sleeps to give something enough time (see "Waiting" below) |
 | The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
 | Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash; a finished worker is deleted at once |
 | Paused channels | `tests/core/test_paused_channels.py`, `tests/gui/test_notifications_page.py` | a paused channel keeps its settings and gets nothing, also not from a run on the command line; what the wizard asks; damaged settings |
 | Errors of a login | `tests/core/test_login_errors.py` | an error of a mail or chat server says what happened and never what the server answered, because the answer can hold the password |
 | Writing config.json | `tests/core/test_config_file.py` | after a failed write at any point, the file and the program have the old options and nothing is left over; the file keeps its rights, its group and a link to it; copies of damaged files are private, and there is one for each content; changes that belong together are written once |
 | Info icon | `tests/gui/test_info.py` | keyboard, Escape in a dialog, what a screen reader hears |
-| Look of the GUI | `tests/gui/test_theme.py` | colours reach the contrast of WCAG 2.2 AA in the light, dark and high contrast theme, measured in pictures of buttons, controls, lists, messages and pages; the focus of every kind of control can be seen; only `gui/theme.py` has colours, icons and fonts follow the system |
+| Look of the GUI | `tests/gui/test_theme.py` | colours reach the contrast of WCAG 2.2 AA in the light, dark and high contrast theme, computed for the colours of the theme and read from enlarged pictures of buttons, controls, lists, messages and pages; the focus of every kind of control can be seen; only `gui/theme.py` has colours, icons and fonts follow the system |
 | Pages after an action | `tests/gui/test_after_actions.py` | after a failed scan, test or save, a pause and a save: no page scrolls sideways, also with a long error, and the message is in sight, in German at 800 x 600 with both font sizes |
 | Icons beside texts | `tests/gui/test_forms.py` | the icon of a heading stands beside its first line, the info icon grows with the font |
 | Accessibility of the GUI | `tests/gui/test_accessibility.py` | every control has a name, the keyboard reaches every control in a fixed order, the keys of long lists, click targets are at least 24 x 24, German texts are not cut off at 800 x 600, also with a large font |
@@ -70,6 +71,34 @@ tests, add `--durations=25`.
 
 Known bugs are `xfail(strict=True)` tests that name their ticket. They turn red when the bug is fixed, so
 the fixer removes the marker.
+
+### Waiting
+
+A test waits for an event that really happens, never for a fixed time. A fixed time is too short on a busy computer and
+wasted on a fast one. A time limit only ends a test that hangs, so it has a wide margin (`LIMIT_SECONDS`, `WAIT_MS`).
+
+```python
+# A thread or another program: an event that it sets, a file that it writes, any condition
+assert has_started.wait(LIMIT_SECONDS)
+wait_until(path.exists)  # tests/waiting.py
+
+# asyncio
+await wait_until_async(lambda: server.requests)  # tests/waiting.py
+await wait_to_be_cancelled()  # a server that never answers
+
+# Qt
+qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
+let_qt_finish()  # tests/gui/helpers.py: the layout is done, and all signals that wait have arrived
+```
+
+- **Something must not happen:** let a later event prove it, one that can only come after it. For example, the connection
+  of a process ends when the process ends, and `let_qt_finish()` also delivers a result that should be ignored.
+- **The program itself waits long:** replace its clock or its limit, as `test_external_program.py` does.
+- **Something must be fast:** compare the work for two sizes (`tests/run_time.py`), never seconds.
+
+`tests/tools/test_no_fixed_waits.py` refuses `time.sleep()`, `asyncio.sleep()` and `qtbot.wait()` in tests. If there is
+really no event, write the reason in the same line: `time.sleep(0.01)  # fixed wait: no event tells it`. Programs that a
+test starts from a string are not checked; they may sleep until the test ends them.
 
 ## 2. The fake Moodle site
 
@@ -134,7 +163,9 @@ and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>'
 `MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.
 
 A test checks what the user notices: in sight, readable, usable, nothing cut off. It never compares exact sizes, places or pixels, because each system has
-other fonts and smooths letters in another way. A rough limit with a clear reason is fine. Check the contrast of a text with the colours of the theme (`TEXT_PAIRS`).
+other fonts and smooths letters in another way. A rough limit with a clear reason is fine. A new pair of colours belongs into `TEXT_PAIRS` or
+`CONTROL_PAIRS` of `gui/theme.py`. Whether a control really uses readable colours in each state is checked with `drawn_contrast()` in `test_theme.py`. It enlarges
+the picture, so that letters of every font are areas in the colour that the program has chosen.
 
 ## 5. Contract tests
 
