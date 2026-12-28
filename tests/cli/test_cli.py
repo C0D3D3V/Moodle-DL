@@ -124,3 +124,18 @@ def test_help_of_a_package_does_not_say_to_install_something():
 
     assert 'pip install' in run_cli('--help').stdout
     assert 'pip install' not in run_cli('--help', prepare=package).stdout
+
+
+@pytest.mark.parametrize(
+    'options, name',
+    [({'ffmpeg_location': value}, 'ffmpeg_location') for value in (5, True, ['/usr/bin/ffmpeg'], {'a': 1})]
+    + [(['noplaylist'], 'yt_dlp_options')],
+)
+def test_wrong_type_in_the_options_of_yt_dlp_is_named_and_the_run_goes_on(fake_moodle, workdir, options, name):
+    write_config(workdir, fake_moodle, yt_dlp_options=options)
+
+    result = run_cli('--path', str(workdir))
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count(f'{name} in ') == 1
+    assert 'It is ignored' in result.stderr

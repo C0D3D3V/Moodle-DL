@@ -242,7 +242,9 @@ def test_reason_is_logged_if_qt_ends_the_program(start_gui, workdir, monkeypatch
     result, _ = start_gui('--path', str(workdir), prepare=NOBODY_SEES_THE_OUTPUT)
 
     assert result.returncode != 0
-    assert 'no-such-platform' in (workdir / 'MoodleDL.log').read_text(encoding='utf-8')
+    log = (workdir / 'MoodleDL.log').read_text(encoding='utf-8')
+    assert 'no-such-platform' in log
+    assert 'Qt (' in log
 
 
 def test_errors_of_the_running_gui_are_logged(start_gui, fake_moodle, workdir):

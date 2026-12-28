@@ -10,7 +10,8 @@ Moodle-DL looks for ffmpeg, ffprobe and a JavaScript runtime itself and gives yt
 package. Windows starts a program that is given only by its name from the current folder first, and that is usually the folder with the downloads. This
 rules out an `ffmpeg.exe` beside `config.json` without an entry in `yt_dlp_options`, and the log names such a file. The same holds for the
 other programs that yt-dlp knows (phantomjs, rtmpdump) and for `external_file_downloaders`: on Windows `main()` sets
-`NoDefaultCurrentDirectoryInExePath`, but the programs of the user do not inherit it. The first ffmpeg in `PATH` wins, as before. No new option was added, because yt-dlp has one for each program.
+`NoDefaultCurrentDirectoryInExePath`, but the programs of `external_file_downloaders` do not inherit it.
+Programs that yt-dlp starts do. Python 3.11 ignores the variable when it searches a program of `external_file_downloaders`, and that stays so. The first ffmpeg in `PATH` wins, as before. No new option was added, because yt-dlp has one for each program.
 As before, only deno is taken from `PATH` without being named. The quickjs of a package is offered beside it.
 
 ## 2026-12-28: A paused channel has a place of its own in config.json

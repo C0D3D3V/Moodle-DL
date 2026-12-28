@@ -114,9 +114,11 @@ def set_log_verbosity(opts: MoodleDlOpts) -> None:
     warnings.simplefilter('default' if opts.verbose else 'ignore', urllib3.exceptions.HTTPWarning)
 
 
-def log_environment(yt_dlp_options: Any) -> None:
+def log_environment(yt_dlp_options: dict[str, Any]) -> None:
     logging.debug('moodle-dl version: %s', __version__)
     logging.debug('python version: %s', '.'.join(map(str, sys.version_info[:3])))
     ffmpeg = find_ffmpeg(yt_dlp_options)
-    logging.debug('ffmpeg: %s', ffmpeg.program or 'not found')
+    is_configured = yt_dlp_options.get('ffmpeg_location') is not None
+    source = ' (from yt_dlp_options)' if is_configured else ''
+    logging.debug('ffmpeg: %s%s', ffmpeg.program or 'not found', source)
     warn_about_ffmpeg_in_current_folder(ffmpeg)

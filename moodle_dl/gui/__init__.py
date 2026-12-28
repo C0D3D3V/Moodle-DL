@@ -20,8 +20,6 @@ def gui_main(opts):
     qInstallMessageHandler(_log_qt_message)
     app = create_app(opts)
     exit_status = app.exec()
-    # Qt can still write something when Python has ended.
-    qInstallMessageHandler(None)
     if not AsyncWorker.wait_for_running(SECONDS_FOR_WORKERS_AT_EXIT):
         logging.warning('A background task did not end in time and is stopped')
         AsyncWorker.cancel_running()
@@ -30,10 +28,12 @@ def gui_main(opts):
         logging.shutdown()
         # A normal exit waits for the threads of yt-dlp and destroys running workers, and then Qt aborts the process.
         os._exit(exit_status)
+    # Qt can still write something when Python has ended.
+    qInstallMessageHandler(None)
     sys.exit(exit_status)
 
 
-def _log_qt_message(message_type, _context, text: str) -> None:
+def _log_qt_message(message_type, context, text: str) -> None:
     "Qt aborts the program after a fatal message, for example if a library of the desktop is missing."
     import logging
 
@@ -44,4 +44,5 @@ def _log_qt_message(message_type, _context, text: str) -> None:
         QtMsgType.QtInfoMsg: logging.INFO,
         QtMsgType.QtWarningMsg: logging.WARNING,
     }
-    logging.log(levels.get(message_type, logging.ERROR), 'Qt: %s', text)
+    category = context.category or 'default'
+    logging.log(levels.get(message_type, logging.ERROR), 'Qt (%s): %s', category, text)

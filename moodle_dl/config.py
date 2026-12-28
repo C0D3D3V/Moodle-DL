@@ -365,7 +365,14 @@ class ConfigHelper:
 
     def get_yt_dlp_options(self) -> dict:
         # return additional yt-dlp options
-        return self.get_property_or('yt_dlp_options', {})
+        options = self.get_property_or('yt_dlp_options') or {}
+        if not isinstance(options, dict):
+            self._report_once('yt_dlp_options in config.json must be an object. It is ignored.')
+            return {}
+        if not isinstance(options.get('ffmpeg_location'), str | None):
+            self._report_once('ffmpeg_location in yt_dlp_options in config.json must be a text. It is ignored.')
+            return {name: value for name, value in options.items() if name != 'ffmpeg_location'}
+        return options
 
     def get_video_passwords(self) -> dict:
         # return dict with passwords that get passed to yt-dlp

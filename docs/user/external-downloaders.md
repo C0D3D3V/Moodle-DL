@@ -21,7 +21,7 @@ a web page. Moodle-DL downloads a linked file, such as a PDF, itself.
   program.
 - The address is always one argument, also if it contains spaces or quotes.
 - Use the full path of the program if Moodle-DL does not find it. On Windows it does not look for a name without a path
-  in the folder in which you start Moodle-DL.
+  in the folder in which you start Moodle-DL. With Python 3.11 it still does, and that folder comes first.
 - On Windows, batch files (`.bat`, `.cmd`) and `cmd.exe` are refused, because they can run a part of an address as a
   command.
   In `config.json` write each backslash twice: `"C:\\Tools\\bbb-dl.exe %U"`.

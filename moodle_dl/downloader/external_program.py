@@ -411,20 +411,16 @@ def _split_command(command: str) -> list[str]:
 
 def _find_program(program: str) -> str:
     "The path is absolute, because a relative one would lead to files that were downloaded from a course."
-    not_found = ExternalProgramError(
-        f'The program {program!r} was not found. Install it or correct {_OPTION_NAME} in config.json'
-    )
     path = shutil.which(program)
     if path is None:
-        raise not_found
+        raise ExternalProgramError(
+            f'The program {program!r} was not found. Install it or correct {_OPTION_NAME} in config.json'
+        )
     if _ON_WINDOWS and (_is_run_by_cmd(path) or _is_run_by_cmd(os.path.realpath(path))):
         raise ExternalProgramError(
             f'{program!r} in {_OPTION_NAME} is a batch file or cmd.exe. These can run a part of an address from a'
             ' course as a command. Use the program that the batch file starts'
         )
-    if _ON_WINDOWS and not os.path.dirname(program) and not os.path.isabs(path):
-        # Python before 3.12 always finds a bare name in the current folder too.
-        raise not_found
     return os.path.abspath(path)
 
 

@@ -89,6 +89,12 @@ def test_first_ffmpeg_in_path_is_used_also_if_a_later_folder_has_both(tmp_path, 
     assert postprocessor.probe_available == (not other_entries)
 
 
+def test_configured_file_beside_the_downloads_gets_its_full_path():
+    ffmpeg = make_program(Path.cwd(), 'ffmpeg')
+
+    assert find_ffmpeg({'ffmpeg_location': os.path.basename(ffmpeg)}).location == ffmpeg
+
+
 def test_nothing_is_taken_from_the_current_folder(tmp_path, monkeypatch):
     for name in ('ffmpeg', 'ffprobe', 'deno'):
         make_program(Path.cwd(), name)
@@ -106,8 +112,8 @@ def test_unused_ffmpeg_in_the_start_folder_is_named_on_windows(tmp_path, monkeyp
     unused = Path.cwd() / 'ffmpeg.exe'
     unused.touch(0o755)
 
-    warn_about_ffmpeg_in_current_folder(find_ffmpeg({'ffmpeg_location': str(unused)}))
-    warn_about_ffmpeg_in_current_folder(find_ffmpeg({'ffmpeg_location': str(Path.cwd())}))
+    for place in (str(unused), str(Path.cwd()), f'{Path.cwd()}{os.sep}', '.', 'ffmpeg.exe'):
+        warn_about_ffmpeg_in_current_folder(find_ffmpeg({'ffmpeg_location': place}))
     warnings_if_configured = caplog.text
     warn_about_ffmpeg_in_current_folder(find_ffmpeg({}))
 

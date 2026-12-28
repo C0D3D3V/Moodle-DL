@@ -23,16 +23,18 @@ _PROGRAM_OF_JS_RUNTIME = {'deno': 'deno', 'node': 'node', 'bun': 'bun', 'quickjs
 
 @dataclass(frozen=True)
 class FfmpegChoice:
-    # The ffmpeg that yt-dlp starts, None if there is none
+    # The configured place, even if nothing is there, or the ffmpeg that was found
     program: str | None
     # For the option ffmpeg_location of yt-dlp
     location: str | None
 
 
-def find_ffmpeg(yt_dlp_options: Any) -> FfmpegChoice:
-    "@param yt_dlp_options: As in config.json"
-    configured = yt_dlp_options.get('ffmpeg_location') if isinstance(yt_dlp_options, dict) else None
+def find_ffmpeg(yt_dlp_options: dict[str, Any]) -> FfmpegChoice:
+    configured = yt_dlp_options.get('ffmpeg_location')
     if configured is not None:
+        if os.path.exists(configured):
+            # yt-dlp would search the bare name of a file in PATH.
+            configured = os.path.abspath(configured)
         return FfmpegChoice(configured, configured)
     folders = _folders_in_path()
     for folder in [*folders, *_included_folders()]:
@@ -40,7 +42,8 @@ def find_ffmpeg(yt_dlp_options: Any) -> FfmpegChoice:
             needs_ffprobe_of_path = not _program_in(folder, 'ffprobe') and any(
                 _program_in(other_folder, 'ffprobe') for other_folder in folders
             )
-            if needs_ffprobe_of_path and folder in folders and len(folders) == len(os.get_exec_path()):
+            is_path_safe = _ON_WINDOWS or len(folders) == len(os.get_exec_path())
+            if needs_ffprobe_of_path and folder in folders and is_path_safe:
                 # yt-dlp accepts only one folder. Without a place it finds both programs in PATH.
                 return FfmpegChoice(program, None)
             return FfmpegChoice(program, program)
@@ -50,9 +53,12 @@ def find_ffmpeg(yt_dlp_options: Any) -> FfmpegChoice:
 
 def warn_about_ffmpeg_in_current_folder(choice: FfmpegChoice) -> None:
     "Only Windows ever started programs from there."
-    unused = _program_in(os.getcwd(), 'ffmpeg') if _ON_WINDOWS else None
+    if not _ON_WINDOWS:
+        return
+    folder = os.path.abspath(os.curdir)
+    unused = _program_in(folder, 'ffmpeg')
     used = os.path.normcase(choice.program or '')
-    if unused and used not in (os.path.normcase(unused), os.path.normcase(os.getcwd())):
+    if unused and used not in (os.path.normcase(unused), os.path.normcase(folder)):
         logging.warning(
             '%s is not used, because files of a course could have this name too. If you want to use it, move it to a'
             ' folder in PATH, or write its place as "ffmpeg_location" into yt_dlp_options of config.json',
