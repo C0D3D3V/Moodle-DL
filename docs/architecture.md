@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-10-16
+> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-12-28
 
 Section 1 describes the code as it is. Section 2 describes where it is going; tickets refer to it.
 
@@ -83,6 +83,8 @@ program. A package has `ffmpeg`, `ffprobe` and `qjs` in the folder `tools` of `s
 `yt_dlp_options` wins, then the system, then the package. Every program that Moodle-DL starts itself gets
 `environment_for_other_programs()`, and the GUI opens links only with `gui/open_link.py`, because the libraries of the
 package must not reach other programs. For its own programs yt-dlp restores the library paths itself.
+yt-dlp gets full paths, because Windows starts a bare name from the current folder first, which is usually the folder with the downloads. For the
+other programs that yt-dlp knows, `main()` sets `NoDefaultCurrentDirectoryInExePath` on Windows.
 
 **Without a console.** On Windows such a program has no `sys.stdout` and no `sys.stderr`. `main()` replaces them, and the
 log goes to `MoodleDL.log` in the chosen folder, or in the log folder of the user if that one can not be written. The
@@ -129,7 +131,9 @@ and after that `gui/start_error.py` shows it.
    one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to
    the database. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
    (`local_links.py`).
-4. `send_news()` sends the changes and the failed tasks to the channels; `main.py` releases the process lock.
+4. `send_news()` sends the changes and the failed tasks to the channels; `main.py` releases the process lock. The changes count as sent
+   as soon as one remote channel worked, so that a broken channel never makes the others repeat a message. A retry per channel needs the state
+   per channel in the database.
 
 The GUI calls the same three functions one after the other, because the user chooses the files between scan and download.
 Each worker in `gui/workers.py` (`FetchWorker`, `DownloadWorker`, `NotifyWorker`) is a `QThread` with its own event loop
@@ -143,7 +147,7 @@ events, so who shows them reads `RunControl.download.status` at an interval of h
 A worker is deleted when it has finished: after that, only its Python attributes can be read, not `isFinished()` and other methods of Qt.
 A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
 still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
-use the database at the same time. Give every dialog a parent: without one, the garbage collector of Python can delete it
+use the database at the same time. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
 inside the thread of a worker, and the process crashes. Open it with `gui/dialogs/run_dialog()`, which deletes it after it was closed. A list
 of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for the Tab key, and arrow keys inside.
 
@@ -166,7 +170,9 @@ then sees every event of the web view of the SSO login, and the process crashes.
 - `Course` holds the files and the per course options (`overwrite_name_with`,
   `create_directory_structure`, excluded sections).
 - The config is a free form JSON object; defaults live in the getters of `ConfigHelper` and in
-  `run_options.py`.
+  `run_options.py`. A sync never writes `config.json`, so a flag of one run is never saved. The GUI saves the language of the system at its
+  start, because cron does not know it. A paused channel lies in `paused_notifications` and has no flag, so no sender has to check one,
+  and an older version sends nothing there either.
 
 ### 1.4 Known structural debt
 
@@ -178,6 +184,21 @@ then sees every event of the web view of the SSO login, and the process crashes.
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
 | Global `PathTools.restricted_filenames` | hidden state between runs and tests | T-001 |
+
+### 1.5 Rules of the archive
+
+- **Same file or another one** (`file_comparison.py`): the path in the course decides. If several files of an activity share it, like the
+  pictures of an intro and of a page, the address on Moodle decides. A file that is gone from its path has moved to the place with the same address,
+  then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one.
+- **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
+  `add_unread_part()`. Its files stay as they are until Moodle sends them again.
+- **Forums** (`mods/forum.py`): a normal sync reads the list of discussions until one that lacks nothing was at its place before the last saved post.
+  A note in `remembered_answers` keeps which posts a discussion had, because Moodle also raises its time for posts that the student can not see. A
+  full sync leaves out posts that were written after Moodle sent the list, and the next sync brings them.
+- **A page that logs a view** gets its database entry before it is opened, so that no later run opens it again by itself, also after a failed download.
+- **Links in saved pages** (`local_links.py`): `moves_with_outdated_links` keeps the moves that a page still lacks, and
+  `documents_with_updated_links` up to which move a page is current. So no link follows a move twice.
+- **Line ends:** content of Moodle is written with `newline=''`, so an archive is the same on every system.
 
 ## 2. Target
 
@@ -199,7 +220,7 @@ Front ends never import each other, and only L4 may import argparse prompts, Qt 
 `moodle_dl.core` has one `Session` (options, config, database, Moodle client) and one module of plain functions
 for each area. A function takes the session first (one that only sends messages takes the channels), has types, refuses a wrong argument with a `ValueError` that names it,
 and returns data without texts for the user. Errors stay exceptions; `failures.py` says which kind one is, and each front
-end has its own sentence for a kind. Long work also takes a `RunControl`, which reports the phases and can be asked to stop. The
+end has its own sentence for a kind. A bad HTTP status is a `ConnectionError`; a `RequestRejectedError` means that Moodle itself refused the call. Long work also takes a `RunControl`, which reports the phases and can be asked to stop. The
 CLI maps options to these functions, the GUI calls them from workers, and an MCP tool is a small function with a
 description that calls one. A new capability is a new function plus thin front end code.
 

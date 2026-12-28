@@ -22,4 +22,4 @@
 | [coverage.md](coverage.md) | Every content kind a student can see, and what we do with it |
 | [gaps.md](gaps.md) | Ranked shortfalls: the work list |
 | [roadmap.md](roadmap.md) | Milestones and current focus |
-| [decisions.md](decisions.md) | Decisions and their reasons |
+| [decisions.md](decisions.md) | Rejected ways that look tempting. Everything else stands in the document of its topic |
