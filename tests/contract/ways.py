@@ -3,6 +3,9 @@
 import base64
 import json
 import logging
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from moodle_dl import config
@@ -10,7 +13,8 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.login import log_in_with_password, log_in_with_sso_answer, save_login
 from moodle_dl.core.session import Session
-from moodle_dl.error_text import describe_error
+from moodle_dl.error_text import describe_error_with_type
+from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import make_opts, run_cli
 from tests.gui.helpers import WAIT_MS
 
@@ -22,8 +26,17 @@ def sso_answer(*tokens: str) -> str:
     return 'moodledl://token=' + base64.b64encode(':::'.join(('signature', *tokens)).encode()).decode()
 
 
+@dataclass
+class Login:
+    is_successful: bool
+    # Everything that the user, the console and the log showed
+    shown: str
+
+
 class Way:
-    "The methods for a login return everything that the user, the console and the log showed."
+    name: str
+    # The command line gets a new token only for the address in the config.
+    asks_for_the_address = True
 
     def __init__(self, folder: Path):
         self.folder = folder
@@ -56,23 +69,23 @@ class InThisProcess(Way):
 
 
 class Core(InThisProcess):
-    def _log_in(self, function, *args) -> str:
-        session = Session(*self._opts_and_config())
-        shown = ''
+    name = 'core'
+
+    def _log_in(self, function: Callable, address: str, *args) -> Login:
         try:
-            function(session, session.config.get_moodle_URL(), *args)
+            function(Session(*self._opts_and_config()), MoodleService.parse_moodle_url(address), *args)
         except Exception as error:
-            shown = describe_error(error)
-        return shown + self._output()
+            return Login(False, describe_error_with_type(error) + self._output())
+        return Login(True, self._output())
 
-    def log_in_with_password(self, username: str, password: str) -> str:
-        return self._log_in(log_in_with_password, username, password)
+    def log_in_with_password(self, address: str, username: str, password: str) -> Login:
+        return self._log_in(log_in_with_password, address, username, password)
 
-    def log_in_with_sso_answer(self, address: str) -> str:
-        return self._log_in(log_in_with_sso_answer, address)
+    def log_in_with_sso_answer(self, address: str, answer: str) -> Login:
+        return self._log_in(log_in_with_sso_answer, address, answer)
 
-    def log_in_with_token(self, token: str) -> str:
-        return self._log_in(save_login, token)
+    def log_in_with_token(self, address: str, token: str) -> Login:
+        return self._log_in(save_login, address, token)
 
     def names_of_courses(self) -> list[str]:
         return [course.fullname for course in fetch_courses(Session(*self._opts_and_config()))]
@@ -82,24 +95,32 @@ class Core(InThisProcess):
 
 
 class CommandLine(Way):
+    name = 'command line'
+    asks_for_the_address = False
     REPORT_WRITES = (
         'import moodle_dl.config as config\n'
         'write = config.replace_private_file\n'
         f'config.replace_private_file = lambda *args: (print({WRITES_THE_CONFIG!r}), write(*args))\n'
     )
 
-    def _run(self, *args: str, prepare: str = '') -> str:
-        result = run_cli('--path', str(self.folder), '--verbose', *args, prepare=self.REPORT_WRITES + prepare)
-        return result.stdout + result.stderr
+    def _run(self, *args: str, prepare: str = '') -> subprocess.CompletedProcess:
+        return run_cli('--path', str(self.folder), '--verbose', *args, prepare=self.REPORT_WRITES + prepare)
 
-    def log_in_with_password(self, username: str, password: str) -> str:
-        return self._run('--new-token', '--username', username, '--password', password)
+    def _log_in(self, *args: str, prepare: str = '') -> Login:
+        result = self._run('--new-token', *args, prepare=prepare)
+        shown = result.stdout + result.stderr
+        says_so = 'Token successfully saved!' in shown
+        assert says_so == (result.returncode == 0), shown
+        return Login(says_so, shown)
 
-    def log_in_with_sso_answer(self, address: str) -> str:
-        return self._run('--new-token', '--sso', prepare=f'import builtins\nbuiltins.input = lambda *_: {address!r}\n')
+    def log_in_with_password(self, _address: str, username: str, password: str) -> Login:
+        return self._log_in('--username', username, '--password', password)
 
-    def log_in_with_token(self, token: str) -> str:
-        return self._run('--new-token', '--token', token)
+    def log_in_with_sso_answer(self, _address: str, answer: str) -> Login:
+        return self._log_in('--sso', prepare=f'import builtins\nbuiltins.input = lambda *_: {answer!r}\n')
+
+    def log_in_with_token(self, _address: str, token: str) -> Login:
+        return self._log_in('--token', token)
 
     def _lists_offered_by_the_wizard(self, number_of_the_course: int = 0) -> list[list[str]]:
         "In their order: the courses, and the sections of the course with this number, counted from 1."
@@ -115,7 +136,7 @@ class CommandLine(Way):
             'Cutie.prompt_yes_or_no = lambda question, **_: "individual sections" in question\n'
             'builtins.input = lambda *_: ""\n'
         )
-        output = self._run('--config', prepare=shown_by)
+        output = self._run('--config', prepare=shown_by).stdout
         return [json.loads(line.removeprefix('OFFERED ')) for line in output.splitlines() if 'OFFERED ' in line]
 
     def names_of_courses(self) -> list[str]:
@@ -130,6 +151,8 @@ def _without_id(option: str) -> str:
 
 
 class Gui(InThisProcess):
+    name = 'gui'
+
     def __init__(self, folder: Path, caplog, capsys, monkeypatch, qtbot):
         super().__init__(folder, caplog, capsys, monkeypatch)
         self.qtbot = qtbot
@@ -140,35 +163,40 @@ class Gui(InThisProcess):
         self.qtbot.addWidget(widget)
         return widget
 
-    def _login_page(self):
+    def _log_in(self, address: str, fill_in_and_start: Callable) -> Login:
         from moodle_dl.gui.pages.login_page import LoginPage
 
-        return self._show(LoginPage)
-
-    def _output_of(self, page) -> str:
+        page = self._show(LoginPage)
+        page.url_input.setText(address)
+        successes = []
+        page.login_successful.connect(lambda: successes.append(True))
+        fill_in_and_start(page)
         self.qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
-        messages = (page.address_status, page.normal_status, page.sso_status, page.token_status, page.browser_message)
-        return self._output() + '\n'.join(message.text() for message in messages)
+        messages = (page.address_status, page.normal_status, page.sso_status, page.token_status)
+        return Login(bool(successes), self._output() + '\n'.join(message.text() for message in messages))
 
-    def log_in_with_password(self, username: str, password: str) -> str:
-        page = self._login_page()
-        page.username_input.setText(username)
-        page.password_input.setText(password)
-        page.login_btn.click()
-        return self._output_of(page)
+    def log_in_with_password(self, address: str, username: str, password: str) -> Login:
+        def fill_in_and_start(page):
+            page.username_input.setText(username)
+            page.password_input.setText(password)
+            page.login_btn.click()
 
-    def log_in_with_sso_answer(self, address: str) -> str:
-        page = self._login_page()
-        page._sso_moodle_url = page._read_address()
-        page._on_sso_token_received(address)
-        return self._output_of(page)
+        return self._log_in(address, fill_in_and_start)
 
-    def log_in_with_token(self, token: str) -> str:
-        page = self._login_page()
-        page.login_methods['token'].radio.click()
-        page.token_input.setText(token)
-        page.token_login_btn.click()
-        return self._output_of(page)
+    def log_in_with_sso_answer(self, address: str, answer: str) -> Login:
+        def answer_like_the_browser(page):
+            page._sso_moodle_url = page._read_address()
+            page._on_sso_token_received(answer)
+
+        return self._log_in(address, answer_like_the_browser)
+
+    def log_in_with_token(self, address: str, token: str) -> Login:
+        def fill_in_and_start(page):
+            page.login_methods['token'].radio.click()
+            page.token_input.setText(token)
+            page.token_login_btn.click()
+
+        return self._log_in(address, fill_in_and_start)
 
     def names_of_courses(self) -> list[str]:
         from moodle_dl.gui.pages.config_page import ConfigPage
