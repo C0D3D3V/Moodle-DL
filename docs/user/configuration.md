@@ -34,7 +34,7 @@ later. The settings contain passwords and tokens, so delete the data of a channe
 
 - In the GUI use the buttons **Pause**, **Turn on** and **Delete data...**.
 - The wizard (`moodle-dl -ct`, `-cm` and so on) says that a channel is paused and offers to turn it on again with its settings. If you set it up
-  anew, it is on. If you do not want the channel, the wizard asks whether to delete the settings or only pause it.
+  anew, it is on. If you do not want the channel, the wizard asks whether to delete the settings or only pause it. At the end it says what counts now.
 
 Courses have the name that you gave them (`overwrite_name_with`). Names of courses, files and people also stand in the subject of a mail and in
 the preview on a locked phone.
@@ -44,6 +44,9 @@ the preview on a locked phone.
 A typing mistake in `config.json` makes the whole file unreadable. The next time Moodle-DL saves settings, it first
 copies that file to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
 repair it and rename it back, or delete it.
+
+It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,
+`options_of_courses` or the settings of a channel must be an object.
 
 ## Settings that also exist as a command line flag
 

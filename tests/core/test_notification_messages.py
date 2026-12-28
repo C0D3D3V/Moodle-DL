@@ -1049,11 +1049,11 @@ def mails(monkeypatch):
         def __init__(self, *_args, **_kwargs):
             pass
 
-        def __enter__(self):
-            return self
+        def quit(self):
+            pass
 
-        def __exit__(self, *_args):
-            return False
+        def close(self):
+            pass
 
         def starttls(self, **_kwargs):
             pass

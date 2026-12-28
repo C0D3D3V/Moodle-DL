@@ -1,3 +1,4 @@
+import contextlib
 import json
 import logging
 import os
@@ -8,7 +9,7 @@ from http.cookiejar import LoadError
 from pathlib import Path
 from typing import Any
 
-from moodle_dl.censoring import register_secret
+from moodle_dl.censoring import register_secret, register_webhook
 from moodle_dl.config_migrations import move_flat_notification_keys
 from moodle_dl.language import (
     DEFAULT_LANGUAGE,
@@ -66,28 +67,43 @@ class ConfigHelper:
                     move_flat_notification_keys(whole_config)
                     self._whole_config = whole_config
                     self._is_file_unreadable = False
-                    self._register_secrets()
+                    self._register_secrets(whole_config)
             except (OSError, ValueError) as err_load:
                 self._is_file_unreadable = self.is_present()
                 raise ConfigHelper.NoConfigError(
                     f'Configuration could not be loaded from {self.config_path}\n{err_load!s}'
                 ) from err_load
 
-    def _save(self):
+    def _save(self, whole_config: dict):
+        "The options only change if they could be written, so that the program never shows what the file does not have."
         # TODO: Use dataclass and write that back to file, so that all options are always present
-        config_formatted = json.dumps(self._whole_config, indent=4)
-        # Saves the JSON object back to file
+        config_formatted = json.dumps(whole_config, indent=4).encode('utf-8')
         with self._lock:
+            self._register_secrets(whole_config)
             if self._is_file_unreadable:
-                self._keep_copy_of_unreadable_file()
-            with os.fdopen(
-                os.open(self.config_path, flags=os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode=0o600),
-                mode='w',
-                encoding='utf-8',
-            ) as config_file:
-                config_file.write(config_formatted)
+                self._keep_copy_of_the_file()
+            content_before = Path(self.config_path).read_bytes() if self.is_present() else None
+            try:
+                self._write(config_formatted)
+            except OSError:
+                # For example because the disk is full. The place of the old content is free again.
+                if content_before is not None:
+                    with contextlib.suppress(OSError):
+                        self._write(content_before)
+                raise
+            self._whole_config = whole_config
 
-    def _keep_copy_of_unreadable_file(self):
+    def _write(self, content: bytes):
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+        with os.fdopen(os.open(self.config_path, flags=flags, mode=0o600), mode='wb') as config_file:
+            config_file.write(content)
+
+    def _keep_copy_before_replacing(self, *values: Any):
+        "For values that must be objects. Nobody can say what a damaged one contains, so it is never just overwritten."
+        if any(value and not isinstance(value, dict) for value in values):
+            self._keep_copy_of_the_file()
+
+    def _keep_copy_of_the_file(self):
         copy_path = Path(self.config_path + '.broken')
         number = 1
         while copy_path.exists():
@@ -95,7 +111,7 @@ class ConfigHelper:
             copy_path = Path(f'{self.config_path}.broken{number}')
         shutil.copy2(self.config_path, copy_path)
         self._is_file_unreadable = False
-        logging.warning('The unreadable configuration was kept as %s', copy_path)
+        logging.warning('The damaged configuration was kept as %s', copy_path)
 
     def get_property(self, key: str) -> any:
         # return a property if configured
@@ -114,30 +130,30 @@ class ConfigHelper:
     def set_property(self, key: str, value: any):
         # sets a property in the JSON object
         with self._lock:
-            self._whole_config.update({key: value})
-            self._register_secrets()
-            self._save()
+            if isinstance(value, dict):
+                self._keep_copy_before_replacing(self.get_property_or(key))
+            self._save({**self._whole_config, key: value})
 
-    def _register_secrets(self):
+    @staticmethod
+    def _register_secrets(whole_config: dict):
         "The address of every download contains the token, and error messages can show addresses."
         for key in ('token', 'privatetoken'):
-            register_secret(str(self._whole_config.get(key) or ''))
+            register_secret(str(whole_config.get(key) or ''))
         # Tokens and webhooks of the channels, also of the paused ones. Not their passwords: a password can be a normal
         # word, and replacing it everywhere would garble paths and texts. censor() finds it by the name of its field.
-        for settings in (*self._whole_config.values(), *self._paused_channels().values()):
+        paused = whole_config.get('paused_notifications')
+        for settings in (*whole_config.values(), *(paused.values() if isinstance(paused, dict) else ())):
             if not isinstance(settings, dict):
                 continue
             register_secret(str(settings.get('token') or ''))
             webhook_urls = settings.get('webhook_urls')
             for url in webhook_urls if isinstance(webhook_urls, list) else []:
-                register_secret(str(url or '').partition('://')[2].partition('/')[2].strip('/ '))
+                register_webhook(str(url or ''))
 
     def remove_property(self, key):
         # removes a property from the JSON object
         with self._lock:
-            self._whole_config.pop(key, None)
-            #                           ^ behavior if the key is not present
-            self._save()
+            self._save({name: value for name, value in self._whole_config.items() if name != key})
 
     # ---------------------------- GETTERS ------------------------------------
 
@@ -244,7 +260,7 @@ class ConfigHelper:
         # return a stored dictionary of options for courses
         options_of_courses = self.get_property_or('options_of_courses', {})
         if not isinstance(options_of_courses, dict):
-            logging.error('options_of_courses in config.json must be an object. It is ignored.')
+            self._report_once('options_of_courses in config.json must be an object. It is ignored.')
             return {}
         return options_of_courses
 
@@ -255,8 +271,10 @@ class ConfigHelper:
 
     def update_options_of_course(self, course_id: int, changes: dict):
         # keeps the options of the course that are not in changes, and the options of all other courses
-        options = {**self.get_options_of_course(course_id), **changes}
-        self.set_property('options_of_courses', {**self.get_options_of_courses(), str(course_id): options})
+        with self._lock:
+            self._keep_copy_before_replacing(self.get_options_of_courses().get(str(course_id)))
+            options = {**self.get_options_of_course(course_id), **changes}
+            self.set_property('options_of_courses', {**self.get_options_of_courses(), str(course_id): options})
 
     def get_name_of_course(self, course_id: int, fullname: str) -> str:
         # return the name the user gave the course, or else its name on Moodle
@@ -348,15 +366,19 @@ class ConfigHelper:
         # return the settings of a notification channel, empty if the channel is not configured
         channel_config = self.get_property_or(channel) or {}
         if not isinstance(channel_config, dict):
-            logging.error('%s in config.json must be an object. It is ignored.', channel)
+            self._report_once(f'{channel} in config.json must be an object. It is ignored.')
             return {}
         return channel_config
+
+    def get_saved_notification_config(self, channel: str) -> dict:
+        # return the settings of a channel, also if it is paused
+        return self.get_notification_config(channel) or self.get_paused_notification_config(channel)
 
     def update_notification_config(self, channel: str, settings: dict):
         # keeps the keys of the channel that are not in settings, and a paused channel stays paused
         with self._lock:
             if paused := self.get_paused_notification_config(channel):
-                self._set_paused_channels({**self._paused_channels(), channel: {**paused, **settings}})
+                self._save_channel(channel, None, {**paused, **settings})
             else:
                 self.set_property(channel, {**self.get_notification_config(channel), **settings})
 
@@ -371,36 +393,44 @@ class ConfigHelper:
         # Its settings move to a place where no service looks for them, so older versions send nothing there either.
         with self._lock:
             if settings := self.get_notification_config(channel):
-                self._whole_config.pop(channel)
-                self._set_paused_channels({**self._paused_channels(), channel: settings})
+                self._save_channel(channel, None, settings)
 
     def resume_notifications(self, channel: str):
         with self._lock:
             if settings := self.get_paused_notification_config(channel):
-                self._whole_config[channel] = settings
-                self._forget_paused_channel(channel)
+                self._save_channel(channel, settings, None)
 
     def delete_notification_config(self, channel: str):
         # deletes the settings of a channel, also if it is paused
         with self._lock:
-            self._whole_config.pop(channel, None)
-            self._forget_paused_channel(channel)
+            self._save_channel(channel, None, None)
+
+    def _save_channel(self, channel: str, settings: dict | None, paused_settings: dict | None):
+        # Both places in one write, so that the settings are never missing in the file.
+        whole_config = {name: value for name, value in self._whole_config.items() if name != channel}
+        if settings is not None:
+            whole_config[channel] = settings
+        paused = {name: value for name, value in self._paused_channels().items() if name != channel}
+        if paused_settings is not None:
+            self._keep_copy_before_replacing(
+                self.get_property_or('paused_notifications'), self._paused_channels().get(channel)
+            )
+            paused[channel] = paused_settings
+        if paused:
+            whole_config['paused_notifications'] = paused
+        elif not self.has_damaged_paused_channels():
+            whole_config.pop('paused_notifications', None)
+        self._save(whole_config)
+
+    def has_damaged_paused_channels(self) -> bool:
+        paused = self.get_property_or('paused_notifications')
+        return bool(paused) and not isinstance(paused, dict)
 
     def _paused_channels(self) -> dict:
-        paused = self.get_property_or('paused_notifications') or {}
-        if not isinstance(paused, dict):
+        if self.has_damaged_paused_channels():
             self._report_once('paused_notifications in config.json must be an object. It is ignored.')
             return {}
-        return paused
-
-    def _forget_paused_channel(self, channel: str):
-        self._set_paused_channels({name: value for name, value in self._paused_channels().items() if name != channel})
-
-    def _set_paused_channels(self, paused: dict):
-        if paused:
-            self.set_property('paused_notifications', paused)
-        else:
-            self.remove_property('paused_notifications')
+        return self.get_property_or('paused_notifications') or {}
 
     def _report_once(self, problem: str):
         # Every channel asks for the same options.

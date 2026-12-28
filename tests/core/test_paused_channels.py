@@ -56,8 +56,8 @@ def test_pausing_and_resuming_write_the_file_once(load_config, workdir, monkeypa
     written = []
     save = ConfigHelper._save
 
-    def save_and_look(self):
-        save(self)
+    def save_and_look(self, whole_config):
+        save(self, whole_config)
         written.append(saved_config(workdir))
 
     monkeypatch.setattr(ConfigHelper, '_save', save_and_look)
@@ -120,6 +120,53 @@ def test_a_damaged_list_is_reported_once_and_without_its_content(load_config, ca
     assert 'secret text' not in caplog.text
 
 
+@pytest.mark.parametrize('damaged', [[{'telegram': TELEGRAM}], '{"telegram": {}}', 5])
+def test_a_damaged_list_of_paused_channels_is_never_lost(load_config, workdir, damaged):
+    config = load_config(paused_notifications=damaged, ntfy={'topic': 'moodle'}, discord={'webhook_urls': ['a']})
+
+    config.delete_notification_config('discord')
+    after_deleting = saved_config(workdir)
+    config.pause_notifications('ntfy')
+
+    assert after_deleting == {'paused_notifications': damaged, 'ntfy': {'topic': 'moodle'}}
+    assert saved_config(workdir) == {'paused_notifications': {'ntfy': {'topic': 'moodle'}}}
+    assert json.loads((workdir / 'config.json.broken').read_text(encoding='utf-8')) == after_deleting
+
+
+def test_damaged_settings_of_one_channel_are_kept_before_they_are_replaced(load_config, workdir):
+    config = load_config(paused_notifications={'telegram': 'text'}, telegram=TELEGRAM, ntfy=['topic'])
+
+    config.pause_notifications('telegram')
+    config.update_notification_config('ntfy', {'topic': 'moodle'})
+
+    first, second = (
+        (workdir / name).read_text(encoding='utf-8') for name in ('config.json.broken', 'config.json.broken2')
+    )
+    assert json.loads(first)['paused_notifications'] == {'telegram': 'text'}
+    assert json.loads(second)['ntfy'] == ['topic']
+
+
+def test_a_readable_file_gets_no_copy(load_config, workdir):
+    config = load_config(telegram=TELEGRAM)
+
+    config.pause_notifications('telegram')
+    config.update_notification_config('telegram', {'chat_id': '43'})
+    config.resume_notifications('telegram')
+    config.delete_notification_config('telegram')
+
+    assert [path.name for path in workdir.glob('config*')] == ['config.json']
+
+
+def test_damaged_settings_of_a_channel_are_reported_once(load_config, caplog):
+    config = load_config(telegram='text')
+
+    with caplog.at_level(logging.ERROR):
+        for _ in range(3):
+            get_channel_state(config, 'telegram')
+
+    assert caplog.text.count('telegram in config.json must be an object') == 1
+
+
 @pytest.mark.parametrize('place', ['telegram', 'paused_notifications'])
 def test_incomplete_settings_count_as_off(load_config, place):
     incomplete = {'token': '1:fake'}
@@ -133,12 +180,12 @@ def test_tokens_and_webhooks_of_every_saved_channel_are_censored(load_config, is
     number = '1' if is_paused else '2'
     channels = {
         'telegram': {'token': f'{number}:telegramtoken', 'chat_id': '42'},
-        'discord': {'webhook_urls': [f'https://discord.invalid/api/webhooks/{number}/hooksecret', None]},
+        'discord': {'webhook_urls': [f'https://discord.invalid/api/webhooks/{number}/hooksecret?thread_id=5#a', None]},
     }
 
     load_config(**({'paused_notifications': channels} if is_paused else channels))
 
-    text = censor(f'{number}:telegramtoken api/webhooks/{number}/hooksecret')
+    text = censor(f'{number}:telegramtoken https://discord.invalid/api/webhooks/{number}/hooksecret')
     assert 'secret' not in text
     assert 'telegramtoken' not in text
 
@@ -177,15 +224,15 @@ def answer(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ('answers', 'expected'),
+    ('answers', 'expected', 'last_line'),
     [
-        ([True], {'telegram': TELEGRAM}),
-        ([False, False, False], {'paused_notifications': {'telegram': TELEGRAM}}),
-        ([False, False, True], {}),
+        ([True], {'telegram': TELEGRAM}, 'Telegram is on again.'),
+        ([False, False, False], {'paused_notifications': {'telegram': TELEGRAM}}, 'Telegram is paused.'),
+        ([False, False, True], {}, 'The settings are deleted. Telegram is off.'),
     ],
     ids=['turn on again', 'leave paused', 'delete'],
 )
-def test_the_wizard_offers_a_paused_channel_again(load_config, workdir, answer, capsys, answers, expected):
+def test_the_wizard_offers_a_paused_channel_again(load_config, workdir, answer, capsys, answers, expected, last_line):
     config = load_config(paused_notifications={'telegram': TELEGRAM})
     questions = answer(*answers)
 
@@ -193,19 +240,39 @@ def test_the_wizard_offers_a_paused_channel_again(load_config, workdir, answer, 
 
     assert saved_config(workdir) == expected
     assert len(questions) == len(answers)
-    assert 'Notifications via Telegram are paused' in capsys.readouterr().out
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith('Notifications via Telegram are paused.')
+    assert lines[-1].startswith(last_line)
 
 
 @pytest.mark.parametrize(
     ('is_deleted', 'expected'), [(False, {'paused_notifications': {'telegram': TELEGRAM}}), (True, {})]
 )
-def test_the_wizard_asks_before_it_deletes_the_settings(load_config, workdir, answer, is_deleted, expected):
+def test_the_wizard_asks_before_it_deletes_the_settings(load_config, workdir, answer, capsys, is_deleted, expected):
     config = load_config(telegram=TELEGRAM)
     answer(False, is_deleted)
 
     NotificationsWizard(config, config.opts).interactively_configure_telegram()
 
     assert saved_config(workdir) == expected
+    assert ('Telegram is off.' if is_deleted else 'Telegram is paused.') in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('is_paused', [False, True], ids=['on', 'paused'])
+@pytest.mark.parametrize('is_deleted', [False, True], ids=['keep', 'delete'])
+def test_the_wizard_neither_pauses_nor_turns_on_incomplete_settings(
+    load_config, workdir, answer, capsys, is_paused, is_deleted
+):
+    incomplete = {'telegram': {'token': '1:fake'}}
+    before = {'paused_notifications': incomplete} if is_paused else incomplete
+    config = load_config(**before)
+    questions = answer(False, is_deleted)
+
+    NotificationsWizard(config, config.opts).interactively_configure_telegram()
+
+    assert saved_config(workdir) == ({} if is_deleted else before)
+    assert 'not complete' in questions[1]
+    assert capsys.readouterr().out.endswith('Telegram is off.\n')
 
 
 def test_setting_up_a_paused_channel_in_the_wizard_turns_it_on(load_config, workdir, answer, monkeypatch):

@@ -3,7 +3,7 @@ from getpass import getpass
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.language import language_of_environment
-from moodle_dl.notifications import send_test_message
+from moodle_dl.notifications import ChannelState, get_channel_state, send_test_message
 from moodle_dl.notifications.telegram.telegram_shooter import RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import Cutie
@@ -27,20 +27,32 @@ class NotificationsWizard:
 
     def _shall_set_up(self, channel: str, name: str) -> bool:
         "Asks whether the channel is wanted. @return: False if there is nothing to type in."
-        paused = self.config.get_paused_notification_config(channel)
-        if paused:
+        state = get_channel_state(self.config, channel)
+        if state == ChannelState.PAUSED:
             print(f'Notifications via {name} are paused. Your settings are kept.')
             if Cutie.prompt_yes_or_no('Do you want to turn them on again with these settings?'):
                 self.config.resume_notifications(channel)
+                print(f'{name} is on again. What was new during the pause is not sent later.')
                 return False
         if Cutie.prompt_yes_or_no(f'Do you want to activate Notifications via {name}?'):
             return True
-        if paused or self.config.get_notification_config(channel):
-            if Cutie.prompt_yes_or_no('Do you want to delete the settings? If not, they are only paused.'):
-                self.config.delete_notification_config(channel)
-            else:
-                self.config.pause_notifications(channel)
+        if self.config.get_saved_notification_config(channel):
+            self._delete_or_pause(channel, name, state)
         return False
+
+    def _delete_or_pause(self, channel: str, name: str, state: ChannelState) -> None:
+        if state == ChannelState.OFF:
+            question = 'The saved settings are not complete, so nothing is sent there. Do you want to delete them?'
+        else:
+            question = 'Do you want to delete the settings? If not, they are only paused.'
+        if Cutie.prompt_yes_or_no(question):
+            self.config.delete_notification_config(channel)
+            print(f'The settings are deleted. {name} is off.')
+        elif state == ChannelState.OFF:
+            print(f'The settings are kept. {name} is off.')
+        else:
+            self.config.pause_notifications(channel)
+            print(f'{name} is paused. It sends no messages and no error reports. Your settings are kept.')
 
     def _is_test_message_delivered(self, channel: str, channel_config: dict) -> bool:
         print('Sending a test message...')
