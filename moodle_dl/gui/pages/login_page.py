@@ -29,6 +29,7 @@ from moodle_dl.types import MoodleURL
 # This replaces the broken QWebEngineUrlSchemeHandler approach. Qt's URL
 # parser strips token data from custom-scheme URLs, but
 # acceptNavigationRequest() receives the QUrl before scheme-specific parsing.
+# No address, title or part of one may be logged here: the answer of the login holds the tokens in base64.
 try:
     from PySide6.QtWebEngineCore import QWebEnginePage as _QWebEnginePage
     from PySide6.QtWebEngineCore import (
@@ -67,16 +68,6 @@ try:
             except Exception:
                 pass
 
-        # Log diagnostics for debugging
-        logging.warning(
-            'SSO URL extraction failed. isValid=%s path=%r authority=%r host=%r query=%r encoded=%r',
-            url.isValid(),
-            url.path(),
-            url.authority(),
-            url.host(),
-            url.query(),
-            bytes(url.toEncoded()).decode('utf-8', errors='ignore') if url.toEncoded() else '',
-        )
         return None
 
     class _SSOInterceptPage(_QWebEnginePage):
@@ -85,21 +76,15 @@ try:
         token_received = Signal(str)
 
         def acceptNavigationRequest(self, url, nav_type, is_main_frame):
-            url_string = url.toString()
-            logging.debug(
-                'Navigation request: type=%s scheme=%s url=%s',
-                nav_type,
-                url.scheme(),
-                url_string[:120] if url_string else '<empty>',
-            )
+            logging.debug('Navigation request: type=%s scheme=%s', nav_type, url.scheme())
             if url.scheme() == 'moodledl':
                 extracted = _extract_sso_url(url)
                 if extracted:
-                    logging.info('SSO callback intercepted (nav): %s...', extracted[:80])
+                    logging.info('SSO answer received through the navigation')
                     self.token_received.emit(extracted)
                     return False  # Block navigation, token captured
                 # Extraction failed, let navigation proceed to scheme handler
-                logging.info('SSO nav intercept: URL empty, deferring to scheme handler')
+                logging.info('SSO navigation without a readable address, deferring to scheme handler')
                 return True
             return super().acceptNavigationRequest(url, nav_type, is_main_frame)
 
@@ -112,12 +97,12 @@ try:
             url = request.requestUrl()
             extracted = _extract_sso_url(url)
             if extracted:
-                logging.info('SSO scheme handler got request: %s...', extracted[:80])
+                logging.info('SSO answer received through the scheme handler')
                 self.token_received.emit(extracted)
                 request.fail(QWebEngineUrlRequestJob.Error.RequestDenied)
                 return
             # QUrl extraction failed, serve HTML that reports URL via JavaScript
-            logging.info('SSO scheme handler: QUrl empty, serving JS title probe')
+            logging.info('SSO scheme handler without a readable address, serving JS title probe')
             html = (
                 b'<html><head><script>'
                 b'document.title = window.location.href;'
@@ -535,7 +520,7 @@ class LoginPage(QWidget):
             f'{moodle_url.url_base}admin/tool/mobile/launch.php'
             f'?service=moodle_mobile_app&passport={passport}&urlscheme=moodledl'
         )
-        logging.debug('SSO launch URL: %s', sso_url)
+        logging.debug('Opening the SSO login of %s', moodle_url.url_base)
 
         self.sso_open_btn.setEnabled(False)
         self.sso_open_btn.setText(self.tr('Opening...'))
@@ -587,7 +572,7 @@ class LoginPage(QWidget):
     def _on_sso_title_changed(self, title: str) -> None:
         """Check page title for SSO token data."""
         if title and 'token=' in title:
-            logging.info('SSO token captured via titleChanged: %s...', title[:80])
+            logging.info('SSO answer received through the page title')
             self._on_sso_token_received(title)
 
     def _on_js_location_result(self, href) -> None:
@@ -596,7 +581,7 @@ class LoginPage(QWidget):
             return
         href = str(href)
         if 'token=' in href:
-            logging.info('SSO token captured via runJavaScript: %s...', href[:80])
+            logging.info('SSO answer received through JavaScript')
             self._on_sso_token_received(href)
 
     def _on_sso_token_received(self, callback_url: str) -> None:
@@ -604,9 +589,7 @@ class LoginPage(QWidget):
         if self._sso_token_received:
             return
         if not callback_url or 'token=' not in callback_url:
-            logging.warning(
-                'SSO token signal received but no token= in URL: %r', callback_url[:120] if callback_url else ''
-            )
+            logging.warning('SSO answer received, but it contains no token')
             return
         self._sso_token_received = True
         self.browser_message.show_text(self.tr('Logged in. Moodle-DL checks the answer...'), 'info')

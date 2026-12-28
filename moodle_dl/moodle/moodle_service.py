@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlparse
 
 from moodle_dl.answer_store import AnswerStore
+from moodle_dl.censoring import register_secret
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
@@ -62,6 +63,7 @@ class MoodleService:
 
         if len(splitted) < 2:
             if is_base_64(address):
+                register_secret(address)
                 decoded = str(base64.b64decode(address))
             else:
                 logging.error(
@@ -70,6 +72,7 @@ class MoodleService:
                 )
                 return None
         else:
+            register_secret(splitted[1])
             decoded = str(base64.b64decode(splitted[1]))
 
         splitted = decoded.split(':::')
@@ -78,11 +81,13 @@ class MoodleService:
             return None
 
         token = re.sub(r'[^A-Za-z0-9]+', '', splitted[1])
+        register_secret(token)
 
         if len(splitted) < 3:
             return token, None
 
         secret_token = re.sub(r'[^A-Za-z0-9]+', '', splitted[2])
+        register_secret(secret_token)
         return (token, secret_token)
 
     def get_courses_list(self, core_handler: CoreHandler, user_id: int) -> list[Course]:

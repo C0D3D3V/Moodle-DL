@@ -2,6 +2,7 @@ import base64
 
 import pytest
 
+from moodle_dl.censoring import censor
 from moodle_dl.moodle.moodle_service import MoodleService
 
 
@@ -19,6 +20,15 @@ def test_extract_token_reads_token_and_private_token():
 
 def test_extract_token_without_private_token():
     assert MoodleService.extract_token(sso_callback('abc123')) == ('abc123', None)
+
+
+def test_tokens_of_an_sso_login_are_censored_as_soon_as_they_are_known():
+    token, private_token = 'tokenofthelogin0123', 'privatetokenofthelogin4567'
+    callback = sso_callback(token, private_token)
+
+    MoodleService.extract_token(callback)
+
+    assert censor(f'{callback} {token} {private_token}') == 'moodledl://token=[censored] [censored] [censored]'
 
 
 def test_extract_token_rejects_a_bare_word():

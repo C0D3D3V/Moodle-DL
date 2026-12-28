@@ -281,7 +281,7 @@ class RequestHelper:
             with open(self.log_responses_to, 'a', encoding='utf-8') as response_log_file:
                 response_log_file.write(f'URL: {url}\n')
                 response_log_file.write(f'Function: {function}\n\n')
-                response_log_file.write(f'Data: {data}\n\n')
+                response_log_file.write(f'Data: {self._without_secrets(data)}\n\n')
                 response_log_file.write(json.dumps(json_result, indent=4, ensure_ascii=False))
                 response_log_file.write('\n\n\n')
 
@@ -372,13 +372,15 @@ class RequestHelper:
         self.check_json_for_moodle_error(resp_json, url, data)
         return resp_json
 
+    @staticmethod
+    def _without_secrets(data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        secret_keys = ('privatetoken', 'password', 'wstoken', 'key')
+        return {key: 'censored' if key in secret_keys else value for key, value in data.items()}
+
     def log_failed_request(self, url: str, data: dict):
-        if data is not None and isinstance(data, dict):
-            data = data.copy()
-            for censor in ['privatetoken', 'password', 'wstoken', 'key']:
-                if censor in data:
-                    data[censor] = 'censored'
-        logging.debug('Details about the failed request:\nURL: %s\nBody: %s', url, data)
+        logging.debug('Details about the failed request:\nURL: %s\nBody: %s', url, self._without_secrets(data))
 
     def check_json_for_moodle_error(self, resp_json: dict, url: str, data: dict):
         # Check for known errors

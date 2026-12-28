@@ -266,6 +266,18 @@ def test_token_is_in_no_failure_message_and_no_log(workdir, fake_moodle, httpser
     assert TOKEN not in log.getvalue()
 
 
+def test_recorded_answers_do_not_hold_the_token(configured, fake_moodle, workdir):
+    add_lecture_course(fake_moodle)
+    config, opts = configured
+    opts.log_responses = True
+
+    sync(config, opts)
+
+    recorded = (workdir / 'responses.log').read_text(encoding='utf-8')
+    assert 'core_course_get_contents' in recorded
+    assert TOKEN not in recorded
+
+
 def test_new_token_is_censored_as_soon_as_it_is_saved(configured):
     config, _ = configured
 
