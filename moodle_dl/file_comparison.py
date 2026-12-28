@@ -99,19 +99,19 @@ class _MovedFiles:
         self._arrived = list(arrived_files)
 
         # The address on Moodle stays when an activity moves to another section or the section gets a new name.
-        self._match(lambda file: _with_address(file, file.module_id, file.content_filepath, file.content_filename))
+        self._match(lambda file: _with_address(file, file.activity_key, file.content_filepath, file.content_filename))
         self._match(_key_of_generated_page)
 
         # A stored file that Moodle did not list is probably not gone. So a file that is only similar is another one.
         self._gone = [file for file in self._gone if not is_unread(file)]
 
         self._match(_address_key_if_gone_for_sure)
-        self._match(lambda file: _key(file.module_id, file.content_filepath, file.content_filename))
+        self._match(lambda file: _key(file.activity_key, file.content_filepath, file.content_filename))
 
         # Everything below is only a similar file, so there must be no choice.
         self._match(lambda file: _content_key(file, file.content_filepath, file.content_filename), only_if_unique=True)
         self._match(lambda file: _content_key(file, file.content_filename), only_if_unique=True)
-        self._match(lambda file: _content_key(file, file.module_id), only_if_unique=True)
+        self._match(lambda file: _content_key(file, file.activity_key), only_if_unique=True)
 
         # Moodle can list a file twice.
         self._places = {self._place(file) for file in self._new_place_of.values()}
@@ -225,7 +225,7 @@ def _with_address(file: File, *values) -> tuple[str, ...] | None:
 def _key_of_generated_page(file: File) -> tuple[str, ...] | None:
     if file.content_type != 'html':
         return None
-    return _key(file.module_id, file.content_filepath, file.content_filename)
+    return _key(file.activity_key, file.content_filepath, file.content_filename)
 
 
 def _address_key_if_gone_for_sure(file: File) -> tuple[str, ...] | None:
@@ -291,7 +291,7 @@ def files_have_same_path(current_file: File, stored_file: File) -> bool:
     # Returns True if the files have the same path attributes
 
     if (
-        current_file.module_id == stored_file.module_id
+        current_file.activity_key == stored_file.activity_key
         and current_file.section_name == stored_file.section_name
         and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
         and _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
@@ -351,12 +351,12 @@ def take_over_stored_versions(stored_files: list[File], current_files: list[File
     names_of_kept_activities = set()
     stored_files_of: dict[tuple, list[File]] = {}
     for stored_file in stored_files:
-        stored_files_of.setdefault((stored_file.module_id, stored_file.content_type), []).append(stored_file)
+        stored_files_of.setdefault((stored_file.activity_key, stored_file.content_type), []).append(stored_file)
 
     for current_file in current_files:
         if not current_file.lacks_parts and not current_file.ignores_time:
             continue
-        for stored_file in stored_files_of.get((current_file.module_id, current_file.content_type), []):
+        for stored_file in stored_files_of.get((current_file.activity_key, current_file.content_type), []):
             if not (
                 files_have_same_type(current_file, stored_file)
                 and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
@@ -415,5 +415,8 @@ def can_be_listed_only_once(file: File) -> bool:
 
 
 def ignore_deleted(file: File) -> bool:
-    "Whether a file that Moodle does not list can still exist there"
-    return can_be_listed_only_once(file)
+    """
+    Whether a file that Moodle does not list can still exist there. It can if the entry has the instance id, because
+    Moodle lists it with the course module id now.
+    """
+    return file.has_instance_id or can_be_listed_only_once(file)

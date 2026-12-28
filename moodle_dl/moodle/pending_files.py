@@ -96,7 +96,17 @@ class _ListedFiles:
 
     def take(self, course_id: int, noted_file: File) -> File | None:
         files = self._files_of_key.get((course_id, *_key(noted_file)), [])
-        return files.pop(0) if files else None
+        for position, file in enumerate(files):
+            if _are_of_same_activity(file, noted_file):
+                return files.pop(position)
+        return None
+
+
+def _are_of_same_activity(file: File, noted_file: File) -> bool:
+    if noted_file.has_instance_id:
+        # Moodle lists the file with the course module id now, so only the type and the name of the activity are left.
+        return (file.module_modname, file.module_name) == (noted_file.module_modname, noted_file.module_name)
+    return file.activity_key == noted_file.activity_key
 
 
 def _is_wanted(file: File, config: ConfigHelper) -> bool:
@@ -111,15 +121,17 @@ def _key(file: File) -> tuple[str, ...]:
 
 
 def _identify(file: File) -> tuple:
+    # The intro of a forum can show the picture of a post, and a filter can drop it there.
+    kind = (file.content_type, file.has_optional_text)
     moodle_file = parse_pluginfile_url(file.content_fileurl)
     if moodle_file is not None and file.content_type != 'description-url':
         # Without the site, because its address can change, and without the folder, because it contains the subject of
         # a discussion.
-        return (file.module_id, file.content_type, moodle_file.path)
+        return (*kind, moodle_file.path)
     post_id = parse_post_id(file.content_filename) if file.module_modname == 'forum' else None
     if file.content_type == 'description' and post_id is not None:
-        return (file.module_id, file.content_type, post_id)
+        return (*kind, post_id)
     if file.content_type == 'description' and file.content_fileurl:
-        return (file.module_id, file.content_type, file.content_fileurl)
+        return (*kind, file.content_fileurl)
     # Several posts can have the same link.
-    return (file.module_id, file.content_type, file.content_fileurl, file.content_filepath, file.content_filename)
+    return (*kind, file.content_fileurl, file.content_filepath, file.content_filename)

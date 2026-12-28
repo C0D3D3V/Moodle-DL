@@ -11,7 +11,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
 from moodle_dl.moodle.mods import MoodleMod
-from moodle_dl.types import Course, File
+from moodle_dl.types import Course, File, is_off_course_page_excluded
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import run_with_final_message
 
@@ -183,12 +183,15 @@ class ForumMod(MoodleMod):
     def _is_in_excluded_section(self, course_id: int, module_id: int, core_contents: dict[int, list[dict]]) -> bool:
         "MoodleService.filter_courses() would drop its posts, so they would be asked for in each sync."
         excluded_ids = self.config.get_excluded_sections(course_id)
-        return any(
-            section.get('id', 0) in excluded_ids
+        section_ids = [
+            section.get('id', 0)
             for section in core_contents.get(course_id, [])
             for module in section.get('modules', [])
             if module.get('id', 0) == module_id
-        )
+        ]
+        if not section_ids:
+            return is_off_course_page_excluded(excluded_ids)
+        return any(section_id in excluded_ids for section_id in section_ids)
 
     async def add_forum_posts(self, forums: dict[int, dict[int, dict]]):
         """
@@ -249,9 +252,12 @@ class ForumMod(MoodleMod):
             yield PageOfDiscussions(new_discussions, is_full, server_time)
             page_num += 1
 
+    def _get_time_of_last_reading(self, forum: dict) -> int:
+        return self.saved_posts.get_time_of_last_reading(forum.get('_cmid', 0), _get_int(forum, 'id'))
+
     async def load_all_discussions(self, forum: dict):
         "Adds the posts of all discussions to the forum dict. An old discussion that is broken costs only itself."
-        time_of_last_reading = self.saved_posts.get_time_of_last_reading(forum.get('_cmid', 0))
+        time_of_last_reading = self._get_time_of_last_reading(forum)
         pages = [page async for page in self._iterate_pages_of_discussions(forum, discussions_per_page=100)]
         discussions = [discussion for page in pages for discussion in page.new_discussions]
         server_time = pages[0].server_time if pages else None
@@ -345,7 +351,7 @@ class ForumMod(MoodleMod):
         posts_of_others = await self._load_posts(other_discussions, partial(self._fetch_posts_unless_broken, forum))
         await self._remember_discussions(forum, posts_of_newest + posts_of_others, known_discussions)
 
-        time_of_last_reading = self.saved_posts.get_time_of_last_reading(module_id)
+        time_of_last_reading = self._get_time_of_last_reading(forum)
         for discussion, posts in posts_of_newest + posts_of_others:
             # Of an old discussion only what is missing: a saved post can have another name on Moodle by now.
             is_newer = discussion.time_modified > time_of_last_reading
@@ -364,8 +370,7 @@ class ForumMod(MoodleMod):
         list until another one was listed at this place before. All below it was listed then too.
         @return: Those at the top, before the first old one, and all others
         """
-        module_id = forum.get('_cmid', 0)
-        time_of_last_reading = self.saved_posts.get_time_of_last_reading(module_id)
+        time_of_last_reading = self._get_time_of_last_reading(forum)
         newest, others = [], []
         is_at_top = True
         async for page in self._iterate_pages_of_discussions(forum, DISCUSSIONS_PER_PAGE):
@@ -375,7 +380,7 @@ class ForumMod(MoodleMod):
                 is_at_top = is_at_top and is_newer
                 if is_at_top:
                     newest.append(discussion)
-                elif is_newer or self._lacks_posts(module_id, discussion, known_discussions):
+                elif is_newer or self._lacks_posts(forum, discussion, known_discussions):
                     others.append(discussion)
                 elif not discussion.is_kept_on_top and discussion.place_in_list <= time_of_last_reading:
                     is_end = True
@@ -384,7 +389,7 @@ class ForumMod(MoodleMod):
         return newest, others
 
     def _lacks_posts(
-        self, module_id: int, discussion: Discussion, known_discussions: Mapping[int, KnownDiscussion]
+        self, forum: dict, discussion: Discussion, known_discussions: Mapping[int, KnownDiscussion]
     ) -> bool:
         known = known_discussions.get(discussion.discussion_id)
         if known is not None:
@@ -392,7 +397,7 @@ class ForumMod(MoodleMod):
             return not (is_included and self.saved_posts.has_all(known.post_ids))
         # Its place, because a student sees a scheduled discussion later than it was written
         return discussion.place_in_list > self.saved_posts.get_known_time_of_discussion(
-            module_id, discussion.discussion_id
+            forum.get('_cmid', 0), _get_int(forum, 'id'), discussion.discussion_id
         )
 
     async def _load_posts(
