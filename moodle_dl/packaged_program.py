@@ -5,6 +5,8 @@ import sys
 
 _LIBRARY_PATHS = ('LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH')
 _SET_BY_QT_IN_A_PACKAGE = ('QT_PLUGIN_PATH', 'QML2_IMPORT_PATH')
+# Windows only asks whether the variable exists. The value tells it apart from one that the user has set.
+_IGNORE_CURRENT_FOLDER = ('NODEFAULTCURRENTDIRECTORYINEXEPATH', 'Moodle-DL')
 _SET_BY_APPIMAGE = ('APPDIR', 'APPIMAGE', 'ARGV0', 'OWD')
 
 
@@ -25,14 +27,17 @@ def path_of_program() -> str:
     return os.environ['APPIMAGE'] if _runs_as_appimage() else sys.executable
 
 
-def environment_for_other_programs() -> dict[str, str] | None:
+def environment_for_other_programs() -> dict[str, str]:
     """
-    @return: The environment without what the package has added for itself. With its libraries another program can fail.
-        None outside of a package, which means the unchanged environment for subprocess.
+    @return: The environment without what Moodle-DL and its package have added for themselves. With the libraries of the
+        package another program can fail.
     """
-    if not is_packaged():
-        return None
     environment = dict(os.environ)
+    name, value = _IGNORE_CURRENT_FOLDER
+    if environment.get(name) == value:
+        del environment[name]
+    if not is_packaged():
+        return environment
     for name in _LIBRARY_PATHS:
         # PyInstaller keeps the value of the user under the second name.
         original = environment.pop(f'{name}_ORIG', None)
@@ -62,8 +67,9 @@ def ignore_programs_in_current_folder() -> None:
     Windows starts a program that is given only by its name from the current folder before it looks into PATH. There a
     file of a course could have the name of a program that yt-dlp looks for.
     """
-    if is_packaged() and sys.platform == 'win32':
-        os.environ['NoDefaultCurrentDirectoryInExePath'] = '1'
+    if sys.platform == 'win32':
+        name, value = _IGNORE_CURRENT_FOLDER
+        os.environ.setdefault(name, value)
 
 
 def _runs_as_appimage() -> bool:

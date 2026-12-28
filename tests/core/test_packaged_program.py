@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 
@@ -12,6 +13,7 @@ from moodle_dl.packaged_program import (
 )
 from tests.core.test_external_program import run_program
 
+IGNORE_CURRENT_FOLDER = 'NODEFAULTCURRENTDIRECTORYINEXEPATH'
 PRINT_LIBRARY_PATH = 'import os; print("libraries:", os.environ.get("LD_LIBRARY_PATH"))'
 
 
@@ -33,9 +35,7 @@ def package(tmp_path, monkeypatch):
 def test_outside_of_a_package_nothing_changes(monkeypatch):
     monkeypatch.setenv('APPIMAGE', '/home/student/Terminal.AppImage')
 
-    ignore_programs_in_current_folder()
-
-    assert environment_for_other_programs() is None
+    assert environment_for_other_programs() == dict(os.environ)
     assert path_of_program() == os.path.abspath(sys.argv[0])
 
 
@@ -48,6 +48,7 @@ def test_other_programs_get_nothing_of_the_package(package, monkeypatch):
     environment = environment_for_other_programs()
 
     assert environment['PATH'] == '/usr/bin'
+    assert environment['PYINSTALLER_RESET_ENVIRONMENT'] == '1'
     assert environment['SOME_ADDRESS'] == 'https://example.org:443/a'
     assert environment.keys().isdisjoint({'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'QT_PLUGIN_PATH', 'APPDIR', 'APPIMAGE'})
     assert not [value for value in environment.values() if str(package) in value]
@@ -90,10 +91,27 @@ def test_variables_of_another_appimage_do_not_count(package, monkeypatch, tmp_pa
     assert environment_for_other_programs()['APPIMAGE'] == '/home/student/Terminal.AppImage'
 
 
-def test_package_on_windows_starts_nothing_from_the_current_folder(package, monkeypatch):
+@pytest.mark.skipif(sys.platform != 'win32', reason='Only Windows starts programs of the current folder')
+def test_windows_starts_nothing_from_the_current_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    shutil.copy(os.path.join(os.environ['SystemRoot'], 'System32', 'whoami.exe'), 'phantomjs.exe')
+    monkeypatch.delenv(IGNORE_CURRENT_FOLDER, raising=False)
+
+    assert subprocess.run(['phantomjs'], capture_output=True, check=False).returncode == 0
+    monkeypatch.setenv(IGNORE_CURRENT_FOLDER, 'replaced by the next line, and taken back after the test')
+    del os.environ[IGNORE_CURRENT_FOLDER]
+    ignore_programs_in_current_folder()
+    with pytest.raises(FileNotFoundError):
+        subprocess.run(['phantomjs'], capture_output=True, check=False)
+
+
+@pytest.mark.parametrize('of_user', [None, '1'])
+def test_other_programs_may_start_programs_of_their_folder(monkeypatch, of_user):
     monkeypatch.setattr(sys, 'platform', 'win32')
-    monkeypatch.setenv('NoDefaultCurrentDirectoryInExePath', '')
+    # An own copy, because the variable has to be gone after the test.
+    monkeypatch.setattr(os, 'environ', {IGNORE_CURRENT_FOLDER: of_user} if of_user else {})
 
     ignore_programs_in_current_folder()
 
-    assert os.environ['NoDefaultCurrentDirectoryInExePath']
+    assert os.environ[IGNORE_CURRENT_FOLDER]
+    assert environment_for_other_programs() == ({IGNORE_CURRENT_FOLDER: of_user} if of_user else {})

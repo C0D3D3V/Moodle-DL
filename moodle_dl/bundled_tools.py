@@ -2,14 +2,15 @@
 Finds ffmpeg, ffprobe and a JavaScript runtime for yt-dlp: first the place in yt_dlp_options of config.json, then the
 system, then the package.
 
-yt-dlp gets no bare name of a program. Windows and yt-dlp would look for it in the current folder first, which is
-usually the folder with the downloads.
+yt-dlp gets full paths, because on Windows it looks for a bare name in the current folder first, which is usually the
+folder with the downloads.
 """
 
+import logging
 import os
 import sys
 import sysconfig
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,45 +22,50 @@ _PROGRAM_OF_JS_RUNTIME = {'deno': 'deno', 'node': 'node', 'bun': 'bun', 'quickjs
 
 
 @dataclass(frozen=True)
-class FfmpegPrograms:
-    "Absolute paths, None for a program that was not found."
+class FfmpegChoice:
+    # The ffmpeg that yt-dlp starts, None if there is none
+    program: str | None
+    # For the option ffmpeg_location of yt-dlp
+    location: str | None
 
-    ffmpeg: str | None
-    ffprobe: str | None
+
+def find_ffmpeg(yt_dlp_options: Any) -> FfmpegChoice:
+    "@param yt_dlp_options: As in config.json"
+    configured = yt_dlp_options.get('ffmpeg_location') if isinstance(yt_dlp_options, dict) else None
+    if configured is not None:
+        return FfmpegChoice(configured, configured)
+    folders = _folders_in_path()
+    for folder in [*folders, *_included_folders()]:
+        if program := _program_in(folder, 'ffmpeg'):
+            needs_ffprobe_of_path = not _program_in(folder, 'ffprobe') and any(
+                _program_in(other_folder, 'ffprobe') for other_folder in folders
+            )
+            if needs_ffprobe_of_path and folder in folders and len(folders) == len(os.get_exec_path()):
+                # yt-dlp accepts only one folder. Without a place it finds both programs in PATH.
+                return FfmpegChoice(program, None)
+            return FfmpegChoice(program, program)
+    # An existing folder without ffmpeg. For a missing one yt-dlp would print a warning of its own.
+    return FfmpegChoice(None, _folder_without_programs())
 
 
-def find_ffmpeg() -> FfmpegPrograms:
-    "In PATH, then in the package. Prefers a folder with both programs, because yt-dlp accepts only one place."
-    folders = [*_folders_in_path(), *_included_folders()]
-    found = [FfmpegPrograms(_program_in(folder, 'ffmpeg'), _program_in(folder, 'ffprobe')) for folder in folders]
-    for programs in found:
-        if programs.ffmpeg and programs.ffprobe:
-            return programs
-    return FfmpegPrograms(
-        next((programs.ffmpeg for programs in found if programs.ffmpeg), None),
-        next((programs.ffprobe for programs in found if programs.ffprobe), None),
-    )
+def warn_about_ffmpeg_in_current_folder(choice: FfmpegChoice) -> None:
+    "Only Windows ever started programs from there."
+    unused = _program_in(os.getcwd(), 'ffmpeg') if _ON_WINDOWS else None
+    used = os.path.normcase(choice.program or '')
+    if unused and used not in (os.path.normcase(unused), os.path.normcase(os.getcwd())):
+        logging.warning(
+            '%s is not used, because files of a course could have this name too. If you want to use it, move it to a'
+            ' folder in PATH, or write its place as "ffmpeg_location" into yt_dlp_options of config.json',
+            unused,
+        )
 
 
 def with_paths_of_tools(ydl_options: dict[str, Any]) -> dict[str, Any]:
     "@return: The options with the places of the tools. A place that is already in the options stays."
     options = dict(ydl_options)
-    if options.get('ffmpeg_location') is None:
-        options['ffmpeg_location'] = _ffmpeg_location()
+    options['ffmpeg_location'] = find_ffmpeg(options).location
     options['js_runtimes'] = _js_runtimes(options.get('js_runtimes'))
     return options
-
-
-def _ffmpeg_location() -> str | None:
-    programs = find_ffmpeg()
-    if not programs.ffmpeg and not programs.ffprobe:
-        # An existing folder without ffmpeg. For a missing one yt-dlp would print a warning of its own.
-        return _folder_without_programs()
-    if programs.ffmpeg and programs.ffprobe and not _ON_WINDOWS:
-        if os.path.dirname(programs.ffmpeg) != os.path.dirname(programs.ffprobe):
-            # Then yt-dlp finds both in PATH. Only Windows would also look into the current folder.
-            return None
-    return programs.ffmpeg or programs.ffprobe
 
 
 def _js_runtimes(configured: Any) -> Any:
@@ -103,18 +109,9 @@ def _folder_without_programs() -> str:
     return sys._MEIPASS if is_packaged() else str(Path(__file__).parent)
 
 
-def _folders_in_path() -> Iterator[str]:
-    "Without the current folder."
-    for folder in os.get_exec_path():
-        if os.path.isabs(folder) and not _is_current_folder(folder):
-            yield folder
-
-
-def _is_current_folder(folder: str) -> bool:
-    try:
-        return os.path.samefile(folder, os.curdir)
-    except OSError:
-        return False
+def _folders_in_path() -> list[str]:
+    "Without empty and relative entries, which lead to the current folder."
+    return [folder for folder in os.get_exec_path() if os.path.isabs(folder)]
 
 
 def _program_in(folder: str, name: str, windows_extensions: Sequence[str] = ('.exe',)) -> str | None:

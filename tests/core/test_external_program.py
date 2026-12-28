@@ -1127,6 +1127,13 @@ def test_programs_that_cmd_runs_are_refused_on_windows(as_on_windows, monkeypatc
         ExternalProgram('tool %U', 'https://a.invalid/?a&calc', LOG)
 
 
+def test_bare_name_is_not_taken_from_the_current_folder_on_windows(as_on_windows, monkeypatch):
+    monkeypatch.setattr(external_program.shutil, 'which', lambda _program: os.path.join('.', 'tool.exe'))
+
+    with pytest.raises(ExternalProgramError, match="'tool' was not found"):
+        ExternalProgram('tool %U', 'https://a.invalid/', LOG)
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
 def test_link_to_cmd_is_refused_on_windows(as_on_windows, monkeypatch, tmp_path):
     (tmp_path / 'tool.exe').symlink_to(tmp_path / 'cmd.exe')

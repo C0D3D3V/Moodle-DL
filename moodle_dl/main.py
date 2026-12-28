@@ -172,6 +172,7 @@ def _without_values_of_options(message: str) -> str:
     if message.startswith(unknown_arguments):
         arguments = message.removeprefix(unknown_arguments).split()
         message = unknown_arguments + ' '.join(name if name.startswith('--') else '...' for name in arguments)
+    message = re.sub(r'(ignored explicit argument ).*', r'\1...', message)
     return re.sub(r'(--[\w-]+)=\S*', r'\1=...', message)
 
 
@@ -622,7 +623,7 @@ def _run_program(args=None):
             set_log_verbosity(opts)
         except ConfigHelper.NoConfigError as err_config:
             config_error = err_config
-    log_environment()
+    log_environment(config.get_yt_dlp_options())
 
     if opts.gui:
         if config_error is not None and config.is_present():

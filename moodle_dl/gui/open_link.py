@@ -4,25 +4,23 @@ import sys
 from PySide6.QtCore import QProcess, QProcessEnvironment, QUrl
 from PySide6.QtGui import QDesktopServices
 
-from moodle_dl.packaged_program import environment_for_other_programs
+from moodle_dl.packaged_program import environment_for_other_programs, is_packaged
 
 
-def open_link(url: str) -> bool:
+def open_link(url: str) -> None:
     """
     Use this and never QDesktopServices or setOpenExternalLinks(): on Linux they give the browser the environment of a
     package, and with the libraries in it the browser can fail.
     """
-    environment = environment_for_other_programs() if sys.platform.startswith('linux') else None
     opener = shutil.which('xdg-open')
-    if environment is None or opener is None:
-        return QDesktopServices.openUrl(QUrl(url))
+    if not is_packaged() or not sys.platform.startswith('linux') or opener is None:
+        QDesktopServices.openUrl(QUrl(url))
+        return
     process = QProcess()
     process.setProgram(opener)
     process.setArguments([url])
     clean_environment = QProcessEnvironment()
-    for name, value in environment.items():
+    for name, value in environment_for_other_programs().items():
         clean_environment.insert(name, value)
     process.setProcessEnvironment(clean_environment)
-    result = process.startDetached()
-    # Some versions of PySide6 return the process id too.
-    return result[0] if isinstance(result, tuple) else result
+    process.startDetached()

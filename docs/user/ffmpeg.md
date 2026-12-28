@@ -21,11 +21,10 @@ Install both programs, `ffmpeg` and `ffprobe`. These packages contain both:
    }
    ```
 
-2. The folders in the variable `PATH` of your system, where the packages above put it. If ffmpeg and ffprobe are in different folders on Windows,
-   only ffmpeg is used.
+2. The folders in the variable `PATH` of your system, where the packages above put it. The first ffmpeg wins.
 
 Moodle-DL never takes ffmpeg from the folder in which you start it, because that is usually the folder with your downloads. If your `ffmpeg.exe` is
-there, move it to a folder of its own and name that folder in `config.json`.
+there on Windows, the log names it. Move it to a folder of its own and name that folder in `config.json`.
 
 ## YouTube: a JavaScript runtime
 
@@ -33,7 +32,7 @@ YouTube hides some formats behind a small puzzle in JavaScript. Without a progra
 missing, and [yt-dlp says](https://github.com/yt-dlp/yt-dlp/wiki/EJS) that this will stop working one day.
 
 Install [deno](https://deno.com/), for example with `pip install deno`, `brew install deno` or `winget install DenoLand.Deno`. Moodle-DL finds it by
-itself. The scripts for the puzzle come with Moodle-DL.
+itself. The scripts for the puzzle come with Moodle-DL. The Docker image has ffmpeg, but no deno.
 
 If you want to use another runtime, name it in `yt_dlp_options`. `path` can be left out if the program is in `PATH`:
 

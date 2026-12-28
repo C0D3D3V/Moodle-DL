@@ -81,7 +81,7 @@ A new module below the front ends has to be put into two lists in `pyproject.tom
 program. A package has `ffmpeg`, `ffprobe` and `qjs` in the folder `tools` of `sys._MEIPASS`. For each tool the place in
 `yt_dlp_options` wins, then the system, then the package. Every program that Moodle-DL starts itself gets
 `environment_for_other_programs()`, and the GUI opens links only with `gui/open_link.py`, because the libraries of the
-package must not reach other programs. For the programs that yt-dlp starts, yt-dlp does the same.
+package must not reach other programs. For its own programs yt-dlp restores the library paths itself.
 
 **Without a console.** On Windows such a program has no `sys.stdout` and no `sys.stderr`. `main()` replaces them, and the
 log goes to `MoodleDL.log` in the chosen folder, or in the log folder of the user if that one can not be written. The

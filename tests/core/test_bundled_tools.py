@@ -6,12 +6,15 @@ import sys
 from pathlib import Path
 
 import pytest
+from pytest_httpserver import HTTPServer
 from yt_dlp.downloader.external import FFmpegFD
 from yt_dlp.postprocessor import FFmpegPostProcessor
 
 from moodle_dl import bundled_tools
-from moodle_dl.bundled_tools import find_ffmpeg, with_paths_of_tools
+from moodle_dl.bundled_tools import find_ffmpeg, warn_about_ffmpeg_in_current_folder, with_paths_of_tools
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL
+from tests.conftest import load_configured, sync
+from tests.fake_moodle import resource_module, section
 
 needs_shell = pytest.mark.skipif(sys.platform == 'win32', reason='The stand-ins for the programs are shell scripts')
 
@@ -48,44 +51,68 @@ def yt_dlp_with(options: dict) -> GuardedYoutubeDL:
 
 
 def test_ffmpeg_of_the_system_wins_over_the_included_one(tmp_path, package):
-    make_program(package / 'tools', 'ffmpeg')
+    included = make_program(package / 'tools', 'ffmpeg')
     make_program(package / 'tools', 'ffprobe')
-    included = find_ffmpeg()
-    of_system = make_program(tmp_path / 'system', 'ffmpeg'), make_program(tmp_path / 'system', 'ffprobe')
+    before = find_ffmpeg({})
+    of_system = make_program(tmp_path / 'system', 'ffmpeg')
 
-    programs = find_ffmpeg()
-
-    assert Path(included.ffmpeg).parent == package / 'tools'
-    assert (programs.ffmpeg, programs.ffprobe) == of_system
+    assert before.location == included
+    assert find_ffmpeg({}).location == of_system
 
 
-def test_configured_ffmpeg_wins_over_all_others(tmp_path, package):
-    make_program(package / 'tools', 'ffmpeg')
+@pytest.mark.parametrize('options', [{'ffmpeg_location': '/my programs/ffmpeg'}, {'ffmpeg_location': 'tools'}])
+def test_configured_ffmpeg_wins_and_stays_as_it_is(tmp_path, options):
     make_program(tmp_path / 'system', 'ffmpeg')
-    configured = make_program(tmp_path / 'my programs', 'ffmpeg')
 
-    assert with_paths_of_tools({'ffmpeg_location': configured})['ffmpeg_location'] == configured
+    choice = find_ffmpeg(options)
 
-
-def test_a_folder_with_both_programs_is_preferred(tmp_path, package):
-    make_program(tmp_path / 'system', 'ffmpeg')
-    pair = make_program(package / 'tools', 'ffmpeg'), make_program(package / 'tools', 'ffprobe')
-
-    programs = find_ffmpeg()
-
-    assert (programs.ffmpeg, programs.ffprobe) == pair
+    assert choice.program == choice.location == options['ffmpeg_location']
+    assert with_paths_of_tools(options)['ffmpeg_location'] == options['ffmpeg_location']
 
 
-def test_nothing_is_taken_from_the_folder_with_the_downloads(tmp_path, monkeypatch):
+@needs_shell
+@pytest.mark.parametrize('other_entries', [[], ['.'], ['']])
+def test_first_ffmpeg_in_path_is_used_also_if_a_later_folder_has_both(tmp_path, monkeypatch, other_entries):
+    own = make_program(tmp_path / 'own', 'ffmpeg', 'ffmpeg version 9.1')
+    make_program(tmp_path / 'system', 'ffmpeg', 'ffmpeg version 1.1')
+    make_program(tmp_path / 'system', 'ffprobe')
+    make_program(Path.cwd(), 'ffmpeg', 'ffmpeg version 6.6')
+    folders = [str(tmp_path / 'own'), str(tmp_path / 'system')]
+    monkeypatch.setenv('PATH', os.pathsep.join([*other_entries, *folders]))
+    monkeypatch.setattr(FFmpegPostProcessor, '_version_cache', {None: None})
+
+    postprocessor = FFmpegPostProcessor(yt_dlp_with({}))
+
+    assert find_ffmpeg({}).program == own
+    assert postprocessor.get_versions(postprocessor._downloader)['ffmpeg'] == '9.1'
+    # With an entry for the current folder, yt-dlp can not search PATH itself.
+    assert postprocessor.probe_available == (not other_entries)
+
+
+def test_nothing_is_taken_from_the_current_folder(tmp_path, monkeypatch):
     for name in ('ffmpeg', 'ffprobe', 'deno'):
         make_program(Path.cwd(), name)
-    monkeypatch.setenv('PATH', os.pathsep.join(['', '.', str(Path.cwd()), str(tmp_path / 'system')]))
+    monkeypatch.setenv('PATH', os.pathsep.join(['', '.', str(tmp_path / 'system')]))
 
     options = with_paths_of_tools({'js_runtimes': {'deno': {}}})
 
-    assert find_ffmpeg().ffmpeg is None
+    assert find_ffmpeg({}).program is None
     assert not (Path(options['ffmpeg_location']) / 'ffmpeg').exists()
     assert not Path(options['js_runtimes']['deno']['path']).exists()
+
+
+def test_unused_ffmpeg_in_the_start_folder_is_named_on_windows(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(bundled_tools, '_ON_WINDOWS', True)
+    unused = Path.cwd() / 'ffmpeg.exe'
+    unused.touch(0o755)
+
+    warn_about_ffmpeg_in_current_folder(find_ffmpeg({'ffmpeg_location': str(unused)}))
+    warn_about_ffmpeg_in_current_folder(find_ffmpeg({'ffmpeg_location': str(Path.cwd())}))
+    warnings_if_configured = caplog.text
+    warn_about_ffmpeg_in_current_folder(find_ffmpeg({}))
+
+    assert warnings_if_configured == ''
+    assert f'{unused} is not used' in caplog.text
 
 
 def test_windows_finds_only_programs_and_never_a_bare_name(tmp_path, monkeypatch):
@@ -96,11 +123,11 @@ def test_windows_finds_only_programs_and_never_a_bare_name(tmp_path, monkeypatch
     for name in ('ffmpeg', 'ffmpeg.bat', 'ffprobe.exe', 'deno.cmd'):
         (system / name).touch(0o755)
 
-    without_ffmpeg = find_ffmpeg()
+    without_ffmpeg = find_ffmpeg({})
     (system / 'ffmpeg.exe').touch(0o755)
     options = with_paths_of_tools({})
 
-    assert without_ffmpeg.ffmpeg is None
+    assert without_ffmpeg.program is None
     assert options['ffmpeg_location'] == str(system / 'ffmpeg.exe')
     assert options['js_runtimes'] == {'deno': {'path': str(system / 'deno.cmd')}}
 
@@ -113,19 +140,6 @@ def test_yt_dlp_uses_the_included_ffmpeg(package):
     postprocessor = FFmpegPostProcessor(yt_dlp_with({}))
 
     assert (postprocessor.executable, postprocessor.probe_executable) == (ffmpeg, ffprobe)
-
-
-@needs_shell
-def test_yt_dlp_finds_ffmpeg_and_ffprobe_in_different_folders(tmp_path, monkeypatch):
-    make_program(tmp_path / 'a', 'ffmpeg')
-    make_program(tmp_path / 'b', 'ffprobe')
-    monkeypatch.setenv('PATH', os.pathsep.join([str(tmp_path / 'a'), str(tmp_path / 'b')]))
-    monkeypatch.setattr(FFmpegPostProcessor, '_version_cache', {None: None})
-
-    postprocessor = FFmpegPostProcessor(yt_dlp_with({}))
-
-    assert postprocessor.available
-    assert postprocessor.probe_available
 
 
 @needs_shell
@@ -178,3 +192,27 @@ def test_configured_runtimes_replace_the_usual_ones(tmp_path):
 @pytest.mark.parametrize('switched_off_or_wrong', [{}, [], ['node'], {'node': '/usr/bin/node'}])
 def test_other_values_for_the_runtimes_reach_yt_dlp_unchanged(switched_off_or_wrong):
     assert with_paths_of_tools({'js_runtimes': switched_off_or_wrong})['js_runtimes'] == switched_off_or_wrong
+
+
+@pytest.mark.parametrize('configured', [True, False])
+def test_a_download_gives_the_tools_to_yt_dlp(tmp_path, workdir, fake_moodle, monkeypatch, configured):
+    given = []
+
+    class YoutubeDL(GuardedYoutubeDL):
+        def __init__(self, params, guard):
+            given.append(params)
+            super().__init__(params, guard)
+
+    monkeypatch.setattr('moodle_dl.downloader.task.GuardedYoutubeDL', YoutubeDL)
+    of_system = make_program(tmp_path / 'system', 'ffmpeg')
+    own = make_program(tmp_path / 'own', 'ffmpeg')
+    options = {'ffmpeg_location': own} if configured else {}
+    with HTTPServer(host='127.0.0.1') as site:
+        site.expect_request('/lecture').respond_with_data('<title>Lecture</title>', content_type='text/html')
+        module = resource_module(501, 'Recording', site.url_for('/lecture'), 'Recording', 0, 1_700_000_000)
+        module['modname'] = module['contents'][0]['type'] = 'url'
+        fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
+        sync(*load_configured(workdir, fake_moodle, download_linked_files=True, yt_dlp_options=options))
+
+    assert {params['ffmpeg_location'] for params in given} == {own if configured else of_system}
+    assert all('deno' in params['js_runtimes'] for params in given)

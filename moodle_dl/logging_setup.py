@@ -2,11 +2,12 @@ import logging
 import sys
 import warnings
 from logging.handlers import RotatingFileHandler
+from typing import Any
 
 import colorlog
 import urllib3
 
-from moodle_dl.bundled_tools import find_ffmpeg
+from moodle_dl.bundled_tools import find_ffmpeg, warn_about_ffmpeg_in_current_folder
 from moodle_dl.censoring import censor
 from moodle_dl.error_text import describe_address
 from moodle_dl.types import MoodleDlOpts
@@ -113,8 +114,9 @@ def set_log_verbosity(opts: MoodleDlOpts) -> None:
     warnings.simplefilter('default' if opts.verbose else 'ignore', urllib3.exceptions.HTTPWarning)
 
 
-def log_environment() -> None:
+def log_environment(yt_dlp_options: Any) -> None:
     logging.debug('moodle-dl version: %s', __version__)
     logging.debug('python version: %s', '.'.join(map(str, sys.version_info[:3])))
-    programs = find_ffmpeg()
-    logging.debug('ffmpeg: %s, ffprobe: %s', programs.ffmpeg or 'not found', programs.ffprobe or 'not found')
+    ffmpeg = find_ffmpeg(yt_dlp_options)
+    logging.debug('ffmpeg: %s', ffmpeg.program or 'not found')
+    warn_about_ffmpeg_in_current_folder(ffmpeg)
