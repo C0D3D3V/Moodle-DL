@@ -202,14 +202,15 @@ class ConfigWizard:
             if i in selected_courses:
                 course_ids.append(course.id)
 
-        if use_whitelist:
-            self.config.set_property('course_filter_mode', 'whitelist')
-            self.config.set_property('download_course_ids', course_ids)
-            self.config.remove_property('dont_download_course_ids')
-        elif not use_whitelist:
-            self.config.set_property('course_filter_mode', 'blacklist')
-            self.config.set_property('dont_download_course_ids', course_ids)
-            self.config.remove_property('download_course_ids')
+        with self.config.in_one_write():
+            if use_whitelist:
+                self.config.set_property('course_filter_mode', 'whitelist')
+                self.config.set_property('download_course_ids', course_ids)
+                self.config.remove_property('dont_download_course_ids')
+            else:
+                self.config.set_property('course_filter_mode', 'blacklist')
+                self.config.set_property('dont_download_course_ids', course_ids)
+                self.config.remove_property('download_course_ids')
 
     def _select_sections_to_download(self, sections: list[dict], excluded: list[int]) -> list[int]:
         """

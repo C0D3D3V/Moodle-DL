@@ -222,8 +222,9 @@ class MainWindow(QMainWindow):
 
         self.download_page.log_out()
         self.config_page.forget_courses()
-        self.config.remove_property('token')
-        self.config.remove_property('privatetoken')
+        with self.config.in_one_write():
+            self.config.remove_property('token')
+            self.config.remove_property('privatetoken')
         self._set_logged_in(False)
         self._navigate(self.PAGE_LOGIN)
         self.login_page.show_logged_out()

@@ -17,7 +17,7 @@ from moodle_dl.language import (
     find_supported_language,
     language_of_environment,
 )
-from moodle_dl.private_file import DamagedFileError, create_private_file, replace_private_file
+from moodle_dl.private_file import create_private_file, replace_private_file
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
@@ -111,11 +111,9 @@ class ConfigHelper:
             copy_path = self._keep_copy_of_the_file() if self._is_file_unreadable or is_part_damaged else None
             try:
                 self._write(json.dumps(whole_config, indent=4).encode('utf-8'))
-            except DamagedFileError:
-                raise
             except OSError:
-                if copy_path is not None:
-                    # Nothing was replaced, and each try would leave another one.
+                # Nothing was replaced, and each try would leave another one.
+                if copy_path is not None and copy_path.read_bytes() == Path(self.config_path).read_bytes():
                     copy_path.unlink(missing_ok=True)
                 raise
             if copy_path is not None:
@@ -134,8 +132,11 @@ class ConfigHelper:
         copy_path = Path(self.config_path + '.broken')
         number = 1
         while copy_path.exists():
-            if copy_path.is_file() and copy_path.read_bytes() == content:
-                return None
+            # A copy that belongs to somebody else can be unreadable.
+            with contextlib.suppress(OSError):
+                if copy_path.read_bytes() == content:
+                    copy_path.chmod(0o600)
+                    return None
             number += 1
             copy_path = Path(f'{self.config_path}.broken{number}')
         create_private_file(copy_path, content)

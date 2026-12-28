@@ -79,7 +79,9 @@ def error_of_a_mail(mail_server, login_error: Exception, password: str = 'geheim
     return raised.value
 
 
-def error_of_a_chat(monkeypatch, login_error: Exception | None, password: str = 'geheim7', stream=None) -> Exception:
+def error_of_a_chat(
+    monkeypatch, login_error: Exception | None, password: str = 'geheim7', stream=None, is_connected=True
+) -> Exception:
     class Client:
         Dispatcher = SimpleNamespace(Stream=stream or SimpleNamespace(features=None))
 
@@ -88,6 +90,9 @@ def error_of_a_chat(monkeypatch, login_error: Exception | None, password: str = 
 
         def connect(self):
             return True
+
+        def isConnected(self):
+            return 'tcp' if is_connected else ''
 
         def auth(self, **_login):
             if login_error:
@@ -175,6 +180,12 @@ def test_a_chat_server_without_a_known_login_has_not_refused_the_password(monkey
     error = error_of_a_chat(monkeypatch, None, stream=Stream(*mechanisms))
 
     assert describe_error(error).startswith(expected)
+
+
+def test_a_connection_that_breaks_during_the_login_is_no_refused_password(monkeypatch):
+    error = error_of_a_chat(monkeypatch, None, is_connected=False)
+
+    assert describe_error(error) == 'The connection to the XMPP server broke during the login (ConnectionError).'
 
 
 def test_a_chat_server_with_the_old_login_gets_the_message(monkeypatch):

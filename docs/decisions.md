@@ -37,6 +37,7 @@ and HEAD requests always use a new connection. What is left, if such a server se
 the same size, answers of the web service, and an error of another file, which costs a good file this run.
 
 A connection is not used again after 4 seconds without a request, because many servers close it after 5.
+
 ## 2026-12-28: Notifications are short, in the language of the user, and have their words in one place
 
 The subject names the courses and the count. A run sends one message about new files, with "and 12 more" at the end of a long list, and

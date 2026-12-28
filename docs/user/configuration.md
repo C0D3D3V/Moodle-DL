@@ -46,8 +46,10 @@ copies that file to `config.json.broken` (then `config.json.broken2` and so on).
 repair it and rename it back, or delete it.
 
 It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,
-`options_of_courses` or the settings of a channel must be an object. Only you can read the copy. If saving fails, no copy stays. An older copy
+`options_of_courses` or the settings of a channel must be an object. On Linux and macOS only you can read the copy. If saving fails, no copy stays. An older copy
 is never overwritten.
+
+If Moodle-DL is killed while it saves, a file like `config.json.4711.tmp` can stay. It contains your token too. You can delete it.
 
 ## Settings that also exist as a command line flag
 

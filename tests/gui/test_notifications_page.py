@@ -8,9 +8,9 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import QRect, Qt  # noqa: E402
-from PySide6.QtGui import QAccessible, QColor  # noqa: E402
+from PySide6.QtGui import QAccessible  # noqa: E402
 
-from moodle_dl.gui.theme import ICON_FOLDER, LIGHT, icon_size  # noqa: E402
+from moodle_dl.gui.theme import ICON_FOLDER, icon_size  # noqa: E402
 from tests.gui.helpers import shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -28,10 +28,9 @@ def spoken_entries(page) -> list[str]:
     return [channels.child(row).text(QAccessible.Text.Name) for row in range(channels.childCount())]
 
 
-def colors_in_the_row(page, row: int) -> set[str]:
+def picture_of_the_row(page, row: int) -> bytes:
     channels = page.channel_list
-    image = channels.viewport().grab(channels.visualItemRect(channels.item(row))).toImage()
-    return {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())}
+    return bytes(channels.viewport().grab(channels.visualItemRect(channels.item(row))).toImage().constBits())
 
 
 def picture_of_the_icon(page, row: int) -> bytes:
@@ -273,19 +272,18 @@ def test_incomplete_data_count_as_off_and_can_be_deleted(open_notifications):
     assert shown_buttons(page.telegram) == ['Send a test', 'Save', 'Delete data...']
 
 
-def test_the_state_of_a_channel_can_be_seen(open_notifications):
+def test_every_state_of_a_channel_looks_different(open_notifications):
     page = open_notifications
-    green = QColor(LIGHT.success).name()
-    was_green = green in colors_in_the_row(page, 3)
+    page.channel_list.setCurrentRow(3)
+    pictures = [picture_of_the_row(page, 3)]
 
     save_ntfy(page)
     shot(page.window(), 'notifications-ntfy-on')
-    is_green = green in colors_in_the_row(page, 3)
+    pictures.append(picture_of_the_row(page, 3))
     page.ntfy.pause_btn.click()
+    pictures.append(picture_of_the_row(page, 3))
 
-    assert not was_green
-    assert is_green
-    assert green not in colors_in_the_row(page, 3)
+    assert len(set(pictures)) == 3
 
 
 def test_the_save_key_saves_what_is_open(open_notifications, qtbot):

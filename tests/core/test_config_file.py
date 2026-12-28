@@ -3,6 +3,7 @@
 import errno
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -67,7 +68,7 @@ def disk(monkeypatch) -> Disk:
 def way(request, monkeypatch):
     "Docker can mount the file alone, and then it can not be replaced."
     if not request.param:
-        monkeypatch.setattr(private_file, '_is_replaced', lambda *_: False)
+        monkeypatch.setattr(private_file, '_try_to_replace', lambda *_: False)
     return request.param
 
 
@@ -92,7 +93,7 @@ def test_after_a_failed_write_file_and_program_have_the_old_options(load_config,
 
 @pytest.mark.parametrize('new', [{'a': 1}, {'a': 'long' * 5000}], ids=['shorter', 'longer'])
 def test_a_file_that_is_written_over_has_exactly_the_new_content(load_config, workdir, monkeypatch, new):
-    monkeypatch.setattr(private_file, '_is_replaced', lambda *_: False)
+    monkeypatch.setattr(private_file, '_try_to_replace', lambda *_: False)
     config = load_config(SAVED)
 
     with config.in_one_write():
@@ -104,17 +105,24 @@ def test_a_file_that_is_written_over_has_exactly_the_new_content(load_config, wo
     assert files_in(workdir) == {'config.json'}
 
 
-def test_if_even_the_old_content_can_not_be_written_a_complete_file_stays(load_config, workdir, disk, monkeypatch):
-    monkeypatch.setattr(private_file, '_is_replaced', lambda *_: False)
+def test_a_save_that_worked_is_no_failure_if_the_file_beside_it_stays(load_config, workdir, monkeypatch, caplog):
+    "A virus scanner of Windows can hold it open."
+    monkeypatch.setattr(private_file, '_try_to_replace', lambda *_: False)
     config = load_config(SAVED)
-    disk.failing_writes = {2, 3}
+    unlink = Path.unlink
 
-    with pytest.raises(OSError, match='is damaged now. All settings are in ') as raised:
-        config.set_property('language', 'de')
+    def refuse(path, **options):
+        if path.suffix == '.tmp' and path.exists():
+            raise PermissionError(errno.EACCES, 'In use')
+        unlink(path, **options)
 
-    (rest,) = files_in(workdir) - {'config.json'}
-    assert rest in str(raised.value)
-    assert json.loads((workdir / rest).read_text(encoding='utf-8')) == {**SAVED, 'language': 'de'}
+    monkeypatch.setattr(Path, 'unlink', refuse)
+
+    config.set_property('language', 'de')
+
+    assert config.get_property('language') == 'de'
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == {**SAVED, 'language': 'de'}
+    assert 'could not be deleted' in caplog.text
 
 
 def test_nothing_stays_of_a_first_file_that_could_not_be_written(workdir, disk):
@@ -149,20 +157,35 @@ def test_a_new_file_belongs_only_to_its_owner_and_an_old_one_keeps_its_rights(wo
 def test_the_file_keeps_its_group(load_config, workdir, monkeypatch, may_give_away):
     path = workdir / 'config.json'
     config = load_config(SAVED)
+    path.chmod(0o640)
+    modes_of_the_file_beside_it = []
     other_groups = [group for group in os.getgroups() if group != path.stat().st_gid]
     if not other_groups:
         pytest.skip('The user has only one group')
     os.chown(path, -1, other_groups[0])
-    if not may_give_away:
+    chown, overwrite = os.chown, private_file._overwrite
 
-        def refuse(*_args):
+    def modes() -> list[int]:
+        return [beside.stat().st_mode & 0o777 for beside in workdir.glob('*.tmp')]
+
+    def look_at_chown(*arguments):
+        modes_of_the_file_beside_it.extend(modes())
+        if not may_give_away:
             raise PermissionError(errno.EPERM, 'Operation not permitted')
+        chown(*arguments)
 
-        monkeypatch.setattr(private_file.os, 'chown', refuse)
+    def look_at_overwrite(*arguments):
+        modes_of_the_file_beside_it.extend(modes())
+        overwrite(*arguments)
+
+    monkeypatch.setattr(private_file.os, 'chown', look_at_chown)
+    monkeypatch.setattr(private_file, '_overwrite', look_at_overwrite)
 
     config.set_property('language', 'de')
 
+    assert modes_of_the_file_beside_it == [0o600]
     assert path.stat().st_gid == other_groups[0]
+    assert path.stat().st_mode & 0o777 == 0o640
     assert json.loads(path.read_text(encoding='utf-8'))['language'] == 'de'
     assert files_in(workdir) == {'config.json'}
 
@@ -239,6 +262,30 @@ def test_an_older_copy_stays_and_the_same_content_is_kept_once(load_config, work
     assert files_in(workdir) == {'config.json', 'config.json.broken', 'config.json.broken2'}
     assert older.read_text(encoding='utf-8') == '{"token": "valuable"'
     assert (workdir / 'config.json.broken2').read_bytes() == content
+
+
+@pytest.mark.skipif(os.name == 'nt' or getattr(os, 'geteuid', lambda: 0)() == 0, reason='The copy can be read')
+def test_a_copy_that_can_not_be_read_stops_no_save(load_config, workdir):
+    config = load_config(DAMAGED)
+    foreign_copy = workdir / 'config.json.broken'
+    foreign_copy.write_text('{}', encoding='utf-8')
+    foreign_copy.chmod(0)
+
+    config.pause_notifications('telegram')
+
+    assert files_in(workdir) == {'config.json', 'config.json.broken', 'config.json.broken2'}
+
+
+@posix_only
+def test_an_older_copy_that_others_could_read_gets_private(load_config, workdir):
+    config = load_config(DAMAGED)
+    copy_path = workdir / 'config.json.broken'
+    copy_path.write_bytes((workdir / 'config.json').read_bytes())
+    copy_path.chmod(0o644)
+
+    config.pause_notifications('telegram')
+
+    assert copy_path.stat().st_mode & 0o777 == 0o600
 
 
 def test_a_damaged_file_that_the_user_deleted_does_not_stop_a_login(workdir):

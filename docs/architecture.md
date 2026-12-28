@@ -12,7 +12,7 @@ Section 1 describes the code as it is. Section 2 describes where it is going; ti
 moodle_dl/
   types.py, utils.py      L0  data classes (File, Course, MoodleURL, MoodleDlOpts, TaskStatus...), path and SSL helpers
   config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
-  private_file.py         L0  writes config.json and its copies: private, and never half
+  private_file.py         L0  writes config.json and its copies: private, and replaced in one step if possible
   config_migrations.py    L0  moves renamed config keys to their current place when config.json is loaded
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
   censoring.py            L0  replaces secrets in everything that is logged or reported

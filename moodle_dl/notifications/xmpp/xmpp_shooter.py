@@ -25,6 +25,8 @@ class XmppShooter:
                 )
                 # The library raises no error for a failed login, it only never gets to the step after it.
                 if not way and not hasattr(self.connection, 'Bind'):
+                    if not self.connection.isConnected():
+                        raise ConnectionError
                     describe = refused_login if self._offers_known_login() else no_known_login
                     raise LoginError(describe('XMPP server'))
             # The old way to log in has no such step.

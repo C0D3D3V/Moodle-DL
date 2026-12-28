@@ -13,6 +13,9 @@ The design book shows every page, state and dialog of the real program with its 
 4. Pictures of the real result are compared with the agreement. After the merge the design book is made and published again, and
    rejected variants are taken out.
 
+The design is a template and nothing to copy to the pixel. The implementer may deviate in small things (spacing, exact sizes, what Qt does by itself) without
+asking again, and writes it into the ticket if it can be seen. What the user can do, the words, the states and accessibility stay as agreed.
+
 A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or dialog that
 was already agreed. A new kind of message or dialog goes to the designer first.
 

@@ -80,6 +80,8 @@ an implementer builds what you both agree on.
 - Draw a sketch only for what is new, with real Qt widgets and the real theme.
 - Facts in texts (what a service does, what is saved where) are checked in the code or the documentation, or marked as not checked.
 - What only the maintainer can decide: options, your recommendation, the consequences in one sentence each.
+- Your design is a template and nothing to copy to the pixel. The implementer may deviate in small things (spacing, exact sizes, what Qt does by itself)
+  without asking again. What the user can do, the words, the states and accessibility stay as agreed.
 - Objections of the implementer: take them or answer them with an argument.
 Report the path, the most important decisions and what you did not look at.
 ```

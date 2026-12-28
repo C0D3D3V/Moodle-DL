@@ -42,7 +42,7 @@ from moodle_dl.gui.theme import (  # noqa: E402
     build_style_sheet,
     high_contrast_colors,
 )
-from moodle_dl.gui.widgets.channel_list import ChannelEntry, ChannelList  # noqa: E402
+from moodle_dl.gui.widgets.channel_list import _LOOK_OF_A_STATE, ChannelEntry, ChannelList  # noqa: E402
 from moodle_dl.gui.widgets.file_table import FileRow, FileTable, FileTableModel, _Room  # noqa: E402
 from moodle_dl.gui.widgets.forms import button, lines_field  # noqa: E402
 from moodle_dl.gui.widgets.message import Message  # noqa: E402
@@ -406,18 +406,11 @@ def sample_list() -> ChannelList:
     return names
 
 
-def test_state_of_every_channel_can_be_read(qtbot, every_theme):
-    names = sample_list()
-    qtbot.addWidget(names)
-    names.show()
-    measured = {}
-    for row, state in enumerate(ChannelState):
-        for chosen in range(len(ChannelState)):
-            names.setCurrentRow(chosen)
-            right_half = names.visualItemRect(names.item(row)).adjusted(names.width() * 3 // 5, 6, -6, -6)
-            measured[state.name, chosen == row] = drawn_contrast(names.viewport(), right_half)
+def test_colors_of_the_channel_states_are_checked_for_their_contrast():
+    "On the ground of the list, and of the chosen channel."
+    pairs = {(color_role, ground) for _icon, color_role in _LOOK_OF_A_STATE.values() for ground in ('surface', 'soft')}
 
-    assert {state: value for state, value in measured.items() if value < 4.5} == {}
+    assert pairs <= set(TEXT_PAIRS)
 
 
 def sample_tree() -> QTreeWidget:

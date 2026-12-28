@@ -30,9 +30,7 @@ lands, use the CLI.
 
 ## 3. Verifying GUI work
 
-Before a change of the GUI is built, a designer agrees with it ([gui-design.md](gui-design.md) section 1).
-A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or
-dialog that was already agreed. A new kind goes to the designer first.
+Before a change of the GUI is built, a designer agrees with it. Which bug fix needs none: [gui-design.md](gui-design.md) section 1.
 
 Look at the result of every GUI change:
 
@@ -123,7 +121,7 @@ A ticket is done when:
 - [ ] it is configurable globally and per course where that makes sense, with a sensible default;
 - [ ] tests cover it: a fake Moodle scenario for the happy path, hostile input (missing fields, Moodle
       error objects, old Moodle versions), and the second run that must download nothing;
-- [ ] a GUI change was agreed with a designer ([gui-design.md](gui-design.md)), has a `tests/gui` test, and you looked at its screenshots,
+- [ ] a GUI change was agreed with a designer if [gui-design.md](gui-design.md) section 1 asks for one, has a `tests/gui` test, and you looked at its screenshots,
       also after an action with a long error text;
 - [ ] all gates pass (`uv run python scripts/ci.py`);
 - [ ] a fresh agent reviewed the branch (`ticket-review`); Blocker and Important findings are fixed or
