@@ -37,6 +37,14 @@ def exclude_sections(excluded_ids: list[int], offered_ids: list[int], chosen_ids
     return not_offered + [section_id for section_id in offered_ids if section_id not in chosen_ids]
 
 
+def problem_of_yt_dlp_options(options: Any) -> str | None:
+    if not isinstance(options, dict):
+        return 'yt_dlp_options in config.json must be an object'
+    if not isinstance(options.get('ffmpeg_location'), str | None):
+        return 'ffmpeg_location in yt_dlp_options in config.json must be a text'
+    return None
+
+
 class ConfigHelper:
     "Handles the saving, formatting and loading of the local configuration."
 
@@ -363,9 +371,17 @@ class ConfigHelper:
             register_secret(value)
         return cookies_text
 
-    def get_yt_dlp_options(self) -> dict:
-        # return additional yt-dlp options
-        return self.get_property_or('yt_dlp_options', {})
+    def get_yt_dlp_options(self) -> Any:
+        # A wrong value is reported for each video, so that none is saved without the options and counts as downloaded.
+        return self.get_property_or('yt_dlp_options') or {}
+
+    def get_valid_yt_dlp_options(self) -> dict:
+        # return the options for all other purposes than a download, empty if they have to be corrected first
+        options = self.get_yt_dlp_options()
+        if problem := problem_of_yt_dlp_options(options):
+            self._report_once(f'{problem}. Until it is corrected, no video can be downloaded with yt-dlp.')
+            return {}
+        return options
 
     def get_video_passwords(self) -> dict:
         # return dict with passwords that get passed to yt-dlp

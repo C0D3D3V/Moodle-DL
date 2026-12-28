@@ -36,8 +36,11 @@ Traps:
 
 - **The scheme** comes from the setting `forcedurlscheme`, which wins over `urlscheme`. Its default is `moodlemobile`.
 - **Without `confirmed=1`** Moodle redirects to the answer. A browser does not show it, and the web view of Qt gives an empty address.
+- **A shortened answer** can still be valid base64, and anybody can make a link with a token. So Moodle-DL saves an answer only in its full length and with the signature of its own passport.
+- **No answer to a local web server:** `scheme://token=...` leaves no place for a host.
 - **`typeoflogin` 1 is the default,** and then `launch.php` shows an error to everybody who is not just logging in (`pluginnotenabledorconfigured`), unless OAuth2 is on. From 4.3 on it leaves
-  the cookie `tool_mobile_launch` for 15 minutes, and a login at `login/index.php` leads back to it.
+  the cookie `tool_mobile_launch` for 15 minutes, and a login at `login/index.php` leads back to it. A page with a
+  footer in between ends the state "just logged in", for example the one for the second factor of Moodle (`tool_mfa`). Then only `login/token.php` works, which never asks for that factor.
 - **The private token** comes only over https, not for administrators, and only right after the login or with a new token.
 
 What the login creates: a token, if the user has none for the app yet (the Moodle app then uses the same one), the time of its last use, the event `webservice_token_sent`, and the login of the

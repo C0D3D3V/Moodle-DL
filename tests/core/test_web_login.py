@@ -7,6 +7,7 @@ import re
 from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
+import requests
 from werkzeug import Response
 
 from moodle_dl.censoring import censor
@@ -221,6 +222,27 @@ LOGINS_THAT_ASK_THE_MOODLE = {
 }
 
 
+def test_a_redirect_to_a_broken_address_is_a_failed_connection(session):
+    "The test server refuses to send such an address."
+    site = MoodleService.parse_moodle_url('https://moodle.invalid')
+    response = requests.Response()
+    response.status_code, response.url, response.headers['Location'] = 302, site.url_base, 'https://[bad/'
+
+    with pytest.raises(requests.exceptions.InvalidURL):
+        RequestHelper(session.config, session.opts, site, None)._refuse_to_give_up_encryption(response)
+
+
+def test_somebody_who_asked_for_http_can_be_led_there(session, https_moodle, fake_moodle):
+    session.opts.skip_cert_verify = True
+    fake_moodle.web_login.redirects[PUBLIC_CONFIG] = https_moodle.base_url.rstrip('/') + '/way'
+    https_moodle.web_login.redirects['/way'] = fake_moodle.base_url + 'end'
+    fake_moodle.web_login.redirects['/end'] = https_moodle.base_url.rstrip('/') + PUBLIC_CONFIG
+
+    login = start_web_login(session, MoodleService.parse_moodle_url(fake_moodle.base_url))
+
+    assert login.site.url_base == https_moodle.base_url
+
+
 @pytest.mark.parametrize(('page', 'log_in'), LOGINS_THAT_ASK_THE_MOODLE.values(), ids=LOGINS_THAT_ASK_THE_MOODLE)
 def test_a_redirect_to_http_is_not_followed(session, https_moodle, fake_moodle, page, log_in):
     session.opts.skip_cert_verify = True
@@ -289,6 +311,7 @@ WAYS_THROUGH_THE_PAGES = {
         1,
         [(LAUNCH_PAGE, TO_LOGIN), (LOGIN, WAIT), (HOME, WAIT), (LOGIN, WAIT), (HOME, WAIT), (LOGIN, WAIT)],
     ),
+    'second factor of Moodle': (1, [(LAUNCH_PAGE, TO_LOGIN), (LOGIN, WAIT), (f'{LAUNCH_PAGE}*', TRY_AT_LOGIN)]),
     'the start is opened again by hand': (1, [(LAUNCH_PAGE, TO_LOGIN), (LOGIN, WAIT), (LAUNCH_PAGE, TO_LOGIN)]),
     'login that Moodle 4.1 forgets': (
         1,

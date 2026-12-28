@@ -1127,6 +1127,21 @@ def test_programs_that_cmd_runs_are_refused_on_windows(as_on_windows, monkeypatc
         ExternalProgram('tool %U', 'https://a.invalid/?a&calc', LOG)
 
 
+@pytest.mark.skipif(
+    sys.platform != 'win32' or sys.version_info < (3, 12), reason='Only Windows from Python 3.12 on has this rule'
+)
+def test_bare_name_leads_past_the_start_folder_to_path_on_windows(tmp_path, monkeypatch):
+    start_folder, folder_in_path = tmp_path / 'start', tmp_path / 'in path'
+    for folder in (start_folder, folder_in_path):
+        folder.mkdir()
+        (folder / 'tool.exe').touch()
+    monkeypatch.chdir(start_folder)
+    monkeypatch.setenv('PATH', str(folder_in_path))
+    monkeypatch.setenv('NoDefaultCurrentDirectoryInExePath', '1')
+
+    assert os.path.normcase(external_program._find_program('tool')) == os.path.normcase(folder_in_path / 'tool.exe')
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
 def test_link_to_cmd_is_refused_on_windows(as_on_windows, monkeypatch, tmp_path):
     (tmp_path / 'tool.exe').symlink_to(tmp_path / 'cmd.exe')

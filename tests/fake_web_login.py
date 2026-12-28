@@ -46,6 +46,10 @@ class FakeWebLogin:
     returns_to_the_launch: bool = True
     more_of_the_login_page: str = ''
     has_login_on_the_home_page: bool = False
+    # Where a login leads to that has lost its target
+    page_after_login: str = '/my/'
+    # The page for the second factor of Moodle ends this state, and every other one with a footer too.
+    knows_that_somebody_just_logged_in: bool = True
     # Where a page leads to in place of its content
     redirects: dict[str, str] = field(default_factory=dict)
     # An answer in place of the public config
@@ -57,7 +61,7 @@ class FakeWebLogin:
 
     def handle(self, request: Request) -> Response | None:
         if request.path in self.redirects:
-            return redirect(self.redirects[request.path], 302)
+            return Response(status=302, headers={'Location': self.redirects[request.path]})
         pages = {
             LAUNCH_PAGE: self._launch,
             LOGIN_PAGE: self._log_in,
@@ -94,7 +98,8 @@ class FakeWebLogin:
         launch = f'{self.folder}{LAUNCH_PAGE}?{urlencode(request.args)}'
         is_logged_in = request.cookies.get('WebSession') == _SESSION
         if self.type_of_login == 1 and not (is_logged_in and request.cookies.get('justloggedin')):
-            response = Response(ERROR_PAGE, status=404, content_type='text/html')
+            user_menu = '<a href="/login/logout.php">Log out</a>' if is_logged_in else ''
+            response = Response(ERROR_PAGE + user_menu, status=404, content_type='text/html')
             response.set_cookie('target', quote(launch))
             return response
         if not is_logged_in:
@@ -128,9 +133,10 @@ class FakeWebLogin:
         form = request.form
         if form.get('username') == self.username and form.get('password') == self.password:
             target = unquote(request.cookies.get('target', '')) if self.returns_to_the_launch else None
-            response = redirect(target or f'{self.folder}/my/', 303)
+            response = redirect(target or self.folder + self.page_after_login, 303)
             response.set_cookie('WebSession', _SESSION)
-            response.set_cookie('justloggedin', '1')
+            if self.knows_that_somebody_just_logged_in:
+                response.set_cookie('justloggedin', '1')
             return response
         return Response(
             '<title>Log in</title><form id="login" method="post" action=""><input id="username" name="username">'

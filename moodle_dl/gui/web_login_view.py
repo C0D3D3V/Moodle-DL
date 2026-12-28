@@ -66,6 +66,7 @@ class WebLoginView(QWidget):
         self._is_done = False
         # Then the warning stays, although the user can go on trying.
         self._has_warned = False
+        self._was_page_refused = False
 
         # Without a name, a profile saves nothing on the disk.
         self._profile = QWebEngineProfile(self)
@@ -77,6 +78,7 @@ class WebLoginView(QWidget):
         self._page.may_be_unencrypted = web_login.may_be_unencrypted
         self._page.unencrypted_page_refused.connect(self._warn_of_unencrypted_page)
         self._page.certificateError.connect(self._on_certificate_error)
+        self._page.loadStarted.connect(self._on_load_started)
         self._page.loadFinished.connect(self._on_load_finished)
         self._view = QWebEngineView()
         self._view.setPage(self._page)
@@ -109,6 +111,9 @@ class WebLoginView(QWidget):
         else:
             error.rejectCertificate()
 
+    def _on_load_started(self) -> None:
+        self._was_page_refused = False
+
     def _on_load_finished(self, is_loaded: bool) -> None:
         # False also for launch.php with an answer, because the page clicks on its link by itself.
         self._page.runJavaScript(
@@ -119,7 +124,7 @@ class WebLoginView(QWidget):
         )
 
     def _warn_of_unencrypted_page(self) -> None:
-        self._has_warned = True
+        self._was_page_refused = True
         self.unencrypted_page_refused.emit()
 
     def _look_at_page(self, seen: dict[str, Any], is_loaded: bool) -> None:
@@ -130,6 +135,9 @@ class WebLoginView(QWidget):
             logging.debug('The page of the Moodle has an answer')
             self._is_done = True
             self.answer_received.emit(link)
+            return
+        if self._was_page_refused:
+            # The old page is still there. A step from there would only lead to the refused one again.
             return
         step = self.web_login.find_next_step(page, bool(seen.get('is_logged_in')))
         logging.debug('Page of the login: loaded=%s, next step: %s', is_loaded, step.name)

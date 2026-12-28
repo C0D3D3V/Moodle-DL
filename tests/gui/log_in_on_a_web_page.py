@@ -18,7 +18,7 @@ os.environ.update(
 
 import logging  # noqa: E402
 
-from PySide6.QtCore import QStandardPaths, QTimer  # noqa: E402
+from PySide6.QtCore import QStandardPaths, QTimer, QUrl  # noqa: E402
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
 from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
@@ -50,8 +50,13 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
     page.url_input.setText(address)
     page.login_methods['sso'].radio.click()
 
-    report = {}
+    # What the browser said, in its order, and the last message that the user saw
+    events = []
+    report = {'events': events}
     visits = json.loads(os.environ.get('VISITS', '[]'))
+    # After a warning, the program ends on the next page: the login page if the view opens it, else the home page, to
+    # which the user goes. When it is there, everything that followed the warning is over.
+    last_page = None
 
     def end(result: str, status: int) -> None:
         print(json.dumps(report | {'result': result}), flush=True)
@@ -60,6 +65,9 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         QTimer.singleShot(0, lambda: app.exit(status))
 
     def play_the_user() -> None:
+        events.append('shown')
+        if last_page is not None:
+            return
         if visits:
             page._web_view._page.runJavaScript(f'location.href = {json.dumps(visits.pop(0))}')
             return
@@ -68,16 +76,49 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         script = LOG_IN % f'{json.dumps(user)}, {json.dumps(password)}'
         QTimer.singleShot(pause, lambda: page._web_view and page._web_view._page.runJavaScript(script))
 
+    def note_warning(event: str) -> None:
+        events.append(event)
+        report['message'] = page.browser_message.text()
+
+    def leave() -> None:
+        nonlocal last_page
+        if last_page is not None:
+            return
+        web_login, browser_page = page._web_view.web_login, page._web_view._page
+        login_page = QUrl(web_login.login_address)
+        if browser_page.requestedUrl().path() == login_page.path():
+            last_page = login_page.path()
+        else:
+            home_page = QUrl(web_login.site.url_for_links)
+            last_page = home_page.path()
+            browser_page.setUrl(home_page)
+
+    def on_load_finished() -> None:
+        # The browser answers in the order of the questions, so the view has already handled this page.
+        page._web_view._page.runJavaScript('location.pathname', 0, on_page_handled)
+
+    def on_page_handled(path: str) -> None:
+        if page._web_view is None:
+            return
+        if path == last_page:
+            report['message_at_the_end'] = page.browser_message.text()
+            end(next(event for event in events if event != 'shown'), 3)
+        elif events and events[-1] == 'unencrypted':
+            leave()
+
     open_browser = page._open_browser
 
     def open_browser_and_listen(web_login) -> None:
         open_browser(web_login)
-        browser_page = page._web_view._page
-        report['saves_on_disk'] = not browser_page.profile().isOffTheRecord()
-        report['unknown_schemes'] = browser_page.settings().unknownUrlSchemePolicy().name
-        page._web_view.page_shown.connect(play_the_user)
-        page._web_view.unencrypted_page_refused.connect(lambda: end('unencrypted', 6))
-        page._web_view.login_not_offered.connect(lambda: end('not offered', 3))
+        view = page._web_view
+        report['saves_on_disk'] = not view._page.profile().isOffTheRecord()
+        report['unknown_schemes'] = view._page.settings().unknownUrlSchemePolicy().name
+        view.page_shown.connect(play_the_user)
+        view.unencrypted_page_refused.connect(lambda: note_warning('unencrypted'))
+        view.login_not_offered.connect(lambda: note_warning('not offered'))
+        # Not at once: the view can open the login page after the signal.
+        view.login_not_offered.connect(lambda: QTimer.singleShot(0, leave))
+        view._page.loadFinished.connect(on_load_finished)
 
     page._open_browser = open_browser_and_listen
     page.login_successful.connect(lambda: end('logged in', 0))

@@ -148,7 +148,8 @@ class WebLogin:
             if not self.shows_an_error_first:
                 return NextStep.GIVE_UP
             # Since Moodle 4.3 this error leaves a cookie, and a login on any page then leads back to launch.php.
-            if self._was_start_opened_again:
+            # If somebody is logged in, one more login ends here too, for example with the second factor of Moodle.
+            if is_logged_in or self._was_start_opened_again:
                 return NextStep.GIVE_UP_AT_THE_LOGIN_PAGE
             return NextStep.OPEN_THE_LOGIN_PAGE
         if is_logged_in and page in _HOME_PAGES | _HOME_PAGES_OF_USERS:

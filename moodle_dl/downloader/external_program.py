@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
+from moodle_dl.packaged_program import environment_for_other_programs
 from moodle_dl.types import DownloadSkippedError
 from moodle_dl.utils import PathTools as PT
 
@@ -221,6 +222,7 @@ class ExternalProgram:
             return subprocess.Popen(
                 self._arguments,
                 cwd=folder,
+                env=environment_for_other_programs(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -465,6 +467,7 @@ def _kill_tree_on_windows(process: subprocess.Popen) -> None:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            env=environment_for_other_programs(),
             creationflags=subprocess.CREATE_NO_WINDOW,
             timeout=10,
             check=False,

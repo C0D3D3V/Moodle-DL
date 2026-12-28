@@ -4,13 +4,15 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
-## 2026-12-28: The answer of a web login is read from a page of Moodle
+## 2026-12-28: yt-dlp gets the full paths of its programs
 
-After a login in a browser, Moodle sends the token as an address with the scheme of the Moodle app. The web view of Qt loses this address, and each site can choose another scheme.
-With `confirmed=1`, Moodle writes the address into a link on a page. The window reads the link there, only on `launch.php` of the site where the login started, and in a normal browser the user copies it. This rules out
-registering a scheme, and a callback to a local web server, because Moodle leaves no place for a host.
-
-An answer counts only with the signature of its own login and in its full length. So neither a shortened answer nor the prepared link of somebody else is saved.
+Moodle-DL looks for ffmpeg, ffprobe and a JavaScript runtime itself and gives yt-dlp full paths: the place in `yt_dlp_options`, then `PATH`, then the
+package. Windows starts a program that is given only by its name from the current folder first, and that is usually the folder with the downloads. This
+rules out an `ffmpeg.exe` beside `config.json` without an entry in `yt_dlp_options`, and the log names such a file. The same holds for the
+other programs that yt-dlp knows (phantomjs, rtmpdump) and for `external_file_downloaders`: on Windows `main()` sets
+`NoDefaultCurrentDirectoryInExePath`, but the programs of `external_file_downloaders` do not inherit it.
+Programs that yt-dlp starts do. Python 3.11 ignores the variable when it searches a program of `external_file_downloaders`, and that stays so. The first ffmpeg in `PATH` wins, as before. No new option was added, because yt-dlp has one for each program.
+As before, only deno is taken from `PATH` without being named. The quickjs of a package is offered beside it.
 
 ## 2026-12-28: A paused channel has a place of its own in config.json
 

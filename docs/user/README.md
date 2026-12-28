@@ -27,7 +27,7 @@ The pages below explain single topics and the options in `config.json`. They app
 - [Download password protected external links](password-protected-links.md)
 - [Use external programs for external links](external-downloaders.md)
 - [Use cookies when downloading](cookies.md)
-- [Install ffmpeg](ffmpeg.md)
+- [Install ffmpeg, and deno for YouTube](ffmpeg.md)
 
 ## Running
 

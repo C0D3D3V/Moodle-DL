@@ -10,7 +10,7 @@ from typing import Any
 
 import aiohttp
 import requests
-from requests.exceptions import RequestException
+from requests.exceptions import InvalidURL, RequestException
 
 from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.config import ConfigHelper
@@ -382,13 +382,16 @@ class RequestHelper:
         except RequestException as error:
             raise ConnectionError(f"Connection error: {describe_error(error)}") from None
 
-    @staticmethod
-    def _refuse_to_give_up_encryption(response: requests.Response, **_) -> None:
-        "Runs before a redirect is followed."
-        if response.is_redirect:
-            target = urllib.parse.urljoin(response.url, response.headers['Location'])
-            if response.url.startswith('https://') and urllib.parse.urlsplit(target).scheme == 'http':
-                raise UnencryptedMoodleError()
+    def _refuse_to_give_up_encryption(self, response: requests.Response, **_) -> None:
+        "Runs before a redirect is followed. Somebody who asked for http gets it."
+        if self.moodle_url.use_http or not response.is_redirect:
+            return
+        try:
+            target = urllib.parse.urlsplit(urllib.parse.urljoin(response.url, response.headers['Location']))
+        except ValueError:
+            raise InvalidURL() from None
+        if response.url.startswith('https://') and target.scheme == 'http':
+            raise UnencryptedMoodleError()
 
     @staticmethod
     def _check_response_code(response):

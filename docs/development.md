@@ -14,6 +14,7 @@ Supported Python: 3.11 and newer for the core and CLI (CI tests 3.11, 3.12, 3.14
 versions PySide6 supports.
 
 Optional tools: `ffmpeg` (yt-dlp merges audio and video with it, see [user/ffmpeg.md](user/ffmpeg.md)),
+`deno` (yt-dlp gets all formats of YouTube with it),
 Qt Linguist for translations ([../moodle_dl/gui/i18n/README.md](../moodle_dl/gui/i18n/README.md)).
 
 ## 2. Running

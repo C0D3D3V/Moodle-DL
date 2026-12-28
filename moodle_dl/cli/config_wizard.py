@@ -1,6 +1,7 @@
 import shutil
 import sys
 
+from moodle_dl.bundled_tools import find_ffmpeg
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper, exclude_sections, view_logging_option
 from moodle_dl.core.courses import fetch_all_visible_courses, fetch_courses, fetch_sections
@@ -615,7 +616,8 @@ class ConfigWizard:
             + ' files. This can be audio, video, text or anything else.'
             + ' In particular, the teacher can link to Youtube videos.'
         )
-        Log.debug('To download videos correctly you have to install ffmpeg. ')
+        if find_ffmpeg(self.config.get_valid_yt_dlp_options()).program is None:
+            Log.debug('To download videos correctly you have to install ffmpeg. ')
 
         Log.error('These files can increase the download volume considerably.')
 
