@@ -146,7 +146,7 @@ If the scan itself does not work, check your internet connection. If it keeps ha
 ### Full scan
 
 You need this rarely: once after an update of Moodle-DL, or if a forum post or a date is missing. **Full scan...** at the top right explains what it does and asks before
-it starts. More about it: [Read everything again](full-sync.md).
+it starts. If it does not work, **Scan again** starts a normal scan. More about it: [Read everything again](full-sync.md).
 
 <img src="https://github.com/user-attachments/assets/cf44b244-64bd-4d78-8ffd-010d3f13de1d" width="480" alt="The question: Start a full scan? A normal scan asks only for new forum posts and calendar events. A full scan reads all old ones again. The buttons are Cancel and Start full scan.">
 
@@ -183,9 +183,10 @@ Here a tick means that you want the file. Tick what you want back and press **Do
 ### Outdated copies
 
 When a teacher replaces a file, Moodle-DL downloads the new version and keeps your old one. So your notes in the old file are safe. The old file gets another name, usually with `_old`
-at the end, for example `Solutions sheet 06_old.pdf`. **Outdated copies** lists only these old files, although it shows the name they had before.
+at the end, for example `Solutions sheet 06_old.pdf`. **Outdated copies** lists only these old files, with the
+names they have in your folder.
 
-<img src="https://github.com/user-attachments/assets/f3448757-4f91-4b32-aed1-312cd6e88340" width="720" alt="The window Outdated copies: two old versions of files, sorted by course. One is ticked. The button says Delete (1).">
+<img src="https://github.com/user-attachments/assets/f3448757-4f91-4b32-aed1-312cd6e88340" width="720" alt="The window Outdated copies: two old versions of files, sorted by course. Their names end with _old. One is ticked. The button says Delete (1).">
 
 Tick the ones you do not need any more and press **Delete**. Moodle-DL asks once more. You cannot undo it. The current version is not touched.
 
