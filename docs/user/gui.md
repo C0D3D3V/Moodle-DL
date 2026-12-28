@@ -30,7 +30,7 @@ others can get into your Moodle account.
 
 ## Log in
 
-<img src="https://github.com/user-attachments/assets/eef8f394-505e-4a9a-bdba-a79ad5a4c1b9" width="800" alt="The login page. On the left it says what comes next: log in once, choose your courses, download. On the right are the address of the Moodle, three ways to log in, and the fields for the chosen way.">
+<img src="https://github.com/user-attachments/assets/5a6d9f21-70f1-47d9-8418-7b13413060c9" width="800" alt="The login page. On the left it says what comes next: log in once, choose your courses, download. On the right are the address of the Moodle, three ways to log in, and the fields for the chosen way.">
 
 First enter the **Address of your Moodle**. Open your Moodle in the browser and copy the address from there. Then answer the question
 **How do you log in to Moodle?** Think of what you do in the browser:
@@ -51,7 +51,7 @@ removes the token. Your files and settings stay.
 
 After the login you see the page **Courses** with all your courses.
 
-<img src="https://github.com/user-attachments/assets/5884adeb-04a0-499f-897d-828998ad8ec8" width="800" alt="The page Courses with the tab Which courses, 5 of 7. Each course has a check box, its ID and a button Options. Below the list is the question what happens when a new course appears in Moodle, and at the bottom right the button Save.">
+<img src="https://github.com/user-attachments/assets/1c8030fc-ba24-4b94-9e44-357e299f5b1e" width="800" alt="The page Courses with the tab Which courses, 5 of 7. Each course has a check box, its ID and a button Options. Below the list is the question what happens when a new course appears in Moodle, and at the bottom right the button Save.">
 
 - A ticked course is downloaded. At the first time, all courses are ticked. Untick the ones you do not want.
 - Many courses? Type a part of the name into **Find a course**. **Tick all** and **Tick none** then change only the courses you see.
@@ -62,7 +62,7 @@ After the login you see the page **Courses** with all your courses.
 
 **Options** next to a course opens a small window for this one course.
 
-<img src="https://github.com/user-attachments/assets/79e13573-f602-41ce-b369-ccb1d3779e0b" width="520" alt="The options of the course Linear Algebra 1: an own folder name, a folder for each section, and a list of five sections. The section Archive is not ticked.">
+<img src="https://github.com/user-attachments/assets/c5461f0b-c92f-4604-99e3-91b7903d7435" width="520" alt="The options of the course Linear Algebra 1: an own folder name, a folder for each section, and a list of five sections. The section Archive is not ticked.">
 
 - **Own folder name:** a shorter or clearer name for the folder of the course.
 - **Create a folder for each section:** without the tick, the files of all sections are saved in one folder.
@@ -74,7 +74,7 @@ This window has its own **Save**.
 
 The second tab of the page **Courses** is **What to download**. It applies to all your courses.
 
-<img src="https://github.com/user-attachments/assets/88b82cb7-8520-4709-bc7a-7c73a586bf07" width="800" alt="The tab What to download. Under Course material and Activities, each option has a check box and a short explanation. Descriptions, Linked files, Calendars and Forums are ticked.">
+<img src="https://github.com/user-attachments/assets/93c3b42e-fb39-405d-8746-71b2ae308360" width="800" alt="The tab What to download. Under Course material and Activities, each option has a check box and a short explanation. Descriptions, Linked files, Calendars and Forums are ticked.">
 
 The files, folders and text pages that your teachers put into a course are always downloaded. Here you choose what you want in addition. At the beginning nothing is ticked.
 **Descriptions** and **Forums** are a good start. **Linked files** can be large, because videos on other websites belong to it too
@@ -85,7 +85,7 @@ The files, folders and text pages that your teachers put into a course are alway
 Moodle keeps a log of who opened what. Teachers can read it. Moodle-DL downloads almost everything without a trace in this log. For some things that is not
 possible. They stand in the coloured box with an eye, further down on the same tab.
 
-<img src="https://github.com/user-attachments/assets/6bdb9d4d-9f1d-409d-82ff-3530d55d1630" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages you have not reached yet, and videos of external tools.">
+<img src="https://github.com/user-attachments/assets/86b96925-82d9-4941-862b-e8b4d5cc6f2e" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages you have not reached yet, and videos of external tools.">
 
 An **i** in a circle behind an option opens a longer explanation below it. Press it once more to close it.
 
@@ -101,7 +101,7 @@ Nothing is submitted, answered or changed. All these options are off until you t
 
 Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a scan. It downloads nothing yet.
 
-<img src="https://github.com/user-attachments/assets/6c20ca4f-3687-4e57-a076-b6594cfe8ff4" width="800" alt="The page Download after a scan. At the top: 8 files to download, 64.4 MB in 5 courses, 1 more file is always skipped, with the buttons Scan again and Start download. Below is a list of files with a check box, the course, the size and the state.">
+<img src="https://github.com/user-attachments/assets/67099162-8572-42fd-bc65-cb312390c41a" width="800" alt="The page Download after a scan. At the top: 8 files to download, 64.4 MB in 5 courses, 1 more file is always skipped, with the buttons Scan again and Start download. Below is a list of files with a check box, the course, the size and the state.">
 
 1. Look at the list. The column **State** says why a file is in it:
 
@@ -115,7 +115,7 @@ Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a sca
 2. Press **Start download**. **You do not need to tick anything.** Everything that is not crossed out is downloaded.
    The ticks are only for files that you [want to leave out](#leave-files-out).
 
-<img src="https://github.com/user-attachments/assets/40a54082-9734-45aa-b4d4-f0a6e508ff99" width="800" alt="A running download: 3 of 8 files are done, 35.1 MB of 64.2 MB. Files in the list are Done, Downloading with a progress bar and a button Skip, or Waiting.">
+<img src="https://github.com/user-attachments/assets/1a51ea8c-bdb5-4692-8bd2-e7e107342fe0" width="800" alt="A running download: 3 of 8 files are done, 35.1 MB of 64.2 MB. Files in the list are Done, Downloading with a progress bar and a button Skip, or Waiting.">
 
 While it runs, you can use the other pages. **Skip** next to a file leaves out only this file, for example a large video. **Cancel all** stops everything after a
 question. In both cases the next scan finds the missing files again. If you close the window, the download stops too.
@@ -138,7 +138,7 @@ one at any time. If there is nothing new, you read **No new files**.
 
 If files could not be downloaded, a window lists them with the reason. After that they stand at the top of the list.
 
-<img src="https://github.com/user-attachments/assets/64745908-b000-4e2b-b633-9bae9d1b2120" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
+<img src="https://github.com/user-attachments/assets/bfa75c6b-beed-418f-be87-8bc1a67fbd6f" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
 
 Press **Scan again** and start the download once more. Often the connection was only lost for a moment. If the same file fails again and again, open it in the browser. If that does not
 work either, tell your teacher. Hold the mouse over the word **Failed** to read the reason again.
@@ -150,14 +150,14 @@ If the scan itself does not work, check your internet connection. If it keeps ha
 You need this rarely: once after an update of Moodle-DL, or if a forum post or a date is missing. **Full scan...** at the top right explains what it does and asks before
 it starts. If it does not work, **Scan again** starts a normal scan. More about it: [Read everything again](full-sync.md).
 
-<img src="https://github.com/user-attachments/assets/cf44b244-64bd-4d78-8ffd-010d3f13de1d" width="480" alt="The question: Start a full scan? This reads all old forum posts and calendar events again and finds what an older version of Moodle-DL missed. The buttons are Cancel and Start full scan.">
+<img src="https://github.com/user-attachments/assets/2d644086-8347-485c-8f96-1f511f3b96e7" width="480" alt="The question: Start a full scan? This reads all old forum posts and calendar events again and finds what an older version of Moodle-DL missed. The buttons are Cancel and Start full scan.">
 
 ## Leave files out
 
 This surprises many people at first: **in the list of found files, a tick does not mean "download". It selects a file that you want to skip.** That is why the column is
 called **Skip?**. Without any tick you get everything, so on a normal day you tick nothing.
 
-<img src="https://github.com/user-attachments/assets/85505ca2-b09b-48ac-af70-34caf5138381" width="800" alt="The list of found files. One video is ticked. Above the list it says: 1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded. The buttons Skip this time and Always skip can be pressed now.">
+<img src="https://github.com/user-attachments/assets/d1c69a4c-90aa-45a6-8514-41e38a8602d9" width="800" alt="The list of found files. One video is ticked. Above the list it says: 1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded. The buttons Skip this time and Always skip can be pressed now.">
 
 1. Tick the files that you do not want.
 2. Press one of the two buttons above the list. **The tick alone skips nothing:** without one of these buttons, a ticked file is downloaded.
@@ -178,7 +178,7 @@ You can also leave out whole groups of files: [a section of a course](#options-o
 
 If you delete or move a downloaded file on your computer, Moodle-DL does not bring it back, unless it changes on Moodle. **Missing files** shows all these files.
 
-<img src="https://github.com/user-attachments/assets/afe3935d-2e07-455c-a672-68538db6e74f" width="720" alt="The window Missing files: two files that are no longer in the folder, sorted by course. One is ticked. The button says Download again (1).">
+<img src="https://github.com/user-attachments/assets/0b97a6d5-2245-4f54-86b2-0c42be914fc2" width="720" alt="The window Missing files: two files that are no longer in the folder, sorted by course. One is ticked. The button says Download again (1).">
 
 Here a tick means that you want the file. Tick what you want back and press **Download again**. The next scan finds these files, and you download them as usual.
 
@@ -188,13 +188,13 @@ When a teacher replaces a file, Moodle-DL downloads the new version and keeps yo
 at the end, for example `Solutions sheet 06_old.pdf`. **Outdated copies** lists only these old files, with the
 names they have in your folder.
 
-<img src="https://github.com/user-attachments/assets/f3448757-4f91-4b32-aed1-312cd6e88340" width="720" alt="The window Outdated copies: two old versions of files, sorted by course. Their names end with _old. One is ticked. The button says Delete (1).">
+<img src="https://github.com/user-attachments/assets/a81d0fc0-f602-49d6-84b2-73a388e1c968" width="720" alt="The window Outdated copies: two old versions of files, sorted by course. Their names end with _old. One is ticked. The button says Delete (1).">
 
 Tick the ones you do not need any more and press **Delete**. Moodle-DL asks once more. You cannot undo it. The current version is not touched.
 
 ## Settings
 
-<img src="https://github.com/user-attachments/assets/999ba476-5fc1-4c6d-a5e6-89e0a2fe4707" width="800" alt="The page Settings with the language of the program, the folders for downloads and for the database, and the file filters. At the bottom right is the button Save settings.">
+<img src="https://github.com/user-attachments/assets/ba530dcf-6e8d-4376-8100-42e5e0d1c76d" width="800" alt="The page Settings with the language of the program, the folders for downloads and for the database, and the file filters. At the bottom right is the button Save settings.">
 
 Most students need only the first three groups.
 
@@ -213,7 +213,7 @@ Press **Save settings** at the end. If you started Moodle-DL with flags on the c
 
 Moodle-DL can send you a message when it has found something new. This is most useful together with [runs in the background](periodic-runs.md).
 
-<img src="https://github.com/user-attachments/assets/a4386fce-e4b1-4dbe-bbcd-92ad0cb718e1" width="800" alt="The page Notifications. A list on the left has Telegram, Discord, Email, ntfy and XMPP, each with an icon and the word On or Off, and below a line Length of messages. On the right are the fields for Telegram and the buttons Send a test, Pause, Save and Delete data.">
+<img src="https://github.com/user-attachments/assets/7062a2d1-d7d6-4a8c-9fd3-61fe0a4b7ab0" width="800" alt="The page Notifications. A list on the left has Telegram, Discord, Email, ntfy and XMPP, each with an icon and the word On or Off, and below a line Length of messages. On the right are the fields for Telegram and the buttons Send a test, Pause, Save and Delete data.">
 
 1. Choose a channel in the list: Telegram, Discord, Email, ntfy or XMPP. For Telegram there is [a guide](telegram.md). In a narrow window or with a large font, a field at
    the top takes the place of the list.
@@ -261,7 +261,7 @@ In the list of found files, Shift+Tab leads from the list to **Skip this time** 
 Moodle-DL follows your system. If your system is dark, the program is dark too. It also takes over the font size of the system. In a small
 window, the page names on the left become icons. Hold the mouse over an icon to read its name.
 
-<img src="https://github.com/user-attachments/assets/9fe70b68-aa9d-4133-a77c-5e826e97c338" width="800" alt="The page Download with the same list of files as above, in the dark theme: light text on a dark background.">
+<img src="https://github.com/user-attachments/assets/57555cec-60bc-4b28-950b-6eef7be9630c" width="800" alt="The page Download with the same list of files as above, in the dark theme: light text on a dark background.">
 
 ## What is not there
 
