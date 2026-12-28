@@ -37,6 +37,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Accessibility of the GUI | `tests/gui/test_accessibility.py` | every control has a name, the keyboard reaches every control in a fixed order, the keys of long lists, click targets are at least 24 x 24, German texts are not cut off at 800 x 600, also with a large font |
 | Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
+| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the script that makes the pictures of the docs works, and the guide uses each picture with an alternative text |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
 The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same

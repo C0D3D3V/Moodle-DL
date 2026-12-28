@@ -114,7 +114,30 @@ GUI strings go through `self.tr(...)`. After changing them run `uv run python sc
 translate the new entries in `moodle_dl/gui/i18n/moodledl_<lang>.ts` and commit `.ts` and `.qm`.
 Details: [../moodle_dl/gui/i18n/README.md](../moodle_dl/gui/i18n/README.md).
 
-## 7. Releasing
+## 7. Pictures of the GUI
+
+The pictures in the README and in [user/gui.md](user/gui.md) are made by a script. Make them again when a page or dialog in them looks
+different or has other words, and look at each one before you commit it:
+
+```sh
+uv run python scripts/make_gui_pictures.py                             # all, into docs/user/pictures
+uv run python scripts/make_gui_pictures.py --out /tmp/pictures --dark  # each one in the dark theme too, to look at
+```
+
+It drives the real window through a first use, against an invented Moodle site (`scripts/gui_pictures/demo_site.py`). It needs the font Noto
+Sans, but no network and no display, and it leaves your own settings alone. Two runs with the same versions of Qt and the font give the same
+files, so `git status` shows which pictures really changed. Commit only those, because every version stays in the history. Install `optipng`, or
+the files get larger. The whole set has to stay below 1.5 MB.
+
+A new state gets its picture in `scripts/gui_pictures/first_use.py`, and in the guide an alternative text and an explanation that also helps
+without the picture. `tests/gui/test_gui_pictures.py` checks that the script works and that the guide uses all pictures.
+
+| Asset | Author and source | Licence |
+|---|---|---|
+| `docs/user/pictures/*.png` | Moodle-DL contributors, made by `scripts/make_gui_pictures.py`; all courses, files and names in them are invented | GPL-3.0, like Moodle-DL |
+| icons in these pictures | [Lucide](https://lucide.dev), see `moodle_dl/gui/icons/LICENSE` | ISC |
+
+## 8. Releasing
 
 Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
 `docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`. Before a release, the macOS job of the
