@@ -2,6 +2,7 @@
 
 from moodle_dl.core.session import Session
 from moodle_dl.types import Course
+from moodle_dl.utils import PathTools as PT
 
 
 def fetch_courses(session: Session) -> list[Course]:
@@ -10,13 +11,15 @@ def fetch_courses(session: Session) -> list[Course]:
     return core_handler.fetch_courses(user_id)
 
 
-def fetch_all_visible_courses(session: Session, save_answer_to: str) -> list[Course]:
+def fetch_all_visible_courses(session: Session) -> list[Course]:
     """
-    All courses that the Moodle shows, empty before Moodle 3.2. This can take several minutes.
-    @param save_answer_to: Path of a JSON file for the full answer of Moodle
+    All courses that the Moodle shows, empty before Moodle 3.2. This can take several minutes. Its full answer is saved
+    as all_courses.json beside the database.
     """
     core_handler, _ = session.connect()
-    return core_handler.fetch_all_visible_courses(save_answer_to)
+    return core_handler.fetch_all_visible_courses(
+        PT.make_path(session.config.get_misc_files_path(), 'all_courses.json')
+    )
 
 
 def fetch_sections(session: Session, course_id: int) -> list[dict]:

@@ -178,3 +178,16 @@ def test_sections_that_moodle_does_not_list_stay_excluded_after_a_new_choice(
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['options_of_courses']['102'] == {**options, 'excluded_sections': [99, 21]}
+
+
+def test_all_visible_courses_are_added_except_those_of_the_user(
+    configured, two_courses, fake_moodle, workdir, monkeypatch
+):
+    courses = [{'id': number, 'fullname': f'Course {number}', 'visible': 1} for number in (101, 102, 103)]
+    fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': courses}
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', lambda *_, **__: True)
+
+    ConfigWizard(*configured).interactively_add_all_visible_courses()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['download_public_course_ids'] == [103]

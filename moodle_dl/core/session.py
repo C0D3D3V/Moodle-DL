@@ -6,7 +6,10 @@ from moodle_dl.types import MoodleDlOpts, MoodleURL
 
 
 class Session:
-    "One working folder: its options, its settings and the way to its Moodle. It keeps no connection open."
+    """
+    One working folder: its options, its settings and the way to its Moodle. It keeps no connection open. Each thread
+    needs a session of its own.
+    """
 
     def __init__(self, opts: MoodleDlOpts, config: ConfigHelper):
         self.opts = opts

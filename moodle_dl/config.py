@@ -235,7 +235,7 @@ class ConfigHelper:
             user_id = self.get_property('userid')
             version = int(self.get_property('version'))
             return user_id, version
-        except ValueError:
+        except (ValueError, TypeError):
             return None, None
 
     def get_do_not_ask_to_save_userid_and_version(self) -> bool:

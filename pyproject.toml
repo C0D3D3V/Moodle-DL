@@ -155,7 +155,7 @@ forbidden_modules = ["moodle_dl.cli", "moodle_dl.gui", "moodle_dl.main", "PySide
 name = "Front ends use the core, the core uses the modules below it, never the other way round"
 type = "layers"
 containers = ["moodle_dl"]
-# A new module has to be put into a layer.
+# A new module has to be put into a layer, and also into the list of the first contract.
 exhaustive = true
 layers = [
     "main",
@@ -188,7 +188,7 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "The CLI never imports the GUI"
+name = "The CLI never imports Qt"
 type = "forbidden"
 source_modules = ["moodle_dl.cli"]
-forbidden_modules = ["moodle_dl.gui", "PySide6"]
+forbidden_modules = ["PySide6"]

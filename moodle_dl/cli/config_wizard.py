@@ -10,7 +10,6 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
 from moodle_dl.utils import Log
-from moodle_dl.utils import PathTools as PT
 
 
 class ConfigWizard:
@@ -92,8 +91,7 @@ class ConfigWizard:
         all_visible_courses = []
         try:
             courses = fetch_courses(self.session)
-            log_all_courses_to = PT.make_path(self.config.get_misc_files_path(), 'all_courses.json')
-            all_visible_courses = fetch_all_visible_courses(self.session, log_all_courses_to)
+            all_visible_courses = fetch_all_visible_courses(self.session)
 
         except (RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
             Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')

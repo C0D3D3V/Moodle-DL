@@ -46,19 +46,19 @@ class MoodleService:
         self.config = config
         self.opts = opts
 
-    def obtain_login_token(self, username: str, password: str, moodle_url: MoodleURL) -> str:
-        "Send the login credentials to the Moodle-System and extracts the resulting Login-Token"
+    def obtain_login_token(self, username: str, password: str, moodle_url: MoodleURL) -> tuple[str, str | None]:
+        "@return: The token, and the private token if the site gives one"
         login_data = {'username': username, 'password': password, 'service': 'moodle_mobile_app'}
         response = RequestHelper(self.config, self.opts, moodle_url, None).get_login(login_data)
 
-        if 'token' not in response:
+        fields = response if isinstance(response, dict) else {}
+        token, private_token = fields.get('token'), fields.get('privatetoken')
+        if not isinstance(token, str) or not token:
             # = we didn't get an error page (checked by the RequestHelper) but
             # somehow we don't have the needed token
             raise RuntimeError('Invalid response received from the Moodle System!  No token was received.')
 
-        if 'privatetoken' not in response:
-            return response.get('token', ''), None
-        return response.get('token', ''), response.get('privatetoken', '')
+        return token, private_token if isinstance(private_token, str) else None
 
     @staticmethod
     def extract_token(address: str) -> tuple[str, str | None] | None:

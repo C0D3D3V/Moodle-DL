@@ -1,8 +1,10 @@
 """The functions of moodle_dl.core refuse wrong arguments, and a session asks Moodle again only after a new login."""
 
+import json
+
 import pytest
 
-from moodle_dl.core.courses import fetch_courses, fetch_sections
+from moodle_dl.core.courses import fetch_all_visible_courses, fetch_courses, fetch_sections
 from moodle_dl.core.login import log_in_with_password, log_in_with_sso_answer, save_login
 from moodle_dl.core.session import Session
 from moodle_dl.types import MoodleURL
@@ -66,3 +68,57 @@ def test_a_new_login_is_used_by_the_same_session(session, fake_moodle):
     assert is_kept
     assert new_client.client.token == 'tokenofanotheruser'
     assert user_id == 8
+
+
+def test_the_same_token_at_another_address_is_another_login(session):
+    old_client, _ = session.connect()
+    session.config.set_property('userid', 7)
+    session.config.set_property('version', 2024100700)
+
+    save_login(session, SITE, session.config.get_token())
+
+    assert old_client.client.url_base != SITE.url_base
+    assert session.connect()[0].client.url_base == SITE.url_base
+
+
+@pytest.mark.parametrize('version', [None, [2024100700], 'any text'])
+def test_an_unusable_version_in_the_config_lets_moodle_be_asked(session, fake_moodle, version):
+    fake_moodle.add_course(101, 'Linear Algebra', [])
+    session.config.set_property('userid', 7)
+    session.config.set_property('version', version)
+
+    assert fetch_sections(session, 101) == []
+
+    assert len(fake_moodle.calls_of('core_webservice_get_site_info')) == 1
+
+
+@pytest.mark.parametrize('answer', [{}, [], {'token': None}, {'token': ''}, {'token': 5}, {'token': ['x']}], ids=str)
+def test_an_answer_without_a_usable_token_is_no_login(session, fake_moodle, answer):
+    old_token = session.config.get_token()
+    fake_moodle._handle_login = lambda _request: fake_moodle._json(answer)
+
+    with pytest.raises(RuntimeError, match='No token was received'):
+        log_in_with_password(session, session.config.get_moodle_URL(), 'student', 'x')
+
+    assert session.config.get_token() == old_token
+
+
+@pytest.mark.parametrize('private_token', [None, False, 5])
+def test_an_unusable_private_token_does_not_refuse_the_login(session, fake_moodle, private_token):
+    fake_moodle._handle_login = lambda _request: fake_moodle._json({'token': 'new', 'privatetoken': private_token})
+    old_private_token = session.config.get_privatetoken()
+
+    log_in_with_password(session, session.config.get_moodle_URL(), 'student', 'x')
+
+    assert session.config.get_token() == 'new'
+    assert session.config.get_privatetoken() == old_private_token
+
+
+def test_all_visible_courses_are_returned_and_the_answer_is_saved(session, workdir, fake_moodle):
+    answer = {'courses': [{'id': 5, 'fullname': 'Open', 'visible': 1}, {'id': 6, 'fullname': 'Hidden', 'visible': 0}]}
+    fake_moodle.ws['core_course_get_courses_by_field'] = answer
+
+    courses = fetch_all_visible_courses(session)
+
+    assert [course.fullname for course in courses] == ['Open']
+    assert json.loads((workdir / 'all_courses.json').read_text(encoding='utf-8')) == answer
