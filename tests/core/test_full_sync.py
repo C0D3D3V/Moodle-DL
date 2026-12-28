@@ -271,7 +271,8 @@ def test_attachment_does_not_replace_another_one_with_the_same_name(workdir, fak
 PLACEHOLDER = {'timecreated': None, 'message': 'It was removed', 'isdeleted': True, 'author': {'fullname': None}}
 
 
-def test_placeholder_of_a_deleted_post_neither_arrives_nor_replaces_the_text(workdir, fake_moodle, configured):
+def test_placeholder_of_a_deleted_post_neither_arrives_nor_replaces_the_text(workdir, fake_moodle, configured, caplog):
+    caplog.set_level('DEBUG')
     forum = Forum(fake_moodle, 1)
     set_replies(forum, reply(7))
     make_old_archive(fake_moodle, configured)
@@ -282,6 +283,7 @@ def test_placeholder_of_a_deleted_post_neither_arrives_nor_replaces_the_text(wor
 
     assert names_of(changes) == ['1.pdf', '1.png']
     assert {path: path.read_text('utf-8') for path in before} == before
+    assert 'Left out' not in caplog.text
 
 
 @pytest.mark.parametrize('field', ['author', 'attachments', 'urls', 'parentid', 'message'])
@@ -414,6 +416,29 @@ def test_new_post_of_a_skipped_discussion_arrives_with_the_next_normal_sync(
     assert "The newest posts of the forum 'Questions' are left for the next run" in caplog.text
     assert last == complete(forum)
     assert changes == []
+
+
+def test_started_discussion_arrives_although_another_one_is_skipped(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    add_discussion(forum, 3, changed=30)
+    add_discussion(forum, 4, changed=40)
+    list_discussions, read = fake_moodle.ws[LISTING], fake_moodle.ws[READING]
+    fake_moodle.ws[LISTING] = lambda form: {
+        'discussions': [
+            {**item, 'timestart': CREATED + 40} if item['discussion'] == 4 else item
+            for item in list_discussions(form)['discussions']
+        ]
+    }
+    fake_moodle.ws[READING] = lambda form: moodle_error('x', 'x') if form['discussionid'] == '3' else read(form)
+
+    full_sync(*configured)
+    first = names(workdir)
+    fake_moodle.ws[READING] = read
+    full_sync(*configured)
+
+    assert first == [name for name in complete(forum) if '3' not in name]
+    assert names(workdir) == complete(forum)
 
 
 def test_post_that_is_written_while_a_full_sync_reads_arrives_with_the_next_normal_sync(

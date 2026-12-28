@@ -185,7 +185,9 @@ class ForumMod(MoodleMod):
             for post in posts
             if not post.is_placeholder and (post.time < end_time or post.has_start_time_of_discussion)
         ]
-        logging.debug('Left out %d posts of the forum %r', len(posts) - len(listed_posts), forum.get('name', ''))
+        count_left_out = sum(not post.is_placeholder for post in posts) - len(listed_posts)
+        if count_left_out > 0:
+            logging.debug('Left out %d posts of the forum %r', count_left_out, forum.get('name', ''))
         if len(listed_posts) < len(posts) or times_of_skipped_discussions:
             # Another file with the same name must not replace one that is not listed.
             self.add_unread_part(forum, lambda _file: True)

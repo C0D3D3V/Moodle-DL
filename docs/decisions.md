@@ -83,14 +83,18 @@ an old version. Submissions and lessons are left out, because reading them again
 
 A broken discussion is skipped if Moodle still answers for the forum. If it does not, the run ends before anything is saved.
 A normal sync asks only for discussions that are newer than the last saved post. So if the skipped one has new posts, no
-post of this forum is saved that is as new or newer, and the next normal sync asks for all of them. A discussion that stays
+post of this forum is saved that is as new or newer (with one exception, see below), and the next normal sync asks for all of
+them. A discussion that stays
 broken holds the newer posts of its forum back in every run, because the normal sync ends at it too.
 
 A full sync can read for minutes, and somebody can write in a discussion that it has already read. So it also leaves out
 posts that were written after Moodle sent the list of discussions: those that are newer than the `Date` of the first page and
 than every discussion in the list. The next sync brings them. Being newer than the list is not enough as a rule, because a post can be
-newer than its discussion for good, and then it would never arrive. The posts of a discussion with a start time are always
-saved, because teachers see them before the start.
+newer than its discussion for good, and then it would never arrive.
+
+Posts that have the start time of their discussion as their time are always saved, also if another discussion was skipped,
+because teachers see them before the start. A normal sync then does not find the new posts of the skipped one, the next full
+sync does.
 
 Limits: two posts of the same second, a post written while Moodle builds the list, an answer without `Date` or with the wrong
 time, and before Moodle 3.7 a new post that is edited during the run. After a scheduled discussion was saved, a normal sync
