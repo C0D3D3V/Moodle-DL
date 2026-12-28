@@ -271,6 +271,35 @@ def test_the_own_name_of_a_course_is_used(send, channel):
     assert 'a.mp4 (LA one)' in failures.text
 
 
+@all_channels
+def test_links_never_contain_the_login_of_the_address_of_moodle(send, channel, tmp_path):
+    address = {'moodle_domain': 'student:secretpassword@moodle.invalid', 'moodle_path': '/'}
+    post_address = 'https://student:secretpassword@moodle.invalid/mod/forum/discuss.php?d=5#p4711'
+    courses = [make_course(files=[make_file(), make_file('b.pdf')]), make_course('Economics', [make_file()], 102)]
+
+    post = send(
+        channel,
+        'changes_in_moodle',
+        [make_course(files=[make_post(tmp_path, content_fileurl=post_address)])],
+        **address,
+    )
+    one_course = send(channel, 'changes_in_moodle', courses[:1], **address)
+    two_courses = send(channel, 'changes_in_moodle', courses, **address)
+
+    assert '://moodle.invalid/mod/forum/discuss.php?d=5#p4711' in str(post.items)
+    assert '://moodle.invalid/course/view.php?id=101' in str(one_course.items)
+    for sent in (post, one_course, two_courses):
+        assert 'secretpassword' not in str(sent.items)
+
+
+@pytest.mark.parametrize('address', ['javascript:alert(1)', 'http://[broken', '/relative', ''])
+def test_a_post_with_a_strange_address_links_to_its_course(send, tmp_path, address):
+    sent = send('telegram', 'changes_in_moodle', [make_course(files=[make_post(tmp_path, content_fileurl=address)])])
+
+    assert 'course/view.php?id=101' in sent.text
+    assert address == '' or f'href="{address}' not in sent.text
+
+
 # ---------------------------- Texts of posts and pages ------------------------------------
 
 

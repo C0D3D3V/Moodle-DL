@@ -5,6 +5,7 @@ import os
 import re
 from dataclasses import dataclass
 from enum import Enum, auto
+from urllib.parse import urlsplit
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.notifications.readable_text import html_to_text, markdown_to_text
@@ -76,7 +77,7 @@ class CourseNews:
 def collect_news(courses: list[Course], config: ConfigHelper) -> list[CourseNews]:
     "@return: Courses with changes, those with the most changes first"
     try:
-        url_base = config.get_moodle_URL().url_base
+        url_base = _without_login(config.get_moodle_URL().url_base)
     except ValueError:
         url_base = ''
     news = [
@@ -125,12 +126,11 @@ def _describe_post(file: File) -> dict[str, str]:
     folder = _FOLDER_OF_POST.fullmatch((file.content_filepath or '').strip('/'))
     if name is None or folder is None:
         return {}
-    address = file.content_fileurl or ''
     return {
         'name': folder['subject'],
         'author': name['author'],
         'forum': file.module_name or '',
-        'post_address': address if address.startswith(('http://', 'https://')) else '',
+        'post_address': _without_login(file.content_fileurl or ''),
     }
 
 
@@ -140,3 +140,14 @@ def _describe_move(old_file: File, file: File) -> dict[str, str]:
     if old_file.content_filename != file.content_filename:
         return {'old_name': old_file.content_filename or ''}
     return {'old_place': os.path.basename(os.path.dirname(old_file.saved_to or ''))}
+
+
+def _without_login(address: str) -> str:
+    "@return: The address without the user name and password it can contain. Empty if it is no address of a web page."
+    try:
+        parts = urlsplit(address)
+    except ValueError:
+        return ''
+    if parts.scheme not in ('http', 'https') or not parts.hostname:
+        return ''
+    return parts._replace(netloc=parts.netloc.rpartition('@')[2]).geturl()
