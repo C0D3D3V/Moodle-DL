@@ -2,6 +2,8 @@ import sys
 from getpass import getpass
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.login import NoTokenInAnswerError, log_in_with_password, log_in_with_sso_answer, save_login
+from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
@@ -13,8 +15,9 @@ class MoodleWizard:
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts):
         self.config = config
         self.opts = opts
+        self.session = Session(opts, config)
 
-    def interactively_acquire_token(self, use_stored_url: bool = False) -> str:
+    def interactively_acquire_token(self, use_stored_url: bool = False) -> None:
         if self.opts.sso or self.opts.token is not None:
             self.interactively_acquire_sso_token(use_stored_url=use_stored_url)
         else:
@@ -43,11 +46,10 @@ class MoodleWizard:
             except ValueError as error:
                 Log.error(str(error))
 
-    def interactively_acquire_normal_token(self, use_stored_url: bool = False) -> str:
+    def interactively_acquire_normal_token(self, use_stored_url: bool = False) -> None:
         """
         Walks the user through executing a login into the Moodle-System to get
         the Token and saves it.
-        @return: The Token for Moodle.
         """
 
         automated = False
@@ -58,8 +60,8 @@ class MoodleWizard:
         if not automated:
             print('[The following Credentials are not saved, it is only used temporarily to generate a login token.]')
 
-        moodle_token = None
-        while moodle_token is None and not automatic_run_once:
+        is_logged_in = False
+        while not is_logged_in and not automatic_run_once:
             moodle_url = self.interactively_get_moodle_url(use_stored_url)
 
             if automated:
@@ -76,9 +78,8 @@ class MoodleWizard:
                 moodle_password = getpass('Password for Moodle [no output]:   ')
 
             try:
-                moodle_token, moodle_privatetoken = MoodleService(self.config, self.opts).obtain_login_token(
-                    moodle_username, moodle_password, moodle_url
-                )
+                log_in_with_password(self.session, moodle_url, moodle_username, moodle_password)
+                is_logged_in = True
 
             except RequestRejectedError as error:
                 Log.error(f'Login Failed! ({describe_error(error)}) Please try again.')
@@ -89,25 +90,20 @@ class MoodleWizard:
             except ConnectionError as error:
                 Log.error(describe_error(error))
 
-        if automated is True and moodle_token is None:
+        if not is_logged_in:
             sys.exit(1)
-
-        self.config.save_login(moodle_url, moodle_token, moodle_privatetoken)
 
         Log.success('Token successfully saved!')
 
-        return moodle_token
-
-    def interactively_acquire_sso_token(self, use_stored_url: bool = False) -> str:
+    def interactively_acquire_sso_token(self, use_stored_url: bool = False) -> None:
         """
-        Walks the user through the receiving of a SSO token
-        @return: The Token for Moodle.
+        Walks the user through the receiving of a SSO token and saves it.
         """
 
         moodle_url = self.interactively_get_moodle_url(use_stored_url)
 
         if self.opts.token is not None:
-            moodle_token = self.opts.token
+            save_login(self.session, moodle_url, self.opts.token)
         else:
             Log.warning('Please use the Chrome browser for the following procedure')
             print('1. Log into your Moodle Account')
@@ -138,12 +134,9 @@ class MoodleWizard:
 
             token_address = input('Then insert the link address here:   ')
 
-            moodle_token, moodle_privatetoken = MoodleService.extract_token(token_address)
-            if moodle_token is None:
-                raise ValueError('Invalid URL!')
-
-        self.config.save_login(moodle_url, moodle_token, moodle_privatetoken)
+            try:
+                log_in_with_sso_answer(self.session, moodle_url, token_address)
+            except NoTokenInAnswerError:
+                raise ValueError('Invalid URL!') from None
 
         Log.success('Token successfully saved!')
-
-        return moodle_token

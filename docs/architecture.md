@@ -62,14 +62,16 @@ moodle_dl/
                               news.py says what happened, message_builder.py has all words and makes a Message,
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
-  cli/                    L3  interactive wizards (config, notifications, database, token),
+  core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py),
+                              courses and sections (courses.py)
+  cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
-  gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n
-  main.py                 L3  argparse entry point, process lock, run_main()
+  gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n
+  main.py                 L4  argparse entry point, process lock, run_main()
 ```
 
-`lint-imports` enforces that L0 to L2 never import `cli`, `gui`, `main` or Qt, and that `cli` never
-imports `gui`. The core never imports `readchar` either: only `cli/prompts.py` needs it.
+`lint-imports` enforces that L0 to L3 never import `cli`, `gui`, `main` or Qt, that L0 to L2 never import `core`,
+and that `cli` and `gui` never import each other. A new module has to be put into a layer in `pyproject.toml`. The core never imports `readchar` either: only `cli/prompts.py` needs it.
 
 ### 1.2 One sync run
 
@@ -162,7 +164,7 @@ L0  types, utils, config schema            pure data and helpers, no I/O beyond 
 L1  moodle (client + content providers),   talks to Moodle; reads and writes local state
     database, library (local index)
 L2  downloader, notifications              does the work
-L3  core: Session + operations             the only API front ends use
+L3  core: Session + functions              the only API front ends use
 L4  cli, gui, mcp                          presentation only
 ```
 
@@ -170,12 +172,14 @@ Front ends never import each other, and only L4 may import argparse prompts, Qt 
 
 ### 2.2 Operations
 
-`moodle_dl.core` exposes one `Session` (config, database, Moodle client) and a registry of
-operations. An operation has an id (`sync.plan`, `sync.run`, `courses.list`, `config.set`...), a
-typed parameter schema, a result type, progress events and cancellation. The CLI maps options to
-operations, the GUI calls them from workers and renders their progress events, and the MCP server
-exposes them as tools. A new capability is one new operation plus thin front end code, and the
-registry is what docs, MCP tool lists and tests enumerate.
+`moodle_dl.core` has one `Session` (options, config, database, Moodle client) and one module of plain functions
+for each area. A function takes the session first, has types, refuses a wrong argument with a `ValueError` that names it,
+and returns data without texts for the user. Errors stay exceptions; `failures.py` says which kind one is, and each front
+end has its own sentence for a kind. Long work also takes an object that reports the phases and can be asked to stop. The
+CLI maps options to these functions, the GUI calls them from workers, and an MCP tool is a small function with a
+description that calls one. A new capability is a new function plus thin front end code.
+
+Login, courses and sections work this way today; syncs, stored files and skipping follow.
 
 ### 2.3 Content providers
 

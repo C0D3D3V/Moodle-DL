@@ -116,7 +116,6 @@ class MoodleService:
     def get_user_id_and_version(self, core_handler: CoreHandler) -> tuple[int, int]:
         user_id, version = self.config.get_userid_and_version()
         if user_id is None or version is None:
-            logging.info('Downloading account information')
             user_id, version = core_handler.fetch_userid_and_version()
             logging.debug('Detected moodle version: %d', version)
         else:
@@ -141,6 +140,8 @@ class MoodleService:
 
         request_helper = RequestHelper(self.config, self.opts, moodle_url, token)
         core_handler = CoreHandler(request_helper)
+        if None in self.config.get_userid_and_version():
+            logging.info('Downloading account information')
         user_id, version = self.get_user_id_and_version(core_handler)
 
         self.config.report_invalid_view_logging_options()

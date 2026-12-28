@@ -20,8 +20,10 @@ from moodle_dl.downloader.errors import (
 )
 from moodle_dl.failures import (
     DownloadFailureKind,
+    LoginFailureKind,
     RunFailureKind,
     classify_failed_download,
+    classify_failed_login,
     classify_failed_run,
     describe_for_a_bug_report,
 )
@@ -157,6 +159,25 @@ def test_the_text_of_an_error_is_only_kept_if_its_kind_says_nothing(error, text)
 )
 def test_kind_of_a_failed_run(error, kind):
     assert classify_failed_run(error) == RunFailureKind[kind]
+
+
+@pytest.mark.parametrize(
+    ('error', 'kind'),
+    [
+        (RequestRejectedError('any text', 'invalidlogin'), LoginFailureKind.WRONG_PASSWORD),
+        (RequestRejectedError('any text', 'enablewsdescription'), LoginFailureKind.OTHER),
+        (BadStatusError(403, 'http://moodle.invalid'), LoginFailureKind.APP_ACCESS),
+        (NoWebServiceError(), LoginFailureKind.APP_ACCESS),
+        (BadStatusError(429, 'http://moodle.invalid'), LoginFailureKind.MOODLE_PROBLEM),
+        (BadStatusError(500, 'http://moodle.invalid'), LoginFailureKind.MOODLE_PROBLEM),
+        (BadStatusError(503, 'http://moodle.invalid'), LoginFailureKind.MOODLE_PROBLEM),
+        (ConnectionError('any text'), LoginFailureKind.CONNECTION),
+        (RuntimeError('any text'), LoginFailureKind.OTHER),
+        (PermissionError(errno.EACCES, 'any text'), LoginFailureKind.OTHER),
+    ],
+)
+def test_kind_of_a_failed_login(error, kind):
+    assert classify_failed_login(error) is kind
 
 
 def test_a_bug_report_names_the_place_but_no_secret_and_no_folder():
