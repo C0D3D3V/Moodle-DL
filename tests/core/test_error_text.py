@@ -1,5 +1,9 @@
 """Errors and addresses are shown without credentials."""
 
+import asyncio
+import logging
+import time
+
 import aiohttp
 import pytest
 import requests
@@ -9,6 +13,7 @@ from yarl import URL
 
 from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.error_text import describe_address, describe_error, describe_traceback, shorten_addresses
+from moodle_dl.main import run_main
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
@@ -17,11 +22,14 @@ from tests.conftest import load_configured, run_cli
 SECRET = 'secret0that1nobody2has3registered'
 
 
-def aiohttp_error(message='Not Found'):
+FILE = 'https://moodle.invalid/a.pdf?...'
+
+
+def aiohttp_error(message='Not Found', status=404):
     headers = CIMultiDictProxy(CIMultiDict({'Cookie': SECRET, 'Set-Cookie': SECRET}))
     url = URL(f'https://moodle.invalid/a.pdf?key={SECRET}')
     request_info = aiohttp.RequestInfo(url, 'GET', headers, url)
-    return aiohttp.ClientResponseError(request_info, (), status=404, message=message, headers=headers)
+    return aiohttp.ClientResponseError(request_info, (), status=status, message=message, headers=headers)
 
 
 def error_of(call) -> Exception:
@@ -33,7 +41,10 @@ def error_of(call) -> Exception:
 @pytest.mark.parametrize(
     ('address', 'described'),
     [
-        ('https://moodle.invalid/view.php?id=1#top', 'https://moodle.invalid/view.php?...'),
+        ('https://moodle.invalid/view.php?id=1', 'https://moodle.invalid/view.php?id=1'),
+        (f'https://moodle.invalid/view.php?id=1&key={SECRET}#top', 'https://moodle.invalid/view.php?id=1&...'),
+        (f'https://moodle.invalid/view.php?id={SECRET}', 'https://moodle.invalid/view.php?...'),
+        ('socks5://proxy.invalid:1080', 'socks5://proxy.invalid:1080'),
         (f'http://user:{SECRET}@moodle.invalid:8080/a', 'http://moodle.invalid:8080/a'),
         ('https://[::1]/a', 'https://[::1]/a'),
         (
@@ -56,6 +67,10 @@ def test_address_is_described_by_host_and_path(address, described):
             aiohttp_error(f"Got more than 8190 bytes when reading: b'Set-Cookie: {SECRET}'."),
             '404 Got more than 8190 bytes when reading: https://moodle.invalid/a.pdf?...',
         ),
+        (aiohttp_error(f"Invalid HTTP header: 'Set-Cookie: {SECRET}'"), f'404 Invalid HTTP header: {FILE}'),
+        (aiohttp_error("Klub'x' down"), f"404 Klub'x' down: {FILE}"),
+        (aiohttp_error('', status=0), f'ClientResponseError: {FILE}'),
+        (aiohttp_error(None), 'ClientResponseError'),
         (aiohttp.InvalidURL(SECRET), 'The address is not valid (InvalidURL)'),
         (error_of(lambda: requests.get(SECRET, timeout=1)), 'The address is not valid (MissingSchema)'),
         (error_of(lambda: requests.get(f'moodledl://{SECRET}', timeout=1)), 'The address is not valid (InvalidSchema)'),
@@ -94,8 +109,18 @@ def test_traceback_names_the_cause_without_headers_and_query():
     ('text', 'censored'),
     [
         (f'moodledl://token={SECRET}', 'moodledl://token=[censored]'),
+        (f'moodledl://token=ab/cd+{SECRET}==', 'moodledl://token=[censored]'),
+        (f'token=ab%2Fcd{SECRET}', 'token=[censored]'),
         (f'a.php?id=1&amp;sesskey={SECRET}&amp;b=2', 'a.php?id=1&amp;sesskey=[censored]&amp;b=2'),
         (f'https://user:{SECRET}@moodle.invalid/a', 'https://[censored]@moodle.invalid/a'),
+        (f'authtoken={SECRET}&x=1', 'authtoken=[censored]&x=1'),
+        (f'"sesskey":"{SECRET}"', '"sesskey":"[censored]"'),
+        (f'%2Ftokenpluginfile.php%2F{SECRET}%2F1', '%2Ftokenpluginfile.php%2F[censored]%2F1'),
+        (f'/rss/file.php/17/{SECRET}/mod_forum/3/rss.xml', '/rss/file.php/17/[censored]/mod_forum/3/rss.xml'),
+        (f'MoodleSessionuni={SECRET}; path=/', 'MoodleSessionuni=[censored]; path=/'),
+        (f'Set-Cookie: sso="{SECRET}"; path=/\nServer: a', 'Set-Cookie: [censored]\nServer: a'),
+        (f"<Headers('Cookie': 'sso={SECRET}')>", "<Headers('Cookie': '[censored]"),
+        ('This site needs a cookie: please allow it', 'This site needs a cookie: please allow it'),
         ('token_received=True, https://site.invalid/@user', 'token_received=True, https://site.invalid/@user'),
     ],
 )
@@ -180,3 +205,118 @@ def test_cli_asks_again_for_an_address_that_is_none_and_does_not_repeat_it(workd
     output = ''.join(capsys.readouterr())
     assert 'This is not an address of a Moodle' in output
     assert SECRET not in output
+
+
+@pytest.mark.parametrize(
+    ('text', 'shortened'),
+    [
+        (f'(https://moodle.invalid/a?key={SECRET}), b', '(https://moodle.invalid/a?...), b'),
+        (f'https://moodle.invalid/Script(1).pdf?key={SECRET}', 'https://moodle.invalid/Script(1).pdf?...'),
+        (f'https://moodle.invalid/a?x=[1]&key={SECRET}', 'https://moodle.invalid/a?...'),
+        (f'https://[::1]:80/a?key={SECRET}', 'https://[::1]:80/a?...'),
+        (f'http://user:a({SECRET}@moodle.invalid/a', 'http://moodle.invalid/a'),
+        (f'Failed...https://moodle.invalid/a?key={SECRET}', 'Failed...https://moodle.invalid/a?...'),
+        ('https://moodle.invalid/a?wsfunction=core_a&...', 'https://moodle.invalid/a?wsfunction=core_a&...'),
+    ],
+)
+def test_addresses_in_a_text_are_shortened(text, shortened):
+    assert shorten_addresses(text) == shortened
+
+
+@pytest.mark.parametrize(
+    'part',
+    [
+        'a',
+        'a.',
+        ' ',
+        '://',
+        'a://',
+        'url: /',
+        'token',
+        'token=',
+        '0123456789abcdef',
+        'http://a?',
+        '(',
+        '[',
+        '"',
+        'Cookie:',
+        'MoodleSession',
+        'https://a@',
+        'a=&',
+        'rss/file.php/1',
+    ],
+)
+def test_long_answers_of_a_server_are_described_quickly(part):
+    text = (part * 200_000)[:200_000]
+    start = time.process_time()
+
+    for described in (text, f'https://{text}', f'https://moodle.invalid/a?{text}'):
+        shorten_addresses(described)
+    describe_error(aiohttp_error(text))
+
+    assert time.process_time() - start < 5
+
+
+def test_failed_call_names_its_function_in_the_error_and_in_the_log(workdir, fake_moodle, httpserver, caplog):
+    config, opts = load_configured(workdir, fake_moodle)
+    failing_site(httpserver, '/webservice/rest/server.php')
+    helper = RequestHelper(config, opts, config.get_moodle_URL(), config.get_token())
+    caplog.set_level(logging.DEBUG)
+
+    asynchronous = error_of(lambda: asyncio.run(helper.async_post('mod_quiz_get_quizzes_by_courses')))
+    synchronous = error_of(lambda: helper.post('core_webservice_get_site_info'))
+
+    assert 'wsfunction=mod_quiz_get_quizzes_by_courses' in str(asynchronous)
+    assert 'wsfunction=core_webservice_get_site_info' in str(synchronous)
+
+
+def test_error_without_a_message_is_reported_with_its_place(workdir, fake_moodle, monkeypatch):
+    config, opts = load_configured(workdir, fake_moodle)
+    reported = []
+
+    async def fail_somewhere(*_args):
+        raise AssertionError
+
+    monkeypatch.setattr('moodle_dl.main.MoodleService.fetch_state', fail_somewhere)
+    monkeypatch.setattr('moodle_dl.main.notify_about_error', lambda _services, text: reported.append(text))
+
+    with pytest.raises(AssertionError):
+        run_main(config, opts)
+
+    assert 'in fail_somewhere' in reported[0]
+    assert reported[0].endswith('AssertionError: AssertionError\n')
+
+
+SEND_BROKEN_HEADERS = """
+import socket, threading
+import requests
+server = socket.create_server(('127.0.0.1', 0))
+def answer():
+    connection, _ = server.accept()
+    connection.recv(65536)
+    connection.sendall(
+        b'HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\nbroken line\\r\\n'
+        b'Set-Cookie: SSO=SECRET\\r\\nX-Key: SECRET\\r\\n\\r\\nOK'
+    )
+    connection.close()
+threading.Thread(target=answer, daemon=True).start()
+import moodle_dl.main
+def ask(config, opts):
+    requests.get(f'http://127.0.0.1:{server.getsockname()[1]}/login.php?key=SECRET', timeout=10)
+moodle_dl.main.choose_task = ask
+"""
+
+
+@pytest.mark.parametrize('flags', [[], ['--verbose']], ids=['normal', 'verbose'])
+def test_unreadable_headers_of_an_answer_are_not_logged(workdir, fake_moodle, flags):
+    load_configured(workdir, fake_moodle)
+
+    prepare = SEND_BROKEN_HEADERS.replace('SECRET', SECRET)
+    result = run_cli('--path', str(workdir), '--log-to-file', *flags, prepare=prepare)
+
+    log = (workdir / 'MoodleDL.log').read_text(encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+    assert 'Some headers in the answer of http://127.0.0.1:' in log
+    # urllib3 itself logs the address of each request with --verbose.
+    lines = [line for line in (log + result.stdout + result.stderr).splitlines() if '"GET /login.php' not in line]
+    assert SECRET not in '\n'.join(lines)

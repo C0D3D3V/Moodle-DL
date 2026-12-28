@@ -174,3 +174,9 @@ def test_answer_in_the_address_field_is_neither_logged_nor_shown(page, qtbot, ca
 def test_messages_of_web_pages_do_not_reach_the_console():
     "The method of Qt prints them."
     assert 'javaScriptConsoleMessage' in vars(login_page._SSOInterceptPage)
+
+
+def test_address_without_a_scheme_can_have_another_address_in_its_query(page):
+    page.url_input.setText('moodle.invalid/learn/?redirect=https://other.invalid')
+
+    assert page._read_address().url_base == 'https://moodle.invalid/learn/'

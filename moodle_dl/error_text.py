@@ -9,9 +9,14 @@ from requests import exceptions as requests_exceptions
 
 from moodle_dl.censoring import censor
 
-_ADDRESS = re.compile(r'[a-z][a-z0-9+.-]*://[^\s"\'<>()\[\]]+', re.IGNORECASE)
+# Without its limit, the length of the scheme would make the search slow for a long text without spaces.
+_ADDRESS = re.compile(r'[a-z][a-z0-9+-]{0,30}://[^\s"\'<>]+', re.IGNORECASE)
+_PUNCTUATION_AFTER_AN_ADDRESS = ')]},;:'
 # requests shows the address of a failed connection without its host.
-_PATH_WITH_QUERY = re.compile(r'(\burl: /[^\s?]*)\?\S*')
+_PATH_WITH_QUERY = re.compile(r'(\burl: /[^\s?]*)\?(\S*)')
+_SCHEMES_WITH_HOST = ('http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h')
+# They say which call failed or which page was asked for, and hold no secret.
+_HARMLESS_PARAMETER = re.compile(r'wsfunction=\w{1,100}|id=\d{1,20}')
 _ERRORS_THAT_REPEAT_THE_ADDRESS = (
     aiohttp.InvalidURL,
     requests_exceptions.InvalidSchema,
@@ -21,37 +26,61 @@ _ERRORS_THAT_REPEAT_THE_ADDRESS = (
 
 
 def describe_address(address: str) -> str:
-    "@return: Scheme, host and path. The other parts can hold passwords, keys and the answers of a login."
+    """
+    @return: Scheme, host, path and the harmless parameters. The other parts can hold passwords, keys and the answers
+        of a login.
+    """
     try:
         parts = urlsplit(address)
         host, port = parts.hostname, parts.port
     except ValueError:
         return 'an unreadable address'
-    if parts.scheme not in ('http', 'https') or not host:
+    if parts.scheme not in _SCHEMES_WITH_HOST or not host:
         return f'{parts.scheme}://...'
     host = f'[{host}]' if ':' in host else host
-    is_shortened = parts.query or parts.fragment
-    return censor(f'{parts.scheme}://{host}{f":{port}" if port else ""}{parts.path}{"?..." if is_shortened else ""}')
+    query = _shorten_query(parts.query, is_shortened=bool(parts.fragment))
+    return censor(f'{parts.scheme}://{host}{f":{port}" if port else ""}{parts.path}{query}')
+
+
+def _shorten_query(query: str, is_shortened: bool = False) -> str:
+    parameters = query.split('&') if query else []
+    shown = [parameter for parameter in parameters if _HARMLESS_PARAMETER.fullmatch(parameter)]
+    if is_shortened or len(shown) < len(parameters):
+        shown.append('...')
+    return '?' + '&'.join(shown) if shown else ''
+
+
+def _describe_found_address(match: re.Match) -> str:
+    address = match.group().rstrip(_PUNCTUATION_AFTER_AN_ADDRESS)
+    return describe_address(address) + match.group()[len(address) :]
 
 
 def shorten_addresses(text: str) -> str:
-    "Censor the text, and keep only scheme, host and path of each address in it."
-    text = _ADDRESS.sub(lambda match: describe_address(match.group()), text)
-    return censor(_PATH_WITH_QUERY.sub(r'\1?...', text))
+    "Censor the text, and describe each address in it with describe_address()."
+    text = _ADDRESS.sub(_describe_found_address, text)
+    return censor(_PATH_WITH_QUERY.sub(lambda match: match[1] + _shorten_query(match[2]), text))
 
 
 def describe_error(error: BaseException) -> str:
     """
     The message of the error for people. Use this and never str(), repr() or %r for an error of a request: they show
-    the whole address, and repr() also the headers with the cookies.
+    the whole address, and repr() also the headers with the cookies. It never raises an error itself.
     """
+    try:
+        return _describe_error(error) or type(error).__name__
+    except Exception:
+        return type(error).__name__
+
+
+def _describe_error(error: BaseException) -> str:
     if isinstance(error, _ERRORS_THAT_REPEAT_THE_ADDRESS):
         return f'The address is not valid ({type(error).__name__})'
     if isinstance(error, aiohttp.ClientResponseError):
-        # If a header can not be read, the message quotes it as bytes.
-        reason = re.split(r'\n|:?\s*b[\'"]', error.message)[0]
-        return f'{error.status} {reason}: {describe_address(str(error.request_info.real_url))}'
-    return shorten_addresses(str(error).strip()) or type(error).__name__
+        # If a header can not be read, the message quotes it.
+        reason = re.split(r'\n|[ :]b?["\']', error.message, maxsplit=1)[0].rstrip(' :')
+        status = f'{error.status} ' if error.status else ''
+        return f'{status}{reason or type(error).__name__}: {describe_address(str(error.request_info.real_url))}'
+    return shorten_addresses(str(error).strip())
 
 
 def describe_error_with_type(error: BaseException) -> str:

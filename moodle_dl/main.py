@@ -138,6 +138,9 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
             sentry_sdk.capture_exception(base_err)
 
         short_error = describe_error(base_err)
+        if short_error == type(base_err).__name__:
+            # Without a message, only the place in the code helps.
+            short_error = describe_traceback(base_err)
 
         notify_about_error(notify_services, short_error)
 

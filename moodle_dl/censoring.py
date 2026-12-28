@@ -12,12 +12,15 @@ _MIN_SECRET_LENGTH = 8
 _secrets: set[str] = set()
 
 _END_OF_VALUE = r'&\s"\'<>#\\'
-# These are secrets also if nobody has registered them.
-_SECRETS_IN_ADDRESSES = re.compile(
+# These are secrets also if nobody has registered them. The patterns run on every line of the log and on whole answers
+# of a server, so none may read a long text again from each of its positions.
+_UNREGISTERED_SECRETS = re.compile(
     rf"""
     (?<=://)[^/?#\s"'<>]+(?=@)
-    | (?<=tokenpluginfile\.php/)[^/?{_END_OF_VALUE}]+
-    | \b(?P<name>(?:ws|private|login)?token|sesskey)(?P<equals>=|%3D)[^{_END_OF_VALUE}]+
+    | (?P<name>\b(?:\w*token(?:=|%3D)|sesskey(?:=|%3D|":")))[^{_END_OF_VALUE}]+
+    | (?P<folder>tokenpluginfile\.php(?:/|%2F)|rss/file\.php/\d{{1,20}}/)[^/?%{_END_OF_VALUE}]+
+    | (?P<session>\bMoodleSession\w*=)[^;{_END_OF_VALUE}]+
+    | (?P<header>\b(?:Set-)?Cookie['"]?:[ ]?b?['"]?)(?=[^\s=;,'"]{{1,100}}=)[^\r\n\\]+
     """,
     re.VERBOSE | re.IGNORECASE,
 )
@@ -32,12 +35,13 @@ def register_secret(secret: str) -> None:
 
 
 def censor(text: str) -> str:
-    "Replace the registered secrets, and in addresses also passwords, tokens and keys that nobody has registered."
-    return _SECRETS_IN_ADDRESSES.sub(_censor_match, censor_registered(text))
+    "Replace the registered secrets, and also cookies and the passwords, tokens and keys in addresses."
+    return _UNREGISTERED_SECRETS.sub(_censor_match, censor_registered(text))
 
 
 def _censor_match(match: re.Match) -> str:
-    return f'{match["name"]}{match["equals"]}{CENSORED}' if match['name'] else CENSORED
+    kept = match['name'] or match['folder'] or match['session'] or match['header'] or ''
+    return kept + CENSORED
 
 
 def censor_registered(text: str) -> str:

@@ -33,7 +33,9 @@ from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import determine_ext
 
-_HOST_NAME = re.compile(r'[\w-]+(\.[\w-]+)*\.?')
+# A label can have letters of any script, but no space and no ASCII sign except hyphen and underscore.
+_LABEL = r'[^\s\x00-,./:-@\[-^`{-\x7f]+'
+_HOST_NAME = re.compile(rf'{_LABEL}(\.{_LABEL})*\.?')
 # Moodle creates tokens with 32 letters and digits.
 _MIN_TOKEN_LENGTH = 32
 
@@ -383,7 +385,7 @@ class MoodleService:
         except ValueError:
             host, has_valid_port = '', False
         is_ip_v6 = ':' in host
-        is_like_a_token = '.' not in host and not is_ip_v6 and len(host) >= _MIN_TOKEN_LENGTH
+        is_like_a_token = host.isalnum() and len(host) >= _MIN_TOKEN_LENGTH
         if (
             not has_valid_port
             or parts.scheme not in ('http', 'https')

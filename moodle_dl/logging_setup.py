@@ -8,6 +8,7 @@ import colorlog
 import urllib3
 
 from moodle_dl.censoring import censor
+from moodle_dl.error_text import describe_address
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import check_debug
@@ -29,6 +30,21 @@ class CensoringFormatter(logging.Formatter):
         return censor(self._formatter.format(record))
 
 
+class _UnreadableHeadersFilter(logging.Filter):
+    "urllib3 quotes all headers after a broken one, also new cookies, and shows them a second time in the traceback."
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if str(record.msg).startswith('Failed to parse headers'):
+            address = record.args[0] if isinstance(record.args, tuple) and record.args else ''
+            record.msg = 'Some headers in the answer of %s can not be read'
+            record.args = (describe_address(str(address)),)
+            record.exc_info = record.exc_text = None
+        return True
+
+
+_unreadable_headers_filter = _UnreadableHeadersFilter()
+
+
 class ConsoleHandler(logging.StreamHandler):
     "The handler that set_log_verbosity() formats."
 
@@ -43,6 +59,7 @@ class ReRaiseOnError(logging.StreamHandler):
 
 def setup_logger(opts: MoodleDlOpts) -> None:
     app_log = logging.getLogger()
+    logging.getLogger('urllib3.connection').addFilter(_unreadable_headers_filter)
     app_log.addHandler(ConsoleHandler())
     if opts.log_to_file:
         file_log_handler = RotatingFileHandler(

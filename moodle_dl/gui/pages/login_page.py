@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 
 from PySide6.QtCore import QBuffer, Qt, QUrl, Signal
@@ -354,7 +355,7 @@ class LoginPage(QWidget):
         url_text = url_text.strip()
         if not url_text:
             raise ValueError(self.tr('Enter the address of your Moodle.'))
-        if '://' not in url_text:
+        if not re.match(r'[a-z][a-z0-9+.-]*://', url_text, re.IGNORECASE):
             url_text = 'https://' + url_text
 
         try:
