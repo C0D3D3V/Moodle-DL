@@ -112,8 +112,9 @@ jobs:
           # PySide6 6.5 supports no later version of Python.
           python-version: "3.11"
       - run: uv sync --all-extras
-      # The lowest version that pyproject.toml allows.
+      # The last 6.5. pyproject.toml allows the first one too.
       - run: uv pip install "PySide6==6.5.*"
+      - run: uv run --no-sync python -c "import PySide6; print(PySide6.__version__)"
       - run: uv run --no-sync pytest -m gui
 
   macos:
