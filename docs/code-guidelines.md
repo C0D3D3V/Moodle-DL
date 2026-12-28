@@ -8,7 +8,7 @@ not left as an example to copy.
 ## 1. Architecture
 
 - **Layers point downwards.** The core (`types`, `utils`, `config`, `database`, `moodle`, `downloader`,
-  `notifications`, later `core`) never imports a front end (`cli`, `gui`, `main`, later `mcp`), Qt or
+  `notifications`, `core`) never imports a front end (`cli`, `gui`, `main`, later `mcp`), Qt or
   terminal prompt code. Front ends never import each other. Checked by `lint-imports` (contracts in
   `pyproject.toml`); a new package gets a contract in the same change.
 - **Front ends only present.** A CLI wizard, a Qt page or an MCP tool parses input, calls one core
@@ -25,7 +25,7 @@ not left as an example to copy.
 ## 2. Services and their public methods
 
 A service is a class or module that other layers call: `MoodleService`, `StateRecorder`,
-`DownloadService`, the content providers, later the operations in `moodle_dl.core`.
+`DownloadService`, the content providers, the functions in `moodle_dl.core`.
 
 - **A public method validates what it is allowed to do.** It checks its arguments (types, ranges, ids
   that must exist, paths that must stay inside the download folder) and the state it needs (logged in,

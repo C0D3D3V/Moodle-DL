@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.login import save_login
+from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_address, describe_error
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.theme import (
@@ -505,7 +507,7 @@ class LoginPage(QWidget):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
 
         try:
-            self.config.save_login(moodle_url, token, private_token)
+            save_login(Session(self.opts, self.config), moodle_url, token, private_token)
             self.login_successful.emit()
         except Exception as e:
             self.token_status.show_text(self.tr('The token could not be saved: {}').format(describe_error(e)), 'error')

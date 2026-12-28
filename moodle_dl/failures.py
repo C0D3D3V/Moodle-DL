@@ -76,6 +76,17 @@ class DownloadFailureKind(Enum):
     OTHER = auto()
 
 
+class LoginFailureKind(Enum):
+    # The user name or the password is wrong.
+    WRONG_PASSWORD = auto()
+    CONNECTION = auto()
+    # A server answered, but not as a Moodle that lets apps in.
+    APP_ACCESS = auto()
+    # It passes by itself.
+    MOODLE_PROBLEM = auto()
+    OTHER = auto()
+
+
 class RunFailureKind(Enum):
     LOGIN = auto()
     BROWSER = auto()
@@ -190,6 +201,16 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     if _is_full_disk(error):
         return kinds.DISK_FULL
     return kinds.NOT_WRITABLE if _is_not_writable(error) else kinds.UNEXPECTED
+
+
+def classify_failed_login(error: BaseException) -> LoginFailureKind:
+    kinds = LoginFailureKind
+    if isinstance(error, RequestRejectedError):
+        return kinds.WRONG_PASSWORD if error.error_code == 'invalidlogin' else kinds.OTHER
+    if isinstance(error, (BadStatusError, NoWebServiceError)):
+        passes = classify_failed_run(error) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
+        return kinds.MOODLE_PROBLEM if passes else kinds.APP_ACCESS
+    return kinds.CONNECTION if isinstance(error, ConnectionError) else kinds.OTHER
 
 
 def _kind_of_run_with_status(status: int) -> RunFailureKind:

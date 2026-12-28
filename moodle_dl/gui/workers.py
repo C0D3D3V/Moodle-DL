@@ -8,18 +8,15 @@ from typing import ClassVar
 from PySide6.QtCore import QThread, Signal
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.courses import fetch_courses, fetch_sections
+from moodle_dl.core.login import NoTokenInAnswerError, log_in_with_password, log_in_with_sso_answer
+from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
-from moodle_dl.failures import RunFailureKind, classify_failed_run
-from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.failures import LoginFailureKind, classify_failed_login
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import (
-    BadStatusError,
-    NoWebServiceError,
-    RequestHelper,
-    RequestRejectedError,
-)
+from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import MoodleDlOpts, TaskState
 
 
@@ -38,6 +35,9 @@ class AsyncWorker(QThread):
 
     def start(self) -> None:
         self._running.add(self)
+        # Otherwise the garbage collector destroys the object, perhaps in another thread, which can crash the process.
+        # Not in __init__(): Qt calls in the order of the connections, and WorkerSlot must hear of the end before.
+        self.finished.connect(self.deleteLater)
         super().start()
 
     def _on_finished(self) -> None:
@@ -98,12 +98,9 @@ class LoginWorker(AsyncWorker):
     """Performs username/password login to obtain a Moodle token."""
 
     login_successful = Signal()
-    # The user name or the password is wrong.
     login_rejected = Signal()
     connection_failed = Signal(str)
-    # A server answered, but not as a Moodle that lets apps in.
     apps_refused = Signal(str)
-    # It passes by itself.
     moodle_has_problem = Signal(str)
     login_failed = Signal(str)
 
@@ -117,24 +114,25 @@ class LoginWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         try:
-            service = MoodleService(self.config, self.opts)
-            token, privatetoken = service.obtain_login_token(self.username, self.password, self.moodle_url)
-            self.config.save_login(self.moodle_url, token, privatetoken)
+            log_in_with_password(Session(self.opts, self.config), self.moodle_url, self.username, self.password)
             self.login_successful.emit()
-        except RequestRejectedError as e:
-            if e.error_code == 'invalidlogin':
-                self.login_rejected.emit()
-            else:
-                self.login_failed.emit(describe_error(e))
-        except (BadStatusError, NoWebServiceError) as e:
-            passes = classify_failed_run(e) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
-            (self.moodle_has_problem if passes else self.apps_refused).emit(describe_error(e))
-        except ConnectionError as e:
-            self.connection_failed.emit(describe_error(e))
-        except (RuntimeError, ValueError) as e:
-            self.login_failed.emit(describe_error(e))
         except Exception as e:
-            self.login_failed.emit(describe_error_with_type(e))
+            self._report(e)
+
+    def _report(self, error: Exception) -> None:
+        kind = classify_failed_login(error)
+        if kind is LoginFailureKind.WRONG_PASSWORD:
+            self.login_rejected.emit()
+        elif kind is LoginFailureKind.CONNECTION:
+            self.connection_failed.emit(describe_error(error))
+        elif kind is LoginFailureKind.APP_ACCESS:
+            self.apps_refused.emit(describe_error(error))
+        elif kind is LoginFailureKind.MOODLE_PROBLEM:
+            self.moodle_has_problem.emit(describe_error(error))
+        elif isinstance(error, (RequestRejectedError, RuntimeError, ValueError)):
+            self.login_failed.emit(describe_error(error))
+        else:
+            self.login_failed.emit(describe_error_with_type(error))
 
 
 class SSOTokenWorker(AsyncWorker):
@@ -152,13 +150,10 @@ class SSOTokenWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         try:
-            result = MoodleService.extract_token(self.callback_url)
-            if result is None:
-                self.login_failed.emit(self.tr('Could not extract token from SSO response.'))
-                return
-            token, privatetoken = result
-            self.config.save_login(self.moodle_url, token, privatetoken)
+            log_in_with_sso_answer(Session(self.opts, self.config), self.moodle_url, self.callback_url)
             self.login_successful.emit()
+        except NoTokenInAnswerError:
+            self.login_failed.emit(self.tr('Could not extract token from SSO response.'))
         except (RuntimeError, ValueError) as e:
             self.login_failed.emit(describe_error(e))
         except Exception as e:
@@ -177,19 +172,8 @@ class FetchCoursesWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         try:
-            token = self.config.get_token()
-            moodle_url = self.config.get_moodle_URL()
-            request_helper = RequestHelper(self.config, self.opts, moodle_url, token)
-            core_handler = CoreHandler(request_helper)
-
-            service = MoodleService(self.config, self.opts)
-            user_id, version = service.get_user_id_and_version(core_handler)
-
-            courses_list = core_handler.fetch_courses(user_id)
-            result = []
-            for c in courses_list:
-                result.append({'id': c.id, 'fullname': c.fullname})
-            self.courses_fetched.emit(result)
+            courses = fetch_courses(Session(self.opts, self.config))
+            self.courses_fetched.emit([{'id': course.id, 'fullname': course.fullname} for course in courses])
         except (ConnectionError, ValueError, RuntimeError) as e:
             self.error_occurred.emit(describe_error(e))
         except Exception as e:
@@ -329,12 +313,7 @@ class FetchSectionsWorker(AsyncWorker):
         self.course_id = course_id
 
     async def do_work(self) -> None:
-        token = self.config.get_token()
-        moodle_url = self.config.get_moodle_URL()
-        request_helper = RequestHelper(self.config, self.opts, moodle_url, token)
-        core_handler = CoreHandler(request_helper)
-        sections = core_handler.fetch_sections(self.course_id)
-        self.sections_fetched.emit(sections)
+        self.sections_fetched.emit(fetch_sections(Session(self.opts, self.config), self.course_id))
 
 
 class FetchStoredFilesWorker(AsyncWorker):
