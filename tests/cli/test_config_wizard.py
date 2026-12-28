@@ -8,6 +8,7 @@ import readchar
 from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.types import VIEW_LOGGING_WARNING
 from moodle_dl.utils import Cutie
+from tests.fake_moodle import section
 
 ENTER, SPACE, UP, DOWN = readchar.key.ENTER, readchar.key.SPACE, readchar.key.UP, readchar.key.DOWN
 KEEP_BLACKLIST = [ENTER]
@@ -153,3 +154,27 @@ def test_whitelist_without_a_course_downloads_none_of_them_and_says_so(
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['course_filter_mode'] == 'whitelist'
     assert saved['download_course_ids'] == []
+
+
+def test_sections_that_moodle_does_not_list_stay_excluded_after_a_new_choice(
+    configured, fake_moodle, workdir, monkeypatch
+):
+    config, opts = configured
+    options = {'original_name': 'Analysis', 'excluded_sections': [99], 'option_of_a_newer_version': 'keep me'}
+    config.set_property('options_of_courses', {'102': options})
+    fake_moodle.add_course(102, 'Analysis', [section(21, 'Week 1', []), section(22, 'Week 2', [])])
+    keep_directories, change_sections, untick_the_first_section = [ENTER], [ENTER], [SPACE, ENTER]
+    keys = (
+        KEEP_BLACKLIST
+        + [ENTER]
+        + OPEN_FIRST_COURSE_SETTINGS
+        + keep_directories
+        + change_sections
+        + untick_the_first_section
+        + NO_COURSE_SETTINGS
+    )
+
+    run_wizard(config, opts, monkeypatch, keys)
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['options_of_courses']['102'] == {**options, 'excluded_sections': [99, 21]}

@@ -3,24 +3,32 @@
 Runs on the `offscreen` Qt platform. Set MOODLE_DL_UI_SHOTS=<dir> to write a PNG of every checked state.
 """
 
+import base64
 import json
+import threading
 
 import pytest
 
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QCheckBox  # noqa: E402
+from PySide6.QtWidgets import (
+    QCheckBox,  # noqa: E402
+    QDialog,  # noqa: E402
+)
 
 from moodle_dl.censoring import register_secret  # noqa: E402
 from moodle_dl.config import view_logging_option  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
-from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
+from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
-from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
+from moodle_dl.gui.workers import (
+    AsyncWorker,  # noqa: E402
+    LoginWorker,  # noqa: E402
+)
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
-from tests.fake_moodle import section  # noqa: E402
+from tests.fake_moodle import TOKEN, section  # noqa: E402
 from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -40,6 +48,7 @@ def test_password_login_saves_the_token_and_lists_courses(window, qtbot, fake_mo
     main_window = window()
     page = main_window.login_page
 
+    page.login_methods['normal'].radio.click()
     page.url_input.setText(fake_moodle.base_url)
     page.username_input.setText(fake_moodle.username)
     page.password_input.setText(fake_moodle.password)
@@ -67,10 +76,20 @@ def test_existing_config_scans_and_downloads_from_the_download_page(window, qtbo
 
     wait_for_the_end_of_the_download(qtbot, page)
     assert (workdir / 'Databases' / 'Intro' / 'intro.pdf').read_bytes() == PDF
+    qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
     shot(main_window, 'download-done')
+    assert page.progress_bar.value() == page.progress_bar.maximum() == 100
+    assert states_of_the_files(page) == {'Done'}
+    assert not page.cancel_btn.isVisible()
+    assert not page.start_btn.isVisible()
 
 
-def test_picture_that_moodle_does_not_have_is_shown_as_not_available(window, qtbot, fake_moodle, workdir, monkeypatch):
+def states_of_the_files(page) -> set[str]:
+    model = page.table_view.model()
+    return {model.index(row, model.COL_STATUS).data() for row in range(model.rowCount())}
+
+
+def test_picture_that_moodle_does_not_have_is_shown_as_not_available(window, qtbot, fake_moodle, workdir):
     picture = f'<img src="{fake_moodle.base_url}pluginfile.php/17/mod_label/intro/gone.png">'
     label = {'id': 501, 'name': 'Label', 'modname': 'label', 'description': picture}
     fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [label])])
@@ -78,23 +97,13 @@ def test_picture_that_moodle_does_not_have_is_shown_as_not_available(window, qtb
     main_window = window()
     page = main_window.download_page
     qtbot.waitUntil(lambda: page.start_btn.isEnabled(), timeout=WAIT_MS)
-    show_preview_again = page._reset_to_idle
-    finished = []
-
-    def shot_of_the_results():
-        shot(main_window, 'download-not-available')
-        show_preview_again()
-        finished.append(True)
-
-    monkeypatch.setattr(page, '_reset_to_idle', shot_of_the_results)
 
     qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
-    qtbot.waitUntil(lambda: finished != [], timeout=WAIT_MS)
+    qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
 
-    assert '1 succeeded, 0 failed. 1 missing on Moodle' in page.stats_label.text()
-    model = page._task_model
-    states = {model.index(row, model.COL_STATUS).data() for row in range(model.rowCount())}
-    assert states == {'FINISHED', 'Not available'}
+    shot(main_window, 'download-not-available')
+    assert '1 downloaded. 1 not available on Moodle' in page.stats_label.text()
+    assert states_of_the_files(page) == {'Done', 'Not available'}
 
 
 def test_error_of_a_worker_does_not_show_the_token(qtbot):
@@ -123,7 +132,7 @@ def test_window_with_a_run_that_downloads_no_files_saves_the_state_and_closes(qt
     qtbot.waitUntil(page.start_btn.isEnabled, timeout=WAIT_MS)
 
     qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
-    qtbot.waitUntil(lambda: 'Download complete' in page.stats_label.text(), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: not page.scan_btn.isHidden(), timeout=WAIT_MS)
     main_window.close()
 
     stored_files = changed_files(StateRecorder(config, opts).get_stored_files())
@@ -131,14 +140,14 @@ def test_window_with_a_run_that_downloads_no_files_saves_the_state_and_closes(qt
     assert not (workdir / 'Databases').exists()
 
 
-def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot, fake_moodle, workdir, monkeypatch):
+def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot, fake_moodle, workdir):
     add_course(fake_moodle)
     write_config(workdir, fake_moodle, download_course_ids=[303], course_filter_mode='whitelist')
-    monkeypatch.setattr('moodle_dl.gui.pages.config_page.QMessageBox.information', lambda *_: None)
     main_window = window()
     main_window.act_config.trigger()
     page = main_window.config_page
     qtbot.waitUntil(lambda: 303 in page._course_checkboxes, timeout=WAIT_MS)
+    page.tabs.setCurrentWidget(page.options_tab)
     checkbox = page.findChild(QCheckBox, 'download_kalvidres_and_log_view')
     page.options_scroll.ensureWidgetVisible(checkbox)
     shot(main_window, 'courses-view-logging-off')
@@ -157,14 +166,14 @@ def test_downloads_that_log_a_view_are_off_until_the_user_opts_in(window, qtbot,
     assert saved['download_helixmedia_and_log_view'] is False
 
 
-def test_submissions_and_lessons_are_labelled_as_logging_a_view(window, qtbot, fake_moodle, workdir, monkeypatch):
+def test_submissions_and_lessons_are_labelled_as_logging_a_view(window, qtbot, fake_moodle, workdir):
     add_course(fake_moodle)
     write_config(workdir, fake_moodle, download_course_ids=[303], course_filter_mode='whitelist')
-    monkeypatch.setattr('moodle_dl.gui.pages.config_page.QMessageBox.information', lambda *_: None)
     main_window = window()
     main_window.act_config.trigger()
     page = main_window.config_page
     qtbot.waitUntil(lambda: 303 in page._course_checkboxes, timeout=WAIT_MS)
+    page.tabs.setCurrentWidget(page.options_tab)
     options = ('download_submissions', 'download_lessons', 'download_all_lesson_pages')
     checkboxes = [page.findChild(QCheckBox, option) for option in options]
     all_pages_checkbox = checkboxes[-1]
@@ -204,8 +213,256 @@ def test_activity_whose_download_failed_is_listed_under_missing_files(qtbot, fak
         content_isexternalfile=True,
     )
     StateRecorder(config, opts).start_logged_view(file, 303, 'Databases')
-    dialog = DatabaseManagementDialog(config, opts)
+    dialog = MissingFilesDialog(config, opts)
     qtbot.addWidget(dialog)
 
     qtbot.waitUntil(lambda: dialog.tree.topLevelItemCount() == 1, timeout=WAIT_MS)
     assert dialog.tree.topLevelItem(0).child(0).text(0) == 'Lecture recording'
+
+
+def test_saving_options_while_the_courses_can_not_be_loaded_keeps_the_chosen_courses(
+    window, qtbot, fake_moodle, workdir
+):
+    write_config(workdir, fake_moodle, download_course_ids=[303], course_filter_mode='whitelist')
+    fake_moodle.ws['core_enrol_get_users_courses'] = {'exception': 'x', 'errorcode': 'broken', 'message': 'It broke'}
+    main_window = window()
+    main_window.act_config.trigger()
+    page = main_window.config_page
+    qtbot.waitUntil(lambda: 'It broke' in page.courses_status.text(), timeout=WAIT_MS)
+    shot(main_window, 'courses-error')
+
+    page.opt_forums.setChecked(True)
+    page.save_btn.click()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['download_forums'] is True
+    assert saved['download_course_ids'] == [303]
+    assert saved['course_filter_mode'] == 'whitelist'
+    assert page.save_bar.message.text() == 'Your choice is saved.'
+
+
+def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):
+    main_window = window()
+    page = main_window.login_page
+    page.login_methods['normal'].radio.click()
+    page.url_input.setText(fake_moodle.base_url)
+    page.username_input.setText(fake_moodle.username)
+    page.password_input.setText('wrong')
+
+    page.login_btn.click()
+    qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
+
+    shot(main_window, 'login-error')
+    assert page.normal_status.text().startswith('Moodle does not know this combination')
+    assert 'If you normally see a page of your university' in page.normal_status.text()
+    assert main_window.focusWidget() is page.password_input
+
+
+@pytest.mark.parametrize('is_confirmed', [True, False])
+def test_logout_leaves_nothing_of_the_old_login(window_with_courses, monkeypatch, workdir, is_confirmed):
+    monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: is_confirmed)
+
+    window_with_courses.act_logout.trigger()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    is_login_page = window_with_courses.stack.currentIndex() == MainWindow.PAGE_LOGIN
+    assert ('token' not in saved) is is_confirmed
+    assert is_login_page is is_confirmed
+    assert window_with_courses.navigation.isVisible() is not is_confirmed
+    assert window_with_courses.act_settings.isEnabled() is not is_confirmed
+    assert (window_with_courses.download_page._preview_model.rowCount() == 0) is is_confirmed
+
+
+def test_sso_login_goes_on_to_the_courses_after_the_answer_of_the_browser(window, qtbot, fake_moodle, workdir):
+    add_course(fake_moodle)
+    main_window = window()
+    page = main_window.login_page
+    answer = base64.b64encode(f'signature:::{TOKEN}:::private'.encode()).decode()
+    page._sso_moodle_url = page._parse_moodle_url(fake_moodle.base_url)
+    page._views.setCurrentIndex(1)
+
+    page._on_sso_token_received(f'moodledl://token={answer}')
+
+    qtbot.waitUntil(lambda: main_window.stack.currentIndex() == MainWindow.PAGE_CONFIG, timeout=WAIT_MS)
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token'] == TOKEN
+    assert page._views.currentIndex() == 0
+    qtbot.waitUntil(lambda: 303 in main_window.config_page._course_checkboxes, timeout=WAIT_MS)
+
+
+def test_courses_of_the_old_login_do_not_arrive_after_a_logout(window, qtbot, fake_moodle, workdir, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
+    add_course(fake_moodle)
+    write_config(workdir, fake_moodle)
+    main_window = window()
+    qtbot.waitUntil(main_window.download_page.start_btn.isEnabled, timeout=WAIT_MS)
+    page = main_window.config_page
+    may_answer = threading.Event()
+    answer = fake_moodle.ws['core_enrol_get_users_courses']
+
+    def answer_late(_form):
+        may_answer.wait(WAIT_MS / 1000)
+        return answer
+
+    fake_moodle.ws['core_enrol_get_users_courses'] = answer_late
+    main_window.act_config.trigger()
+
+    main_window.act_logout.trigger()
+    may_answer.set()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+    qtbot.wait(50)
+    courses_after_the_logout = dict(page._course_checkboxes)
+    main_window.config.set_tokens(TOKEN, None)
+    fake_moodle.ws['core_enrol_get_users_courses'] = []
+    fake_moodle.add_course(400, 'Course of the next user', [])
+    main_window._on_login_success()
+    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+
+    assert courses_after_the_logout == {}
+    assert list(page._course_checkboxes) == [400]
+
+
+def test_logout_empties_the_courses_page(window_with_courses, qtbot, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
+    page = window_with_courses.config_page
+    window_with_courses.act_config.trigger()
+    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+    page.course_filter_input.setText('Alg')
+    tab_with_courses = page.tabs.tabText(0)
+
+    window_with_courses.act_logout.trigger()
+
+    assert tab_with_courses == 'Which courses (2 of 2)'
+    assert page.tabs.tabText(0) == 'Which courses'
+    assert page.course_filter_input.text() == ''
+    assert not page.select_all_btn.isEnabled()
+    assert not page.radio_whitelist.isEnabled()
+
+
+def test_search_without_a_match_says_so(window_with_courses, qtbot):
+    page = window_with_courses.config_page
+    window_with_courses.act_config.trigger()
+    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+    was_shown = page.no_match.isVisible()
+
+    page.course_filter_input.setText('xyz')
+
+    shot(window_with_courses, 'courses-no-match')
+    assert not was_shown
+    assert page.no_match.isVisible()
+    assert not page.select_all_btn.isEnabled()
+
+
+def test_address_that_can_not_be_reached_is_not_called_a_wrong_password(window, qtbot):
+    page = window().login_page
+    page.url_input.setText('http://127.0.0.1:9/')
+    page.username_input.setText('student')
+    page.password_input.setText('secret')
+
+    page.login_btn.click()
+    qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
+
+    assert page.normal_status.text().startswith('Moodle can not be reached. Check the address')
+    assert 'password' not in page.normal_status.text()
+    assert page.window().focusWidget() is page.url_input
+
+
+@pytest.mark.parametrize(
+    ('address', 'username', 'message', 'focused'),
+    [
+        ('', 'student', 'Enter the address of your Moodle.', 'moodle_address'),
+        ('moodle.invalid', '', 'Enter your user name and your password.', 'username'),
+        ('moodle.invalid', 'student', 'Enter your user name and your password.', 'password'),
+    ],
+)
+def test_empty_login_field_gets_the_focus(window, address, username, message, focused):
+    page = window().login_page
+    page.url_input.setText(address)
+    page.username_input.setText(username)
+
+    page.login_btn.click()
+
+    shown = page.address_status if focused == 'moodle_address' else page.normal_status
+    assert shown.text() == message
+    assert page.window().focusWidget().objectName() == focused
+
+
+def test_no_way_back_after_the_answer_of_the_browser(window, fake_moodle, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.workers.SSOTokenWorker.start', lambda _worker: None)
+    page = window().login_page
+    page._sso_moodle_url = page._parse_moodle_url(fake_moodle.base_url)
+    could_go_back = page.sso_back_btn.isEnabled()
+
+    page._on_sso_token_received('moodledl://token=made-up')
+    can_go_back = page.sso_back_btn.isEnabled()
+    page._on_sso_login_failed('No token')
+
+    assert could_go_back
+    assert not can_go_back
+    assert page.sso_back_btn.isEnabled()
+    assert page.sso_status.text() == 'The login did not work: No token'
+
+
+def test_shortcuts_follow_the_order_of_the_navigation(window):
+    main_window = window()
+
+    entries = [action for action in main_window.navigation._entries if not action.shortcut().isEmpty()]
+    assert [action.text() for action in entries] == ['Download', 'Courses', 'Settings', 'Notifications']
+    assert [action.shortcut().toString() for action in entries] == ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4']
+
+
+def test_channel_names_the_empty_fields_and_goes_to_the_first(window_with_courses):
+    window_with_courses.act_notifications.trigger()
+    page = window_with_courses.notifications_page
+    page.tabs.setCurrentIndex(2)
+    page.mail.sender_input.setText('a@example.org')
+
+    page.mail.save_btn.click()
+
+    assert page.mail.status.text() == 'Fill in first: Recipient, Mail server (SMTP)'
+    assert window_with_courses.focusWidget() is page.mail.target_input
+
+
+def test_other_ways_to_log_in_wait_for_a_running_login(window, qtbot, fake_moodle, monkeypatch):
+    may_answer = threading.Event()
+    requests = []
+
+    async def reject(worker):
+        requests.append(1)
+        may_answer.wait(WAIT_MS / 1000)
+        worker.login_rejected.emit()
+
+    monkeypatch.setattr(LoginWorker, 'do_work', reject)
+    page = window().login_page
+    page.url_input.setText(fake_moodle.base_url)
+    page.username_input.setText('student')
+    page.password_input.setText('wrong')
+    page.login_btn.click()
+    while_running = [card.radio.isEnabled() for card in page.login_methods.values()]
+    page._on_login_clicked()
+    may_answer.set()
+    qtbot.waitUntil(page.login_btn.isEnabled, timeout=WAIT_MS)
+
+    assert while_running == [False, False, False]
+    assert len(requests) == 1
+    assert all(card.radio.isEnabled() for card in page.login_methods.values())
+    assert page.login_btn.text() == 'Log in'
+
+
+def test_closed_dialogs_do_not_stay_in_memory(window_with_courses, qtbot, monkeypatch):
+    monkeypatch.setattr(QDialog, 'exec', lambda _dialog: 0)
+    window_with_courses.act_old_files.trigger()
+    window_with_courses.act_logout.trigger()
+
+    qtbot.waitUntil(lambda: window_with_courses.findChildren(QDialog) == [], timeout=WAIT_MS)
+
+
+def test_odd_courses_of_moodle_are_listed_once(window_with_courses, qtbot):
+    page = window_with_courses.config_page
+    opened = []
+    page._open_course_options = lambda *course: opened.append(course)
+
+    page._on_courses_fetched([{'id': 2**70, 'fullname': 7}, {'id': 3, 'fullname': 'A'}, {'id': 3, 'fullname': 'A'}])
+    page._course_rows[2**70].options_btn.click()
+
+    assert len(page._course_rows) == 2
+    assert opened == [(2**70, '7')]

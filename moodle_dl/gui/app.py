@@ -5,44 +5,8 @@ from PySide6.QtWidgets import QApplication
 
 from moodle_dl.gui.i18n import install_translators
 from moodle_dl.gui.main_window import MainWindow
+from moodle_dl.gui.theme import install_theme
 from moodle_dl.version import __version__
-
-_STYLESHEET = """
-QPushButton {
-    padding: 6px 16px;
-    border-radius: 4px;
-}
-QPushButton:hover {
-    background-color: palette(midlight);
-}
-QPushButton:pressed {
-    background-color: palette(mid);
-}
-QProgressBar::chunk {
-    background-color: #4caf50;
-    border-radius: 3px;
-}
-QTableView {
-    alternate-background-color: palette(alternateBase);
-}
-QLineEdit:focus, QSpinBox:focus, QTextEdit:focus {
-    border: 2px solid palette(highlight);
-}
-QGroupBox {
-    font-weight: bold;
-    margin-top: 8px;
-    padding-top: 16px;
-}
-QGroupBox::title {
-    subcontrol-origin: margin;
-    left: 8px;
-    padding: 0 4px;
-}
-QToolBar {
-    spacing: 6px;
-    padding: 2px;
-}
-"""
 
 
 def register_moodledl_scheme() -> None:
@@ -66,7 +30,7 @@ def create_app(opts):
     app.setApplicationName('Moodle-DL')
     app.setApplicationVersion(__version__)
     app.setOrganizationName('Moodle-DL')
-    app.setStyleSheet(_STYLESHEET)
+    install_theme(app)
 
     window = MainWindow(opts)
     window.show()

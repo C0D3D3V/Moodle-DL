@@ -1,28 +1,25 @@
 import math
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QFileDialog,
-    QFormLayout,
-    QFrame,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMessageBox,
-    QPushButton,
-    QScrollArea,
-    QSpinBox,
-    QTextEdit,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES, get_language, set_language
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM
+from moodle_dl.gui.widgets.adaptive import Columns
+from moodle_dl.gui.widgets.forms import (
+    PageScroll,
+    Section,
+    WheelScrollsThePage,
+    button,
+    field,
+    lines_field,
+    option,
+    text_label,
+)
+from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
@@ -46,186 +43,202 @@ class SettingsPage(QWidget):
         self._setup_shortcuts()
 
     def _setup_ui(self) -> None:
-        page_layout = QVBoxLayout(self)
-        scroll_area = QScrollArea()
-        scroll_area.setObjectName('settings_scroll_area')
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        content = QWidget()
-        scroll_area.setWidget(content)
-        page_layout.addWidget(scroll_area)
-        layout = QVBoxLayout(content)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE)
+        layout.setSpacing(SPACE)
+        layout.addWidget(text_label(self.tr('Settings'), 'title'))
 
-        self.flags_label = QLabel()
+        self.flags_label = Message()
         self.flags_label.setObjectName('settings_flags_label')
-        self.flags_label.setWordWrap(True)
         layout.addWidget(self.flags_label)
+        scroll = PageScroll()
+        scroll.setObjectName('settings_scroll_area')
+        scroll.widget().setMaximumWidth(WIDEST_FORM)
+        scroll.content.setSpacing(SPACE_LARGE)
+        for section in (
+            self._build_language(),
+            self._build_folders(),
+            self._build_speed(),
+            self._build_file_filters(),
+            self._build_websites(),
+            self._build_connection(),
+        ):
+            scroll.content.addWidget(section)
+        scroll.content.addStretch()
+        layout.addWidget(scroll, 1)
 
-        # Language
-        lang_group = QGroupBox(self.tr('Language'))
-        lang_layout = QFormLayout()
+        self.save_bar = SaveBar('save_settings', self.tr('Save settings'))
+        self.save_btn = self.save_bar.save_btn
+        self.save_btn.clicked.connect(self._on_save)
+        self.save_bar.clear_message_on_changes_in(self)
+        layout.addWidget(self.save_bar)
+
+        self._wheel_filter = WheelScrollsThePage(self)
+        for number_or_choice in (*self.findChildren(QSpinBox), self.lang_combo):
+            number_or_choice.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            number_or_choice.installEventFilter(self._wheel_filter)
+
+    def _build_language(self) -> Section:
+        section = Section(self.tr('Language'), 'languages')
         self.lang_combo = QComboBox()
         for code, label in AVAILABLE_LANGUAGES:
             # 'System default' is the only label worth translating; endonyms stay as-is.
             display = self.tr('System default') if code == 'system' else label
             self.lang_combo.addItem(display, code)
-        self.lang_combo.setToolTip(self.tr('Language of the interface. Changes apply after a restart.'))
-        lang_layout.addRow(self.tr('Interface Language:'), self.lang_combo)
-        lang_group.setLayout(lang_layout)
-        layout.addWidget(lang_group)
+        section.content.addLayout(
+            field('language', self.tr('Language of the program'), self.lang_combo, self.tr('Changes after a restart.'))
+        )
+        return section
 
-        # Paths
-        paths_group = QGroupBox(self.tr('Paths'))
-        paths_layout = QFormLayout()
-
-        path_row = QHBoxLayout()
+    def _build_folders(self) -> Section:
+        section = Section(self.tr('Folders'), 'folder')
         self.download_path_input = QLineEdit()
         self.download_path_input.setReadOnly(True)
-        path_row.addWidget(self.download_path_input)
-        self.browse_dl_btn = QPushButton(self.tr('Browse...'))
+        self.browse_dl_btn = button('browse_download_path', self.tr('Browse...'))
+        self.browse_dl_btn.setAccessibleName(self.tr('Choose the download folder'))
         self.browse_dl_btn.clicked.connect(self._browse_download_path)
-        path_row.addWidget(self.browse_dl_btn)
-        paths_layout.addRow(self.tr('Download Path:'), path_row)
-
-        misc_row = QHBoxLayout()
+        section.content.addLayout(
+            field(
+                'download_path',
+                self.tr('Downloads'),
+                self.download_path_input,
+                self.tr('Your course files are saved here.'),
+                self.browse_dl_btn,
+            )
+        )
         self.misc_path_input = QLineEdit()
         self.misc_path_input.setReadOnly(True)
-        misc_row.addWidget(self.misc_path_input)
-        self.browse_misc_btn = QPushButton(self.tr('Browse...'))
+        self.browse_misc_btn = button('browse_misc_files_path', self.tr('Browse...'))
+        self.browse_misc_btn.setAccessibleName(self.tr('Choose the database folder'))
         self.browse_misc_btn.clicked.connect(self._browse_misc_path)
-        misc_row.addWidget(self.browse_misc_btn)
-        paths_layout.addRow(self.tr('Config/DB Path:'), misc_row)
+        section.content.addLayout(
+            field(
+                'misc_files_path',
+                self.tr('Database and cookies'),
+                self.misc_path_input,
+                self.tr('Moodle-DL remembers here what it has downloaded.'),
+                self.browse_misc_btn,
+            )
+        )
+        return section
 
-        paths_group.setLayout(paths_layout)
-        layout.addWidget(paths_group)
-
-        # Parallelism
-        perf_group = QGroupBox(self.tr('Performance'))
-        perf_layout = QFormLayout()
-
-        self.spin_api_calls = QSpinBox()
-        self.spin_api_calls.setRange(1, SAVED_OPTION_LIMITS['max_parallel_api_calls'])
-        self.spin_api_calls.setValue(self.opts.max_parallel_api_calls)
-        self.spin_api_calls.setToolTip(self.tr('Maximum number of concurrent API requests to the Moodle server.'))
-        perf_layout.addRow(self.tr('Max Parallel API Calls:'), self.spin_api_calls)
-
-        self.spin_downloads = QSpinBox()
-        self.spin_downloads.setRange(1, SAVED_OPTION_LIMITS['max_parallel_downloads'])
-        self.spin_downloads.setValue(self.opts.max_parallel_downloads)
-        self.spin_downloads.setToolTip(self.tr('Maximum number of files to download simultaneously.'))
-        perf_layout.addRow(self.tr('Max Parallel Downloads:'), self.spin_downloads)
-
-        self.spin_ytdlp = QSpinBox()
-        self.spin_ytdlp.setRange(1, SAVED_OPTION_LIMITS['max_parallel_yt_dlp'])
-        self.spin_ytdlp.setValue(self.opts.max_parallel_yt_dlp)
-        self.spin_ytdlp.setToolTip(self.tr('Maximum number of concurrent yt-dlp video downloads.'))
-        perf_layout.addRow(self.tr('Max Parallel yt-dlp:'), self.spin_ytdlp)
-
-        self.spin_chunk = QSpinBox()
-        self.spin_chunk.setRange(1, SAVED_OPTION_LIMITS['download_chunk_size'])
+    def _build_speed(self) -> Section:
+        section = Section(self.tr('Speed'), 'gauge')
+        self.spin_api_calls = self._number_field('max_parallel_api_calls')
+        self.spin_downloads = self._number_field('max_parallel_downloads')
+        self.spin_ytdlp = self._number_field('max_parallel_yt_dlp')
+        self.spin_chunk = self._number_field('download_chunk_size')
         self.spin_chunk.setSingleStep(102400)
-        self.spin_chunk.setValue(self.opts.download_chunk_size)
         self.spin_chunk.setSuffix(self.tr(' bytes'))
-        self.spin_chunk.setToolTip(self.tr('Size of each download chunk in bytes. Larger values may improve speed.'))
-        perf_layout.addRow(self.tr('Download Chunk Size:'), self.spin_chunk)
+        section.content.addWidget(
+            Columns(
+                [
+                    field('max_parallel_api_calls', self.tr('Requests to Moodle at a time'), self.spin_api_calls),
+                    field('max_parallel_downloads', self.tr('Downloads at a time'), self.spin_downloads),
+                    field('max_parallel_yt_dlp', self.tr('Videos at a time (yt-dlp)'), self.spin_ytdlp),
+                    field(
+                        'download_chunk_size',
+                        self.tr('Size of a download step'),
+                        self.spin_chunk,
+                        self.tr('Leave this as it is, unless fast downloads use too much processor time.'),
+                    ),
+                ]
+            )
+        )
+        return section
 
-        perf_group.setLayout(perf_layout)
-        layout.addWidget(perf_group)
+    def _number_field(self, run_option: str) -> QSpinBox:
+        number_field = QSpinBox()
+        number_field.setRange(1, SAVED_OPTION_LIMITS[run_option])
+        number_field.setValue(getattr(self.opts, run_option))
+        return number_field
 
-        # Download Filters
-        filters_group = QGroupBox(self.tr('Download Filters'))
-        filters_layout = QFormLayout()
-
+    def _build_file_filters(self) -> Section:
+        section = Section(self.tr('File filters'), 'filter')
         self.exclude_extensions_input = QLineEdit()
         self.exclude_extensions_input.setPlaceholderText('exe, msi, iso')
-        self.exclude_extensions_input.setToolTip(
-            self.tr('Comma-separated list of file extensions to exclude from downloads.')
-        )
-        filters_layout.addRow(self.tr('Exclude Extensions:'), self.exclude_extensions_input)
-
         self.spin_max_file_size = QSpinBox()
         self.spin_max_file_size.setRange(0, 102400)
-        self.spin_max_file_size.setValue(0)
         self.spin_max_file_size.setSuffix(self.tr(' MB'))
-        self.spin_max_file_size.setToolTip(self.tr('Maximum file size to download in MB. Set to 0 for unlimited.'))
-        filters_layout.addRow(self.tr('Max File Size:'), self.spin_max_file_size)
-
-        filters_group.setLayout(filters_layout)
-        layout.addWidget(filters_group)
-
-        # Domain Filtering
-        domain_group = QGroupBox(self.tr('Domain Filtering'))
-        domain_layout = QVBoxLayout()
-
-        wl_label = QLabel(self.tr('Download Domains Whitelist (one per line, leave empty to allow all):'))
-        domain_layout.addWidget(wl_label)
-        self.domain_whitelist_input = QTextEdit()
-        self.domain_whitelist_input.setPlaceholderText('example.com\nmoodle.university.edu')
-        self.domain_whitelist_input.setMaximumHeight(80)
-        self.domain_whitelist_input.setToolTip(
-            self.tr('Only download files from these domains. Leave empty to allow all.')
+        section.content.addWidget(
+            Columns(
+                [
+                    field(
+                        'exclude_file_extensions',
+                        self.tr('Leave out these file types'),
+                        self.exclude_extensions_input,
+                        self.tr('Separated by commas.'),
+                    ),
+                    field(
+                        'max_file_size', self.tr('Largest file'), self.spin_max_file_size, self.tr('0 means no limit.')
+                    ),
+                ]
+            )
         )
-        domain_layout.addWidget(self.domain_whitelist_input)
+        return section
 
-        bl_label = QLabel(self.tr('Download Domains Blacklist (one per line):'))
-        domain_layout.addWidget(bl_label)
-        self.domain_blacklist_input = QTextEdit()
-        self.domain_blacklist_input.setPlaceholderText('ads.example.com')
-        self.domain_blacklist_input.setMaximumHeight(80)
-        self.domain_blacklist_input.setToolTip(self.tr('Never download files from these domains.'))
-        domain_layout.addWidget(self.domain_blacklist_input)
-
-        domain_group.setLayout(domain_layout)
-        layout.addWidget(domain_group)
-
-        # SSL / Misc Options
-        ssl_group = QGroupBox(self.tr('SSL / Misc'))
-        ssl_layout = QVBoxLayout()
-
-        self.cb_allow_insecure = QCheckBox(self.tr('Allow Insecure SSL'))
-        self.cb_allow_insecure.setToolTip(self.tr('Allow connections to unpatched servers with old SSL.'))
-        ssl_layout.addWidget(self.cb_allow_insecure)
-
-        self.cb_all_ciphers = QCheckBox(self.tr('Use All Ciphers'))
-        self.cb_all_ciphers.setToolTip(self.tr('Allow insecure ciphers for the connection.'))
-        ssl_layout.addWidget(self.cb_all_ciphers)
-
-        self.cb_skip_cert = QCheckBox(self.tr('Skip Certificate Verification'))
-        self.cb_skip_cert.setToolTip(
-            self.tr('Do not verify TLS certificates. Use only in non-production environments.')
+    def _build_websites(self) -> Section:
+        section = Section(self.tr('Websites'), 'globe')
+        self.domain_whitelist_input = lines_field('example.com\nmoodle.university.edu')
+        self.domain_blacklist_input = lines_field('ads.example.com')
+        section.content.addWidget(
+            Columns(
+                [
+                    field(
+                        'download_domains_whitelist',
+                        self.tr('Download only from'),
+                        self.domain_whitelist_input,
+                        self.tr('One website per line. Empty means all.'),
+                    ),
+                    field(
+                        'download_domains_blacklist',
+                        self.tr('Never download from'),
+                        self.domain_blacklist_input,
+                        self.tr('One website per line.'),
+                    ),
+                ]
+            )
         )
-        ssl_layout.addWidget(self.cb_skip_cert)
+        return section
 
-        self.cb_restricted_filenames = QCheckBox(self.tr('Restrict Filenames (ASCII only)'))
-        self.cb_restricted_filenames.setToolTip(
-            self.tr('Replace non-ASCII characters in filenames with ASCII equivalents.')
-        )
-        ssl_layout.addWidget(self.cb_restricted_filenames)
-
-        self.cb_verbose = QCheckBox(self.tr('Verbose Logging'))
-        self.cb_verbose.setToolTip(self.tr('Enable debug-level logging for more detailed output.'))
-        ssl_layout.addWidget(self.cb_verbose)
-
-        ssl_group.setLayout(ssl_layout)
-        layout.addWidget(ssl_group)
-
-        # Save button
-        save_row = QHBoxLayout()
-        save_row.addStretch()
-        self.save_btn = QPushButton(self.tr('Save Settings'))
-        self.save_btn.clicked.connect(self._on_save)
-        save_row.addWidget(self.save_btn)
-        page_layout.addLayout(save_row)
-
-        layout.addStretch()
+    def _build_connection(self) -> Section:
+        section = Section(self.tr('Connection and log'), 'lock')
+        self.cb_allow_insecure = QCheckBox(self.tr('Allow old, insecure TLS'))
+        self.cb_all_ciphers = QCheckBox(self.tr('Allow all encryption methods'))
+        self.cb_skip_cert = QCheckBox(self.tr('Do not check certificates'))
+        self.cb_restricted_filenames = QCheckBox(self.tr('Only simple characters in file names'))
+        self.cb_verbose = QCheckBox(self.tr('Detailed log'))
+        for config_key, checkbox, explanation in (
+            (
+                'allow_insecure_ssl',
+                self.cb_allow_insecure,
+                self.tr('Only for Moodle servers that were not updated for a long time.'),
+            ),
+            (
+                'use_all_ciphers',
+                self.cb_all_ciphers,
+                self.tr('Leave this off, unless the connection fails with an error about ciphers.'),
+            ),
+            ('skip_cert_verify', self.cb_skip_cert, self.tr('Dangerous: others in your network could read your data.')),
+            (
+                'restricted_filenames',
+                self.cb_restricted_filenames,
+                self.tr('Letters like umlauts are replaced by plain ones.'),
+            ),
+            ('verbose', self.cb_verbose, self.tr('Helps to find the cause of a problem.')),
+        ):
+            checkbox.setObjectName(config_key)
+            section.content.addLayout(option(checkbox, explanation))
+        return section
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""
-        save_shortcut = QShortcut(QKeySequence('Ctrl+S'), self)
+        save_shortcut = QShortcut(QKeySequence(SAVE_KEY), self)
         save_shortcut.activated.connect(self._on_save)
 
     def on_show(self) -> None:
         """Called when this page becomes visible. Load current settings."""
+        self.save_bar.message.clear()
         self.download_path_input.setText(self.config.get_download_path())
         self.misc_path_input.setText(self.config.get_misc_files_path())
 
@@ -267,18 +280,20 @@ class SettingsPage(QWidget):
 
     def _show_flags_of_this_session(self) -> None:
         flags = ', '.join(format_command_line_flags(self.opts))
-        self.flags_label.setText(self.tr('Set by a command line flag for this session: {}').format(flags))
-        self.flags_label.setVisible(bool(flags))
+        if flags:
+            self.flags_label.show_text(self.tr('Set by a command line flag for this session: {}').format(flags))
+        else:
+            self.flags_label.clear()
 
     def _browse_download_path(self) -> None:
         """Open a directory chooser for the download path."""
-        path = QFileDialog.getExistingDirectory(self, self.tr('Select Download Directory'))
+        path = QFileDialog.getExistingDirectory(self, self.tr('Choose the download folder'))
         if path:
             self.download_path_input.setText(path)
 
     def _browse_misc_path(self) -> None:
         """Open a directory chooser for the config/DB path."""
-        path = QFileDialog.getExistingDirectory(self, self.tr('Select Config/Database Directory'))
+        path = QFileDialog.getExistingDirectory(self, self.tr('Choose the database folder'))
         if path:
             self.misc_path_input.setText(path)
 
@@ -341,11 +356,8 @@ class SettingsPage(QWidget):
         self.config.set_property('download_domains_blacklist', blacklist)
 
         if language_changed:
-            QMessageBox.information(
-                self,
-                self.tr('Saved'),
-                self.tr('Settings saved successfully.\n\nRestart Moodle-DL to apply the new language.'),
-            )
+            text = self.tr('Settings saved. Restart Moodle-DL to see the new language.')
         else:
-            QMessageBox.information(self, self.tr('Saved'), self.tr('Settings saved successfully.'))
+            text = self.tr('Settings saved.')
+        self.save_bar.message.show_text(text, 'success')
         self.config_saved.emit()

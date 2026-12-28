@@ -1,34 +1,54 @@
 import logging
+import sqlite3
+from dataclasses import replace
+from enum import Enum, auto
 
-from PySide6.QtCore import QModelIndex, Qt, QTimer
-from PySide6.QtGui import QAction, QCursor
-from PySide6.QtWidgets import (
-    QGroupBox,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
-    QMenu,
-    QMessageBox,
-    QProgressBar,
-    QPushButton,
-    QTableView,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.gui.pages.download_models import (
-    Phase,
-    PreviewTableModel,
-    SelectCheckBoxDelegate,
-    SkipButtonDelegate,
-    TaskTableModel,
-)
-from moodle_dl.gui.style_utils import set_status_text
+from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
+from moodle_dl.gui.dialogs.confirm import confirm, tell
+from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
+from moodle_dl.gui.i18n import size_text
+from moodle_dl.gui.icon_loader import set_icon
+from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, set_kind
+from moodle_dl.gui.widgets.empty_state import EmptyState
+from moodle_dl.gui.widgets.file_table import FileTable
+from moodle_dl.gui.widgets.forms import PageScroll, button, text_label
+from moodle_dl.gui.widgets.run_panel import RunPanel
+from moodle_dl.gui.widgets.skip_bar import SkipBar
+from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker
 from moodle_dl.moodle.always_skip import always_skip_key, always_skip_key_without_type
-from moodle_dl.types import TaskState
-from moodle_dl.utils import format_bytes
+from moodle_dl.moodle.pending_files import note_files_listed_only_once
+
+
+class Phase(Enum):
+    """
+    What the page does. A run is over only with DONE. A scan waits until the last run has ended, because both use the
+    database and the folders.
+    """
+
+    IDLE = auto()
+    WAITING_FOR_THE_LAST_RUN = auto()
+    SCANNING = auto()
+    PREVIEW = auto()
+    DOWNLOADING = auto()
+    NOTIFYING = auto()
+    DONE = auto()
+
+
+_LETTERS_WITH_SHORTCUTS = 65
+
+SCAN_KEY = 'F5'
+START_KEY = 'Ctrl+D'
+
+
+def _key_text(key: str) -> str:
+    return QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
 
 
 class DownloadPage(QWidget):
@@ -37,305 +57,524 @@ class DownloadPage(QWidget):
         self.config = config
         self.opts = opts
         self._phase = Phase.IDLE
-        self._fetch_worker = None
+        # The found files or the result no longer fit to the settings.
+        self._is_outdated = False
+        # Whether the scan that runs, or starts next by itself, is a full one: the first scan with the flag --full-sync,
+        # and the repetition of a full scan while its files still wait for the download.
+        self._is_full_scan = opts.full_sync
+        self._workers = WorkerSlot(self)
+        self._workers.ended.connect(self._on_last_run_ended)
         self._download_worker = None
-        self._notify_worker = None
         self._download_service = None
-        self._fetched_courses = None
+        self._is_cancelled = False
+        self._has_skipped_files = False
         self._fetched_database = None
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(500)
         self._poll_timer.timeout.connect(self._poll_status)
 
         self._setup_ui()
+        self._setup_shortcuts()
+        self._show_idle()
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
+        layout.setSpacing(SPACE)
+        header = QHBoxLayout()
+        header.addWidget(text_label(self.tr('Download'), 'title'), 1)
+        self.shortcuts = text_label('', 'help')
+        self.shortcuts.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(self.shortcuts, 2)
+        # The dots say that a question comes first.
+        self.full_scan_btn = button('full_scan', self.tr('Full scan...'), kind='flat')
+        self.full_scan_btn.clicked.connect(self._on_full_scan)
+        self._keep_place_when_hidden(self.full_scan_btn)
+        header.addWidget(self.full_scan_btn)
+        layout.addLayout(header)
 
-        # Controls
-        controls = QHBoxLayout()
-        self.scan_btn = QPushButton(self.tr('Scan Moodle'))
-        self.scan_btn.clicked.connect(self._on_scan)
-        controls.addWidget(self.scan_btn)
-
-        self.start_btn = QPushButton(self.tr('Start Download'))
-        self.start_btn.setEnabled(False)
-        self.start_btn.clicked.connect(self._on_start_download)
-        controls.addWidget(self.start_btn)
-
-        self.cancel_btn = QPushButton(self.tr('Cancel All'))
-        self.cancel_btn.setEnabled(False)
+        self.panel = RunPanel()
+        self.panel.setObjectName('run_panel')
+        self.stats_label = self.panel.details
+        self.progress_bar = self.panel.progress_bar
+        self.cancel_btn = button('cancel_download', self.tr('Cancel all'), 'x')
         self.cancel_btn.clicked.connect(self._on_cancel_all)
-        controls.addWidget(self.cancel_btn)
+        self.scan_btn = button('scan', self.tr('Scan Moodle'), 'search')
+        self.scan_btn.clicked.connect(lambda: self._scan(is_full=False))
+        self.start_btn = button('start_download', self.tr('Start download'), 'download', 'primary')
+        self.start_btn.clicked.connect(self._on_start_download)
+        for run_button in (self.cancel_btn, self.scan_btn, self.start_btn):
+            self.panel.add_button(run_button)
+        layout.addWidget(self.panel)
 
-        self.skip_selected_btn = QPushButton(self.tr('Skip Selected'))
-        self.skip_selected_btn.setEnabled(False)
-        self.skip_selected_btn.clicked.connect(self._on_skip_selected)
-        controls.addWidget(self.skip_selected_btn)
+        self.skip_bar = SkipBar()
+        self.skip_bar.skip_this_time.connect(lambda: self._skip_entries(self._preview_model.selected_rows()))
+        self.skip_bar.always_skip.connect(lambda: self._always_skip_entries(self._preview_model.selected_rows()))
+        layout.addWidget(self.skip_bar)
 
-        self.always_skip_selected_btn = QPushButton(self.tr('Always Skip Selected'))
-        self.always_skip_selected_btn.setEnabled(False)
-        self.always_skip_selected_btn.clicked.connect(self._on_always_skip_selected)
-        controls.addWidget(self.always_skip_selected_btn)
-
-        controls.addStretch()
-        layout.addLayout(controls)
-
-        # Overall progress
-        self.progress_group = QGroupBox(self.tr('Overall Progress'))
-        progress_layout = QVBoxLayout()
-
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-        progress_layout.addWidget(self.progress_bar)
-
-        self.stats_label = QLabel(self.tr('Ready. Navigate here to scan for changes.'))
-        progress_layout.addWidget(self.stats_label)
-
-        self.progress_group.setLayout(progress_layout)
-        layout.addWidget(self.progress_group)
-
-        # Shared table view
-        self.table_view = QTableView()
-        self.table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
-        self.table_view.setAlternatingRowColors(True)
-        self.table_view.horizontalHeader().setStretchLastSection(True)
-        self.table_view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-
-        # Models
         self._preview_model = PreviewTableModel()
         self._task_model = TaskTableModel()
-
-        # Start with preview model
-        self.table_view.setModel(self._preview_model)
-
-        layout.addWidget(self.table_view)
-
-        # Context menu on table
+        self.table_view = FileTable()
+        self.table_view.setObjectName('files')
         self.table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table_view.customContextMenuRequested.connect(self._on_table_context_menu)
+        self.table_view.row_action_requested.connect(self._on_row_action)
+        self._preview_model.dataChanged.connect(self._show_ticks)
+        self._preview_model.modelReset.connect(self._show_ticks)
+        self.empty_state = EmptyState()
+        self._list_area = QStackedWidget()
+        self._list_area.addWidget(self.empty_state)
+        self._list_area.addWidget(self.table_view)
+        layout.addWidget(self._list_area, 1)
 
-        # Enable/disable skip buttons when selection changes
-        self._preview_model.dataChanged.connect(self._update_skip_buttons_enabled)
-        self._preview_model.modelReset.connect(self._update_skip_buttons_enabled)
+    @staticmethod
+    def _keep_place_when_hidden(widget: QWidget) -> None:
+        size_policy = widget.sizePolicy()
+        size_policy.setRetainSizeWhenHidden(True)
+        widget.setSizePolicy(size_policy)
 
-        # Delegates (created once, re-applied as needed)
-        self._skip_delegate = SkipButtonDelegate(self.table_view)
-        self._skip_delegate.clicked.connect(self._on_skip_clicked)
-
-        self._select_delegate = SelectCheckBoxDelegate(self.table_view)
-        self._select_delegate.toggled.connect(lambda idx, checked: self._update_skip_buttons_enabled())
+    def _setup_shortcuts(self) -> None:
+        for key, target in ((SCAN_KEY, self.scan_btn), (START_KEY, self.start_btn)):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(lambda target=target: target.isVisible() and target.click())
+            target.setToolTip(_key_text(key))
 
     # -------------------------------------------------------------------
-    # Phase management
+    # What the page shows in each state
+    # -------------------------------------------------------------------
+
+    def _report_state(self, details: str = '') -> None:
+        "A new state is read out loud, and is in sight also if the user has scrolled down in a small window."
+        announce(self, '. '.join(text for text in (self.panel.headline.text(), details) if text))
+        self.table_view.scrollToTop()
+        ancestor = self.parentWidget()
+        while ancestor is not None and not isinstance(ancestor, PageScroll):
+            ancestor = ancestor.parentWidget()
+        if ancestor is not None:
+            ancestor.show_top()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # In more than one line, it would take room from the list. The tooltips of the buttons have the keys too.
+        self.shortcuts.setVisible(self.width() > _LETTERS_WITH_SHORTCUTS * self.fontMetrics().averageCharWidth())
+
+    def _show_buttons(self, *buttons: QPushButton) -> None:
+        "Only the actions that make sense now. The last one is the next step of the user, and takes over the focus."
+        run_buttons = (self.cancel_btn, self.scan_btn, self.start_btn)
+        had_focus = any(widget.hasFocus() for widget in (self.panel, self.full_scan_btn, *run_buttons))
+        for run_button in run_buttons:
+            run_button.setVisible(run_button in buttons)
+            run_button.setEnabled(run_button in buttons)
+        self.full_scan_btn.setVisible(self.scan_btn in buttons)
+        shortcuts = [
+            text
+            for run_button, text in (
+                (self.scan_btn, self.tr('F5 scans')),
+                (self.start_btn, self.tr('{} starts the download').format(_key_text(START_KEY))),
+            )
+            if run_button in buttons
+        ]
+        self.shortcuts.setText(', '.join(shortcuts))
+        if had_focus:
+            # Without a button the panel keeps the focus, so that the keyboard goes on from here.
+            (buttons[-1] if buttons else self.panel).setFocus()
+
+    def _name_scan_button(self, text: str, is_next_step: bool) -> None:
+        self.scan_btn.setText(text)
+        set_kind(self.scan_btn, 'primary' if is_next_step else '')
+        set_icon(self.scan_btn, 'search', 'on_accent' if is_next_step else 'ink')
+
+    def _show_idle(self) -> None:
+        self.panel.show_state(
+            'search',
+            'accent',
+            self.tr('Ready to look for new files'),
+            self.tr('Moodle-DL compares your courses with the files on this computer.'),
+        )
+        self.empty_state.show_reason(
+            'search',
+            'accent',
+            self.tr('No scan yet'),
+            self.tr('New files appear here. Nothing is downloaded before you say so.'),
+        )
+        self._show_list(False)
+        self.progress_bar.hide()
+        self._name_scan_button(self.tr('Scan Moodle'), is_next_step=True)
+        self._show_buttons(self.scan_btn)
+
+    def _show_scanning(self) -> None:
+        self.panel.show_state(
+            'loader-circle',
+            'accent',
+            self.tr('The full scan is running...') if self._is_full_scan else self.tr('Looking for new files...'),
+            self.tr('This can take some minutes if your forums have many posts.')
+            if self._is_full_scan
+            else self.tr('This can take a minute if you have many courses.'),
+        )
+        self.empty_state.show_reason(
+            'loader-circle',
+            'accent',
+            self.tr('Asking Moodle about your courses'),
+            self.tr('You can keep using your computer. The list appears when the scan has finished.'),
+        )
+        self._show_list(False)
+        self.progress_bar.setRange(0, 0)
+        self.progress_bar.setVisible(not prefers_reduced_motion())
+        self._show_buttons()
+        self._report_state()
+
+    def _show_waiting_for_the_last_run(self) -> None:
+        self.panel.show_state(
+            'clock',
+            'accent',
+            self.tr('The last run is still ending...'),
+            self.tr('The scan starts by itself after that.'),
+        )
+        self.empty_state.show_reason(
+            'clock', 'accent', self.tr('One moment'), self.tr('Two runs at the same time could save a file twice.')
+        )
+        self._show_list(False)
+        self.progress_bar.hide()
+        self._show_buttons()
+        self._report_state()
+
+    def _show_scan_error(self, error_msg: str, is_full: bool) -> None:
+        self.panel.show_state(
+            'circle-alert',
+            'error',
+            self.tr('The full scan did not work') if is_full else self.tr('The scan did not work'),
+            self.tr(
+                'Check your internet connection. "Scan again" starts a normal scan, "Full scan..." repeats the full'
+                ' one.'
+            )
+            if is_full
+            else self.tr(
+                'Check your internet connection and scan again. If it keeps happening, log out and log in again.'
+            ),
+        )
+        self.empty_state.show_reason(
+            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), error_msg
+        )
+        self._show_list(False)
+        self.progress_bar.hide()
+        self._name_scan_button(self.tr('Scan again'), is_next_step=True)
+        self._show_buttons(self.scan_btn)
+        self._report_state(error_msg)
+
+    def _show_preview(self) -> None:
+        "The found files, or that there are none. Also after files were skipped."
+        self.progress_bar.hide()
+        remaining = [file for course in self._preview_model.get_remaining_courses() for file in course.files]
+        skipped = self._preview_model.rowCount() - len(remaining)
+        if not self._preview_model.rowCount() and not self._has_skipped_files and self.config.has_no_chosen_course():
+            self._show_that_no_course_is_chosen()
+        elif not self._preview_model.rowCount() and not self._has_skipped_files:
+            self.panel.show_state(
+                'circle-check',
+                'success',
+                self.tr('No new files'),
+                self.tr('You have all files of the courses and options that you ticked.'),
+            )
+            self.empty_state.show_reason(
+                'circle-check',
+                'success',
+                self.tr('Nothing to do'),
+                self.tr(
+                    'Do you miss something? Under Courses you choose the courses and what is downloaded from them.'
+                ),
+            )
+        elif not remaining:
+            self.panel.show_state(
+                'skip-forward', 'accent', self.tr('Nothing to download'), self.tr('You skip all files that were found.')
+            )
+            self.empty_state.show_reason(
+                'skip-forward',
+                'accent',
+                self.tr('All files are skipped'),
+                self.tr('Scan again to see the files that you skipped only this time.'),
+            )
+        else:
+            size = size_text(sum(usable_size(file.content_filesize) for file in remaining))
+            details = self.tr('{} in total.').format(size)
+            if skipped:
+                details += ' ' + self._count(
+                    skipped, self.tr('1 more file is always skipped.'), self.tr('{} more files are always skipped.')
+                )
+            headline = self._count(len(remaining), self.tr('1 file to download'), self.tr('{} files to download'))
+            self.panel.show_state('download', 'accent', headline, details)
+        self._show_list(self._preview_model.rowCount() > 0)
+        self._name_scan_button(self.tr('Scan again'), is_next_step=not remaining)
+        self._show_buttons(*([self.scan_btn, self.start_btn] if remaining else [self.scan_btn]))
+        self._show_ticks()
+        if not remaining:
+            self._is_full_scan = False
+
+    def _show_that_no_course_is_chosen(self) -> None:
+        self.panel.show_state(
+            'circle-alert',
+            'warning',
+            self.tr('No course is ticked'),
+            self.tr('Go to Courses and tick the courses that you want to download.'),
+        )
+        self.empty_state.show_reason(
+            'graduation-cap',
+            'accent',
+            self.tr('Nothing to download'),
+            self.tr('Moodle-DL downloads only ticked courses.'),
+        )
+
+    def _show_list(self, has_files: bool) -> None:
+        self._list_area.setCurrentIndex(1 if has_files else 0)
+        if has_files:
+            is_preview = self._phase == Phase.PREVIEW
+            self.table_view.show_model(self._preview_model if is_preview else self._task_model)
+            self.table_view.setAccessibleName(self.tr('Files'))
+            self.table_view.setAccessibleDescription(
+                self.tr(
+                    'Space ticks a file that you want to skip, Ctrl+A ticks all. Shift+Tab leads to the buttons for the'
+                    ' ticked files.'
+                )
+                if is_preview
+                else self.tr('Space skips a file while it is downloaded.')
+            )
+        self.skip_bar.setVisible(has_files and self._phase == Phase.PREVIEW)
+
+    @staticmethod
+    def _count(number: int, one: str, many: str) -> str:
+        return one if number == 1 else many.format(number)
+
+    # -------------------------------------------------------------------
+    # Scan
     # -------------------------------------------------------------------
 
     def invalidate(self) -> None:
-        """Mark cached results as stale so the next on_show() triggers a rescan."""
-        if self._phase == Phase.PREVIEW:
-            self._reset_to_idle()
+        """The found files or the result may no longer fit to the settings, so the next on_show() scans again."""
+        self._is_outdated = True
 
     def on_show(self) -> None:
         """Called when this page becomes visible."""
         if self._phase == Phase.IDLE:
-            self._on_scan()
+            self._scan(self._is_full_scan)
+        else:
+            self.scan_if_outdated()
 
-    def _on_scan(self) -> None:
-        """Start scanning Moodle for changes."""
-        self._phase = Phase.SCANNING
-        self.scan_btn.setEnabled(False)
-        self.start_btn.setEnabled(False)
-        self.cancel_btn.setEnabled(False)
-        self.skip_selected_btn.setEnabled(False)
-        self.always_skip_selected_btn.setEnabled(False)
-        self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
-        set_status_text(self.stats_label, self.tr('Scanning Moodle for changes\u2026'), 'info')
-        self.progress_bar.setValue(0)
-        self.progress_bar.setRange(0, 0)  # indeterminate
+    def scan_if_outdated(self) -> None:
+        if self._is_outdated and self._phase in (Phase.PREVIEW, Phase.DONE):
+            self._scan(self._is_full_scan)
 
-        # Switch to empty preview model during scan
-        self.table_view.setModel(self._preview_model)
+    def _on_full_scan(self) -> None:
+        if ask_for_full_scan(self, self.config):
+            self._scan(is_full=True)
+
+    def _scan(self, is_full: bool) -> None:
+        "`is_full` is the full sync of the core, for this one scan."
+        self._is_outdated = False
+        self._is_full_scan = is_full
+        self._has_skipped_files = False
         self._preview_model.set_data([], [])
-        self._apply_preview_delegates()
+        self._task_model.set_tasks([])
+        if self._workers.is_running:
+            self._phase = Phase.WAITING_FOR_THE_LAST_RUN
+            self._show_waiting_for_the_last_run()
+            return
+
+        self._phase = Phase.SCANNING
+        self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+        self._show_scanning()
 
         # Reload config in case it changed
         try:
             self.config.load()
-        except ConfigHelper.NoConfigError:
-            QMessageBox.critical(self, self.tr('Error'), self.tr('No configuration found. Please log in first.'))
-            self._reset_to_idle()
+        except ConfigHelper.NoConfigError as error:
+            self._on_fetch_error(str(error))
             return
 
-        self._fetch_worker = FetchWorker(self.config, self.opts)
-        self._fetch_worker.fetch_finished.connect(self._on_fetch_finished)
-        self._fetch_worker.error_occurred.connect(self._on_fetch_error)
-        self._fetch_worker.start()
+        self._workers.start(
+            FetchWorker(self.config, replace(self.opts, full_sync=is_full)),
+            {'fetch_finished': self._on_fetch_finished, 'error_occurred': self._on_fetch_error},
+        )
+
+    def _on_last_run_ended(self) -> None:
+        if self._phase == Phase.WAITING_FOR_THE_LAST_RUN:
+            self._scan(self._is_full_scan)
 
     def _on_fetch_finished(self, courses, database) -> None:
         """Scan complete: populate the preview table."""
-        self._fetched_courses = courses
         self._fetched_database = database
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
         self.unsetCursor()
-
+        if self._is_outdated:
+            self._scan(self._is_full_scan)
+            return
+        self._phase = Phase.PREVIEW
         self._preview_model.set_data(courses, self.config.get_always_skip_files())
-        self.table_view.setModel(self._preview_model)
-        self._apply_preview_delegates()
+        self._show_preview()
+        self._report_state(self.panel.details.text())
 
-        total_files = self._preview_model.rowCount()
-        if total_files == 0:
-            set_status_text(self.stats_label, self.tr('No new or changed files found.'), 'success')
-            self._phase = Phase.PREVIEW
-            self.scan_btn.setEnabled(True)
-            self.start_btn.setEnabled(False)
-        else:
-            set_status_text(
-                self.stats_label,
-                self.tr('Found {} file(s) to download. Review and click Start Download.').format(total_files),
-                'info',
-            )
-            self._phase = Phase.PREVIEW
-            self.scan_btn.setEnabled(True)
-            self.start_btn.setEnabled(True)
-            if any(self._preview_model.is_always_skipped(row) for row in range(total_files)):
-                self._update_preview_status()
+    def _on_fetch_error(self, error_msg: str) -> None:
+        self.unsetCursor()
+        self._phase = Phase.IDLE
+        self._show_scan_error(error_msg, self._is_full_scan)
+        self._is_full_scan = False
 
-    def _on_fetch_error(self, error_msg) -> None:
-        """Scan failed."""
-        self.progress_bar.setRange(0, 100)
-        QMessageBox.critical(self, self.tr('Scan Error'), error_msg)
-        set_status_text(self.stats_label, self.tr('Error: {}').format(error_msg), 'error')
-        self._reset_to_idle()
+    # -------------------------------------------------------------------
+    # Download
+    # -------------------------------------------------------------------
 
     def _on_start_download(self) -> None:
         """User clicked Start Download: download the remaining files."""
         remaining_courses = self._preview_model.get_remaining_courses()
-        if not remaining_courses or all(len(c.files) == 0 for c in remaining_courses):
-            QMessageBox.information(self, self.tr('Nothing to Download'), self.tr('All files have been skipped.'))
+        if not remaining_courses:
             return
 
         self._phase = Phase.DOWNLOADING
-        self.scan_btn.setEnabled(False)
-        self.start_btn.setEnabled(False)
-        self.start_btn.setText(self.tr('Downloading\u2026'))
-        self.cancel_btn.setEnabled(True)
-        self.skip_selected_btn.setEnabled(False)
-        self.always_skip_selected_btn.setEnabled(False)
+        self._is_full_scan = False
+        self._is_cancelled = False
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
-        set_status_text(self.stats_label, self.tr('Starting download\u2026'), 'info')
-
-        # Switch to task model
-        self.table_view.setModel(self._task_model)
-        self._apply_download_delegates()
+        self._task_model.set_tasks([])
+        self.panel.show_state('download', 'accent', self.tr('The download starts...'), '')
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.show()
+        self._show_list(True)
+        self._show_buttons(self.cancel_btn)
 
         self._download_worker = DownloadWorker(self.config, self.opts, remaining_courses, self._fetched_database)
-        self._download_worker.download_started.connect(self._on_download_started)
-        self._download_worker.download_finished.connect(self._on_download_finished)
-        self._download_worker.error_occurred.connect(self._on_download_error)
-        self._download_worker.start()
+        self._workers.start(
+            self._download_worker,
+            {
+                'download_started': self._on_download_started,
+                'download_finished': self._on_download_finished,
+                'error_occurred': self._on_download_error,
+            },
+        )
 
     def _on_download_started(self, download_service) -> None:
         self._download_service = download_service
         self._task_model.set_tasks(download_service.all_tasks)
-
-        total = download_service.status.files_to_download
-        set_status_text(self.stats_label, self.tr('Downloading {} files\u2026').format(total), 'info')
+        self._poll_status()
+        self._report_state()
         self._poll_timer.start()
 
     def _on_download_finished(self, failed: list) -> None:
         self._poll_timer.stop()
-        self._poll_status()  # Final update
-
-        if self._download_service:
-            status = self._download_service.status
-            msg = self.tr('Download complete. {} succeeded, {} failed.').format(
-                status.files_downloaded, status.files_failed
-            )
-            if status.files_not_available > 0:
-                msg += ' ' + self.tr('{} missing on Moodle or too large, tried again next time.').format(
-                    status.files_not_available
-                )
-            level = 'success' if status.files_failed == 0 else 'warning'
-            set_status_text(self.stats_label, msg, level)
-            self.progress_bar.setValue(100)
-
-        if failed:
-            details = '\n'.join(failed[:20])
-            if len(failed) > 20:
-                details += self.tr('\n... and {} more').format(len(failed) - 20)
-            QMessageBox.warning(
-                self,
-                self.tr('Some Downloads Failed'),
-                self.tr('{} file(s) failed to download:\n\n{}').format(len(failed), details),
-            )
-
+        self._task_model.end_run()
+        self._phase = Phase.NOTIFYING
+        self._show_result()
         self._download_service = None
+        self._workers.start(
+            NotifyWorker(self.config, self._fetched_database),
+            {'notify_finished': self._on_notify_done, 'error_occurred': self._on_notify_done},
+        )
+        if failed:
+            self._show_failed_files(failed)
 
-        # Trigger post-download notifications
-        database = self._fetched_database
-        if database is not None:
-            self._notify_worker = NotifyWorker(self.config, database)
-            self._notify_worker.notify_finished.connect(self._on_notify_done)
-            self._notify_worker.error_occurred.connect(self._on_notify_done)
-            self._notify_worker.start()
-        else:
-            self._reset_to_idle()
+    def _show_result(self) -> None:
+        icon, color_role, headline, details = self._task_model.describe_result(
+            self._is_cancelled, self.opts.without_downloading_files
+        )
+        if self._phase == Phase.NOTIFYING:
+            details += ' ' + self.tr('The notifications are sent...')
+        self.panel.show_state(icon, color_role, headline, details)
+        # After a cancel, the bar stays where it was.
+        if not self._is_cancelled:
+            self.progress_bar.setValue(100)
+        self._show_buttons()
+        if self._phase == Phase.NOTIFYING:
+            self._report_state(details)
+
+    def _show_failed_files(self, failed: list[str]) -> None:
+        tell(
+            self,
+            self.tr('Some files could not be downloaded'),
+            self.tr('Scan again to try them once more.'),
+            details='\n\n'.join(failed),
+        )
 
     def _on_notify_done(self, *_args) -> None:
         """Called after post-download notifications complete (or fail)."""
-        self._reset_to_idle()
+        self._phase = Phase.DONE
+        self.unsetCursor()
+        self._show_result()
+        self._name_scan_button(
+            self.tr('Scan again'), is_next_step=self.panel.progress_bar.property('kind') != 'success'
+        )
+        self._show_buttons(self.scan_btn)
 
     def _on_download_error(self, error_msg: str) -> None:
         self._poll_timer.stop()
-        set_status_text(self.stats_label, self.tr('Error: {}').format(error_msg), 'error')
-        QMessageBox.critical(self, self.tr('Download Error'), error_msg)
+        self.unsetCursor()
         self._download_service = None
-        self._reset_to_idle()
+        self._phase = Phase.DONE
+        self._task_model.end_run()
+        self.panel.show_state('circle-alert', 'error', self.tr('The download stopped with an error'), error_msg)
+        self.progress_bar.hide()
+        self._name_scan_button(self.tr('Scan again'), is_next_step=True)
+        self._show_buttons(self.scan_btn)
+        self._report_state(error_msg)
 
     def _poll_status(self) -> None:
         """Update UI from download status."""
         if self._download_service is None:
             return
-
         status = self._download_service.status
-
+        finished_files = status.files_downloaded + status.files_failed + status.files_not_available
         if status.bytes_to_download > 0:
-            pct = int(status.bytes_downloaded * 100 / status.bytes_to_download)
-            pct = max(0, min(100, pct))
-            self.progress_bar.setValue(pct)
-
-        done = status.files_downloaded + status.files_failed
-        self.stats_label.setText(
-            self.tr('{} / {} | Done: {} / {} | Failed: {}').format(
-                format_bytes(status.bytes_downloaded),
-                format_bytes(status.bytes_to_download),
-                done,
-                status.files_to_download,
+            percent = status.bytes_downloaded * 100 // status.bytes_to_download
+        else:
+            percent = finished_files * 100 // max(1, status.files_to_download)
+        percent = max(0, min(100, int(percent)))
+        self.progress_bar.setValue(percent)
+        if self._is_cancelled:
+            headline = self.tr('Cancelling...')
+        else:
+            headline = self.tr('Downloading, {} of {} files done').format(finished_files, status.files_to_download)
+        self.panel.show_state(
+            'download',
+            'accent',
+            headline,
+            self.tr('{} of {} ({} %), {} failed').format(
+                size_text(usable_size(status.bytes_downloaded)),
+                size_text(usable_size(status.bytes_to_download)),
+                percent,
                 status.files_failed,
-            )
+            ),
         )
-
         self._task_model.refresh()
 
     # -------------------------------------------------------------------
     # Skip / Always-skip handlers
     # -------------------------------------------------------------------
 
-    def _on_skip_clicked(self, index: QModelIndex) -> None:
-        """Handle click on a Skip button delegate (download phase only)."""
-        if self._phase == Phase.DOWNLOADING:
-            task = self._task_model.get_task(index.row())
-            if task and task.status.state == TaskState.STARTED and not task.status.skip_requested:
-                task.status.skip_requested = True
-                logging.info('Skip requested for task %d: %s', task.task_id, task.file.content_filename)
-                self._task_model.refresh()
+    def _on_row_action(self, row: int) -> None:
+        if self._phase == Phase.PREVIEW:
+            self._remove_always_skip_entries({row})
+        elif self._phase == Phase.DOWNLOADING and self._task_model.skip(row):
+            logging.info('Skip requested for file %d', row)
+
+    def _note_for_the_next_scan(self, rows) -> bool:
+        "@return: False if that is not possible, and the page says why. Then nothing may be skipped."
+        entries = [self._preview_model.get_entry(row) for row in rows]
+        try:
+            note_files_listed_only_once(((course.id, file) for course, file in entries), self._fetched_database)
+        except sqlite3.Error as error:
+            logging.error('The files could not be skipped: %s', error)
+            self.panel.show_state(
+                'triangle-alert',
+                'warning',
+                self.tr('The files are not skipped'),
+                self.tr('The database could not be written: {}. Try it once more in a moment.').format(error),
+            )
+            self._report_state(self.panel.details.text())
+            return False
+        return True
 
     def _skip_entries(self, rows) -> None:
         """Remove given rows from preview (one-time skip)."""
+        if not self._note_for_the_next_scan(rows):
+            return
+        self._has_skipped_files = True
         self._preview_model.remove_rows(rows)
-        self._update_preview_status()
+        self._show_preview()
 
     def _always_skip_entries(self, rows) -> None:
         """Mark rows as always-skipped (greyed-out + strikethrough), persist to config."""
@@ -344,12 +583,13 @@ class DownloadPage(QWidget):
             return
         always_skip = set(self.config.get_always_skip_files())
         for row in rows:
-            entry = self._preview_model.get_entry(row)
-            if entry:
-                always_skip.add(always_skip_key(entry[0].id, entry[1]))
+            course, file = self._preview_model.get_entry(row)
+            always_skip.add(always_skip_key(course.id, file))
+        if not self._note_for_the_next_scan(rows):
+            return
         self.config.set_property('always_skip_files', sorted(always_skip))
         self._preview_model.mark_always_skipped(rows)
-        self._update_preview_status()
+        self._show_preview()
 
     def _remove_always_skip_entries(self, rows) -> None:
         """Restore rows from always-skipped state, update config."""
@@ -358,22 +598,15 @@ class DownloadPage(QWidget):
             return
         always_skip = set(self.config.get_always_skip_files())
         for row in rows:
-            entry = self._preview_model.get_entry(row)
-            if entry:
-                key = always_skip_key(entry[0].id, entry[1])
-                if key in always_skip:
-                    always_skip.discard(key)
-                else:
-                    always_skip.discard(always_skip_key_without_type(entry[0].id, entry[1]))
+            course, file = self._preview_model.get_entry(row)
+            key = always_skip_key(course.id, file)
+            if key in always_skip:
+                always_skip.discard(key)
+            else:
+                always_skip.discard(always_skip_key_without_type(course.id, file))
         self.config.set_property('always_skip_files', sorted(always_skip))
         self._preview_model.unmark_always_skipped(rows)
-        self._update_preview_status()
-
-    def _on_skip_selected(self) -> None:
-        self._skip_entries(self._preview_model.selected_rows())
-
-    def _on_always_skip_selected(self) -> None:
-        self._always_skip_entries(self._preview_model.selected_rows())
+        self._show_preview()
 
     def _on_table_context_menu(self, pos) -> None:
         if self._phase != Phase.PREVIEW:
@@ -392,11 +625,13 @@ class DownloadPage(QWidget):
         if any_normal:
             normal_rows = {r for r in selected if not self._preview_model.is_always_skipped(r)}
             n = len(normal_rows)
-            skip_action = QAction(self.tr('Skip ({})').format(n) if n > 1 else self.tr('Skip'), menu)
+            skip_action = QAction(
+                self.tr('Skip this time ({})').format(n) if n > 1 else self.tr('Skip this time'), menu
+            )
             skip_action.triggered.connect(lambda checked=False, rows=normal_rows: self._skip_entries(rows))
             menu.addAction(skip_action)
 
-            always_action = QAction(self.tr('Always Skip ({})').format(n) if n > 1 else self.tr('Always Skip'), menu)
+            always_action = QAction(self.tr('Always skip ({})').format(n) if n > 1 else self.tr('Always skip'), menu)
             always_action.triggered.connect(lambda checked=False, rows=normal_rows: self._always_skip_entries(rows))
             menu.addAction(always_action)
 
@@ -404,7 +639,7 @@ class DownloadPage(QWidget):
             skipped_rows = {r for r in selected if self._preview_model.is_always_skipped(r)}
             n = len(skipped_rows)
             restore_action = QAction(
-                self.tr('Remove Always Skip ({})').format(n) if n > 1 else self.tr('Remove Always Skip'), menu
+                self.tr('Stop skipping ({})').format(n) if n > 1 else self.tr('Stop skipping'), menu
             )
             restore_action.triggered.connect(
                 lambda checked=False, rows=skipped_rows: self._remove_always_skip_entries(rows)
@@ -413,25 +648,14 @@ class DownloadPage(QWidget):
 
         menu.exec(self.table_view.viewport().mapToGlobal(pos))
 
-    def _update_skip_buttons_enabled(self) -> None:
-        has_sel = self._phase == Phase.PREVIEW and self._preview_model.has_selection()
-        self.skip_selected_btn.setEnabled(has_sel)
-        self.always_skip_selected_btn.setEnabled(has_sel)
-
-    def _update_preview_status(self) -> None:
-        """Update status label and start button after skip operations."""
-        remaining = self._preview_model.get_remaining_courses()
-        total_files = sum(len(c.files) for c in remaining) if remaining else 0
-        if total_files == 0:
-            self.start_btn.setEnabled(False)
-            set_status_text(self.stats_label, self.tr('All files skipped. Click Scan to re-check.'), 'info')
-        else:
-            self.start_btn.setEnabled(True)
-            set_status_text(
-                self.stats_label,
-                self.tr('{} file(s) remaining. Review and click Start Download.').format(total_files),
-                'info',
-            )
+    def _show_ticks(self) -> None:
+        had_focus = self.skip_bar.skip_btn.hasFocus() or self.skip_bar.always_skip_btn.hasFocus()
+        ticked = len(self._preview_model.selected_rows())
+        self.skip_bar.show_counts(
+            ticked, len(self._preview_model.always_skipped_rows()), self._preview_model.rowCount()
+        )
+        if had_focus and not ticked:
+            (self.table_view if self.table_view.isVisible() else self.scan_btn).setFocus()
 
     # -------------------------------------------------------------------
     # Cancel
@@ -439,54 +663,41 @@ class DownloadPage(QWidget):
 
     def _on_cancel_all(self) -> None:
         """Cancel all downloads after user confirmation."""
-        reply = QMessageBox.question(
+        if not confirm(
             self,
-            self.tr('Cancel All Downloads'),
-            self.tr('Are you sure you want to cancel all running downloads?'),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if reply != QMessageBox.StandardButton.Yes:
+            self.tr('Cancel all downloads?'),
+            self.tr('Files that are done stay. The next scan finds the others again.'),
+            action=self.tr('Cancel all'),
+            keep=self.tr('Keep downloading'),
+            is_dangerous=True,
+        ):
             return
-        if self._download_worker is not None:
-            self._download_worker.request_cancel()
-            self.cancel_btn.setEnabled(False)
-            set_status_text(self.stats_label, self.tr('Cancelling\u2026'), 'warning')
+        # The download can have ended while the question was open.
+        if self._phase == Phase.DOWNLOADING:
+            self._is_cancelled = True
+            self._show_buttons()
+            self.cancel_all()
+            self._poll_status()
 
     def cancel_all(self) -> None:
         """Ask a running download to stop, without waiting for it."""
         if self._download_worker is not None:
             self._download_worker.request_cancel()
 
-    # -------------------------------------------------------------------
-    # Helpers
-    # -------------------------------------------------------------------
-
-    def _apply_preview_delegates(self) -> None:
-        """Set delegates for preview mode columns."""
-        self.table_view.setItemDelegateForColumn(PreviewTableModel.COL_SELECT, self._select_delegate)
-        self.table_view.setItemDelegateForColumn(TaskTableModel.COL_SKIP, None)
-
-    def _apply_download_delegates(self) -> None:
-        """Set delegates for download mode columns."""
-        self.table_view.setItemDelegateForColumn(TaskTableModel.COL_SKIP, self._skip_delegate)
-        self.table_view.setItemDelegateForColumn(PreviewTableModel.COL_SELECT, None)
+    def log_out(self) -> None:
+        "The next login can belong to somebody else, so nothing of this one stays on the page."
+        self.cancel_all()
+        self._workers.drop()
+        self._poll_timer.stop()
+        self._download_service = None
+        self._task_model.set_tasks([])
+        self._reset_to_idle()
 
     def _reset_to_idle(self) -> None:
-        """Reset all UI state to idle."""
         self._phase = Phase.IDLE
-        self.scan_btn.setEnabled(True)
-        self.start_btn.setEnabled(False)
-        self.start_btn.setText(self.tr('Start Download'))
-        self.cancel_btn.setEnabled(False)
-        self.skip_selected_btn.setEnabled(False)
-        self.always_skip_selected_btn.setEnabled(False)
+        self._is_outdated = False
+        self._is_full_scan = False
         self.unsetCursor()
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-        self._fetched_courses = None
         self._fetched_database = None
-
-        # Switch back to preview model
-        self.table_view.setModel(self._preview_model)
-        self._apply_preview_delegates()
+        self._preview_model.set_data([], [])
+        self._show_idle()

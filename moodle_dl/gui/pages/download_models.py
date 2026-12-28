@@ -1,428 +1,320 @@
+from collections import Counter
 from enum import Enum, auto
 
-from PySide6.QtCore import (
-    QAbstractTableModel,
-    QEvent,
-    QModelIndex,
-    QRect,
-    QSize,
-    Qt,
-    Signal,
-)
-from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (
-    QApplication,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionButton,
-)
+from PySide6.QtCore import QModelIndex, Qt
 
+from moodle_dl.gui.widgets.file_table import FileRow, FileTableModel
 from moodle_dl.moodle.always_skip import find_always_skipped_files
-from moodle_dl.types import Course, TaskState
-from moodle_dl.utils import format_bytes
+from moodle_dl.types import Course, File, TaskState
+
+_LARGEST_SIZE = 2**63 - 1
 
 
-class Phase(Enum):
-    IDLE = auto()
-    SCANNING = auto()
-    PREVIEW = auto()
-    DOWNLOADING = auto()
+def usable_size(size) -> int:
+    "Moodle can send anything as the size of a file. 0 stands for an unknown size."
+    is_whole_number = isinstance(size, int) and not isinstance(size, bool)
+    return size if is_whole_number and 0 < size <= _LARGEST_SIZE else 0
 
 
-# ---------------------------------------------------------------------------
-# Delegates
-# ---------------------------------------------------------------------------
+class PreviewTableModel(FileTableModel):
+    """The files that a scan found."""
 
-
-class SkipButtonDelegate(QStyledItemDelegate):
-    """Draws a 'Skip' push-button in cells where the model returns True for UserRole."""
-
-    clicked = Signal(QModelIndex)
-
-    def paint(self, painter, option, index):
-        skippable = index.data(Qt.ItemDataRole.UserRole)
-        if not skippable:
-            return  # draw nothing for non-skippable rows
-
-        opt = QStyleOptionButton()
-        opt.rect = option.rect.adjusted(4, 2, -4, -2)
-        opt.text = self.tr('Skip')
-        opt.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_Active
-        style = option.widget.style() if option.widget else QApplication.style()
-        style.drawControl(QStyle.ControlElement.CE_PushButton, opt, painter, option.widget)
-
-    def editorEvent(self, event, model, option, index):
-        if event.type() == QEvent.Type.MouseButtonRelease:
-            skippable = index.data(Qt.ItemDataRole.UserRole)
-            if skippable and option.rect.adjusted(4, 2, -4, -2).contains(event.position().toPoint()):
-                self.clicked.emit(index)
-                return True
-        return False
-
-    def sizeHint(self, option, index):
-        return QSize(60, 28)
-
-
-class SelectCheckBoxDelegate(QStyledItemDelegate):
-    """Draws a clickable checkbox for the selection column."""
-
-    toggled = Signal(QModelIndex, bool)
-
-    def paint(self, painter, option, index):
-        state = index.data(Qt.ItemDataRole.CheckStateRole)
-        if state is None:
-            return  # no checkbox for always-skipped rows
-
-        opt = QStyleOptionButton()
-        opt.rect = self._checkbox_rect(option)
-        opt.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_Active
-        if state == Qt.CheckState.Checked:
-            opt.state |= QStyle.StateFlag.State_On
-        else:
-            opt.state |= QStyle.StateFlag.State_Off
-        style = option.widget.style() if option.widget else QApplication.style()
-        style.drawControl(QStyle.ControlElement.CE_CheckBox, opt, painter, option.widget)
-
-    def editorEvent(self, event, model, option, index):
-        if event.type() == QEvent.Type.MouseButtonRelease:
-            current = index.data(Qt.ItemDataRole.CheckStateRole)
-            if current is not None and self._checkbox_rect(option).contains(event.position().toPoint()):
-                new_state = Qt.CheckState.Unchecked if current == Qt.CheckState.Checked else Qt.CheckState.Checked
-                model.setData(index, new_state, Qt.ItemDataRole.CheckStateRole)
-                self.toggled.emit(index, new_state == Qt.CheckState.Checked)
-                return True
-        return False
-
-    def sizeHint(self, option, index):
-        return QSize(32, 28)
-
-    @staticmethod
-    def _checkbox_rect(option):
-        rect = option.rect
-        size = 20
-        x = rect.x() + (rect.width() - size) // 2
-        y = rect.y() + (rect.height() - size) // 2
-        return QRect(x, y, size, size)
-
-
-# ---------------------------------------------------------------------------
-# Preview table model
-# ---------------------------------------------------------------------------
-
-
-class PreviewTableModel(QAbstractTableModel):
-    """Table model for displaying files pending download in preview."""
-
-    COL_SELECT = 0
-    COL_ID = 1
-    COL_FILENAME = 2
-    COL_COURSE = 3
-    COL_SIZE = 4
-    COL_STATUS = 5
-
-    COLUMNS = ['', '#', 'Filename', 'Course', 'Size', 'Status']
+    hidden_columns = frozenset({FileTableModel.COL_ACTION})
 
     def __init__(self) -> None:
         super().__init__()
-        # User-facing header labels are translated here so they re-translate via self.tr.
-        self._headers = ['', '#', self.tr('Filename'), self.tr('Course'), self.tr('Size'), self.tr('Status')]
-        self._entries = []  # list of (course, file, row_index)
-        self._selected = set()  # row indices currently checked
-        self._always_skipped_rows = set()  # row indices of always-skipped entries
+        self._entries: list[tuple[Course, File]] = []
+        self._ticked_rows: set[int] = set()
+        self._always_skipped_rows: set[int] = set()
+
+    def possible_states(self) -> list[str]:
+        return [self.tr('Always skipped'), self.tr('Changed'), self.tr('Moved'), self.tr('New')]
+
+    def file_row(self, row: int) -> FileRow:
+        course, file = self._entries[row]
+        is_skipped = row in self._always_skipped_rows
+        if is_skipped:
+            state = self.tr('Always skipped'), 'ban', 'muted'
+        elif file.modified:
+            state = self.tr('Changed'), 'pencil', 'warning'
+        elif file.moved:
+            state = self.tr('Moved'), 'folder-input', 'info'
+        else:
+            state = self.tr('New'), 'circle-plus', 'info'
+        return FileRow(
+            file.content_filename,
+            course.fullname,
+            usable_size(file.content_filesize),
+            *state,
+            is_ticked=None if is_skipped else row in self._ticked_rows,
+            action=self.tr('Stop skipping {}').format(file.content_filename) if is_skipped else '',
+            is_crossed_out=is_skipped,
+        )
 
     def set_data(self, courses, always_skip_files) -> None:
         """Populate the model from courses. Filters out deleted files."""
         self.beginResetModel()
         self._entries = []
-        self._selected.clear()
+        self._ticked_rows.clear()
         self._always_skipped_rows.clear()
-        idx = 0
         for course in courses:
             skipped_ids = {id(file) for file in find_always_skipped_files(course, always_skip_files)}
-            for f in course.files:
-                if not f.deleted:
-                    row = len(self._entries)
-                    self._entries.append((course, f, idx))
-                    if id(f) in skipped_ids:
-                        self._always_skipped_rows.add(row)
-                    idx += 1
+            for file in course.files:
+                if not file.deleted:
+                    if id(file) in skipped_ids:
+                        self._always_skipped_rows.add(len(self._entries))
+                    self._entries.append((course, file))
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()) -> int:
         return len(self._entries)
 
-    def columnCount(self, parent=QModelIndex()) -> int:
-        return len(self.COLUMNS)
-
-    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
-            return self._headers[section]
-        return None
-
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if not index.isValid() or index.row() >= len(self._entries):
-            return None
-
-        row = index.row()
-        course, file, row_idx = self._entries[row]
-        col = index.column()
-        is_skipped = row in self._always_skipped_rows
-
-        if role == Qt.ItemDataRole.CheckStateRole:
-            if col == self.COL_SELECT:
-                if is_skipped:
-                    return None  # no checkbox for always-skipped rows
-                return Qt.CheckState.Checked if row in self._selected else Qt.CheckState.Unchecked
-            return None
-
-        if role == Qt.ItemDataRole.DisplayRole:
-            if col == self.COL_ID:
-                return str(row + 1)
-            elif col == self.COL_FILENAME:
-                return file.content_filename
-            elif col == self.COL_COURSE:
-                return course.fullname
-            elif col == self.COL_SIZE:
-                if file.content_filesize > 0:
-                    return format_bytes(file.content_filesize)
-                return '\u2014'
-            elif col == self.COL_STATUS:
-                if is_skipped:
-                    return self.tr('Always Skipped')
-                if file.modified:
-                    return self.tr('Modified')
-                elif file.moved:
-                    return self.tr('Moved')
-                return self.tr('New')
-            return None
-
-        elif role == Qt.ItemDataRole.ForegroundRole:
-            if is_skipped:
-                return QColor(160, 160, 160)
-            if col == self.COL_STATUS:
-                if file.modified:
-                    return QColor(255, 165, 0)  # orange
-                elif file.moved:
-                    return QColor(0, 100, 200)  # blue
-                return QColor(0, 128, 0)  # green for New
-
-        elif role == Qt.ItemDataRole.FontRole:
-            if is_skipped:
-                font = QFont()
-                font.setStrikeOut(True)
-                return font
-
-        elif role == Qt.ItemDataRole.TextAlignmentRole:
-            if col in (self.COL_ID, self.COL_SIZE):
-                return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-
-        return None
-
     def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
-        if role == Qt.ItemDataRole.CheckStateRole and index.column() == self.COL_SELECT:
-            row = index.row()
-            if row in self._always_skipped_rows:
-                return False
-            if value == Qt.CheckState.Checked:
-                self._selected.add(row)
-            else:
-                self._selected.discard(row)
-            self.dataChanged.emit(index, index, [role])
-            return True
-        return False
-
-    def flags(self, index):
-        flags = super().flags(index)
-        if index.column() == self.COL_SELECT and index.row() not in self._always_skipped_rows:
-            flags |= Qt.ItemFlag.ItemIsUserCheckable
-        return flags
-
-    def remove_row(self, row) -> None:
-        """Remove a single entry (one-time skip)."""
-        if 0 <= row < len(self._entries):
-            self.beginRemoveRows(QModelIndex(), row, row)
-            self._entries.pop(row)
-            self._selected.discard(row)
-            self._selected = {r - 1 if r > row else r for r in self._selected}
-            self._always_skipped_rows.discard(row)
-            self._always_skipped_rows = {r - 1 if r > row else r for r in self._always_skipped_rows}
-            self.endRemoveRows()
+        row = index.row()
+        if (
+            role != Qt.ItemDataRole.CheckStateRole
+            or index.column() != self.COL_SELECT
+            or row in self._always_skipped_rows
+        ):
+            return False
+        if value == Qt.CheckState.Checked:
+            self._ticked_rows.add(row)
+        else:
+            self._ticked_rows.discard(row)
+        self.dataChanged.emit(index, index, [role])
+        return True
 
     def remove_rows(self, rows) -> None:
-        """Batch-remove multiple rows."""
-        if not rows:
-            return
-        kept_rows = [row for row in range(len(self._entries)) if row not in set(rows)]
-        self.beginResetModel()
-        self._entries = [self._entries[row] for row in kept_rows]
-        self._selected.clear()
-        self._always_skipped_rows = {
-            new_row for new_row, old_row in enumerate(kept_rows) if old_row in self._always_skipped_rows
-        }
-        self.endResetModel()
+        self._ticked_rows.clear()
+        # Not with a reset, so that the view keeps the place in the list.
+        for row in sorted(rows, reverse=True):
+            self.beginRemoveRows(QModelIndex(), row, row)
+            del self._entries[row]
+            self._always_skipped_rows = {
+                other - 1 if other > row else other for other in self._always_skipped_rows if other != row
+            }
+            self.endRemoveRows()
+
+    def tick_all(self) -> None:
+        self._ticked_rows = set(range(len(self._entries))) - self._always_skipped_rows
+        self._report_change()
 
     def mark_always_skipped(self, rows) -> None:
         """Mark rows as always-skipped (visual only; the caller persists the config)."""
         self._always_skipped_rows |= set(rows)
-        self._selected -= set(rows)
-        if self._entries:
-            self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1, self.columnCount() - 1))
+        self._ticked_rows -= set(rows)
+        self._report_change()
 
     def unmark_always_skipped(self, rows) -> None:
         """Restore rows from always-skipped state."""
         self._always_skipped_rows -= set(rows)
+        self._report_change()
+
+    def _report_change(self) -> None:
         if self._entries:
             self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1, self.columnCount() - 1))
 
     def is_always_skipped(self, row) -> bool:
         return row in self._always_skipped_rows
 
-    def selected_rows(self) -> set:
-        return set(self._selected)
+    def always_skipped_rows(self) -> set[int]:
+        return set(self._always_skipped_rows)
 
-    def has_selection(self) -> bool:
-        return len(self._selected) > 0
+    def selected_rows(self) -> set[int]:
+        return set(self._ticked_rows)
 
-    def get_remaining_courses(self):
-        """Build a filtered list of Course objects from remaining entries (excludes always-skipped)."""
+    def get_remaining_courses(self) -> list[Course]:
+        """The courses with the files that are downloaded, without the always-skipped ones."""
         course_map = {}
-        for i, (course, file, _) in enumerate(self._entries):
-            if i in self._always_skipped_rows:
+        for row, (course, file) in enumerate(self._entries):
+            if row in self._always_skipped_rows:
                 continue
             if course.id not in course_map:
-                c = Course(course.id, course.fullname)
-                c.overwrite_name_with = course.overwrite_name_with
-                c.create_directory_structure = course.create_directory_structure
-                c.excluded_sections = course.excluded_sections
-                course_map[course.id] = c
+                remaining = Course(course.id, course.fullname)
+                remaining.overwrite_name_with = course.overwrite_name_with
+                remaining.create_directory_structure = course.create_directory_structure
+                remaining.excluded_sections = course.excluded_sections
+                course_map[course.id] = remaining
             course_map[course.id].files.append(file)
         return list(course_map.values())
 
-    def get_entry(self, row):
-        """Return (course, file, idx) tuple for the given row."""
-        if 0 <= row < len(self._entries):
-            return self._entries[row]
-        return None
+    def get_entry(self, row: int) -> tuple[Course, File]:
+        return self._entries[row]
 
 
-# ---------------------------------------------------------------------------
-# Download task table model (unchanged from original)
-# ---------------------------------------------------------------------------
+class Outcome(Enum):
+    "Where a file of a run stands, or how it ended."
+
+    WAITING = auto()
+    RUNNING = auto()
+    DONE = auto()
+    # The user skipped this one file.
+    SKIPPED = auto()
+    # The user cancelled the whole run.
+    CANCELLED = auto()
+    FAILED = auto()
+    NOT_AVAILABLE = auto()
+    # The run ended with an error before the file was done.
+    UNFINISHED = auto()
 
 
-class TaskTableModel(QAbstractTableModel):
-    """Table model for displaying download tasks."""
+_OUTCOME_LOOKS = {
+    Outcome.WAITING: ('clock', 'muted'),
+    Outcome.RUNNING: ('download', 'info'),
+    Outcome.DONE: ('circle-check', 'success'),
+    Outcome.SKIPPED: ('skip-forward', 'muted'),
+    Outcome.CANCELLED: ('x', 'muted'),
+    Outcome.FAILED: ('circle-x', 'error'),
+    Outcome.NOT_AVAILABLE: ('circle-alert', 'warning'),
+    Outcome.UNFINISHED: ('circle-alert', 'warning'),
+}
 
-    COL_ID = 0
-    COL_FILENAME = 1
-    COL_COURSE = 2
-    COL_STATUS = 3
-    COL_SIZE = 4
-    COL_PROGRESS = 5
-    COL_SKIP = 6
 
-    COLUMNS = ['#', 'Filename', 'Course', 'Status', 'Size', 'Progress', 'Skip']
+_PROBLEMS = {Outcome.FAILED, Outcome.NOT_AVAILABLE, Outcome.UNFINISHED}
+
+
+class TaskTableModel(FileTableModel):
+    """The files of a run."""
+
+    hidden_columns = frozenset({FileTableModel.COL_SELECT})
 
     def __init__(self) -> None:
         super().__init__()
-        # User-facing header labels are translated here so they re-translate via self.tr.
-        self._headers = [
-            '#',
-            self.tr('Filename'),
-            self.tr('Course'),
-            self.tr('Status'),
-            self.tr('Size'),
-            self.tr('Progress'),
-            self.tr('Skip'),
-        ]
+        self._words = {
+            Outcome.WAITING: self.tr('Waiting'),
+            Outcome.RUNNING: self.tr('Downloading'),
+            Outcome.DONE: self.tr('Done'),
+            Outcome.SKIPPED: self.tr('Skipped'),
+            Outcome.CANCELLED: self.tr('Cancelled'),
+            Outcome.FAILED: self.tr('Failed'),
+            Outcome.NOT_AVAILABLE: self.tr('Not available'),
+            Outcome.UNFINISHED: self.tr('Not finished'),
+        }
         self._tasks = []
+        self._skipped_task_ids: set[int] = set()
+        self._is_run_over = False
+        self._reported_rows: list[FileRow] = []
+
+    def possible_states(self) -> list[str]:
+        return list(self._words.values())
 
     def set_tasks(self, tasks) -> None:
-        """Replace the task list and reset the model."""
+        "The files of a new run."
         self.beginResetModel()
-        self._tasks = tasks
+        self._tasks = list(tasks)
+        self._skipped_task_ids.clear()
+        self._is_run_over = False
+        self._reported_rows = [self.file_row(row) for row in range(len(tasks))]
         self.endResetModel()
 
+    def end_run(self) -> None:
+        "No file changes any more, so none is waiting or running."
+        self._is_run_over = True
+        self._put_problems_first()
+        self.refresh()
+
+    def _put_problems_first(self) -> None:
+        "Nobody should search for the one failed file in a long list."
+        order = sorted(range(len(self._tasks)), key=lambda row: self.outcome(self._tasks[row]) not in _PROBLEMS)
+        new_rows = {old_row: new_row for new_row, old_row in enumerate(order)}
+        self.layoutAboutToBeChanged.emit()
+        old_indexes = self.persistentIndexList()
+        self._tasks = [self._tasks[row] for row in order]
+        self._reported_rows = [self._reported_rows[row] for row in order]
+        self.changePersistentIndexList(
+            old_indexes, [self.index(new_rows[index.row()], index.column()) for index in old_indexes]
+        )
+        self.layoutChanged.emit()
+
     def refresh(self) -> None:
-        """Notify the view that all data may have changed."""
-        if self._tasks:
-            self.dataChanged.emit(
-                self.index(0, 0),
-                self.index(len(self._tasks) - 1, len(self.COLUMNS) - 1),
-            )
+        "Reports only the files that changed, because a screen reader can read every reported cell."
+        for row, reported in enumerate(self._reported_rows):
+            file_row = self.file_row(row)
+            if file_row != reported:
+                self._reported_rows[row] = file_row
+                self.dataChanged.emit(self.index(row, 0), self.index(row, self.COLUMN_COUNT - 1))
 
     def rowCount(self, parent=QModelIndex()) -> int:
         return len(self._tasks)
 
-    def columnCount(self, parent=QModelIndex()) -> int:
-        return len(self.COLUMNS)
+    def file_row(self, row: int) -> FileRow:
+        task = self._tasks[row]
+        outcome = self.outcome(task)
+        size = usable_size(usable_size(task.file.content_filesize) + usable_size(task.status.external_total_size))
+        is_running = outcome == Outcome.RUNNING
+        percent = min(100, int(task.status.bytes_downloaded * 100 / size)) if is_running and size else None
+        return FileRow(
+            task.file.content_filename,
+            task.course.fullname,
+            size,
+            self._words[outcome],
+            *_OUTCOME_LOOKS[outcome],
+            state_details=task.status.get_error_text() if outcome == Outcome.FAILED else '',
+            percent=percent,
+            action=self.tr('Skip {}').format(task.file.content_filename) if is_running else '',
+        )
 
-    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
-            return self._headers[section]
-        return None
+    def outcome(self, task) -> Outcome:
+        state = task.status.state
+        if state == TaskState.FINISHED:
+            return Outcome.DONE
+        if state == TaskState.NOT_AVAILABLE:
+            return Outcome.NOT_AVAILABLE
+        if task.status.skip_requested:
+            return Outcome.SKIPPED if task.task_id in self._skipped_task_ids else Outcome.CANCELLED
+        if state == TaskState.FAILED:
+            return Outcome.FAILED
+        if self._is_run_over:
+            return Outcome.UNFINISHED
+        return Outcome.RUNNING if state == TaskState.STARTED else Outcome.WAITING
 
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if not index.isValid() or index.row() >= len(self._tasks):
-            return None
+    def count_outcomes(self) -> Counter:
+        return Counter(self.outcome(task) for task in self._tasks)
 
-        task = self._tasks[index.row()]
-        col = index.column()
+    def describe_result(self, is_cancelled: bool, is_without_download: bool) -> tuple[str, str, str, str]:
+        "@return: The icon, its colour, the headline and the details of a run that is over."
+        counts = self.count_outcomes()
+        if is_without_download:
+            return (
+                'circle-check',
+                'success',
+                self.tr('Saved as known, nothing was downloaded'),
+                self.tr('The flag --without-downloading-files is set.'),
+            )
+        if is_cancelled:
+            details = [self.tr('{} of {} files are downloaded.').format(counts[Outcome.DONE], counts.total())]
+            if counts[Outcome.FAILED]:
+                details.append(self.tr('{} failed.').format(counts[Outcome.FAILED]))
+            if counts[Outcome.DONE] < counts.total():
+                details.append(self.tr('The next scan finds the others again.'))
+            return 'circle-alert', 'warning', self.tr('You cancelled the download'), ' '.join(details)
 
-        if role == Qt.ItemDataRole.DisplayRole:
-            if col == self.COL_ID:
-                return str(task.task_id)
-            elif col == self.COL_FILENAME:
-                return task.file.content_filename
-            elif col == self.COL_COURSE:
-                return task.course.fullname
-            elif col == self.COL_STATUS:
-                if task.status.skip_requested:
-                    return self.tr('Skipped')
-                if task.status.state == TaskState.NOT_AVAILABLE:
-                    return self.tr('Not available')
-                return task.status.state.value
-            elif col == self.COL_SIZE:
-                total = task.file.content_filesize + task.status.external_total_size
-                if total > 0:
-                    return format_bytes(total)
-                return '\u2014'
-            elif col == self.COL_PROGRESS:
-                total = task.file.content_filesize + task.status.external_total_size
-                if total > 0:
-                    pct = int(task.status.bytes_downloaded * 100 / total)
-                    return f'{min(pct, 100)}%'
-                if task.status.state == TaskState.FINISHED:
-                    return '100%'
-                return '\u2014'
-            elif col == self.COL_SKIP:
-                if task.status.state == TaskState.STARTED and not task.status.skip_requested:
-                    return self.tr('Skip')
-                return ''
+        texts = {
+            Outcome.DONE: self.tr('{} downloaded.'),
+            Outcome.FAILED: self.tr('{} failed.'),
+            Outcome.SKIPPED: self.tr('{} skipped.'),
+            Outcome.NOT_AVAILABLE: self.tr('{} not available on Moodle or too large.'),
+        }
+        details = [text.format(counts[outcome]) for outcome, text in texts.items() if counts[outcome]]
+        if counts[Outcome.FAILED]:
+            details.append(self.tr('Scan again to try them once more.'))
+        if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
+            icon, color_role = 'triangle-alert', 'warning'
+            headline = self.tr('Finished, but some files could not be downloaded')
+        elif counts[Outcome.SKIPPED]:
+            icon, color_role = 'circle-check', 'success'
+            headline = self.tr('Finished, without the files that you skipped')
+        else:
+            icon, color_role = 'circle-check', 'success'
+            headline = self.tr('All files are downloaded')
+        return icon, color_role, headline, ' '.join(details)
 
-        elif role == Qt.ItemDataRole.UserRole:
-            if col == self.COL_SKIP:
-                return task.status.state == TaskState.STARTED and not task.status.skip_requested
-            return None
-
-        elif role == Qt.ItemDataRole.TextAlignmentRole:
-            if col in (self.COL_ID, self.COL_SIZE, self.COL_PROGRESS):
-                return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-
-        elif role == Qt.ItemDataRole.ForegroundRole:
-            if col == self.COL_STATUS:
-                state = task.status.state
-                if task.status.skip_requested:
-                    return QColor(255, 165, 0)  # orange
-                if state == TaskState.FAILED:
-                    return QColor(255, 0, 0)
-                if state == TaskState.FINISHED:
-                    return QColor(0, 128, 0)
-
-        return None
-
-    def get_task(self, row: int):
-        """Return the task at the given row, or None."""
-        if 0 <= row < len(self._tasks):
-            return self._tasks[row]
-        return None
+    def skip(self, row: int) -> bool:
+        "@return: False if the file is not downloaded at the moment."
+        task = self._tasks[row]
+        if self.outcome(task) != Outcome.RUNNING:
+            return False
+        self._skipped_task_ids.add(task.task_id)
+        task.status.skip_requested = True
+        self.refresh()
+        return True

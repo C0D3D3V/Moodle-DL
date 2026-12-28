@@ -20,6 +20,15 @@ def view_logging_option(mod: str) -> str:
     return f'download_{mod}_and_log_view'
 
 
+def exclude_sections(excluded_ids: list[int], offered_ids: list[int], chosen_ids: list[int]) -> list[int]:
+    """
+    The new excluded_sections after the user chose from the offered sections. A section that was not offered,
+    because Moodle does not list it at the moment, stays excluded.
+    """
+    not_offered = [section_id for section_id in excluded_ids if section_id not in offered_ids]
+    return not_offered + [section_id for section_id in offered_ids if section_id not in chosen_ids]
+
+
 class ConfigHelper:
     "Handles the saving, formatting and loading of the local configuration."
 
@@ -217,7 +226,40 @@ class ConfigHelper:
 
     def get_options_of_courses(self) -> dict:
         # return a stored dictionary of options for courses
-        return self.get_property_or('options_of_courses', {})
+        options_of_courses = self.get_property_or('options_of_courses', {})
+        if not isinstance(options_of_courses, dict):
+            logging.error('options_of_courses in config.json must be an object. It is ignored.')
+            return {}
+        return options_of_courses
+
+    def get_options_of_course(self, course_id: int) -> dict:
+        # return a copy of the options of one course, empty if the course has none
+        options = self.get_options_of_courses().get(str(course_id))
+        return dict(options) if isinstance(options, dict) else {}
+
+    def update_options_of_course(self, course_id: int, changes: dict):
+        # keeps the options of the course that are not in changes, and the options of all other courses
+        options = {**self.get_options_of_course(course_id), **changes}
+        self.set_property('options_of_courses', {**self.get_options_of_courses(), str(course_id): options})
+
+    def get_excluded_sections(self, course_id: int) -> list[int]:
+        # return the ids of the sections of a course that should not be downloaded
+        excluded_sections = self.get_options_of_course(course_id).get('excluded_sections') or []
+        if not isinstance(excluded_sections, list):
+            logging.error('excluded_sections of course %s in config.json must be a list. It is ignored.', course_id)
+            return []
+        return excluded_sections
+
+    def has_no_chosen_course(self) -> bool:
+        # return True if the settings leave out every course
+        return self.get_course_filter_mode() == 'whitelist' and not (
+            self.get_download_course_ids() or self.get_download_public_course_ids()
+        )
+
+    def switched_off_parts_of_a_full_sync(self) -> set[str]:
+        # return which of 'forums' and 'calendars' a full sync does not read again
+        parts = {'forums': self.get_download_forums(), 'calendars': self.get_download_calendars()}
+        return {name for name, is_on in parts.items() if not is_on}
 
     def get_dont_download_course_ids(self) -> list:
         # return a stored list of ids that should not be downloaded

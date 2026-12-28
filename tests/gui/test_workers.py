@@ -1,5 +1,6 @@
 "Background threads of the GUI never crash the program, also when the window that started them is gone."
 
+import asyncio
 import gc
 import threading
 
@@ -8,6 +9,9 @@ from werkzeug import Response
 
 pytest.importorskip('PySide6')
 
+from PySide6.QtCore import QObject  # noqa: E402
+
+from moodle_dl.gui.worker_slot import WorkerSlot  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
 from tests.fake_moodle import FakeMoodle  # noqa: E402
@@ -37,12 +41,11 @@ MainWindow.show = show_and_close_soon
 
 CLOSE_WHILE_A_FILE_IS_DOWNLOADED = """
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QDialog
 import moodle_dl.gui
 from moodle_dl.gui.main_window import MainWindow
 moodle_dl.gui.SECONDS_FOR_WORKERS_AT_EXIT = {seconds_for_workers}
-for kind in ('information', 'warning', 'critical'):
-    setattr(QMessageBox, kind, lambda *args: print('MESSAGE BOX', *args[1:], flush=True))
+QDialog.exec = lambda dialog: print('MESSAGE BOX', dialog.accessibleName(), flush=True)
 show = MainWindow.show
 def show_and_close_during_the_download(window):
     show(window)
@@ -139,3 +142,16 @@ def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_not
     assert 'MESSAGE BOX' not in result.stdout
     assert ('did not end in time' in result.stderr + result.stdout) == (seconds_for_workers < 1)
     assert [path for path in (workdir / 'Databases').rglob('*') if path.is_file()] == []
+
+
+def test_page_is_told_when_a_worker_ends_without_a_result(qtbot):
+    class Worker(AsyncWorker):
+        async def do_work(self):
+            raise asyncio.CancelledError
+
+    owner, errors = QObject(), []
+    slot = WorkerSlot(owner)
+
+    slot.start(Worker(), {'error_occurred': errors.append})
+
+    qtbot.waitUntil(lambda: errors == ['The work was stopped before it was done.'], timeout=WAIT_MS)

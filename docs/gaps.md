@@ -106,9 +106,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 
 ## G8. GUI completeness
 - **Missing:** most options of `config.json` (per course options, filters, external downloaders, yt-dlp
-  options, notifications per channel) are not in the GUI; after a download the progress bar shows 0 %
-  and rows still say "New" (seen in the GUI test screenshot 2026-10-16); no view of the downloaded
-  library.
+  options, notifications per channel) are not in the GUI; no view of the downloaded library.
 
 ## G9. Login as comfortable as the Moodle app
 - **Missing:** the site check the Moodle app does (#177) and every login method it supports: browser and

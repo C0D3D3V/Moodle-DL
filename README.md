@@ -8,8 +8,15 @@
 
 ---
 
+<!-- PyPI shows this file too and needs absolute addresses. -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/9fe70b68-aa9d-4133-a77c-5e826e97c338">
+    <img src="https://github.com/user-attachments/assets/6c20ca4f-3687-4e57-a076-b6594cfe8ff4" width="800" alt="The Download page of Moodle-DL after a scan: 8 files to download, 64.4 MB in total. A list shows new, changed and moved files of several courses. Above it is the button Start download.">
+  </picture>
+</p>
 
-`moodle-dl` is a console application that can download all the files from your Moodle courses that are necessary for your daily study routine. Furthermore, moodle-dl can notify you about various activities on your Moodle server. Notifications can be sent to Telegram, Discord, XMPP and Mail. The current implementation includes: 
+`moodle-dl` downloads all the files from your Moodle courses that are necessary for your daily study routine. You can use it [with windows and buttons](#gui-optional) or on the command line. Furthermore, moodle-dl can notify you about various activities on your Moodle server. Notifications can be sent to Telegram, Discord, XMPP and Mail. The current implementation includes: 
 
 - Download files, assignments including submissions, books, calendar events, forums, workshops, lessons, quizzes, descriptions, as well as external links (OpenCast, Youtube, Sciebo, Owncloud, Kaltura, Helixmedia, Google drive,... videos/files).
 - Notifications about all downloaded files
@@ -49,13 +56,13 @@ If you run the program on **Windows**, please use [Powershell or CMD](https://ww
 
 ### GUI (optional)
 
-A graphical interface is available for login, course configuration, download management, and settings, no command line needed.
+The graphical interface covers the login, your courses, the downloads, the most important settings and the notifications.
 
-1. Install the GUI dependency: `pip install "moodle-dl[gui]"`
-2. Launch with: `moodle-dl --gui`
+1. Install it: `pip install "moodle-dl[gui]"`
+2. Create a folder for your course files, for example `Moodle` in your home folder.
+3. Start it: `moodle-dl --path ~/Moodle --gui` (in PowerShell on Windows: `moodle-dl --path "$HOME\Moodle" --gui`)
 
-Requires `PySide6 >= 6.5.0`. If PySide6 is not installed, the command prints a helpful error and exits.
-
+[The guide with pictures](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/gui.md) leads you through it, from the first login on.
 
 
 ### Usage

@@ -1,14 +1,34 @@
 """
 Files that Moodle lists only once and that did not arrive. The next run asks forums only for newer posts, so a file
-whose download failed, was stopped or was never tried would otherwise be lost.
+whose download failed, was stopped or was never tried would otherwise be lost. The same holds for a file that the user
+skipped.
 """
 
 import logging
+from collections.abc import Iterable
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.file_comparison import can_be_listed_only_once
 from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file, parse_pluginfile_url
 from moodle_dl.types import Course, File, MoodleURL
+
+
+def note_files_listed_only_once(files: Iterable[tuple[int, File]], database: StateRecorder) -> None:
+    """
+    The next run finds the files again until they are saved. Call it before a download starts, and with the files that
+    the user skips.
+    @param files: Pairs of a course id and a new or changed file. Files that Moodle always lists are left out.
+    """
+    noted_files = [
+        (course_id, file)
+        for course_id, file in files
+        if can_be_listed_only_once(file)
+        # Moodle lists the intro of a forum in each run.
+        and not (file.is_optional_description or file.replaces_error_answer)
+    ]
+    if noted_files:
+        database.store_pending_files(noted_files)
 
 
 def add_pending_files(

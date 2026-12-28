@@ -1,9 +1,17 @@
 """Fixtures of the GUI tests. They import Qt when they run, because this file is also read without PySide6."""
 
+import os
+import sys
+
 import pytest
 
-from tests.conftest import make_opts
+from tests.conftest import make_opts, write_config
+from tests.fake_moodle import resource_module, section
 from tests.gui.helpers import WAIT_MS
+
+if sys.platform == 'win32':
+    # The offscreen platform finds no fonts on Windows by itself and draws boxes in place of letters.
+    os.environ.setdefault('QT_QPA_FONTDIR', os.path.join(os.environ['WINDIR'], 'Fonts'))
 
 
 @pytest.fixture(autouse=True)
@@ -18,6 +26,17 @@ def isolated_qt_settings(tmp_path, monkeypatch):
     QStandardPaths.setTestModeEnabled(True)
     yield
     QStandardPaths.setTestModeEnabled(False)
+
+
+@pytest.fixture(autouse=True)
+def theme(qapp):
+    "The look that the user sees, always the light one unless a test asks for another."
+    from moodle_dl.gui.theme import LIGHT, install_theme
+
+    installed_theme = install_theme(qapp)
+    if installed_theme.colors is not LIGHT:
+        installed_theme.use(LIGHT)
+    return installed_theme
 
 
 @pytest.fixture(autouse=True)
@@ -39,3 +58,50 @@ def window(qtbot, workdir):
         return main_window
 
     return open_window
+
+
+@pytest.fixture
+def german(qapp, isolated_qt_settings):
+    from PySide6.QtCore import QLocale
+
+    from moodle_dl.gui import i18n
+
+    locale_before = QLocale()
+    i18n.set_language('de')
+    i18n.install_translators(qapp)
+    yield
+    for translator in i18n._translators:
+        qapp.removeTranslator(translator)
+    i18n._translators.clear()
+    QLocale.setDefault(locale_before)
+
+
+@pytest.fixture
+def large_font(qapp, theme):
+    font_before = qapp.font()
+    font = qapp.font()
+    font.setPointSizeF(font.pointSizeF() * 1.8)
+    qapp.setFont(font)
+    theme.apply()
+    yield
+    qapp.setFont(font_before)
+    theme.apply()
+
+
+@pytest.fixture
+def window_with_courses(qtbot, fake_moodle, workdir):
+    "The main window after a scan that found one file in each of two courses."
+    from moodle_dl.gui.main_window import MainWindow
+    from tests.gui.helpers import add_course
+
+    add_course(fake_moodle)
+    url = fake_moodle.add_file('10/mod_resource/content/1/sheet.pdf', b'%PDF-1.4 sheet\n')
+    sheet = resource_module(702, 'Sheet', url, 'sheet.pdf', 15, 1)
+    fake_moodle.add_course(304, 'Algebra', [section(32, 'Week 1', [sheet])])
+    write_config(workdir, fake_moodle, download_forums=True)
+    main_window = MainWindow(make_opts(workdir))
+    qtbot.addWidget(main_window)
+    main_window.resize(800, 600)
+    main_window.show()
+    qtbot.waitUntil(main_window.download_page.start_btn.isEnabled, timeout=WAIT_MS)
+    return main_window

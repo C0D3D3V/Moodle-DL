@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
-from moodle_dl.moodle.always_skip import remove_always_skipped_files
+from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.embedded_files import settle_embedded_files
@@ -18,7 +18,7 @@ from moodle_dl.moodle.mods import (
     get_mod_plurals,
     log_extent_of_full_sync,
 )
-from moodle_dl.moodle.pending_files import add_pending_files
+from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
@@ -118,7 +118,8 @@ class MoodleService:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
-        again, and for notes: of files that turn out to be saved, and of missing events, see same_named_events.py.
+        again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, and of
+        always skipped files, see pending_files.py.
         It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @return: List with detected changes between the new and old state
@@ -191,6 +192,11 @@ class MoodleService:
             log_activities_without_file(database, {course.id for course in courses}, view_logging_mods)
         always_skip_files = self.config.get_always_skip_files()
         changes = settle_embedded_files(changes, database, moodle_url, always_skip_files)
+        # The user can stop skipping them at any time.
+        note_files_listed_only_once(
+            ((course.id, file) for course in changes for file in find_always_skipped_files(course, always_skip_files)),
+            database,
+        )
         if not keep_always_skipped:
             changes = remove_always_skipped_files(changes, always_skip_files)
 
@@ -232,6 +238,7 @@ class MoodleService:
         exclude_file_extensions = config.get_exclude_file_extensions()
         max_file_size = config.get_max_file_size()
         course_filter_mode = config.get_course_filter_mode()
+        always_skip_files = config.get_always_skip_files()
 
         download_also_with_cookie = config.get_download_also_with_cookie() and are_cookies_valid
 
@@ -293,6 +300,7 @@ class MoodleService:
             course.files = course_files
 
             # Filter Description URLs
+            always_skipped_ids = {id(file) for file in find_always_skipped_files(course, always_skip_files)}
             course_files = []
             for file in course.files:
                 if not file.content_type == 'description-url':
@@ -307,7 +315,7 @@ class MoodleService:
                                 # then ignore this URL
                                 add_description_url = False
                                 break
-                            if file.module_id > test_file.module_id:
+                            if file.module_id > test_file.module_id and id(test_file) not in always_skipped_ids:
                                 # Always use the link from the older description.
                                 add_description_url = False
                                 break

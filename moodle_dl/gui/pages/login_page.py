@@ -4,21 +4,23 @@ import logging
 import secrets
 
 from PySide6.QtCore import QBuffer, Qt, QUrl, Signal
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QCursor, QKeySequence
 from PySide6.QtWidgets import (
-    QFormLayout,
-    QGroupBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
-    QTabWidget,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.gui.style_utils import set_status_text
+from moodle_dl.gui.icon_loader import set_label_icon
+from moodle_dl.gui.theme import ICON_IN_A_CARD, SPACE, SPACE_LARGE, icon_size
+from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, PageScroll, button, field, text_label
+from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import LoginWorker, SSOTokenWorker
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
@@ -140,8 +142,7 @@ class LoginPage(QWidget):
         super().__init__()
         self.config = config
         self.opts = opts
-        self._worker = None
-        self._sso_worker = None
+        self._workers = WorkerSlot(self)
         self._sso_profile = None
         self._sso_page = None
         self._sso_scheme_handler = None
@@ -151,119 +152,203 @@ class LoginPage(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self._views = QStackedWidget()
+        self._views.addWidget(self._build_form_view())
+        self._views.addWidget(self._build_browser_view())
+        layout.addWidget(self._views)
+        self._choose_method('normal')
+        self._prefill_url()
 
-        self.tabs = QTabWidget()
-        layout.addWidget(self.tabs)
+    def _build_form_view(self) -> QWidget:
+        view = QWidget()
+        columns = QHBoxLayout(view)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(0)
+        self._welcome = self._build_welcome()
+        columns.addWidget(self._welcome, 2)
 
-        # --- Normal Login Tab ---
-        normal_tab = QWidget()
-        normal_layout = QVBoxLayout(normal_tab)
-
-        form_group = QGroupBox(self.tr('Moodle Login'))
-        form_layout = QFormLayout()
+        self._form = PageScroll(margins=(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE))
+        form = self._form.content
+        form.addStretch()
+        form.addWidget(text_label(self.tr('Log in to Moodle'), 'title'))
+        self.logged_out_message = Message()
+        form.addWidget(self.logged_out_message)
 
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText('https://moodle.example.com')
-        self.url_input.returnPressed.connect(self._on_login_clicked)
-        form_layout.addRow(self.tr('Moodle URL:'), self.url_input)
-
-        self.username_input = QLineEdit()
-        self.username_input.setPlaceholderText(self.tr('your.username'))
-        self.username_input.returnPressed.connect(self._on_login_clicked)
-        form_layout.addRow(self.tr('Username:'), self.username_input)
-
-        self.password_input = QLineEdit()
-        self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.password_input.setPlaceholderText(self.tr('your password'))
-        self.password_input.returnPressed.connect(self._on_login_clicked)
-        form_layout.addRow(self.tr('Password:'), self.password_input)
-
-        form_group.setLayout(form_layout)
-        normal_layout.addWidget(form_group)
-
-        btn_layout = QHBoxLayout()
-        self.login_btn = QPushButton(self.tr('Login'))
-        self.login_btn.clicked.connect(self._on_login_clicked)
-        btn_layout.addStretch()
-        btn_layout.addWidget(self.login_btn)
-        normal_layout.addLayout(btn_layout)
-
-        self.normal_status = QLabel('')
-        normal_layout.addWidget(self.normal_status)
-        normal_layout.addStretch()
-
-        self.tabs.addTab(normal_tab, self.tr('Normal Login'))
-
-        # --- SSO Login Tab ---
-        sso_tab = QWidget()
-        sso_layout = QVBoxLayout(sso_tab)
-
-        sso_url_layout = QFormLayout()
-        self.sso_url_input = QLineEdit()
-        self.sso_url_input.setPlaceholderText('https://moodle.example.com')
-        sso_url_layout.addRow(self.tr('Moodle URL:'), self.sso_url_input)
-        sso_layout.addLayout(sso_url_layout)
-
-        self.sso_open_btn = QPushButton(self.tr('Open SSO Login in Browser'))
-        self.sso_open_btn.clicked.connect(self._on_sso_open_clicked)
-        sso_layout.addWidget(self.sso_open_btn)
-
-        self.sso_status = QLabel(
-            self.tr(
-                'Enter your Moodle URL and click the button to start SSO login.\n'
-                'The login page will open below (requires PySide6-WebEngine).'
+        self.url_input.returnPressed.connect(self._on_return_pressed)
+        form.addLayout(
+            field(
+                'moodle_address',
+                self.tr('Address of your Moodle'),
+                self.url_input,
+                self.tr('Copy it from your browser.'),
             )
         )
-        sso_layout.addWidget(self.sso_status)
+        self.address_status = Message()
+        form.addWidget(self.address_status)
 
-        self._sso_webview = None
-        self._sso_webview_container = QVBoxLayout()
-        sso_layout.addLayout(self._sso_webview_container, 1)
+        question = self.tr('How do you log in to Moodle?')
+        form.addWidget(text_label(question, 'label'))
+        self._method_buttons = ChoiceGroup(self)
+        self.login_methods: dict[str, ChoiceCard] = {}
+        for method, icon, name, explanation in (
+            (
+                'normal',
+                'user',
+                self.tr('User name and password'),
+                self.tr('If you type them directly into Moodle.'),
+            ),
+            (
+                'sso',
+                'landmark',
+                self.tr('Login page of my university'),
+                self.tr('If your browser leads you to a page of your university when you log in (SSO).'),
+            ),
+            ('token', 'key-round', self.tr('Token'), self.tr('For experts who already have a Moodle token.')),
+        ):
+            card = ChoiceCard(icon, name, explanation, question)
+            card.radio.setObjectName(f'login_method_{method}')
+            card.radio.toggled.connect(lambda checked, method=method: checked and self._show_fields_of(method))
+            self._method_buttons.addButton(card.radio)
+            self.login_methods[method] = card
+            form.addWidget(card)
 
-        sso_layout.addStretch()
+        self._fields = {
+            'sso': self._build_sso_fields(),
+            'normal': self._build_password_fields(),
+            'token': self._build_token_fields(),
+        }
+        for fields in self._fields.values():
+            form.addWidget(fields)
+        form.addStretch()
+        columns.addWidget(self._form, 3)
+        return view
 
-        self.tabs.addTab(sso_tab, self.tr('SSO Login'))
+    def _build_welcome(self) -> QFrame:
+        welcome = QFrame()
+        welcome.setObjectName('welcome')
+        layout = QVBoxLayout(welcome)
+        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
+        layout.setSpacing(SPACE_LARGE)
+        layout.addStretch()
+        layout.addWidget(text_label(self.tr('Your course files, on your computer'), 'title'))
+        for icon, step, explanation in (
+            ('log-in', self.tr('Log in once'), self.tr('Your password is not saved.')),
+            ('list-checks', self.tr('Choose your courses'), self.tr('And what to download from them.')),
+            ('download', self.tr('Download'), self.tr('Later only what is new or changed.')),
+        ):
+            row = QHBoxLayout()
+            row.setSpacing(SPACE)
+            icon_label = QLabel()
+            set_label_icon(icon_label, icon, 'on_welcome', icon_size(ICON_IN_A_CARD))
+            row.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
+            texts = QVBoxLayout()
+            texts.setSpacing(0)
+            texts.addWidget(text_label(step, 'heading'))
+            texts.addWidget(text_label(explanation))
+            row.addLayout(texts, 1)
+            layout.addLayout(row)
+        layout.addStretch()
+        return welcome
 
-        # --- Token Login Tab ---
-        token_tab = QWidget()
-        token_layout = QVBoxLayout(token_tab)
+    def _build_password_fields(self) -> QWidget:
+        fields, layout = self._new_fields()
+        self.username_input = QLineEdit()
+        self.username_input.returnPressed.connect(self._on_login_clicked)
+        layout.addLayout(field('username', self.tr('User name'), self.username_input))
+        self.password_input = QLineEdit()
+        self.password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.password_input.returnPressed.connect(self._on_login_clicked)
+        layout.addLayout(field('password', self.tr('Password'), self.password_input))
+        self.login_btn = button('log_in', self.tr('Log in'), 'log-in', 'primary')
+        self.login_btn.clicked.connect(self._on_login_clicked)
+        layout.addWidget(self.login_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.normal_status = Message()
+        layout.addWidget(self.normal_status)
+        return fields
 
-        token_group = QGroupBox(self.tr('Token Login'))
-        token_form = QFormLayout()
+    def _build_sso_fields(self) -> QWidget:
+        fields, layout = self._new_fields()
+        self.sso_open_btn = button('open_login_page', self.tr('Open the login page'), 'log-in', 'primary')
+        self.sso_open_btn.clicked.connect(self._on_sso_open_clicked)
+        layout.addWidget(self.sso_open_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.sso_status = Message()
+        layout.addWidget(self.sso_status)
+        return fields
 
-        self.token_url_input = QLineEdit()
-        self.token_url_input.setPlaceholderText('https://moodle.example.com')
-        self.token_url_input.returnPressed.connect(self._on_token_login_clicked)
-        token_form.addRow(self.tr('Moodle URL:'), self.token_url_input)
-
+    def _build_token_fields(self) -> QWidget:
+        fields, layout = self._new_fields()
         self.token_input = QLineEdit()
         self.token_input.setPlaceholderText(self.tr('Paste your Moodle token here'))
         self.token_input.returnPressed.connect(self._on_token_login_clicked)
-        token_form.addRow(self.tr('Token:'), self.token_input)
-
+        layout.addLayout(field('token', self.tr('Token'), self.token_input))
         self.private_token_input = QLineEdit()
         self.private_token_input.setPlaceholderText(self.tr('Optional'))
         self.private_token_input.returnPressed.connect(self._on_token_login_clicked)
-        token_form.addRow(self.tr('Private Token:'), self.private_token_input)
-
-        token_group.setLayout(token_form)
-        token_layout.addWidget(token_group)
-
-        token_btn_layout = QHBoxLayout()
-        self.token_login_btn = QPushButton(self.tr('Save Token'))
+        layout.addLayout(field('private_token', self.tr('Private token'), self.private_token_input))
+        self.token_login_btn = button('save_token', self.tr('Save token'), 'key-round', 'primary')
         self.token_login_btn.clicked.connect(self._on_token_login_clicked)
-        token_btn_layout.addStretch()
-        token_btn_layout.addWidget(self.token_login_btn)
-        token_layout.addLayout(token_btn_layout)
+        layout.addWidget(self.token_login_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.token_status = Message()
+        layout.addWidget(self.token_status)
+        return fields
 
-        self.token_status = QLabel('')
-        token_layout.addWidget(self.token_status)
-        token_layout.addStretch()
+    @staticmethod
+    def _new_fields() -> tuple[QWidget, QVBoxLayout]:
+        fields = QWidget()
+        layout = QVBoxLayout(fields)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACE)
+        return fields, layout
 
-        self.tabs.addTab(token_tab, self.tr('Token Login'))
+    def _build_browser_view(self) -> QWidget:
+        view = QWidget()
+        layout = QVBoxLayout(view)
+        layout.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
+        row = QHBoxLayout()
+        self.sso_back_btn = button('back', self.tr('Back'), 'arrow-left')
+        self.sso_back_btn.setShortcut(QKeySequence(Qt.Key.Key_Escape))
+        self.sso_back_btn.clicked.connect(self._leave_browser)
+        row.addWidget(self.sso_back_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.browser_message = Message()
+        row.addWidget(self.browser_message, 1)
+        layout.addLayout(row)
+        self._sso_webview = None
+        self._sso_webview_container = QVBoxLayout()
+        layout.addLayout(self._sso_webview_container, 1)
+        return view
 
-        # Pre-fill URL from existing config
-        self._prefill_url()
+    def _choose_method(self, method: str) -> None:
+        self.login_methods[method].radio.setChecked(True)
+
+    def _show_fields_of(self, method: str) -> None:
+        for name, card in self.login_methods.items():
+            card.set_chosen(name == method)
+        for name, fields in self._fields.items():
+            fields.setVisible(name == method)
+
+    def _on_return_pressed(self) -> None:
+        if self.login_methods['sso'].radio.isChecked():
+            self._on_sso_open_clicked()
+        elif self.login_methods['normal'].radio.isChecked():
+            self._on_login_clicked()
+        else:
+            self._on_token_login_clicked()
+
+    def show_logged_out(self) -> None:
+        self.password_input.clear()
+        self.token_input.clear()
+        self.private_token_input.clear()
+        for message in (self.address_status, self.normal_status, self.sso_status, self.token_status):
+            message.clear()
+        self.logged_out_message.show_text(self.tr('You are logged out.'))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # The form needs the width more than the welcome does, also with a large font.
+        self._welcome.setVisible(self.width() > 90 * self.fontMetrics().averageCharWidth())
 
     def _prefill_url(self) -> None:
         """Pre-fill Moodle URL fields from existing config."""
@@ -272,8 +357,6 @@ class LoginPage(QWidget):
             moodle_url = self.config.get_moodle_URL()
             url_str = moodle_url.url_base
             self.url_input.setText(url_str)
-            self.sso_url_input.setText(url_str)
-            self.token_url_input.setText(url_str)
         except (ConfigHelper.NoConfigError, ValueError):
             pass
 
@@ -281,90 +364,133 @@ class LoginPage(QWidget):
         """Parse a URL string into a MoodleURL object."""
         url_text = url_text.strip()
         if not url_text:
-            raise ValueError(self.tr('Please enter a Moodle URL.'))
+            raise ValueError(self.tr('Enter the address of your Moodle.'))
         if not url_text.startswith('http://') and not url_text.startswith('https://'):
             url_text = 'https://' + url_text
 
         use_http = url_text.startswith('http://')
         domain, path = MoodleService.split_moodle_url(url_text)
         if not domain:
-            raise ValueError(self.tr('Invalid Moodle URL.'))
+            raise ValueError(self.tr('This is not an address of a Moodle. Copy it from your browser.'))
         return MoodleURL(use_http=use_http, domain=domain, path=path)
+
+    def _read_address(self) -> MoodleURL | None:
+        "The address of the first field. None if it can not be used, and the page says why."
+        try:
+            moodle_url = self._parse_moodle_url(self.url_input.text())
+        except ValueError as error:
+            self._show_error(self.address_status, str(error), self.url_input)
+            return None
+        self.address_status.clear()
+        return moodle_url
+
+    def _show_error(self, message: Message, text: str, field_to_correct: QWidget) -> None:
+        message.show_text(text, 'error')
+        field_to_correct.setFocus()
+        self._form.follow(field_to_correct, until=message)
 
     # --- Normal Login ---
 
     def _on_login_clicked(self) -> None:
         """Handle normal login button click."""
-        try:
-            moodle_url = self._parse_moodle_url(self.url_input.text())
-        except ValueError as e:
-            self.login_failed.emit(str(e))
+        # Enter in a field does not look at the disabled button.
+        if not self.login_btn.isEnabled():
+            return
+        moodle_url = self._read_address()
+        if moodle_url is None:
             return
 
         username = self.username_input.text().strip()
         password = self.password_input.text()
 
         if not username or not password:
-            self.login_failed.emit(self.tr('Please enter both username and password.'))
+            empty_field = self.password_input if username else self.username_input
+            self._show_error(self.normal_status, self.tr('Enter your user name and your password.'), empty_field)
             return
 
-        self.login_btn.setEnabled(False)
-        self.login_btn.setText(self.tr('Logging in\u2026'))
-        self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
-        set_status_text(self.normal_status, self.tr('Logging in\u2026'), 'info')
+        self._show_running_login(True)
+        self.normal_status.show_text(self.tr('Logging in...'), 'info')
 
-        self._worker = LoginWorker(self.config, self.opts, moodle_url, username, password)
-        self._worker.login_successful.connect(self._on_worker_login_success)
-        self._worker.login_failed.connect(self._on_worker_login_failed)
-        self._worker.start()
+        self._workers.start(
+            LoginWorker(self.config, self.opts, moodle_url, username, password),
+            {
+                'login_successful': self._on_worker_login_success,
+                'login_rejected': self._on_login_rejected,
+                'connection_failed': self._on_connection_failed,
+                'login_failed': self._on_worker_login_failed,
+                'error_occurred': self._on_worker_login_failed,
+            },
+        )
+
+    def _show_running_login(self, is_running: bool) -> None:
+        "Two logins at the same time would replace each other's token, so the other ways wait."
+        self.login_btn.setEnabled(not is_running)
+        self.login_btn.setText(self.tr('Logging in...') if is_running else self.tr('Log in'))
+        for card in self.login_methods.values():
+            card.setEnabled(not is_running)
+        if is_running:
+            self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+        else:
+            self.unsetCursor()
 
     def _on_worker_login_success(self) -> None:
         """Handle successful normal login."""
-        self.login_btn.setEnabled(True)
-        self.login_btn.setText(self.tr('Login'))
-        self.unsetCursor()
-        set_status_text(self.normal_status, self.tr('Login successful!'), 'success')
+        self._show_running_login(False)
+        self.normal_status.clear()
+        self.password_input.clear()
         self.login_successful.emit()
 
+    def _on_login_rejected(self) -> None:
+        self._end_failed_login(
+            self.tr(
+                'Moodle does not know this combination of user name and password. If you normally see a page of your'
+                ' university, choose that way above.'
+            ),
+            self.password_input,
+        )
+
+    def _on_connection_failed(self, error_msg: str) -> None:
+        self._end_failed_login(
+            self.tr('Moodle can not be reached. Check the address and your internet connection.\n{}').format(error_msg),
+            self.url_input,
+        )
+
     def _on_worker_login_failed(self, error_msg: str) -> None:
-        """Handle failed normal login."""
-        self.login_btn.setEnabled(True)
-        self.login_btn.setText(self.tr('Login'))
-        self.unsetCursor()
-        set_status_text(self.normal_status, self.tr('Login failed: {}').format(error_msg), 'error')
-        self.login_failed.emit(error_msg)
+        self._end_failed_login(self.tr('The login did not work: {}').format(error_msg), self.password_input)
+
+    def _end_failed_login(self, text: str, field_to_correct: QWidget) -> None:
+        self._show_running_login(False)
+        self._show_error(self.normal_status, text, field_to_correct)
+        self.login_failed.emit(text)
 
     # --- Token Login ---
 
     def _on_token_login_clicked(self) -> None:
         """Handle token-based login."""
-        try:
-            moodle_url = self._parse_moodle_url(self.token_url_input.text())
-        except ValueError as e:
-            set_status_text(self.token_status, str(e), 'error')
+        moodle_url = self._read_address()
+        if moodle_url is None:
             return
 
         token = self.token_input.text().strip()
         if not token:
-            set_status_text(self.token_status, self.tr('Please enter a token.'), 'error')
+            self._show_error(self.token_status, self.tr('Enter a token.'), self.token_input)
             return
 
         private_token = self.private_token_input.text().strip() or None
 
         self.token_login_btn.setEnabled(False)
-        self.token_login_btn.setText(self.tr('Saving\u2026'))
+        self.token_login_btn.setText(self.tr('Saving...'))
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
 
         try:
             self.config.set_moodle_URL(moodle_url)
             self.config.set_tokens(token, private_token)
-            set_status_text(self.token_status, self.tr('Token saved successfully!'), 'success')
             self.login_successful.emit()
         except Exception as e:
-            set_status_text(self.token_status, self.tr('Failed to save token: {}').format(e), 'error')
+            self.token_status.show_text(self.tr('The token could not be saved: {}').format(e), 'error')
         finally:
             self.token_login_btn.setEnabled(True)
-            self.token_login_btn.setText(self.tr('Save Token'))
+            self.token_login_btn.setText(self.tr('Save token'))
             self.unsetCursor()
 
     # --- SSO ---
@@ -381,20 +507,25 @@ class LoginPage(QWidget):
                     "window.location.href",
                     self._on_js_location_result,
                 )
-            set_status_text(self.sso_status, self.tr('Enter your credentials below.'), 'info')
+            self._explain_browser()
         else:
-            set_status_text(
-                self.sso_status,
-                self.tr('Page load error. The SSO login page may still appear after redirects.'),
+            self.browser_message.show_text(
+                self.tr(
+                    'The page did not load, or this Moodle does not offer this way. If the login does not appear,'
+                    ' go back, check the address or choose user name and password.'
+                ),
                 'warning',
             )
 
+    def _explain_browser(self) -> None:
+        self.browser_message.show_text(
+            self.tr('Log in on the page of your university. Moodle-DL continues by itself.'), 'info'
+        )
+
     def _on_sso_open_clicked(self) -> None:
         """Open the SSO login page in an embedded browser."""
-        try:
-            moodle_url = self._parse_moodle_url(self.sso_url_input.text())
-        except ValueError as e:
-            self.login_failed.emit(str(e))
+        moodle_url = self._read_address()
+        if moodle_url is None:
             return
 
         self._sso_moodle_url = moodle_url
@@ -407,7 +538,7 @@ class LoginPage(QWidget):
         logging.debug('SSO launch URL: %s', sso_url)
 
         self.sso_open_btn.setEnabled(False)
-        self.sso_open_btn.setText(self.tr('Opening\u2026'))
+        self.sso_open_btn.setText(self.tr('Opening...'))
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
 
         try:
@@ -417,11 +548,7 @@ class LoginPage(QWidget):
             if _SSOInterceptPage is None:
                 raise ImportError('_SSOInterceptPage not available')
 
-            # Clear old webview if any
-            if self._sso_webview is not None:
-                self._sso_webview_container.removeWidget(self._sso_webview)
-                self._sso_webview.deleteLater()
-                self._sso_webview = None
+            self._cleanup_sso_webview()
 
             self._sso_profile = QWebEngineProfile('moodledl_sso', self)
 
@@ -434,25 +561,27 @@ class LoginPage(QWidget):
 
             self._sso_webview = QWebEngineView()
             self._sso_webview.setPage(self._sso_page)
-            self._sso_webview.setMinimumHeight(400)
+            self._sso_webview.setAccessibleName(self.tr('Login page of your university'))
             self._sso_webview_container.addWidget(self._sso_webview)
 
-            set_status_text(self.sso_status, self.tr('Loading SSO login page\u2026'), 'info')
+            self.sso_status.clear()
+            self._views.setCurrentIndex(1)
+            self._sso_webview.setFocus()
+            self.browser_message.show_text(self.tr('The login page is loading...'), 'info')
             # Connect loadFinished AFTER setUrl to skip the about:blank signal
             self._sso_webview.setUrl(QUrl(sso_url))
             self._sso_page.loadFinished.connect(self._on_sso_load_finished)
             self._sso_page.titleChanged.connect(self._on_sso_title_changed)
 
         except ImportError:
-            set_status_text(
-                self.sso_status,
-                self.tr('PySide6-WebEngine is not installed. Cannot open embedded browser.'),
+            self.sso_status.show_text(
+                self.tr('This way needs PySide6-WebEngine, which is not installed. Install it, or choose another way.'),
                 'error',
             )
             logging.warning('PySide6-WebEngine not available for SSO')
         finally:
             self.sso_open_btn.setEnabled(True)
-            self.sso_open_btn.setText(self.tr('Open SSO Login in Browser'))
+            self.sso_open_btn.setText(self.tr('Open the login page'))
             self.unsetCursor()
 
     def _on_sso_title_changed(self, title: str) -> None:
@@ -480,11 +609,22 @@ class LoginPage(QWidget):
             )
             return
         self._sso_token_received = True
-        set_status_text(self.sso_status, self.tr('Token received, verifying\u2026'), 'info')
-        self._sso_worker = SSOTokenWorker(self.config, self.opts, self._sso_moodle_url, callback_url)
-        self._sso_worker.login_successful.connect(self._on_sso_login_success)
-        self._sso_worker.login_failed.connect(self._on_sso_login_failed)
-        self._sso_worker.start()
+        self.browser_message.show_text(self.tr('Logged in. Moodle-DL checks the answer...'), 'info')
+        # The tokens are about to be saved, so there is no way back any more.
+        self.sso_back_btn.setEnabled(False)
+        self._workers.start(
+            SSOTokenWorker(self.config, self.opts, self._sso_moodle_url, callback_url),
+            {
+                'login_successful': self._on_sso_login_success,
+                'login_failed': self._on_sso_login_failed,
+                'error_occurred': self._on_sso_login_failed,
+            },
+        )
+
+    def _leave_browser(self) -> None:
+        self._cleanup_sso_webview()
+        self._views.setCurrentIndex(0)
+        self.sso_back_btn.setEnabled(True)
 
     def cleanup(self) -> None:
         """Public cleanup method. Call before the application exits."""
@@ -537,13 +677,10 @@ class LoginPage(QWidget):
         QApplication.processEvents()
 
     def _on_sso_login_success(self) -> None:
-        """Handle successful SSO login."""
-        set_status_text(self.sso_status, self.tr('SSO login successful!'), 'success')
-        self._cleanup_sso_webview()
+        self._leave_browser()
         self.login_successful.emit()
 
     def _on_sso_login_failed(self, error_msg: str) -> None:
-        """Handle failed SSO login."""
-        set_status_text(self.sso_status, self.tr('SSO login failed: {}').format(error_msg), 'error')
-        self._cleanup_sso_webview()
+        self._leave_browser()
+        self.sso_status.show_text(self.tr('The login did not work: {}').format(error_msg), 'error')
         self.login_failed.emit(error_msg)

@@ -98,6 +98,25 @@ jobs:
           path: ui-shots
           if-no-files-found: ignore
 
+  gui-with-the-oldest-pyside:
+    name: GUI (ubuntu-latest, oldest PySide6)
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: tlambert03/setup-qt-libs@v1
+      - uses: astral-sh/setup-uv@v5
+        with:
+          # PySide6 6.5 supports no later version of Python.
+          python-version: "3.11"
+      - run: uv sync --all-extras
+      # The last 6.5. pyproject.toml allows the first one too.
+      - run: uv pip install "PySide6==6.5.*"
+      - run: uv run --no-sync python -c "import PySide6; print(PySide6.__version__)"
+      - run: uv run --no-sync pytest -m gui
+
   macos:
     # Runners are scarce: a job often waits longer than it runs, or gets no runner at all.
     if: github.event_name == 'push'

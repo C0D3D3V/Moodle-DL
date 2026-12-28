@@ -14,8 +14,8 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestHelper
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
+from moodle_dl.types import MoodleDlOpts, TaskState
 
 
 class AsyncWorker(QThread):
@@ -78,6 +78,8 @@ class AsyncWorker(QThread):
             asyncio.run(self._do_cancellable_work())
         except asyncio.CancelledError:
             logging.debug('%s was cancelled', type(self).__name__)
+            # Without any answer, the page would wait forever.
+            self.error_occurred.emit(self.tr('The work was stopped before it was done.'))
         except Exception as e:
             logging.error('Worker error (%s): %s', type(e).__name__, e)
             logging.debug(traceback.format_exc())
@@ -91,6 +93,9 @@ class LoginWorker(AsyncWorker):
     """Performs username/password login to obtain a Moodle token."""
 
     login_successful = Signal()
+    # The user name or the password is wrong.
+    login_rejected = Signal()
+    connection_failed = Signal(str)
     login_failed = Signal(str)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, username: str, password: str) -> None:
@@ -108,7 +113,14 @@ class LoginWorker(AsyncWorker):
             self.config.set_moodle_URL(self.moodle_url)
             self.config.set_tokens(token, privatetoken)
             self.login_successful.emit()
-        except (RuntimeError, ValueError, ConnectionError) as e:
+        except RequestRejectedError as e:
+            if e.error_code == 'invalidlogin':
+                self.login_rejected.emit()
+            else:
+                self.login_failed.emit(censor(str(e)))
+        except ConnectionError as e:
+            self.connection_failed.emit(censor(str(e)))
+        except (RuntimeError, ValueError) as e:
             self.login_failed.emit(censor(str(e)))
         except Exception as e:
             self.login_failed.emit(censor(f'{type(e).__name__}: {e}'))
@@ -230,6 +242,8 @@ class DownloadWorker(AsyncWorker):
 
             failed = []
             for task in self.download_service.get_failed_tasks():
+                if task.status.skip_requested:
+                    continue
                 failed.append(f'{task.file.content_filename}: {task.status.get_error_text()}')
 
             self.download_finished.emit(failed)
@@ -245,7 +259,8 @@ class DownloadWorker(AsyncWorker):
             # Snapshot task list to avoid race with worker thread
             tasks = list(self.download_service.all_tasks)
             for task in tasks:
-                task.status.skip_requested = True
+                if task.status.state in (TaskState.INIT, TaskState.STARTED):
+                    task.status.skip_requested = True
 
 
 class TestTelegramWorker(AsyncWorker):

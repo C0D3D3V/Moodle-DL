@@ -85,16 +85,17 @@ wizards.
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
      deleted;
    - `add_files_with_saved_error()` adds files whose saved content is an error message of Moodle;
-   - `add_pending_files()` adds files of forums and calendars that did not arrive in an earlier run, because
-     Moodle is asked only for newer posts and events;
+   - `add_pending_files()` adds files of forums and calendars that did not arrive in an earlier run or were skipped,
+     because Moodle is asked only for newer posts and events;
    - option and filter passes (per course options, excluded extensions, max file size, sections);
    - `settle_embedded_files()` drops embedded files that an activity lists or the archive has. It runs after the
-     filters, because only a file that is downloaded can replace another one.
+     filters, because only a file that is downloaded can replace another one;
+   - `note_files_listed_only_once()` notes the files in `always_skip_files` that Moodle lists only once.
 3. `DownloadService` creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
    writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
    program. Files that Moodle lists only once are noted in the database (`pending_files`) before the first
-   download, and the note goes in the transaction that saves the file. An error that Moodle sends instead of a
+   download, or when the user skips them, and the note goes in the transaction that saves the file. An error that Moodle sends instead of a
    file is a failure. If it concerns all files, like an invalid token, the other files are not requested and
    one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to
    the database. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
@@ -103,6 +104,17 @@ wizards.
 
 The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a
 `QThread` with its own event loop, partly re-implementing what `main.py` does.
+
+A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
+still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
+use the database at the same time. Give every dialog a parent: without one, the garbage collector of Python can delete it
+inside the thread of a worker, and the process crashes. Open it with `gui/dialogs/run_dialog()`, which deletes it after it was closed. A list
+of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for the Tab key, and arrow keys inside.
+
+The look of the GUI has one source: `gui/theme.py` holds the colours of the light, dark and high contrast theme, the
+spacing and the style sheet, and `gui/icons/` the icons. Pages are built from the parts in `gui/widgets/` and only name the
+kind of a widget (`primary`, `danger`, `flat`...). Do not install a Python event filter on the application: PySide6
+then sees every event of the web view of the SSO login, and the process crashes.
 
 ### 1.3 Data model
 
