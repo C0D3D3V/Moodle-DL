@@ -78,7 +78,6 @@ class WebLoginView(QWidget):
         self._page.may_be_unencrypted = web_login.may_be_unencrypted
         self._page.unencrypted_page_refused.connect(self._warn_of_unencrypted_page)
         self._page.certificateError.connect(self._on_certificate_error)
-        self._page.loadStarted.connect(self._on_load_started)
         self._page.loadFinished.connect(self._on_load_finished)
         self._view = QWebEngineView()
         self._view.setPage(self._page)
@@ -111,9 +110,6 @@ class WebLoginView(QWidget):
         else:
             error.rejectCertificate()
 
-    def _on_load_started(self) -> None:
-        self._was_page_refused = False
-
     def _on_load_finished(self, is_loaded: bool) -> None:
         # False also for launch.php with an answer, because the page clicks on its link by itself.
         self._page.runJavaScript(
@@ -138,6 +134,7 @@ class WebLoginView(QWidget):
             return
         if self._was_page_refused:
             # The old page is still there. A step from there would only lead to the refused one again.
+            self._was_page_refused = False
             return
         step = self.web_login.find_next_step(page, bool(seen.get('is_logged_in')))
         logging.debug('Page of the login: loaded=%s, next step: %s', is_loaded, step.name)

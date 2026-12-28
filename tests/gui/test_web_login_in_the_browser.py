@@ -145,6 +145,24 @@ def test_no_page_without_encryption_is_opened(https_moodle, fake_moodle, workdir
     assert report['message_at_the_end'].startswith(GO_ON)
 
 
+@pytest.mark.parametrize(
+    'way_out',
+    ['<a id="university" href="{}">University login</a>', '<form action="{}"><button id="university"></button></form>'],
+    ids=['link', 'form'],
+)
+def test_a_click_that_leads_to_a_page_without_encryption_is_explained(https_moodle, fake_moodle, workdir, way_out):
+    "The login page stays, so only the message tells why the click does nothing."
+    https_moodle.web_login.more_of_the_login_page = way_out.format(fake_moodle.base_url)
+
+    report, shown = run_login(https_moodle, workdir, '--skip-cert-verify', visits=('#university',))
+
+    # The second page is the next good one.
+    assert report['events'] == ['shown', 'unencrypted', 'shown'], shown
+    assert report['message'].startswith(UNENCRYPTED)
+    assert report['message_at_the_end'].startswith(GO_ON)
+    assert fake_moodle.requests == []
+
+
 def test_a_second_factor_that_this_type_of_login_can_not_pass_is_reported(fake_moodle, workdir):
     "The message names user name and password, which work there."
     fake_moodle.web_login.knows_that_somebody_just_logged_in = False

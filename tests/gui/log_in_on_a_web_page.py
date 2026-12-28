@@ -1,7 +1,8 @@
 """
 The login page of Moodle-DL with its real browser, in a process of its own: a browser that can not start ends its
 whole process. The arguments are the folder, the address of the Moodle, name and password, and options of moodle-dl.
-JavaScript plays the user, who first visits the addresses in VISITS (a JSON list), and then types.
+JavaScript plays the user, who first visits the addresses in VISITS (a JSON list) or clicks on what has the #id there,
+and then types.
 """
 
 import json
@@ -69,7 +70,9 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         if last_page is not None:
             return
         if visits:
-            page._web_view._page.runJavaScript(f'location.href = {json.dumps(visits.pop(0))}')
+            target = json.dumps(visits.pop(0))
+            click = f'document.querySelector({target}).click()'
+            page._web_view._page.runJavaScript(click if target.startswith('"#') else f'location.href = {target}')
             return
         # Moodle still sends requests when the page is there, and a login beside them loses its session.
         pause = int(os.environ.get('PAUSE_BEFORE_TYPING_MS', '0'))
@@ -84,16 +87,21 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         nonlocal last_page
         if last_page is not None:
             return
-        web_login, browser_page = page._web_view.web_login, page._web_view._page
-        login_page = QUrl(web_login.login_address)
-        if browser_page.requestedUrl().path() == login_page.path():
+        login_page = QUrl(page._web_view.web_login.login_address)
+        if page._web_view._page.requestedUrl().path() == login_page.path():
             last_page = login_page.path()
         else:
-            home_page = QUrl(web_login.site.url_for_links)
-            last_page = home_page.path()
-            browser_page.setUrl(home_page)
+            go_to_the_home_page()
+
+    def go_to_the_home_page() -> None:
+        nonlocal last_page
+        home_page = QUrl(page._web_view.web_login.site.url_for_links)
+        last_page = home_page.path()
+        page._web_view._page.setUrl(home_page)
 
     def on_load_finished() -> None:
+        if page._web_view is None:
+            return
         # The browser answers in the order of the questions, so the view has already handled this page.
         page._web_view._page.runJavaScript('location.pathname', 0, on_page_handled)
 
@@ -103,8 +111,8 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         if path == last_page:
             report['message_at_the_end'] = page.browser_message.text()
             end(next(event for event in events if event != 'shown'), 3)
-        elif events and events[-1] == 'unencrypted':
-            leave()
+        elif last_page is None and events and events[-1] == 'unencrypted':
+            go_to_the_home_page()
 
     open_browser = page._open_browser
 

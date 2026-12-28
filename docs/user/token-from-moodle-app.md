@@ -27,6 +27,7 @@ need a token from the Moodle app for it.
 | "The answer belongs to another login." | The link is from an older try. Each start of Moodle-DL has new addresses, so begin again with the first one. |
 | "This is not the answer of a login." | You copied the address of the page. Copy the one of the link on it. |
 | No link, but your courses | Moodle 4.1 and 4.2 can not come back to this page with their default settings. Try your user name and password (without `--sso`), or ask the administrators to set the type of login of the Moodle app to "via a browser window". |
+| The error comes again after you logged in | This Moodle asks for a second factor, for example a code, and then this way does not work. Use your user name and password (without `--sso`), or ask the administrators to set the type of login of the Moodle app to "via a browser window". |
 | "Moodle-DL stopped this login, because it would go on without encryption." | Your Moodle leads to an address without https. If you accept that others in the same network can read your password, begin the address with `http://`. |
 | "The Moodle Mobile API does not appear to be available" | The address is wrong, or your university has switched off the access for apps. The Moodle app does not work then either. |
 
