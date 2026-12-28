@@ -122,7 +122,7 @@ root_package = "moodle_dl"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Core never imports a front end (CLI, GUI) or Qt"
+name = "Core never imports a front end (CLI, GUI), Qt or terminal prompts"
 type = "forbidden"
 source_modules = [
     "moodle_dl.answer_store",
@@ -131,6 +131,7 @@ source_modules = [
     "moodle_dl.config_migrations",
     "moodle_dl.database",
     "moodle_dl.downloader",
+    "moodle_dl.error_text",
     "moodle_dl.failures",
     "moodle_dl.file_comparison",
     "moodle_dl.http_connections",
@@ -140,12 +141,14 @@ source_modules = [
     "moodle_dl.notifications",
     "moodle_dl.old_files",
     "moodle_dl.path_identity",
+    "moodle_dl.private_file",
     "moodle_dl.run_options",
     "moodle_dl.sqlite_transaction",
     "moodle_dl.types",
     "moodle_dl.utils",
+    "moodle_dl.version",
 ]
-forbidden_modules = ["moodle_dl.cli", "moodle_dl.gui", "moodle_dl.main", "PySide6"]
+forbidden_modules = ["moodle_dl.cli", "moodle_dl.gui", "moodle_dl.main", "PySide6", "readchar"]
 
 [[tool.importlinter.contracts]]
 name = "The CLI never imports the GUI"

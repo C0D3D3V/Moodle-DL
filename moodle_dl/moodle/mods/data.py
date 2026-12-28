@@ -1,7 +1,7 @@
 import logging
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.moodle.mods import MoodleMod
+from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.types import Course, File
 
 

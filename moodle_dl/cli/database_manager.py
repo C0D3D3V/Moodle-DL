@@ -1,11 +1,12 @@
 import os
 
+from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.old_files import delete_old_files
 from moodle_dl.types import File, MoodleDlOpts
-from moodle_dl.utils import Cutie, Log
+from moodle_dl.utils import Log
 
 
 class DatabaseManager:

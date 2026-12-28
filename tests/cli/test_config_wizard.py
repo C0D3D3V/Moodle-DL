@@ -6,8 +6,8 @@ import pytest
 import readchar
 
 from moodle_dl.cli.config_wizard import ConfigWizard
+from moodle_dl.cli.prompts import Cutie
 from moodle_dl.types import VIEW_LOGGING_WARNING
-from moodle_dl.utils import Cutie
 from tests.fake_moodle import section
 
 ENTER, SPACE, UP, DOWN = readchar.key.ENTER, readchar.key.SPACE, readchar.key.UP, readchar.key.DOWN

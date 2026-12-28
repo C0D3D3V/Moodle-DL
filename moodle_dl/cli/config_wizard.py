@@ -1,13 +1,14 @@
 import shutil
 import sys
 
+from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper, exclude_sections, view_logging_option
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
-from moodle_dl.utils import Cutie, Log
+from moodle_dl.utils import Log
 from moodle_dl.utils import PathTools as PT
 
 

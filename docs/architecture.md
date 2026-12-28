@@ -43,7 +43,7 @@ moodle_dl/
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     mods/                     one class per activity type (assign, book, calendar, data, folder,
-                              forum, lesson, page, quiz, workshop), registered in mods/__init__.py
+                              forum, lesson, page, quiz, workshop), listed in mods/__init__.py
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
@@ -62,14 +62,14 @@ moodle_dl/
                               news.py says what happened, message_builder.py has all words and makes a Message,
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
-  cli/                    L3  interactive wizards (config, notifications, database, token)
+  cli/                    L3  interactive wizards (config, notifications, database, token),
+                              prompts.py asks a question in the terminal
   gui/                    L3  PySide6 front end: pages, dialogs, QThread workers, i18n
   main.py                 L3  argparse entry point, process lock, run_main()
 ```
 
 `lint-imports` enforces that L0 to L2 never import `cli`, `gui`, `main` or Qt, and that `cli` never
-imports `gui`. Known leak: `utils.py` contains the terminal prompt (`Cutie`, `readchar`) used by the
-wizards.
+imports `gui`. The core never imports `readchar` either: only `cli/prompts.py` needs it.
 
 ### 1.2 One sync run
 
@@ -150,9 +150,8 @@ then sees every event of the web view of the SSO login, and the process crashes.
 | Logic duplicated between `main.py` and `gui/workers.py` | fixes land in one front end only | T-001 |
 | Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
-| Mods registered by `globals()` scan | no metadata for coverage docs, options or GUI | T-001 |
+| Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
 | Global `PathTools.restricted_filenames` | hidden state between runs and tests | T-001 |
-| Terminal prompt code in `utils.py` | core depends on `readchar` | T-001 |
 
 ## 2. Target
 

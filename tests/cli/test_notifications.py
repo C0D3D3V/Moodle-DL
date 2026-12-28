@@ -399,9 +399,9 @@ def test_the_wizard_sends_a_test_message_and_asks_for_error_reports(run_with_cha
     answers = [f'{messenger.url}/hook', '', 'maybe', 'y']
     prepare = (
         f'answers = iter({answers!r})\n'
-        'import builtins, moodle_dl.utils\n'
+        'import builtins, moodle_dl.cli.prompts\n'
         'builtins.input = lambda *_: next(answers)\n'
-        'moodle_dl.utils.Cutie.prompt_yes_or_no = lambda *_: True\n'
+        'moodle_dl.cli.prompts.Cutie.prompt_yes_or_no = lambda *_: True\n'
         'import moodle_dl.cli.notifications_wizard as wizard\n'
         'wizard.language_of_environment = lambda: "de"\n'
     )

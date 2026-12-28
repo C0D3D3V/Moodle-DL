@@ -12,7 +12,7 @@ from moodle_dl.moodle.answer_fields import (
     get_text,
     select_files,
 )
-from moodle_dl.moodle.mods import MoodleMod
+from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
 from moodle_dl.moodle.remembered_answers import ActivityNotReadError
 from moodle_dl.types import Course, File

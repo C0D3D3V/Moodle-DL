@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.moodle.mods import MoodleMod
+from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.moodle_constants import (
     course_events_module_id,
     moodle_event_footer,

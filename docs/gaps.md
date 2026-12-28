@@ -53,8 +53,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 
 ## G1. One core for all front ends
 - **Missing:** a `Session` with operations that the CLI, the GUI and MCP share. Today `gui/workers.py`
-  re-implements parts of `main.py`; the config is an untyped dict; mods are discovered by scanning
-  `globals()` and carry no metadata.
+  re-implements parts of `main.py`; the config is an untyped dict; mods carry no metadata.
 - **Evidence:** [architecture.md](architecture.md) section 1.4; 19 config keys read by the code are not
   in the user docs (counted 2026-10-16), and the docs listed `videopasswords` and `youtube_dl_options`,
   which the code never read.

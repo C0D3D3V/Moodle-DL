@@ -7,9 +7,9 @@ import pytest
 
 from moodle_dl.censoring import censor
 from moodle_dl.cli.notifications_wizard import NotificationsWizard
+from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
 from moodle_dl.notifications import ChannelState, get_channel_state, get_remote_notify_services
-from moodle_dl.utils import Cutie
 from tests.conftest import make_opts
 
 TELEGRAM = {'token': '1:fake', 'chat_id': '42', 'send_error_msg': True, 'some_future_key': 1}
