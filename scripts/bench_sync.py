@@ -37,9 +37,9 @@ from werkzeug.serving import make_server
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
-from moodle_dl.database import StateRecorder  # noqa: E402
-from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
-from moodle_dl.moodle.moodle_service import MoodleService  # noqa: E402
+from moodle_dl.core.run_control import RunControl  # noqa: E402
+from moodle_dl.core.session import Session  # noqa: E402
+from moodle_dl.core.sync import download, plan_sync  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import FakeMoodle, resource_module, section  # noqa: E402
 from tests.keep_alive import KeepAliveRequestHandler  # noqa: E402
@@ -408,11 +408,10 @@ def run_sync(workdir: Path, base_url: str, usage: YoutubeDlUsage, extra_args: li
         profiler.enable()
 
     started = time.perf_counter()
-    database = StateRecorder(config, opts)
-    changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
+    session, control = Session(opts, config), RunControl()
+    plan = asyncio.run(plan_sync(session, control))
     fetched = time.perf_counter()
-    downloader = DownloadService(changes, config, opts, database)
-    downloader.run()
+    failed_downloads = asyncio.run(download(session, plan, control))
     finished = time.perf_counter()
 
     profile_text = ''
@@ -427,8 +426,8 @@ def run_sync(workdir: Path, base_url: str, usage: YoutubeDlUsage, extra_args: li
     return SyncResult(
         fetch_seconds=fetched - started,
         download_seconds=finished - fetched,
-        changed_files=sum(len(course.files) for course in changes),
-        failed_tasks=len(downloader.get_failed_tasks()),
+        changed_files=sum(len(course.files) for course in plan.courses),
+        failed_tasks=len(failed_downloads),
         ws_calls=Counter(stats['ws_calls']),
         requests=Counter({(kind, method): count for kind, method, count in stats['requests']}),
         connections=stats['connections'],
@@ -461,7 +460,7 @@ def print_result(title: str, result: SyncResult, course_count: int) -> None:
     print(f'\n=== {title} ===')
     print(
         f'wall time: {result.total_seconds:.2f}s'
-        f' (fetch_state {result.fetch_seconds:.2f}s, download {result.download_seconds:.2f}s)'
+        f' (scan {result.fetch_seconds:.2f}s, download {result.download_seconds:.2f}s)'
     )
     print(f'changed files: {result.changed_files}, failed tasks: {result.failed_tasks}')
     total_calls = sum(result.ws_calls.values())

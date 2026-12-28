@@ -133,7 +133,7 @@ def test_the_browser_says_what_happens(page, browser):
 def test_a_page_without_encryption_is_explained(page, browser):
     browser.unencrypted_page_refused.emit()
 
-    assert page.browser_message.text().startswith('This login would go on without encryption')
+    assert page.browser_message.text().startswith('Moodle-DL stopped this login, because it would go on')
     assert page.sso_back_btn.isEnabled()
     shot(page, 'login-web-page-unencrypted')
 
@@ -154,7 +154,7 @@ def test_a_moodle_that_leads_to_http_is_explained_in_the_language_of_the_user(
         page._on_return_pressed()
 
     message = page.sso_status if method == 'sso' else page.normal_status
-    assert 'ohne Verschl\u00fcsselung' in message.text()
+    assert message.text().startswith('Moodle-DL hat diese Anmeldung gestoppt, weil sie ohne Verschl')
     assert fake_moodle.requests == []
 
 

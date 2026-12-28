@@ -11,10 +11,14 @@ from moodle_dl import config
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.login import log_in_with_password, save_login
+from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
+from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.core.web_login import log_in_with_web_answer, start_web_login
 from moodle_dl.error_text import describe_error_with_type
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.notifications import get_all_notify_services
+from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from tests.conftest import make_opts, run_cli
 from tests.gui.helpers import WAIT_MS
 
@@ -57,9 +61,13 @@ class InThisProcess(Way):
 
         monkeypatch.setattr(config, 'replace_private_file', report_and_write)
         monkeypatch.setattr('moodle_dl.core.web_login.secrets.token_hex', lambda _length: PASSPORT)
+        self.monkeypatch = monkeypatch
 
-    def _opts_and_config(self):
-        opts = make_opts(self.folder)
+    def send_telegram_to(self, address: str) -> None:
+        self.monkeypatch.setattr(TelegramShooter, 'API_URL', address)
+
+    def _opts_and_config(self, *flags: str):
+        opts = make_opts(self.folder, *flags)
         loaded_config = ConfigHelper(opts)
         loaded_config.load()
         return opts, loaded_config
@@ -96,6 +104,10 @@ class Core(InThisProcess):
     def names_of_sections(self, course_id: int, _number_in_the_list: int) -> list[str]:
         return [section['name'] for section in fetch_sections(Session(*self._opts_and_config()), course_id)]
 
+    def sync(self, *flags: str) -> None:
+        opts, loaded_config = self._opts_and_config(*flags)
+        run_sync(Session(opts, loaded_config), RunControl(), get_all_notify_services(loaded_config))
+
 
 class CommandLine(Way):
     name = 'command line'
@@ -106,8 +118,22 @@ class CommandLine(Way):
         f'config.replace_private_file = lambda *args: (print({WRITES_THE_CONFIG!r}), write(*args))\n'
     )
 
+    def __init__(self, folder: Path):
+        super().__init__(folder)
+        self._redirect_telegram = ''
+
     def _run(self, *args: str, prepare: str = '') -> subprocess.CompletedProcess:
         return run_cli('--path', str(self.folder), '--verbose', *args, prepare=self.REPORT_WRITES + prepare)
+
+    def send_telegram_to(self, address: str) -> None:
+        self._redirect_telegram = (
+            'from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter\n'
+            f'TelegramShooter.API_URL = {address!r}\n'
+        )
+
+    def sync(self, *flags: str) -> None:
+        result = self._run(*flags, prepare=self._redirect_telegram)
+        assert result.returncode == 0, result.stdout + result.stderr
 
     def _log_in(self, *args: str, prepare: str = '') -> Login:
         result = self._run('--new-token', *args, prepare=prepare)
@@ -165,10 +191,9 @@ class Gui(InThisProcess):
     def __init__(self, folder: Path, caplog, capsys, monkeypatch, qtbot):
         super().__init__(folder, caplog, capsys, monkeypatch)
         self.qtbot = qtbot
-        self.monkeypatch = monkeypatch
 
-    def _show(self, widget_class, *args):
-        opts, loaded_config = self._opts_and_config()
+    def _show(self, widget_class, *args, flags: tuple[str, ...] = ()):
+        opts, loaded_config = self._opts_and_config(*flags)
         widget = widget_class(loaded_config, opts, *args)
         self.qtbot.addWidget(widget)
         return widget
@@ -229,3 +254,19 @@ class Gui(InThisProcess):
         dialog.load_sections_btn.click()
         self.qtbot.waitUntil(lambda: bool(dialog._section_checkboxes), timeout=WAIT_MS)
         return [checkbox.text() for checkbox in dialog._section_checkboxes.values()]
+
+    def sync(self, *flags: str) -> None:
+        from moodle_dl.gui.pages.download_page import DownloadPage
+
+        self.monkeypatch.setattr('moodle_dl.gui.pages.download_page.tell', lambda *_args, **_details: None)
+        page = self._show(DownloadPage, flags=flags)
+
+        def wait_for_the_end():
+            # The button is shown after the scan, and again after the notifications.
+            self.qtbot.waitUntil(lambda: not page.scan_btn.isHidden() and not page._workers.is_running, timeout=WAIT_MS)
+
+        page.on_show()
+        wait_for_the_end()
+        if not page.start_btn.isHidden():
+            page.start_btn.click()
+            wait_for_the_end()

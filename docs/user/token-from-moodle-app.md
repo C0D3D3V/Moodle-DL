@@ -27,7 +27,7 @@ need a token from the Moodle app for it.
 | "The answer belongs to another login." | The link is from an older try. Each start of Moodle-DL has new addresses, so begin again with the first one. |
 | "This is not the answer of a login." | You copied the address of the page. Copy the one of the link on it. |
 | No link, but your courses | Moodle 4.1 and 4.2 can not come back to this page with their default settings. Try your user name and password (without `--sso`), or ask the administrators to set the type of login of the Moodle app to "via a browser window". |
-| "This login would go on without encryption" | Your Moodle leads to an address without https. If you accept that others in the network can read your login, enter the address with `http://` in front. |
+| "Moodle-DL stopped this login, because it would go on without encryption." | Your Moodle leads to an address without https. If you accept that others in the same network can read your password, begin the address with `http://`. |
 | "The Moodle Mobile API does not appear to be available" | The address is wrong, or your university has switched off the access for apps. The Moodle app does not work then either. |
 
 If you already have a token, you can save it with `moodle-dl --new-token --token YOUR_TOKEN`. The history of your terminal then holds it.

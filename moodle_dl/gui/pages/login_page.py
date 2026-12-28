@@ -337,6 +337,7 @@ class LoginPage(QWidget):
                 'connection_failed': self._on_connection_failed,
                 'apps_refused': self._on_apps_refused,
                 'moodle_has_problem': self._on_moodle_has_problem,
+                'encryption_missing': self._on_encryption_missing,
                 'login_failed': self._on_worker_login_failed,
                 'error_occurred': self._on_worker_login_failed,
             },
@@ -377,6 +378,9 @@ class LoginPage(QWidget):
 
     def _on_moodle_has_problem(self, error_msg: str) -> None:
         self._end_failed_login(self._text_of_problem_of_moodle(error_msg), self.login_btn)
+
+    def _on_encryption_missing(self) -> None:
+        self._end_failed_login(explain_missing_encryption(), self.url_input)
 
     def _on_worker_login_failed(self, error_msg: str) -> None:
         self._end_failed_login(self.tr('The login did not work: {}').format(error_msg), self.password_input)
@@ -454,6 +458,7 @@ class LoginPage(QWidget):
                 'connection_failed': lambda error: self._end_failed_opening(self._text_of_failed_connection(error)),
                 'apps_refused': lambda error: self._end_failed_opening(self._text_of_refused_apps(error)),
                 'moodle_has_problem': lambda error: self._end_failed_opening(self._text_of_problem_of_moodle(error)),
+                'encryption_missing': lambda: self._end_failed_opening(explain_missing_encryption()),
                 'login_failed': self._on_opening_failed,
                 'error_occurred': self._on_opening_failed,
             },

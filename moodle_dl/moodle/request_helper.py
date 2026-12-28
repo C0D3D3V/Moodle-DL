@@ -68,9 +68,6 @@ class RequestHelper:
 
         self.url_base = moodle_url.url_base
 
-        # Semaphore for async requests
-        # Keep in mind Semaphore needs to be initialized in the same async loop as it is used
-        self.semaphore = asyncio.Semaphore(opts.max_parallel_api_calls)
         # Must be open during async requests. The blocking ones do not use them.
         self.connections = HttpConnections(opts.max_parallel_api_calls, opts)
 
@@ -183,7 +180,7 @@ class RequestHelper:
         url = self._get_REST_POST_URL(self.url_base, function)
 
         error_ctr = 0
-        async with self.connections.open_session() as session, self.semaphore:
+        async with self.connections.open_session() as session, self.connections.request_slots:
             while error_ctr < self.MAX_RETRIES:
                 try:
                     async with session.request(
@@ -516,8 +513,8 @@ class UnencryptedMoodleError(ValueError):
 
     def __init__(self) -> None:
         super().__init__(
-            'This login would go on without encryption, so others in the network could read it. If you accept that,'
-            ' enter the address with http:// in front.'
+            'Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could'
+            ' read your password. If you accept that, begin the address with http:// instead of https://.'
         )
 
 

@@ -7,7 +7,7 @@ from moodle_dl.core.session import Session
 from moodle_dl.core.web_login import WebAnswerError, WebLogin, log_in_with_web_answer, start_web_login
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.moodle.request_helper import RequestRejectedError, UnencryptedMoodleError
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import Log
 
@@ -84,6 +84,8 @@ class MoodleWizard:
 
             except RequestRejectedError as error:
                 Log.error(f'Login Failed! ({describe_error(error)}) Please try again.')
+            except UnencryptedMoodleError as error:
+                Log.error(describe_error(error))
             except (ValueError, RuntimeError) as error:
                 Log.error(
                     f'Error while communicating with the Moodle System! ({describe_error(error)}) Please try again.'
@@ -115,6 +117,9 @@ class MoodleWizard:
                 Log.error(
                     f'{describe_error(error)} Nothing was saved. Start again and copy the link with a right click.'
                 )
+                sys.exit(1)
+            except UnencryptedMoodleError as error:
+                Log.error(describe_error(error))
                 sys.exit(1)
             except (RequestRejectedError, ValueError, ConnectionError) as error:
                 Log.error(f'The login is not possible. ({describe_error(error)})')

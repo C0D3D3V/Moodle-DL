@@ -71,7 +71,7 @@ addressing widgets by `objectName`.
   serving; an unexpected exception becomes `internal error: ...` and the session stays usable.
 - **Long jobs.** `sync_run` runs as a background job. With a `progressToken` the server sends
   `notifications/progress` (files and bytes done, current item) at most every 250 ms; a
-  `notifications/cancelled` stops the job after the current files, keeps everything finished and reports
+  `notifications/cancelled` stops the job, leaves out the files that are not complete, keeps everything finished and reports
   the rest as not downloaded. `sync_status` answers while a job runs.
 - **No secrets.** Tokens, private tokens, passwords and cookies are never part of a result, a resource
   or a log line. `config_get` replaces them with `"<set>"`. `login_*` results say only whether the login

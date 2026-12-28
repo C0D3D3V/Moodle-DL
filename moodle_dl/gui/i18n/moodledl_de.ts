@@ -869,8 +869,8 @@
 <context>
     <name>Login</name>
     <message>
-        <source>This login would go on without encryption, so others in the network could read it. If you accept that, enter the address with http:// in front.</source>
-        <translation>Diese Anmeldung würde ohne Verschlüsselung weitergehen, also könnten andere im Netzwerk sie mitlesen. Wenn du das in Kauf nimmst, gib die Adresse mit http:// davor ein.</translation>
+        <source>Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read your password. If you accept that, begin the address with http:// instead of https://.</source>
+        <translation>Moodle-DL hat diese Anmeldung gestoppt, weil sie ohne Verschlüsselung weitergehen würde. Andere im selben Netz könnten dein Passwort lesen. Wenn du das in Kauf nimmst, beginne die Adresse mit http:// statt https://.</translation>
     </message>
 </context>
 <context>
