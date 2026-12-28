@@ -182,17 +182,12 @@ class FetchCoursesWorker(AsyncWorker):
             self.error_occurred.emit(describe_error_with_type(e))
 
 
-def file_to_delete(error: RunLockedError) -> str:
-    "After a crash. Empty if the lock ends by itself, as on nearly every drive."
-    return str(error.path) if error.only_the_file_counts else ''
-
-
 class FetchWorker(AsyncWorker):
     """Fetches current Moodle state and emits changed courses for preview."""
 
     fetch_finished = Signal(list, object)  # emits (changed_courses, plan)
-    # Another run works with the folder, so nothing was done. Emits file_to_delete().
-    folder_is_busy = Signal(str)
+    # Another run works with the folder, so nothing was done. Emits RunLockedError.file_to_delete.
+    folder_is_busy = Signal(object)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
         super().__init__()
@@ -207,7 +202,7 @@ class FetchWorker(AsyncWorker):
                 logging.info('Checking for changes...')
                 plan = await plan_sync(session, self.control, keep_always_skipped=True)
         except RunLockedError as e:
-            self.folder_is_busy.emit(file_to_delete(e))
+            self.folder_is_busy.emit(e.file_to_delete)
         except RunStoppedError:
             logging.debug('The scan was stopped')
         else:
@@ -225,8 +220,8 @@ class DownloadWorker(AsyncWorker):
     download_finished = Signal(list)  # emits list of failed task descriptions
     # Also if they could not be sent
     notify_finished = Signal()
-    # In both cases nothing was done. The first one emits file_to_delete().
-    folder_is_busy = Signal(str)
+    # In both cases nothing was done. The first one emits RunLockedError.file_to_delete.
+    folder_is_busy = Signal(object)
     plan_outdated = Signal()
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, plan: SyncPlan) -> None:
@@ -248,7 +243,7 @@ class DownloadWorker(AsyncWorker):
                 if not self._was_left:
                     self._send_news(failed_tasks)
         except RunLockedError as e:
-            self.folder_is_busy.emit(file_to_delete(e))
+            self.folder_is_busy.emit(e.file_to_delete)
         except OutdatedPlanError:
             self.plan_outdated.emit()
         except (ConnectionError, ValueError, RuntimeError) as e:

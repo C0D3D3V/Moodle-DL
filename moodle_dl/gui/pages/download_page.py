@@ -2,6 +2,7 @@ import logging
 import sqlite3
 from dataclasses import replace
 from enum import Enum, auto
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
@@ -24,7 +25,7 @@ from moodle_dl.gui.widgets.page_scroll import page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import DownloadWorker, FetchWorker, WaitWorker, file_to_delete
+from moodle_dl.gui.workers import DownloadWorker, FetchWorker, WaitWorker
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.moodle.always_skip import always_skip_key, always_skip_key_without_type
 from moodle_dl.moodle.pending_files import note_files_listed_only_once
@@ -75,6 +76,8 @@ class DownloadPage(QWidget):
         self._skipped_this_time: set[str] = set()
         # The list was replaced without the user, because another run changed something.
         self._is_list_replaced = False
+        # Its actions belong to the preview, so nothing starts by itself below it.
+        self._is_menu_open = False
         self._plan = None
         self._fetch_worker = None
         self._wait_worker = None
@@ -254,7 +257,7 @@ class DownloadPage(QWidget):
         self._show_buttons()
         self._report_state()
 
-    def _show_waiting(self, path_to_delete: str) -> None:
+    def _show_waiting(self, file_to_delete: Path | None) -> None:
         if self._phase == Phase.WAITING_TO_SCAN:
             details = self.tr(
                 'The scan starts by itself as soon as it has finished there. Does it take long? Then look for a second'
@@ -265,10 +268,10 @@ class DownloadPage(QWidget):
                 'The download starts by itself as soon as it has finished there, if your list is still right. Does it'
                 ' take long? Then look for a second window of Moodle-DL or an open terminal, and end it there.'
             )
-        if path_to_delete:
+        if file_to_delete is not None:
             details += ' ' + self.tr(
                 'If you are sure that Moodle-DL runs nowhere any more, delete the file {}.'
-            ).format(path_to_delete)
+            ).format(file_to_delete)
         self.panel.show_state('clock', 'accent', self.tr('Moodle-DL is also running somewhere else'), details)
         self.empty_state.show_reason(
             'clock', 'accent', self.tr('One moment'), self.tr('Two runs at the same time could save a file twice.')
@@ -443,15 +446,11 @@ class DownloadPage(QWidget):
             self._show_waiting_for_the_last_run()
             return
 
-        # Somebody can have changed the file by hand.
-        was_verbose = self.opts.verbose
         try:
-            Session(self.opts, self.config).load_config()
+            self._load_config()
         except ConfigHelper.NoConfigError as error:
             self._on_fetch_error(str(error))
             return
-        if self.opts.verbose != was_verbose:
-            set_log_verbosity(self.opts)
         if self._has_to_wait(Phase.WAITING_TO_SCAN):
             return
 
@@ -463,15 +462,30 @@ class DownloadPage(QWidget):
             self._fetch_worker,
             {
                 'fetch_finished': self._on_fetch_finished,
-                'folder_is_busy': lambda path: self._wait(Phase.WAITING_TO_SCAN, path),
+                'folder_is_busy': lambda file: self._wait(Phase.WAITING_TO_SCAN, file),
                 'error_occurred': self._on_fetch_error,
             },
         )
 
+    def _load_config(self) -> bool:
+        "@return: Whether another program or somebody by hand has changed it"
+        was_verbose = self.opts.verbose
+        has_changed = Session(self.opts, self.config).load_config()
+        if self.opts.verbose != was_verbose:
+            set_log_verbosity(self.opts)
+        return has_changed
+
+    def _is_config_still_the_one_of_the_scan(self) -> bool:
+        try:
+            return not self._load_config()
+        except ConfigHelper.NoConfigError:
+            # The scan reports it.
+            return False
+
     def _on_last_run_ended(self) -> None:
         if self._phase in (Phase.WAITING_FOR_THE_LAST_RUN, Phase.WAITING_TO_SCAN):
             self._scan(self._is_full_scan)
-        elif self._phase == Phase.WAITING_TO_DOWNLOAD:
+        elif self._phase == Phase.WAITING_TO_DOWNLOAD and not self._is_menu_open:
             self._on_start_download()
 
     def _on_fetch_finished(self, courses, plan) -> None:
@@ -513,20 +527,20 @@ class DownloadPage(QWidget):
         try:
             check_that_no_run_is_going_on(Session(self.opts, self.config))
         except RunLockedError as error:
-            self._wait(phase, file_to_delete(error))
+            self._wait(phase, error.file_to_delete)
             return True
         except OSError:
             # The worker reports it.
             pass
         return False
 
-    def _wait(self, phase: Phase, path_to_delete: str) -> None:
+    def _wait(self, phase: Phase, file_to_delete: Path | None) -> None:
         self.unsetCursor()
         # It can be busy again after the wait. Then nothing new is to be said.
         is_new = self._phase != phase
         self._phase = phase
         if is_new:
-            self._show_waiting(path_to_delete)
+            self._show_waiting(file_to_delete)
         self._wait_worker = WaitWorker(self.config, self.opts)
         # Its end is the news, see _on_last_run_ended().
         self._workers.start(self._wait_worker, {})
@@ -555,6 +569,10 @@ class DownloadPage(QWidget):
         remaining_courses = self._preview_model.get_remaining_courses()
         if not remaining_courses or self._has_to_wait(Phase.WAITING_TO_DOWNLOAD):
             return
+        if not self._is_config_still_the_one_of_the_scan():
+            self._is_list_replaced = True
+            self._scan(self._is_full_scan)
+            return
 
         self._phase = Phase.DOWNLOADING
         self._is_cancelled = False
@@ -574,7 +592,7 @@ class DownloadPage(QWidget):
                 'download_started': self._on_download_started,
                 'download_finished': self._on_download_finished,
                 'notify_finished': self._on_notify_done,
-                'folder_is_busy': lambda path: self._wait(Phase.WAITING_TO_DOWNLOAD, path),
+                'folder_is_busy': lambda file: self._wait(Phase.WAITING_TO_DOWNLOAD, file),
                 'plan_outdated': self._on_plan_outdated,
                 'error_occurred': self._on_download_error,
             },
@@ -795,7 +813,11 @@ class DownloadPage(QWidget):
             )
             menu.addAction(restore_action)
 
+        self._is_menu_open = True
         menu.exec(self.table_view.viewport().mapToGlobal(pos))
+        self._is_menu_open = False
+        if not self._workers.is_running:
+            self._on_last_run_ended()
 
     def _show_ticks(self) -> None:
         had_focus = self.skip_bar.skip_btn.hasFocus() or self.skip_bar.always_skip_btn.hasFocus()

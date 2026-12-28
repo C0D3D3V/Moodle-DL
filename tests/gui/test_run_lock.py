@@ -1,7 +1,6 @@
 """The window waits while Moodle-DL works in the same folder somewhere else, and never saves a file twice."""
 
-import subprocess
-import sys
+import json
 import threading
 
 import pytest
@@ -9,6 +8,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QMenu  # noqa: E402
 
 from moodle_dl import file_lock  # noqa: E402
 from moodle_dl.core import run_lock as run_lock_module  # noqa: E402
@@ -22,6 +22,7 @@ from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from tests.conftest import changed_files, run_cli  # noqa: E402
 from tests.fake_moodle import resource_module  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
+from tests.other_program import OtherProgram  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -29,13 +30,11 @@ WAITING = 'Moodle-DL is also running somewhere else'
 REASON = 'The list is new, because Moodle-DL has also run somewhere else.'
 WORKING = 'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.'
 HOLD_THE_LOCK = """
-import sys
-from pathlib import Path
 from moodle_dl.file_lock import FileLock
 lock = FileLock(Path(sys.argv[1]) / 'running.lock')
 assert lock.try_acquire()
-print('held', flush=True)
-sys.stdin.read()
+say_ready()
+wait_for_the_end()
 lock.release()
 """
 
@@ -51,26 +50,17 @@ def page(window_with_courses):
 
 
 @pytest.fixture
-def other_run(workdir):
-    "Starts another program that works in the folder until its input is closed."
-    processes = []
+def other_run(workdir, tmp_path):
+    "Starts another program that works in the folder."
+    programs = []
 
     def start():
-        process = subprocess.Popen(
-            [sys.executable, '-c', HOLD_THE_LOCK, str(workdir)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-        )
-        processes.append(process)
-        assert process.stdout.readline() == 'held\n'
-        return process
+        programs.append(OtherProgram(tmp_path / f'other run {len(programs)}', HOLD_THE_LOCK, str(workdir)))
+        return programs[-1]
 
     yield start
-    for process in processes:
-        process.kill()
-        process.wait()
-        process.stdout.close()
+    for program in programs:
+        program.clean_up()
 
 
 def names_in_the_list(page) -> list[str]:
@@ -115,7 +105,7 @@ def test_a_scan_waits_for_another_run_and_starts_by_itself(page, qtbot, other_ru
     let_qt_finish()
     shot(page.window(), 'download-waiting-to-scan')
     if end == 'ends':
-        process.stdin.close()
+        process.let_it_end()
     else:
         process.kill()
     wait_for(qtbot, page, '2 files to download')
@@ -148,7 +138,7 @@ def test_a_download_waits_and_does_what_the_list_says_at_its_start(page, qtbot, 
     skipped = page._preview_model.get_entry(1)[1].content_filename
     page._skip_entries({1})
     headline_after_skipping = page.panel.headline.text()
-    process.stdin.close()
+    process.let_it_end()
     wait_for_the_end(qtbot, page)
 
     assert shown[0] == WAITING
@@ -165,7 +155,7 @@ def test_skipping_all_files_ends_the_wait(page, qtbot, other_run, workdir):
 
     page._skip_entries({0, 1})
     headline = page.panel.headline.text()
-    process.stdin.close()
+    process.let_it_end()
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
     let_qt_finish()
 
@@ -184,8 +174,7 @@ def test_nothing_starts_later_after_the_user_stopped_waiting(page, qtbot, other_
     page.stop_waiting_btn.click()
     shown = page.panel.headline.text(), page.window().focusWidget()
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
-    process.stdin.close()
-    process.wait()
+    process.let_it_end()
     let_qt_finish()
 
     if work == 'scan':
@@ -250,7 +239,7 @@ def test_changed_settings_end_the_wait_for_a_download(page, qtbot, other_run, wo
     page.start_btn.click()
 
     page.invalidate()
-    process.stdin.close()
+    process.let_it_end()
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
     let_qt_finish()
     files_without_the_page = files(workdir)
@@ -258,6 +247,58 @@ def test_changed_settings_end_the_wait_for_a_download(page, qtbot, other_run, wo
     wait_for(qtbot, page, '2 files to download')
 
     assert files_without_the_page == files(workdir) == []
+
+
+@pytest.mark.parametrize('is_waiting', [True, False])
+def test_courses_that_another_program_has_chosen_lead_to_a_new_scan(page, qtbot, other_run, workdir, is_waiting):
+    config_path = workdir / 'config.json'
+    options = json.loads(config_path.read_text(encoding='utf-8'))
+    if is_waiting:
+        process = other_run()
+        page.start_btn.click()
+
+    config_path.write_text(json.dumps(options | {'dont_download_course_ids': [304]}), encoding='utf-8')
+    if is_waiting:
+        process.let_it_end()
+    else:
+        page.start_btn.click()
+    wait_for(qtbot, page, '1 file to download')
+
+    assert names_in_the_list(page) == ['intro.pdf']
+    assert page.panel.details.text().endswith(REASON)
+    assert files(workdir) == []
+
+
+def test_a_config_that_another_program_has_damaged_stops_the_download(page, qtbot, workdir):
+    (workdir / 'config.json').write_text('{', encoding='utf-8')
+
+    page.start_btn.click()
+
+    assert page.panel.headline.text() == 'The scan did not work'
+    assert files(workdir) == []
+
+
+@pytest.mark.parametrize('always', [False, True])
+def test_no_download_starts_below_an_open_menu(page, qtbot, other_run, workdir, monkeypatch, always):
+    process = other_run()
+    page.start_btn.click()
+
+    class Menu(QMenu):
+        def exec(self, _position):
+            process.let_it_end()
+            qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+            self.actions()[int(always)].trigger()
+
+    monkeypatch.setattr('moodle_dl.gui.pages.download_page.QMenu', Menu)
+    index = next(
+        page._preview_model.index(number, page._preview_model.COL_FILENAME)
+        for number, (_, file) in enumerate(page._preview_model.entries())
+        if file.content_filename == 'intro.pdf'
+    )
+    page.table_view.customContextMenuRequested.emit(page.table_view.visualRect(index).center())
+    wait_for_the_end(qtbot, page)
+
+    assert files(workdir) == ['sheet.pdf']
 
 
 def test_the_lock_is_held_until_the_notifications_are_sent(page, qtbot, monkeypatch):
@@ -311,7 +352,7 @@ def test_a_run_that_begins_after_the_look_lets_the_worker_wait(page, qtbot, othe
     wait_for(qtbot, page, WAITING)
     files_while_waiting = files(workdir)
     names = names_in_the_list(page)
-    process.stdin.close()
+    process.let_it_end()
     if work == 'scan':
         wait_for(qtbot, page, '2 files to download')
     else:
@@ -333,8 +374,7 @@ def test_nothing_is_left_after_the_window_closes_while_it_waits(
 
     page.window().close() if end == 'close' else page.window().act_logout.trigger()
     threads_have_ended = AsyncWorker.wait_for_running(WAIT_MS / 1000)
-    process.stdin.close()
-    process.wait()
+    process.let_it_end()
     let_qt_finish()
 
     assert threads_have_ended
@@ -393,14 +433,25 @@ def test_a_deletion_works_again_after_the_other_run(dialog, page, qtbot, other_r
     process = other_run()
     dialog.action_btn.click()
     before = files(workdir), entries(page)
-    process.stdin.close()
-    process.wait()
+    process.let_it_end()
 
     dialog.action_btn.click()
     qtbot.waitUntil(lambda: not dialog._workers.is_running, timeout=WAIT_MS)
 
     assert (files(workdir), entries(page)) != before
     assert dialog.tree.topLevelItemCount() == 0
+
+
+def test_an_error_of_a_deletion_is_shown(dialog, workdir, monkeypatch):
+    def fail(*_):
+        raise PermissionError(13, 'Permission denied')
+
+    monkeypatch.setattr('moodle_dl.gui.dialogs.stored_files_dialog.check_that_no_run_is_going_on', fail)
+
+    dialog.action_btn.click()
+
+    assert 'Permission denied' in dialog.status_label.text()
+    assert dialog.status_label.level == 'error'
 
 
 def test_another_program_is_refused_while_the_window_scans(page, qtbot, fake_moodle, workdir):
@@ -424,7 +475,7 @@ def test_another_program_is_refused_while_the_window_scans(page, qtbot, fake_moo
 
 
 @pytest.mark.parametrize('state', ['_wait_to_scan', '_wait_to_download'])
-def test_the_longest_texts_fit_into_a_small_window(window_with_courses, german, large_font, workdir, state):
+def test_the_longest_texts_fit_into_a_small_window(german, window_with_courses, large_font, workdir, state):
     window = window_with_courses
     window.resize(800, 600)
     page = window.download_page
@@ -434,6 +485,7 @@ def test_the_longest_texts_fit_into_a_small_window(window_with_courses, german, 
     let_qt_finish()
     shot(window, f'download{state}_german_large')
 
+    assert page.stop_waiting_btn.text() == 'Nicht mehr warten'
     assert not page.stop_waiting_btn.visibleRegion().isEmpty()
     assert horizontal_scroll_of(page) == 0
 

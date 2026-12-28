@@ -2,27 +2,25 @@
 
 import errno
 import os
-import subprocess
-import sys
 import threading
 
 import pytest
 
 from moodle_dl import file_lock
 from moodle_dl.file_lock import FileLock
-from tests.waiting import LIMIT_SECONDS
+from tests.other_program import OtherProgram
+from tests.waiting import LIMIT_SECONDS, wait_until
 
 HOLD_IT = """
-import subprocess, sys
-from pathlib import Path
+import subprocess
 from moodle_dl.file_lock import FileLock
 assert FileLock(Path(sys.argv[1])).try_acquire()
 if 'with a child' in sys.argv:
-    # It lives until the test closes the pipe.
-    subprocess.Popen([sys.executable, '-c', 'import sys; print("held", flush=True); sys.stdin.read()'])
-else:
-    print('held', flush=True)
-sys.stdin.read()
+    wait = 'import sys, time; from pathlib import Path\\nwhile not Path(sys.argv[1]).exists(): time.sleep(0.01)'
+    no_pipes = dict.fromkeys(('stdin', 'stdout', 'stderr'), subprocess.DEVNULL)
+    subprocess.Popen([sys.executable, '-c', wait, str(_signs / 'may end')], **no_pipes)
+say_ready()
+wait_for_the_end()
 """
 
 
@@ -57,21 +55,36 @@ def test_only_one_holder_also_within_a_process(path):
 
 
 @pytest.mark.parametrize('child', [[], ['with a child']], ids=['alone', 'its child goes on'])
-def test_a_killed_process_holds_nothing(path, child):
+def test_a_killed_process_holds_nothing(path, tmp_path, child):
     lock = FileLock(path)
-    with subprocess.Popen(
-        [sys.executable, '-c', HOLD_IT, str(path), *child], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
-    ) as process:
-        assert process.stdout.readline() == 'held\n'
+    program = OtherProgram(tmp_path / 'holder', HOLD_IT, str(path), *child)
+    try:
         was_free = lock.try_acquire()
-        process.kill()
-        process.wait(LIMIT_SECONDS)
+        program.kill()
 
         assert not was_free
         assert path.exists()
-        assert lock.try_acquire()
+        # Windows gives the lock back a moment after the end of the process.
+        wait_until(lock.try_acquire)
         lock.release()
         assert not path.exists()
+    finally:
+        program.clean_up()
+
+
+def test_a_file_that_is_deleted_in_that_moment_does_not_block(path, monkeypatch):
+    path.touch()
+    lock = FileLock(path)
+    open_existing = lock._open_existing
+
+    def delete_and_open():
+        path.unlink(missing_ok=True)
+        return open_existing()
+
+    monkeypatch.setattr(lock, '_open_existing', delete_and_open)
+
+    assert lock.try_acquire()
+    assert lock.drive_knows_locks
 
 
 def test_a_file_that_an_older_version_left_behind_does_not_block(path):
@@ -102,7 +115,7 @@ def test_without_locks_of_the_drive_the_file_counts(path, drive_without_locks):
 def test_a_file_that_the_last_holder_deletes_in_that_moment_is_not_locked(path, monkeypatch):
     first, second, late = FileLock(path), FileLock(path), FileLock(path)
     assert first.try_acquire()
-    open_file = late._open
+    open_file = late._open_existing
 
     def open_and_let_others_go_on():
         opened = open_file()
@@ -113,7 +126,7 @@ def test_a_file_that_the_last_holder_deletes_in_that_moment_is_not_locked(path, 
             assert second.try_acquire()
         return opened
 
-    monkeypatch.setattr(late, '_open', open_and_let_others_go_on)
+    monkeypatch.setattr(late, '_open_existing', open_and_let_others_go_on)
 
     assert not late.try_acquire()
 

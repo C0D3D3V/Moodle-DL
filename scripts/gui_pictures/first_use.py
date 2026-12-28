@@ -292,7 +292,7 @@ class _FirstUse:
         self.site.hold(demo_site.SUPPLY, bytes_of_slides)
         self.site.refuse(demo_site.ASSIGNMENT)
         # Both files that stand still take the two places, so all files behind them wait.
-        self.opts.max_parallel_downloads = 2
+        self.opts.command_line_options['max_parallel_downloads'] = 2
         self.page.start_btn.click()
 
         done = (demo_site.SOLUTIONS.changed(), demo_site.LECTURE_12, demo_site.EXERCISES)
@@ -306,6 +306,7 @@ class _FirstUse:
 
         self.camera.take_dialog(self.site.go_on, 'failed-files')
         self._wait_for_the_end_of_the_run()
+        del self.opts.command_line_options['max_parallel_downloads']
         self.camera.take(self.window, 'failed-file')
 
     def look_at_states_without_files(self) -> None:

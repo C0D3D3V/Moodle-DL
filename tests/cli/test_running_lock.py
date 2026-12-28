@@ -1,21 +1,17 @@
 """What cron and scripts see of the lock: a second run ends at once, and a killed one blocks nobody."""
 
-import subprocess
-import sys
-
 import pytest
 
 from tests.conftest import run_cli, write_config
 from tests.fake_moodle import add_course_with_two_files
-from tests.waiting import LIMIT_SECONDS
+from tests.other_program import OtherProgram
 
 PDF = b'%PDF-1.4 notes\n'
 STANDS_STILL = """
-import sys
 from moodle_dl import main
 def stand_still(*_):
-    print('working', flush=True)
-    sys.stdin.read()
+    say_ready()
+    wait_for_the_end()
 main.choose_task = stand_still
 main.main()
 """
@@ -29,17 +25,10 @@ def folder(workdir, fake_moodle):
 
 
 @pytest.fixture
-def other_run(folder):
-    with subprocess.Popen(
-        [sys.executable, '-c', STANDS_STILL, '--path', str(folder)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    ) as process:
-        assert process.stdout.readline() == 'working\n'
-        yield process
-        process.kill()
+def other_run(folder, tmp_path):
+    program = OtherProgram(tmp_path / 'other run', STANDS_STILL, '--path', str(folder))
+    yield program
+    program.clean_up()
 
 
 def files(folder):
@@ -56,16 +45,15 @@ def test_a_second_run_ends_at_once_and_changes_nothing(folder, other_run, fake_m
     assert message in result.stdout + result.stderr
     assert fake_moodle.requests == []
     assert path.exists()
-    assert other_run.poll() is None
+    assert other_run.is_running
 
 
 @pytest.mark.parametrize('end', ['ends', 'is killed'])
 def test_after_a_run_the_next_one_works(folder, other_run, end):
     if end == 'ends':
-        other_run.stdin.close()
+        other_run.let_it_end()
     else:
         other_run.kill()
-    other_run.wait(LIMIT_SECONDS)
     assert (folder / 'running.lock').exists() is (end == 'is killed')
 
     result = run_cli('--path', str(folder))

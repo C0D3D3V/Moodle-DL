@@ -37,17 +37,26 @@ class FileLock:
         if self._descriptor is not None:
             raise RuntimeError('This lock is already held')
         for number in range(1, _MAX_TRIES + 1):
-            descriptor, is_new = self._open()
-            if descriptor is None:
+            descriptor = self._create()
+            is_new = descriptor is not None
+            if not is_new:
+                # Without a file that can be opened, only deleting it helps.
                 self.drive_knows_locks = False
-                return False
+                try:
+                    descriptor = self._open_existing()
+                except FileNotFoundError:
+                    # The last holder has just deleted it.
+                    continue
+                if descriptor is None:
+                    return False
             result = _try_to_lock(descriptor)
             self.drive_knows_locks = result is not _Result.NOT_SUPPORTED
             if result is _Result.TAKEN or (result is _Result.NOT_SUPPORTED and not is_new):
                 os.close(descriptor)
                 return False
             # The last holder can have deleted the file after it was opened here. A lock on it stops nobody.
-            # Network drives can have changing file numbers, so this does not go on for ever.
+            # Network drives can have changing file numbers, so this does not go on for ever. The price: if the file is
+            # deleted at the same moment in each try, two can hold the lock.
             if result is _Result.NOT_SUPPORTED or self._is_file_of_the_path(descriptor) or number == _MAX_TRIES:
                 self._descriptor = descriptor
                 return True
@@ -70,17 +79,24 @@ class FileLock:
         if not _ON_WINDOWS:
             os.close(descriptor)
 
-    def _open(self) -> tuple[int | None, bool]:
-        "@return: The open file, None if it exists and can not be opened, and whether it is new"
+    def _create(self) -> int | None:
+        "@return: None if the file exists"
         try:
-            return os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o666), True
+            return os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o666)
         except FileExistsError:
-            pass
+            return None
+
+    def _open_existing(self) -> int | None:
+        "@return: None if it can not be opened"
         # Network drives lock only files that are open for writing, but the file can belong to another user.
         for mode in (os.O_RDWR, os.O_RDONLY):
-            with contextlib.suppress(OSError):
-                return os.open(self.path, mode), False
-        return None, False
+            try:
+                return os.open(self.path, mode)
+            except FileNotFoundError:
+                raise
+            except OSError:
+                continue
+        return None
 
     def _is_file_of_the_path(self, descriptor: int) -> bool:
         try:

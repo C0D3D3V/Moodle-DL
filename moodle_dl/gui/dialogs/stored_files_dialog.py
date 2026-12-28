@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -7,6 +8,7 @@ from PySide6.QtWidgets import QDialog, QHeaderView, QPushButton, QTreeWidget, QT
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on, run_lock
 from moodle_dl.core.session import Session
+from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import show_full_text
 from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.later import call_later
@@ -236,6 +238,9 @@ class StoredFilesDialog(QDialog):
                 ),
                 'warning',
             )
+            return
+        except (OSError, sqlite3.Error) as error:
+            self.status_label.show_text(describe_error(error), 'error')
             return
         self.files_changed.emit()
         self._load_files()
