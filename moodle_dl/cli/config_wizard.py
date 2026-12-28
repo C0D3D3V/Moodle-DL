@@ -350,7 +350,7 @@ class ConfigWizard:
             changed = True
             current_course_settings.update({'create_directory_structure': create_directory_structure})
 
-        excluded_sections = current_course_settings.get('excluded_sections', [])
+        excluded_sections = self.config.get_excluded_sections(course.id)
 
         change_excluded_sections_prompt = 'Do you want to exclude individual sections of this course from download?'
         if len(excluded_sections) > 0:

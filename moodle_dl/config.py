@@ -242,6 +242,20 @@ class ConfigHelper:
         options = {**self.get_options_of_course(course_id), **changes}
         self.set_property('options_of_courses', {**self.get_options_of_courses(), str(course_id): options})
 
+    def get_excluded_sections(self, course_id: int) -> list[int]:
+        # return the ids of the sections of a course that should not be downloaded
+        excluded_sections = self.get_options_of_course(course_id).get('excluded_sections') or []
+        if not isinstance(excluded_sections, list):
+            logging.error('excluded_sections of course %s in config.json must be a list. It is ignored.', course_id)
+            return []
+        return excluded_sections
+
+    def has_no_chosen_course(self) -> bool:
+        # return True if the settings leave out every course
+        return self.get_course_filter_mode() == 'whitelist' and not (
+            self.get_download_course_ids() or self.get_download_public_course_ids()
+        )
+
     def get_dont_download_course_ids(self) -> list:
         # return a stored list of ids that should not be downloaded
         return self.get_property_or('dont_download_course_ids', [])
