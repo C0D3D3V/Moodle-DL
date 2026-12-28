@@ -22,6 +22,7 @@ from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker
 from moodle_dl.moodle.always_skip import always_skip_key, always_skip_key_without_type
+from moodle_dl.moodle.pending_files import note_files_listed_only_once
 
 
 class Phase(Enum):
@@ -542,8 +543,13 @@ class DownloadPage(QWidget):
         elif self._phase == Phase.DOWNLOADING and self._task_model.skip(row):
             logging.info('Skip requested for file %d', row)
 
+    def _note_for_the_next_scan(self, rows) -> None:
+        entries = [self._preview_model.get_entry(row) for row in rows]
+        note_files_listed_only_once(((course.id, file) for course, file in entries), self._fetched_database)
+
     def _skip_entries(self, rows) -> None:
         """Remove given rows from preview (one-time skip)."""
+        self._note_for_the_next_scan(rows)
         self._has_skipped_files = True
         self._preview_model.remove_rows(rows)
         self._show_preview()
@@ -557,6 +563,7 @@ class DownloadPage(QWidget):
         for row in rows:
             course, file = self._preview_model.get_entry(row)
             always_skip.add(always_skip_key(course.id, file))
+        self._note_for_the_next_scan(rows)
         self.config.set_property('always_skip_files', sorted(always_skip))
         self._preview_model.mark_always_skipped(rows)
         self._show_preview()

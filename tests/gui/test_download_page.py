@@ -842,3 +842,57 @@ def test_shortcuts_are_shown_only_while_they_work(window_with_courses):
     assert found == 'F5 scans, Ctrl+D starts the download'
     assert after_an_error == 'F5 scans'
     assert page.shortcuts.text() == ''
+
+
+@pytest.fixture
+def page_with_two_posts(qtbot, fake_moodle, workdir):
+    Forum(fake_moodle, posts=2)
+    write_config(workdir, fake_moodle, download_forums=True)
+    main_window = MainWindow(make_opts(workdir))
+    qtbot.addWidget(main_window)
+    main_window.show()
+    wait_for(qtbot, main_window.download_page, '6 files to download')
+    yield main_window.download_page
+    main_window.close()
+
+
+def tick(page, names: set[str]) -> None:
+    model = page._preview_model
+    for row in range(model.rowCount()):
+        if model.file_row(row).name in names:
+            model.setData(model.index(row, model.COL_SELECT), Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
+
+
+def download_and_scan_again(page, qtbot) -> None:
+    for run_button in (page.start_btn, page.scan_btn):
+        run_button.click()
+        qtbot.waitUntil(lambda: page.scan_btn.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
+
+
+FILES_OF_THE_OLDER_POST = {'1.pdf', '1.png', '[1] Unknown'}
+
+
+def test_files_of_a_forum_that_were_skipped_this_time_are_shown_by_the_next_scan(page_with_two_posts, qtbot):
+    page = page_with_two_posts
+    tick(page, FILES_OF_THE_OLDER_POST)
+    page.skip_bar.skip_btn.click()
+
+    download_and_scan_again(page, qtbot)
+
+    assert states_of_the_files(page) == dict.fromkeys(FILES_OF_THE_OLDER_POST, 'New')
+    assert page.panel.headline.text() == '3 files to download'
+
+
+def test_files_of_a_forum_that_are_always_skipped_stay_in_the_list_and_come_back(page_with_two_posts, qtbot):
+    page = page_with_two_posts
+    tick(page, FILES_OF_THE_OLDER_POST)
+    page.skip_bar.always_skip_btn.click()
+    download_and_scan_again(page, qtbot)
+    after_the_download = states_of_the_files(page)
+
+    for row in range(3):
+        press_space_on_row(page, row, qtbot)
+    download_and_scan_again(page, qtbot)
+
+    assert after_the_download == dict.fromkeys(FILES_OF_THE_OLDER_POST, 'Always skipped')
+    assert page.panel.headline.text() == 'No new files'

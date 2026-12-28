@@ -12,9 +12,11 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Response
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.moodle.always_skip import always_skip_key
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.pending_files import add_pending_files
+from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.types import Course, File
 from tests.conftest import changed_files, load_configured, run_cli, sync
 from tests.fake_forum import CREATED, KILL, PDF, Forum, complete, names
@@ -566,3 +568,153 @@ def test_wrongly_typed_answer_of_another_activity_costs_one_file(workdir, fake_m
 
     assert [task.file.content_filename for task in failed] == ['a.pdf']
     assert '1.pdf' in names(workdir)
+
+
+def sync_without(configured, skipped_names):
+    "A run of the GUI in which the user skips these files. @return: The names of all files in its preview"
+    config, opts = configured
+    database = StateRecorder(config, opts)
+    found = asyncio.run(MoodleService(config, opts).fetch_state(database, keep_always_skipped=True))
+    skipped = [(course.id, file) for course in found for file in course.files if file.content_filename in skipped_names]
+    listed = sorted(file.content_filename for file in changed_files(found))
+    note_files_listed_only_once(skipped, database)
+    for course in found:
+        course.files = [file for file in course.files if file.content_filename not in skipped_names]
+    asyncio.run(DownloadService(found, config, opts, database).real_run())
+    return listed
+
+
+# A post gets its ending .md with the download.
+FILES_OF_POST_1 = ['1.pdf', '1.png', '[1] Unknown']
+
+
+def test_skipped_files_of_a_post_are_found_until_they_are_downloaded(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    first = sync_without(configured, FILES_OF_POST_1)
+    second = sync_without(configured, FILES_OF_POST_1)
+    names_while_skipped = names(workdir)
+    reported = {file.content_filename for file in changed_files(StateRecorder(*configured).changes_to_notify())}
+
+    _, failed = sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert len(first) == 6
+    assert second == FILES_OF_POST_1
+    assert not any('1' in name for name in names_while_skipped)
+    assert set(FILES_OF_POST_1).isdisjoint(reported)
+    assert failed == []
+    assert changes == []
+    assert names(workdir) == complete(forum)
+    assert notes(configured) == []
+
+
+def test_skipped_event_is_found_until_it_is_downloaded(workdir, fake_moodle):
+    configured = load_configured(workdir, fake_moodle, download_calendars=True)
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [])])
+    events = [{'name': f'Exam {n}', 'courseid': 101, 'timestart': CREATED + n * 60, 'timemodified': 1} for n in (1, 2)]
+    fake_moodle.ws['core_calendar_get_calendar_events'] = lambda form: {
+        'events': [event for event in events if event['timestart'] >= int(form['options[timestart]'])]
+    }
+    config, opts = configured
+    listed = changed_files(asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts))))
+    (skipped,) = (file.content_filename for file in listed if file.content_filename.endswith('Exam 1'))
+
+    sync_without(configured, [skipped])
+    second = sync_without(configured, [skipped])
+    sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert second == [skipped]
+    assert changes == []
+    entries = changed_files(StateRecorder(*configured).get_stored_files())
+    assert sorted(entry.content_filename[-6:] for entry in entries) == ['Exam 1', 'Exam 2']
+
+
+def test_skipped_files_without_a_download_are_found_once(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    config, opts = configured
+    database = StateRecorder(config, opts)
+    found = asyncio.run(MoodleService(config, opts).fetch_state(database, keep_always_skipped=True))
+    note_files_listed_only_once(((course.id, file) for course in found for file in course.files), database)
+
+    changes, failed = sync(*configured)
+
+    assert failed == []
+    assert len(changed_files(changes)) == 6
+    assert names(workdir) == complete(forum)
+    assert notes(configured) == []
+
+
+def test_new_version_of_a_post_that_was_skipped_replaces_the_old_one(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    sync(*configured)
+    post_of = forum._post
+    forum._post = lambda number: {**post_of(number), 'message': f'Edited text {number}', 'timemodified': CREATED + 50}
+    forum.modified = {number: CREATED + 50 + number for number in forum.subjects}
+
+    first = sync_without(configured, ['[1] Unknown'])
+    second = sync_without(configured, ['[1] Unknown'])
+    text_while_skipped = contents_of(workdir, '[[]1] Unknown.md')
+    sync(*configured)
+    changes, _ = sync(*configured)
+
+    assert first == ['[1] Unknown', '[2] Unknown']
+    assert second == ['[1] Unknown']
+    assert 'Edited' not in str(text_while_skipped)
+    assert 'Edited text 1' in str(contents_of(workdir, '[[]1] Unknown.md'))
+    assert changes == []
+    stored = [file.content_filename for file in changed_files(StateRecorder(*configured).get_stored_files())]
+    assert stored.count('[1] Unknown') == 1
+
+
+@pytest.mark.parametrize('first_run', ['command line', 'GUI'])
+def test_always_skipped_files_of_a_post_stay_known(workdir, fake_moodle, configured, first_run):
+    forum = Forum(fake_moodle, 2)
+    config, opts = configured
+    found = asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts)))
+    config.set_property(
+        'always_skip_files',
+        [
+            always_skip_key(course.id, file)
+            for course in found
+            for file in course.files
+            if file.content_filename in FILES_OF_POST_1
+        ],
+    )
+    if first_run == 'GUI':
+        sync_without(configured, FILES_OF_POST_1)
+    else:
+        sync(*configured)
+    changes_of_the_command_line, _ = sync(*configured)
+    names_while_skipped = names(workdir)
+    in_the_preview = sync_without(configured, FILES_OF_POST_1)
+    config.set_property('always_skip_files', [])
+
+    sync(*configured)
+
+    assert changes_of_the_command_line == []
+    assert not any('1' in name for name in names_while_skipped)
+    assert in_the_preview == FILES_OF_POST_1
+    assert names(workdir) == complete(forum)
+
+
+def test_always_skipped_post_that_was_edited_arrives_in_its_newest_version(workdir, fake_moodle, configured):
+    forum = Forum(fake_moodle, 2)
+    config, opts = configured
+    found = asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts)))
+    (post,) = (file for file in changed_files(found) if file.content_filename == '[1] Unknown')
+    config.set_property('always_skip_files', [always_skip_key(101, post)])
+    sync(*configured)
+    was_skipped = not contents_of(workdir, '[[]1] Unknown.md')
+    post_of = forum._post
+    forum._post = lambda number: {**post_of(number), 'message': 'Edited text', 'timemodified': CREATED + 50}
+    forum.modified = {1: CREATED + 50, 2: CREATED + 50}
+    sync(*configured)
+    config.set_property('always_skip_files', [])
+    # Moodle is asked only for newer posts.
+    fake_moodle.ws['mod_forum_get_forum_discussions'] = {'discussions': []}
+
+    sync(*configured)
+
+    assert was_skipped
+    assert ['Edited text' in text for text in contents_of(workdir, '[[]1] Unknown.md')] == [True]

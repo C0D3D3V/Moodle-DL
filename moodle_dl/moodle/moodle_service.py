@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
-from moodle_dl.moodle.always_skip import remove_always_skipped_files
+from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.embedded_files import settle_embedded_files
@@ -18,7 +18,7 @@ from moodle_dl.moodle.mods import (
     get_mod_plurals,
     log_extent_of_full_sync,
 )
-from moodle_dl.moodle.pending_files import add_pending_files
+from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.result_builder import ResultBuilder
@@ -191,6 +191,11 @@ class MoodleService:
             log_activities_without_file(database, {course.id for course in courses}, view_logging_mods)
         always_skip_files = self.config.get_always_skip_files()
         changes = settle_embedded_files(changes, database, moodle_url, always_skip_files)
+        # The user can stop skipping them at any time.
+        note_files_listed_only_once(
+            ((course.id, file) for course in changes for file in find_always_skipped_files(course, always_skip_files)),
+            database,
+        )
         if not keep_always_skipped:
             changes = remove_always_skipped_files(changes, always_skip_files)
 

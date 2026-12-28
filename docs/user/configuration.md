@@ -42,6 +42,9 @@ these files. The Download page shows them crossed out, and the arrow in front of
 file of the same module share such an entry, it skips the file and can also skip the description. Restore the
 file and skip it again to get an exact entry.
 
+"Skip this time" is not saved in `config.json`. The next run finds the file again, also a run on the command line, which then
+downloads it. This also holds for posts of forums and calendar events, which Moodle lists only once.
+
 ## Example
 
 A complete `config.json` can look like this:
