@@ -3,6 +3,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, parseaddr
 from pathlib import Path
 
+from moodle_dl.notifications.login_secrets import errors_without_password
 from moodle_dl.notifications.remote_service import MessageTooLargeError
 
 _TOO_LARGE = 552
@@ -45,7 +46,8 @@ class MailShooter:
         # Send the email with starttls
         with smtplib.SMTP(self.smtp_server_host, self.smtp_server_port) as smtp_connection:
             smtp_connection.starttls()
-            smtp_connection.login(self.username, self.password)
+            with errors_without_password(self.username, self.password):
+                smtp_connection.login(self.username, self.password)
             try:
                 smtp_connection.send_message(msg)
             except smtplib.SMTPResponseException as error:

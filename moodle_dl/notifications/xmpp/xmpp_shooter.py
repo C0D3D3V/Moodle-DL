@@ -1,5 +1,7 @@
 import xmpp
 
+from moodle_dl.notifications.login_secrets import errors_without_password
+
 
 class XmppShooter:
     def __init__(self, jid, password, recipient):
@@ -14,7 +16,8 @@ class XmppShooter:
         if not self.is_connected:
             if not self.connection.connect():
                 raise ConnectionError('XMPP server is not reachable')
-            self.connection.auth(user=self.jid.getNode(), password=self.password, resource=self.jid.getResource())
+            with errors_without_password(self.jid.getNode(), self.password):
+                self.connection.auth(user=self.jid.getNode(), password=self.password, resource=self.jid.getResource())
             if not hasattr(self.connection, 'Bind') or self.connection.Bind.session != 1:
                 raise ConnectionError('XMPP Session could not be opend')
             self.is_connected = True
