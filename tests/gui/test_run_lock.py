@@ -183,9 +183,9 @@ def test_nothing_starts_later_after_the_user_stopped_waiting(page, qtbot, other_
 
     page.stop_waiting_btn.click()
     shown = page.panel.headline.text(), page.window().focusWidget()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
     process.stdin.close()
     process.wait()
-    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
     let_qt_finish()
 
     if work == 'scan':

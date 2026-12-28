@@ -412,6 +412,24 @@ def test_scan_waits_until_the_notifications_are_sent(page, qtbot, held_notificat
     assert scans_while_sending == 0
 
 
+def test_a_logout_during_a_download_leaves_the_notifications_to_the_next_run(page, qtbot, stalled_files, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
+    sent = []
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', lambda *_: sent.append(True))
+    stalled_files.add('sheet.pdf')
+    page.start_btn.click()
+    qtbot.waitUntil(
+        lambda: states_of_the_files(page) == {'intro.pdf': 'Done', 'sheet.pdf': 'Downloading'}, timeout=WAIT_MS
+    )
+    database = page._plan.database
+
+    page.window().act_logout.trigger()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    assert sent == []
+    assert [file.content_filename for course in database.changes_to_notify() for file in course.files] == ['intro.pdf']
+
+
 def test_after_a_logout_a_new_scan_waits_for_the_old_download(page, qtbot, stalled_files, monkeypatch):
     monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
     # The old download ignores the wish to stop until the test allows it.
