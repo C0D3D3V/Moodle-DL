@@ -1,6 +1,7 @@
 """The Download page: what a tick does, which actions a state offers, and what stays after the end."""
 
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -13,6 +14,7 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import Qt  # noqa: E402
 from werkzeug import Response  # noqa: E402
 
+from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.i18n import key_text  # noqa: E402
@@ -187,6 +189,21 @@ def test_keyboard_focus_moves_on_to_the_next_step(page, qtbot):
     assert page.window().focusWidget() is page.scan_btn
 
 
+def test_options_that_somebody_changes_in_the_file_apply_to_the_next_scan(page, qtbot, workdir, root_log_level):
+    page.opts.command_line_options['max_parallel_downloads'] = 4
+    config_path = workdir / 'config.json'
+    options = json.loads(config_path.read_text(encoding='utf-8'))
+    options |= {'max_parallel_api_calls': 3, 'max_parallel_downloads': 9, 'verbose': True}
+    config_path.write_text(json.dumps(options), encoding='utf-8')
+
+    page.scan_btn.click()
+    qtbot.waitUntil(page.start_btn.isEnabled, timeout=WAIT_MS)
+
+    # A flag of the command line still wins.
+    assert (page.opts.max_parallel_api_calls, page.opts.max_parallel_downloads) == (3, 4)
+    assert root_log_level() == logging.DEBUG
+
+
 def test_failed_scan_says_what_to_do_and_keeps_the_error(page, qtbot, fake_moodle):
     fake_moodle.ws['core_webservice_get_site_info'] = {'exception': 'x', 'errorcode': 'broken', 'message': 'It broke'}
 
@@ -214,7 +231,10 @@ def running_download(page, monkeypatch):
     status.files_to_download, status.files_downloaded = 2, 1
     status.bytes_to_download, status.bytes_downloaded = 40, 20
     page.start_btn.click()
-    page._on_download_started(SimpleNamespace(status=status, all_tasks=tasks))
+    service = SimpleNamespace(status=status, all_tasks=tasks)
+    service.request_stop = lambda: DownloadService.request_stop(service)
+    page._download_worker.control.start_download(service)
+    let_qt_finish()
     return tasks
 
 
@@ -257,7 +277,7 @@ def test_cancel_asks_before_it_stops_the_download(page, running_download, monkey
 
     page.cancel_btn.click()
 
-    assert page._download_worker._cancel_requested is is_confirmed
+    assert page._download_worker.control.is_stop_requested is is_confirmed
     assert page.cancel_btn.isVisible() is not is_confirmed
     assert (page.panel.headline.text() == 'Cancelling...') is is_confirmed
 
@@ -305,6 +325,8 @@ def test_file_that_the_user_skips_is_neither_failed_nor_missing(page, qtbot, sta
 
 
 def test_cancelled_download_says_what_is_done(page, qtbot, stalled_files, monkeypatch):
+    told = []
+    monkeypatch.setattr('moodle_dl.gui.pages.download_page.tell', lambda *args, **_: told.append(args))
     monkeypatch.setattr('moodle_dl.gui.pages.download_page.confirm', lambda *_, **__: True)
     stalled_files.add('sheet.pdf')
     page.start_btn.click()
@@ -319,6 +341,7 @@ def test_cancelled_download_says_what_is_done(page, qtbot, stalled_files, monkey
     shot(page.window(), 'download-cancelled')
     assert states_of_the_files(page) == {'intro.pdf': 'Done', 'sheet.pdf': 'Cancelled'}
     assert page.stats_label.text() == '1 of 2 files are downloaded. The next scan finds the others again.'
+    assert told == []
 
 
 def test_failed_file_is_listed_with_its_reason(page, qtbot, fake_moodle, monkeypatch):
@@ -344,7 +367,6 @@ def test_file_that_failed_before_the_cancel_keeps_its_reason(page, running_downl
     monkeypatch.setattr('moodle_dl.gui.pages.download_page.confirm', lambda *_, **__: True)
     failed, open_task = running_download
     failed.status.state, failed.status.error = TaskState.FAILED, ValueError('No permission')
-    page._download_worker.download_service = page._download_service
 
     page.cancel_btn.click()
 

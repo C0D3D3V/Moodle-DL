@@ -113,6 +113,16 @@ class MoodleService:
         courses.extend(public_courses_list)
         return courses
 
+    def connect(self) -> tuple[CoreHandler, int]:
+        """
+        @return: The client of the saved login, which knows the version of the Moodle, and the id of the user
+        @raise ValueError: Nobody is logged in
+        """
+        moodle_url = self.config.get_moodle_URL()
+        core_handler = CoreHandler(RequestHelper(self.config, self.opts, moodle_url, self.config.get_token()))
+        user_id, _ = self.get_user_id_and_version(core_handler)
+        return core_handler, user_id
+
     def get_user_id_and_version(self, core_handler: CoreHandler) -> tuple[int, int]:
         user_id, version = self.config.get_userid_and_version()
         if user_id is None or version is None:
@@ -122,7 +132,12 @@ class MoodleService:
             core_handler.version = version
         return user_id, version
 
-    async def fetch_state(self, database: StateRecorder, keep_always_skipped: bool = False) -> list[Course]:
+    async def fetch_state(
+        self,
+        database: StateRecorder,
+        keep_always_skipped: bool = False,
+        connection: tuple[CoreHandler, int] | None = None,
+    ) -> list[Course]:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
@@ -130,19 +145,16 @@ class MoodleService:
         always skipped files, see pending_files.py.
         It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
+        @param connection: What connect() has returned, if it was already called
         @return: List with detected changes between the new and old state
         """
         logging.debug('Fetching current Moodle state...')
         PT.restricted_filenames = self.config.get_restricted_filenames()
-        token = self.config.get_token()
         privatetoken = self.config.get_privatetoken()
-        moodle_url = self.config.get_moodle_URL()
-
-        request_helper = RequestHelper(self.config, self.opts, moodle_url, token)
-        core_handler = CoreHandler(request_helper)
-        if None in self.config.get_userid_and_version():
-            logging.info('Downloading account information')
-        user_id, version = self.get_user_id_and_version(core_handler)
+        core_handler, user_id = connection or self.connect()
+        version = core_handler.version
+        request_helper = core_handler.client
+        moodle_url = request_helper.moodle_url
 
         self.config.report_invalid_view_logging_options()
         view_logging_mods = self.config.get_view_logging_mods()

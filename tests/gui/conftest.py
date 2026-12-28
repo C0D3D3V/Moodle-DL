@@ -1,7 +1,9 @@
 """Fixtures of the GUI tests. They import Qt when they run, because this file is also read without PySide6."""
 
+import logging
 import os
 import sys
+import warnings
 
 import pytest
 
@@ -49,6 +51,17 @@ def window(qtbot, workdir):
         return main_window
 
     return open_window
+
+
+@pytest.fixture
+def root_log_level():
+    "Returns a function that reads the level, and restores what saving the settings changes."
+    loggers = [logging.getLogger(name) for name in (None, 'requests', 'urllib3', 'asyncio')]
+    levels = [logger.level for logger in loggers]
+    with warnings.catch_warnings():
+        yield lambda: loggers[0].level
+    for logger, level in zip(loggers, levels, strict=True):
+        logger.setLevel(level)
 
 
 @pytest.fixture

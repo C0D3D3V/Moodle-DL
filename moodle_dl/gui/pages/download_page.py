@@ -8,6 +8,7 @@ from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.session import Session
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
@@ -23,6 +24,7 @@ from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker
+from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.moodle.always_skip import always_skip_key, always_skip_key_without_type
 from moodle_dl.moodle.pending_files import note_files_listed_only_once
 
@@ -380,12 +382,15 @@ class DownloadPage(QWidget):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self._show_scanning()
 
-        # Reload config in case it changed
+        # Somebody can have changed the file by hand.
+        was_verbose = self.opts.verbose
         try:
-            self.config.load()
+            Session(self.opts, self.config).load_config()
         except ConfigHelper.NoConfigError as error:
             self._on_fetch_error(str(error))
             return
+        if self.opts.verbose != was_verbose:
+            set_log_verbosity(self.opts)
 
         self._workers.start(
             FetchWorker(self.config, replace(self.opts, full_sync=is_full)),

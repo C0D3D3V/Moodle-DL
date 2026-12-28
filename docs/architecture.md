@@ -66,11 +66,12 @@ moodle_dl/
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
   core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py),
-                              courses and sections (courses.py)
+                              courses and sections (courses.py), a sync (sync.py) and how to watch
+                              and stop it (run_control.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
   gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n
-  main.py                 L4  argparse entry point, process lock, run_main()
+  main.py                 L4  argparse entry point, process lock, Sentry, --log-responses
 ```
 
 `lint-imports` enforces that L0 to L3 never import `cli`, `gui`, `main` or Qt, that L0 to L2 never import `core`,
@@ -90,9 +91,9 @@ and after that `gui/start_error.py` shows it.
 
 ### 1.2 One sync run
 
-1. `main.py` parses options into `MoodleDlOpts`, loads `config.json` (`ConfigHelper`), takes the
-   process lock in the misc files folder.
-2. `MoodleService.fetch_state()`:
+1. `main.py` parses options into `MoodleDlOpts`, loads `config.json` (`Session.load_config()`), takes the
+   process lock in the misc files folder and calls `sync()` in `core/sync.py`, which does the steps 2 to 4.
+2. `plan_sync()` opens the database, connects and calls `MoodleService.fetch_state()`:
    - `core_webservice_get_site_info` -> user id and Moodle version (or taken from the config);
    - optionally `tool_mobile_get_autologin_key` -> session cookie;
    - `core_enrol_get_users_courses` (+ `core_course_get_courses_by_field` for public courses), course
@@ -119,7 +120,7 @@ and after that `gui/start_error.py` shows it.
    - `settle_embedded_files()` drops embedded files that an activity lists or the archive has. It runs after the
      filters, because only a file that is downloaded can replace another one;
    - `note_files_listed_only_once()` notes the files in `always_skip_files` that Moodle lists only once.
-3. `DownloadService` creates one `Task` per changed file and runs them with bounded parallelism. A
+3. `download()` runs a `DownloadService`, which creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
    writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
    program. Files that Moodle lists only once are noted in the database (`pending_files`) before the first
@@ -128,10 +129,16 @@ and after that `gui/start_error.py` shows it.
    one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to
    the database. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
    (`local_links.py`).
-4. Notifications for the changes and the failed tasks; process lock released.
+4. `send_news()` sends the changes and the failed tasks to the channels; `main.py` releases the process lock.
 
-The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a
-`QThread` with its own event loop, partly re-implementing what `main.py` does.
+The GUI calls the same three functions one after the other, because the user chooses the files between scan and download.
+Each worker in `gui/workers.py` (`FetchWorker`, `DownloadWorker`, `NotifyWorker`) is a `QThread` with its own event loop
+that calls one function and hands the result to the page as a signal.
+
+A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
+which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
+Ctrl+C is different: it ends the process, and the next run sends the news. The numbers of a download change too often for
+events, so who shows them reads `RunControl.download.status` at an interval of his own.
 
 A worker is deleted when it has finished: after that, only its Python attributes can be read, not `isFinished()` and other methods of Qt.
 A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
@@ -165,7 +172,8 @@ then sees every event of the web view of the SSO login, and the process crashes.
 
 | Debt | Effect | Ticket |
 |---|---|---|
-| Logic duplicated between `main.py` and `gui/workers.py` | fixes land in one front end only | T-001 |
+| Stored files and skipping have rules in the GUI and in `cli/` | fixes land in one front end only | T-001 |
+| The GUI does not look at the process lock | a sync beside it can save a file twice | T-001 |
 | Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
@@ -189,13 +197,13 @@ Front ends never import each other, and only L4 may import argparse prompts, Qt 
 ### 2.2 Operations
 
 `moodle_dl.core` has one `Session` (options, config, database, Moodle client) and one module of plain functions
-for each area. A function takes the session first, has types, refuses a wrong argument with a `ValueError` that names it,
+for each area. A function takes the session first (one that only sends messages takes the channels), has types, refuses a wrong argument with a `ValueError` that names it,
 and returns data without texts for the user. Errors stay exceptions; `failures.py` says which kind one is, and each front
-end has its own sentence for a kind. Long work also takes an object that reports the phases and can be asked to stop. The
+end has its own sentence for a kind. Long work also takes a `RunControl`, which reports the phases and can be asked to stop. The
 CLI maps options to these functions, the GUI calls them from workers, and an MCP tool is a small function with a
 description that calls one. A new capability is a new function plus thin front end code.
 
-Login, courses and sections work this way today; syncs, stored files and skipping follow.
+Login, courses, sections and syncs work this way today; stored files and skipping follow.
 
 ### 2.3 Content providers
 

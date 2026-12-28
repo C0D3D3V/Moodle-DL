@@ -27,9 +27,9 @@ from moodle_dl.cli import (
     init_config,
 )
 from moodle_dl.config import ConfigHelper
-from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.download_service import DownloadService
-from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.core.run_control import RunControl
+from moodle_dl.core.session import Session
+from moodle_dl.core.sync import plan_sync, report_failed_run, sync
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback, shorten_addresses
 from moodle_dl.logging_setup import (
     add_log_file,
@@ -44,18 +44,11 @@ from moodle_dl.lost_output import (
     log_to_file_instead,
     replace_missing_output,
 )
-from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications import get_all_notify_services
-from moodle_dl.notifications.notifier import (
-    notify_about_error,
-    notify_about_failed_downloads,
-    notify_about_pending_changes,
-)
 from moodle_dl.packaged_program import ignore_programs_in_current_folder, is_packaged
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
-    use_saved_run_options,
 )
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
@@ -119,39 +112,19 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
     sentry_connected = connect_sentry(config)
     notify_services = get_all_notify_services(config)
 
+    session = Session(opts, config)
+
     try:
-        moodle = MoodleService(config, opts)
-
-        logging.debug('Checking for changes for the configured Moodle-Account....')
-        database = StateRecorder(config, opts)
-        changed_courses = asyncio.run(moodle.fetch_state(database))
-
         if opts.log_responses:
+            asyncio.run(plan_sync(session, RunControl()))
             logging.info("All JSON-responses from Moodle have been written to the responses.log file.")
-            return
-
-        logging.debug('Start downloading changed files...')
-
-        if opts.without_downloading_files:
-            downloader = FakeDownloadService(changed_courses, config, opts, database)
         else:
-            downloader = DownloadService(changed_courses, config, opts, database)
-        downloader.run()
-        failed_downloads = downloader.get_failed_tasks()
-
-        if not notify_about_pending_changes(notify_services, database):
-            logging.info('No changes found for the configured Moodle-Account.')
-        notify_about_failed_downloads(notify_services, failed_downloads)
-
+            sync(session, RunControl(), notify_services)
     except BaseException as base_err:
         if sentry_connected:
             sentry_sdk.capture_exception(base_err)
-
-        # Nobody needs a message about a run that he stopped himself. A pipe breaks if its reader ends, like `head`.
-        if not isinstance(base_err, (KeyboardInterrupt, BrokenPipeError)):
-            notify_about_error(notify_services, base_err)
-
-        raise base_err
+        report_failed_run(notify_services, base_err)
+        raise
 
 
 class _UsageError(Exception):
@@ -618,8 +591,7 @@ def _run_program(args=None):
     config_error = None
     if not opts.init:
         try:
-            config.load()
-            use_saved_run_options(opts, config)
+            Session(opts, config).load_config()
             set_log_verbosity(opts)
         except ConfigHelper.NoConfigError as err_config:
             config_error = err_config
