@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QLineEdit, QVBoxLayout  # noqa
 
 from moodle_dl.gui.widgets.forms import LabelWithInfo, field, option  # noqa: E402
 from moodle_dl.gui.widgets.info import InfoButton, close_explanations  # noqa: E402
-from tests.gui.helpers import shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -28,7 +28,7 @@ def dialog(qtbot):
     qtbot.addWidget(opened)
     opened.resize(600, 400)
     opened.show()
-    with qtbot.waitActive(opened, timeout=2000):
+    with qtbot.waitActive(opened, timeout=WAIT_MS):
         opened.activateWindow()
     opened.info = opened.findChild(InfoButton, 'info_complete_lists')
     return opened

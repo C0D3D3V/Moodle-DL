@@ -33,7 +33,7 @@ from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
 from moodle_dl.gui.theme import SPACE_SMALL, icon_size, scaled_font  # noqa: E402
 from moodle_dl.gui.widgets.file_table import _MARGIN  # noqa: E402
 from moodle_dl.gui.widgets.row_keys import RowKeys  # noqa: E402
-from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, open_every_page, shot  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, description, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -218,7 +218,7 @@ def test_every_page_works_with_keyboard_and_screen_reader(window_with_courses, q
     first = window_with_courses.findChild(QToolButton, 'go_to_download')
     problems, orders = {}, {}
     for name in open_every_page(window_with_courses, qtbot):
-        qtbot.wait(20)
+        let_qt_finish()
         problems[name] = problems_of(window_with_courses)
         orders[name] = tab_order(window_with_courses, first, qtbot)
         assert backwards(window_with_courses, first, qtbot) == orders[name]
@@ -325,7 +325,7 @@ def test_keys_of_a_list_lead_to_other_rows(long_list, qtbot, start, key, end):
 
 def test_list_says_that_the_arrow_keys_work(long_list, qtbot):
     before, boxes = long_list
-    with qtbot.waitActive(before.window(), timeout=2000):
+    with qtbot.waitActive(before.window(), timeout=WAIT_MS):
         before.window().activateWindow()
     before.setFocus()
 
@@ -384,7 +384,9 @@ def test_announcement_reaches_qt(window, monkeypatch):
 
 
 @pytest.mark.parametrize('size', [(640, 460), (800, 600)], ids=str)
-def test_after_a_failed_login_the_field_the_button_and_the_reason_are_in_sight(german, window, qtbot, size):
+def test_after_a_failed_login_the_field_the_button_and_the_reason_are_in_sight(
+    german, slow_layout, window, qtbot, size
+):
     main_window = window()
     main_window.resize(*size)
     page = main_window.login_page
@@ -408,7 +410,7 @@ def test_german_texts_are_not_cut_off_at_800_x_600(request, german, font, qtbot)
     main_window = request.getfixturevalue('window_with_courses')
     problems = {}
     for name in open_every_page(main_window, qtbot):
-        qtbot.wait(50)
+        let_qt_finish()
         shot(main_window, f'{name}-german-{font.replace(" ", "-")}')
         found = cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
         if found:
@@ -426,12 +428,12 @@ def test_list_of_files_fits_into_the_page(request, german, font, width, qtbot):
     main_window = request.getfixturevalue('window_with_courses')
     main_window.resize(width, 700)
     page = main_window.download_page
-    qtbot.wait(50)
+    let_qt_finish()
     tasks = TaskTableModel()
 
     for model in (page._preview_model, tasks):
         page.table_view.show_model(model)
-        qtbot.wait(10)
+        let_qt_finish()
         columns = [column for column in range(model.columnCount()) if not page.table_view.isColumnHidden(column)]
         assert page.table_view.horizontalScrollBar().maximum() == 0
         assert sum(page.table_view.columnWidth(column) for column in columns) <= page.table_view.viewport().width()
@@ -452,7 +454,7 @@ def test_dialog_with_many_failed_files_fits_on_a_small_screen(request, german, f
 
     def look(dialog):
         dialog.show()
-        qtbot.wait(20)
+        let_qt_finish()
         shot(dialog, f'dialog-failed-{font.replace(" ", "-")}')
         sizes.append(dialog.size())
         assert cut_off_texts(dialog) == []
@@ -490,7 +492,7 @@ def test_new_state_is_in_sight_in_a_small_window(large_font, window_with_courses
     was_whole = page.panel.headline.visibleRegion().boundingRect().size() == page.panel.headline.size()
 
     page._on_download_error('No space left')
-    qtbot.wait(50)
+    let_qt_finish()
 
     assert not was_whole
     assert page.panel.headline.visibleRegion().boundingRect().size() == page.panel.headline.size()

@@ -11,7 +11,7 @@ from PySide6.QtCore import QRect, Qt  # noqa: E402
 from PySide6.QtGui import QAccessible  # noqa: E402
 
 from moodle_dl.gui.theme import ICON_FOLDER, icon_size  # noqa: E402
-from tests.gui.helpers import shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.gui
 @pytest.fixture
 def open_notifications(window_with_courses, qtbot):
     window_with_courses.act_notifications.trigger()
-    qtbot.wait(20)
+    let_qt_finish()
     return window_with_courses.notifications_page
 
 
@@ -288,7 +288,7 @@ def test_every_state_of_a_channel_looks_different(open_notifications):
 
 def test_the_save_key_saves_what_is_open(open_notifications, qtbot):
     page = open_notifications
-    with qtbot.waitActive(page.window(), timeout=2000):
+    with qtbot.waitActive(page.window(), timeout=WAIT_MS):
         page.window().activateWindow()
     page.channel_list.setCurrentRow(5)
     page.length.complete_lists.setChecked(True)
@@ -301,7 +301,7 @@ def test_the_save_key_saves_what_is_open(open_notifications, qtbot):
 def test_a_narrow_page_has_one_field_in_place_of_the_list(large_font, open_notifications, qtbot):
     page = open_notifications
     page.window().resize(800, 600)
-    qtbot.waitUntil(page.channel_choice.isVisible)
+    qtbot.waitUntil(page.channel_choice.isVisible, timeout=WAIT_MS)
     save_ntfy(page)
 
     page.channel_choice.setFocus()
@@ -309,7 +309,7 @@ def test_a_narrow_page_has_one_field_in_place_of_the_list(large_font, open_notif
     entries = [page.channel_choice.itemText(number) for number in range(page.channel_choice.count())]
     was_hidden = page.channel_list.isHidden()
     page.window().resize(1600, 900)
-    qtbot.waitUntil(page.channel_list.isVisible)
+    qtbot.waitUntil(page.channel_list.isVisible, timeout=WAIT_MS)
 
     assert was_hidden
     assert entries == ['Telegram: Off', 'Discord: Off', 'Email: Off', 'ntfy: On', 'XMPP: Off', 'Length of messages']
@@ -336,7 +336,7 @@ def test_no_entry_is_shortened(request, german, font, width, qtbot):
         request.getfixturevalue('large_font')
     page = request.getfixturevalue('open_notifications')
     page.window().resize(width, 700)
-    qtbot.wait(20)
+    let_qt_finish()
     shot(page.window(), f'notifications-german-{width}-{font.replace(" ", "-")}')
 
     assert spoken_entries(page)[:3] == [

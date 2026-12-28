@@ -7,8 +7,8 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt  # noqa: E402
-from PySide6.QtGui import QAction, QColor, QImage, QPalette  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QImage, QPainter, QPalette, QRegion  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractItemView,
     QCheckBox,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QSpinBox,
     QStyle,
     QStyleOptionButton,
+    QStyleOptionViewItem,
     QTabBar,
     QToolButton,
     QTreeWidget,
@@ -41,8 +42,9 @@ from moodle_dl.gui.theme import (  # noqa: E402
     Colors,
     build_style_sheet,
     high_contrast_colors,
+    icon_size,
 )
-from moodle_dl.gui.widgets.channel_list import _LOOK_OF_A_STATE, ChannelEntry, ChannelList  # noqa: E402
+from moodle_dl.gui.widgets.channel_list import _ENTRY_ROLE, _LOOK_OF_A_STATE, ChannelEntry, ChannelList  # noqa: E402
 from moodle_dl.gui.widgets.file_table import FileRow, FileTable, FileTableModel, _Room  # noqa: E402
 from moodle_dl.gui.widgets.forms import button, lines_field  # noqa: E402
 from moodle_dl.gui.widgets.message import Message  # noqa: E402
@@ -50,7 +52,7 @@ from moodle_dl.gui.widgets.side_navigation import SideNavigation  # noqa: E402
 from moodle_dl.notifications import ChannelState  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.contrast import contrast  # noqa: E402
-from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, open_every_page, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -155,16 +157,31 @@ def colors_of(image: QImage) -> Counter:
     return Counter({f'#{pixel & 0xFFFFFF:06x}': number for pixel, number in Counter(pixels).items()})
 
 
-def drawn_contrast(widget: QWidget, area: QRect | None = None) -> float:
-    "The contrast between the ground, the most frequent colour of the picture, and the colour that differs most."
+# The lines of small letters are thinner than a pixel, so every system smooths them in another way. In an enlarged
+# picture the letters of each font are areas in the colour that the program has chosen.
+ENLARGED = 4
+
+
+def drawn_colors(widget: QWidget, area: QRect | None = None) -> list[str]:
+    "Each colour that fills an area, the most frequent one first. The mixed colours of smooth edges are left out."
     # A picture of the widget alone would have no ground where the widget is transparent.
     window = widget.window()
     area = area or widget.rect()
-    image = window.grab(QRect(widget.mapTo(window, area.topLeft()), area.size())).toImage()
-    pixels = colors_of(image)
-    ground = pixels.most_common(1)[0][0]
-    # Thin letters reach their full colour only in single pixels.
-    return max(contrast(ground, color) for color in pixels)
+    picture = QImage(area.size() * ENLARGED, QImage.Format.Format_RGB32)
+    painter = QPainter(picture)
+    painter.scale(ENLARGED, ENLARGED)
+    window.render(painter, QPoint(), QRegion(QRect(widget.mapTo(window, area.topLeft()), area.size())))
+    painter.end()
+    return [color for color, pixels in colors_of(picture).most_common() if pixels >= ENLARGED**2]
+
+
+def drawn_contrast(widget: QWidget, area: QRect | None = None) -> float:
+    """
+    Between the ground and the colour that differs most. Only a picture tells whether a text can be read: no widget
+    knows which rule of the style sheet applies while the mouse is over it, or what is painted behind its text.
+    """
+    ground, *others = drawn_colors(widget, area)
+    return max((contrast(ground, color) for color in others), default=1)
 
 
 @pytest.fixture(params=THEMES)
@@ -203,7 +220,7 @@ def test_every_file_can_be_read_in_every_state(qtbot, every_theme, width):
     table.show_model(model)
     table.show()
     table.setFocus()
-    qtbot.wait(20)
+    let_qt_finish()
     lines_of_the_name = {_Room.ALL_COLUMNS: 1, _Room.TWO_LINES: 2, _Room.THREE_LINES: 3}
     too_low = {}
     for row, file_row in enumerate(FILE_ROWS):
@@ -272,7 +289,7 @@ def test_press_on_a_button_with_the_focus_can_be_seen(shown_in_a_page, every_the
 def test_every_page_can_be_read_in_every_theme(window_with_courses, qtbot, every_theme):
     too_low = {}
     for name in open_every_page(window_with_courses, qtbot):
-        qtbot.wait(20)
+        let_qt_finish()
         shot(window_with_courses, f'{name}-{every_theme.replace(" ", "-")}')
         for widget in window_with_courses.findChildren(QWidget):
             is_text = isinstance(widget, (QLabel, QCheckBox, QRadioButton, QToolButton, QPushButton))
@@ -289,15 +306,22 @@ def test_every_tab_channel_and_menu_entry_can_be_read(window_with_courses, qtbot
     main_window.act_notifications.trigger()
     menu = QMenu(main_window)
     menu.addAction('Skip this time')
-    qtbot.wait(20)
+    let_qt_finish()
     channels = main_window.notifications_page.channel_list
     channels.setFocus()
-    measured = {
-        f'channel {row}': drawn_contrast(channels.viewport(), channels.visualRect(channels.model().index(row, 0)))
-        for row in range(channels.count())
-    }
+    measured = {}
+    # Parts with letters and without icons and round corners, which can hide that the text can not be read
+    letters = 2 * icon_size()
+    for row in range(channels.count()):
+        entry = channels.visualRect(channels.model().index(row, 0)).adjusted(10, 5, -10, -5)
+        name = entry.adjusted(letters, 0, -letters, 0)
+        name.setWidth(letters)
+        measured[f'name of channel {row}'] = drawn_contrast(channels.viewport(), name)
+        if channels.item(row).data(_ENTRY_ROLE).state is not None:
+            state = entry.adjusted(entry.width() - icon_size(), 0, 0, 0)
+            measured[f'state of channel {row}'] = drawn_contrast(channels.viewport(), state)
     main_window.act_config.trigger()
-    qtbot.wait(20)
+    let_qt_finish()
     tab_bar = main_window.config_page.tabs.tabBar()
     measured |= {f'tab {number}': drawn_contrast(tab_bar, tab_bar.tabRect(number)) for number in range(tab_bar.count())}
     tab_bar.setFocus()
@@ -306,23 +330,18 @@ def test_every_tab_channel_and_menu_entry_can_be_read(window_with_courses, qtbot
     choice = main_window.settings_page.findChild(QComboBox, 'language')
     choice.showPopup()
     entries = choice.view()
-    measured['chosen language'] = drawn_contrast(entries.viewport(), entries.visualRect(entries.currentIndex()))
+    measured['chosen language'] = drawn_contrast(
+        entries.viewport(), entries.visualRect(entries.currentIndex()).adjusted(6, 4, -6, -4)
+    )
     choice.hidePopup()
     menu.popup(main_window.pos())
     menu.setActiveAction(menu.actions()[0])
-    measured['menu entry below the mouse'] = drawn_contrast(menu, menu.actionGeometry(menu.actions()[0]))
+    measured['menu entry below the mouse'] = drawn_contrast(
+        menu, menu.actionGeometry(menu.actions()[0]).adjusted(6, 4, -6, -4)
+    )
     menu.close()
 
     assert {name: value for name, value in measured.items() if value < 4.5} == {}
-
-
-def edge_contrast(widget: QWidget, area: QRect) -> float:
-    "Between the left edge of the area and what is outside of it."
-    window = widget.window()
-    middle = widget.mapTo(window, QPoint(area.left(), area.center().y()))
-    image = window.grab(QRect(middle - QPoint(3, 0), QSize(6, 1))).toImage()
-    outside, *edge = (image.pixelColor(x, 0).name() for x in range(6))
-    return max(contrast(outside, color) for color in edge)
 
 
 @pytest.fixture
@@ -337,7 +356,7 @@ def shown_in_a_page(qtbot):
         qtbot.addWidget(page)
         pages.append(page)
         page.show()
-        with qtbot.waitActive(page, timeout=2000):
+        with qtbot.waitActive(page, timeout=WAIT_MS):
             page.activateWindow()
         page.findChild(QLineEdit, 'other').setFocus()
         return widget
@@ -368,7 +387,9 @@ def test_the_edge_of_a_control_can_be_seen(shown_in_a_page, every_theme, kind):
         option.initFrom(widget)
         area = widget.style().subElementRect(parts[kind], option, widget)
 
-    assert edge_contrast(widget, area) >= 3
+    # Only the edge and some of the page around it: the text and the arrows of the control are further inside.
+    around_the_left_edge = QRect(area.left() - 6, area.top(), 10, area.height())
+    assert drawn_contrast(widget, around_the_left_edge) >= 3
 
 
 def test_placeholders_and_messages_can_be_read(shown_in_a_page, every_theme):
@@ -465,8 +486,9 @@ def test_the_focus_can_be_seen(shown_in_a_page, every_theme, kind):
     without_focus = pixels_in_the_focus_color()
     widget.setFocus()
 
-    # At least a line of one pixel around it.
     assert page.focusWidget() is widget
+    # Only the picture tells whether the line around the control is drawn. Every line is at least twice as strong as
+    # this limit, so a system can draw it a little differently.
     assert pixels_in_the_focus_color() - without_focus >= area.width() + area.height()
 
 
@@ -482,22 +504,21 @@ def test_ticked_files_stand_out_in_the_dialogs(qtbot, every_theme, window_with_c
     ticked, not_ticked = (dialog.tree.topLevelItem(0).child(number) for number in range(2))
     ticked.setCheckState(0, Qt.CheckState.Checked)
     qtbot.waitUntil(dialog.action_btn.isEnabled, timeout=WAIT_MS)
-    pictures = [
-        dialog.tree.viewport().grab(dialog.tree.visualItemRect(item)).toImage() for item in (ticked, not_ticked)
-    ]
 
-    differing = sum(
-        contrast(pictures[0].pixelColor(x, y).name(), pictures[1].pixelColor(x, y).name()) >= 3
-        for x in range(60)
-        for y in range(pictures[0].height())
-    )
+    def fill_of_the_box(item):
+        option = QStyleOptionViewItem()
+        option.initFrom(dialog.tree)
+        option.rect = dialog.tree.visualItemRect(item)
+        option.features = QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+        box = dialog.tree.style().subElementRect(QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, dialog.tree)
+        return drawn_colors(dialog.tree.viewport(), box)[0]
 
     section = dialog.tree.visualRect(dialog.tree.indexFromItem(not_ticked, 1)).adjusted(4, 4, -4, -4)
 
     assert drawn_contrast(dialog.tree.viewport(), section) >= 4.5
     assert dialog._ticked_files() == [course.files[0]]
     assert dialog.action_btn.text() == 'Delete (1)'
-    assert differing > 100
+    assert contrast(fill_of_the_box(ticked), fill_of_the_box(not_ticked)) >= 3
 
 
 def test_every_kind_of_a_widget_is_in_the_style_sheet_and_used(qapp):

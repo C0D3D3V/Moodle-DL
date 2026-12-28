@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 
 from tests.fake_moodle import resource_module, section
@@ -7,15 +8,23 @@ PDF = b'%PDF-1.4 gui test\n'
 WAIT_MS = 30_000
 
 
-def shot(widget, name: str) -> None:
-    from PySide6.QtWidgets import QApplication
+def let_qt_finish() -> None:
+    "Qt handles all events that wait, for example those that lay out a page, and the events that follow from them."
+    from PySide6.QtCore import QAbstractEventDispatcher, QCoreApplication, QEvent, QEventLoop
 
+    dispatcher = QAbstractEventDispatcher.instance()
+    deadline = time.monotonic() + WAIT_MS / 1000
+    while dispatcher.processEvents(QEventLoop.ProcessEventsFlag.AllEvents):
+        assert time.monotonic() < deadline, 'The events never end'
+    # processEvents() leaves out what waits for its deletion.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def shot(widget, name: str) -> None:
     target = os.environ.get('MOODLE_DL_UI_SHOTS')
     if target:
         Path(target).mkdir(parents=True, exist_ok=True)
-        # The layout moves widgets only when it handles its events.
-        for _ in range(5):
-            QApplication.processEvents()
+        let_qt_finish()
         widget.grab().save(str(Path(target) / f'{name}.png'))
 
 
