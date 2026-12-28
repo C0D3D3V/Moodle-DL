@@ -8,7 +8,15 @@ import urllib.parse as urlparse
 from moodle_dl.moodle.html_addresses import decode_address, find_addresses
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
-from moodle_dl.types import VIEW_LOGGING_MODS, Course, File, MoodleURL, UnreadPart
+from moodle_dl.types import (
+    SECTION_ID_OFF_COURSE_PAGE,
+    SECTION_NAME_OFF_COURSE_PAGE,
+    VIEW_LOGGING_MODS,
+    Course,
+    File,
+    MoodleURL,
+    UnreadPart,
+)
 
 
 class ResultBuilder:
@@ -122,16 +130,16 @@ class ResultBuilder:
         files = []
         for mod_name, mod_modules in fetched_mods.items():
             location = {
-                'section_id': -1,
-                'section_name': f"{self.get_mod_plural_name(mod_name)} not on main page",
+                'section_id': SECTION_ID_OFF_COURSE_PAGE,
+                'section_name': SECTION_NAME_OFF_COURSE_PAGE.format(self.get_mod_plural_name(mod_name)),
             }
 
-            for _, module in mod_modules.items():
+            for module_id, module in mod_modules.items():
                 if 'on_main_page' in module:
                     continue
                 location.update(
                     {
-                        'module_id': module.get('id', 0),
+                        'module_id': module_id,
                         'module_name': module.get('name', ''),
                         'module_modname': mod_name,
                     }
@@ -423,9 +431,8 @@ class ResultBuilder:
 
     @staticmethod
     def _get_unread_parts(fetched_mods: dict[str, dict]) -> list[UnreadPart]:
-        "Call it after the files were built, because the id depends on where the module was found."
         return [
-            UnreadPart(mod_name, module_id if 'on_main_page' in module else module.get('id', 0), contains)
+            UnreadPart(mod_name, module_id, contains)
             for mod_name, modules in fetched_mods.items()
             for module_id, module in modules.items()
             for contains in module.get('unread_parts', [])

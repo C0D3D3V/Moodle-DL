@@ -1,7 +1,7 @@
 """Which posts of forums the archive has, and up to which time it knows a discussion."""
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Hashable, Iterable, Mapping
 from urllib.parse import parse_qs, urlsplit
 
 from moodle_dl.types import File
@@ -25,13 +25,13 @@ class SavedPosts:
         @param noted_files: Files that will be saved later, see pending_files.py
         """
         self._post_ids = set()
-        self._time_of_last_reading: dict[int, int] = {}
+        self._time_of_last_reading: dict[tuple[str, int], int] = {}
         self._time_of_discussion: dict[int, int] = {}
         # Up to version 2.3.11, and for Moodle before 3.7 also later, no address that names the discussion was stored.
-        self._time_of_unknown_discussions: dict[int, int] = {}
+        self._time_of_unknown_discussions: dict[tuple[str, int], int] = {}
         for file in saved_texts:
             self._add(file)
-            _raise_time(self._time_of_last_reading, file.module_id, _get_known_time(file))
+            _raise_time(self._time_of_last_reading, file.activity_key, _get_known_time(file))
         for file in noted_files:
             if file.module_modname == 'forum' and file.content_type == 'description':
                 self._add(file)
@@ -43,26 +43,34 @@ class SavedPosts:
         self._post_ids.add(parse_post_id(file.content_filename))
         discussion_id = _parse_discussion_id(file.content_fileurl)
         if discussion_id is None:
-            _raise_time(self._time_of_unknown_discussions, file.module_id, _get_known_time(file))
+            _raise_time(self._time_of_unknown_discussions, file.activity_key, _get_known_time(file))
         else:
             _raise_time(self._time_of_discussion, discussion_id, _get_known_time(file))
 
     def has_all(self, post_ids: Collection[int]) -> bool:
         return self._post_ids.issuperset(post_ids)
 
-    def get_time_of_last_reading(self, module_id: int) -> int:
+    def get_time_of_last_reading(self, module_id: int, forum_id: int) -> int:
         """
         Unlike MoodleMod.get_last_timestamp(), it is never the future start of a scheduled discussion.
+        @param forum_id: The instance id, which entries can have instead of the course module id
         @return: Unix seconds. A sync that saved something has read the list of discussions at about this time or later.
         """
-        return self._time_of_last_reading.get(module_id, 0)
+        return _get_time_of_forum(self._time_of_last_reading, module_id, forum_id)
 
-    def get_known_time_of_discussion(self, module_id: int, discussion_id: int) -> int:
+    def get_known_time_of_discussion(self, module_id: int, forum_id: int, discussion_id: int) -> int:
         "@return: Unix seconds. The archive has the posts of the discussion up to this time, 0 if it has none."
-        return max(self._time_of_discussion.get(discussion_id, 0), self._time_of_unknown_discussions.get(module_id, 0))
+        return max(
+            self._time_of_discussion.get(discussion_id, 0),
+            _get_time_of_forum(self._time_of_unknown_discussions, module_id, forum_id),
+        )
 
 
-def _raise_time(times: dict[int, int], key: int, time: int) -> None:
+def _get_time_of_forum(times: Mapping[tuple[str, int], int], module_id: int, forum_id: int) -> int:
+    return max(times.get(('module', module_id), 0), times.get(('instance', forum_id), 0))
+
+
+def _raise_time(times: dict[Hashable, int], key: Hashable, time: int) -> None:
     times[key] = max(times.get(key, 0), time)
 
 

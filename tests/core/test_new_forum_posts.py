@@ -705,21 +705,21 @@ def make_text(post_id, written, address='', module_id=601, saved=0):
 def test_discussion_that_moved_to_another_forum_stays_known():
     posts = SavedPosts([make_text(7, 100, 'https://moodle.invalid/mod/forum/discuss.php?d=3#p7')])
 
-    assert posts.get_known_time_of_discussion(602, 3) == 100
+    assert posts.get_known_time_of_discussion(602, 3, 3) == 100
     assert posts.has_all([7])
-    assert posts.get_time_of_last_reading(602) == 0
+    assert posts.get_time_of_last_reading(602, 3) == 0
 
 
 @pytest.mark.parametrize('address', ['', None, 'https://[', 'https://moodle.invalid/mod/forum/discuss.php?d=x'])
 def test_post_of_an_unknown_discussion_counts_for_all_of_its_forum(address):
     posts = SavedPosts([make_text(7, 100, address)])
 
-    assert posts.get_known_time_of_discussion(601, 3) == 100
-    assert posts.get_known_time_of_discussion(602, 3) == 0
+    assert posts.get_known_time_of_discussion(601, 2, 3) == 100
+    assert posts.get_known_time_of_discussion(602, 3, 3) == 0
 
 
 def test_post_with_a_time_in_the_future_is_known_only_until_it_was_saved():
     posts = SavedPosts([make_text(7, 900, 'https://moodle.invalid/mod/forum/discuss.php?d=3#p7', saved=100)])
 
-    assert posts.get_known_time_of_discussion(601, 3) == 100
-    assert posts.get_time_of_last_reading(601) == 100
+    assert posts.get_known_time_of_discussion(601, 2, 3) == 100
+    assert posts.get_time_of_last_reading(601, 2) == 100
