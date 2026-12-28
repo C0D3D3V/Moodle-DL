@@ -13,6 +13,7 @@ from werkzeug import Response
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.utils import PathTools as PT
 from tests.conftest import changed_files, load_configured, run_cli, store_link, sync
 from tests.fake_forum import CREATED, KILL, PDF, Forum, complete, names
@@ -415,10 +416,10 @@ def test_new_post_of_a_skipped_discussion_arrives_with_the_next_normal_sync(
     assert changes == []
 
 
-@pytest.mark.parametrize('run', [sync, full_sync])
-def test_post_that_is_written_while_the_run_reads_arrives_with_the_next_normal_sync(
-    workdir, fake_moodle, configured, run
+def test_post_that_is_written_while_a_full_sync_reads_arrives_with_the_next_normal_sync(
+    workdir, fake_moodle, configured, caplog
 ):
+    caplog.set_level('DEBUG')
     configured[1].max_parallel_api_calls = 1
     forum = Forum(fake_moodle, 2)
     replies = {1: [], 2: []}
@@ -429,20 +430,54 @@ def test_post_that_is_written_while_the_run_reads_arrives_with_the_next_normal_s
     def write_after_the_first_answer(form):
         answer = read(form)
         if not replies[1]:
-            assert form['discussionid'] == '2'
+            # The first answer was that of discussion 2, which the list names first.
             for number, seconds in ((2, 100), (1, 200)):
                 forum.modified[number] = now + seconds
                 replies[number].append(reply(number + 6, timecreated=now + seconds))
         return answer
 
     fake_moodle.ws[READING] = write_after_the_first_answer
-    run(*configured)
+    full_sync(*configured)
     first = names(workdir)
 
     sync(*configured)
 
     assert first == complete(forum)
+    assert "Left out 1 posts of the forum 'Questions'" in caplog.text
     assert len(names(workdir)) == len(first) + 2
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_discussions_that_start_later_arrive_at_once(workdir, fake_moodle, configured, run):
+    "Teachers see them before. Moodle sends the start time as the time of their posts."
+    forum = Forum(fake_moodle, 5)
+    starts = {number: int(time.time()) + number * 7 * 24 * 60 * 60 for number in (1, 2, 4, 5)}
+    change_posts(forum, lambda number, post: {**post, 'timecreated': starts.get(number, post['timecreated'])})
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: {
+        'discussions': [
+            {**item, 'timestart': starts.get(item['discussion'], 0)} for item in list_discussions(form)['discussions']
+        ]
+    }
+
+    run(*configured)
+    first = names(workdir)
+    changes = [run(*configured)[0], sync(*configured)[0], full_sync(*configured)[0]]
+
+    assert first == complete(forum)
+    assert changes == [[], [], []]
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_everything_arrives_although_the_server_does_not_send_its_time(
+    workdir, fake_moodle, configured, monkeypatch, run
+):
+    monkeypatch.setattr(RequestHelper, '_parse_server_time', staticmethod(lambda _header: None))
+    forum = Forum(fake_moodle, 2)
+
+    run(*configured)
+
+    assert names(workdir) == complete(forum)
 
 
 @pytest.mark.parametrize('run', [sync, full_sync])

@@ -158,3 +158,9 @@ A post that was deleted, or that the student can not see (for example in a quest
 post), stays in the list if it has answers. Its `timecreated` is then `null`, `message` is a placeholder text,
 `attachments` is empty, and `author.fullname` and the addresses can be `null` (`exporters/post.php`, deleted reply seen on
 4.5.17). The function before 3.7 sends deleted posts with their time and `deleted: true`.
+
+Times since 3.7: `timecreated` of a post is the start time of its discussion (`timestart` in the list) if that is later
+(`get_start_time()` in `exporters/post.php`, 4.5). Who has `mod/forum:viewhiddentimedposts`, for example a teacher, sees the discussion
+before it starts. `timemodified` of a discussion is the time of its last new post. An edit does not change it (`forum_update_post()` in
+`mod/forum/lib.php`), and neither does the start time. The list is sorted by the start time if that is later
+(`vaults/discussion_list.php`), after pinned and starred discussions.

@@ -17,6 +17,8 @@ class Discussion:
     # Unix seconds
     created: int
     time_modified: int = 0
+    # Since 3.7 its posts have at least this time. Teachers see them before.
+    start_time: int = 0
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,7 @@ class ForumPost:
     time: int
     # Moodle sends a placeholder for a post that was deleted, or that the student can not see yet.
     is_placeholder: bool
+    has_start_time_of_discussion: bool
     # The text and the attachments, in the form that ResultBuilder expects
     files: list[dict]
 
@@ -117,17 +120,6 @@ class ForumMod(MoodleMod):
         )
         return answer, server_time
 
-    @staticmethod
-    def _get_end_of_known_time(newest_listed_time: int, server_time: int | None) -> float:
-        """
-        The next sync asks only for discussions that are newer than the last saved post. So a post that was written
-        after the list was fetched must not be saved: an older one can be missing, if its discussion was read before.
-        A post can be newer than its discussion for other reasons too (an edit, a start time), but not later than now.
-        @param server_time: When Moodle sent the list
-        @return: Posts from this time on are left for the next sync
-        """
-        return max(newest_listed_time + 1, server_time) if server_time is not None else math.inf
-
     async def _fetch_all_discussions(self, forum: dict) -> tuple[list[Discussion], int | None]:
         """
         Raises an exception if an answer is no list of discussions, so a list that is returned is complete.
@@ -152,6 +144,7 @@ class ForumMod(MoodleMod):
                     subject if isinstance(subject, str) else '',
                     _get_int(item, 'created'),
                     max(_get_int(item, 'timemodified'), _get_int(item, 'modified')),
+                    _get_int(item, 'timestart'),
                 )
             # Moodle names a discussion that the student can not see only here, so a page in between can be empty.
             hidden_ids.update(str(warning.get('itemid')) for warning in get_objects(answer, 'warnings'))
@@ -181,9 +174,18 @@ class ForumMod(MoodleMod):
 
         times_with_new_posts = [time for time in times_of_skipped_discussions if time > time_of_last_saved_post]
         newest_listed_time = max((discussion.time_modified for discussion in discussions), default=0)
-        # The new post of a skipped discussion must not be older than the last saved one either.
-        end_time = min([self._get_end_of_known_time(newest_listed_time, server_time), *times_with_new_posts])
-        listed_posts = [post for post in posts if not post.is_placeholder and post.time < end_time]
+        # The next sync asks only for discussions that are newer than the last saved post. So nothing is saved that is
+        # as new as a skipped discussion with new posts, or that was written after the list was fetched: an older post
+        # can be missing, if its discussion was read before.
+        time_of_list = math.inf if server_time is None else max(newest_listed_time + 1, server_time)
+        end_time = min([time_of_list, *times_with_new_posts])
+        # The next sync may not ask for a post with a start time, because its discussion can be much older.
+        listed_posts = [
+            post
+            for post in posts
+            if not post.is_placeholder and (post.time < end_time or post.has_start_time_of_discussion)
+        ]
+        logging.debug('Left out %d posts of the forum %r', len(posts) - len(listed_posts), forum.get('name', ''))
         if len(listed_posts) < len(posts) or times_of_skipped_discussions:
             # Another file with the same name must not replace one that is not listed.
             self.add_unread_part(forum, lambda _file: True)
@@ -241,13 +243,9 @@ class ForumMod(MoodleMod):
         page_num = 0
         last_timestamp = self.get_last_timestamp(forum.get('_cmid', 0))
         latest_discussions = []
-        newest_listed_time = 0
-        first_server_time = None
         done = False
         while not done:
-            discussions_result, server_time = await self._fetch_page_of_discussions(forum, page_num)
-            if page_num == 0:
-                first_server_time = server_time
+            discussions_result, _ = await self._fetch_page_of_discussions(forum, page_num)
             discussions = discussions_result.get('discussions', [])
 
             if len(discussions) == 0:
@@ -259,7 +257,6 @@ class ForumMod(MoodleMod):
                 if discussion.get('modified', 0) > time_modified:
                     time_modified = discussion.get('modified', 0)
 
-                newest_listed_time = max(newest_listed_time, time_modified)
                 if last_timestamp < time_modified:
                     latest_discussions.append(
                         {
@@ -279,10 +276,7 @@ class ForumMod(MoodleMod):
             'discussion',
             {'collect_id': 'discussion_id', 'collect_name': 'subject'},
         )
-        end_time = self._get_end_of_known_time(newest_listed_time, first_server_time)
-        forum['files'] += [
-            file for post in posts if not post.is_placeholder and post.time < end_time for file in post.files
-        ]
+        forum['files'] += [file for post in posts if not post.is_placeholder for file in post.files]
 
     async def fetch_posts(self, discussion: Discussion) -> list[ForumPost]:
         result = []
@@ -349,7 +343,10 @@ class ForumMod(MoodleMod):
 
             # A placeholder has no time. Before 3.7, hidden posts are left out, and deleted ones have a time and a mark.
             is_placeholder = post_modified == 0 or bool(post.get('deleted'))
-            result.append(ForumPost(post.get('id', 0), post_modified, is_placeholder, [post_text, *post_files]))
+            has_start_time = post_modified == discussion.start_time
+            result.append(
+                ForumPost(post.get('id', 0), post_modified, is_placeholder, has_start_time, [post_text, *post_files])
+            )
 
         return result
 
