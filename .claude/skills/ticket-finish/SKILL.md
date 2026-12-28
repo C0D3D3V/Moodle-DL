@@ -70,8 +70,9 @@ Check with `git diff main...HEAD --stat` and the ticket:
   With `--orchestrated` leave STATUS.md to the orchestrator.
 - **Public docs:** `docs/coverage.md` and `docs/gaps.md` when a content kind or a gap moved,
   `docs/roadmap.md` and the numbers in ROADMAP.md (measured or estimated, docs/agents.md "Reporting progress
-  honestly"), user docs under `docs/user/` when behaviour or options changed, `docs/decisions.md` for a
-  behaviour decision.
+  honestly"), user docs under `docs/user/` when behaviour or options changed, the document of its
+  topic for a choice about how something works. A new entry in `docs/decisions.md` is the exception and has at most
+  five sentences (docs/agents.md section 6).
 - **GUI strings:** new `tr()` strings are in the `.ts` catalogs and the gate's translation check passes.
 - **Comments in the diff** follow docs/code-guidelines.md section 4: no history, no ticket numbers.
 - **log/devlog.md:** one entry: what landed, what is open, which branch. With `--orchestrated` put the

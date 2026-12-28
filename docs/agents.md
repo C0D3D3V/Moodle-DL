@@ -96,7 +96,9 @@ Don't block on choices you can make yourself:
 
 - **Behaviour.** Match what the Moodle web interface and the Moodle app show the student: the same
   names, the same order, the same grouping. If that is not decidable, choose what most students would
-  expect, make it configurable if reasonable, and record the choice in [decisions.md](decisions.md).
+  expect, make it configurable if reasonable, and describe it in the document of its topic.
+  [decisions.md](decisions.md) gets an entry only for a rejected way that somebody would otherwise build again, in at most five sentences.
+  That file goes away in the long run.
 - **Compatibility.** Support every Moodle version the tool supports today. Check `MOD_MIN_VERSION` style
   guards against the version a web service function was introduced in (the function's `db/services.php`
   and its upgrade notes).

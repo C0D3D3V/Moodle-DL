@@ -103,7 +103,7 @@ Project skills live in `.claude/skills/`:
 | `moodle-check` | check against a real local Moodle: start, browser login, compare with a sync, record responses |
 | `worktree` | one worktree per ticket with its own `.venv`; `plan/`, `log/`, `reference/` linked |
 | `plan-check` | plan, ticket states, branches and progress docs agree with each other and the code |
-| `record-answer` | a maintainer answer goes into the ticket, STATUS.md and decisions, nowhere twice |
+| `record-answer` | a maintainer answer goes into the ticket, STATUS.md and the document of its topic, nowhere twice |
 
 ## Parallel agents
 

@@ -49,7 +49,7 @@ run in one process. Ctrl+C stops the gates and shows what each of them has print
 The script is close to CI, but not the same: CI uses one worker per core and runs the tests on more systems. CI
 (`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14) and Windows,
 and the GUI tests on both systems, and uploads the GUI screenshots as artifacts. macOS runs all tests only
-after a push of `main`, so a failure there shows up after the merge and is fixed like any red run of `main`.
+after a push of `main`, because its jobs can wait very long for a runner. A failure there shows up after the merge and is fixed like any red run of `main`.
 The tests, ruff and the translation check run in CI for every pull request and for every push of `main`. A push of
 a branch without a pull request starts none of them, and neither does a pull request with a merge conflict.
 
@@ -64,6 +64,9 @@ uv lock --upgrade-package aiohttp     # update one package, or `uv lock --upgrad
 in `scripts/ci.py`. CI runs it once a week and whenever `uv.lock` or `pyproject.toml` changes
 (`.github/workflows/audit.yml`). When an advisory affects a direct dependency, also raise its lower bound in
 `pyproject.toml`: people who install with pip never see `uv.lock`.
+
+When a dependency we need drops a Python version and leaves vulnerabilities unfixed there, we drop that version too. `uv.lock` has no markers that
+keep old, vulnerable packages for an old Python. pip on an older Python installs the last release that supports it.
 
 ## 4. Faster loops
 
@@ -120,6 +123,7 @@ There are two sets of catalogs, because the core works without Qt.
 `ConfigHelper.get_language()`, the catalog from `moodle_dl.language.load_translations()`. After a change run
 `uv run python scripts/core_translations.py --update`, translate the empty entries in `moodle_dl/locale/<lang>/LC_MESSAGES/moodle_dl.po` (with
 Poedit or by hand), run it again and commit `.po` and `.mo`. Without `--update`, the script only checks, as in CI.
+The maintainer chose the texts of the notifications.
 
 **Strings of the GUI** go through `self.tr(...)`. After changing them run `uv run python scripts/update_translations.py`,
 translate the new entries in `moodle_dl/gui/i18n/moodledl_<lang>.ts` and commit `.ts` and `.qm`.
