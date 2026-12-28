@@ -65,7 +65,7 @@ class KnownDiscussion:
 
     @classmethod
     def from_note(cls, note: list) -> 'KnownDiscussion':
-        "Raises TypeError or ValueError if the note is damaged."
+        "Raises TypeError, ValueError or OverflowError if the note is damaged."
         includes_posts_until, post_ids = note
         return cls(int(includes_posts_until), [int(post_id) for post_id in post_ids])
 
@@ -112,7 +112,7 @@ def _parse_note(note: dict) -> dict[int, KnownDiscussion]:
     for discussion_id, note_of_discussion in note.items():
         try:
             known_discussions[int(discussion_id)] = KnownDiscussion.from_note(note_of_discussion)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             logging.debug('Ignored a damaged note about the discussion %r', discussion_id)
     return known_discussions
 
@@ -222,7 +222,8 @@ class ForumMod(MoodleMod):
     ) -> AsyncIterator[PageOfDiscussions]:
         """
         Ends after a page with nothing new. A discussion is listed again if somebody writes while the pages are read.
-        Raises an exception if an answer is no list of discussions, so the pages are complete if there is none.
+        Raises an exception if an answer is no list of discussions, so the pages are complete if there is none,
+        apart from one case: the list also ends if as many discussions as a page has get new posts between two pages.
         """
         listed_ids = set()
         hidden_ids = set()
@@ -263,12 +264,12 @@ class ForumMod(MoodleMod):
 
         times_with_new_posts = [time for time in times_of_skipped_discussions if time > time_of_last_saved_post]
         newest_listed_time = max((discussion.time_modified for discussion in discussions), default=0)
-        # The next sync asks only for discussions that are newer than the last saved post. So nothing is saved that is
-        # as new as a skipped discussion with new posts, or that was written after the list was fetched: an older post
-        # can be missing, if its discussion was read before.
+        # The next normal sync finds missing posts only on the first pages of the list. So nothing is saved that is as
+        # new as a skipped discussion with new posts, or that was written after the list was fetched: an older post can
+        # be missing, if its discussion was read before.
         time_of_list = math.inf if server_time is None else max(newest_listed_time + 1, server_time)
         end_time = min([time_of_list, *times_with_new_posts])
-        # The next sync may not ask for a post with a start time, because its discussion can be much older.
+        # The discussion of a post with a start time can be much older, and then the next sync may not find it.
         listed_posts = [
             post
             for post in posts
@@ -333,17 +334,21 @@ class ForumMod(MoodleMod):
         "Adds the posts of new and changed discussions to the forum dict, and those that the archive lacks"
         module_id = forum.get('_cmid', 0)
         known_discussions = _parse_note(await self.remembered_answers.load_note(module_id, NAME_OF_NOTE))
-        newest_discussions, other_discussions = await self._find_discussions_to_read(forum, known_discussions)
+        try:
+            newest_discussions, other_discussions = await self._find_discussions_to_read(forum, known_discussions)
+        except MalformedAnswerError as err:
+            logging.warning('The forum %r is left for the next sync: %s', forum.get('name', ''), describe_error(err))
+            return
 
         posts_of_newest = await self._load_posts(newest_discussions, self.fetch_posts)
         # The next sync finds them again, so a broken one does not have to end this run.
         posts_of_others = await self._load_posts(other_discussions, partial(self._fetch_posts_unless_broken, forum))
         await self._remember_discussions(forum, posts_of_newest + posts_of_others, known_discussions)
 
-        time_of_last_saved_post = self.get_last_timestamp(module_id)
+        time_of_last_reading = self.saved_posts.get_time_of_last_reading(module_id)
         for discussion, posts in posts_of_newest + posts_of_others:
             # Of an old discussion only what is missing: a saved post can have another name on Moodle by now.
-            is_newer = discussion.time_modified > time_of_last_saved_post
+            is_newer = discussion.time_modified > time_of_last_reading
             forum['files'] += [
                 file
                 for post in posts or []
@@ -360,14 +365,13 @@ class ForumMod(MoodleMod):
         @return: Those at the top, before the first old one, and all others
         """
         module_id = forum.get('_cmid', 0)
-        time_of_last_saved_post = self.get_last_timestamp(module_id)
         time_of_last_reading = self.saved_posts.get_time_of_last_reading(module_id)
         newest, others = [], []
         is_at_top = True
         async for page in self._iterate_pages_of_discussions(forum, DISCUSSIONS_PER_PAGE):
             is_end = not page.is_full
             for discussion in page.new_discussions:
-                is_newer = discussion.time_modified > time_of_last_saved_post
+                is_newer = discussion.time_modified > time_of_last_reading
                 is_at_top = is_at_top and is_newer
                 if is_at_top:
                     newest.append(discussion)
@@ -386,7 +390,8 @@ class ForumMod(MoodleMod):
         if known is not None:
             is_included = discussion.time_of_last_post <= known.includes_posts_until
             return not (is_included and self.saved_posts.has_all(known.post_ids))
-        return discussion.time_of_last_post > self.saved_posts.get_known_time_of_discussion(
+        # Its place, because a student sees a scheduled discussion later than it was written
+        return discussion.place_in_list > self.saved_posts.get_known_time_of_discussion(
             module_id, discussion.discussion_id
         )
 
@@ -481,9 +486,8 @@ class ForumMod(MoodleMod):
             post_url = (post.get('urls') or {}).get('view') or ''
             if self.version < 2019052000:  # 3.7
                 # It does not send the address, but SavedPosts finds the discussion of a post by it.
-                post_url = (
-                    f"{self.client.url_base}mod/forum/discuss.php?d={discussion.discussion_id}#p{post.get('id', 0)}"
-                )
+                site = self.client.moodle_url.url_for_links
+                post_url = f"{site}mod/forum/discuss.php?d={discussion.discussion_id}#p{post.get('id', 0)}"
 
             post_text = {
                 'filename': post_filename,

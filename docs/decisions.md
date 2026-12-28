@@ -40,8 +40,7 @@ Limits. All of these are found only on the pages that are read anyway, usually t
 - a post that was written during a run in which ten other discussions got newer posts;
 - a scheduled discussion before Moodle 3.7, if that sorts the list only by the last post (not checked, there is no source here).
 
-If the note is lost, or the archive is from an older version, some requests are made once more, and a teacher can miss a reply that
-was written in a scheduled discussion between the reading and the saving. If the clock of the computer was far behind when the archive was
+If the note is lost, or the archive is from an older version, some requests are made once more. If the clock of the computer was far behind when the archive was
 made, each sync reads more pages until a new post is saved.
 
 Rejected: sorting the list otherwise (every order of Moodle begins with the pinned ones), only skipping pinned discussions (it
@@ -127,8 +126,9 @@ an old version. Submissions and lessons are left out, because reading them again
 
 A broken discussion is skipped if Moodle still answers for the forum. If it does not, the run ends before anything is saved.
 A normal sync reads the list only until it finds what it knows. So if the skipped one has new posts, no post of this forum
-is saved that is as new or newer (with one exception, see below), and the next normal sync asks for all of them. A discussion
-that stays broken holds the newer posts of its forum back in every run, because the normal sync ends at it too.
+is saved that is as new or newer (with one exception, see below), and the next normal sync asks for all of them. If the
+discussion stays broken, a normal sync ends at it when it is at the top of the list, and so the newer posts of its forum are
+held back in every run. Below an old pinned discussion it is skipped, and the newer posts are saved.
 
 A full sync can read for minutes, and somebody can write in a discussion that it has already read. So it also leaves out
 posts that were written after Moodle sent the list of discussions: those that are newer than the `Date` of the first page and

@@ -85,6 +85,22 @@ def hide(site, number):
     return show
 
 
+def edit(site, number, edited):
+    list_discussions, read = site.ws[LISTING], site.ws[READING]
+    site.ws[LISTING] = lambda form: {
+        'discussions': [
+            {**item, 'modified': edited} if item['discussion'] == number else item
+            for item in list_discussions(form)['discussions']
+        ]
+    }
+    site.ws[READING] = lambda form: {
+        'posts': [
+            {**post, 'message': post['message'] + ' edited'} if post['id'] == number else post
+            for post in read(form)['posts']
+        ]
+    }
+
+
 def fail(site, number):
     "@return: The function that lets Moodle send the discussion again"
     read = site.ws[READING]
@@ -512,6 +528,73 @@ def test_new_posts_arrive_from_a_moodle_before_3_7(fake_moodle, configured, wait
     assert sync_ids(configured) == []
 
 
+def test_password_in_the_address_of_the_moodle_is_not_stored(workdir, fake_moodle):
+    Forum(fake_moodle, 1).answer_like_moodle_3_6()
+    domain = f'ada:geheim123@{fake_moodle.domain}'
+    changes, _ = sync(*load_configured(workdir, fake_moodle, download_forums=True, moodle_domain=domain))
+
+    texts = [file for file in changed_files(changes) if file.content_type == 'description']
+    assert [text.content_fileurl for text in texts] == [f'{fake_moodle.base_url}mod/forum/discuss.php?d=1#p1']
+
+
+def test_discussion_that_started_after_the_update_arrives_in_an_archive_without_addresses(
+    fake_moodle, configured, wait
+):
+    forum = Forum(fake_moodle, 2)
+    now = int(time.time())
+    forum.add_discussion(3, now, start=now + DAY)
+    forum.add_reply(1, 50, now + 100)
+    wait(200)
+    sync(*configured)
+    execute(configured, 'DROP TABLE remembered_answers;')
+    execute(configured, "UPDATE files SET content_fileurl = '' WHERE content_type = 'description';")
+    wait(2 * DAY)
+
+    assert sync_ids(configured) == [3]
+
+
+def test_edit_arrives_although_a_scheduled_discussion_is_saved(fake_moodle, configured, wait):
+    forum = Forum(fake_moodle, 2)
+    forum.is_teacher = True
+    now = int(time.time())
+    forum.add_discussion(3, now, start=now + 7 * DAY)
+    sync(*configured)
+    wait(DAY)
+    edit(fake_moodle, 2, now + DAY)
+
+    assert sync_ids(configured) == [2]
+
+
+@pytest.mark.parametrize('has_address', [True, False])
+def test_two_skipped_posts_of_one_discussion_arrive_once_from_a_moodle_before_3_7(fake_moodle, configured, has_address):
+    forum = Forum(fake_moodle, 1)
+    forum.answer_like_moodle_3_6()
+    forum.add_reply(1, 50, CREATED + 100)
+    forum.add_reply(1, 51, CREATED + 200)
+    replies = [f'101::601::description::23-11-14 Task 1::[{post_id}] Unknown response to [1]' for post_id in (50, 51)]
+    configured[0].set_property('always_skip_files', replies)
+    first = sync_ids(configured)
+    if not has_address:
+        execute(configured, "UPDATE pending_files SET content = json_set(content, '$.content_fileurl', '');")
+    configured[0].set_property('always_skip_files', [])
+
+    assert first == [1]
+    assert sync_ids(configured) == [50, 51]
+    assert sync_ids(configured) == []
+
+
+def test_damaged_list_of_a_forum_costs_only_this_sync_of_the_forum(fake_moodle, configured, caplog):
+    Forum(fake_moodle, 2)
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = {}
+    first = sync_ids(configured)
+    fake_moodle.ws[LISTING] = list_discussions
+
+    assert first == []
+    assert "The forum 'Questions' is left for the next sync" in caplog.text
+    assert sync_ids(configured) == [1, 2]
+
+
 def test_preview_does_not_make_a_post_known(fake_moodle, configured):
     forum = Forum(fake_moodle, 3)
     show = hide(fake_moodle, 2)
@@ -528,16 +611,7 @@ def test_edited_post_arrives_although_a_preview_saw_it_first(fake_moodle, config
     forum = Forum(fake_moodle, 3)
     forum.pinned = pinned
     sync(*configured)
-    list_discussions, read = fake_moodle.ws[LISTING], fake_moodle.ws[READING]
-    fake_moodle.ws[LISTING] = lambda form: {
-        'discussions': [
-            {**item, 'modified': CREATED + 100} if item['discussion'] == 3 else item
-            for item in list_discussions(form)['discussions']
-        ]
-    }
-    fake_moodle.ws[READING] = lambda form: {
-        'posts': [{**post, 'message': post['message'] + ' edited'} for post in read(form)['posts']]
-    }
+    edit(fake_moodle, 3, CREATED + 100)
 
     assert preview_ids(configured) == [3]
     assert sync_ids(configured) == [3]
@@ -570,7 +644,9 @@ def test_moodle_is_not_asked_for_changes_of_an_activity_with_only_a_note(fake_mo
     assert store.load_times() == {}
 
 
-@pytest.mark.parametrize('note', ['x', '[]', '{"1": 5}', '{"x": [1, [1]]}', '{"2": [null, [1]]}', '{"2": [1, 5]}'])
+@pytest.mark.parametrize(
+    'note', ['x', '[]', '{"1": 5}', '{"x": [1, [1]]}', '{"2": [null, [1]]}', '{"2": [1, 5]}', '{"2": [Infinity, [1]]}']
+)
 def test_damaged_note_about_the_discussions_costs_no_post(fake_moodle, configured, note):
     forum = Forum(fake_moodle, 2)
     sync(*configured)

@@ -11,6 +11,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_comparison import can_be_listed_only_once
 from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file, parse_pluginfile_url
+from moodle_dl.moodle.saved_posts import parse_post_id
 from moodle_dl.types import Course, File, MoodleURL
 
 
@@ -115,6 +116,9 @@ def _identify(file: File) -> tuple:
         # Without the site, because its address can change, and without the folder, because it contains the subject of
         # a discussion.
         return (file.module_id, file.content_type, moodle_file.path)
+    post_id = parse_post_id(file.content_filename) if file.module_modname == 'forum' else None
+    if file.content_type == 'description' and post_id is not None:
+        return (file.module_id, file.content_type, post_id)
     if file.content_type == 'description' and file.content_fileurl:
         return (file.module_id, file.content_type, file.content_fileurl)
     # Several posts can have the same link.

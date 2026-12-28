@@ -68,7 +68,6 @@ def _raise_time(times: dict[int, int], key: int, time: int) -> None:
 
 def _get_known_time(file: File) -> int:
     # The posts of a scheduled discussion have its start as their time, and teachers save them before that.
-    # The reading was a little before the saving, so a post written in between can be taken for a known one.
     # An entry has no time_stamp if it was saved without a download.
     return min(file.content_timemodified, file.time_stamp or file.content_timemodified)
 
