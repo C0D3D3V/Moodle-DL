@@ -4,8 +4,6 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtWidgets import QMessageBox  # noqa: E402
-
 from moodle_dl.database import StateRecorder  # noqa: E402
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from tests.conftest import load_configured, sync  # noqa: E402
@@ -29,7 +27,7 @@ def test_file_that_became_current_while_the_dialog_was_open_stays(qtbot, fake_mo
     qtbot.addWidget(dialog)
     qtbot.waitUntil(lambda: dialog.tree.topLevelItemCount() == 1, timeout=WAIT_MS)
     dialog.tree.topLevelItem(0).child(0).setSelected(True)
-    monkeypatch.setattr(QMessageBox, 'question', lambda *_: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr('moodle_dl.gui.dialogs.old_files_dialog.confirm', lambda *_, **__: True)
     database = StateRecorder(config, opts)
     (entry,) = (file for course in database.get_stored_files() for file in course.files)
 

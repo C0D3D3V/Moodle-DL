@@ -1,25 +1,10 @@
 from enum import Enum, auto
 
-from PySide6.QtCore import (
-    QAbstractTableModel,
-    QEvent,
-    QModelIndex,
-    QRect,
-    QSize,
-    Qt,
-    Signal,
-)
-from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (
-    QApplication,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionButton,
-)
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 
+from moodle_dl.gui.i18n import size_text
 from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.types import Course, TaskState
-from moodle_dl.utils import format_bytes
 
 
 class Phase(Enum):
@@ -27,82 +12,18 @@ class Phase(Enum):
     SCANNING = auto()
     PREVIEW = auto()
     DOWNLOADING = auto()
+    DONE = auto()
 
 
-# ---------------------------------------------------------------------------
-# Delegates
-# ---------------------------------------------------------------------------
-
-
-class SkipButtonDelegate(QStyledItemDelegate):
-    """Draws a 'Skip' push-button in cells where the model returns True for UserRole."""
-
-    clicked = Signal(QModelIndex)
-
-    def paint(self, painter, option, index):
-        skippable = index.data(Qt.ItemDataRole.UserRole)
-        if not skippable:
-            return  # draw nothing for non-skippable rows
-
-        opt = QStyleOptionButton()
-        opt.rect = option.rect.adjusted(4, 2, -4, -2)
-        opt.text = self.tr('Skip')
-        opt.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_Active
-        style = option.widget.style() if option.widget else QApplication.style()
-        style.drawControl(QStyle.ControlElement.CE_PushButton, opt, painter, option.widget)
-
-    def editorEvent(self, event, model, option, index):
-        if event.type() == QEvent.Type.MouseButtonRelease:
-            skippable = index.data(Qt.ItemDataRole.UserRole)
-            if skippable and option.rect.adjusted(4, 2, -4, -2).contains(event.position().toPoint()):
-                self.clicked.emit(index)
-                return True
-        return False
-
-    def sizeHint(self, option, index):
-        return QSize(60, 28)
-
-
-class SelectCheckBoxDelegate(QStyledItemDelegate):
-    """Draws a clickable checkbox for the selection column."""
-
-    toggled = Signal(QModelIndex, bool)
-
-    def paint(self, painter, option, index):
-        state = index.data(Qt.ItemDataRole.CheckStateRole)
-        if state is None:
-            return  # no checkbox for always-skipped rows
-
-        opt = QStyleOptionButton()
-        opt.rect = self._checkbox_rect(option)
-        opt.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_Active
-        if state == Qt.CheckState.Checked:
-            opt.state |= QStyle.StateFlag.State_On
-        else:
-            opt.state |= QStyle.StateFlag.State_Off
-        style = option.widget.style() if option.widget else QApplication.style()
-        style.drawControl(QStyle.ControlElement.CE_CheckBox, opt, painter, option.widget)
-
-    def editorEvent(self, event, model, option, index):
-        if event.type() == QEvent.Type.MouseButtonRelease:
-            current = index.data(Qt.ItemDataRole.CheckStateRole)
-            if current is not None and self._checkbox_rect(option).contains(event.position().toPoint()):
-                new_state = Qt.CheckState.Unchecked if current == Qt.CheckState.Checked else Qt.CheckState.Checked
-                model.setData(index, new_state, Qt.ItemDataRole.CheckStateRole)
-                self.toggled.emit(index, new_state == Qt.CheckState.Checked)
-                return True
-        return False
-
-    def sizeHint(self, option, index):
-        return QSize(32, 28)
-
-    @staticmethod
-    def _checkbox_rect(option):
-        rect = option.rect
-        size = 20
-        x = rect.x() + (rect.width() - size) // 2
-        y = rect.y() + (rect.height() - size) // 2
-        return QRect(x, y, size, size)
+# What a cell of the status column shows besides its text: the icon, the colour and how far a download is.
+STATE_ICON_ROLE = Qt.ItemDataRole.UserRole + 1
+STATE_COLOR_ROLE = Qt.ItemDataRole.UserRole + 2
+PERCENT_ROLE = Qt.ItemDataRole.UserRole + 3
+# The course and the size, shown below the name when there is no room for their columns.
+DETAILS_ROLE = Qt.ItemDataRole.UserRole + 4
+IS_CROSSED_OUT_ROLE = Qt.ItemDataRole.UserRole + 5
+# True if the row has an action of its own: skip a running download, or stop skipping a file.
+HAS_ACTION_ROLE = Qt.ItemDataRole.UserRole + 6
 
 
 # ---------------------------------------------------------------------------
@@ -114,21 +35,29 @@ class PreviewTableModel(QAbstractTableModel):
     """Table model for displaying files pending download in preview."""
 
     COL_SELECT = 0
-    COL_ID = 1
-    COL_FILENAME = 2
-    COL_COURSE = 3
-    COL_SIZE = 4
-    COL_STATUS = 5
-
-    COLUMNS = ['', '#', 'Filename', 'Course', 'Size', 'Status']
+    # The column with the action of a row, see HAS_ACTION_ROLE
+    COL_ACTION = COL_SELECT
+    COL_FILENAME = 1
+    COL_COURSE = 2
+    COL_SIZE = 3
+    COL_STATUS = 4
+    COLUMN_COUNT = 5
 
     def __init__(self) -> None:
         super().__init__()
         # User-facing header labels are translated here so they re-translate via self.tr.
-        self._headers = ['', '#', self.tr('Filename'), self.tr('Course'), self.tr('Size'), self.tr('Status')]
+        self._headers = [self.tr('Skip?'), self.tr('File'), self.tr('Course'), self.tr('Size'), self.tr('State')]
         self._entries = []  # list of (course, file, row_index)
         self._selected = set()  # row indices currently checked
         self._always_skipped_rows = set()  # row indices of always-skipped entries
+
+    def widest_texts(self) -> dict[int, list[str]]:
+        "The texts that decide how wide a column has to be. Columns with a free width are left out."
+        return {
+            self.COL_SELECT: [self._headers[self.COL_SELECT]],
+            self.COL_SIZE: [size_text(1023 * 1024**2), self.tr('unknown size')],
+            self.COL_STATUS: [self.tr('Always skipped'), self.tr('Changed'), self.tr('Moved'), self.tr('New')],
+        }
 
     def set_data(self, courses, always_skip_files) -> None:
         """Populate the model from courses. Filters out deleted files."""
@@ -152,7 +81,7 @@ class PreviewTableModel(QAbstractTableModel):
         return len(self._entries)
 
     def columnCount(self, parent=QModelIndex()) -> int:
-        return len(self.COLUMNS)
+        return self.COLUMN_COUNT
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
@@ -164,59 +93,56 @@ class PreviewTableModel(QAbstractTableModel):
             return None
 
         row = index.row()
-        course, file, row_idx = self._entries[row]
+        course, file, _ = self._entries[row]
         col = index.column()
         is_skipped = row in self._always_skipped_rows
 
-        if role == Qt.ItemDataRole.CheckStateRole:
-            if col == self.COL_SELECT:
-                if is_skipped:
-                    return None  # no checkbox for always-skipped rows
-                return Qt.CheckState.Checked if row in self._selected else Qt.CheckState.Unchecked
-            return None
-
-        if role == Qt.ItemDataRole.DisplayRole:
-            if col == self.COL_ID:
-                return str(row + 1)
-            elif col == self.COL_FILENAME:
-                return file.content_filename
-            elif col == self.COL_COURSE:
-                return course.fullname
-            elif col == self.COL_SIZE:
-                if file.content_filesize > 0:
-                    return format_bytes(file.content_filesize)
-                return '\u2014'
-            elif col == self.COL_STATUS:
-                if is_skipped:
-                    return self.tr('Always Skipped')
-                if file.modified:
-                    return self.tr('Modified')
-                elif file.moved:
-                    return self.tr('Moved')
-                return self.tr('New')
-            return None
-
-        elif role == Qt.ItemDataRole.ForegroundRole:
+        if role == Qt.ItemDataRole.CheckStateRole and col == self.COL_SELECT and not is_skipped:
+            return Qt.CheckState.Checked if row in self._selected else Qt.CheckState.Unchecked
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            return self._text(col, course, file, is_skipped)
+        if role == Qt.ItemDataRole.AccessibleTextRole and col == self.COL_SELECT:
             if is_skipped:
-                return QColor(160, 160, 160)
-            if col == self.COL_STATUS:
-                if file.modified:
-                    return QColor(255, 165, 0)  # orange
-                elif file.moved:
-                    return QColor(0, 100, 200)  # blue
-                return QColor(0, 128, 0)  # green for New
-
-        elif role == Qt.ItemDataRole.FontRole:
-            if is_skipped:
-                font = QFont()
-                font.setStrikeOut(True)
-                return font
-
-        elif role == Qt.ItemDataRole.TextAlignmentRole:
-            if col in (self.COL_ID, self.COL_SIZE):
-                return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-
+                return self.tr('Always skipped. Press Space to download it again.')
+            return self.tr('Skip {}').format(file.content_filename)
+        if role == DETAILS_ROLE:
+            return f'{course.fullname}, {self._text(self.COL_SIZE, course, file, is_skipped)}'
+        if role == IS_CROSSED_OUT_ROLE:
+            return is_skipped
+        if role == HAS_ACTION_ROLE:
+            return is_skipped and col == self.COL_SELECT
+        if role in (STATE_ICON_ROLE, STATE_COLOR_ROLE) and col == self.COL_STATUS:
+            return self._state_look(file, is_skipped)[0 if role == STATE_ICON_ROLE else 1]
+        if role == Qt.ItemDataRole.TextAlignmentRole and col == self.COL_SIZE:
+            return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         return None
+
+    def _text(self, col, course, file, is_skipped) -> str | None:
+        if col == self.COL_FILENAME:
+            return file.content_filename
+        if col == self.COL_COURSE:
+            return course.fullname
+        if col == self.COL_SIZE:
+            return size_text(file.content_filesize) if file.content_filesize > 0 else self.tr('unknown size')
+        if col == self.COL_STATUS:
+            if is_skipped:
+                return self.tr('Always skipped')
+            if file.modified:
+                return self.tr('Changed')
+            if file.moved:
+                return self.tr('Moved')
+            return self.tr('New')
+        return None
+
+    @staticmethod
+    def _state_look(file, is_skipped) -> tuple[str, str]:
+        if is_skipped:
+            return 'ban', 'muted'
+        if file.modified:
+            return 'pencil', 'warning'
+        if file.moved:
+            return 'folder-input', 'info'
+        return 'circle-plus', 'info'
 
     def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
         if role == Qt.ItemDataRole.CheckStateRole and index.column() == self.COL_SELECT:
@@ -306,36 +232,40 @@ class PreviewTableModel(QAbstractTableModel):
 
 
 # ---------------------------------------------------------------------------
-# Download task table model (unchanged from original)
+# Download task table model
 # ---------------------------------------------------------------------------
 
 
 class TaskTableModel(QAbstractTableModel):
     """Table model for displaying download tasks."""
 
-    COL_ID = 0
-    COL_FILENAME = 1
-    COL_COURSE = 2
+    COL_FILENAME = 0
+    COL_COURSE = 1
+    COL_SIZE = 2
     COL_STATUS = 3
-    COL_SIZE = 4
-    COL_PROGRESS = 5
-    COL_SKIP = 6
-
-    COLUMNS = ['#', 'Filename', 'Course', 'Status', 'Size', 'Progress', 'Skip']
+    COL_SKIP = 4
+    COL_ACTION = COL_SKIP
+    COLUMN_COUNT = 5
 
     def __init__(self) -> None:
         super().__init__()
         # User-facing header labels are translated here so they re-translate via self.tr.
-        self._headers = [
-            '#',
-            self.tr('Filename'),
-            self.tr('Course'),
-            self.tr('Status'),
-            self.tr('Size'),
-            self.tr('Progress'),
-            self.tr('Skip'),
-        ]
+        self._headers = [self.tr('File'), self.tr('Course'), self.tr('Size'), self.tr('State'), '']
         self._tasks = []
+
+    def widest_texts(self) -> dict[int, list[str]]:
+        return {
+            self.COL_SIZE: [size_text(1023 * 1024**2), self.tr('unknown size')],
+            self.COL_STATUS: [
+                self.tr('Done'),
+                self.tr('Skipped'),
+                self.tr('Failed'),
+                self.tr('Not available'),
+                self.tr('Downloading'),
+                self.tr('Waiting'),
+            ],
+            self.COL_SKIP: [self.tr('Skip')],
+        }
 
     def set_tasks(self, tasks) -> None:
         """Replace the task list and reset the model."""
@@ -348,14 +278,14 @@ class TaskTableModel(QAbstractTableModel):
         if self._tasks:
             self.dataChanged.emit(
                 self.index(0, 0),
-                self.index(len(self._tasks) - 1, len(self.COLUMNS) - 1),
+                self.index(len(self._tasks) - 1, self.COLUMN_COUNT - 1),
             )
 
     def rowCount(self, parent=QModelIndex()) -> int:
         return len(self._tasks)
 
     def columnCount(self, parent=QModelIndex()) -> int:
-        return len(self.COLUMNS)
+        return self.COLUMN_COUNT
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
@@ -370,56 +300,67 @@ class TaskTableModel(QAbstractTableModel):
         col = index.column()
 
         if role == Qt.ItemDataRole.DisplayRole:
-            if col == self.COL_ID:
-                return str(task.task_id)
-            elif col == self.COL_FILENAME:
-                return task.file.content_filename
-            elif col == self.COL_COURSE:
-                return task.course.fullname
-            elif col == self.COL_STATUS:
-                if task.status.skip_requested:
-                    return self.tr('Skipped')
-                if task.status.state == TaskState.NOT_AVAILABLE:
-                    return self.tr('Not available')
-                return task.status.state.value
-            elif col == self.COL_SIZE:
-                total = task.file.content_filesize + task.status.external_total_size
-                if total > 0:
-                    return format_bytes(total)
-                return '\u2014'
-            elif col == self.COL_PROGRESS:
-                total = task.file.content_filesize + task.status.external_total_size
-                if total > 0:
-                    pct = int(task.status.bytes_downloaded * 100 / total)
-                    return f'{min(pct, 100)}%'
-                if task.status.state == TaskState.FINISHED:
-                    return '100%'
-                return '\u2014'
-            elif col == self.COL_SKIP:
-                if task.status.state == TaskState.STARTED and not task.status.skip_requested:
-                    return self.tr('Skip')
-                return ''
-
-        elif role == Qt.ItemDataRole.UserRole:
-            if col == self.COL_SKIP:
-                return task.status.state == TaskState.STARTED and not task.status.skip_requested
-            return None
-
-        elif role == Qt.ItemDataRole.TextAlignmentRole:
-            if col in (self.COL_ID, self.COL_SIZE, self.COL_PROGRESS):
-                return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-
-        elif role == Qt.ItemDataRole.ForegroundRole:
-            if col == self.COL_STATUS:
-                state = task.status.state
-                if task.status.skip_requested:
-                    return QColor(255, 165, 0)  # orange
-                if state == TaskState.FAILED:
-                    return QColor(255, 0, 0)
-                if state == TaskState.FINISHED:
-                    return QColor(0, 128, 0)
-
+            return self._text(col, task)
+        if role == Qt.ItemDataRole.ToolTipRole:
+            if col == self.COL_STATUS and task.status.state == TaskState.FAILED:
+                return task.status.get_error_text()
+            return self._text(col, task)
+        if role == Qt.ItemDataRole.AccessibleTextRole:
+            percent = self._percent(task)
+            if col == self.COL_STATUS and self._is_running(task) and percent is not None:
+                return f'{self._text(col, task)}, {percent} %'
+            if col == self.COL_SKIP and self._is_running(task):
+                return self.tr('Skip {}').format(task.file.content_filename)
+        if role == DETAILS_ROLE:
+            return f'{task.course.fullname}, {self._text(self.COL_SIZE, task)}'
+        if role in (STATE_ICON_ROLE, STATE_COLOR_ROLE) and col == self.COL_STATUS:
+            return self._state(task)[1 if role == STATE_ICON_ROLE else 2]
+        if role == PERCENT_ROLE and col == self.COL_STATUS and self._is_running(task):
+            return self._percent(task)
+        if role == HAS_ACTION_ROLE:
+            return col == self.COL_SKIP and self._is_running(task)
+        if role == Qt.ItemDataRole.TextAlignmentRole and col == self.COL_SIZE:
+            return Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         return None
+
+    def _text(self, col, task) -> str:
+        if col == self.COL_FILENAME:
+            return task.file.content_filename
+        if col == self.COL_COURSE:
+            return task.course.fullname
+        if col == self.COL_STATUS:
+            return self._state(task)[0]
+        if col == self.COL_SIZE:
+            total = self._total_bytes(task)
+            return size_text(total) if total > 0 else self.tr('unknown size')
+        return self.tr('Skip') if self._is_running(task) else ''
+
+    def _state(self, task) -> tuple[str, str, str]:
+        "The word, the icon and the colour."
+        state = task.status.state
+        if state == TaskState.FINISHED:
+            return self.tr('Done'), 'circle-check', 'success'
+        if task.status.skip_requested:
+            return self.tr('Skipped'), 'skip-forward', 'muted'
+        if state == TaskState.FAILED:
+            return self.tr('Failed'), 'circle-x', 'error'
+        if state == TaskState.NOT_AVAILABLE:
+            return self.tr('Not available'), 'circle-alert', 'warning'
+        if state == TaskState.STARTED:
+            return self.tr('Downloading'), 'download', 'info'
+        return self.tr('Waiting'), 'clock', 'muted'
+
+    @staticmethod
+    def _is_running(task) -> bool:
+        return task.status.state == TaskState.STARTED and not task.status.skip_requested
+
+    @staticmethod
+    def _total_bytes(task) -> int:
+        return task.file.content_filesize + task.status.external_total_size
+
+    def _percent(self, task) -> int | None:
+        total = self._total_bytes(task)
+        return min(100, int(task.status.bytes_downloaded * 100 / total)) if total > 0 else None
 
     def get_task(self, row: int):
         """Return the task at the given row, or None."""

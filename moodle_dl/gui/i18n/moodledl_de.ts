@@ -2,214 +2,259 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="de_DE">
 <context>
+    <name>ChannelPanel</name>
+    <message>
+        <source>Send a test</source>
+        <translation>Test senden</translation>
+    </message>
+    <message>
+        <source>Turn off</source>
+        <translation>Ausschalten</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Saved. You get a message when Moodle-DL finds something new.</source>
+        <translation>Gespeichert. Du bekommst eine Nachricht, wenn Moodle-DL etwas Neues findet.</translation>
+    </message>
+    <message>
+        <source>This channel is off.</source>
+        <translation>Dieser Kanal ist aus.</translation>
+    </message>
+    <message>
+        <source>The test message is sent...</source>
+        <translation>Die Testnachricht wird gesendet...</translation>
+    </message>
+    <message>
+        <source>The test message was sent.</source>
+        <translation>Die Testnachricht wurde gesendet.</translation>
+    </message>
+    <message>
+        <source>The test did not work: {}</source>
+        <translation>Der Test hat nicht geklappt: {}</translation>
+    </message>
+</context>
+<context>
     <name>ConfigPage</name>
     <message>
         <source>Courses</source>
         <translation>Kurse</translation>
     </message>
     <message>
-        <source>Fetch Courses</source>
-        <translation>Kurse abrufen</translation>
-    </message>
-    <message>
-        <source>Select All</source>
-        <translation>Alle auswählen</translation>
-    </message>
-    <message>
-        <source>Deselect All</source>
-        <translation>Auswahl aufheben</translation>
-    </message>
-    <message>
-        <source>Download selected courses</source>
-        <translation>Ausgewählte Kurse herunterladen</translation>
-    </message>
-    <message>
-        <source>Download all except selected</source>
-        <translation>Alle außer den ausgewählten herunterladen</translation>
-    </message>
-    <message>
-        <source>Click &quot;Fetch Courses&quot; to load your course list.</source>
-        <translation>Auf „Kurse abrufen“ klicken, um die Kursliste zu laden.</translation>
-    </message>
-    <message>
-        <source>Filter courses…</source>
-        <translation>Kurse filtern…</translation>
-    </message>
-    <message>
-        <source>Double-click a course to set custom name and options.</source>
-        <translation>Doppelklick auf einen Kurs, um Namen und Optionen festzulegen.</translation>
-    </message>
-    <message>
-        <source>Download Options</source>
-        <translation>Download-Optionen</translation>
-    </message>
-    <message>
-        <source>Download Submissions</source>
-        <translation>Abgaben herunterladen</translation>
-    </message>
-    <message>
-        <source>Download student assignment submissions.</source>
-        <translation>Abgaben von Aufgaben der Studierenden herunterladen.</translation>
-    </message>
-    <message>
-        <source>Download Descriptions</source>
-        <translation>Beschreibungen herunterladen</translation>
-    </message>
-    <message>
-        <source>Download descriptions of activities and sections as Markdown files, with the pictures and files inside.</source>
-        <translation>Beschreibungen von Aktivitäten und Abschnitten als Markdown-Dateien herunterladen, mit den Bildern und Dateien darin.</translation>
-    </message>
-    <message>
-        <source>Download Links in Descriptions</source>
-        <translation>Links in Beschreibungen herunterladen</translation>
-    </message>
-    <message>
-        <source>Download links in descriptions, and the pictures and files of Moodle inside.</source>
-        <translation>Links in Beschreibungen herunterladen, und die Bilder und Dateien von Moodle darin.</translation>
-    </message>
-    <message>
-        <source>Download Databases</source>
-        <translation>Datenbanken herunterladen</translation>
-    </message>
-    <message>
-        <source>Download Moodle database activity entries.</source>
-        <translation>Einträge der Moodle-Datenbank-Aktivität herunterladen.</translation>
-    </message>
-    <message>
-        <source>Download Forums</source>
-        <translation>Foren herunterladen</translation>
-    </message>
-    <message>
-        <source>Download forum posts and attachments.</source>
-        <translation>Forenbeiträge und Anhänge herunterladen.</translation>
-    </message>
-    <message>
-        <source>Download Quizzes</source>
-        <translation>Tests herunterladen</translation>
-    </message>
-    <message>
-        <source>Download quiz attempts and results.</source>
-        <translation>Testversuche und Ergebnisse herunterladen.</translation>
-    </message>
-    <message>
-        <source>Download Lessons</source>
-        <translation>Lektionen herunterladen</translation>
-    </message>
-    <message>
-        <source>Download lesson activity content.</source>
-        <translation>Inhalte der Lektions-Aktivität herunterladen.</translation>
-    </message>
-    <message>
-        <source>Download Workshops</source>
-        <translation>Workshops herunterladen</translation>
-    </message>
-    <message>
-        <source>Download workshop submissions and assessments.</source>
-        <translation>Workshop-Abgaben und -Bewertungen herunterladen.</translation>
-    </message>
-    <message>
-        <source>Download Books</source>
-        <translation>Bücher herunterladen</translation>
-    </message>
-    <message>
-        <source>Download book resource content as HTML.</source>
-        <translation>Inhalte des Buch-Materials als HTML herunterladen.</translation>
-    </message>
-    <message>
-        <source>Download Calendars</source>
-        <translation>Kalender herunterladen</translation>
-    </message>
-    <message>
-        <source>Download course calendar events.</source>
-        <translation>Kalendertermine des Kurses herunterladen.</translation>
-    </message>
-    <message>
-        <source>Download Linked Files</source>
-        <translation>Verlinkte Dateien herunterladen</translation>
-    </message>
-    <message>
-        <source>Download externally linked files referenced in courses.</source>
-        <translation>Extern verlinkte Dateien herunterladen, die in Kursen referenziert werden.</translation>
-    </message>
-    <message>
-        <source>Download Files Requiring Cookie</source>
-        <translation>Dateien herunterladen, die Cookies erfordern</translation>
-    </message>
-    <message>
-        <source>Also download files that require browser cookies for access.</source>
-        <translation>Auch Dateien herunterladen, die für den Zugriff Browser-Cookies benötigen.</translation>
-    </message>
-    <message>
         <source>Teachers see a view, and the activity may count as completed (logged again only after the activity changed)</source>
         <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (erneut nur, wenn sie sich geändert hat)</translation>
     </message>
     <message>
-        <source>Also Download Lesson Pages You Have Not Reached Yet</source>
-        <translation>Auch Lektionsseiten herunterladen, die du noch nicht erreicht hast</translation>
+        <source>Load courses again</source>
+        <translation>Kurse neu laden</translation>
+    </message>
+    <message>
+        <source>Which courses</source>
+        <translation>Welche Kurse</translation>
+    </message>
+    <message>
+        <source>What to download</source>
+        <translation>Was geladen wird</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Find a course</source>
+        <translation>Kurs suchen</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Alle auswählen</translation>
+    </message>
+    <message>
+        <source>Select none</source>
+        <translation>Keine auswählen</translation>
+    </message>
+    <message>
+        <source>Leave it out until I tick it</source>
+        <translation>Auslassen, bis ich ihn ankreuze</translation>
+    </message>
+    <message>
+        <source>Download it too</source>
+        <translation>Ebenfalls herunterladen</translation>
+    </message>
+    <message>
+        <source>When a new course appears in Moodle:</source>
+        <translation>Wenn ein neuer Kurs in Moodle erscheint:</translation>
+    </message>
+    <message>
+        <source>Descriptions</source>
+        <translation>Beschreibungen</translation>
+    </message>
+    <message>
+        <source>Links in descriptions</source>
+        <translation>Links in Beschreibungen</translation>
+    </message>
+    <message>
+        <source>Books</source>
+        <translation>Bücher</translation>
+    </message>
+    <message>
+        <source>Linked files</source>
+        <translation>Verlinkte Dateien</translation>
+    </message>
+    <message>
+        <source>Files that need a cookie</source>
+        <translation>Dateien, die ein Cookie brauchen</translation>
+    </message>
+    <message>
+        <source>Calendars</source>
+        <translation>Kalender</translation>
+    </message>
+    <message>
+        <source>Forums</source>
+        <translation>Foren</translation>
+    </message>
+    <message>
+        <source>Quizzes</source>
+        <translation>Tests</translation>
+    </message>
+    <message>
+        <source>Databases</source>
+        <translation>Datenbanken</translation>
+    </message>
+    <message>
+        <source>Workshops</source>
+        <translation>Workshops</translation>
+    </message>
+    <message>
+        <source>Texts of activities and sections as Markdown files, with their pictures and files.</source>
+        <translation>Texte von Aktivitäten und Abschnitten als Markdown-Dateien, mit ihren Bildern und Dateien.</translation>
+    </message>
+    <message>
+        <source>What the descriptions link to, and the pictures and files of Moodle inside.</source>
+        <translation>Worauf die Beschreibungen verlinken, und die Bilder und Dateien von Moodle darin.</translation>
+    </message>
+    <message>
+        <source>Book pages as HTML.</source>
+        <translation>Buchseiten als HTML.</translation>
+    </message>
+    <message>
+        <source>Files on other websites that a course links to.</source>
+        <translation>Dateien auf anderen Websites, auf die ein Kurs verlinkt.</translation>
+    </message>
+    <message>
+        <source>Files that open only in a logged in browser.</source>
+        <translation>Dateien, die sich nur im angemeldeten Browser öffnen.</translation>
+    </message>
+    <message>
+        <source>Dates of the course calendar.</source>
+        <translation>Termine aus dem Kurskalender.</translation>
+    </message>
+    <message>
+        <source>Posts and attachments.</source>
+        <translation>Beiträge und Anhänge.</translation>
+    </message>
+    <message>
+        <source>Your attempts and results.</source>
+        <translation>Deine Versuche und Ergebnisse.</translation>
+    </message>
+    <message>
+        <source>Entries of database activities.</source>
+        <translation>Einträge aus Datenbank-Aktivitäten.</translation>
+    </message>
+    <message>
+        <source>Submissions and assessments.</source>
+        <translation>Abgaben und Bewertungen.</translation>
+    </message>
+    <message>
+        <source>This applies to all courses.</source>
+        <translation>Das gilt für alle Kurse.</translation>
+    </message>
+    <message>
+        <source>Course material</source>
+        <translation>Kursmaterial</translation>
+    </message>
+    <message>
+        <source>Activities</source>
+        <translation>Aktivitäten</translation>
+    </message>
+    <message>
+        <source>Submissions</source>
+        <translation>Abgaben</translation>
+    </message>
+    <message>
+        <source>Lessons</source>
+        <translation>Lektionen</translation>
+    </message>
+    <message>
+        <source>Also pages you have not reached yet</source>
+        <translation>Auch noch nicht erreichte Seiten</translation>
+    </message>
+    <message>
+        <source>Videos of external tools (LTI, Opencast)</source>
+        <translation>Videos externer Tools (LTI, Opencast)</translation>
     </message>
     <message>
         <source>Example: you started a lesson with 10 pages and stopped at page 4. Without this option, only the pages you have reached are saved, and the others follow as you go on. With it, the whole lesson is saved. Teachers then also see views of pages you never opened, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way.</source>
         <translation>Beispiel: Du hast eine Lektion mit 10 Seiten begonnen und bei Seite 4 aufgehört. Ohne diese Option werden nur die Seiten gespeichert, die du erreicht hast, und die anderen folgen, wenn du weitermachst. Mit ihr wird die ganze Lektion gespeichert. Lehrende sehen dann auch Aufrufe von Seiten, die du nie geöffnet hast, und diese Seiten können Antworten auf Fragen verraten, die du noch nicht bearbeitet hast. Lektionen, die du nie begonnen hast, werden in keinem Fall gespeichert.</translation>
     </message>
     <message>
+        <source>Your assignment submissions.</source>
+        <translation>Deine Abgaben zu Aufgaben.</translation>
+    </message>
+    <message>
+        <source>The lesson pages you have reached.</source>
+        <translation>Die Lektionsseiten, die du erreicht hast.</translation>
+    </message>
+    <message>
         <source>Teachers see a view, and the activity may count as completed (page opened once per activity)</source>
         <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (Seite wird pro Aktivität einmal geöffnet)</translation>
     </message>
     <message>
-        <source>Download Videos of External Tools (LTI, for example Opencast)</source>
-        <translation>Videos externer Tools herunterladen (LTI, zum Beispiel Opencast)</translation>
+        <source>Kaltura videos</source>
+        <translation>Kaltura-Videos</translation>
     </message>
     <message>
-        <source>Download Kaltura Videos</source>
-        <translation>Kaltura-Videos herunterladen</translation>
+        <source>Helix Media videos</source>
+        <translation>Helix-Media-Videos</translation>
     </message>
     <message>
-        <source>Download Helix Media Videos</source>
-        <translation>Helix-Media-Videos herunterladen</translation>
+        <source>Your courses are loading...</source>
+        <translation>Deine Kurse werden geladen...</translation>
+    </message>
+    <message>
+        <source>Moodle lists no course for you.</source>
+        <translation>Moodle nennt keine Kurse für dich.</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Optionen</translation>
+    </message>
+    <message>
+        <source>Which courses ({} of {})</source>
+        <translation>Welche Kurse ({} von {})</translation>
+    </message>
+    <message>
+        <source>Your courses could not be loaded: {}
+Load them again, or log out and log in again.</source>
+        <translation>Deine Kurse konnten nicht geladen werden: {}
+Lade sie neu, oder melde dich ab und wieder an.</translation>
+    </message>
+    <message>
+        <source>Your choice is saved.</source>
+        <translation>Deine Auswahl ist gespeichert.</translation>
+    </message>
+    <message>
+        <source>No course selected</source>
+        <translation>Kein Kurs ausgewählt</translation>
+    </message>
+    <message>
+        <source>Tick at least one course, then save again.</source>
+        <translation>Kreuze mindestens einen Kurs an und speichere dann erneut.</translation>
     </message>
     <message>
         <source>Moodle offers these videos only through the page of the activity. Opening it is logged as if you had looked at the activity yourself.</source>
         <translation>Moodle bietet diese Videos nur über die Seite der Aktivität an. Das Öffnen wird protokolliert, als hättest du die Aktivität selbst angesehen.</translation>
-    </message>
-    <message>
-        <source>Save Configuration</source>
-        <translation>Konfiguration speichern</translation>
-    </message>
-    <message>
-        <source>Fetching…</source>
-        <translation>Wird abgerufen…</translation>
-    </message>
-    <message>
-        <source>Fetching courses…</source>
-        <translation>Kurse werden abgerufen…</translation>
-    </message>
-    <message>
-        <source>Found {} courses.</source>
-        <translation>{} Kurse gefunden.</translation>
-    </message>
-    <message>
-        <source>{} (ID: {})</source>
-        <translation>{} (ID: {})</translation>
-    </message>
-    <message>
-        <source>Error: {}</source>
-        <translation>Fehler: {}</translation>
-    </message>
-    <message>
-        <source>No courses selected</source>
-        <translation>Keine Kurse ausgewählt</translation>
-    </message>
-    <message>
-        <source>Please select at least one course.</source>
-        <translation>Bitte mindestens einen Kurs auswählen.</translation>
-    </message>
-    <message>
-        <source>Saved</source>
-        <translation>Gespeichert</translation>
-    </message>
-    <message>
-        <source>Configuration saved successfully.</source>
-        <translation>Konfiguration erfolgreich gespeichert.</translation>
     </message>
 </context>
 <context>
@@ -219,125 +264,110 @@
         <translation>Optionen für: {}</translation>
     </message>
     <message>
-        <source>Override the course folder name. Leave empty to use the default.</source>
-        <translation>Den Kursordnernamen überschreiben. Leer lassen, um den Standard zu verwenden.</translation>
+        <source>Own folder name</source>
+        <translation>Eigener Ordnername</translation>
     </message>
     <message>
-        <source>Custom Name:</source>
-        <translation>Eigener Name:</translation>
+        <source>Leave it empty to use the name from Moodle.</source>
+        <translation>Leer lassen, um den Namen aus Moodle zu verwenden.</translation>
     </message>
     <message>
-        <source>Create Directory Structure</source>
-        <translation>Verzeichnisstruktur erstellen</translation>
+        <source>Create a folder for each section</source>
+        <translation>Einen Ordner pro Abschnitt anlegen</translation>
     </message>
     <message>
-        <source>Create subdirectories matching the Moodle course section structure.</source>
-        <translation>Unterverzeichnisse passend zur Abschnittsstruktur des Moodle-Kurses erstellen.</translation>
+        <source>Sections</source>
+        <translation>Abschnitte</translation>
     </message>
     <message>
-        <source>Section Exclusion</source>
-        <translation>Abschnitte ausschließen</translation>
-    </message>
-    <message>
-        <source>Uncheck sections to exclude them from downloads.</source>
-        <translation>Abschnitte abwählen, um sie vom Download auszuschließen.</translation>
-    </message>
-    <message>
-        <source>Load Sections</source>
+        <source>Load sections</source>
         <translation>Abschnitte laden</translation>
     </message>
     <message>
-        <source>Fetch available sections from Moodle.</source>
-        <translation>Verfügbare Abschnitte von Moodle abrufen.</translation>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
     </message>
     <message>
-        <source>Fetching…</source>
-        <translation>Wird abgerufen…</translation>
+        <source>Save</source>
+        <translation>Speichern</translation>
     </message>
     <message>
-        <source>Fetching sections…</source>
-        <translation>Abschnitte werden abgerufen…</translation>
+        <source>Left out now: {}. Load the sections to change that.</source>
+        <translation>Zurzeit ausgelassen: {}. Lade die Abschnitte, um das zu ändern.</translation>
     </message>
     <message>
-        <source>Found {} sections.</source>
-        <translation>{} Abschnitte gefunden.</translation>
+        <source>All sections are downloaded. Load them to leave some out.</source>
+        <translation>Alle Abschnitte werden heruntergeladen. Lade sie, um welche auszulassen.</translation>
+    </message>
+    <message>
+        <source>The sections are loading...</source>
+        <translation>Die Abschnitte werden geladen...</translation>
+    </message>
+    <message>
+        <source>Untick a section to leave it out.</source>
+        <translation>Entferne den Haken, um einen Abschnitt auszulassen.</translation>
+    </message>
+    <message>
+        <source>The sections could not be loaded: {}</source>
+        <translation>Die Abschnitte konnten nicht geladen werden: {}</translation>
     </message>
     <message>
         <source>Section {}</source>
         <translation>Abschnitt {}</translation>
     </message>
-    <message>
-        <source>{} (ID: {})</source>
-        <translation>{} (ID: {})</translation>
-    </message>
-    <message>
-        <source>Error: {}</source>
-        <translation>Fehler: {}</translation>
-    </message>
 </context>
 <context>
     <name>DatabaseManagementDialog</name>
     <message>
-        <source>Missing Files</source>
+        <source>Missing files</source>
         <translation>Fehlende Dateien</translation>
     </message>
     <message>
-        <source>These files are tracked in the database but no longer exist on disk. Remove entries here to re-download them on the next scan.</source>
-        <translation>Diese Dateien sind in der Datenbank erfasst, existieren aber nicht mehr auf der Festplatte. Einträge hier entfernen, um sie beim nächsten Scan erneut herunterzuladen.</translation>
+        <source>Moodle-DL downloaded these files before, but they are no longer in your folder. Select files to download them again with the next scan.</source>
+        <translation>Moodle-DL hat diese Dateien schon einmal heruntergeladen, sie liegen aber nicht mehr in deinem Ordner. Wähle Dateien aus, um sie beim nächsten Scan erneut herunterzuladen.</translation>
     </message>
     <message>
-        <source>Name</source>
-        <translation>Name</translation>
+        <source>No file is missing.</source>
+        <translation>Es fehlt keine Datei.</translation>
     </message>
     <message>
-        <source>Section</source>
-        <translation>Abschnitt</translation>
+        <source>Missing files: {}</source>
+        <translation>Fehlende Dateien: {}</translation>
     </message>
     <message>
-        <source>Path</source>
-        <translation>Pfad</translation>
+        <source>Download again ({})</source>
+        <translation>Erneut herunterladen ({})</translation>
     </message>
     <message>
-        <source>Refresh</source>
-        <translation>Aktualisieren</translation>
+        <source>Download these files again?</source>
+        <translation>Diese Dateien erneut herunterladen?</translation>
     </message>
     <message>
-        <source>Delete Selected from DB</source>
-        <translation>Ausgewählte aus DB löschen</translation>
+        <source>Selected files: {}. Their entries are deleted from the database, and the next scan finds the files again.</source>
+        <translation>Ausgewählte Dateien: {}. Ihre Einträge werden aus der Datenbank gelöscht, und der nächste Scan findet die Dateien wieder.</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Schließen</translation>
+        <source>Delete entries</source>
+        <translation>Einträge löschen</translation>
     </message>
     <message>
-        <source>Loading stored files…</source>
-        <translation>Gespeicherte Dateien werden geladen…</translation>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
+    <name>DiscordPanel</name>
+    <message>
+        <source>Webhook addresses</source>
+        <translation>Webhook-Adressen</translation>
     </message>
     <message>
-        <source>No missing files found in the database.</source>
-        <translation>Keine fehlenden Dateien in der Datenbank gefunden.</translation>
+        <source>One address per line.</source>
+        <translation>Eine Adresse pro Zeile.</translation>
     </message>
     <message>
-        <source>{} missing file(s) found.</source>
-        <translation>{} fehlende Datei(en) gefunden.</translation>
-    </message>
-    <message>
-        <source>Error: {}</source>
-        <translation>Fehler: {}</translation>
-    </message>
-    <message>
-        <source>Delete from Database</source>
-        <translation>Aus Datenbank löschen</translation>
-    </message>
-    <message>
-        <source>Delete {} file entry(ies) from the database?
-These files will be re-downloaded on the next scan.</source>
-        <translation>{} Dateieintrag/-einträge aus der Datenbank löschen?
-Diese Dateien werden beim nächsten Scan erneut heruntergeladen.</translation>
-    </message>
-    <message>
-        <source>Deleted {} entry(ies). Refreshing…</source>
-        <translation>{} Eintrag/Einträge gelöscht. Wird aktualisiert…</translation>
+        <source>Enter at least one webhook address.</source>
+        <translation>Gib mindestens eine Webhook-Adresse ein.</translation>
     </message>
 </context>
 <context>
@@ -347,76 +377,132 @@ Diese Dateien werden beim nächsten Scan erneut heruntergeladen.</translation>
         <translation>Moodle scannen</translation>
     </message>
     <message>
-        <source>Start Download</source>
-        <translation>Download starten</translation>
-    </message>
-    <message>
-        <source>Cancel All</source>
-        <translation>Alle abbrechen</translation>
-    </message>
-    <message>
-        <source>Skip Selected</source>
-        <translation>Ausgewählte überspringen</translation>
-    </message>
-    <message>
-        <source>Always Skip Selected</source>
-        <translation>Ausgewählte immer überspringen</translation>
-    </message>
-    <message>
-        <source>Overall Progress</source>
-        <translation>Gesamtfortschritt</translation>
-    </message>
-    <message>
-        <source>Ready. Navigate here to scan for changes.</source>
-        <translation>Bereit. Hierher navigieren, um nach Änderungen zu scannen.</translation>
-    </message>
-    <message>
-        <source>Scanning Moodle for changes…</source>
-        <translation>Moodle wird nach Änderungen durchsucht…</translation>
-    </message>
-    <message>
-        <source>Error</source>
-        <translation>Fehler</translation>
-    </message>
-    <message>
-        <source>No configuration found. Please log in first.</source>
-        <translation>Keine Konfiguration gefunden. Bitte zuerst anmelden.</translation>
-    </message>
-    <message>
         <source>No new or changed files found.</source>
         <translation>Keine neuen oder geänderten Dateien gefunden.</translation>
     </message>
     <message>
-        <source>Found {} file(s) to download. Review and click Start Download.</source>
-        <translation>{} Datei(en) zum Herunterladen gefunden. Prüfen und „Download starten“ klicken.</translation>
+        <source>Download</source>
+        <translation>Download</translation>
     </message>
     <message>
-        <source>Scan Error</source>
-        <translation>Scan-Fehler</translation>
+        <source>Cancel all</source>
+        <translation>Alle abbrechen</translation>
     </message>
     <message>
-        <source>Error: {}</source>
-        <translation>Fehler: {}</translation>
+        <source>Start download</source>
+        <translation>Download starten</translation>
     </message>
     <message>
-        <source>Nothing to Download</source>
+        <source>Ready to look for new files</source>
+        <translation>Bereit für die Suche nach neuen Dateien</translation>
+    </message>
+    <message>
+        <source>Moodle-DL compares your courses with the files on this computer.</source>
+        <translation>Moodle-DL vergleicht deine Kurse mit den Dateien auf diesem Computer.</translation>
+    </message>
+    <message>
+        <source>No scan yet</source>
+        <translation>Noch kein Scan</translation>
+    </message>
+    <message>
+        <source>New files appear here. Nothing is downloaded before you say so.</source>
+        <translation>Hier erscheinen neue Dateien. Ohne dein Einverständnis wird nichts heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>Looking for new files...</source>
+        <translation>Neue Dateien werden gesucht...</translation>
+    </message>
+    <message>
+        <source>This can take a minute if you have many courses.</source>
+        <translation>Bei vielen Kursen kann das eine Minute dauern.</translation>
+    </message>
+    <message>
+        <source>Asking Moodle about your courses</source>
+        <translation>Moodle wird nach deinen Kursen gefragt</translation>
+    </message>
+    <message>
+        <source>You can keep using your computer. The list appears when the scan has finished.</source>
+        <translation>Du kannst weiterarbeiten. Die Liste erscheint, wenn der Scan fertig ist.</translation>
+    </message>
+    <message>
+        <source>The scan did not work</source>
+        <translation>Der Scan hat nicht geklappt</translation>
+    </message>
+    <message>
+        <source>Check your internet connection and scan again. If it keeps happening, log out and log in again.</source>
+        <translation>Prüfe deine Internetverbindung und scanne erneut. Wenn es wieder passiert, melde dich ab und wieder an.</translation>
+    </message>
+    <message>
+        <source>Your files on this computer are not changed</source>
+        <translation>Deine Dateien auf diesem Computer sind unverändert</translation>
+    </message>
+    <message>
+        <source>Scan again</source>
+        <translation>Erneut scannen</translation>
+    </message>
+    <message>
+        <source>Everything is up to date</source>
+        <translation>Alles ist aktuell</translation>
+    </message>
+    <message>
+        <source>Nothing to do</source>
+        <translation>Nichts zu tun</translation>
+    </message>
+    <message>
+        <source>You already have every file of your courses.</source>
+        <translation>Du hast bereits alle Dateien deiner Kurse.</translation>
+    </message>
+    <message>
+        <source>Nothing to download</source>
         <translation>Nichts herunterzuladen</translation>
     </message>
     <message>
-        <source>All files have been skipped.</source>
-        <translation>Alle Dateien wurden übersprungen.</translation>
+        <source>You skip all files that were found.</source>
+        <translation>Du überspringst alle gefundenen Dateien.</translation>
     </message>
     <message>
-        <source>Downloading…</source>
-        <translation>Wird heruntergeladen…</translation>
+        <source>All files are skipped</source>
+        <translation>Alle Dateien werden übersprungen</translation>
     </message>
     <message>
-        <source>Starting download…</source>
-        <translation>Download wird gestartet…</translation>
+        <source>Scan again to see the files that you skipped only this time.</source>
+        <translation>Scanne erneut, um die Dateien zu sehen, die du nur diesmal übersprungen hast.</translation>
     </message>
     <message>
-        <source>Downloading {} files…</source>
-        <translation>{} Dateien werden heruntergeladen…</translation>
+        <source>{} in total.</source>
+        <translation>Insgesamt {}.</translation>
+    </message>
+    <message>
+        <source>1 more file is always skipped.</source>
+        <translation>1 weitere Datei wird immer übersprungen.</translation>
+    </message>
+    <message>
+        <source>{} more files are always skipped.</source>
+        <translation>{} weitere Dateien werden immer übersprungen.</translation>
+    </message>
+    <message>
+        <source>1 file to download</source>
+        <translation>1 Datei zum Herunterladen</translation>
+    </message>
+    <message>
+        <source>{} files to download</source>
+        <translation>{} Dateien zum Herunterladen</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Dateien</translation>
+    </message>
+    <message>
+        <source>Space ticks a file that you want to skip.</source>
+        <translation>Mit der Leertaste kreuzt du eine Datei an, die du überspringen möchtest.</translation>
+    </message>
+    <message>
+        <source>Space skips a file while it is downloaded.</source>
+        <translation>Mit der Leertaste überspringst du eine Datei, während sie geladen wird.</translation>
+    </message>
+    <message>
+        <source>The download starts...</source>
+        <translation>Der Download startet...</translation>
     </message>
     <message>
         <source>Download complete. {} succeeded, {} failed.</source>
@@ -424,234 +510,335 @@ Diese Dateien werden beim nächsten Scan erneut heruntergeladen.</translation>
     </message>
     <message>
         <source>{} missing on Moodle or too large, tried again next time.</source>
-        <translation>{} fehlen auf Moodle oder sind zu groß, nächstes Mal neuer Versuch.</translation>
+        <translation>Nicht auf Moodle oder zu groß: {}, nächstes Mal neuer Versuch.</translation>
     </message>
     <message>
-        <source>
-... and {} more</source>
-        <translation>
-… und {} weitere</translation>
+        <source>You cancelled the download</source>
+        <translation>Du hast den Download abgebrochen</translation>
     </message>
     <message>
-        <source>Some Downloads Failed</source>
-        <translation>Einige Downloads fehlgeschlagen</translation>
+        <source>Finished, but some files are missing</source>
+        <translation>Beendet, aber einige Dateien fehlen</translation>
     </message>
     <message>
-        <source>{} file(s) failed to download:
-
-{}</source>
-        <translation>{} Datei(en) konnten nicht heruntergeladen werden:
-
-{}</translation>
+        <source>All files are downloaded</source>
+        <translation>Alle Dateien sind heruntergeladen</translation>
     </message>
     <message>
-        <source>Download Error</source>
-        <translation>Download-Fehler</translation>
+        <source>Scan again to get the missing files.</source>
+        <translation>Scanne erneut, um die fehlenden Dateien zu holen.</translation>
     </message>
     <message>
-        <source>{} / {} | Done: {} / {} | Failed: {}</source>
-        <translation>{} / {} | Fertig: {} / {} | Fehlgeschlagen: {}</translation>
+        <source>... and {} more</source>
+        <translation>... und {} weitere</translation>
     </message>
     <message>
-        <source>Skip ({})</source>
-        <translation>Überspringen ({})</translation>
+        <source>Some files could not be downloaded</source>
+        <translation>Einige Dateien konnten nicht heruntergeladen werden</translation>
     </message>
     <message>
-        <source>Skip</source>
-        <translation>Überspringen</translation>
+        <source>Scan again later to try them once more.</source>
+        <translation>Scanne später erneut, um es noch einmal zu versuchen.</translation>
     </message>
     <message>
-        <source>Always Skip ({})</source>
+        <source>The download stopped with an error</source>
+        <translation>Der Download wurde durch einen Fehler beendet</translation>
+    </message>
+    <message>
+        <source>Cancelling...</source>
+        <translation>Wird abgebrochen...</translation>
+    </message>
+    <message>
+        <source>Downloading, {} of {} files done</source>
+        <translation>Wird heruntergeladen, {} von {} Dateien fertig</translation>
+    </message>
+    <message>
+        <source>{} of {} ({} %), {} failed</source>
+        <translation>{} von {} ({} %), {} fehlgeschlagen</translation>
+    </message>
+    <message>
+        <source>Skip this time ({})</source>
+        <translation>Diesmal überspringen ({})</translation>
+    </message>
+    <message>
+        <source>Skip this time</source>
+        <translation>Diesmal überspringen</translation>
+    </message>
+    <message>
+        <source>Always skip ({})</source>
         <translation>Immer überspringen ({})</translation>
     </message>
     <message>
-        <source>Always Skip</source>
+        <source>Always skip</source>
         <translation>Immer überspringen</translation>
     </message>
     <message>
-        <source>Remove Always Skip ({})</source>
-        <translation>„Immer überspringen“ entfernen ({})</translation>
+        <source>Stop skipping ({})</source>
+        <translation>Nicht mehr überspringen ({})</translation>
     </message>
     <message>
-        <source>Remove Always Skip</source>
-        <translation>„Immer überspringen“ entfernen</translation>
+        <source>Stop skipping</source>
+        <translation>Nicht mehr überspringen</translation>
     </message>
     <message>
-        <source>All files skipped. Click Scan to re-check.</source>
-        <translation>Alle Dateien übersprungen. Auf „Scannen“ klicken, um erneut zu prüfen.</translation>
+        <source>1 file is ticked. It is downloaded too, unless you skip it here.</source>
+        <translation>1 Datei ist angekreuzt. Sie wird mit geladen, wenn du sie hier nicht überspringst.</translation>
     </message>
     <message>
-        <source>{} file(s) remaining. Review and click Start Download.</source>
-        <translation>{} Datei(en) verbleibend. Prüfen und „Download starten“ klicken.</translation>
+        <source>{} files are ticked. They are downloaded too, unless you skip them here.</source>
+        <translation>{} Dateien sind angekreuzt. Sie werden mit geladen, wenn du sie hier nicht überspringst.</translation>
     </message>
     <message>
-        <source>Cancel All Downloads</source>
-        <translation>Alle Downloads abbrechen</translation>
+        <source>All files in this list are downloaded. Tick the ones you want to skip.</source>
+        <translation>Alle Dateien in dieser Liste werden heruntergeladen. Kreuze die an, die du überspringen möchtest.</translation>
     </message>
     <message>
-        <source>Are you sure you want to cancel all running downloads?</source>
-        <translation>Sollen wirklich alle laufenden Downloads abgebrochen werden?</translation>
+        <source>Skip 1 file this time</source>
+        <translation>1 Datei diesmal überspringen</translation>
     </message>
     <message>
-        <source>Cancelling…</source>
-        <translation>Wird abgebrochen…</translation>
+        <source>Skip {} files this time</source>
+        <translation>{} Dateien diesmal überspringen</translation>
+    </message>
+    <message>
+        <source>Always skip 1 file</source>
+        <translation>1 Datei immer überspringen</translation>
+    </message>
+    <message>
+        <source>Always skip {} files</source>
+        <translation>{} Dateien immer überspringen</translation>
+    </message>
+    <message>
+        <source>Cancel all downloads?</source>
+        <translation>Alle Downloads abbrechen?</translation>
+    </message>
+    <message>
+        <source>Files that are done stay. The next scan finds the others again.</source>
+        <translation>Fertige Dateien bleiben. Die anderen findet der nächste Scan wieder.</translation>
+    </message>
+    <message>
+        <source>Keep downloading</source>
+        <translation>Weiter herunterladen</translation>
     </message>
 </context>
 <context>
     <name>LoginPage</name>
     <message>
-        <source>Moodle Login</source>
-        <translation>Moodle-Anmeldung</translation>
+        <source>Log in to Moodle</source>
+        <translation>In Moodle anmelden</translation>
     </message>
     <message>
-        <source>Moodle URL:</source>
-        <translation>Moodle-URL:</translation>
+        <source>Address of your Moodle</source>
+        <translation>Adresse deines Moodle</translation>
     </message>
     <message>
-        <source>your.username</source>
-        <translation>dein.benutzername</translation>
+        <source>Copy it from your browser.</source>
+        <translation>Kopiere sie aus deinem Browser.</translation>
     </message>
     <message>
-        <source>Username:</source>
-        <translation>Benutzername:</translation>
+        <source>How do you log in to Moodle?</source>
+        <translation>Wie meldest du dich in Moodle an?</translation>
     </message>
     <message>
-        <source>your password</source>
-        <translation>dein Passwort</translation>
+        <source>Login page of my university</source>
+        <translation>Anmeldeseite meiner Hochschule</translation>
     </message>
     <message>
-        <source>Password:</source>
-        <translation>Passwort:</translation>
+        <source>You see the usual page of your university (SSO). Try this first if you are not sure.</source>
+        <translation>Du siehst die gewohnte Seite deiner Hochschule (SSO). Probiere das zuerst, wenn du unsicher bist.</translation>
     </message>
     <message>
-        <source>Login</source>
+        <source>User name and password</source>
+        <translation>Benutzername und Passwort</translation>
+    </message>
+    <message>
+        <source>If you type them directly into Moodle.</source>
+        <translation>Wenn du sie direkt in Moodle eingibst.</translation>
+    </message>
+    <message>
+        <source>Token</source>
+        <translation>Token</translation>
+    </message>
+    <message>
+        <source>For experts who already have a Moodle token.</source>
+        <translation>Für Erfahrene, die schon ein Moodle-Token haben.</translation>
+    </message>
+    <message>
+        <source>Your course files, on your computer</source>
+        <translation>Deine Kursdateien, auf deinem Computer</translation>
+    </message>
+    <message>
+        <source>Log in once</source>
+        <translation>Einmal anmelden</translation>
+    </message>
+    <message>
+        <source>Your password is not saved.</source>
+        <translation>Dein Passwort wird nicht gespeichert.</translation>
+    </message>
+    <message>
+        <source>Choose your courses</source>
+        <translation>Kurse auswählen</translation>
+    </message>
+    <message>
+        <source>And what to download from them.</source>
+        <translation>Und was daraus geladen wird.</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <source>Later only what is new or changed.</source>
+        <translation>Später nur Neues und Geändertes.</translation>
+    </message>
+    <message>
+        <source>User name</source>
+        <translation>Benutzername</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Passwort</translation>
+    </message>
+    <message>
+        <source>Log in</source>
         <translation>Anmelden</translation>
     </message>
     <message>
-        <source>Normal Login</source>
-        <translation>Normale Anmeldung</translation>
-    </message>
-    <message>
-        <source>Open SSO Login in Browser</source>
-        <translation>SSO-Anmeldung im Browser öffnen</translation>
-    </message>
-    <message>
-        <source>Enter your Moodle URL and click the button to start SSO login.
-The login page will open below (requires PySide6-WebEngine).</source>
-        <translation>Moodle-URL eingeben und auf die Schaltfläche klicken, um die SSO-Anmeldung zu starten.
-Die Anmeldeseite öffnet sich unten (erfordert PySide6-WebEngine).</translation>
-    </message>
-    <message>
-        <source>SSO Login</source>
-        <translation>SSO-Anmeldung</translation>
-    </message>
-    <message>
-        <source>Token Login</source>
-        <translation>Token-Anmeldung</translation>
+        <source>Open the login page</source>
+        <translation>Anmeldeseite öffnen</translation>
     </message>
     <message>
         <source>Paste your Moodle token here</source>
         <translation>Moodle-Token hier einfügen</translation>
     </message>
     <message>
-        <source>Token:</source>
-        <translation>Token:</translation>
+        <source>Private token</source>
+        <translation>Privates Token</translation>
+    </message>
+    <message>
+        <source>Save token</source>
+        <translation>Token speichern</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Zurück</translation>
+    </message>
+    <message>
+        <source>You are logged out.</source>
+        <translation>Du bist abgemeldet.</translation>
+    </message>
+    <message>
+        <source>Enter the address of your Moodle.</source>
+        <translation>Gib die Adresse deines Moodle ein.</translation>
+    </message>
+    <message>
+        <source>This is not an address of a Moodle. Copy it from your browser.</source>
+        <translation>Das ist keine Adresse eines Moodle. Kopiere sie aus deinem Browser.</translation>
+    </message>
+    <message>
+        <source>Enter your user name and your password.</source>
+        <translation>Gib deinen Benutzernamen und dein Passwort ein.</translation>
+    </message>
+    <message>
+        <source>Logging in...</source>
+        <translation>Anmeldung läuft...</translation>
+    </message>
+    <message>
+        <source>The login did not work: {}
+Check the user name and the password. If you normally see a page of your university, choose that way above.</source>
+        <translation>Die Anmeldung hat nicht geklappt: {}
+Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule siehst, wähle oben diesen Weg.</translation>
+    </message>
+    <message>
+        <source>Enter a token.</source>
+        <translation>Gib ein Token ein.</translation>
+    </message>
+    <message>
+        <source>Saving...</source>
+        <translation>Wird gespeichert...</translation>
+    </message>
+    <message>
+        <source>The token could not be saved: {}</source>
+        <translation>Das Token konnte nicht gespeichert werden: {}</translation>
+    </message>
+    <message>
+        <source>The page did not load. It can still appear. If not, go back and check the address.</source>
+        <translation>Die Seite wurde nicht geladen. Sie kann noch erscheinen. Wenn nicht, gehe zurück und prüfe die Adresse.</translation>
+    </message>
+    <message>
+        <source>Log in on the page of your university. Moodle-DL continues by itself.</source>
+        <translation>Melde dich auf der Seite deiner Hochschule an. Moodle-DL macht dann von selbst weiter.</translation>
+    </message>
+    <message>
+        <source>Opening...</source>
+        <translation>Wird geöffnet...</translation>
+    </message>
+    <message>
+        <source>Login page of your university</source>
+        <translation>Anmeldeseite deiner Hochschule</translation>
+    </message>
+    <message>
+        <source>The login page is loading...</source>
+        <translation>Die Anmeldeseite wird geladen...</translation>
+    </message>
+    <message>
+        <source>This way needs PySide6-WebEngine, which is not installed. Install it, or choose another way.</source>
+        <translation>Dieser Weg braucht PySide6-WebEngine, das nicht installiert ist. Installiere es, oder wähle einen anderen Weg.</translation>
+    </message>
+    <message>
+        <source>Logged in. Moodle-DL checks the answer...</source>
+        <translation>Angemeldet. Moodle-DL prüft die Antwort...</translation>
+    </message>
+    <message>
+        <source>The login did not work: {}</source>
+        <translation>Die Anmeldung hat nicht geklappt: {}</translation>
     </message>
     <message>
         <source>Optional</source>
         <translation>Optional</translation>
     </message>
+</context>
+<context>
+    <name>MailPanel</name>
     <message>
-        <source>Private Token:</source>
-        <translation>Privater Token:</translation>
+        <source>Also send error reports</source>
+        <translation>Auch Fehlerberichte senden</translation>
     </message>
     <message>
-        <source>Save Token</source>
-        <translation>Token speichern</translation>
+        <source>Sender</source>
+        <translation>Absender</translation>
     </message>
     <message>
-        <source>Please enter a Moodle URL.</source>
-        <translation>Bitte eine Moodle-URL eingeben.</translation>
+        <source>Recipient</source>
+        <translation>Empfänger</translation>
     </message>
     <message>
-        <source>Invalid Moodle URL.</source>
-        <translation>Ungültige Moodle-URL.</translation>
+        <source>Mail server (SMTP)</source>
+        <translation>Mailserver (SMTP)</translation>
     </message>
     <message>
-        <source>Please enter both username and password.</source>
-        <translation>Bitte Benutzername und Passwort eingeben.</translation>
+        <source>Port (mostly 587)</source>
+        <translation>Port (meist 587)</translation>
     </message>
     <message>
-        <source>Logging in…</source>
-        <translation>Anmeldung läuft…</translation>
+        <source>User name</source>
+        <translation>Benutzername</translation>
     </message>
     <message>
-        <source>Login successful!</source>
-        <translation>Anmeldung erfolgreich!</translation>
+        <source>Password</source>
+        <translation>Passwort</translation>
     </message>
     <message>
-        <source>Login failed: {}</source>
-        <translation>Anmeldung fehlgeschlagen: {}</translation>
+        <source>Enter the sender, the recipient and the mail server.</source>
+        <translation>Gib Absender, Empfänger und Mailserver ein.</translation>
     </message>
     <message>
-        <source>Please enter a token.</source>
-        <translation>Bitte einen Token eingeben.</translation>
-    </message>
-    <message>
-        <source>Saving…</source>
-        <translation>Wird gespeichert…</translation>
-    </message>
-    <message>
-        <source>Token saved successfully!</source>
-        <translation>Token erfolgreich gespeichert!</translation>
-    </message>
-    <message>
-        <source>Failed to save token: {}</source>
-        <translation>Token konnte nicht gespeichert werden: {}</translation>
-    </message>
-    <message>
-        <source>Enter your credentials below.</source>
-        <translation>Zugangsdaten unten eingeben.</translation>
-    </message>
-    <message>
-        <source>Page load error. The SSO login page may still appear after redirects.</source>
-        <translation>Fehler beim Laden der Seite. Die SSO-Anmeldeseite erscheint möglicherweise nach Weiterleitungen.</translation>
-    </message>
-    <message>
-        <source>Opening…</source>
-        <translation>Wird geöffnet…</translation>
-    </message>
-    <message>
-        <source>Loading SSO login page…</source>
-        <translation>SSO-Anmeldeseite wird geladen…</translation>
-    </message>
-    <message>
-        <source>PySide6-WebEngine is not installed. Cannot open embedded browser.</source>
-        <translation>PySide6-WebEngine ist nicht installiert. Eingebetteter Browser kann nicht geöffnet werden.</translation>
-    </message>
-    <message>
-        <source>Token received, verifying…</source>
-        <translation>Token empfangen, wird überprüft…</translation>
-    </message>
-    <message>
-        <source>SSO login successful!</source>
-        <translation>SSO-Anmeldung erfolgreich!</translation>
-    </message>
-    <message>
-        <source>SSO login failed: {}</source>
-        <translation>SSO-Anmeldung fehlgeschlagen: {}</translation>
+        <source>Fill in all fields for a test.</source>
+        <translation>Fülle für einen Test alle Felder aus.</translation>
     </message>
 </context>
 <context>
     <name>MainWindow</name>
-    <message>
-        <source>Navigation</source>
-        <translation>Navigation</translation>
-    </message>
-    <message>
-        <source>Login</source>
-        <translation>Anmelden</translation>
-    </message>
     <message>
         <source>Courses</source>
         <translation>Kurse</translation>
@@ -669,358 +856,413 @@ Die Anmeldeseite öffnet sich unten (erfordert PySide6-WebEngine).</translation>
         <translation>Benachrichtigungen</translation>
     </message>
     <message>
-        <source>Missing Files</source>
+        <source>Missing files</source>
         <translation>Fehlende Dateien</translation>
     </message>
     <message>
-        <source>Find files tracked in the database but missing from disk. Remove entries to re-download them.</source>
-        <translation>Dateien finden, die in der Datenbank erfasst sind, aber auf der Festplatte fehlen. Einträge entfernen, um sie erneut herunterzuladen.</translation>
+        <source>Files that Moodle-DL downloaded before, but that are no longer in your folder.</source>
+        <translation>Dateien, die Moodle-DL schon heruntergeladen hat, die aber nicht mehr in deinem Ordner liegen.</translation>
     </message>
     <message>
-        <source>Outdated Copies</source>
+        <source>Outdated copies</source>
         <translation>Veraltete Kopien</translation>
     </message>
     <message>
-        <source>Find old file versions that have been replaced by newer ones. Delete them to free disk space.</source>
-        <translation>Alte Dateiversionen finden, die durch neuere ersetzt wurden. Löschen, um Speicherplatz freizugeben.</translation>
+        <source>Old versions of files that a newer one replaced.</source>
+        <translation>Alte Fassungen von Dateien, die durch neuere ersetzt wurden.</translation>
     </message>
     <message>
-        <source>Logout</source>
+        <source>Log out</source>
         <translation>Abmelden</translation>
     </message>
     <message>
-        <source>Log out and return to the login page.</source>
-        <translation>Abmelden und zur Anmeldeseite zurückkehren.</translation>
+        <source>Clean up</source>
+        <translation>Aufräumen</translation>
     </message>
     <message>
-        <source>Please log in to your Moodle account.</source>
-        <translation>Bitte bei deinem Moodle-Konto anmelden.</translation>
+        <source>Your settings cannot be read</source>
+        <translation>Deine Einstellungen sind nicht lesbar</translation>
     </message>
     <message>
-        <source>Loaded existing configuration.</source>
-        <translation>Vorhandene Konfiguration geladen.</translation>
-    </message>
-    <message>
-        <source>Configuration Not Readable</source>
-        <translation>Konfiguration nicht lesbar</translation>
-    </message>
-    <message>
-        <source>Your settings could not be loaded. If you log in, new settings are created and the old file is kept as a copy next to config.json.
+        <source>If you log in, new settings are created. The old file is kept as a copy next to config.json.
 
 {}</source>
-        <translation>Die Einstellungen konnten nicht geladen werden. Wenn du dich anmeldest, werden neue Einstellungen angelegt und die alte Datei bleibt als Kopie neben config.json erhalten.
+        <translation>Wenn du dich anmeldest, werden neue Einstellungen angelegt. Die alte Datei bleibt als Kopie neben config.json.
 
 {}</translation>
     </message>
     <message>
-        <source>Login successful. Configure your courses.</source>
-        <translation>Anmeldung erfolgreich. Konfiguriere deine Kurse.</translation>
+        <source>Log out?</source>
+        <translation>Abmelden?</translation>
     </message>
     <message>
-        <source>Login Failed</source>
-        <translation>Anmeldung fehlgeschlagen</translation>
+        <source>Running downloads are cancelled. Your files and settings stay on this computer.</source>
+        <translation>Laufende Downloads werden abgebrochen. Deine Dateien und Einstellungen bleiben auf diesem Computer.</translation>
     </message>
     <message>
-        <source>Login failed.</source>
-        <translation>Anmeldung fehlgeschlagen.</translation>
-    </message>
-    <message>
-        <source>Are you sure you want to log out? Any running downloads will be cancelled.</source>
-        <translation>Wirklich abmelden? Alle laufenden Downloads werden abgebrochen.</translation>
-    </message>
-    <message>
-        <source>Logged out. Please log in again.</source>
-        <translation>Abgemeldet. Bitte erneut anmelden.</translation>
+        <source>Stay logged in</source>
+        <translation>Angemeldet bleiben</translation>
     </message>
 </context>
 <context>
     <name>NotificationsPage</name>
     <message>
-        <source>Telegram Configuration</source>
-        <translation>Telegram-Konfiguration</translation>
+        <source>Notifications</source>
+        <translation>Benachrichtigungen</translation>
     </message>
     <message>
-        <source>Bot token from @BotFather.</source>
-        <translation>Bot-Token von @BotFather.</translation>
+        <source>Moodle-DL can send you a message when it has found something new.</source>
+        <translation>Moodle-DL kann dir eine Nachricht senden, wenn es etwas Neues gefunden hat.</translation>
     </message>
     <message>
-        <source>Bot Token:</source>
-        <translation>Bot-Token:</translation>
-    </message>
-    <message>
-        <source>e.g. 123456789</source>
-        <translation>z. B. 123456789</translation>
-    </message>
-    <message>
-        <source>Your Telegram chat ID. Send /start to @userinfobot to find it.</source>
-        <translation>Deine Telegram-Chat-ID. Sende /start an @userinfobot, um sie herauszufinden.</translation>
-    </message>
-    <message>
-        <source>Chat ID:</source>
-        <translation>Chat-ID:</translation>
-    </message>
-    <message>
-        <source>Send Error Reports</source>
-        <translation>Fehlerberichte senden</translation>
-    </message>
-    <message>
-        <source>Also send error notifications via Telegram.</source>
-        <translation>Auch Fehlerbenachrichtigungen über Telegram senden.</translation>
-    </message>
-    <message>
-        <source>Test</source>
-        <translation>Testen</translation>
-    </message>
-    <message>
-        <source>Save</source>
-        <translation>Speichern</translation>
-    </message>
-    <message>
-        <source>Disable</source>
-        <translation>Deaktivieren</translation>
+        <source>Channels</source>
+        <translation>Kanäle</translation>
     </message>
     <message>
         <source>Telegram</source>
         <translation>Telegram</translation>
     </message>
     <message>
-        <source>Discord Configuration</source>
-        <translation>Discord-Konfiguration</translation>
+        <source>on</source>
+        <translation>an</translation>
     </message>
     <message>
-        <source>Webhook URLs (one per line):</source>
-        <translation>Webhook-URLs (eine pro Zeile):</translation>
-    </message>
-    <message>
-        <source>Enter one Discord webhook URL per line.</source>
-        <translation>Eine Discord-Webhook-URL pro Zeile eingeben.</translation>
+        <source>off</source>
+        <translation>aus</translation>
     </message>
     <message>
         <source>Discord</source>
         <translation>Discord</translation>
     </message>
     <message>
-        <source>Email (SMTP) Configuration</source>
-        <translation>E-Mail-Konfiguration (SMTP)</translation>
-    </message>
-    <message>
-        <source>Email address to send from.</source>
-        <translation>Absende-E-Mail-Adresse.</translation>
-    </message>
-    <message>
-        <source>Sender:</source>
-        <translation>Absender:</translation>
-    </message>
-    <message>
-        <source>SMTP server hostname.</source>
-        <translation>Hostname des SMTP-Servers.</translation>
-    </message>
-    <message>
-        <source>SMTP Host:</source>
-        <translation>SMTP-Host:</translation>
-    </message>
-    <message>
-        <source>SMTP server port (typically 587 for STARTTLS).</source>
-        <translation>SMTP-Server-Port (typischerweise 587 für STARTTLS).</translation>
-    </message>
-    <message>
-        <source>SMTP Port:</source>
-        <translation>SMTP-Port:</translation>
-    </message>
-    <message>
-        <source>SMTP authentication username.</source>
-        <translation>Benutzername für die SMTP-Authentifizierung.</translation>
-    </message>
-    <message>
-        <source>Username:</source>
-        <translation>Benutzername:</translation>
-    </message>
-    <message>
-        <source>SMTP authentication password.</source>
-        <translation>Passwort für die SMTP-Authentifizierung.</translation>
-    </message>
-    <message>
-        <source>Password:</source>
-        <translation>Passwort:</translation>
-    </message>
-    <message>
-        <source>Recipient email address.</source>
-        <translation>E-Mail-Adresse des Empfängers.</translation>
-    </message>
-    <message>
-        <source>Target:</source>
-        <translation>Empfänger:</translation>
-    </message>
-    <message>
-        <source>Also send error notifications via email.</source>
-        <translation>Auch Fehlerbenachrichtigungen per E-Mail senden.</translation>
-    </message>
-    <message>
         <source>Email</source>
         <translation>E-Mail</translation>
-    </message>
-    <message>
-        <source>ntfy Configuration</source>
-        <translation>ntfy-Konfiguration</translation>
-    </message>
-    <message>
-        <source>The ntfy topic to publish to.</source>
-        <translation>Das ntfy-Thema, an das veröffentlicht wird.</translation>
-    </message>
-    <message>
-        <source>Topic:</source>
-        <translation>Thema:</translation>
-    </message>
-    <message>
-        <source>Custom ntfy server URL. Leave empty to use the default (https://ntfy.sh/).</source>
-        <translation>Eigene ntfy-Server-URL. Leer lassen, um den Standard (https://ntfy.sh/) zu verwenden.</translation>
-    </message>
-    <message>
-        <source>Server URL:</source>
-        <translation>Server-URL:</translation>
     </message>
     <message>
         <source>ntfy</source>
         <translation>ntfy</translation>
     </message>
     <message>
-        <source>XMPP Configuration</source>
-        <translation>XMPP-Konfiguration</translation>
-    </message>
-    <message>
-        <source>Sender JID (Jabber ID).</source>
-        <translation>Absender-JID (Jabber-ID).</translation>
-    </message>
-    <message>
-        <source>Sender JID:</source>
-        <translation>Absender-JID:</translation>
-    </message>
-    <message>
-        <source>XMPP account password.</source>
-        <translation>Passwort des XMPP-Kontos.</translation>
-    </message>
-    <message>
-        <source>Target JID to receive notifications.</source>
-        <translation>Ziel-JID für den Empfang von Benachrichtigungen.</translation>
-    </message>
-    <message>
-        <source>Target JID:</source>
-        <translation>Ziel-JID:</translation>
-    </message>
-    <message>
-        <source>Also send error notifications via XMPP.</source>
-        <translation>Auch Fehlerbenachrichtigungen über XMPP senden.</translation>
-    </message>
-    <message>
         <source>XMPP</source>
         <translation>XMPP</translation>
     </message>
+</context>
+<context>
+    <name>NtfyPanel</name>
     <message>
-        <source>Please enter both Bot Token and Chat ID.</source>
-        <translation>Bitte Bot-Token und Chat-ID eingeben.</translation>
+        <source>Topic</source>
+        <translation>Thema</translation>
     </message>
     <message>
-        <source>Sending…</source>
-        <translation>Wird gesendet…</translation>
+        <source>Server</source>
+        <translation>Server</translation>
     </message>
     <message>
-        <source>Sending test message…</source>
-        <translation>Testnachricht wird gesendet…</translation>
+        <source>Leave it empty for the default server.</source>
+        <translation>Leer lassen für den Standardserver.</translation>
     </message>
     <message>
-        <source>Test message sent successfully!</source>
-        <translation>Testnachricht erfolgreich gesendet!</translation>
-    </message>
-    <message>
-        <source>Test failed: {}</source>
-        <translation>Test fehlgeschlagen: {}</translation>
-    </message>
-    <message>
-        <source>Telegram configuration saved.</source>
-        <translation>Telegram-Konfiguration gespeichert.</translation>
-    </message>
-    <message>
-        <source>Telegram notifications disabled.</source>
-        <translation>Telegram-Benachrichtigungen deaktiviert.</translation>
-    </message>
-    <message>
-        <source>Please enter at least one webhook URL.</source>
-        <translation>Bitte mindestens eine Webhook-URL eingeben.</translation>
-    </message>
-    <message>
-        <source>Discord configuration saved.</source>
-        <translation>Discord-Konfiguration gespeichert.</translation>
-    </message>
-    <message>
-        <source>Discord notifications disabled.</source>
-        <translation>Discord-Benachrichtigungen deaktiviert.</translation>
-    </message>
-    <message>
-        <source>Please fill in all required fields.</source>
-        <translation>Bitte alle erforderlichen Felder ausfüllen.</translation>
-    </message>
-    <message>
-        <source>Sending test email…</source>
-        <translation>Test-E-Mail wird gesendet…</translation>
-    </message>
-    <message>
-        <source>Test email sent successfully!</source>
-        <translation>Test-E-Mail erfolgreich gesendet!</translation>
-    </message>
-    <message>
-        <source>Please fill in sender, host, and target.</source>
-        <translation>Bitte Absender, Host und Empfänger ausfüllen.</translation>
-    </message>
-    <message>
-        <source>Email configuration saved.</source>
-        <translation>E-Mail-Konfiguration gespeichert.</translation>
-    </message>
-    <message>
-        <source>Email notifications disabled.</source>
-        <translation>E-Mail-Benachrichtigungen deaktiviert.</translation>
-    </message>
-    <message>
-        <source>Please enter a topic.</source>
-        <translation>Bitte ein Thema eingeben.</translation>
-    </message>
-    <message>
-        <source>Sending test notification…</source>
-        <translation>Testbenachrichtigung wird gesendet…</translation>
-    </message>
-    <message>
-        <source>Test notification sent successfully!</source>
-        <translation>Testbenachrichtigung erfolgreich gesendet!</translation>
-    </message>
-    <message>
-        <source>ntfy configuration saved.</source>
-        <translation>ntfy-Konfiguration gespeichert.</translation>
-    </message>
-    <message>
-        <source>ntfy notifications disabled.</source>
-        <translation>ntfy-Benachrichtigungen deaktiviert.</translation>
-    </message>
-    <message>
-        <source>Please fill in sender JID and target JID.</source>
-        <translation>Bitte Absender-JID und Ziel-JID ausfüllen.</translation>
-    </message>
-    <message>
-        <source>XMPP configuration saved.</source>
-        <translation>XMPP-Konfiguration gespeichert.</translation>
-    </message>
-    <message>
-        <source>XMPP notifications disabled.</source>
-        <translation>XMPP-Benachrichtigungen deaktiviert.</translation>
+        <source>Enter a topic.</source>
+        <translation>Gib ein Thema ein.</translation>
     </message>
 </context>
 <context>
     <name>OldFilesDialog</name>
     <message>
-        <source>Outdated Copies</source>
+        <source>Outdated copies</source>
         <translation>Veraltete Kopien</translation>
     </message>
     <message>
-        <source>These are older versions of files that have been replaced by newer ones but are still on disk. Select entries to delete them and free up disk space.</source>
-        <translation>Dies sind ältere Dateiversionen, die durch neuere ersetzt wurden, aber noch auf der Festplatte liegen. Einträge auswählen, um sie zu löschen und Speicherplatz freizugeben.</translation>
+        <source>A newer version replaced these files. Moodle-DL kept the old copies. You can delete them to free up space.</source>
+        <translation>Diese Dateien wurden durch neuere ersetzt. Moodle-DL hat die alten Kopien aufgehoben. Du kannst sie löschen, um Platz zu schaffen.</translation>
+    </message>
+    <message>
+        <source>{} file(s) were not deleted. The log has the reasons.</source>
+        <translation>{} Datei(en) wurden nicht gelöscht. Die Gründe stehen im Log.</translation>
+    </message>
+    <message>
+        <source>There are no old copies.</source>
+        <translation>Es gibt keine alten Kopien.</translation>
+    </message>
+    <message>
+        <source>Old copies: {}</source>
+        <translation>Alte Kopien: {}</translation>
+    </message>
+    <message>
+        <source>Delete selected ({})</source>
+        <translation>Ausgewählte löschen ({})</translation>
+    </message>
+    <message>
+        <source>Delete these old copies?</source>
+        <translation>Diese alten Kopien löschen?</translation>
+    </message>
+    <message>
+        <source>Selected files: {}. They are deleted from your disk. You cannot undo this.</source>
+        <translation>Ausgewählte Dateien: {}. Sie werden von deiner Festplatte gelöscht. Das lässt sich nicht rückgängig machen.</translation>
+    </message>
+    <message>
+        <source>Delete files</source>
+        <translation>Dateien löschen</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
+    <name>PreviewTableModel</name>
+    <message>
+        <source>Course</source>
+        <translation>Kurs</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Größe</translation>
+    </message>
+    <message>
+        <source>Skip?</source>
+        <translation>Überspringen?</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Datei</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>Zustand</translation>
+    </message>
+    <message>
+        <source>Always skipped</source>
+        <translation>Immer übersprungen</translation>
+    </message>
+    <message>
+        <source>Changed</source>
+        <translation>Geändert</translation>
+    </message>
+    <message>
+        <source>Always skipped. Press Space to download it again.</source>
+        <translation>Immer übersprungen. Drücke die Leertaste, um sie wieder herunterzuladen.</translation>
+    </message>
+    <message>
+        <source>Skip {}</source>
+        <translation>{} überspringen</translation>
+    </message>
+    <message>
+        <source>Moved</source>
+        <translation>Verschoben</translation>
+    </message>
+    <message>
+        <source>unknown size</source>
+        <translation>Größe unbekannt</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>Neu</translation>
+    </message>
+</context>
+<context>
+    <name>SSOTokenWorker</name>
+    <message>
+        <source>Could not extract token from SSO response.</source>
+        <translation>Token konnte nicht aus der SSO-Antwort extrahiert werden.</translation>
+    </message>
+</context>
+<context>
+    <name>SettingsPage</name>
+    <message>
+        <source>Settings</source>
+        <translation>Einstellungen</translation>
+    </message>
+    <message>
+        <source>Save settings</source>
+        <translation>Einstellungen speichern</translation>
+    </message>
+    <message>
+        <source>Language</source>
+        <translation>Sprache</translation>
+    </message>
+    <message>
+        <source>System default</source>
+        <translation>Systemstandard</translation>
+    </message>
+    <message>
+        <source>Language of the program</source>
+        <translation>Sprache des Programms</translation>
+    </message>
+    <message>
+        <source>Changes after a restart.</source>
+        <translation>Ändert sich nach einem Neustart.</translation>
+    </message>
+    <message>
+        <source>Folders</source>
+        <translation>Ordner</translation>
+    </message>
+    <message>
+        <source>Browse for the folder of the downloads</source>
+        <translation>Ordner für die Downloads auswählen</translation>
+    </message>
+    <message>
+        <source>Downloads</source>
+        <translation>Downloads</translation>
+    </message>
+    <message>
+        <source>Your course files are saved here.</source>
+        <translation>Hier werden deine Kursdateien gespeichert.</translation>
+    </message>
+    <message>
+        <source>Browse for the folder of the database</source>
+        <translation>Ordner für die Datenbank auswählen</translation>
+    </message>
+    <message>
+        <source>Database and cookies</source>
+        <translation>Datenbank und Cookies</translation>
+    </message>
+    <message>
+        <source>Moodle-DL remembers here what it has downloaded.</source>
+        <translation>Hier merkt sich Moodle-DL, was es heruntergeladen hat.</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>Geschwindigkeit</translation>
+    </message>
+    <message>
+        <source>Requests to Moodle at a time</source>
+        <translation>Gleichzeitige Anfragen an Moodle</translation>
+    </message>
+    <message>
+        <source>Downloads at a time</source>
+        <translation>Gleichzeitige Downloads</translation>
+    </message>
+    <message>
+        <source>Videos at a time (yt-dlp)</source>
+        <translation>Gleichzeitige Videos (yt-dlp)</translation>
+    </message>
+    <message>
+        <source>Size of a download step</source>
+        <translation>Größe eines Downloadschritts</translation>
+    </message>
+    <message>
+        <source>File filters</source>
+        <translation>Dateifilter</translation>
+    </message>
+    <message>
+        <source>Leave out these file types</source>
+        <translation>Diese Dateitypen auslassen</translation>
+    </message>
+    <message>
+        <source>Separated by commas.</source>
+        <translation>Durch Kommas getrennt.</translation>
+    </message>
+    <message>
+        <source>Largest file</source>
+        <translation>Größte Datei</translation>
+    </message>
+    <message>
+        <source>0 means no limit.</source>
+        <translation>0 heißt ohne Grenze.</translation>
+    </message>
+    <message>
+        <source>Websites</source>
+        <translation>Websites</translation>
+    </message>
+    <message>
+        <source>Download only from</source>
+        <translation>Nur herunterladen von</translation>
+    </message>
+    <message>
+        <source>One website per line. Empty means all.</source>
+        <translation>Eine Website pro Zeile. Leer heißt alle.</translation>
+    </message>
+    <message>
+        <source>Never download from</source>
+        <translation>Nie herunterladen von</translation>
+    </message>
+    <message>
+        <source>One website per line.</source>
+        <translation>Eine Website pro Zeile.</translation>
+    </message>
+    <message>
+        <source>Connection and log</source>
+        <translation>Verbindung und Protokoll</translation>
+    </message>
+    <message>
+        <source>Allow old, insecure TLS</source>
+        <translation>Altes, unsicheres TLS erlauben</translation>
+    </message>
+    <message>
+        <source>Allow all ciphers</source>
+        <translation>Alle Verschlüsselungen erlauben</translation>
+    </message>
+    <message>
+        <source>Do not check certificates</source>
+        <translation>Zertifikate nicht prüfen</translation>
+    </message>
+    <message>
+        <source>Only simple characters in file names</source>
+        <translation>Nur einfache Zeichen in Dateinamen</translation>
+    </message>
+    <message>
+        <source>Detailed log</source>
+        <translation>Ausführliches Protokoll</translation>
+    </message>
+    <message>
+        <source>Only for Moodle servers that were not updated for a long time.</source>
+        <translation>Nur für Moodle-Server, die lange nicht aktualisiert wurden.</translation>
+    </message>
+    <message>
+        <source>Also insecure ones.</source>
+        <translation>Auch unsichere.</translation>
+    </message>
+    <message>
+        <source>Dangerous: others in your network could read your data.</source>
+        <translation>Gefährlich: Andere in deinem Netz könnten deine Daten mitlesen.</translation>
+    </message>
+    <message>
+        <source>Letters like umlauts are replaced by plain ones.</source>
+        <translation>Umlaute und ähnliche Zeichen werden ersetzt.</translation>
+    </message>
+    <message>
+        <source>Helps to find the reason of a problem.</source>
+        <translation>Hilft, die Ursache eines Problems zu finden.</translation>
+    </message>
+    <message>
+        <source>Choose the folder of the downloads</source>
+        <translation>Ordner für die Downloads auswählen</translation>
+    </message>
+    <message>
+        <source>Choose the folder of the database</source>
+        <translation>Ordner für die Datenbank auswählen</translation>
+    </message>
+    <message>
+        <source>Settings saved. Restart Moodle-DL to see the new language.</source>
+        <translation>Einstellungen gespeichert. Starte Moodle-DL neu, um die neue Sprache zu sehen.</translation>
+    </message>
+    <message>
+        <source>Settings saved.</source>
+        <translation>Einstellungen gespeichert.</translation>
+    </message>
+    <message>
+        <source>Browse...</source>
+        <translation>Durchsuchen…</translation>
+    </message>
+    <message>
+        <source> bytes</source>
+        <translation> Bytes</translation>
+    </message>
+    <message>
+        <source> MB</source>
+        <translation> MB</translation>
+    </message>
+    <message>
+        <source>Set by a command line flag for this session: {}</source>
+        <translation>Für diese Sitzung per Kommandozeile gesetzt: {}</translation>
+    </message>
+</context>
+<context>
+    <name>StoredFilesDialog</name>
+    <message>
+        <source>Space selects a file. Hold Ctrl to select more than one.</source>
+        <translation>Die Leertaste wählt eine Datei aus. Halte Strg, um mehrere auszuwählen.</translation>
     </message>
     <message>
         <source>Name</source>
@@ -1039,313 +1281,31 @@ Die Anmeldeseite öffnet sich unten (erfordert PySide6-WebEngine).</translation>
         <translation>Aktualisieren</translation>
     </message>
     <message>
-        <source>Delete Selected</source>
-        <translation>Ausgewählte löschen</translation>
-    </message>
-    <message>
         <source>Close</source>
         <translation>Schließen</translation>
     </message>
     <message>
-        <source>Loading old files…</source>
-        <translation>Alte Dateien werden geladen…</translation>
+        <source>The files are loading...</source>
+        <translation>Die Dateien werden geladen...</translation>
     </message>
     <message>
-        <source>{} file(s) were not deleted. The log has the reasons.</source>
-        <translation>{} Datei(en) wurden nicht gelöscht. Die Gründe stehen im Log.</translation>
-    </message>
-    <message>
-        <source>No old file copies found.</source>
-        <translation>Keine alten Dateikopien gefunden.</translation>
-    </message>
-    <message>
-        <source>{} old file(s) found.</source>
-        <translation>{} alte Datei(en) gefunden.</translation>
-    </message>
-    <message>
-        <source>Error: {}</source>
-        <translation>Fehler: {}</translation>
-    </message>
-    <message>
-        <source>Delete Old Files</source>
-        <translation>Alte Dateien löschen</translation>
-    </message>
-    <message>
-        <source>Delete {} old file(s) from disk and database?
-This action cannot be undone.</source>
-        <translation>{} alte Datei(en) von Festplatte und aus der Datenbank löschen?
-Diese Aktion kann nicht rückgängig gemacht werden.</translation>
-    </message>
-    <message>
-        <source>Deleted {} file(s) from disk and {} DB entry(ies). Refreshing…</source>
-        <translation>{} Datei(en) von der Festplatte und {} DB-Eintrag/-Einträge gelöscht. Wird aktualisiert…</translation>
-    </message>
-</context>
-<context>
-    <name>PreviewTableModel</name>
-    <message>
-        <source>Filename</source>
-        <translation>Dateiname</translation>
-    </message>
-    <message>
-        <source>Course</source>
-        <translation>Kurs</translation>
-    </message>
-    <message>
-        <source>Size</source>
-        <translation>Größe</translation>
-    </message>
-    <message>
-        <source>Status</source>
-        <translation>Status</translation>
-    </message>
-    <message>
-        <source>Always Skipped</source>
-        <translation>Immer übersprungen</translation>
-    </message>
-    <message>
-        <source>Modified</source>
-        <translation>Geändert</translation>
-    </message>
-    <message>
-        <source>Moved</source>
-        <translation>Verschoben</translation>
-    </message>
-    <message>
-        <source>New</source>
-        <translation>Neu</translation>
-    </message>
-</context>
-<context>
-    <name>SSOTokenWorker</name>
-    <message>
-        <source>Could not extract token from SSO response.</source>
-        <translation>Token konnte nicht aus der SSO-Antwort extrahiert werden.</translation>
-    </message>
-</context>
-<context>
-    <name>SettingsPage</name>
-    <message>
-        <source>Language</source>
-        <translation>Sprache</translation>
-    </message>
-    <message>
-        <source>System default</source>
-        <translation>Systemstandard</translation>
-    </message>
-    <message>
-        <source>Language of the interface. Changes apply after a restart.</source>
-        <translation>Sprache der Benutzeroberfläche. Änderungen werden nach einem Neustart wirksam.</translation>
-    </message>
-    <message>
-        <source>Interface Language:</source>
-        <translation>Oberflächensprache:</translation>
-    </message>
-    <message>
-        <source>Paths</source>
-        <translation>Pfade</translation>
-    </message>
-    <message>
-        <source>Browse...</source>
-        <translation>Durchsuchen…</translation>
-    </message>
-    <message>
-        <source>Download Path:</source>
-        <translation>Download-Pfad:</translation>
-    </message>
-    <message>
-        <source>Config/DB Path:</source>
-        <translation>Konfig-/DB-Pfad:</translation>
-    </message>
-    <message>
-        <source>Performance</source>
-        <translation>Leistung</translation>
-    </message>
-    <message>
-        <source>Maximum number of concurrent API requests to the Moodle server.</source>
-        <translation>Maximale Anzahl gleichzeitiger API-Anfragen an den Moodle-Server.</translation>
-    </message>
-    <message>
-        <source>Max Parallel API Calls:</source>
-        <translation>Max. parallele API-Aufrufe:</translation>
-    </message>
-    <message>
-        <source>Maximum number of files to download simultaneously.</source>
-        <translation>Maximale Anzahl gleichzeitig herunterzuladender Dateien.</translation>
-    </message>
-    <message>
-        <source>Max Parallel Downloads:</source>
-        <translation>Max. parallele Downloads:</translation>
-    </message>
-    <message>
-        <source>Maximum number of concurrent yt-dlp video downloads.</source>
-        <translation>Maximale Anzahl gleichzeitiger yt-dlp-Videodownloads.</translation>
-    </message>
-    <message>
-        <source>Max Parallel yt-dlp:</source>
-        <translation>Max. parallele yt-dlp:</translation>
-    </message>
-    <message>
-        <source> bytes</source>
-        <translation> Bytes</translation>
-    </message>
-    <message>
-        <source>Size of each download chunk in bytes. Larger values may improve speed.</source>
-        <translation>Größe jedes Download-Blocks in Bytes. Größere Werte können die Geschwindigkeit erhöhen.</translation>
-    </message>
-    <message>
-        <source>Download Chunk Size:</source>
-        <translation>Download-Blockgröße:</translation>
-    </message>
-    <message>
-        <source>Download Filters</source>
-        <translation>Download-Filter</translation>
-    </message>
-    <message>
-        <source>Comma-separated list of file extensions to exclude from downloads.</source>
-        <translation>Kommagetrennte Liste von Dateiendungen, die vom Download ausgeschlossen werden.</translation>
-    </message>
-    <message>
-        <source>Exclude Extensions:</source>
-        <translation>Endungen ausschließen:</translation>
-    </message>
-    <message>
-        <source> MB</source>
-        <translation> MB</translation>
-    </message>
-    <message>
-        <source>Maximum file size to download in MB. Set to 0 for unlimited.</source>
-        <translation>Maximale herunterzuladende Dateigröße in MB. 0 für unbegrenzt.</translation>
-    </message>
-    <message>
-        <source>Max File Size:</source>
-        <translation>Max. Dateigröße:</translation>
-    </message>
-    <message>
-        <source>Domain Filtering</source>
-        <translation>Domain-Filterung</translation>
-    </message>
-    <message>
-        <source>Download Domains Whitelist (one per line, leave empty to allow all):</source>
-        <translation>Domain-Whitelist für Downloads (eine pro Zeile, leer lassen, um alle zu erlauben):</translation>
-    </message>
-    <message>
-        <source>Only download files from these domains. Leave empty to allow all.</source>
-        <translation>Nur Dateien von diesen Domains herunterladen. Leer lassen, um alle zu erlauben.</translation>
-    </message>
-    <message>
-        <source>Download Domains Blacklist (one per line):</source>
-        <translation>Domain-Blacklist für Downloads (eine pro Zeile):</translation>
-    </message>
-    <message>
-        <source>Never download files from these domains.</source>
-        <translation>Niemals Dateien von diesen Domains herunterladen.</translation>
-    </message>
-    <message>
-        <source>SSL / Misc</source>
-        <translation>SSL / Sonstiges</translation>
-    </message>
-    <message>
-        <source>Allow Insecure SSL</source>
-        <translation>Unsicheres SSL erlauben</translation>
-    </message>
-    <message>
-        <source>Allow connections to unpatched servers with old SSL.</source>
-        <translation>Verbindungen zu ungepatchten Servern mit altem SSL erlauben.</translation>
-    </message>
-    <message>
-        <source>Use All Ciphers</source>
-        <translation>Alle Verschlüsselungsverfahren verwenden</translation>
-    </message>
-    <message>
-        <source>Allow insecure ciphers for the connection.</source>
-        <translation>Unsichere Verschlüsselungsverfahren für die Verbindung erlauben.</translation>
-    </message>
-    <message>
-        <source>Skip Certificate Verification</source>
-        <translation>Zertifikatsprüfung überspringen</translation>
-    </message>
-    <message>
-        <source>Do not verify TLS certificates. Use only in non-production environments.</source>
-        <translation>TLS-Zertifikate nicht überprüfen. Nur in Nicht-Produktivumgebungen verwenden.</translation>
-    </message>
-    <message>
-        <source>Restrict Filenames (ASCII only)</source>
-        <translation>Dateinamen einschränken (nur ASCII)</translation>
-    </message>
-    <message>
-        <source>Replace non-ASCII characters in filenames with ASCII equivalents.</source>
-        <translation>Nicht-ASCII-Zeichen in Dateinamen durch ASCII-Entsprechungen ersetzen.</translation>
-    </message>
-    <message>
-        <source>Verbose Logging</source>
-        <translation>Ausführliche Protokollierung</translation>
-    </message>
-    <message>
-        <source>Enable debug-level logging for more detailed output.</source>
-        <translation>Protokollierung auf Debug-Ebene für ausführlichere Ausgaben aktivieren.</translation>
-    </message>
-    <message>
-        <source>Save Settings</source>
-        <translation>Einstellungen speichern</translation>
-    </message>
-    <message>
-        <source>Set by a command line flag for this session: {}</source>
-        <translation>Für diese Sitzung per Kommandozeile gesetzt: {}</translation>
-    </message>
-    <message>
-        <source>Select Download Directory</source>
-        <translation>Download-Verzeichnis auswählen</translation>
-    </message>
-    <message>
-        <source>Select Config/Database Directory</source>
-        <translation>Konfig-/Datenbankverzeichnis auswählen</translation>
-    </message>
-    <message>
-        <source>Saved</source>
-        <translation>Gespeichert</translation>
-    </message>
-    <message>
-        <source>Settings saved successfully.
-
-Restart Moodle-DL to apply the new language.</source>
-        <translation>Einstellungen erfolgreich gespeichert.
-
-Moodle-DL neu starten, um die neue Sprache anzuwenden.</translation>
-    </message>
-    <message>
-        <source>Settings saved successfully.</source>
-        <translation>Einstellungen erfolgreich gespeichert.</translation>
-    </message>
-</context>
-<context>
-    <name>SkipButtonDelegate</name>
-    <message>
-        <source>Skip</source>
-        <translation>Überspringen</translation>
+        <source>The files could not be loaded: {}</source>
+        <translation>Die Dateien konnten nicht geladen werden: {}</translation>
     </message>
 </context>
 <context>
     <name>TaskTableModel</name>
     <message>
-        <source>Filename</source>
-        <translation>Dateiname</translation>
-    </message>
-    <message>
         <source>Course</source>
         <translation>Kurs</translation>
-    </message>
-    <message>
-        <source>Status</source>
-        <translation>Status</translation>
     </message>
     <message>
         <source>Size</source>
         <translation>Größe</translation>
     </message>
     <message>
-        <source>Progress</source>
-        <translation>Fortschritt</translation>
+        <source>unknown size</source>
+        <translation>Größe unbekannt</translation>
     </message>
     <message>
         <source>Skip</source>
@@ -1356,8 +1316,90 @@ Moodle-DL neu starten, um die neue Sprache anzuwenden.</translation>
         <translation>Übersprungen</translation>
     </message>
     <message>
+        <source>File</source>
+        <translation>Datei</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>Zustand</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Fehlgeschlagen</translation>
+    </message>
+    <message>
         <source>Not available</source>
         <translation>Nicht verfügbar</translation>
+    </message>
+    <message>
+        <source>Downloading</source>
+        <translation>Wird geladen</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <translation>Wartet</translation>
+    </message>
+    <message>
+        <source>Skip {}</source>
+        <translation>{} überspringen</translation>
+    </message>
+</context>
+<context>
+    <name>TelegramPanel</name>
+    <message>
+        <source>Also send error reports</source>
+        <translation>Auch Fehlerberichte senden</translation>
+    </message>
+    <message>
+        <source>Bot token</source>
+        <translation>Bot-Token</translation>
+    </message>
+    <message>
+        <source>You get it from @BotFather in Telegram.</source>
+        <translation>Du bekommst es von @BotFather in Telegram.</translation>
+    </message>
+    <message>
+        <source>Chat ID</source>
+        <translation>Chat-ID</translation>
+    </message>
+    <message>
+        <source>Send /start to @userinfobot to find it.</source>
+        <translation>Sende /start an @userinfobot, um sie zu finden.</translation>
+    </message>
+    <message>
+        <source>Enter the bot token and the chat ID.</source>
+        <translation>Gib das Bot-Token und die Chat-ID ein.</translation>
+    </message>
+</context>
+<context>
+    <name>XmppPanel</name>
+    <message>
+        <source>Also send error reports</source>
+        <translation>Auch Fehlerberichte senden</translation>
+    </message>
+    <message>
+        <source>Address of the sender (JID)</source>
+        <translation>Adresse des Absenders (JID)</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Passwort</translation>
+    </message>
+    <message>
+        <source>Address of the recipient (JID)</source>
+        <translation>Adresse des Empfängers (JID)</translation>
+    </message>
+    <message>
+        <source>Enter both addresses.</source>
+        <translation>Gib beide Adressen ein.</translation>
+    </message>
+    <message>
+        <source>Fill in all fields for a test.</source>
+        <translation>Fülle für einen Test alle Felder aus.</translation>
     </message>
 </context>
 </TS>

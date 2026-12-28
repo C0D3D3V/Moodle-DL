@@ -69,9 +69,9 @@ def saved_config(workdir) -> dict:
 def test_telegram_saved_in_the_gui_sends_from_a_cli_run(open_page, qtbot, workdir, messenger):
     main_window = open_page(MainWindow.PAGE_NOTIFICATIONS)
     page = main_window.notifications_page
-    page.tg_token_input.setText('1:fake')
-    page.tg_chat_id_input.setText('42')
-    qtbot.mouseClick(page.tg_save_btn, Qt.MouseButton.LeftButton)
+    page.telegram.token_input.setText('1:fake')
+    page.telegram.chat_id_input.setText('42')
+    qtbot.mouseClick(page.telegram.save_btn, Qt.MouseButton.LeftButton)
 
     run_sync(workdir, prepare=messenger.redirect_telegram)
 
@@ -83,8 +83,8 @@ def test_telegram_saved_in_the_gui_sends_from_a_cli_run(open_page, qtbot, workdi
 
 def test_discord_saved_in_the_gui_sends_from_a_cli_run(open_page, qtbot, workdir, messenger):
     page = open_page(MainWindow.PAGE_NOTIFICATIONS).notifications_page
-    page.dc_webhooks_input.setPlainText(f'{messenger.url}/hook')
-    qtbot.mouseClick(page.dc_save_btn, Qt.MouseButton.LeftButton)
+    page.discord.webhooks_input.setPlainText(f'{messenger.url}/hook')
+    qtbot.mouseClick(page.discord.save_btn, Qt.MouseButton.LeftButton)
 
     run_sync(workdir)
 
@@ -118,12 +118,12 @@ def test_notifications_page_shows_what_the_cli_wizard_saved(open_page):
     )
     page = main_window.notifications_page
 
-    assert page.tg_token_input.text() == '1:wizard'
-    assert page.tg_chat_id_input.text() == '7'
-    assert page.tg_send_errors.isChecked()
-    assert page.dc_webhooks_input.toPlainText() == 'https://discord.invalid/a'
-    assert page.mail_port_spin.value() == 465
-    assert page.ntfy_topic_input.text() == 'moodle'
+    assert page.telegram.token_input.text() == '1:wizard'
+    assert page.telegram.chat_id_input.text() == '7'
+    assert page.telegram.send_errors.isChecked()
+    assert page.discord.webhooks_input.toPlainText() == 'https://discord.invalid/a'
+    assert page.mail.port_spin.value() == 465
+    assert page.ntfy.topic_input.text() == 'moodle'
     shot(main_window, 'notifications-telegram-configured')
     page.tabs.setCurrentIndex(1)
     shot(main_window, 'notifications-discord-configured')
@@ -132,11 +132,11 @@ def test_notifications_page_shows_what_the_cli_wizard_saved(open_page):
 def test_cli_run_succeeds_after_every_channel_was_disabled_in_the_gui(open_page, qtbot, workdir):
     page = open_page(MainWindow.PAGE_NOTIFICATIONS).notifications_page
     for button in (
-        page.tg_disable_btn,
-        page.dc_disable_btn,
-        page.mail_disable_btn,
-        page.ntfy_disable_btn,
-        page.xmpp_disable_btn,
+        page.telegram.disable_btn,
+        page.discord.disable_btn,
+        page.mail.disable_btn,
+        page.ntfy.disable_btn,
+        page.xmpp.disable_btn,
     ):
         qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
 
@@ -277,16 +277,16 @@ def test_bad_mail_port_does_not_hide_the_other_channels(open_page):
         xmpp={'sender': 'bot@example.org', 'target': 'me@example.org'},
     ).notifications_page
 
-    assert page.mail_port_spin.value() == 587
-    assert page.ntfy_topic_input.text() == 'moodle'
-    assert page.xmpp_jid_input.text() == 'bot@example.org'
+    assert page.mail.port_spin.value() == 587
+    assert page.ntfy.topic_input.text() == 'moodle'
+    assert page.xmpp.jid_input.text() == 'bot@example.org'
 
 
 def test_saving_a_channel_keeps_its_unknown_keys(open_page, qtbot, workdir):
     page = open_page(MainWindow.PAGE_NOTIFICATIONS, ntfy={'topic': 'old', 'priority': 'high'}).notifications_page
 
-    page.ntfy_topic_input.setText('new')
-    qtbot.mouseClick(page.ntfy_save_btn, Qt.MouseButton.LeftButton)
+    page.ntfy.topic_input.setText('new')
+    qtbot.mouseClick(page.ntfy.save_btn, Qt.MouseButton.LeftButton)
 
     assert saved_config(workdir)['ntfy'] == {'topic': 'new', 'priority': 'high', 'server': ''}
 

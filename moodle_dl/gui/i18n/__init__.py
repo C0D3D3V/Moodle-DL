@@ -47,6 +47,11 @@ def _resolve_locale(code: str) -> QLocale:
     return QLocale.system() if code == 'system' else QLocale(code)
 
 
+def size_text(size_bytes: int) -> str:
+    "For example 4.2 MB, written as usual in the language of the GUI."
+    return QLocale().formattedDataSize(size_bytes, 1, QLocale.DataSizeFormat.DataSizeTraditionalFormat)
+
+
 def install_translators(app) -> None:
     """Load and install the Qt and application translation catalogs on *app*.
 
@@ -54,6 +59,7 @@ def install_translators(app) -> None:
     are created, so that ``tr()`` calls during UI setup are translated.
     """
     locale = _resolve_locale(get_language())
+    QLocale.setDefault(locale)
 
     # Qt's own catalog translates standard dialog buttons (OK/Cancel/Yes/No, ...).
     qt_translator = QTranslator(app)
