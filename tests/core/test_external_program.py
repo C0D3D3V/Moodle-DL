@@ -1127,7 +1127,9 @@ def test_programs_that_cmd_runs_are_refused_on_windows(as_on_windows, monkeypatc
         ExternalProgram('tool %U', 'https://a.invalid/?a&calc', LOG)
 
 
-@pytest.mark.skipif(sys.platform != 'win32' or sys.version_info < (3, 12), reason='Python 3.11 ignores the variable')
+@pytest.mark.skipif(
+    sys.platform != 'win32' or sys.version_info < (3, 12), reason='Only Windows from Python 3.12 on has this rule'
+)
 def test_bare_name_leads_past_the_start_folder_to_path_on_windows(tmp_path, monkeypatch):
     start_folder, folder_in_path = tmp_path / 'start', tmp_path / 'in path'
     for folder in (start_folder, folder_in_path):

@@ -595,7 +595,7 @@ def _run_program(args=None):
             set_log_verbosity(opts)
         except ConfigHelper.NoConfigError as err_config:
             config_error = err_config
-    log_environment(config.get_yt_dlp_options())
+    log_environment(config.get_valid_yt_dlp_options())
 
     if opts.gui:
         if config_error is not None and config.is_present():

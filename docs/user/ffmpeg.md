@@ -22,7 +22,7 @@ Install both programs, `ffmpeg` and `ffprobe`. These packages contain both:
    ```
 
 2. The folders in the variable `PATH` of your system, where the packages above put it. The first ffmpeg wins.
-   ffprobe can be in another of these folders. On Linux and macOS it is then only found if `PATH` has no empty or relative entry.
+   ffprobe can be in another of these folders. It is then only found if `PATH` has no relative entry, and on Linux and macOS no empty one.
 
 Moodle-DL never takes ffmpeg from the folder in which you start it, because that is usually the folder with your downloads. If your `ffmpeg.exe` is
 there on Windows, the log names it. Move it to a folder of its own and name that folder in `config.json`.

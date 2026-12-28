@@ -616,7 +616,7 @@ class ConfigWizard:
             + ' files. This can be audio, video, text or anything else.'
             + ' In particular, the teacher can link to Youtube videos.'
         )
-        if find_ffmpeg(self.config.get_yt_dlp_options()).program is None:
+        if find_ffmpeg(self.config.get_valid_yt_dlp_options()).program is None:
             Log.debug('To download videos correctly you have to install ffmpeg. ')
 
         Log.error('These files can increase the download volume considerably.')

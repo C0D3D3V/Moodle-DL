@@ -138,4 +138,4 @@ def test_wrong_type_in_the_options_of_yt_dlp_is_named_and_the_run_goes_on(fake_m
 
     assert result.returncode == 0, result.stderr
     assert result.stderr.count(f'{name} in ') == 1
-    assert 'It is ignored' in result.stderr
+    assert 'no video can be downloaded' in result.stderr

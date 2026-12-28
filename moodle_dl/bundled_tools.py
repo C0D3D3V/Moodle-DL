@@ -42,7 +42,9 @@ def find_ffmpeg(yt_dlp_options: dict[str, Any]) -> FfmpegChoice:
             needs_ffprobe_of_path = not _program_in(folder, 'ffprobe') and any(
                 _program_in(other_folder, 'ffprobe') for other_folder in folders
             )
-            is_path_safe = _ON_WINDOWS or len(folders) == len(os.get_exec_path())
+            # The variable that main() sets on Windows covers only empty entries.
+            entries = [entry for entry in os.get_exec_path() if entry or not _ON_WINDOWS]
+            is_path_safe = len(folders) == len(entries)
             if needs_ffprobe_of_path and folder in folders and is_path_safe:
                 # yt-dlp accepts only one folder. Without a place it finds both programs in PATH.
                 return FfmpegChoice(program, None)

@@ -107,6 +107,20 @@ def test_nothing_is_taken_from_the_current_folder(tmp_path, monkeypatch):
     assert not Path(options['js_runtimes']['deno']['path']).exists()
 
 
+@pytest.mark.parametrize('other_entry, is_left_to_yt_dlp', [('', True), ('.', False)])
+def test_windows_searches_path_itself_only_without_a_relative_entry(
+    tmp_path, monkeypatch, other_entry, is_left_to_yt_dlp
+):
+    monkeypatch.setattr(bundled_tools, '_ON_WINDOWS', True)
+    for folder, name in (('a', 'ffmpeg.exe'), ('b', 'ffprobe.exe')):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / name).touch(0o755)
+    monkeypatch.setenv('PATH', os.pathsep.join([other_entry, str(tmp_path / 'a'), str(tmp_path / 'b')]))
+
+    ffmpeg = str(tmp_path / 'a' / 'ffmpeg.exe')
+    assert find_ffmpeg({}).location == (None if is_left_to_yt_dlp else ffmpeg)
+
+
 def test_unused_ffmpeg_in_the_start_folder_is_named_on_windows(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(bundled_tools, '_ON_WINDOWS', True)
     unused = Path.cwd() / 'ffmpeg.exe'
