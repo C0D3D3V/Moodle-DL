@@ -7,13 +7,19 @@ from PySide6.QtCore import QDir, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication, QStyleFactory, QWidget
 
+from moodle_dl.gui.accessibility import prefers_high_contrast
+
 ICON_FOLDER = Path(__file__).parent / 'icons'
 # Only letters: the parser of style sheets does not read other characters before the colon.
 ICON_SEARCH_PATH = 'moodledlicons'
 
 SPACE_SMALL = 6
+SPACE_MEDIUM = 8
 SPACE = 12
 SPACE_LARGE = 20
+
+# A form that is wider is harder to read.
+WIDEST_FORM = 900
 
 
 @dataclass(frozen=True)
@@ -42,6 +48,8 @@ class Colors:
     # The large area beside the login. The accent colour would be too bright there in the dark.
     welcome: str
     on_welcome: str
+    # Around coloured areas. Only high contrast needs it, because there they have the colour of the page.
+    edge: str
     # The folder with the pictures of the style sheet: Qt loads them only from files, so their colour is fixed.
     pictures: str
 
@@ -68,6 +76,7 @@ LIGHT = Colors(
     info_background='#E2ECF7',
     welcome='#0B6262',
     on_welcome='#FFFFFF',
+    edge='transparent',
     pictures='light',
 )
 
@@ -93,6 +102,7 @@ DARK = Colors(
     info_background='#1B2F48',
     welcome='#20413F',
     on_welcome='#E9F0EF',
+    edge='transparent',
     pictures='dark',
 )
 
@@ -126,6 +136,7 @@ def high_contrast_colors(system: QPalette) -> Colors:
         ink=ink,
         muted=ink,
         line=ink,
+        edge=ink,
         control=ink,
         focus=ink,
         welcome=ground,
@@ -145,12 +156,15 @@ class Theme(QObject):
     def __init__(self, app: QApplication) -> None:
         super().__init__(app)
         self._app = app
-        self._system_palette = QPalette(app.palette())
         self._fixed_colors: Colors | None = None
         self.colors = LIGHT
         QDir.setSearchPaths(ICON_SEARCH_PATH, [str(ICON_FOLDER)])
         app.setStyle(QStyleFactory.create('Fusion'))
         app.styleHints().colorSchemeChanged.connect(self.apply)
+        hints = getattr(app.styleHints(), 'accessibility', None)
+        # Only Qt 6.10 and later know what the user prefers.
+        if hints is not None:
+            hints().contrastPreferenceChanged.connect(self.apply)
         self.apply()
 
     def use(self, colors: Colors | None) -> None:
@@ -159,17 +173,20 @@ class Theme(QObject):
         self.apply()
 
     def apply(self) -> None:
-        self.colors = self._fixed_colors or self._colors_of_the_system()
+        # Without our own palette, the application has the one of the system.
+        self._app.setPalette(QPalette())
+        self.colors = self._fixed_colors or self._colors_of_the_system(QPalette(self._app.palette()))
         self._app.setPalette(_palette(self.colors))
         self._app.setStyleSheet(build_style_sheet(self.colors, self._app.font()))
         self.changed.emit()
 
-    def _colors_of_the_system(self) -> Colors:
-        if _system_wants_high_contrast():
-            return high_contrast_colors(self._system_palette)
+    @staticmethod
+    def _colors_of_the_system(palette: QPalette) -> Colors:
+        if prefers_high_contrast():
+            return high_contrast_colors(palette)
         scheme = QGuiApplication.styleHints().colorScheme()
         if scheme == Qt.ColorScheme.Unknown:
-            is_dark = self._system_palette.color(QPalette.ColorRole.Window).lightnessF() < 0.5
+            is_dark = palette.color(QPalette.ColorRole.Window).lightnessF() < 0.5
         else:
             is_dark = scheme == Qt.ColorScheme.Dark
         return DARK if is_dark else LIGHT
@@ -198,14 +215,6 @@ def set_kind(widget: QWidget, kind: str) -> None:
     widget.style().polish(widget)
 
 
-def _system_wants_high_contrast() -> bool:
-    hints = QGuiApplication.styleHints()
-    # Only Qt 6.10 and later know what the user prefers.
-    if not hasattr(hints, 'accessibility'):
-        return False
-    return hints.accessibility().contrastPreference() == Qt.ContrastPreference.HighContrast
-
-
 def _palette(colors: Colors) -> QPalette:
     role = QPalette.ColorRole
     palette = QPalette()
@@ -232,9 +241,21 @@ def _palette(colors: Colors) -> QPalette:
     return palette
 
 
-def icon_size() -> int:
-    "The size of an icon beside a text, also with a large font."
-    return max(18, QFontMetrics(QApplication.font()).height())
+# How much larger than beside a text an icon is
+ICON_IN_A_BAR = 1.1
+ICON_IN_A_CARD = 1.3
+ICON_OF_A_STATE = 1.8
+ICON_OF_AN_EMPTY_LIST = 2.4
+
+
+def icon_size(factor: float = 1) -> int:
+    "Without a factor the size beside a text. Grows with the font."
+    return round(max(18, QFontMetrics(QApplication.font()).height()) * factor)
+
+
+def tick_size() -> int:
+    "The size of a check box without its text."
+    return max(20, icon_size())
 
 
 def scaled_font(factor: float, bold: bool = False) -> QFont:
@@ -257,6 +278,12 @@ def build_style_sheet(colors: Colors, font: QFont) -> str:
     values['pictures'] = f'{ICON_SEARCH_PATH}:{colors.pictures}'
     # A minimum height in the style sheet replaces the one that a control calculates for its text.
     values['text_height'] = f'{max(22, round(1.15 * QFontMetrics(font).height()))}px'
+    values['tick'] = f'{tick_size() - 4}px'
+    values['round_tick'] = f'{tick_size() // 2}px'
+    ring = round(tick_size() * 0.3)
+    values['ring'] = f'{ring}px'
+    values['chosen_dot'] = f'{tick_size() - 2 * ring}px'
+    values['tree_row'] = f'{tick_size() + 8}px'
     values['text_area_height'] = f'{4 * QFontMetrics(font).lineSpacing() + SPACE}px'
     values |= {'title': size(1.75), 'headline': size(1.3), 'heading': size(1.1), 'small': size(0.93)}
     sheet = _STYLE_SHEET
@@ -268,7 +295,7 @@ def build_style_sheet(colors: Colors, font: QFont) -> str:
 
 # A focused control gets a thicker border and less padding, so that nothing moves.
 _STYLE_SHEET = """
-QMainWindow, QDialog, QMessageBox { background: $background; }
+QMainWindow, QDialog { background: $background; }
 QToolTip { background: $surface; color: $ink; border: 1px solid $control; padding: 4px 6px; }
 
 QLabel[kind="title"] { font-size: $title; font-weight: bold; }
@@ -296,12 +323,15 @@ QPushButton[kind="flat"] { background: transparent; color: $accent; border-color
 QPushButton[kind="flat"]:hover { background: $soft; }
 QPushButton[kind="flat"]:focus { border-color: $focus; }
 
-QLineEdit, QTextEdit, QSpinBox, QComboBox {
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QComboBox {
     background: $surface; color: $ink; border: 1px solid $control; border-radius: 6px; padding: 4px 9px;
     selection-background-color: $accent; selection-color: $on_accent; min-height: $text_height;
 }
-QLineEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus { border: 3px solid $focus; padding: 2px 7px; }
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QComboBox:focus {
+    border: 3px solid $focus; padding: 2px 7px;
+}
 QTextEdit { min-height: $text_area_height; max-height: $text_area_height; }
+QPlainTextEdit { min-height: $text_area_height; }
 QLineEdit, QTextEdit { placeholder-text-color: $muted; }
 QLineEdit:read-only { background: $background; }
 QComboBox::drop-down { border: none; width: 28px; }
@@ -309,10 +339,12 @@ QComboBox::down-arrow { image: url($pictures/chevron-down.svg); width: 16px; hei
 QComboBox QAbstractItemView { background: $surface; color: $ink; border: 1px solid $control; }
 QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; }
 QComboBox QAbstractItemView::item:selected { background: $accent; color: $on_accent; }
-QSpinBox { padding-right: 30px; }
-QSpinBox:focus { padding-right: 28px; }
-QSpinBox::up-button { subcontrol-position: top right; width: 26px; border: none; }
-QSpinBox::down-button { subcontrol-position: bottom right; width: 26px; border: none; }
+QSpinBox { padding-right: 62px; }
+QSpinBox:focus { padding-right: 60px; }
+QSpinBox::up-button { subcontrol-origin: border; subcontrol-position: center right; right: 3px; }
+QSpinBox::down-button { subcontrol-origin: border; subcontrol-position: center right; right: 32px; }
+QSpinBox::up-button, QSpinBox::down-button { width: 28px; height: 26px; border: none; border-radius: 4px; }
+QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: $soft; }
 QSpinBox::up-arrow { image: url($pictures/chevron-up.svg); width: 13px; height: 13px; }
 QSpinBox::down-arrow { image: url($pictures/chevron-down.svg); width: 13px; height: 13px; }
 
@@ -321,16 +353,21 @@ QCheckBox, QRadioButton {
 }
 QCheckBox:focus, QRadioButton:focus { border-color: $focus; }
 QCheckBox:disabled, QRadioButton:disabled { color: $muted; }
-QCheckBox::indicator, QRadioButton::indicator, QTableView::indicator {
-    width: 16px; height: 16px; border: 2px solid $control; background: $surface;
+QCheckBox::indicator, QRadioButton::indicator, QTreeView::indicator {
+    width: $tick; height: $tick; border: 2px solid $control; background: $surface;
 }
-QCheckBox::indicator, QTableView::indicator { border-radius: 4px; }
-QRadioButton::indicator { border-radius: 10px; }
+QCheckBox::indicator, QTreeView::indicator { border-radius: 4px; }
+QRadioButton::indicator { border-radius: $round_tick; }
 QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: $accent; }
-QCheckBox::indicator:checked, QTableView::indicator:checked {
+QCheckBox::indicator:checked, QTreeView::indicator:checked {
     background: $accent; border-color: $accent; image: url($pictures/check.svg);
 }
-QRadioButton::indicator:checked { width: 8px; height: 8px; border: 6px solid $accent; background: $on_accent; }
+QTreeView::indicator:indeterminate {
+    background: $accent; border-color: $accent; image: url($pictures/minus.svg);
+}
+QRadioButton::indicator:checked {
+    width: $chosen_dot; height: $chosen_dot; border: $ring solid $accent; background: $on_accent;
+}
 
 QScrollArea, QScrollArea > QWidget > QWidget[kind="page"], QStackedWidget { background: transparent; border: none; }
 QScrollBar { background: transparent; border: none; }
@@ -341,6 +378,7 @@ QScrollBar::handle:vertical { min-height: 32px; }
 QScrollBar::handle:horizontal { min-width: 32px; }
 QScrollBar::handle:hover { background: $accent; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QAbstractScrollArea::corner { background: transparent; border: none; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
 QTabWidget::pane { border: none; border-top: 1px solid $line; top: -1px; }
@@ -365,27 +403,28 @@ QWidget#side_navigation QToolButton {
     border: 3px solid transparent; border-radius: 6px; padding: 5px 7px;
 }
 QWidget#side_navigation QToolButton:hover { background: $soft; }
-QWidget#side_navigation QToolButton:checked { background: $accent; color: $on_accent; }
+QWidget#side_navigation QToolButton[kind="current"] { background: $accent; color: $on_accent; }
 QWidget#side_navigation QToolButton:focus { border-color: $focus; }
 QWidget#side_navigation QToolButton:disabled { color: $muted; }
 
-QFrame[kind="card"], QWidget[kind="list"] { background: $surface; border: 1px solid $line; border-radius: 8px; }
+QFrame[kind="card"] { background: $surface; border: 1px solid $line; border-radius: 8px; }
+QFrame#run_panel:focus { border: 2px solid $focus; }
 QFrame[kind="row"] { background: transparent; border: none; border-bottom: 1px solid $line; }
 QFrame[kind="separator"] { background: $line; border: none; max-height: 1px; min-height: 1px; }
 QGroupBox { border: none; margin: 0; padding: 0; }
-QGroupBox[kind="seen by teachers"] { background: $warning_background; border-radius: 8px; }
-QFrame[kind="selection"] { background: $soft; border-radius: 6px; }
+QGroupBox[kind="seen by teachers"] { background: $warning_background; border: 1px solid $edge; border-radius: 8px; }
+QFrame[kind="selection"] { background: $soft; border: 1px solid $edge; border-radius: 6px; }
 
-QFrame[kind="message info"] { background: $info_background; border-radius: 6px; }
-QFrame[kind="message success"] { background: $success_background; border-radius: 6px; }
-QFrame[kind="message warning"] { background: $warning_background; border-radius: 6px; }
-QFrame[kind="message error"] { background: $error_background; border-radius: 6px; }
+QFrame[kind="message info"] { background: $info_background; border: 1px solid $edge; border-radius: 6px; }
+QFrame[kind="message success"] { background: $success_background; border: 1px solid $edge; border-radius: 6px; }
+QFrame[kind="message warning"] { background: $warning_background; border: 1px solid $edge; border-radius: 6px; }
+QFrame[kind="message error"] { background: $error_background; border: 1px solid $edge; border-radius: 6px; }
 
 QFrame[kind="choice"] { background: $surface; border: 1px solid $control; border-radius: 8px; margin: 1px; }
 QFrame[kind="chosen"] { background: $soft; border: 2px solid $accent; border-radius: 8px; }
 QFrame[kind="choice"] QRadioButton, QFrame[kind="chosen"] QRadioButton { font-weight: 600; }
 
-QFrame#welcome { background: $welcome; }
+QFrame#welcome { background: $welcome; border-right: 1px solid $edge; }
 QFrame#welcome QLabel { color: $on_welcome; }
 
 QTableView, QTreeWidget, QListWidget {
@@ -398,8 +437,8 @@ QHeaderView::section {
     background: $side; color: $muted; font-size: $small; font-weight: 600;
     border: none; padding: 6px 8px;
 }
-QTreeWidget::item { min-height: 28px; border-bottom: 1px solid $line; color: $ink; }
-QTreeWidget::item:selected { background: $soft; color: $ink; }
+QTreeWidget::item { min-height: $tree_row; border-bottom: 1px solid $line; color: $ink; }
+QTreeWidget::item:hover, QTreeWidget::item:selected { background: $surface; color: $ink; }
 QTreeWidget::item:focus { border: 2px solid $focus; }
 QTreeWidget::branch:closed:has-children { image: url($pictures/chevron-right.svg); }
 QTreeWidget::branch:open:has-children { image: url($pictures/chevron-down.svg); }
@@ -410,8 +449,6 @@ QListWidget::item {
 }
 QListWidget::item:selected { background: $soft; border-color: $accent; color: $ink; }
 QListWidget::item:selected:focus { border-color: $focus; }
-
-QMessageBox QLabel#qt_msgbox_label { font-size: $headline; font-weight: bold; }
 
 QMenu { background: $surface; color: $ink; border: 1px solid $control; padding: 4px; }
 QMenu::item { padding: 7px 22px; border-radius: 4px; }

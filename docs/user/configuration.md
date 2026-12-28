@@ -35,8 +35,8 @@ size of 10485760 bytes.
 
 ## Files that are always skipped
 
-"Always Skip Selected" on the Download page of the GUI adds a file to `always_skip_files`. No run downloads
-these files. The Download page shows them greyed out, and a right click restores them. Each entry has the form
+On the Download page of the GUI, tick a file and press "Always skip" to add it to `always_skip_files`. No run downloads
+these files. The Download page shows them crossed out, and the arrow in front of a file restores it. Each entry has the form
 `<course id>::<module id>::<content type>::<folder in the module>::<file name>`, for example
 `202::601::file::/::sheet01.pdf`. Older entries without the content type keep working. If a description and a
 file of the same module share such an entry, it skips the file and can also skip the description. Restore the

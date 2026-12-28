@@ -5,6 +5,7 @@ Runs on the `offscreen` Qt platform. Set MOODLE_DL_UI_SHOTS=<dir> to write a PNG
 
 import base64
 import json
+import threading
 
 import pytest
 
@@ -246,7 +247,7 @@ def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):
     qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
 
     shot(main_window, 'login-error')
-    assert page.normal_status.text().startswith('The login did not work: Moodle does not know this combination')
+    assert page.normal_status.text().startswith('Moodle does not know this combination')
     assert 'If you normally see a page of your university' in page.normal_status.text()
     assert main_window.focusWidget() is page.password_input
 
@@ -280,3 +281,136 @@ def test_sso_login_goes_on_to_the_courses_after_the_answer_of_the_browser(window
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token'] == TOKEN
     assert page._views.currentIndex() == 0
     qtbot.waitUntil(lambda: 303 in main_window.config_page._course_checkboxes, timeout=WAIT_MS)
+
+
+def test_courses_of_the_old_login_do_not_arrive_after_a_logout(window, qtbot, fake_moodle, workdir, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
+    add_course(fake_moodle)
+    write_config(workdir, fake_moodle)
+    main_window = window()
+    qtbot.waitUntil(main_window.download_page.start_btn.isEnabled, timeout=WAIT_MS)
+    page = main_window.config_page
+    may_answer = threading.Event()
+    answer = fake_moodle.ws['core_enrol_get_users_courses']
+
+    def answer_late(_form):
+        may_answer.wait(WAIT_MS / 1000)
+        return answer
+
+    fake_moodle.ws['core_enrol_get_users_courses'] = answer_late
+    main_window.act_config.trigger()
+
+    main_window.act_logout.trigger()
+    may_answer.set()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+    qtbot.wait(50)
+    courses_after_the_logout = dict(page._course_checkboxes)
+    main_window.config.set_tokens(TOKEN, None)
+    fake_moodle.ws['core_enrol_get_users_courses'] = []
+    fake_moodle.add_course(400, 'Course of the next user', [])
+    main_window._on_login_success()
+    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+
+    assert courses_after_the_logout == {}
+    assert list(page._course_checkboxes) == [400]
+
+
+def test_logout_empties_the_courses_page(window_with_courses, qtbot, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
+    page = window_with_courses.config_page
+    window_with_courses.act_config.trigger()
+    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+    page.course_filter_input.setText('Alg')
+    tab_with_courses = page.tabs.tabText(0)
+
+    window_with_courses.act_logout.trigger()
+
+    assert tab_with_courses == 'Which courses (2 of 2)'
+    assert page.tabs.tabText(0) == 'Which courses'
+    assert page.course_filter_input.text() == ''
+    assert not page.select_all_btn.isEnabled()
+    assert not page.radio_whitelist.isEnabled()
+
+
+def test_search_without_a_match_says_so(window_with_courses, qtbot):
+    page = window_with_courses.config_page
+    window_with_courses.act_config.trigger()
+    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+    was_shown = page.no_match.isVisible()
+
+    page.course_filter_input.setText('xyz')
+
+    shot(window_with_courses, 'courses-no-match')
+    assert not was_shown
+    assert page.no_match.isVisible()
+    assert not page.select_all_btn.isEnabled()
+
+
+def test_address_that_can_not_be_reached_is_not_called_a_wrong_password(window, qtbot):
+    page = window().login_page
+    page.url_input.setText('http://127.0.0.1:9/')
+    page.username_input.setText('student')
+    page.password_input.setText('secret')
+
+    page.login_btn.click()
+    qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
+
+    assert page.normal_status.text().startswith('Moodle can not be reached. Check the address')
+    assert 'password' not in page.normal_status.text()
+    assert page.window().focusWidget() is page.url_input
+
+
+@pytest.mark.parametrize(
+    ('address', 'username', 'message', 'focused'),
+    [
+        ('', 'student', 'Enter the address of your Moodle.', 'moodle_address'),
+        ('moodle.invalid', '', 'Enter your user name and your password.', 'username'),
+        ('moodle.invalid', 'student', 'Enter your user name and your password.', 'password'),
+    ],
+)
+def test_empty_login_field_gets_the_focus(window, address, username, message, focused):
+    page = window().login_page
+    page.url_input.setText(address)
+    page.username_input.setText(username)
+
+    page.login_btn.click()
+
+    shown = page.address_status if focused == 'moodle_address' else page.normal_status
+    assert shown.text() == message
+    assert page.window().focusWidget().objectName() == focused
+
+
+def test_no_way_back_after_the_answer_of_the_browser(window, fake_moodle, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.workers.SSOTokenWorker.start', lambda _worker: None)
+    page = window().login_page
+    page._sso_moodle_url = page._parse_moodle_url(fake_moodle.base_url)
+    could_go_back = page.sso_back_btn.isEnabled()
+
+    page._on_sso_token_received('moodledl://token=made-up')
+    can_go_back = page.sso_back_btn.isEnabled()
+    page._on_sso_login_failed('No token')
+
+    assert could_go_back
+    assert not can_go_back
+    assert page.sso_back_btn.isEnabled()
+    assert page.sso_status.text() == 'The login did not work: No token'
+
+
+def test_shortcuts_follow_the_order_of_the_navigation(window):
+    main_window = window()
+
+    entries = [action for action in main_window.navigation._entries if not action.shortcut().isEmpty()]
+    assert [action.text() for action in entries] == ['Download', 'Courses', 'Settings', 'Notifications']
+    assert [action.shortcut().toString() for action in entries] == ['Alt+1', 'Alt+2', 'Alt+3', 'Alt+4']
+
+
+def test_channel_names_the_empty_fields_and_goes_to_the_first(window_with_courses):
+    window_with_courses.act_notifications.trigger()
+    page = window_with_courses.notifications_page
+    page.tabs.setCurrentIndex(2)
+    page.mail.sender_input.setText('a@example.org')
+
+    page.mail.save_btn.click()
+
+    assert page.mail.status.text() == 'Fill in first: Recipient, Mail server (SMTP)'
+    assert window_with_courses.focusWidget() is page.mail.target_input

@@ -1,23 +1,67 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
-from moodle_dl.gui.icon_loader import themed_pixmap
-from moodle_dl.gui.theme import icon_size, set_kind
+from moodle_dl.gui.icon_loader import set_label_icon
+from moodle_dl.gui.theme import ICON_OF_AN_EMPTY_LIST, SPACE, SPACE_LARGE, icon_size
+from moodle_dl.gui.widgets.adaptive import FlowRow
+from moodle_dl.gui.widgets.forms import button, text_label
+
+
+class _MessageDialog(QDialog):
+    "A headline, a text, and details that scroll however long they are."
+
+    def __init__(self, parent: QWidget, title: str, text: str, details: str, icon: str, color_role: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle('Moodle-DL')
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(text)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
+        layout.setSpacing(SPACE_LARGE)
+        columns = QHBoxLayout()
+        columns.setSpacing(SPACE_LARGE)
+        icon_label = QLabel()
+        set_label_icon(icon_label, icon, color_role, icon_size(ICON_OF_AN_EMPTY_LIST))
+        columns.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
+        texts = QVBoxLayout()
+        texts.setSpacing(SPACE)
+        texts.addWidget(text_label(title, 'headline'))
+        texts.addWidget(text_label(text))
+        if details:
+            self.details = QPlainTextEdit(details)
+            self.details.setObjectName('details')
+            self.details.setAccessibleName(title)
+            self.details.setReadOnly(True)
+            self.details.setTabChangesFocus(True)
+            self.details.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+            texts.addWidget(self.details, 1)
+        columns.addLayout(texts, 1)
+        layout.addLayout(columns, 1)
+        self.buttons = FlowRow(pushed_right=True)
+        layout.addWidget(self.buttons)
+        letter = self.fontMetrics().averageCharWidth()
+        self.resize(min(60 * letter, 760), self.sizeHint().height())
+
+    def add_button(self, name: str, text: str, kind: str, is_default: bool, on_clicked) -> None:
+        dialog_button = button(name, text, kind=kind)
+        dialog_button.clicked.connect(on_clicked)
+        self.buttons.add(dialog_button)
+        if is_default:
+            dialog_button.setDefault(True)
+            dialog_button.setFocus()
 
 
 def confirm(parent: QWidget, title: str, text: str, action: str, keep: str, is_dangerous: bool = False) -> bool:
     "The buttons say what they do. `keep` changes nothing and is the default, also for Escape."
-    box = QMessageBox(parent)
-    box.setWindowTitle('Moodle-DL')
-    box.setTextFormat(Qt.TextFormat.PlainText)
-    box.setText(title)
-    box.setInformativeText(text)
     icon, color_role = ('triangle-alert', 'warning') if is_dangerous else ('info', 'info')
-    box.setIconPixmap(themed_pixmap(icon, color_role, 2 * icon_size(), box.devicePixelRatioF()))
-    keep_button = box.addButton(keep, QMessageBox.ButtonRole.RejectRole)
-    action_button = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
-    set_kind(action_button, 'danger' if is_dangerous else 'primary')
-    box.setDefaultButton(keep_button)
-    box.setEscapeButton(keep_button)
-    box.exec()
-    return box.clickedButton() is action_button
+    dialog = _MessageDialog(parent, title, text, '', icon, color_role)
+    dialog.add_button('keep', keep, '', True, dialog.reject)
+    dialog.add_button('do_it', action, 'danger' if is_dangerous else 'primary', False, dialog.accept)
+    return dialog.exec() == QDialog.DialogCode.Accepted
+
+
+def tell(parent: QWidget, title: str, text: str, details: str = '') -> None:
+    "For what the user has to see before going on. Everything else is a message on the page."
+    dialog = _MessageDialog(parent, title, text, details, 'triangle-alert', 'warning')
+    dialog.add_button('ok', 'OK', 'primary', True, dialog.accept)
+    dialog.exec()

@@ -63,3 +63,16 @@ def test_empty_name_gives_the_course_its_own_name_back(dialog, workdir):
     dialog._on_save()
 
     assert saved_options(workdir)['101'] == {**STORED_OPTIONS, 'overwrite_name_with': None}
+
+
+@pytest.mark.parametrize('wrong_type', [7, 'all', {'12': True}], ids=str)
+def test_excluded_sections_of_a_wrong_type_do_not_keep_the_dialog_closed(
+    qtbot, fake_moodle, workdir, caplog, wrong_type
+):
+    config, opts = load_configured(workdir, fake_moodle, options_of_courses={'101': {'excluded_sections': wrong_type}})
+
+    options_dialog = CourseOptionsDialog(config, opts, 101, 'Linear Algebra')
+    qtbot.addWidget(options_dialog)
+
+    assert options_dialog.sections_hint.text().startswith('All sections are downloaded.')
+    assert 'excluded_sections of course 101' in caplog.text

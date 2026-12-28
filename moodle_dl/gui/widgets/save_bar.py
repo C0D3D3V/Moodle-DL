@@ -1,8 +1,10 @@
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QAbstractButton,
     QComboBox,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPushButton,
     QSpinBox,
@@ -11,15 +13,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moodle_dl.gui.theme import SPACE
+from moodle_dl.gui.theme import SPACE, set_kind
 from moodle_dl.gui.widgets.forms import button, separator
 from moodle_dl.gui.widgets.message import Message
+
+SAVE_KEY = 'Ctrl+S'
 
 
 class SaveBar(QFrame):
     "Stays below a page that scrolls. The message disappears with the next change on the page."
 
-    def __init__(self, save_text: str) -> None:
+    def __init__(self, name: str, save_text: str) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -29,8 +33,12 @@ class SaveBar(QFrame):
         self.message = Message()
         row.addWidget(self.message, 1)
         row.addStretch()
-        self.save_btn: QPushButton = button(save_text, 'save', 'primary')
-        self.save_btn.setToolTip('Ctrl+S')
+        self.save_btn: QPushButton = button(name, save_text, 'save', 'primary')
+        shortcut = QKeySequence(SAVE_KEY).toString(QKeySequence.SequenceFormat.NativeText)
+        self.save_btn.setToolTip(shortcut)
+        hint = QLabel(shortcut)
+        set_kind(hint, 'help')
+        row.addWidget(hint)
         row.addWidget(self.save_btn)
         layout.addLayout(row)
 

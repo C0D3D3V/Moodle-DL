@@ -2,13 +2,14 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QTextEdit, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
-from moodle_dl.gui.widgets.forms import button
+from moodle_dl.gui.widgets.forms import button, field
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
 
 
@@ -25,7 +26,8 @@ class ChannelPanel(QWidget):
         super().__init__()
         self.config = config
         self._on_changed = on_changed
-        self._worker: AsyncWorker | None = None
+        self._workers = WorkerSlot(self)
+        self._labels: dict[QWidget, str] = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE)
@@ -34,19 +36,23 @@ class ChannelPanel(QWidget):
         layout.addLayout(self.fields)
         self.build_fields()
 
-        self.status = Message()
-        layout.addWidget(self.status)
         buttons = FlowRow()
-        self.test_btn = button(self.tr('Send a test'), 'send')
-        self.test_btn.clicked.connect(self._on_test)
-        self.disable_btn = button(self.tr('Turn off'), 'x')
-        self.disable_btn.clicked.connect(self._on_turn_off)
-        self.save_btn = button(self.tr('Save'), 'save', 'primary')
+        self.save_btn = button(f'{self.config_key}_save', self.tr('Save'), 'save', 'primary')
         self.save_btn.clicked.connect(self._on_save)
-        for name, channel_button in (('save', self.save_btn), ('test', self.test_btn), ('turn_off', self.disable_btn)):
-            channel_button.setObjectName(f'{self.config_key}_{name}')
+        self.test_btn = button(f'{self.config_key}_test', self.tr('Send a test'), 'send')
+        self.test_btn.clicked.connect(self._on_test)
+        self.disable_btn = button(f'{self.config_key}_turn_off', self.tr('Turn off'), 'x')
+        self.disable_btn.clicked.connect(self._on_turn_off)
+        for channel_button in (self.save_btn, self.test_btn, self.disable_btn):
             buttons.add(channel_button)
         layout.addWidget(buttons)
+        # Below the buttons, so that it does not move them away from the mouse.
+        self.status = Message()
+        layout.addWidget(self.status)
+
+    def field(self, config_key: str, label: str, widget: QWidget, help_text: str = '') -> QVBoxLayout:
+        self._labels[widget] = label
+        return field(f'{self.config_key}_{config_key}', label, widget, help_text)
 
     def build_fields(self) -> None:
         raise NotImplementedError
@@ -59,12 +65,12 @@ class ChannelPanel(QWidget):
         "What is saved. The keys are those of config.json."
         raise NotImplementedError
 
-    def missing_for_saving(self) -> str:
-        "The message for the user, empty if the channel can be saved."
+    def fields_for_saving(self) -> list[QWidget]:
+        "The fields that must not be empty."
         raise NotImplementedError
 
-    def missing_for_a_test(self) -> str:
-        return self.missing_for_saving()
+    def fields_for_a_test(self) -> list[QWidget]:
+        return self.fields_for_saving()
 
     def test_worker(self) -> AsyncWorker:
         raise NotImplementedError
@@ -87,10 +93,20 @@ class ChannelPanel(QWidget):
         """The services send error reports unless a configured channel switches them off."""
         return bool(settings) and bool(settings.get('send_error_msg', True))
 
+    def _are_filled_in(self, required: list[QWidget]) -> bool:
+        empty = [widget for widget in required if not self._text_in(widget)]
+        if empty:
+            names = ', '.join(self._labels[widget] for widget in empty)
+            self.status.show_text(self.tr('Fill in first: {}').format(names), 'error')
+            empty[0].setFocus()
+        return not empty
+
+    @staticmethod
+    def _text_in(widget: QWidget) -> str:
+        return (widget.toPlainText() if isinstance(widget, QTextEdit) else widget.text()).strip()
+
     def _on_save(self) -> None:
-        missing = self.missing_for_saving()
-        if missing:
-            self.status.show_text(missing, 'error')
+        if not self._are_filled_in(self.fields_for_saving()):
             return
         self.config.update_notification_config(self.config_key, self.settings())
         self.status.show_text(self.tr('Saved. You get a message when Moodle-DL finds something new.'), 'success')
@@ -103,17 +119,14 @@ class ChannelPanel(QWidget):
         self._on_changed()
 
     def _on_test(self) -> None:
-        missing = self.missing_for_a_test()
-        if missing:
-            self.status.show_text(missing, 'error')
+        if not self._are_filled_in(self.fields_for_a_test()):
             return
         self.test_btn.setEnabled(False)
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self.status.show_text(self.tr('The test message is sent...'), 'info')
-        self._worker = self.test_worker()
-        self._worker.test_successful.connect(self._on_test_success)
-        self._worker.test_failed.connect(self._on_test_failed)
-        self._worker.start()
+        self._workers.start(
+            self.test_worker(), {'test_successful': self._on_test_success, 'test_failed': self._on_test_failed}
+        )
 
     def _on_test_success(self) -> None:
         self._end_test()

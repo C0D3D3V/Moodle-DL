@@ -2,11 +2,11 @@ import math
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES, get_language, set_language
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns
 from moodle_dl.gui.widgets.forms import (
     PageScroll,
@@ -14,11 +14,12 @@ from moodle_dl.gui.widgets.forms import (
     WheelScrollsThePage,
     button,
     field,
+    lines_field,
     option,
     text_label,
 )
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.widgets.save_bar import SaveBar
+from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
@@ -52,6 +53,7 @@ class SettingsPage(QWidget):
         layout.addWidget(self.flags_label)
         scroll = PageScroll()
         scroll.setObjectName('settings_scroll_area')
+        scroll.widget().setMaximumWidth(WIDEST_FORM)
         scroll.content.setSpacing(SPACE_LARGE)
         for section in (
             self._build_language(),
@@ -65,7 +67,7 @@ class SettingsPage(QWidget):
         scroll.content.addStretch()
         layout.addWidget(scroll, 1)
 
-        self.save_bar = SaveBar(self.tr('Save settings'))
+        self.save_bar = SaveBar('save_settings', self.tr('Save settings'))
         self.save_btn = self.save_bar.save_btn
         self.save_btn.clicked.connect(self._on_save)
         self.save_bar.clear_message_on_changes_in(self)
@@ -84,7 +86,7 @@ class SettingsPage(QWidget):
             display = self.tr('System default') if code == 'system' else label
             self.lang_combo.addItem(display, code)
         section.content.addLayout(
-            field(self.tr('Language of the program'), self.lang_combo, self.tr('Changes after a restart.'))
+            field('language', self.tr('Language of the program'), self.lang_combo, self.tr('Changes after a restart.'))
         )
         return section
 
@@ -92,11 +94,12 @@ class SettingsPage(QWidget):
         section = Section(self.tr('Folders'), 'folder')
         self.download_path_input = QLineEdit()
         self.download_path_input.setReadOnly(True)
-        self.browse_dl_btn = button(self.tr('Browse...'))
-        self.browse_dl_btn.setAccessibleName(self.tr('Browse for the folder of the downloads'))
+        self.browse_dl_btn = button('browse_download_path', self.tr('Browse...'))
+        self.browse_dl_btn.setAccessibleName(self.tr('Choose the download folder'))
         self.browse_dl_btn.clicked.connect(self._browse_download_path)
         section.content.addLayout(
             field(
+                'download_path',
                 self.tr('Downloads'),
                 self.download_path_input,
                 self.tr('Your course files are saved here.'),
@@ -105,11 +108,12 @@ class SettingsPage(QWidget):
         )
         self.misc_path_input = QLineEdit()
         self.misc_path_input.setReadOnly(True)
-        self.browse_misc_btn = button(self.tr('Browse...'))
-        self.browse_misc_btn.setAccessibleName(self.tr('Browse for the folder of the database'))
+        self.browse_misc_btn = button('browse_misc_files_path', self.tr('Browse...'))
+        self.browse_misc_btn.setAccessibleName(self.tr('Choose the database folder'))
         self.browse_misc_btn.clicked.connect(self._browse_misc_path)
         section.content.addLayout(
             field(
+                'misc_files_path',
                 self.tr('Database and cookies'),
                 self.misc_path_input,
                 self.tr('Moodle-DL remembers here what it has downloaded.'),
@@ -129,10 +133,15 @@ class SettingsPage(QWidget):
         section.content.addWidget(
             Columns(
                 [
-                    field(self.tr('Requests to Moodle at a time'), self.spin_api_calls),
-                    field(self.tr('Downloads at a time'), self.spin_downloads),
-                    field(self.tr('Videos at a time (yt-dlp)'), self.spin_ytdlp),
-                    field(self.tr('Size of a download step'), self.spin_chunk),
+                    field('max_parallel_api_calls', self.tr('Requests to Moodle at a time'), self.spin_api_calls),
+                    field('max_parallel_downloads', self.tr('Downloads at a time'), self.spin_downloads),
+                    field('max_parallel_yt_dlp', self.tr('Videos at a time (yt-dlp)'), self.spin_ytdlp),
+                    field(
+                        'download_chunk_size',
+                        self.tr('Size of a download step'),
+                        self.spin_chunk,
+                        self.tr('Leave this as it is, unless fast downloads use too much processor time.'),
+                    ),
                 ]
             )
         )
@@ -140,7 +149,6 @@ class SettingsPage(QWidget):
 
     def _number_field(self, run_option: str) -> QSpinBox:
         number_field = QSpinBox()
-        number_field.setObjectName(run_option)
         number_field.setRange(1, SAVED_OPTION_LIMITS[run_option])
         number_field.setValue(getattr(self.opts, run_option))
         return number_field
@@ -156,11 +164,14 @@ class SettingsPage(QWidget):
             Columns(
                 [
                     field(
+                        'exclude_file_extensions',
                         self.tr('Leave out these file types'),
                         self.exclude_extensions_input,
                         self.tr('Separated by commas.'),
                     ),
-                    field(self.tr('Largest file'), self.spin_max_file_size, self.tr('0 means no limit.')),
+                    field(
+                        'max_file_size', self.tr('Largest file'), self.spin_max_file_size, self.tr('0 means no limit.')
+                    ),
                 ]
             )
         )
@@ -168,53 +179,61 @@ class SettingsPage(QWidget):
 
     def _build_websites(self) -> Section:
         section = Section(self.tr('Websites'), 'globe')
-        self.domain_whitelist_input = self._list_field('example.com\nmoodle.university.edu')
-        self.domain_blacklist_input = self._list_field('ads.example.com')
+        self.domain_whitelist_input = lines_field('example.com\nmoodle.university.edu')
+        self.domain_blacklist_input = lines_field('ads.example.com')
         section.content.addWidget(
             Columns(
                 [
                     field(
+                        'download_domains_whitelist',
                         self.tr('Download only from'),
                         self.domain_whitelist_input,
                         self.tr('One website per line. Empty means all.'),
                     ),
                     field(
-                        self.tr('Never download from'), self.domain_blacklist_input, self.tr('One website per line.')
+                        'download_domains_blacklist',
+                        self.tr('Never download from'),
+                        self.domain_blacklist_input,
+                        self.tr('One website per line.'),
                     ),
                 ]
             )
         )
         return section
 
-    @staticmethod
-    def _list_field(example: str) -> QTextEdit:
-        list_field = QTextEdit()
-        list_field.setPlaceholderText(example)
-        list_field.setAcceptRichText(False)
-        # Otherwise the keyboard can not leave the field.
-        list_field.setTabChangesFocus(True)
-        return list_field
-
     def _build_connection(self) -> Section:
         section = Section(self.tr('Connection and log'), 'lock')
         self.cb_allow_insecure = QCheckBox(self.tr('Allow old, insecure TLS'))
-        self.cb_all_ciphers = QCheckBox(self.tr('Allow all ciphers'))
+        self.cb_all_ciphers = QCheckBox(self.tr('Allow all encryption methods'))
         self.cb_skip_cert = QCheckBox(self.tr('Do not check certificates'))
         self.cb_restricted_filenames = QCheckBox(self.tr('Only simple characters in file names'))
         self.cb_verbose = QCheckBox(self.tr('Detailed log'))
-        for checkbox, explanation in (
-            (self.cb_allow_insecure, self.tr('Only for Moodle servers that were not updated for a long time.')),
-            (self.cb_all_ciphers, self.tr('Also insecure ones.')),
-            (self.cb_skip_cert, self.tr('Dangerous: others in your network could read your data.')),
-            (self.cb_restricted_filenames, self.tr('Letters like umlauts are replaced by plain ones.')),
-            (self.cb_verbose, self.tr('Helps to find the reason of a problem.')),
+        for config_key, checkbox, explanation in (
+            (
+                'allow_insecure_ssl',
+                self.cb_allow_insecure,
+                self.tr('Only for Moodle servers that were not updated for a long time.'),
+            ),
+            (
+                'use_all_ciphers',
+                self.cb_all_ciphers,
+                self.tr('Leave this off, unless the connection fails with an error about ciphers.'),
+            ),
+            ('skip_cert_verify', self.cb_skip_cert, self.tr('Dangerous: others in your network could read your data.')),
+            (
+                'restricted_filenames',
+                self.cb_restricted_filenames,
+                self.tr('Letters like umlauts are replaced by plain ones.'),
+            ),
+            ('verbose', self.cb_verbose, self.tr('Helps to find the cause of a problem.')),
         ):
+            checkbox.setObjectName(config_key)
             section.content.addLayout(option(checkbox, explanation))
         return section
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""
-        save_shortcut = QShortcut(QKeySequence('Ctrl+S'), self)
+        save_shortcut = QShortcut(QKeySequence(SAVE_KEY), self)
         save_shortcut.activated.connect(self._on_save)
 
     def on_show(self) -> None:
@@ -268,13 +287,13 @@ class SettingsPage(QWidget):
 
     def _browse_download_path(self) -> None:
         """Open a directory chooser for the download path."""
-        path = QFileDialog.getExistingDirectory(self, self.tr('Choose the folder of the downloads'))
+        path = QFileDialog.getExistingDirectory(self, self.tr('Choose the download folder'))
         if path:
             self.download_path_input.setText(path)
 
     def _browse_misc_path(self) -> None:
         """Open a directory chooser for the config/DB path."""
-        path = QFileDialog.getExistingDirectory(self, self.tr('Choose the folder of the database'))
+        path = QFileDialog.getExistingDirectory(self, self.tr('Choose the database folder'))
         if path:
             self.misc_path_input.setText(path)
 

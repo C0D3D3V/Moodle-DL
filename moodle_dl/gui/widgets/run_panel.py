@@ -1,8 +1,8 @@
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
 from moodle_dl.gui.icon_loader import set_label_icon
-from moodle_dl.gui.theme import SPACE, set_kind
+from moodle_dl.gui.theme import ICON_OF_A_STATE, SPACE, icon_size, set_kind
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import text_label
 
@@ -13,9 +13,9 @@ _LETTERS_BESIDE_THE_BUTTONS = 38
 class TextWithButtons(QFrame):
     "An icon, texts and buttons in one line, or the buttons in a second line if there is not enough room."
 
-    def __init__(self, icon_size: int) -> None:
+    def __init__(self, icon_factor: float) -> None:
         super().__init__()
-        self._icon_size = icon_size
+        self._icon_size = icon_size(icon_factor)
         self._layout = QGridLayout(self)
         self._layout.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
         self._layout.setHorizontalSpacing(SPACE)
@@ -61,8 +61,10 @@ class RunPanel(TextWithButtons):
     "What the run does now, how far it is, and what the user can do next."
 
     def __init__(self) -> None:
-        super().__init__(icon_size=32)
+        super().__init__(ICON_OF_A_STATE)
         set_kind(self, 'card')
+        # Holds the focus while no button can take it, and shows that with its border.
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.headline = text_label('', 'headline')
         self.details = text_label('')
         self.texts.addWidget(self.headline)
@@ -75,5 +77,7 @@ class RunPanel(TextWithButtons):
         self.set_icon(icon, color_role)
         self.headline.setText(headline)
         self.details.setText(details)
+        self.setAccessibleName(headline)
+        self.setAccessibleDescription(details)
         self.progress_bar.setAccessibleName(headline)
         set_kind(self.progress_bar, color_role)

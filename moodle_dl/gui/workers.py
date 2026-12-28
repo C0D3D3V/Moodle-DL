@@ -15,7 +15,7 @@ from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.types import MoodleDlOpts, TaskState
 
 
 class AsyncWorker(QThread):
@@ -91,6 +91,9 @@ class LoginWorker(AsyncWorker):
     """Performs username/password login to obtain a Moodle token."""
 
     login_successful = Signal()
+    # The user name or the password is wrong.
+    login_rejected = Signal()
+    connection_failed = Signal(str)
     login_failed = Signal(str)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, username: str, password: str) -> None:
@@ -110,10 +113,12 @@ class LoginWorker(AsyncWorker):
             self.login_successful.emit()
         except RequestRejectedError as e:
             if e.error_code == 'invalidlogin':
-                self.login_failed.emit(self.tr('Moodle does not know this combination of user name and password.'))
+                self.login_rejected.emit()
             else:
                 self.login_failed.emit(censor(str(e)))
-        except (RuntimeError, ValueError, ConnectionError) as e:
+        except ConnectionError as e:
+            self.connection_failed.emit(censor(str(e)))
+        except (RuntimeError, ValueError) as e:
             self.login_failed.emit(censor(str(e)))
         except Exception as e:
             self.login_failed.emit(censor(f'{type(e).__name__}: {e}'))
@@ -235,6 +240,8 @@ class DownloadWorker(AsyncWorker):
 
             failed = []
             for task in self.download_service.get_failed_tasks():
+                if task.status.skip_requested:
+                    continue
                 failed.append(f'{task.file.content_filename}: {task.status.get_error_text()}')
 
             self.download_finished.emit(failed)
@@ -250,7 +257,8 @@ class DownloadWorker(AsyncWorker):
             # Snapshot task list to avoid race with worker thread
             tasks = list(self.download_service.all_tasks)
             for task in tasks:
-                task.status.skip_requested = True
+                if task.status.state in (TaskState.INIT, TaskState.STARTED):
+                    task.status.skip_requested = True
 
 
 class TestTelegramWorker(AsyncWorker):

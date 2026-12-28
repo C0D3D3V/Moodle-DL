@@ -37,12 +37,11 @@ MainWindow.show = show_and_close_soon
 
 CLOSE_WHILE_A_FILE_IS_DOWNLOADED = """
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QDialog
 import moodle_dl.gui
 from moodle_dl.gui.main_window import MainWindow
 moodle_dl.gui.SECONDS_FOR_WORKERS_AT_EXIT = {seconds_for_workers}
-for kind in ('information', 'warning', 'critical'):
-    setattr(QMessageBox, kind, lambda *args: print('MESSAGE BOX', *args[1:], flush=True))
+QDialog.exec = lambda dialog: print('MESSAGE BOX', dialog.accessibleName(), flush=True)
 show = MainWindow.show
 def show_and_close_during_the_download(window):
     show(window)

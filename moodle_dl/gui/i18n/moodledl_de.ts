@@ -16,6 +16,10 @@
         <translation>Speichern</translation>
     </message>
     <message>
+        <source>Fill in first: {}</source>
+        <translation>Fülle zuerst aus: {}</translation>
+    </message>
+    <message>
         <source>Saved. You get a message when Moodle-DL finds something new.</source>
         <translation>Gespeichert. Du bekommst eine Nachricht, wenn Moodle-DL etwas Neues findet.</translation>
     </message>
@@ -56,7 +60,7 @@
     </message>
     <message>
         <source>What to download</source>
-        <translation>Was geladen wird</translation>
+        <translation>Was heruntergeladen wird</translation>
     </message>
     <message>
         <source>Save</source>
@@ -73,6 +77,10 @@
     <message>
         <source>Select none</source>
         <translation>Keine auswählen</translation>
+    </message>
+    <message>
+        <source>No course has these letters in its name.</source>
+        <translation>Kein Kurs enthält diese Buchstaben im Namen.</translation>
     </message>
     <message>
         <source>Leave it out until I tick it</source>
@@ -323,8 +331,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Fehlende Dateien</translation>
     </message>
     <message>
-        <source>Moodle-DL downloaded these files before, but they are no longer in your folder. Select files to download them again with the next scan.</source>
-        <translation>Moodle-DL hat diese Dateien schon einmal heruntergeladen, sie liegen aber nicht mehr in deinem Ordner. Wähle Dateien aus, um sie beim nächsten Scan erneut herunterzuladen.</translation>
+        <source>Moodle-DL downloaded these files before, but they are no longer in your folder. Tick files to download them again with the next scan.</source>
+        <translation>Moodle-DL hat diese Dateien schon einmal heruntergeladen, sie liegen aber nicht mehr in deinem Ordner. Kreuze Dateien an, um sie beim nächsten Scan erneut herunterzuladen.</translation>
     </message>
     <message>
         <source>No file is missing.</source>
@@ -343,12 +351,12 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Diese Dateien erneut herunterladen?</translation>
     </message>
     <message>
-        <source>Selected files: {}. Their entries are deleted from the database, and the next scan finds the files again.</source>
-        <translation>Ausgewählte Dateien: {}. Ihre Einträge werden aus der Datenbank gelöscht, und der nächste Scan findet die Dateien wieder.</translation>
+        <source>Ticked files: {}. The next scan finds them again.</source>
+        <translation>Angekreuzte Dateien: {}. Der nächste Scan findet sie wieder.</translation>
     </message>
     <message>
-        <source>Delete entries</source>
-        <translation>Einträge löschen</translation>
+        <source>Download again</source>
+        <translation>Erneut herunterladen</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -365,10 +373,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <source>One address per line.</source>
         <translation>Eine Adresse pro Zeile.</translation>
     </message>
-    <message>
-        <source>Enter at least one webhook address.</source>
-        <translation>Gib mindestens eine Webhook-Adresse ein.</translation>
-    </message>
 </context>
 <context>
     <name>DownloadPage</name>
@@ -377,12 +381,12 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Moodle scannen</translation>
     </message>
     <message>
-        <source>No new or changed files found.</source>
-        <translation>Keine neuen oder geänderten Dateien gefunden.</translation>
-    </message>
-    <message>
         <source>Download</source>
         <translation>Download</translation>
+    </message>
+    <message>
+        <source>F5 scans, {} starts the download</source>
+        <translation>F5 scannt, {} startet den Download</translation>
     </message>
     <message>
         <source>Cancel all</source>
@@ -391,6 +395,14 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Start download</source>
         <translation>Download starten</translation>
+    </message>
+    <message>
+        <source>The next scan shows the file again.</source>
+        <translation>Der nächste Scan zeigt die Datei wieder.</translation>
+    </message>
+    <message>
+        <source>No scan downloads the file, until you press the arrow in front of it.</source>
+        <translation>Kein Scan lädt die Datei herunter, bis du auf den Pfeil davor drückst.</translation>
     </message>
     <message>
         <source>Ready to look for new files</source>
@@ -425,6 +437,22 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Du kannst weiterarbeiten. Die Liste erscheint, wenn der Scan fertig ist.</translation>
     </message>
     <message>
+        <source>The last run is still ending...</source>
+        <translation>Der letzte Lauf wird noch beendet...</translation>
+    </message>
+    <message>
+        <source>The scan starts by itself after that.</source>
+        <translation>Der Scan startet danach von selbst.</translation>
+    </message>
+    <message>
+        <source>One moment</source>
+        <translation>Einen Moment</translation>
+    </message>
+    <message>
+        <source>Two runs at the same time could save a file twice.</source>
+        <translation>Zwei Läufe gleichzeitig könnten eine Datei doppelt speichern.</translation>
+    </message>
+    <message>
         <source>The scan did not work</source>
         <translation>Der Scan hat nicht geklappt</translation>
     </message>
@@ -441,16 +469,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Erneut scannen</translation>
     </message>
     <message>
-        <source>Everything is up to date</source>
-        <translation>Alles ist aktuell</translation>
-    </message>
-    <message>
         <source>Nothing to do</source>
         <translation>Nichts zu tun</translation>
-    </message>
-    <message>
-        <source>You already have every file of your courses.</source>
-        <translation>Du hast bereits alle Dateien deiner Kurse.</translation>
     </message>
     <message>
         <source>Nothing to download</source>
@@ -489,6 +509,18 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>{} Dateien zum Herunterladen</translation>
     </message>
     <message>
+        <source>No course is chosen</source>
+        <translation>Kein Kurs ist ausgewählt</translation>
+    </message>
+    <message>
+        <source>Go to Courses and tick the courses that you want to download.</source>
+        <translation>Gehe zu Kurse und kreuze die Kurse an, die du herunterladen möchtest.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL downloads only chosen courses.</source>
+        <translation>Moodle-DL lädt nur ausgewählte Kurse herunter.</translation>
+    </message>
+    <message>
         <source>Files</source>
         <translation>Dateien</translation>
     </message>
@@ -498,27 +530,79 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
     <message>
         <source>Space skips a file while it is downloaded.</source>
-        <translation>Mit der Leertaste überspringst du eine Datei, während sie geladen wird.</translation>
+        <translation>Mit der Leertaste überspringst du eine Datei, während sie heruntergeladen wird.</translation>
     </message>
     <message>
         <source>The download starts...</source>
         <translation>Der Download startet...</translation>
     </message>
     <message>
+        <source>The notifications are sent...</source>
+        <translation>Die Benachrichtigungen werden gesendet...</translation>
+    </message>
+    <message>
+        <source>{} of {} files are downloaded.</source>
+        <translation>{} von {} Dateien sind heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>{} failed.</source>
+        <translation>{} fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <source>The next scan finds the others again.</source>
+        <translation>Der nächste Scan findet die anderen wieder.</translation>
+    </message>
+    <message>
         <source>Download complete. {} succeeded, {} failed.</source>
         <translation>Download abgeschlossen. {} erfolgreich, {} fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <source>{} skipped.</source>
+        <translation>{} übersprungen.</translation>
     </message>
     <message>
         <source>{} missing on Moodle or too large, tried again next time.</source>
         <translation>Nicht auf Moodle oder zu groß: {}, nächstes Mal neuer Versuch.</translation>
     </message>
     <message>
+        <source>1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded.</source>
+        <translation>1 Datei ist angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst wird sie heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>{} files are ticked. Choose: skip them only this time, or always. Otherwise they are downloaded.</source>
+        <translation>{} Dateien sind angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst werden sie heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>All files in this list are always skipped. The arrow in front of a file stops that.</source>
+        <translation>Alle Dateien in dieser Liste werden immer übersprungen. Der Pfeil vor einer Datei beendet das.</translation>
+    </message>
+    <message>
+        <source>All files are downloaded, except the crossed out ones. Tick the ones you want to skip.</source>
+        <translation>Alle Dateien werden heruntergeladen, außer den durchgestrichenen. Kreuze die an, die du überspringen möchtest.</translation>
+    </message>
+    <message>
         <source>You cancelled the download</source>
         <translation>Du hast den Download abgebrochen</translation>
     </message>
     <message>
+        <source>No new files</source>
+        <translation>Keine neuen Dateien</translation>
+    </message>
+    <message>
+        <source>You have all files of the courses and options that you chose.</source>
+        <translation>Du hast alle Dateien der Kurse und Optionen, die du gewählt hast.</translation>
+    </message>
+    <message>
+        <source>Do you miss something? Under Courses you choose the courses and what is downloaded from them.</source>
+        <translation>Fehlt dir etwas? Unter Kurse wählst du die Kurse und was daraus heruntergeladen wird.</translation>
+    </message>
+    <message>
         <source>Finished, but some files are missing</source>
         <translation>Beendet, aber einige Dateien fehlen</translation>
+    </message>
+    <message>
+        <source>Finished, without the files that you skipped</source>
+        <translation>Beendet, ohne die Dateien, die du übersprungen hast</translation>
     </message>
     <message>
         <source>All files are downloaded</source>
@@ -527,10 +611,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Scan again to get the missing files.</source>
         <translation>Scanne erneut, um die fehlenden Dateien zu holen.</translation>
-    </message>
-    <message>
-        <source>... and {} more</source>
-        <translation>... und {} weitere</translation>
     </message>
     <message>
         <source>Some files could not be downloaded</source>
@@ -573,20 +653,20 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Immer überspringen</translation>
     </message>
     <message>
+        <source>Saved as known, nothing was downloaded</source>
+        <translation>Als bekannt gespeichert, nichts wurde heruntergeladen</translation>
+    </message>
+    <message>
+        <source>Download complete. The flag --without-downloading-files is set.</source>
+        <translation>Download abgeschlossen. Die Option --without-downloading-files ist gesetzt.</translation>
+    </message>
+    <message>
         <source>Stop skipping ({})</source>
         <translation>Nicht mehr überspringen ({})</translation>
     </message>
     <message>
         <source>Stop skipping</source>
         <translation>Nicht mehr überspringen</translation>
-    </message>
-    <message>
-        <source>1 file is ticked. It is downloaded too, unless you skip it here.</source>
-        <translation>1 Datei ist angekreuzt. Sie wird mit geladen, wenn du sie hier nicht überspringst.</translation>
-    </message>
-    <message>
-        <source>{} files are ticked. They are downloaded too, unless you skip them here.</source>
-        <translation>{} Dateien sind angekreuzt. Sie werden mit geladen, wenn du sie hier nicht überspringst.</translation>
     </message>
     <message>
         <source>All files in this list are downloaded. Tick the ones you want to skip.</source>
@@ -619,6 +699,41 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Keep downloading</source>
         <translation>Weiter herunterladen</translation>
+    </message>
+</context>
+<context>
+    <name>FileTableModel</name>
+    <message>
+        <source>Skip?</source>
+        <translation>Überspringen?</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Datei</translation>
+    </message>
+    <message>
+        <source>Course</source>
+        <translation>Kurs</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Größe</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>Zustand</translation>
+    </message>
+    <message>
+        <source>unknown size</source>
+        <translation>Größe unbekannt</translation>
+    </message>
+    <message>
+        <source>Skip</source>
+        <translation>Überspringen</translation>
+    </message>
+    <message>
+        <source>Skip {}</source>
+        <translation>{} überspringen</translation>
     </message>
 </context>
 <context>
@@ -681,7 +796,7 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
     <message>
         <source>And what to download from them.</source>
-        <translation>Und was daraus geladen wird.</translation>
+        <translation>Und was daraus heruntergeladen wird.</translation>
     </message>
     <message>
         <source>Download</source>
@@ -744,10 +859,14 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Anmeldung läuft...</translation>
     </message>
     <message>
-        <source>The login did not work: {}
-Check the user name and the password. If you normally see a page of your university, choose that way above.</source>
-        <translation>Die Anmeldung hat nicht geklappt: {}
-Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule siehst, wähle oben diesen Weg.</translation>
+        <source>Moodle does not know this combination of user name and password. If you normally see a page of your university, choose that way above.</source>
+        <translation>Moodle kennt diese Kombination aus Benutzername und Passwort nicht. Wenn du sonst eine Seite deiner Hochschule siehst, wähle oben diesen Weg.</translation>
+    </message>
+    <message>
+        <source>Moodle can not be reached. Check the address and your internet connection.
+{}</source>
+        <translation>Moodle ist nicht erreichbar. Prüfe die Adresse und deine Internetverbindung.
+{}</translation>
     </message>
     <message>
         <source>Enter a token.</source>
@@ -799,13 +918,6 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
     </message>
 </context>
 <context>
-    <name>LoginWorker</name>
-    <message>
-        <source>Moodle does not know this combination of user name and password.</source>
-        <translation>Moodle kennt diese Kombination aus Benutzername und Passwort nicht.</translation>
-    </message>
-</context>
-<context>
     <name>MailPanel</name>
     <message>
         <source>Also send error reports</source>
@@ -824,7 +936,7 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation>Mailserver (SMTP)</translation>
     </message>
     <message>
-        <source>Port (mostly 587)</source>
+        <source>Port (usually 587)</source>
         <translation>Port (meist 587)</translation>
     </message>
     <message>
@@ -834,14 +946,6 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
     <message>
         <source>Password</source>
         <translation>Passwort</translation>
-    </message>
-    <message>
-        <source>Enter the sender, the recipient and the mail server.</source>
-        <translation>Gib Absender, Empfänger und Mailserver ein.</translation>
-    </message>
-    <message>
-        <source>Fill in all fields for a test.</source>
-        <translation>Fülle für einen Test alle Felder aus.</translation>
     </message>
 </context>
 <context>
@@ -891,12 +995,8 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation>Deine Einstellungen sind nicht lesbar</translation>
     </message>
     <message>
-        <source>If you log in, new settings are created. The old file is kept as a copy next to config.json.
-
-{}</source>
-        <translation>Wenn du dich anmeldest, werden neue Einstellungen angelegt. Die alte Datei bleibt als Kopie neben config.json.
-
-{}</translation>
+        <source>If you log in, new settings are created. The old file is kept as a copy next to config.json.</source>
+        <translation>Wenn du dich anmeldest, werden neue Einstellungen angelegt. Die alte Datei bleibt als Kopie neben config.json.</translation>
     </message>
     <message>
         <source>Log out?</source>
@@ -968,10 +1068,6 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <source>Leave it empty for the default server.</source>
         <translation>Leer lassen für den Standardserver.</translation>
     </message>
-    <message>
-        <source>Enter a topic.</source>
-        <translation>Gib ein Thema ein.</translation>
-    </message>
 </context>
 <context>
     <name>OldFilesDialog</name>
@@ -980,32 +1076,32 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation>Veraltete Kopien</translation>
     </message>
     <message>
-        <source>A newer version replaced these files. Moodle-DL kept the old copies. You can delete them to free up space.</source>
-        <translation>Diese Dateien wurden durch neuere ersetzt. Moodle-DL hat die alten Kopien aufgehoben. Du kannst sie löschen, um Platz zu schaffen.</translation>
+        <source>A newer version replaced these files. Moodle-DL kept the outdated copies. You can delete them to free up space.</source>
+        <translation>Diese Dateien wurden durch neuere ersetzt. Moodle-DL hat die veralteten Kopien aufgehoben. Du kannst sie löschen, um Platz zu schaffen.</translation>
     </message>
     <message>
-        <source>{} file(s) were not deleted. The log has the reasons.</source>
-        <translation>{} Datei(en) wurden nicht gelöscht. Die Gründe stehen im Log.</translation>
+        <source>Not deleted: {}. The log has the reasons.</source>
+        <translation>Nicht gelöscht: {}. Die Gründe stehen im Protokoll.</translation>
     </message>
     <message>
-        <source>There are no old copies.</source>
-        <translation>Es gibt keine alten Kopien.</translation>
+        <source>There are no outdated copies.</source>
+        <translation>Es gibt keine veralteten Kopien.</translation>
     </message>
     <message>
-        <source>Old copies: {}</source>
-        <translation>Alte Kopien: {}</translation>
+        <source>Outdated copies: {}</source>
+        <translation>Veraltete Kopien: {}</translation>
     </message>
     <message>
-        <source>Delete selected ({})</source>
-        <translation>Ausgewählte löschen ({})</translation>
+        <source>Delete ({})</source>
+        <translation>Löschen ({})</translation>
     </message>
     <message>
-        <source>Delete these old copies?</source>
-        <translation>Diese alten Kopien löschen?</translation>
+        <source>Delete these outdated copies?</source>
+        <translation>Diese veralteten Kopien löschen?</translation>
     </message>
     <message>
-        <source>Selected files: {}. They are deleted from your disk. You cannot undo this.</source>
-        <translation>Ausgewählte Dateien: {}. Sie werden von deiner Festplatte gelöscht. Das lässt sich nicht rückgängig machen.</translation>
+        <source>Ticked files: {}. They are deleted from your disk. You cannot undo this.</source>
+        <translation>Angekreuzte Dateien: {}. Sie werden von deiner Festplatte gelöscht. Das lässt sich nicht rückgängig machen.</translation>
     </message>
     <message>
         <source>Delete files</source>
@@ -1019,26 +1115,6 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
 <context>
     <name>PreviewTableModel</name>
     <message>
-        <source>Course</source>
-        <translation>Kurs</translation>
-    </message>
-    <message>
-        <source>Size</source>
-        <translation>Größe</translation>
-    </message>
-    <message>
-        <source>Skip?</source>
-        <translation>Überspringen?</translation>
-    </message>
-    <message>
-        <source>File</source>
-        <translation>Datei</translation>
-    </message>
-    <message>
-        <source>State</source>
-        <translation>Zustand</translation>
-    </message>
-    <message>
         <source>Always skipped</source>
         <translation>Immer übersprungen</translation>
     </message>
@@ -1047,20 +1123,12 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation>Geändert</translation>
     </message>
     <message>
-        <source>Always skipped. Press Space to download it again.</source>
-        <translation>Immer übersprungen. Drücke die Leertaste, um sie wieder herunterzuladen.</translation>
-    </message>
-    <message>
-        <source>Skip {}</source>
-        <translation>{} überspringen</translation>
+        <source>Stop skipping {}</source>
+        <translation>{} nicht mehr überspringen</translation>
     </message>
     <message>
         <source>Moved</source>
         <translation>Verschoben</translation>
-    </message>
-    <message>
-        <source>unknown size</source>
-        <translation>Größe unbekannt</translation>
     </message>
     <message>
         <source>New</source>
@@ -1105,20 +1173,12 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation>Ordner</translation>
     </message>
     <message>
-        <source>Browse for the folder of the downloads</source>
-        <translation>Ordner für die Downloads auswählen</translation>
-    </message>
-    <message>
         <source>Downloads</source>
         <translation>Downloads</translation>
     </message>
     <message>
         <source>Your course files are saved here.</source>
         <translation>Hier werden deine Kursdateien gespeichert.</translation>
-    </message>
-    <message>
-        <source>Browse for the folder of the database</source>
-        <translation>Ordner für die Datenbank auswählen</translation>
     </message>
     <message>
         <source>Database and cookies</source>
@@ -1147,6 +1207,10 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
     <message>
         <source>Size of a download step</source>
         <translation>Größe eines Downloadschritts</translation>
+    </message>
+    <message>
+        <source>Leave this as it is, unless fast downloads use too much processor time.</source>
+        <translation>Lass das so, außer wenn schnelle Downloads den Prozessor zu stark auslasten.</translation>
     </message>
     <message>
         <source>File filters</source>
@@ -1197,10 +1261,6 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation>Altes, unsicheres TLS erlauben</translation>
     </message>
     <message>
-        <source>Allow all ciphers</source>
-        <translation>Alle Verschlüsselungen erlauben</translation>
-    </message>
-    <message>
         <source>Do not check certificates</source>
         <translation>Zertifikate nicht prüfen</translation>
     </message>
@@ -1217,28 +1277,12 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation>Nur für Moodle-Server, die lange nicht aktualisiert wurden.</translation>
     </message>
     <message>
-        <source>Also insecure ones.</source>
-        <translation>Auch unsichere.</translation>
-    </message>
-    <message>
         <source>Dangerous: others in your network could read your data.</source>
         <translation>Gefährlich: Andere in deinem Netz könnten deine Daten mitlesen.</translation>
     </message>
     <message>
         <source>Letters like umlauts are replaced by plain ones.</source>
         <translation>Umlaute und ähnliche Zeichen werden ersetzt.</translation>
-    </message>
-    <message>
-        <source>Helps to find the reason of a problem.</source>
-        <translation>Hilft, die Ursache eines Problems zu finden.</translation>
-    </message>
-    <message>
-        <source>Choose the folder of the downloads</source>
-        <translation>Ordner für die Downloads auswählen</translation>
-    </message>
-    <message>
-        <source>Choose the folder of the database</source>
-        <translation>Ordner für die Datenbank auswählen</translation>
     </message>
     <message>
         <source>Settings saved. Restart Moodle-DL to see the new language.</source>
@@ -1250,7 +1294,15 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
     </message>
     <message>
         <source>Browse...</source>
-        <translation>Durchsuchen…</translation>
+        <translation>Durchsuchen...</translation>
+    </message>
+    <message>
+        <source>Choose the download folder</source>
+        <translation>Download-Ordner auswählen</translation>
+    </message>
+    <message>
+        <source>Choose the database folder</source>
+        <translation>Datenbank-Ordner auswählen</translation>
     </message>
     <message>
         <source> bytes</source>
@@ -1261,15 +1313,38 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <translation> MB</translation>
     </message>
     <message>
+        <source>Allow all encryption methods</source>
+        <translation>Alle Verschlüsselungen erlauben</translation>
+    </message>
+    <message>
+        <source>Leave this off, unless the connection fails with an error about ciphers.</source>
+        <translation>Lass das aus, außer wenn die Verbindung mit einem Fehler zu &quot;ciphers&quot; scheitert.</translation>
+    </message>
+    <message>
+        <source>Helps to find the cause of a problem.</source>
+        <translation>Hilft, die Ursache eines Problems zu finden.</translation>
+    </message>
+    <message>
         <source>Set by a command line flag for this session: {}</source>
         <translation>Für diese Sitzung per Kommandozeile gesetzt: {}</translation>
     </message>
 </context>
 <context>
+    <name>SideNavigation</name>
+    <message>
+        <source>Navigation</source>
+        <translation>Navigation</translation>
+    </message>
+    <message>
+        <source>This page is open</source>
+        <translation>Diese Seite ist geöffnet</translation>
+    </message>
+</context>
+<context>
     <name>StoredFilesDialog</name>
     <message>
-        <source>Space selects a file. Hold Ctrl to select more than one.</source>
-        <translation>Die Leertaste wählt eine Datei aus. Halte Strg, um mehrere auszuwählen.</translation>
+        <source>Space ticks a file, or all files of a course. Ctrl+A ticks all.</source>
+        <translation>Die Leertaste kreuzt eine Datei an, oder alle Dateien eines Kurses. Strg+A kreuzt alle an.</translation>
     </message>
     <message>
         <source>Name</source>
@@ -1303,36 +1378,16 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
 <context>
     <name>TaskTableModel</name>
     <message>
-        <source>Course</source>
-        <translation>Kurs</translation>
-    </message>
-    <message>
-        <source>Size</source>
-        <translation>Größe</translation>
-    </message>
-    <message>
-        <source>unknown size</source>
-        <translation>Größe unbekannt</translation>
-    </message>
-    <message>
-        <source>Skip</source>
-        <translation>Überspringen</translation>
-    </message>
-    <message>
         <source>Skipped</source>
         <translation>Übersprungen</translation>
     </message>
     <message>
-        <source>File</source>
-        <translation>Datei</translation>
-    </message>
-    <message>
-        <source>State</source>
-        <translation>Zustand</translation>
-    </message>
-    <message>
         <source>Done</source>
         <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>Abgebrochen</translation>
     </message>
     <message>
         <source>Failed</source>
@@ -1344,11 +1399,15 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
     </message>
     <message>
         <source>Downloading</source>
-        <translation>Wird geladen</translation>
+        <translation>Wird heruntergeladen</translation>
     </message>
     <message>
         <source>Waiting</source>
         <translation>Wartet</translation>
+    </message>
+    <message>
+        <source>Not finished</source>
+        <translation>Nicht beendet</translation>
     </message>
     <message>
         <source>Skip {}</source>
@@ -1377,10 +1436,6 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <source>Send /start to @userinfobot to find it.</source>
         <translation>Sende /start an @userinfobot, um sie zu finden.</translation>
     </message>
-    <message>
-        <source>Enter the bot token and the chat ID.</source>
-        <translation>Gib das Bot-Token und die Chat-ID ein.</translation>
-    </message>
 </context>
 <context>
     <name>XmppPanel</name>
@@ -1400,13 +1455,12 @@ Prüfe Benutzername und Passwort. Wenn du sonst eine Seite deiner Hochschule sie
         <source>Address of the recipient (JID)</source>
         <translation>Adresse des Empfängers (JID)</translation>
     </message>
+</context>
+<context>
+    <name>model</name>
     <message>
-        <source>Enter both addresses.</source>
-        <translation>Gib beide Adressen ein.</translation>
-    </message>
-    <message>
-        <source>Fill in all fields for a test.</source>
-        <translation>Fülle für einen Test alle Felder aus.</translation>
+        <source>unknown size</source>
+        <translation>Größe unbekannt</translation>
     </message>
 </context>
 </TS>

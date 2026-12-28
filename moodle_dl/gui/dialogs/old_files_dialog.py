@@ -20,10 +20,10 @@ class OldFilesDialog(StoredFilesDialog):
             parent,
             self.tr('Outdated copies'),
             self.tr(
-                'A newer version replaced these files. Moodle-DL kept the old copies. You can delete them to free up'
-                ' space.'
+                'A newer version replaced these files. Moodle-DL kept the outdated copies. You can delete them to free'
+                ' up space.'
             ),
-            button('', 'trash-2', 'danger'),
+            button('delete', '', 'trash-2', 'danger'),
         )
 
     def fetch_worker(self) -> FetchOldFilesWorker:
@@ -32,22 +32,22 @@ class OldFilesDialog(StoredFilesDialog):
     def show_number_of_files(self, number: int) -> None:
         if self._kept_files > 0:
             self.status_label.show_text(
-                self.tr('{} file(s) were not deleted. The log has the reasons.').format(self._kept_files), 'warning'
+                self.tr('Not deleted: {}. The log has the reasons.').format(self._kept_files), 'warning'
             )
             self._kept_files = 0
         elif number == 0:
-            self.status_label.show_text(self.tr('There are no old copies.'), 'success')
+            self.status_label.show_text(self.tr('There are no outdated copies.'), 'success')
         else:
-            self.status_label.show_text(self.tr('Old copies: {}').format(number), 'info')
+            self.status_label.show_text(self.tr('Outdated copies: {}').format(number), 'info')
 
-    def action_text(self, selected_files: int) -> str:
-        return self.tr('Delete selected ({})').format(selected_files)
+    def action_text(self, ticked_files: int) -> str:
+        return self.tr('Delete ({})').format(ticked_files)
 
     def confirm_and_do_action(self, files: list[File]) -> bool:
         if not confirm(
             self,
-            self.tr('Delete these old copies?'),
-            self.tr('Selected files: {}. They are deleted from your disk. You cannot undo this.').format(len(files)),
+            self.tr('Delete these outdated copies?'),
+            self.tr('Ticked files: {}. They are deleted from your disk. You cannot undo this.').format(len(files)),
             action=self.tr('Delete files'),
             keep=self.tr('Cancel'),
             is_dangerous=True,

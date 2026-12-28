@@ -6,7 +6,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLineEdit,
-    QMessageBox,
     QRadioButton,
     QTabWidget,
     QVBoxLayout,
@@ -14,23 +13,32 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper, view_logging_option
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE
+from moodle_dl.gui.dialogs.confirm import tell
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_SMALL, WIDEST_FORM, set_kind
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.course_row import CourseRow
 from moodle_dl.gui.widgets.forms import (
-    OPTION_INDENT,
     ChoiceGroup,
     PageScroll,
     Section,
     button,
     option,
+    option_indent,
     text_label,
 )
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.widgets.save_bar import SaveBar
+from moodle_dl.gui.widgets.row_keys import RowKeys
+from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
+from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchCoursesWorker
 
 SEEN_BY_TEACHERS = 'seen by teachers'
+
+
+def _option(config_key: str, name: str) -> QCheckBox:
+    checkbox = QCheckBox(name)
+    checkbox.setObjectName(config_key)
+    return checkbox
 
 
 class ConfigPage(QWidget):
@@ -40,7 +48,7 @@ class ConfigPage(QWidget):
         super().__init__()
         self.config = config
         self.opts = opts
-        self._worker = None
+        self._workers = WorkerSlot(self)
         self._course_checkboxes: dict[int, QCheckBox] = {}
         self._course_rows: dict[int, CourseRow] = {}
         self._courses_loaded = False
@@ -54,19 +62,20 @@ class ConfigPage(QWidget):
         layout.setSpacing(SPACE)
         header = QHBoxLayout()
         header.addWidget(text_label(self.tr('Courses'), 'title'), 1)
-        self.fetch_btn = button(self.tr('Load courses again'), 'refresh-cw')
+        self.fetch_btn = button('load_courses', self.tr('Load courses again'), 'refresh-cw')
         self.fetch_btn.clicked.connect(self._on_fetch_courses)
         header.addWidget(self.fetch_btn)
         layout.addLayout(header)
 
         self.tabs = QTabWidget()
+        self.tabs.tabBar().setObjectName('courses_or_options')
         self.tabs.tabBar().setDrawBase(False)
         self.tabs.addTab(self._build_course_tab(), self.tr('Which courses'))
         self.options_tab = self._build_options_tab()
         self.tabs.addTab(self.options_tab, self.tr('What to download'))
         layout.addWidget(self.tabs, 1)
 
-        self.save_bar = SaveBar(self.tr('Save'))
+        self.save_bar = SaveBar('save_courses_and_options', self.tr('Save'))
         self.save_btn = self.save_bar.save_btn
         self.save_btn.clicked.connect(self._on_save)
         self.save_bar.clear_message_on_changes_in(self)
@@ -82,23 +91,29 @@ class ConfigPage(QWidget):
         layout.addWidget(self.courses_status)
 
         self.course_filter_input = QLineEdit()
+        self.course_filter_input.setObjectName('course_filter')
         self.course_filter_input.setPlaceholderText(self.tr('Find a course'))
         self.course_filter_input.setAccessibleName(self.tr('Find a course'))
         self.course_filter_input.setClearButtonEnabled(True)
         self.course_filter_input.textChanged.connect(self._on_filter_changed)
         tools = FlowRow(stretched=self.course_filter_input)
-        self.select_all_btn = button(self.tr('Select all'))
+        self.select_all_btn = button('select_all_courses', self.tr('Select all'))
         self.select_all_btn.clicked.connect(self._select_all_courses)
         self.select_all_btn.setEnabled(False)
         tools.add(self.select_all_btn)
-        self.deselect_all_btn = button(self.tr('Select none'))
+        self.deselect_all_btn = button('select_no_course', self.tr('Select none'))
         self.deselect_all_btn.clicked.connect(self._deselect_all_courses)
         self.deselect_all_btn.setEnabled(False)
         tools.add(self.deselect_all_btn)
         layout.addWidget(tools)
 
-        self.course_scroll = PageScroll()
+        self.no_match = text_label(self.tr('No course has these letters in its name.'), 'help')
+        self.no_match.hide()
+        layout.addWidget(self.no_match)
+        self.course_scroll = PageScroll(margins=(SPACE, SPACE_SMALL, SPACE, SPACE_SMALL))
+        set_kind(self.course_scroll, 'card')
         self.course_scroll.setObjectName('course_list')
+        self._row_keys = RowKeys(self)
         self.course_list_layout = self.course_scroll.content
         self.course_list_layout.setSpacing(0)
         self.course_list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -106,6 +121,8 @@ class ConfigPage(QWidget):
 
         self.radio_whitelist = QRadioButton(self.tr('Leave it out until I tick it'))
         self.radio_blacklist = QRadioButton(self.tr('Download it too'))
+        self.radio_whitelist.setObjectName('leave_out_new_courses')
+        self.radio_blacklist.setObjectName('download_new_courses')
         self._mode_group = ChoiceGroup(self)
         self._mode_group.addButton(self.radio_whitelist)
         self._mode_group.addButton(self.radio_blacklist)
@@ -115,6 +132,7 @@ class ConfigPage(QWidget):
         answers = FlowRow()
         for radio in (self.radio_whitelist, self.radio_blacklist):
             radio.setAccessibleDescription(question)
+            radio.setEnabled(False)
             answers.add(radio)
         layout.addWidget(answers)
         return tab
@@ -124,16 +142,16 @@ class ConfigPage(QWidget):
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(0, SPACE, 0, 0)
 
-        self.opt_descriptions = QCheckBox(self.tr('Descriptions'))
-        self.opt_links_in_desc = QCheckBox(self.tr('Links in descriptions'))
-        self.opt_books = QCheckBox(self.tr('Books'))
-        self.opt_linked_files = QCheckBox(self.tr('Linked files'))
-        self.opt_cookie_files = QCheckBox(self.tr('Files that need a cookie'))
-        self.opt_calendars = QCheckBox(self.tr('Calendars'))
-        self.opt_forums = QCheckBox(self.tr('Forums'))
-        self.opt_quizzes = QCheckBox(self.tr('Quizzes'))
-        self.opt_databases = QCheckBox(self.tr('Databases'))
-        self.opt_workshops = QCheckBox(self.tr('Workshops'))
+        self.opt_descriptions = _option('download_descriptions', self.tr('Descriptions'))
+        self.opt_links_in_desc = _option('download_links_in_descriptions', self.tr('Links in descriptions'))
+        self.opt_books = _option('download_books', self.tr('Books'))
+        self.opt_linked_files = _option('download_linked_files', self.tr('Linked files'))
+        self.opt_cookie_files = _option('download_also_with_cookie', self.tr('Files that need a cookie'))
+        self.opt_calendars = _option('download_calendars', self.tr('Calendars'))
+        self.opt_forums = _option('download_forums', self.tr('Forums'))
+        self.opt_quizzes = _option('download_quizzes', self.tr('Quizzes'))
+        self.opt_databases = _option('download_databases', self.tr('Databases'))
+        self.opt_workshops = _option('download_workshops', self.tr('Workshops'))
         material = [
             (
                 self.opt_descriptions,
@@ -157,6 +175,7 @@ class ConfigPage(QWidget):
 
         self.options_scroll = PageScroll()
         self.options_scroll.setObjectName('download_options')
+        self.options_scroll.widget().setMaximumWidth(WIDEST_FORM)
         content = self.options_scroll.content
         content.addWidget(text_label(self.tr('This applies to all courses.'), 'help'))
         for title, options in ((self.tr('Course material'), material), (self.tr('Activities'), activities)):
@@ -178,12 +197,9 @@ class ConfigPage(QWidget):
             'eye',
             SEEN_BY_TEACHERS,
         )
-        self.opt_submissions = QCheckBox(self.tr('Submissions'))
-        self.opt_submissions.setObjectName('download_submissions')
-        self.opt_lessons = QCheckBox(self.tr('Lessons'))
-        self.opt_lessons.setObjectName('download_lessons')
-        self.opt_all_lesson_pages = QCheckBox(self.tr('Also pages you have not reached yet'))
-        self.opt_all_lesson_pages.setObjectName('download_all_lesson_pages')
+        self.opt_submissions = _option('download_submissions', self.tr('Submissions'))
+        self.opt_lessons = _option('download_lessons', self.tr('Lessons'))
+        self.opt_all_lesson_pages = _option('download_all_lesson_pages', self.tr('Also pages you have not reached yet'))
         self.opt_all_lesson_pages.setEnabled(False)
         self.opt_lessons.toggled.connect(self.opt_all_lesson_pages.setEnabled)
         all_pages = option(
@@ -195,7 +211,7 @@ class ConfigPage(QWidget):
                 ' to questions you have not worked on yet. Lessons you never started are not saved either way.'
             ),
         )
-        all_pages.setContentsMargins(OPTION_INDENT, 0, 0, 0)
+        all_pages.setContentsMargins(option_indent(), 0, 0, 0)
         section.content.addLayout(option(self.opt_submissions, self.tr('Your assignment submissions.')))
         section.content.addLayout(option(self.opt_lessons, self.tr('The lesson pages you have reached.')))
         section.content.addLayout(all_pages)
@@ -228,7 +244,7 @@ class ConfigPage(QWidget):
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""
-        save_shortcut = QShortcut(QKeySequence('Ctrl+S'), self)
+        save_shortcut = QShortcut(QKeySequence(SAVE_KEY), self)
         save_shortcut.activated.connect(self._on_save)
 
     def on_show(self) -> None:
@@ -266,10 +282,10 @@ class ConfigPage(QWidget):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self.courses_status.show_text(self.tr('Your courses are loading...'), 'info')
 
-        self._worker = FetchCoursesWorker(self.config, self.opts)
-        self._worker.courses_fetched.connect(self._on_courses_fetched)
-        self._worker.error_occurred.connect(self._on_fetch_error)
-        self._worker.start()
+        self._workers.start(
+            FetchCoursesWorker(self.config, self.opts),
+            {'courses_fetched': self._on_courses_fetched, 'error_occurred': self._on_fetch_error},
+        )
 
     def _on_courses_fetched(self, courses: list) -> None:
         """Handle fetched course list."""
@@ -280,10 +296,8 @@ class ConfigPage(QWidget):
             self.courses_status.clear()
         else:
             self.courses_status.show_text(self.tr('Moodle lists no course for you.'), 'info')
-        self.select_all_btn.setEnabled(bool(courses))
-        self.deselect_all_btn.setEnabled(bool(courses))
-
         self._remove_courses()
+        self._can_choose_courses(bool(courses))
 
         # Detect whitelist vs blacklist mode
         download_ids = set(self.config.get_download_course_ids())
@@ -317,8 +331,15 @@ class ConfigPage(QWidget):
             self._course_rows[course_id] = row
             self._course_checkboxes[course_id] = cb
 
+        rows = [[row.checkbox, row.options_btn] for row in self._course_rows.values()]
+        self._row_keys.set_rows(rows, after=self.deselect_all_btn)
         self._show_number_of_chosen_courses()
         self._on_filter_changed(self.course_filter_input.text())
+
+    def _can_choose_courses(self, can_choose: bool) -> None:
+        "Only a choice that can be saved: without loaded courses, saving keeps the old one."
+        for control in (self.select_all_btn, self.deselect_all_btn, self.radio_whitelist, self.radio_blacklist):
+            control.setEnabled(can_choose)
 
     def _on_course_toggled(self) -> None:
         self.save_bar.message.clear()
@@ -343,15 +364,22 @@ class ConfigPage(QWidget):
     def _on_filter_changed(self, text: str) -> None:
         """Filter course checkboxes by search text."""
         needle = text.strip().lower()
+        matches = 0
         for row in self._course_rows.values():
-            row.setVisible(needle in row.searchable_text)
+            is_match = needle in row.searchable_text
+            row.setVisible(is_match)
+            matches += is_match
+        self._row_keys.shown_rows_changed()
+        self.no_match.setVisible(bool(self._course_rows) and not matches)
+        self.select_all_btn.setEnabled(matches > 0)
+        self.deselect_all_btn.setEnabled(matches > 0)
 
     def _open_course_options(self, course_id: int, course_name: str) -> None:
         """Open per-course options dialog."""
         from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog
 
-        dialog = CourseOptionsDialog(self.config, self.opts, course_id, course_name, self)
-        dialog.exec()
+        if CourseOptionsDialog(self.config, self.opts, course_id, course_name, self).exec():
+            self.config_saved.emit()
 
     def _select_all_courses(self) -> None:
         """Select all visible course checkboxes."""
@@ -368,8 +396,15 @@ class ConfigPage(QWidget):
 
     def forget_courses(self) -> None:
         "The next login can belong to somebody else."
+        self._workers.drop()
         self._courses_loaded = False
+        self.fetch_btn.setEnabled(True)
+        self.unsetCursor()
+        self.courses_status.clear()
         self._remove_courses()
+        self.course_filter_input.clear()
+        self._can_choose_courses(False)
+        self.tabs.setTabText(0, self.tr('Which courses'))
 
     def _remove_courses(self) -> None:
         for row in self._course_rows.values():
@@ -383,22 +418,9 @@ class ConfigPage(QWidget):
         if self._course_checkboxes and not self._save_chosen_courses():
             return
 
-        # Save download options
-        self.config.set_property('download_submissions', self.opt_submissions.isChecked())
-        self.config.set_property('download_descriptions', self.opt_descriptions.isChecked())
-        self.config.set_property('download_links_in_descriptions', self.opt_links_in_desc.isChecked())
-        self.config.set_property('download_databases', self.opt_databases.isChecked())
-        self.config.set_property('download_forums', self.opt_forums.isChecked())
-        self.config.set_property('download_quizzes', self.opt_quizzes.isChecked())
-        self.config.set_property('download_lessons', self.opt_lessons.isChecked())
-        self.config.set_property('download_all_lesson_pages', self.opt_all_lesson_pages.isChecked())
-        self.config.set_property('download_workshops', self.opt_workshops.isChecked())
-        self.config.set_property('download_books', self.opt_books.isChecked())
-        self.config.set_property('download_calendars', self.opt_calendars.isChecked())
-        self.config.set_property('download_linked_files', self.opt_linked_files.isChecked())
-        self.config.set_property('download_also_with_cookie', self.opt_cookie_files.isChecked())
-        for mod, checkbox in self.opt_view_logging_mods.items():
-            self.config.set_property(view_logging_option(mod), checkbox.isChecked())
+        # The object name of an option is its key in config.json.
+        for checkbox in self.options_tab.findChildren(QCheckBox):
+            self.config.set_property(checkbox.objectName(), checkbox.isChecked())
 
         self.save_bar.message.show_text(self.tr('Your choice is saved.'), 'success')
         self.config_saved.emit()
@@ -414,9 +436,7 @@ class ConfigPage(QWidget):
         else:
             if not ticked:
                 self.tabs.setCurrentIndex(0)
-                QMessageBox.warning(
-                    self, self.tr('No course selected'), self.tr('Tick at least one course, then save again.')
-                )
+                tell(self, self.tr('No course selected'), self.tr('Tick at least one course, then save again.'))
                 return False
             self.config.set_property('download_course_ids', ticked)
             self.config.remove_property('dont_download_course_ids')

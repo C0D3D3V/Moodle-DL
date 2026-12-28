@@ -9,7 +9,6 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QMessageBox  # noqa: E402
 
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
@@ -40,9 +39,7 @@ def root_log_level():
 
 
 @pytest.fixture
-def open_page(fake_moodle, workdir, qtbot, monkeypatch, root_log_level):
-    monkeypatch.setattr(QMessageBox, 'information', lambda *_args: None)
-
+def open_page(fake_moodle, workdir, qtbot, root_log_level):
     def open_main_window_at(page_index: int, flags=(), **config_options):
         add_course(fake_moodle)
         write_config(workdir, fake_moodle, **config_options)
@@ -316,7 +313,7 @@ def test_a_small_chunk_size_survives_saving_other_settings(open_page, workdir):
 
 def test_an_unreadable_config_is_shown_instead_of_looking_like_a_first_start(qtbot, workdir, monkeypatch):
     messages = []
-    monkeypatch.setattr(QMessageBox, 'warning', lambda _parent, _title, text: messages.append(text))
+    monkeypatch.setattr('moodle_dl.gui.main_window.tell', lambda *_, details: messages.append(details))
     (workdir / 'config.json').write_text('{"token": "old",', encoding='utf-8')
 
     main_window = MainWindow(make_opts(workdir))

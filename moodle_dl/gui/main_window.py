@@ -1,20 +1,19 @@
 import logging
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMessageBox, QScrollArea, QStackedWidget, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.gui.dialogs.confirm import confirm
+from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.gui_settings import open_gui_settings
-from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.pages.config_page import ConfigPage
 from moodle_dl.gui.pages.download_page import DownloadPage
 from moodle_dl.gui.pages.login_page import LoginPage
 from moodle_dl.gui.pages.notifications_page import NotificationsPage
 from moodle_dl.gui.pages.settings_page import SettingsPage
-from moodle_dl.gui.theme import SPACE, current_theme
-from moodle_dl.gui.widgets.forms import scrollable
+from moodle_dl.gui.theme import current_theme
+from moodle_dl.gui.widgets.forms import PageScroll
 from moodle_dl.gui.widgets.side_navigation import SideNavigation
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.version import __version__
@@ -68,12 +67,14 @@ class MainWindow(QMainWindow):
         # In the order of PAGE_LOGIN and the other indexes
         self.stack.addWidget(self.login_page)
         for page in (self.config_page, self.download_page, self.settings_page, self.notifications_page):
-            self.stack.addWidget(scrollable(page))
+            self.stack.addWidget(PageScroll(page))
 
-        self.act_config = self._page_action(self.tr('Courses'), 'graduation-cap', self.PAGE_CONFIG)
-        self.act_download = self._page_action(self.tr('Download'), 'download', self.PAGE_DOWNLOAD)
-        self.act_settings = self._page_action(self.tr('Settings'), 'settings', self.PAGE_SETTINGS)
-        self.act_notifications = self._page_action(self.tr('Notifications'), 'bell', self.PAGE_NOTIFICATIONS)
+        self.act_config = self._page_action('courses', self.tr('Courses'), 2, self.PAGE_CONFIG)
+        self.act_download = self._page_action('download', self.tr('Download'), 1, self.PAGE_DOWNLOAD)
+        self.act_settings = self._page_action('settings', self.tr('Settings'), 3, self.PAGE_SETTINGS)
+        self.act_notifications = self._page_action(
+            'notifications', self.tr('Notifications'), 4, self.PAGE_NOTIFICATIONS
+        )
         self._page_actions = {
             self.PAGE_DOWNLOAD: self.act_download,
             self.PAGE_CONFIG: self.act_config,
@@ -81,22 +82,27 @@ class MainWindow(QMainWindow):
             self.PAGE_NOTIFICATIONS: self.act_notifications,
         }
 
-        self.act_manage_db = self._action(self.tr('Missing files'), 'file-question', self._on_manage_db)
+        self.act_manage_db = self._action('missing_files', self.tr('Missing files'), self._on_manage_db)
         self.act_manage_db.setToolTip(
             self.tr('Files that Moodle-DL downloaded before, but that are no longer in your folder.')
         )
-        self.act_old_files = self._action(self.tr('Outdated copies'), 'history', self._on_old_files)
+        self.act_old_files = self._action('outdated_copies', self.tr('Outdated copies'), self._on_old_files)
         self.act_old_files.setToolTip(self.tr('Old versions of files that a newer one replaced.'))
-        self.act_logout = self._action(self.tr('Log out'), 'log-out', self._on_logout)
+        self.act_logout = self._action('log_out', self.tr('Log out'), self._on_logout)
 
         self.navigation = SideNavigation()
-        for action in self._page_actions.values():
-            self.navigation.add_entry(action)
+        for action, icon in (
+            (self.act_download, 'download'),
+            (self.act_config, 'graduation-cap'),
+            (self.act_settings, 'settings'),
+            (self.act_notifications, 'bell'),
+        ):
+            self.navigation.add_entry(action, icon)
         self.navigation.add_heading(self.tr('Clean up'))
-        self.navigation.add_entry(self.act_manage_db)
-        self.navigation.add_entry(self.act_old_files)
+        self.navigation.add_entry(self.act_manage_db, 'file-question')
+        self.navigation.add_entry(self.act_old_files, 'history')
         self.navigation.add_stretch()
-        self.navigation.add_entry(self.act_logout)
+        self.navigation.add_entry(self.act_logout, 'log-out')
         layout.addWidget(self.navigation)
         layout.addWidget(self.stack, 1)
         self._set_logged_in(False)
@@ -121,29 +127,25 @@ class MainWindow(QMainWindow):
     def _show_focused_widget(_previous: QWidget | None, focused: QWidget | None) -> None:
         "Qt only scrolls to the next field while the focus stays inside one scroll area."
         # A page that moves below the mouse would swallow the click.
-        if focused is not None and QApplication.mouseButtons() == Qt.MouseButton.NoButton:
-            # The page can still change, for example because a message appears.
-            QTimer.singleShot(0, focused, lambda: MainWindow._scroll_to(focused))
-
-    @staticmethod
-    def _scroll_to(focused: QWidget) -> None:
+        if focused is None or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return
         ancestor = focused.parentWidget()
         while ancestor is not None:
-            if isinstance(ancestor, QScrollArea) and ancestor.widget().isAncestorOf(focused):
-                ancestor.ensureWidgetVisible(focused, 0, SPACE)
+            if isinstance(ancestor, PageScroll) and ancestor.widget().isAncestorOf(focused):
+                ancestor.follow(focused)
             ancestor = ancestor.parentWidget()
 
-    def _action(self, name: str, icon: str, on_triggered) -> QAction:
+    def _action(self, object_name: str, name: str, on_triggered) -> QAction:
         action = QAction(name, self)
-        set_icon(action, icon)
+        action.setObjectName(object_name)
         action.triggered.connect(lambda _checked: on_triggered())
         self.addAction(action)
         return action
 
-    def _page_action(self, name: str, icon: str, page_index: int) -> QAction:
-        action = self._action(name, icon, lambda: self._navigate(page_index))
-        action.setCheckable(True)
-        action.setShortcut(QKeySequence(f'Alt+{page_index + 1}'))
+    def _page_action(self, object_name: str, name: str, number: int, page_index: int) -> QAction:
+        "`number` is the place in the navigation, and with Alt the shortcut."
+        action = self._action(object_name, name, lambda: self._navigate(page_index))
+        action.setShortcut(QKeySequence(f'Alt+{number}'))
         action.setToolTip(f'{name} ({action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)})')
         return action
 
@@ -158,13 +160,13 @@ class MainWindow(QMainWindow):
                 return
         except ConfigHelper.NoConfigError as error:
             if self.config.is_present():
-                QMessageBox.warning(
+                tell(
                     self,
                     self.tr('Your settings cannot be read'),
                     self.tr(
-                        'If you log in, new settings are created. The old file is kept as a copy next to'
-                        ' config.json.\n\n{}'
-                    ).format(error),
+                        'If you log in, new settings are created. The old file is kept as a copy next to config.json.'
+                    ),
+                    details=str(error),
                 )
         except ValueError:
             pass
@@ -189,8 +191,7 @@ class MainWindow(QMainWindow):
 
     def _navigate(self, page_index: int) -> None:
         self.stack.setCurrentIndex(page_index)
-        for index, action in self._page_actions.items():
-            action.setChecked(index == page_index)
+        self.navigation.show_current(self._page_actions.get(page_index))
 
         if page_index == self.PAGE_CONFIG:
             self.config_page.on_show()
@@ -221,18 +222,22 @@ class MainWindow(QMainWindow):
         self.login_page.show_logged_out()
 
     def _on_manage_db(self) -> None:
-        """Open the database management dialog."""
         from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog
 
         dialog = DatabaseManagementDialog(self.config, self.opts, self)
+        dialog.files_changed.connect(self.download_page.invalidate)
         dialog.exec()
+        self._scan_again_if_outdated()
 
     def _on_old_files(self) -> None:
-        """Open the old files dialog."""
         from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog
 
-        dialog = OldFilesDialog(self.config, self.opts, self)
-        dialog.exec()
+        OldFilesDialog(self.config, self.opts, self).exec()
+
+    def _scan_again_if_outdated(self) -> None:
+        "The dialogs are open above any page, so the Download page does not notice that it is shown again."
+        if self.stack.currentIndex() == self.PAGE_DOWNLOAD:
+            self.download_page.on_show()
 
     def closeEvent(self, event) -> None:
         """Save geometry, stop downloads, and clean up WebEngine on close."""

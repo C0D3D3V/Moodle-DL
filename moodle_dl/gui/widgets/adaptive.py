@@ -1,9 +1,10 @@
 """Widgets that need less width with a large font, a small window or a long translation, so that nothing is cut off."""
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt
 from PySide6.QtWidgets import QGridLayout, QLabel, QLayout, QSizePolicy, QWidget
 
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE
+from moodle_dl.gui.later import call_later
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM
 
 _LETTERS_OF_A_COLUMN = 24
 
@@ -13,7 +14,7 @@ def _set_minimum_height(widget: QWidget, height: int) -> None:
         return
     widget.setMinimumHeight(height)
     # A layout ignores changes that happen while it places its widgets, so it is told once more afterwards.
-    QTimer.singleShot(0, widget, widget.updateGeometry)
+    call_later(widget, widget.updateGeometry)
 
 
 class TextLabel(QLabel):
@@ -21,6 +22,7 @@ class TextLabel(QLabel):
 
     def __init__(self, text: str = '') -> None:
         super().__init__(text)
+        self._possible_texts: list[str] = []
         # Names and errors of Moodle must not be read as HTML.
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setWordWrap(True)
@@ -35,6 +37,11 @@ class TextLabel(QLabel):
 
     def minimumSizeHint(self) -> QSize:
         return QSize(super().minimumSizeHint().width(), self.minimumHeight())
+
+    def keep_room_for(self, possible_texts: list[str]) -> None:
+        "The label is as high as the longest of these texts, so that nothing moves when its text changes."
+        self._possible_texts = possible_texts
+        self._fit_height()
 
     def setText(self, text: str) -> None:
         super().setText(text)
@@ -54,17 +61,19 @@ class TextLabel(QLabel):
         margins = self.contentsMargins()
         width = self.width() - margins.left() - margins.right()
         flags = int(Qt.TextFlag.TextWordWrap) | int(self.alignment())
-        text_height = self.fontMetrics().boundingRect(0, 0, width, 100_000, flags, self.text()).height()
-        _set_minimum_height(self, text_height + margins.top() + margins.bottom() if self.text() else 0)
+        metrics = self.fontMetrics()
+        texts = [text for text in (self.text(), *self._possible_texts) if text]
+        heights = [metrics.boundingRect(0, 0, width, 100_000, flags, text).height() for text in texts]
+        _set_minimum_height(self, max(heights) + margins.top() + margins.bottom() if heights else 0)
 
 
 class FlowRow(QWidget):
     "Widgets beside each other. Those that do not fit move to the next line."
 
-    def __init__(self, stretched: QWidget | None = None) -> None:
+    def __init__(self, stretched: QWidget | None = None, pushed_right: bool = False) -> None:
         "`stretched` is the first widget and takes the width that is left in its line."
         super().__init__()
-        self._flow = _FlowLayout(self, stretched)
+        self._flow = _FlowLayout(self, stretched, pushed_right)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         if stretched is not None:
             self.add(stretched)
@@ -93,12 +102,13 @@ class FlowRow(QWidget):
 
 
 class _FlowLayout(QLayout):
-    def __init__(self, parent: QWidget, stretched: QWidget | None) -> None:
+    def __init__(self, parent: QWidget, stretched: QWidget | None, pushed_right: bool) -> None:
         super().__init__(parent)
         self._items = []
         self._stretched = stretched
+        self._pushed_right = pushed_right
         self.setContentsMargins(0, 0, 0, 0)
-        self.setSpacing(SPACE - 4)
+        self.setSpacing(SPACE_MEDIUM)
 
     def addItem(self, item) -> None:
         self._items.append(item)
@@ -157,6 +167,8 @@ class _FlowLayout(QLayout):
                 widths[0] = rect.width() - sum(widths[1:]) - self.spacing() * (len(line) - 1)
             if not is_dry_run:
                 x = rect.x()
+                if self._pushed_right:
+                    x += rect.width() - sum(widths) - self.spacing() * (len(line) - 1)
                 for item, width in zip(line, widths, strict=True):
                     top = y + (height - item.sizeHint().height()) // 2
                     item.setGeometry(QRect(QPoint(x, top), QSize(width, item.sizeHint().height())))

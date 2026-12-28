@@ -10,17 +10,16 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QSpinBox,
     QStackedWidget,
-    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.icon_loader import themed_pixmap
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, current_theme, icon_size
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM, current_theme, icon_size
 from moodle_dl.gui.widgets.adaptive import Columns
 from moodle_dl.gui.widgets.channel_panel import ChannelPanel
-from moodle_dl.gui.widgets.forms import PageScroll, field, text_label
+from moodle_dl.gui.widgets.forms import PageScroll, lines_field, text_label
 from moodle_dl.gui.workers import (
     TestDiscordWorker,
     TestMailWorker,
@@ -51,11 +50,16 @@ class TelegramPanel(ChannelPanel):
         self.token_input = _line('123456:ABC-DEF...')
         self.chat_id_input = _line('123456789')
         self.send_errors = QCheckBox(self.tr('Also send error reports'))
+        self.send_errors.setObjectName(f'{self.config_key}_send_error_msg')
         self.fields.addLayout(
-            field(self.tr('Bot token'), self.token_input, self.tr('You get it from @BotFather in Telegram.'))
+            self.field(
+                'token', self.tr('Bot token'), self.token_input, self.tr('You get it from @BotFather in Telegram.')
+            )
         )
         self.fields.addLayout(
-            field(self.tr('Chat ID'), self.chat_id_input, self.tr('Send /start to @userinfobot to find it.'))
+            self.field(
+                'chat_id', self.tr('Chat ID'), self.chat_id_input, self.tr('Send /start to @userinfobot to find it.')
+            )
         )
         self.fields.addWidget(self.send_errors)
 
@@ -71,9 +75,8 @@ class TelegramPanel(ChannelPanel):
             'send_error_msg': self.send_errors.isChecked(),
         }
 
-    def missing_for_saving(self) -> str:
-        settings = self.settings()
-        return '' if settings['token'] and settings['chat_id'] else self.tr('Enter the bot token and the chat ID.')
+    def fields_for_saving(self) -> list[QWidget]:
+        return [self.token_input, self.chat_id_input]
 
     def test_worker(self) -> TestTelegramWorker:
         settings = self.settings()
@@ -84,13 +87,11 @@ class DiscordPanel(ChannelPanel):
     config_key = 'discord'
 
     def build_fields(self) -> None:
-        self.webhooks_input = QTextEdit()
-        self.webhooks_input.setPlaceholderText('https://discord.com/api/webhooks/...')
-        self.webhooks_input.setAcceptRichText(False)
-        # Otherwise the keyboard can not leave the field.
-        self.webhooks_input.setTabChangesFocus(True)
+        self.webhooks_input = lines_field('https://discord.com/api/webhooks/...')
         self.fields.addLayout(
-            field(self.tr('Webhook addresses'), self.webhooks_input, self.tr('One address per line.'))
+            self.field(
+                'webhook_urls', self.tr('Webhook addresses'), self.webhooks_input, self.tr('One address per line.')
+            )
         )
 
     def show_settings(self, settings: dict) -> None:
@@ -101,8 +102,8 @@ class DiscordPanel(ChannelPanel):
         lines = self.webhooks_input.toPlainText().splitlines()
         return {'webhook_urls': [line.strip() for line in lines if line.strip()]}
 
-    def missing_for_saving(self) -> str:
-        return '' if self.settings()['webhook_urls'] else self.tr('Enter at least one webhook address.')
+    def fields_for_saving(self) -> list[QWidget]:
+        return [self.webhooks_input]
 
     def test_worker(self) -> TestDiscordWorker:
         return TestDiscordWorker(self.settings()['webhook_urls'])
@@ -121,15 +122,16 @@ class MailPanel(ChannelPanel):
         self.username_input = _line('user@example.com')
         self.password_input = _password_line()
         self.send_errors = QCheckBox(self.tr('Also send error reports'))
+        self.send_errors.setObjectName(f'{self.config_key}_send_error_msg')
         self.fields.addWidget(
             Columns(
                 [
-                    field(self.tr('Sender'), self.sender_input),
-                    field(self.tr('Recipient'), self.target_input),
-                    field(self.tr('Mail server (SMTP)'), self.host_input),
-                    field(self.tr('Port (mostly 587)'), self.port_spin),
-                    field(self.tr('User name'), self.username_input),
-                    field(self.tr('Password'), self.password_input),
+                    self.field('sender', self.tr('Sender'), self.sender_input),
+                    self.field('target', self.tr('Recipient'), self.target_input),
+                    self.field('server_host', self.tr('Mail server (SMTP)'), self.host_input),
+                    self.field('server_port', self.tr('Port (usually 587)'), self.port_spin),
+                    self.field('username', self.tr('User name'), self.username_input),
+                    self.field('password', self.tr('Password'), self.password_input),
                 ]
             )
         )
@@ -164,17 +166,11 @@ class MailPanel(ChannelPanel):
             'send_error_msg': self.send_errors.isChecked(),
         }
 
-    def missing_for_saving(self) -> str:
-        settings = self.settings()
-        if settings['sender'] and settings['server_host'] and settings['target']:
-            return ''
-        return self.tr('Enter the sender, the recipient and the mail server.')
+    def fields_for_saving(self) -> list[QWidget]:
+        return [self.sender_input, self.target_input, self.host_input]
 
-    def missing_for_a_test(self) -> str:
-        settings = self.settings()
-        if settings['username'] and settings['password']:
-            return self.missing_for_saving()
-        return self.tr('Fill in all fields for a test.')
+    def fields_for_a_test(self) -> list[QWidget]:
+        return [*self.fields_for_saving(), self.username_input, self.password_input]
 
     def test_worker(self) -> TestMailWorker:
         settings = self.settings()
@@ -194,9 +190,11 @@ class NtfyPanel(ChannelPanel):
     def build_fields(self) -> None:
         self.topic_input = _line('moodle_updates')
         self.server_input = _line('https://ntfy.sh/')
-        self.fields.addLayout(field(self.tr('Topic'), self.topic_input))
+        self.fields.addLayout(self.field('topic', self.tr('Topic'), self.topic_input))
         self.fields.addLayout(
-            field(self.tr('Server'), self.server_input, self.tr('Leave it empty for the default server.'))
+            self.field(
+                'server', self.tr('Server'), self.server_input, self.tr('Leave it empty for the default server.')
+            )
         )
 
     def show_settings(self, settings: dict) -> None:
@@ -206,8 +204,8 @@ class NtfyPanel(ChannelPanel):
     def settings(self) -> dict:
         return {'topic': self.topic_input.text().strip(), 'server': self.server_input.text().strip()}
 
-    def missing_for_saving(self) -> str:
-        return '' if self.settings()['topic'] else self.tr('Enter a topic.')
+    def fields_for_saving(self) -> list[QWidget]:
+        return [self.topic_input]
 
     def test_worker(self) -> TestNtfyWorker:
         settings = self.settings()
@@ -222,9 +220,10 @@ class XmppPanel(ChannelPanel):
         self.password_input = _password_line()
         self.target_input = _line('user@jabber.example')
         self.send_errors = QCheckBox(self.tr('Also send error reports'))
-        self.fields.addLayout(field(self.tr('Address of the sender (JID)'), self.jid_input))
-        self.fields.addLayout(field(self.tr('Password'), self.password_input))
-        self.fields.addLayout(field(self.tr('Address of the recipient (JID)'), self.target_input))
+        self.send_errors.setObjectName(f'{self.config_key}_send_error_msg')
+        self.fields.addLayout(self.field('sender', self.tr('Address of the sender (JID)'), self.jid_input))
+        self.fields.addLayout(self.field('password', self.tr('Password'), self.password_input))
+        self.fields.addLayout(self.field('target', self.tr('Address of the recipient (JID)'), self.target_input))
         self.fields.addWidget(self.send_errors)
 
     def show_settings(self, settings: dict) -> None:
@@ -241,12 +240,11 @@ class XmppPanel(ChannelPanel):
             'send_error_msg': self.send_errors.isChecked(),
         }
 
-    def missing_for_saving(self) -> str:
-        settings = self.settings()
-        return '' if settings['sender'] and settings['target'] else self.tr('Enter both addresses.')
+    def fields_for_saving(self) -> list[QWidget]:
+        return [self.jid_input, self.target_input]
 
-    def missing_for_a_test(self) -> str:
-        return self.missing_for_saving() if self.settings()['password'] else self.tr('Fill in all fields for a test.')
+    def fields_for_a_test(self) -> list[QWidget]:
+        return [self.jid_input, self.password_input, self.target_input]
 
     def test_worker(self) -> TestXmppWorker:
         settings = self.settings()
@@ -292,6 +290,7 @@ class NotificationsPage(QWidget):
         self.tabs = QStackedWidget()
         for _name, panel in self._channels:
             scroll = PageScroll()
+            scroll.widget().setMaximumWidth(WIDEST_FORM)
             scroll.content.addWidget(panel)
             scroll.content.addStretch()
             self.tabs.addWidget(scroll)

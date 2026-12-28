@@ -29,3 +29,20 @@ def add_course(site):
     site.add_course(
         303, 'Databases', [section(31, 'Intro', [resource_module(701, 'Intro', url, 'intro.pdf', len(PDF), 1)])]
     )
+
+
+def open_every_page(main_window, qtbot):
+    "Yields the name of each page, and of each part of a page that hides the other parts."
+    yield 'download'
+    page = main_window.config_page
+    main_window.act_config.trigger()
+    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+    yield 'courses'
+    page.tabs.setCurrentWidget(page.options_tab)
+    yield 'courses-options'
+    main_window.act_settings.trigger()
+    yield 'settings'
+    main_window.act_notifications.trigger()
+    for number in range(main_window.notifications_page.tabs.count()):
+        main_window.notifications_page.tabs.setCurrentIndex(number)
+        yield f'notifications-{number}'

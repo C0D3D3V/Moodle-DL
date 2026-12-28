@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.icon_loader import set_label_icon
-from moodle_dl.gui.theme import SPACE, SPACE_SMALL, set_kind
+from moodle_dl.gui.theme import SPACE, SPACE_MEDIUM, set_kind
 from moodle_dl.gui.widgets.adaptive import TextLabel
 
 _ICONS = {'info': 'info', 'success': 'circle-check', 'warning': 'triangle-alert', 'error': 'circle-alert'}
@@ -16,8 +16,8 @@ class Message(QFrame):
         super().__init__(parent)
         self.level = 'info'
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE, SPACE_SMALL + 2, SPACE, SPACE_SMALL + 2)
-        layout.setSpacing(SPACE_SMALL + 2)
+        layout.setContentsMargins(SPACE, SPACE_MEDIUM, SPACE, SPACE_MEDIUM)
+        layout.setSpacing(SPACE_MEDIUM)
         self._icon = QLabel()
         layout.addWidget(self._icon, 0, Qt.AlignmentFlag.AlignTop)
         self._label = TextLabel()

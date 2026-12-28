@@ -2,12 +2,16 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from moodle_dl.gui.icon_loader import button_icon_size
-from moodle_dl.gui.theme import SPACE
+from moodle_dl.gui.icon_loader import button_icon_size, set_icon
+from moodle_dl.gui.theme import SPACE, SPACE_SMALL, set_kind
 
 
 class SideNavigation(QScrollArea):
-    "The entries at the left of the window. Each one shows an action, which holds its name, icon and state."
+    """
+    The entries at the left of the window. Each one shows an action, which holds its name and whether it is enabled.
+
+    The entry of the current page is no checked button: a screen reader would call it a check box.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -17,25 +21,31 @@ class SideNavigation(QScrollArea):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self._entries: list[QToolButton] = []
+        self._entries: dict[QAction, QToolButton] = {}
+        self._icons: dict[QAction, str] = {}
         self._headings: list[QLabel] = []
         self._list = QWidget()
         self._list.setObjectName('side_navigation')
+        self._list.setAccessibleName(self.tr('Navigation'))
         self._layout = QVBoxLayout(self._list)
-        self._layout.setContentsMargins(SPACE // 2, SPACE, SPACE // 2, SPACE)
+        self._layout.setContentsMargins(SPACE_SMALL, SPACE, SPACE_SMALL, SPACE)
         self._layout.setSpacing(2)
         self.setWidget(self._list)
         self._fit_width()
 
-    def add_entry(self, action: QAction) -> None:
+    def add_entry(self, action: QAction, icon: str) -> None:
+        "The entry has the object name of its action, with `go_to_` before it."
         entry = QToolButton()
+        entry.setObjectName(f'go_to_{action.objectName()}')
+        set_icon(action, icon)
         entry.setDefaultAction(action)
         entry.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         entry.setIconSize(button_icon_size())
         entry.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         entry.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._layout.addWidget(entry)
-        self._entries.append(entry)
+        self._entries[action] = entry
+        self._icons[action] = icon
         self._fit_width()
 
     def add_heading(self, text: str) -> None:
@@ -46,10 +56,17 @@ class SideNavigation(QScrollArea):
     def add_stretch(self) -> None:
         self._layout.addStretch()
 
+    def show_current(self, current: QAction | None) -> None:
+        for action, entry in self._entries.items():
+            is_current = action is current
+            set_icon(action, self._icons[action], 'on_accent' if is_current else 'ink')
+            set_kind(entry, 'current' if is_current else '')
+            entry.setAccessibleDescription(self.tr('This page is open') if is_current else '')
+
     def show_names(self, are_shown: bool) -> None:
         "Without the names, the pages get more room. Tooltips and screen readers still have them."
         style = Qt.ToolButtonStyle.ToolButtonTextBesideIcon if are_shown else Qt.ToolButtonStyle.ToolButtonIconOnly
-        for entry in self._entries:
+        for entry in self._entries.values():
             entry.setToolButtonStyle(style)
         for heading in self._headings:
             heading.setVisible(are_shown)
@@ -58,7 +75,7 @@ class SideNavigation(QScrollArea):
     def _fit_width(self) -> None:
         "The longest name decides, also with a large font or in another language."
         scroll_bar = self.verticalScrollBar().sizeHint().width() if self.verticalScrollBar().isVisible() else 0
-        self.setFixedWidth(self._list.sizeHint().width() + scroll_bar + SPACE // 2)
+        self.setFixedWidth(self._list.sizeHint().width() + scroll_bar + SPACE_SMALL)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

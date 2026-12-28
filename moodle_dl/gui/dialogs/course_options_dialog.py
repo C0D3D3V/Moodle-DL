@@ -6,6 +6,8 @@ from moodle_dl.config import ConfigHelper, exclude_sections
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_SMALL
 from moodle_dl.gui.widgets.forms import ElidedCheckBox, PageScroll, Section, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.row_keys import RowKeys
+from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchSectionsWorker
 
 
@@ -18,12 +20,14 @@ class CourseOptionsDialog(QDialog):
         self.opts = opts
         self.course_id = course_id
         self.course_name = course_name
-        self._sections_worker = None
+        self._workers = WorkerSlot(self)
+        self._section_keys = RowKeys(self)
         self._section_checkboxes = {}
 
         self.setWindowTitle(self.tr('Options for: {}').format(course_name))
         self.setMinimumSize(400, 360)
-        self.resize(500, 580)
+        letter = self.fontMetrics().averageCharWidth()
+        self.resize(max(500, min(65 * letter, 900)), max(580, 32 * self.fontMetrics().height()))
 
         self._setup_ui()
         self._load_options()
@@ -32,20 +36,21 @@ class CourseOptionsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
         layout.setSpacing(SPACE)
-        layout.addWidget(text_label(self.course_name, 'headline'))
-
         scroll = PageScroll()
         layout.addWidget(scroll, 1)
+        scroll.content.addWidget(text_label(self.course_name, 'headline'))
         self.custom_name_input = QLineEdit()
         self.custom_name_input.setPlaceholderText(self.course_name)
         scroll.content.addLayout(
             field(
+                'overwrite_name_with',
                 self.tr('Own folder name'),
                 self.custom_name_input,
                 self.tr('Leave it empty to use the name from Moodle.'),
             )
         )
         self.cb_create_dir = QCheckBox(self.tr('Create a folder for each section'))
+        self.cb_create_dir.setObjectName('create_directory_structure')
         self.cb_create_dir.setChecked(True)
         scroll.content.addWidget(self.cb_create_dir)
 
@@ -57,7 +62,7 @@ class CourseOptionsDialog(QDialog):
         self.sections_list_layout = QVBoxLayout()
         self.sections_list_layout.setSpacing(SPACE_SMALL)
         section_choice.content.addLayout(self.sections_list_layout)
-        self.load_sections_btn = button(self.tr('Load sections'), 'refresh-cw')
+        self.load_sections_btn = button('load_sections', self.tr('Load sections'), 'refresh-cw')
         self.load_sections_btn.clicked.connect(self._on_fetch_sections)
         section_choice.content.addWidget(self.load_sections_btn, 0, Qt.AlignmentFlag.AlignLeft)
         scroll.content.addWidget(section_choice)
@@ -65,10 +70,10 @@ class CourseOptionsDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch()
-        self.cancel_btn = button(self.tr('Cancel'))
+        self.cancel_btn = button('cancel', self.tr('Cancel'))
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_btn)
-        self.save_btn = button(self.tr('Save'), 'save', 'primary')
+        self.save_btn = button('save_course_options', self.tr('Save'), 'save', 'primary')
         self.save_btn.setDefault(True)
         self.save_btn.clicked.connect(self._on_save)
         buttons.addWidget(self.save_btn)
@@ -79,7 +84,7 @@ class CourseOptionsDialog(QDialog):
         course_opts = self.config.get_options_of_course(self.course_id)
         self.custom_name_input.setText(course_opts.get('overwrite_name_with') or '')
         self.cb_create_dir.setChecked(course_opts.get('create_directory_structure', True))
-        excluded = len(self._excluded_sections())
+        excluded = len(self.config.get_excluded_sections(self.course_id))
         if excluded:
             hint = self.tr('Left out now: {}. Load the sections to change that.').format(excluded)
         else:
@@ -92,10 +97,10 @@ class CourseOptionsDialog(QDialog):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self.sections_status.show_text(self.tr('The sections are loading...'), 'info')
 
-        self._sections_worker = FetchSectionsWorker(self.config, self.opts, self.course_id)
-        self._sections_worker.sections_fetched.connect(self._on_sections_fetched)
-        self._sections_worker.error_occurred.connect(self._on_sections_error)
-        self._sections_worker.start()
+        self._workers.start(
+            FetchSectionsWorker(self.config, self.opts, self.course_id),
+            {'sections_fetched': self._on_sections_fetched, 'error_occurred': self._on_sections_error},
+        )
 
     def _on_sections_fetched(self, sections: list) -> None:
         """Populate section checkboxes."""
@@ -111,15 +116,17 @@ class CourseOptionsDialog(QDialog):
         self._section_checkboxes.clear()
 
         # Load excluded sections from config
-        excluded = self._excluded_sections()
+        excluded = self.config.get_excluded_sections(self.course_id)
 
         for section in sections:
             section_id = section['id']
             cb = ElidedCheckBox(section.get('name') or self.tr('Section {}').format(section_id))
+            cb.setObjectName(f'section_{section_id}')
             cb.setAccessibleDescription(f'ID {section_id}')
             cb.setChecked(section_id not in excluded)
             self.sections_list_layout.addWidget(cb)
             self._section_checkboxes[section_id] = cb
+        self._section_keys.set_rows([[cb] for cb in self._section_checkboxes.values()], after=self.cb_create_dir)
 
     def _on_sections_error(self, error_msg: str) -> None:
         self.load_sections_btn.setEnabled(True)
@@ -135,10 +142,7 @@ class CourseOptionsDialog(QDialog):
         if self._section_checkboxes:
             chosen_ids = [section_id for section_id, cb in self._section_checkboxes.items() if cb.isChecked()]
             changes['excluded_sections'] = exclude_sections(
-                self._excluded_sections(), list(self._section_checkboxes), chosen_ids
+                self.config.get_excluded_sections(self.course_id), list(self._section_checkboxes), chosen_ids
             )
         self.config.update_options_of_course(self.course_id, changes)
         self.accept()
-
-    def _excluded_sections(self) -> list[int]:
-        return self.config.get_options_of_course(self.course_id).get('excluded_sections') or []

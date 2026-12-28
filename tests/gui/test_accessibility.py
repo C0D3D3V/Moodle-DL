@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QAccessible  # noqa: E402
+from PySide6.QtGui import QAccessible, QFontMetrics  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractButton,
     QAbstractItemView,
@@ -15,16 +15,19 @@ from PySide6.QtWidgets import (  # noqa: E402
     QLineEdit,
     QTabBar,
     QTextEdit,
+    QToolButton,
     QWidget,
 )
 
+from moodle_dl.gui.dialogs.confirm import tell  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
-from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
+from moodle_dl.gui.theme import icon_size, scaled_font  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
 from moodle_dl.gui.widgets.forms import ElidedCheckBox  # noqa: E402
-from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -58,22 +61,29 @@ def controls_without_a_name(top: QWidget) -> list[str]:
     ]
 
 
-def controls_the_keyboard_does_not_reach(top: QWidget, qtbot) -> list[str]:
-    expected = {
-        widget
-        for widget in shown_controls(top)
-        if widget.isEnabled()
-        # Inside a group, the arrow keys lead to the other choices.
-        and not (isinstance(widget, QAbstractButton) and widget.group() and not widget.isChecked())
-    }
-    next(iter(expected)).setFocus()
-    reached = set()
-    # More steps than controls, because Qt counts a few of its own.
-    for _ in range(2 * len(expected) + 10):
-        focused = top.focusWidget()
-        reached.add(focused)
+def tab_order(top: QWidget, first: QWidget, qtbot) -> list[str]:
+    "The object names in the order of the Tab key, from `first` until it comes back."
+    first.setFocus()
+    names = []
+    focused = first
+    while not names or focused is not first:
+        assert len(names) < 100, 'The Tab key does not come back to the start'
+        names.append(focused.objectName())
         qtbot.keyClick(focused, Qt.Key.Key_Tab)
-    return [description(widget) for widget in expected - reached]
+        focused = top.focusWidget()
+    return names
+
+
+def backwards(top: QWidget, first: QWidget, qtbot) -> list[str]:
+    first.setFocus()
+    names = []
+    focused = first
+    while not names or focused is not first:
+        assert len(names) < 100, 'Shift+Tab does not come back to the start'
+        names.append(focused.objectName())
+        qtbot.keyClick(focused, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+        focused = top.focusWidget()
+    return [names[0], *reversed(names[1:])]
 
 
 def cut_off_texts(top: QWidget) -> list[str]:
@@ -101,29 +111,125 @@ def too_small_targets(top: QWidget) -> list[str]:
     ]
 
 
-def open_every_page(main_window: MainWindow, qtbot):
-    "Yields the name of each page, and of each part of a page that hides the other parts."
-    yield 'download'
-    page = main_window.config_page
-    main_window.act_config.trigger()
-    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
-    yield 'courses'
-    page.tabs.setCurrentWidget(page.options_tab)
-    yield 'courses-options'
-    main_window.act_settings.trigger()
-    yield 'settings'
-    main_window.act_notifications.trigger()
-    for number in range(main_window.notifications_page.tabs.count()):
-        main_window.notifications_page.tabs.setCurrentIndex(number)
-        yield f'notifications-{number}'
+NAVIGATION = [
+    'go_to_download',
+    'go_to_courses',
+    'go_to_settings',
+    'go_to_notifications',
+    'go_to_missing_files',
+    'go_to_outdated_copies',
+    'go_to_log_out',
+]
+TAB_ORDER_OF_PAGES = {
+    'download': ['scan', 'start_download', 'files'],
+    'courses': [
+        'load_courses',
+        'courses_or_options',
+        'course_filter',
+        'select_all_courses',
+        'select_no_course',
+        # The arrow keys lead to the other courses.
+        'course_303',
+        'course_options_303',
+        'download_new_courses',
+        'save_courses_and_options',
+    ],
+    'courses-options': [
+        'load_courses',
+        'courses_or_options',
+        'download_descriptions',
+        'download_links_in_descriptions',
+        'download_books',
+        'download_linked_files',
+        'download_also_with_cookie',
+        'download_calendars',
+        'download_forums',
+        'download_quizzes',
+        'download_databases',
+        'download_workshops',
+        'download_submissions',
+        'download_lessons',
+        'download_lti_and_log_view',
+        'download_kalvidres_and_log_view',
+        'download_helixmedia_and_log_view',
+        'save_courses_and_options',
+    ],
+    'settings': [
+        'language',
+        'download_path',
+        'browse_download_path',
+        'misc_files_path',
+        'browse_misc_files_path',
+        'max_parallel_api_calls',
+        'max_parallel_downloads',
+        'max_parallel_yt_dlp',
+        'download_chunk_size',
+        'exclude_file_extensions',
+        'max_file_size',
+        'download_domains_whitelist',
+        'download_domains_blacklist',
+        'allow_insecure_ssl',
+        'use_all_ciphers',
+        'skip_cert_verify',
+        'restricted_filenames',
+        'verbose',
+        'save_settings',
+    ],
+    'notifications-0': ['channels', 'telegram_token', 'telegram_chat_id', 'telegram_send_error_msg'],
+    'notifications-1': ['channels', 'discord_webhook_urls'],
+    'notifications-2': [
+        'channels',
+        'mail_sender',
+        'mail_target',
+        'mail_server_host',
+        'mail_server_port',
+        'mail_username',
+        'mail_password',
+        'mail_send_error_msg',
+    ],
+    'notifications-3': ['channels', 'ntfy_topic', 'ntfy_server'],
+    'notifications-4': ['channels', 'xmpp_sender', 'xmpp_password', 'xmpp_target', 'xmpp_send_error_msg'],
+}
+for number, channel in enumerate(('telegram', 'discord', 'mail', 'ntfy', 'xmpp')):
+    TAB_ORDER_OF_PAGES[f'notifications-{number}'] += [f'{channel}_save', f'{channel}_test', f'{channel}_turn_off']
 
 
-@pytest.fixture(params=['sso', 'normal', 'token'])
-def login_window(request, window):
+def problems_of(top: QWidget) -> list[str]:
+    without_object_name = [description(widget) for widget in shown_controls(top) if not widget.objectName()]
+    return controls_without_a_name(top) + too_small_targets(top) + without_object_name
+
+
+@pytest.mark.parametrize(
+    ('method', 'fields'),
+    [
+        ('normal', ['username', 'password', 'log_in']),
+        ('sso', ['open_login_page']),
+        ('token', ['token', 'private_token', 'save_token']),
+    ],
+)
+def test_login_works_with_keyboard_and_screen_reader(window, qtbot, method, fields):
     main_window = window()
-    main_window.resize(800, 600)
-    main_window.login_page.login_methods[request.param].radio.click()
-    return main_window
+    page = main_window.login_page
+    page.login_methods[method].radio.click()
+
+    assert problems_of(page) == []
+    expected = ['moodle_address', f'login_method_{method}', *fields]
+    assert tab_order(main_window, page.url_input, qtbot) == expected
+    assert backwards(main_window, page.url_input, qtbot) == expected
+    assert page.login_methods[method].radio.accessibleDescription().startswith('How do you log in to Moodle?')
+
+
+def test_every_page_works_with_keyboard_and_screen_reader(window_with_courses, qtbot):
+    first = window_with_courses.findChild(QToolButton, 'go_to_download')
+    problems, orders = {}, {}
+    for name in open_every_page(window_with_courses, qtbot):
+        qtbot.wait(20)
+        problems[name] = problems_of(window_with_courses)
+        orders[name] = tab_order(window_with_courses, first, qtbot)
+        assert backwards(window_with_courses, first, qtbot) == orders[name]
+
+    assert {name: found for name, found in problems.items() if found} == {}
+    assert orders == {name: NAVIGATION + order for name, order in TAB_ORDER_OF_PAGES.items()}
 
 
 @pytest.fixture(params=['course options', 'missing files', 'old files'])
@@ -134,41 +240,100 @@ def dialog(request, qtbot, window_with_courses):
         opened.show()
         opened.load_sections_btn.click()
         qtbot.waitUntil(lambda: bool(opened._section_checkboxes), timeout=WAIT_MS)
+        opened.first, opened.expected_order = (
+            opened.custom_name_input,
+            [
+                'overwrite_name_with',
+                'create_directory_structure',
+                'section_31',
+                'load_sections',
+                'cancel',
+                'save_course_options',
+            ],
+        )
     else:
         opened = (DatabaseManagementDialog if request.param == 'missing files' else OldFilesDialog)(config, opts)
         opened.show()
         qtbot.waitUntil(opened.refresh_btn.isEnabled, timeout=WAIT_MS)
+        opened.first, opened.expected_order = opened.tree, ['stored_files', 'refresh', 'close']
     qtbot.addWidget(opened)
     return opened
 
 
-def test_login_works_with_keyboard_and_screen_reader(login_window, qtbot):
-    page = login_window.login_page
-
-    assert controls_without_a_name(page) == []
-    assert controls_the_keyboard_does_not_reach(login_window, qtbot) == []
-    assert too_small_targets(page) == []
-
-
-def test_every_page_works_with_keyboard_and_screen_reader(window_with_courses, qtbot):
-    problems = {}
-    for name in open_every_page(window_with_courses, qtbot):
-        qtbot.wait(20)
-        found = (
-            controls_without_a_name(window_with_courses)
-            + controls_the_keyboard_does_not_reach(window_with_courses, qtbot)
-            + too_small_targets(window_with_courses)
-        )
-        if found:
-            problems[name] = found
-
-    assert problems == {}
-
-
 def test_every_dialog_works_with_keyboard_and_screen_reader(dialog, qtbot):
-    assert controls_without_a_name(dialog) == []
-    assert controls_the_keyboard_does_not_reach(dialog, qtbot) == []
-    assert too_small_targets(dialog) == []
+    assert problems_of(dialog) == []
+    assert tab_order(dialog, dialog.first, qtbot) == dialog.expected_order
+    assert backwards(dialog, dialog.first, qtbot) == dialog.expected_order
+
+
+def test_arrow_keys_lead_through_the_courses_and_tab_leads_on(window_with_courses, qtbot):
+    page = window_with_courses.config_page
+    window_with_courses.act_config.trigger()
+    qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+    first, second = page._course_rows.values()
+    first.checkbox.setFocus()
+
+    qtbot.keyClick(first.checkbox, Qt.Key.Key_Down)
+    after_down = window_with_courses.focusWidget()
+    qtbot.keyClick(second.checkbox, Qt.Key.Key_Tab)
+    after_tab = window_with_courses.focusWidget()
+    qtbot.keyClick(second.options_btn, Qt.Key.Key_Up)
+    after_up = window_with_courses.focusWidget()
+
+    assert after_down is second.checkbox
+    assert after_tab is second.options_btn
+    assert after_up is first.options_btn
+
+
+def test_screen_reader_hears_pages_as_buttons_and_each_file_as_a_sentence(window_with_courses, qtbot):
+    page = window_with_courses.download_page
+    entry = QAccessible.queryAccessibleInterface(window_with_courses.findChild(QToolButton, 'go_to_download'))
+    qtbot.keyClick(page.table_view, Qt.Key.Key_Space)
+    table = QAccessible.queryAccessibleInterface(page.table_view)
+    cells = [table.child(number) for number in range(table.childCount())]
+    cells = [cell for cell in cells if cell is not None and cell.role() == QAccessible.Role.Cell]
+
+    assert entry.role() == QAccessible.Role.Button
+    assert not entry.state().checkable
+    assert entry.text(QAccessible.Text.Description) == 'This page is open'
+    assert cells[0].text(QAccessible.Text.Name) == 'Skip intro.pdf'
+    assert bool(cells[0].state().checkable)
+    assert cells[1].text(QAccessible.Text.Name).startswith('intro.pdf, Databases, 18 ')
+    assert cells[1].text(QAccessible.Text.Name).endswith(', New')
+
+
+def test_announcement_reaches_qt(window, monkeypatch):
+    main_window = window()
+    events = []
+    monkeypatch.setattr(QAccessible, 'isActive', lambda: True)
+    monkeypatch.setattr(QAccessible, 'updateAccessibility', events.append)
+
+    main_window.login_page.login_btn.click()
+
+    (event,) = events
+    if event.type() == QAccessible.Event.Alert:
+        # Before Qt 6.8 the reader reads the name of the widget.
+        assert event.object().accessibleName() == 'Enter the address of your Moodle.'
+    else:
+        assert event.message() == 'Enter the address of your Moodle.'
+
+
+@pytest.mark.parametrize('size', [(640, 460), (800, 600)], ids=str)
+def test_after_a_failed_login_the_field_the_button_and_the_reason_are_in_sight(german, window, qtbot, size):
+    main_window = window()
+    main_window.resize(*size)
+    page = main_window.login_page
+    page.login_methods['normal'].radio.click()
+
+    page._on_login_rejected()
+
+    def is_whole(widget):
+        return widget.visibleRegion().boundingRect().size() == widget.size()
+
+    qtbot.waitUntil(lambda: is_whole(page.password_input), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: is_whole(page.login_btn), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: is_whole(page.normal_status), timeout=WAIT_MS)
+    shot(main_window, f'login-error-german-{size[0]}')
 
 
 @pytest.mark.parametrize('font', ['normal font', 'large font'])
@@ -186,6 +351,54 @@ def test_german_texts_are_not_cut_off_at_800_x_600(request, german, font, qtbot)
 
     assert main_window.act_config.text() == 'Kurse'
     assert problems == {}
+
+
+@pytest.mark.parametrize('font', ['normal font', 'large font'])
+@pytest.mark.parametrize('width', [640, 800, 1080])
+def test_list_of_files_fits_into_the_page(request, german, font, width, qtbot):
+    if font == 'large font':
+        request.getfixturevalue('large_font')
+    main_window = request.getfixturevalue('window_with_courses')
+    main_window.resize(width, 700)
+    page = main_window.download_page
+    qtbot.wait(50)
+    tasks = TaskTableModel()
+
+    for model in (page._preview_model, tasks):
+        page.table_view.show_model(model)
+        qtbot.wait(10)
+        columns = [column for column in range(model.columnCount()) if not page.table_view.isColumnHidden(column)]
+        assert page.table_view.horizontalScrollBar().maximum() == 0
+        assert sum(page.table_view.columnWidth(column) for column in columns) <= page.table_view.viewport().width()
+        state_and_name = page.table_view.columnWidth(
+            model.COL_STATUS if model.COL_STATUS in columns else model.COL_FILENAME
+        )
+        metrics = QFontMetrics(scaled_font(1, bold=True))
+        assert all(metrics.horizontalAdvance(state) + icon_size() < state_and_name for state in model.possible_states())
+
+
+@pytest.mark.parametrize('font', ['normal font', 'large font'])
+def test_dialog_with_many_failed_files_fits_on_a_small_screen(request, german, font, qtbot, window):
+    if font == 'large font':
+        request.getfixturevalue('large_font')
+    sizes = []
+
+    def look(dialog):
+        dialog.show()
+        qtbot.wait(20)
+        shot(dialog, f'dialog-failed-{font.replace(" ", "-")}')
+        sizes.append(dialog.size())
+        assert cut_off_texts(dialog) == []
+        assert dialog.details.toPlainText().count('\n') == 199
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr('moodle_dl.gui.dialogs.confirm._MessageDialog.exec', look)
+        tell(
+            window(), 'Einige Dateien fehlen', 'Scanne erneut.', '\n'.join(f'{"lang " * 40}{n}.pdf' for n in range(200))
+        )
+
+    assert sizes[0].width() <= 960
+    assert sizes[0].height() <= 540
 
 
 def test_the_focus_never_leaves_the_visible_part_of_a_page(window_with_courses, qtbot):

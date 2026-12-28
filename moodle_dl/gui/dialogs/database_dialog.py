@@ -17,10 +17,10 @@ class DatabaseManagementDialog(StoredFilesDialog):
             parent,
             self.tr('Missing files'),
             self.tr(
-                'Moodle-DL downloaded these files before, but they are no longer in your folder. Select files to'
+                'Moodle-DL downloaded these files before, but they are no longer in your folder. Tick files to'
                 ' download them again with the next scan.'
             ),
-            button('', 'download', 'primary'),
+            button('download_again', '', 'download', 'primary'),
         )
 
     def fetch_worker(self) -> FetchStoredFilesWorker:
@@ -32,18 +32,15 @@ class DatabaseManagementDialog(StoredFilesDialog):
         else:
             self.status_label.show_text(self.tr('Missing files: {}').format(number), 'info')
 
-    def action_text(self, selected_files: int) -> str:
-        return self.tr('Download again ({})').format(selected_files)
+    def action_text(self, ticked_files: int) -> str:
+        return self.tr('Download again ({})').format(ticked_files)
 
     def confirm_and_do_action(self, files: list[File]) -> bool:
         if not confirm(
             self,
             self.tr('Download these files again?'),
-            self.tr(
-                'Selected files: {}. Their entries are deleted from the database, and the next scan finds the'
-                ' files again.'
-            ).format(len(files)),
-            action=self.tr('Delete entries'),
+            self.tr('Ticked files: {}. The next scan finds them again.').format(len(files)),
+            action=self.tr('Download again'),
             keep=self.tr('Cancel'),
         ):
             return False

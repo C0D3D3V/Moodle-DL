@@ -2,7 +2,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
 from moodle_dl.gui.icon_loader import set_label_icon
-from moodle_dl.gui.theme import SPACE_LARGE, SPACE_SMALL, set_kind
+from moodle_dl.gui.theme import ICON_OF_AN_EMPTY_LIST, SPACE_LARGE, SPACE_SMALL, icon_size, set_kind
 from moodle_dl.gui.widgets.forms import text_label
 
 
@@ -26,6 +26,6 @@ class EmptyState(QFrame):
         layout.addStretch()
 
     def show_reason(self, icon: str, color_role: str, title: str, text: str) -> None:
-        set_label_icon(self._icon, icon, color_role, 44)
+        set_label_icon(self._icon, icon, color_role, icon_size(ICON_OF_AN_EMPTY_LIST))
         self._title.setText(title)
         self._text.setText(text)
