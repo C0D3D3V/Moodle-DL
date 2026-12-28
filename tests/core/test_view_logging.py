@@ -398,11 +398,12 @@ def test_several_video_passwords_do_not_open_the_page_several_times(workdir, moo
     assert len(launches(moodle)) == 1
 
 
-def test_wrong_yt_dlp_options_do_not_use_up_the_only_try(workdir, moodle, lecture_tool):
+@pytest.mark.parametrize(
+    'options', [{'postprocessors': [{'key': 'No'}]}, ['noplaylist'], {'ffmpeg_location': ['/usr/bin/ffmpeg']}]
+)
+def test_wrong_yt_dlp_options_do_not_use_up_the_only_try(workdir, moodle, lecture_tool, options):
     add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
-    config, opts = load_configured(
-        workdir, moodle, **{OPT_IN: True}, yt_dlp_options={'postprocessors': [{'key': 'No'}]}
-    )
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True}, yt_dlp_options=options)
     _, failed = sync(config, opts)
     config.set_property('yt_dlp_options', {})
 

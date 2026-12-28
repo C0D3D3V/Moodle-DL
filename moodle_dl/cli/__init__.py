@@ -7,6 +7,7 @@ from moodle_dl.cli.moodle_wizard import MoodleWizard
 from moodle_dl.cli.notifications_wizard import NotificationsWizard
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
+from moodle_dl.packaged_program import is_packaged, path_of_program
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import Log
 
@@ -33,11 +34,12 @@ def init_config(config: ConfigHelper, opts: MoodleDlOpts):
 
     if os.name != 'nt':
         working_dir = os.path.abspath(opts.path)
-        moodle_dl_path = os.path.abspath(sys.argv[0])
+        # An AppImage without arguments starts the GUI.
+        arguments = f' --path "{working_dir}"' if is_packaged() else ''
         Log.info(
             '  To set a cron-job for this program on your Unix-System:\n'
             + '    1. `crontab -e`\n'
-            + f'    2. Add `*/15 * * * * cd "{working_dir}" && "{moodle_dl_path}" >/dev/null 2>&1`\n'
+            + f'    2. Add `*/15 * * * * cd "{working_dir}" && "{path_of_program()}"{arguments} >/dev/null 2>&1`\n'
             + '    3. Save and you\'re done!'
         )
 

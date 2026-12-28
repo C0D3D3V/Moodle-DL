@@ -18,6 +18,9 @@ moodle_dl/
   censoring.py            L0  replaces secrets in everything that is logged or reported
   error_text.py           L0  describes errors and addresses without headers, queries and passwords
   logging_setup.py        L0  log handlers, verbosity
+  lost_output.py          L0  a program without a console: replaces the missing streams and logs to a file
+  packaged_program.py     L0  what is different in a package: included tools, environment of other programs, own path
+  bundled_tools.py        L0  finds ffmpeg, ffprobe and a JavaScript runtime and gives their places to yt-dlp
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
@@ -75,6 +78,17 @@ moodle_dl/
 `lint-imports` enforces that L0 to L3 never import `cli`, `gui`, `main` or Qt, that L0 to L2 never import `core`,
 and that `cli` and `gui` never import each other. The core never imports `readchar` either: only `cli/prompts.py` needs it.
 A new module below the front ends has to be put into two lists in `pyproject.toml`: the layers, and the modules without Qt and prompts.
+
+**Running from a package.** `packaged_program.py` is the only place that knows whether PyInstaller has built the
+program. A package has `ffmpeg`, `ffprobe` and `qjs` in the folder `tools` of `sys._MEIPASS`. For each tool the place in
+`yt_dlp_options` wins, then the system, then the package. Every program that Moodle-DL starts itself gets
+`environment_for_other_programs()`, and the GUI opens links only with `gui/open_link.py`, because the libraries of the
+package must not reach other programs. For its own programs yt-dlp restores the library paths itself.
+
+**Without a console.** On Windows such a program has no `sys.stdout` and no `sys.stderr`. `main()` replaces them, and the
+log goes to `MoodleDL.log` in the chosen folder, or in the log folder of the user if that one can not be written. The
+same happens if the GUI runs from a package without a terminal. If the GUI then can not start, the error is logged first,
+and after that `gui/start_error.py` shows it.
 
 ### 1.2 One sync run
 

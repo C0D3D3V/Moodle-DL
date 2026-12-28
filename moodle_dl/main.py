@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import logging
 import os
+import re
 import sys
 
 import requests  # noqa: F401 pylint: disable=unused-import
@@ -17,7 +18,7 @@ except ImportError:
 
 from colorama import just_fix_windows_console
 
-from moodle_dl.censoring import censor_nested
+from moodle_dl.censoring import censor, censor_nested
 from moodle_dl.cli import (
     ConfigWizard,
     DatabaseManager,
@@ -30,13 +31,22 @@ from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync, report_failed_run, sync
-from moodle_dl.error_text import describe_error, describe_traceback, shorten_addresses
+from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback, shorten_addresses
 from moodle_dl.logging_setup import (
+    add_log_file,
     log_environment,
+    path_of_log_file,
     set_log_verbosity,
     setup_logger,
 )
+from moodle_dl.lost_output import (
+    find_log_folder,
+    is_output_lost,
+    log_to_file_instead,
+    replace_missing_output,
+)
 from moodle_dl.notifications import get_all_notify_services
+from moodle_dl.packaged_program import ignore_programs_in_current_folder, is_packaged
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
@@ -118,6 +128,28 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
         raise
 
 
+class _UsageError(Exception):
+    "The cause of the SystemExit of argparse. Its text is the message without the usage."
+
+
+class _ArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str):
+        try:
+            super().error(message)
+        except SystemExit as exit_request:
+            raise exit_request from _UsageError(_without_values_of_options(message))
+
+
+def _without_values_of_options(message: str) -> str:
+    "argparse quotes unknown arguments as they are, and after a typing error these can be a password or a token."
+    unknown_arguments = 'unrecognized arguments: '
+    if message.startswith(unknown_arguments):
+        arguments = message.removeprefix(unknown_arguments).split()
+        message = unknown_arguments + ' '.join(name if name.startswith('--') else '...' for name in arguments)
+    message = re.sub(r'(ignored explicit argument ).*', r'\1...', message)
+    return re.sub(r'(--[\w-]+)=\S*', r'\1=...', message)
+
+
 def _positive_int(value: str) -> int:
     try:
         number = int(value)
@@ -152,7 +184,7 @@ def get_parser():
             return path
         raise argparse.ArgumentTypeError(f'"{str(path)}" is not a valid path. Make sure the directory exists.')
 
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         description=('Moodle-DL helps you download all the course files from your Moodle account.')
     )
     group = parser.add_mutually_exclusive_group()
@@ -467,7 +499,8 @@ def get_parser():
         dest='gui',
         default=False,
         action='store_true',
-        help='Launch the graphical user interface. Requires PySide6 (install with: pip install moodle-dl[gui]).',
+        help='Launch the graphical user interface.'
+        + ('' if is_packaged() else ' Requires PySide6 (install with: pip install moodle-dl[gui]).'),
     )
 
     parser.add_argument(
@@ -507,10 +540,52 @@ def post_process_opts(opts: MoodleDlOpts):
 
 # --- called at the program invocation: -------------------------------------
 def main(args=None):
+    replace_missing_output()
+    ignore_programs_in_current_folder()
+    is_gui = '--gui' in (sys.argv[1:] if args is None else args)
+    try:
+        _run_program(args)
+    except SystemExit as exit_request:
+        if isinstance(exit_request.__cause__, _UsageError) and is_output_lost(is_gui):
+            usage_error = str(exit_request.__cause__)
+            _report_failed_start(usage_error, usage_error, is_gui)
+        raise
+    except Exception as err:
+        if not is_output_lost(is_gui):
+            raise
+        _report_failed_start(describe_error_with_type(err), describe_traceback(err), is_gui)
+        sys.exit(1)
+
+
+def _report_failed_start(reason: str, details: str, is_gui: bool) -> None:
+    if path_of_log_file() is None and (folder := find_log_folder()) is not None:
+        add_log_file(folder)
+    logging.error('Moodle-DL could not start: %s', details)
+    if is_gui:
+        _show_failed_start(censor(reason))
+
+
+def _show_failed_start(reason: str) -> None:
+    try:
+        from moodle_dl.gui.start_error import show_start_error
+
+        show_start_error(reason, path_of_log_file())
+    except Exception as err:
+        logging.error('The window about the failed start could not open: %s', describe_traceback(err))
+        if sys.platform == 'win32':
+            import ctypes
+
+            error_icon = 0x10
+            ctypes.windll.user32.MessageBoxW(None, reason, 'Moodle-DL could not start', error_icon)
+
+
+def _run_program(args=None):
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     just_fix_windows_console()
     opts = post_process_opts(MoodleDlOpts(**vars(get_parser().parse_args(args))))
+    if is_output_lost(opts.gui):
+        log_to_file_instead(opts)
     setup_logger(opts)
 
     config = ConfigHelper(opts)
@@ -521,7 +596,7 @@ def main(args=None):
             set_log_verbosity(opts)
         except ConfigHelper.NoConfigError as err_config:
             config_error = err_config
-    log_environment()
+    log_environment(config.get_valid_yt_dlp_options())
 
     if opts.gui:
         if config_error is not None and config.is_present():
@@ -531,7 +606,10 @@ def main(args=None):
             from moodle_dl.gui import gui_main
 
             gui_main(opts)
-        except ImportError:
+        except ImportError as err:
+            is_pyside_missing = isinstance(err, ModuleNotFoundError) and (err.name or '').startswith('PySide6')
+            if is_packaged() or not is_pyside_missing:
+                raise
             logging.error('PySide6 is required for the GUI. Install it with: pip install moodle-dl[gui]')
             sys.exit(1)
         sys.exit(0)
