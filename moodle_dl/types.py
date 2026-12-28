@@ -317,7 +317,7 @@ class MoodleURL:
 
     @property
     def url_for_links(self) -> str:
-        "Like url_base, but without a user name and a password. Use it for each address that is stored or shown."
+        "Like url_base, but without a user name and a password. Use it for each address that is shown or sent."
         return self.scheme + self.domain.rpartition('@')[2] + self.path
 
 

@@ -40,8 +40,12 @@ Limits. All of these are found only on the pages that are read anyway, usually t
 - a post that was written during a run in which ten other discussions got newer posts;
 - a scheduled discussion before Moodle 3.7, if that sorts the list only by the last post (not checked, there is no source here).
 
-If the note is lost, or the archive is from an older version, some requests are made once more. If the clock of the computer was far behind when the archive was
-made, each sync reads more pages until a new post is saved.
+An edit that is made during a run can be missed for good if the run also saves a newer post, or for a teacher a scheduled
+discussion. `--full-sync` finds it.
+
+If the note is lost, or the archive is from an older version, some requests are made once more. If the clock of the computer was
+far behind when the archive was made, each sync reads more pages and all discussions that are newer than that clock, until a new
+post is saved.
 
 Rejected: sorting the list otherwise (every order of Moodle begins with the pinned ones), only skipping pinned discussions (it
 leaves the scheduled ones and the posts written during a run), and holding posts back by the `Date` of the answer (it lost

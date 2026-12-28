@@ -10,6 +10,7 @@ import pytest
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.types import File
 from tests.conftest import changed_files, load_configured, sync
@@ -528,9 +529,10 @@ def test_new_posts_arrive_from_a_moodle_before_3_7(fake_moodle, configured, wait
     assert sync_ids(configured) == []
 
 
-def test_password_in_the_address_of_the_moodle_is_not_stored(workdir, fake_moodle):
+@pytest.mark.parametrize('user', ['ada', 'ada@uni.example'])
+def test_password_in_the_address_of_the_moodle_is_not_stored(workdir, fake_moodle, user):
     Forum(fake_moodle, 1).answer_like_moodle_3_6()
-    domain = f'ada:geheim123@{fake_moodle.domain}'
+    domain = f'{user}:geheim123@{fake_moodle.domain}'
     changes, _ = sync(*load_configured(workdir, fake_moodle, download_forums=True, moodle_domain=domain))
 
     texts = [file for file in changed_files(changes) if file.content_type == 'description']
@@ -593,6 +595,32 @@ def test_damaged_list_of_a_forum_costs_only_this_sync_of_the_forum(fake_moodle, 
     assert first == []
     assert "The forum 'Questions' is left for the next sync" in caplog.text
     assert sync_ids(configured) == [1, 2]
+
+
+def test_error_of_moodle_for_the_list_ends_the_run(fake_moodle, configured):
+    Forum(fake_moodle, 2)
+    fake_moodle.ws[LISTING] = moodle_error('x', 'x')
+
+    with pytest.raises(RequestRejectedError):
+        sync(*configured)
+
+
+def test_full_sync_beside_a_scheduled_discussion_loses_no_post_of_a_skipped_one(fake_moodle, configured, wait):
+    forum = Forum(fake_moodle, 2)
+    forum.is_teacher = True
+    now = int(time.time())
+    forum.add_discussion(3, now, start=now + 7 * DAY)
+    sync(*configured)
+    # Newer than the archive, and too many for the first page
+    forum.add_reply(2, 50, now + 100)
+    for number in range(4, 17):
+        forum.add_discussion(number, now + 200 + number)
+    wait(DAY)
+    repair = fail(fake_moodle, 2)
+    full_sync(*configured)
+    repair()
+
+    assert 50 in sync_ids(configured)
 
 
 def test_preview_does_not_make_a_post_known(fake_moodle, configured):

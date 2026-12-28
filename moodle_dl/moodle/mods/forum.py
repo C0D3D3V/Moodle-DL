@@ -251,7 +251,7 @@ class ForumMod(MoodleMod):
 
     async def load_all_discussions(self, forum: dict):
         "Adds the posts of all discussions to the forum dict. An old discussion that is broken costs only itself."
-        time_of_last_saved_post = self.get_last_timestamp(forum.get('_cmid', 0))
+        time_of_last_reading = self.saved_posts.get_time_of_last_reading(forum.get('_cmid', 0))
         pages = [page async for page in self._iterate_pages_of_discussions(forum, discussions_per_page=100)]
         discussions = [discussion for page in pages for discussion in page.new_discussions]
         server_time = pages[0].server_time if pages else None
@@ -262,7 +262,7 @@ class ForumMod(MoodleMod):
             discussion.time_modified for discussion, posts in posts_of_discussions if posts is None
         ]
 
-        times_with_new_posts = [time for time in times_of_skipped_discussions if time > time_of_last_saved_post]
+        times_with_new_posts = [time for time in times_of_skipped_discussions if time > time_of_last_reading]
         newest_listed_time = max((discussion.time_modified for discussion in discussions), default=0)
         # The next normal sync finds missing posts only on the first pages of the list. So nothing is saved that is as
         # new as a skipped discussion with new posts, or that was written after the list was fetched: an older post can
