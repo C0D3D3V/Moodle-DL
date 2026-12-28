@@ -16,8 +16,8 @@ from PySide6.QtSvg import QSvgRenderer
 ROOT = Path(__file__).resolve().parent.parent
 ICON_FOLDER = ROOT / 'moodle_dl' / 'gui' / 'app_icon'
 MAIL_FOLDER = ROOT / 'moodle_dl' / 'notifications' / 'mail'
-SIZES_WITH_OWN_DRAWING = (16, 24, 32)
-SIZES = (*SIZES_WITH_OWN_DRAWING, 48, 64, 128, 256, 512)
+SIZES_WITH_OWN_DRAWING = (16, 24, 32, 48)
+SIZES = (*SIZES_WITH_OWN_DRAWING, 64, 128, 256, 512)
 # Shown with 72 x 72, so it stays sharp on screens with a scale of 200 %.
 MAIL_PICTURE_PIXELS = 144
 
