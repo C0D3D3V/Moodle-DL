@@ -198,7 +198,7 @@ def problems_of(top: QWidget) -> list[str]:
     ('method', 'fields'),
     [
         ('normal', ['username', 'password', 'log_in']),
-        ('sso', ['open_login_page']),
+        ('sso', ['open_login_page', 'open_normal_browser']),
         ('token', ['token', 'private_token', 'save_token']),
     ],
 )

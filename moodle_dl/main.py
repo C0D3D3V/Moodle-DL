@@ -538,8 +538,17 @@ def post_process_opts(opts: MoodleDlOpts):
 
 
 # --- called at the program invocation: -------------------------------------
+# Behind it stands gui/browser_check.py.
+CHECK_BROWSER_OPTION = '--check-built-in-browser'
+
+
 def main(args=None):
     replace_missing_output()
+    # No option of the parser, because only Moodle-DL itself uses it.
+    if CHECK_BROWSER_OPTION in (sys.argv[1:] if args is None else args):
+        from moodle_dl.gui.browser_check import run_browser_check
+
+        run_browser_check()
     ignore_programs_in_current_folder()
     is_gui = '--gui' in (sys.argv[1:] if args is None else args)
     try:

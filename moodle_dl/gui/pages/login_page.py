@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-import logging
 import re
+from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QCursor, QKeySequence
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -18,9 +19,12 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.login import save_login
 from moodle_dl.core.session import Session
-from moodle_dl.core.web_login import WebLogin
+from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
 from moodle_dl.error_text import describe_error
+from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.icon_loader import set_label_icon
+from moodle_dl.gui.pages import login_in_built_in_browser
+from moodle_dl.gui.pages.login_in_normal_browser import NormalBrowserLogin
 from moodle_dl.gui.theme import (
     ICON_IN_A_CARD,
     SPACE,
@@ -29,6 +33,7 @@ from moodle_dl.gui.theme import (
     SPACE_LARGE,
     icon_size,
 )
+from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
@@ -41,11 +46,6 @@ from moodle_dl.gui.workers import (
 )
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
-
-try:
-    from moodle_dl.gui.web_login_view import WebLoginView
-except ImportError:
-    WebLoginView = None
 
 _LETTERS_WITH_WELCOME = 90
 _LETTERS_WITH_MUCH_ROOM = 125
@@ -60,7 +60,7 @@ class LoginPage(QWidget):
         self.config = config
         self.opts = opts
         self._workers = WorkerSlot(self)
-        self._web_view: QWidget | None = None
+        self.normal_browser: NormalBrowserLogin | None = None
 
         self._setup_ui()
 
@@ -69,7 +69,13 @@ class LoginPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self._views = QStackedWidget()
         self._views.addWidget(self._build_form_view())
-        self._views.addWidget(self._build_browser_view())
+        self.built_in_browser = login_in_built_in_browser.BuiltInBrowserLogin()
+        self.built_in_browser.left.connect(self._leave_browser)
+        self.built_in_browser.answer_received.connect(self._on_answer_received)
+        self.built_in_browser.normal_browser_wanted.connect(self._change_to_normal_browser)
+        self.built_in_browser.password_wanted.connect(self._change_to_password)
+        self.built_in_browser.browser_stopped.connect(lambda: self._change_to_normal_browser(BrowserFault.STOPPED))
+        self._views.addWidget(self.built_in_browser)
         layout.addWidget(self._views)
         self._choose_method('normal')
         self._prefill_url()
@@ -190,7 +196,14 @@ class LoginPage(QWidget):
             'open_login_page', self.tr('Open the login page'), 'log-in', 'primary', is_large=True
         )
         self.sso_open_btn.clicked.connect(self._on_sso_open_clicked)
-        layout.addWidget(self.sso_open_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.normal_browser_btn = button(
+            'open_normal_browser', self.tr('Log in with my normal browser'), 'globe', is_large=True
+        )
+        self.normal_browser_btn.clicked.connect(self._on_normal_browser_clicked)
+        ways = FlowRow()
+        ways.add(self.sso_open_btn)
+        ways.add(self.normal_browser_btn)
+        layout.addWidget(ways)
         self.sso_status = Message()
         layout.addWidget(self.sso_status)
         return fields
@@ -219,22 +232,6 @@ class LoginPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE)
         return fields, layout
-
-    def _build_browser_view(self) -> QWidget:
-        view = QWidget()
-        layout = QVBoxLayout(view)
-        layout.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
-        row = QHBoxLayout()
-        self.sso_back_btn = button('back', self.tr('Back'), 'arrow-left')
-        self.sso_back_btn.setShortcut(QKeySequence(Qt.Key.Key_Escape))
-        self.sso_back_btn.clicked.connect(self._leave_browser)
-        row.addWidget(self.sso_back_btn, 0, Qt.AlignmentFlag.AlignTop)
-        self.browser_message = Message()
-        row.addWidget(self.browser_message, 1)
-        layout.addLayout(row)
-        self._place_of_the_web_view = QVBoxLayout()
-        layout.addLayout(self._place_of_the_web_view, 1)
-        return view
 
     def _choose_method(self, method: str) -> None:
         self.login_methods[method].radio.setChecked(True)
@@ -432,29 +429,31 @@ class LoginPage(QWidget):
             self.token_login_btn.setText(self.tr('Save token'))
             self.unsetCursor()
 
-    # --- SSO ---
+    # --- Login on a web page ---
 
     def _on_sso_open_clicked(self) -> None:
+        self._start_web_login(wants_built_in_browser=True)
+
+    def _on_normal_browser_clicked(self) -> None:
+        self._start_web_login(wants_built_in_browser=False)
+
+    def _start_web_login(self, wants_built_in_browser: bool) -> None:
         # Enter in a field does not look at the disabled button.
         if not self.sso_open_btn.isEnabled():
             return
         moodle_url = self._read_address()
         if moodle_url is None:
             return
-        if WebLoginView is None:
-            self.sso_status.show_text(
-                self.tr('This way needs PySide6-WebEngine, which is not installed. Install it, or choose another way.'),
-                'error',
-            )
-            logging.warning('PySide6-WebEngine not available for SSO')
-            return
 
         self.sso_status.clear()
-        self._show_opening_browser(True)
+        self._show_opening_browser(self.sso_open_btn if wants_built_in_browser else self.normal_browser_btn)
+        can_check_browser = login_in_built_in_browser.WebLoginView is not None
         self._workers.start(
-            StartWebLoginWorker(self.config, self.opts, moodle_url),
+            StartWebLoginWorker(self.config, self.opts, moodle_url, wants_built_in_browser and can_check_browser),
             {
-                'web_login_started': self._open_browser,
+                'web_login_started': lambda web_login, does_browser_start: self._show_web_login(
+                    web_login, wants_built_in_browser, does_browser_start
+                ),
                 'connection_failed': lambda error: self._end_failed_opening(self._text_of_failed_connection(error)),
                 'apps_refused': lambda error: self._end_failed_opening(self._text_of_refused_apps(error)),
                 'moodle_has_problem': lambda error: self._end_failed_opening(self._text_of_problem_of_moodle(error)),
@@ -464,13 +463,15 @@ class LoginPage(QWidget):
             },
         )
 
-    def _show_opening_browser(self, is_opening: bool) -> None:
-        "The other ways wait, because only one worker runs at a time."
-        self.sso_open_btn.setEnabled(not is_opening)
-        self.sso_open_btn.setText(self.tr('Opening...') if is_opening else self.tr('Open the login page'))
-        for card in self.login_methods.values():
-            card.setEnabled(not is_opening)
-        if is_opening:
+    def _show_opening_browser(self, pressed: QPushButton | None) -> None:
+        "The other ways wait, because only one worker runs at a time. `pressed` is None at the end."
+        self.sso_open_btn.setText(self.tr('Open the login page'))
+        self.normal_browser_btn.setText(self.tr('Log in with my normal browser'))
+        if pressed is not None:
+            pressed.setText(self.tr('Opening...'))
+        for control in (self.sso_open_btn, self.normal_browser_btn, *self.login_methods.values()):
+            control.setEnabled(pressed is None)
+        if pressed is not None:
             self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         else:
             self.unsetCursor()
@@ -479,77 +480,101 @@ class LoginPage(QWidget):
         self._end_failed_opening(self.tr('The login did not work: {}').format(error_msg))
 
     def _end_failed_opening(self, text: str) -> None:
-        self._show_opening_browser(False)
+        self._show_opening_browser(None)
         self._show_error(self.sso_status, text, self.url_input)
         self.login_failed.emit(text)
 
-    def _open_browser(self, web_login: WebLogin) -> None:
-        self._show_opening_browser(False)
-        self._close_web_view()
-        view = WebLoginView(web_login, self.opts.skip_cert_verify)
-        view.set_accessible_name(self.tr('Login page of your university'))
-        view.answer_received.connect(self._on_answer_received)
-        view.page_shown.connect(self._explain_browser)
-        view.login_not_offered.connect(self._on_login_not_offered)
-        view.unencrypted_page_refused.connect(self._on_unencrypted_page_refused)
-        self._web_view = view
-        self._place_of_the_web_view.addWidget(view)
-        self.browser_message.show_text(self.tr('The login page is loading...'), 'info')
-        self._views.setCurrentIndex(1)
-        view.setFocus()
-        view.open()
-
-    def _explain_browser(self) -> None:
-        self.browser_message.show_text(
-            self.tr('Log in on the page of your university. Moodle-DL continues by itself.'), 'info'
-        )
-
-    def _on_login_not_offered(self) -> None:
-        self.browser_message.show_text(
-            self.tr(
-                'The page did not load, or this Moodle does not offer this way. If the login does not appear,'
-                ' go back, check the address or choose user name and password.'
-            ),
-            'warning',
-        )
-
-    def _on_unencrypted_page_refused(self) -> None:
-        self.browser_message.show_text(explain_missing_encryption(), 'error')
+    def _show_web_login(self, web_login: WebLogin, wants_built_in_browser: bool, does_browser_start: bool) -> None:
+        self._show_opening_browser(None)
+        if not wants_built_in_browser:
+            self._open_normal_browser(web_login)
+        elif not login_in_built_in_browser.IS_INSTALLED:
+            self._open_normal_browser(web_login, BrowserFault.NOT_INSTALLED)
+        elif login_in_built_in_browser.WebLoginView is None or not does_browser_start:
+            self._open_normal_browser(web_login, BrowserFault.DOES_NOT_START)
+        else:
+            self._views.setCurrentWidget(self.built_in_browser)
+            self.built_in_browser.open(web_login, self.opts.skip_cert_verify)
 
     def _on_answer_received(self, answer: str) -> None:
-        self.browser_message.show_text(self.tr('Logged in. Moodle-DL checks the answer...'), 'info')
-        # The tokens are about to be saved, so there is no way back any more.
-        self.sso_back_btn.setEnabled(False)
+        self._save_answer(
+            self.built_in_browser.web_view.web_login,
+            answer,
+            on_refused=self._on_answer_refused,
+            on_failed=self._on_sso_login_failed,
+        )
+
+    def _save_answer(self, web_login: WebLogin, answer: str, on_refused: Callable, on_failed: Callable) -> None:
         self._workers.start(
-            SSOTokenWorker(self.config, self.opts, self._web_view.web_login, answer),
+            SSOTokenWorker(self.config, self.opts, web_login, answer),
             {
                 'login_successful': self._on_sso_login_success,
-                'login_failed': self._on_sso_login_failed,
-                'error_occurred': self._on_sso_login_failed,
+                'answer_refused': on_refused,
+                'login_failed': on_failed,
+                'error_occurred': on_failed,
             },
         )
 
-    def _leave_browser(self) -> None:
-        self._close_web_view()
-        self._views.setCurrentIndex(0)
-        self.sso_back_btn.setEnabled(True)
-
-    def cleanup(self) -> None:
-        """Public cleanup method. Call before the application exits."""
-        self._close_web_view()
-
-    def _close_web_view(self) -> None:
-        if self._web_view is None:
-            return
-        self._place_of_the_web_view.removeWidget(self._web_view)
-        self._web_view.close_pages()
-        self._web_view = None
-
     def _on_sso_login_success(self) -> None:
+        if self.normal_browser is not None:
+            self.normal_browser.remove_link_from_clipboard()
         self._leave_browser()
         self.login_successful.emit()
+
+    def _on_answer_refused(self, problem: WebAnswerProblem) -> None:
+        if problem is WebAnswerProblem.OTHER_LOGIN:
+            text = self.tr('The answer belongs to another login. Open the login page again.')
+        else:
+            text = self.tr('The answer of the Moodle is not complete. Open the login page again.')
+        self._on_sso_login_failed(text)
 
     def _on_sso_login_failed(self, error_msg: str) -> None:
         self._leave_browser()
         self.sso_status.show_text(self.tr('The login did not work: {}').format(error_msg), 'error')
         self.login_failed.emit(error_msg)
+
+    def _change_to_normal_browser(self, fault: BrowserFault | None = None) -> None:
+        self._open_normal_browser(self.built_in_browser.web_view.web_login.start_again(), fault)
+
+    def _change_to_password(self) -> None:
+        self._leave_browser()
+        self._choose_method('normal')
+        self.username_input.setFocus()
+
+    def _open_normal_browser(self, web_login: WebLogin, fault: BrowserFault | None = None) -> None:
+        self._close_browsers()
+        view = NormalBrowserLogin(web_login, fault)
+        view.left.connect(self._leave_browser)
+        view.link_entered.connect(self._on_link_entered)
+        self.normal_browser = view
+        self._views.addWidget(view)
+        self._views.setCurrentWidget(view)
+        view.begin()
+
+    def _on_link_entered(self, link: str) -> None:
+        self._save_answer(
+            self.normal_browser.web_login,
+            link,
+            on_refused=self.normal_browser.show_refused_link,
+            on_failed=lambda error: self.normal_browser.show_failure(
+                self.tr('The login did not work: {}').format(error)
+            ),
+        )
+
+    def _leave_browser(self) -> None:
+        opener = self.sso_open_btn if self.normal_browser is None else self.normal_browser_btn
+        self._views.setCurrentIndex(0)
+        self._close_browsers()
+        opener.setFocus()
+
+    def cleanup(self) -> None:
+        """Public cleanup method. Call before the application exits."""
+        self._close_browsers()
+
+    def _close_browsers(self) -> None:
+        self.built_in_browser.close_browser()
+        if self.normal_browser is not None:
+            self.normal_browser.web_login.end()
+            self._views.removeWidget(self.normal_browser)
+            self.normal_browser.deleteLater()
+            self.normal_browser = None

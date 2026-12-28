@@ -7,8 +7,11 @@ class FakeWebLoginView(QWidget):
 
     answer_received = Signal(str)
     page_shown = Signal()
+    google_shown = Signal()
     login_not_offered = Signal()
+    only_password_can_help = Signal()
     unencrypted_page_refused = Signal()
+    browser_stopped = Signal()
 
     def __init__(self, web_login, accept_any_certificate, parent=None):
         super().__init__(parent)
