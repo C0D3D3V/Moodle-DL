@@ -49,6 +49,9 @@ TEXTS = [
     ),
     ('"<b>Zitat</b>" <strong>eins</strong><strong>zwei</strong>', '"Zitat" einszwei'),
     ('<b>https://a.invalid/x</b> und <b>a**b</b>', 'https://a.invalid/x und a**b'),
+    ('<strong>Klausur<br>Montag, 12.3.</strong> <i>a<br><br>b</i> c', 'Klausur\nMontag, 12.3. a\n\nb c'),
+    ('<a href="https://a.invalid/x">Zeile<br>zwei</a>', 'Zeile\nzwei (https://a.invalid/x)'),
+    ('<a href="HTTPS://a.invalid">Seite</a>', 'Seite (HTTPS://a.invalid)'),
     # Everything else
     (
         '\U0001f600 Grüße für \U0001f468\u200d\U0001f469\u200d\U0001f467 über Öl',
@@ -84,6 +87,17 @@ def test_the_lines_of_a_saved_description_are_joined_again():
     assert markdown_to_text(markdown) == (text + text).strip()
 
 
+@pytest.mark.parametrize('shift', range(78))
+def test_a_line_that_was_broken_after_a_hyphen(shift):
+    text = (
+        f'{"x" * shift} Die Online-Klausur zur Donau-Dampf-Schifffahrt hat Vor- und Nachteile, An- bzw. Abreise und'
+        ' Ein- oder Ausgabe ist up-to-date in Peer-to-Peer-Netzen, der Raum ist https://meet.invalid/abc-defg-hij-und-mehr'
+        ' und der Befehl heisst moodle-dl --all-files - wie immer - am 12-13 Mai fuer E-Mail-Adressen'
+    ).strip()
+
+    assert markdown_to_text(convert_description_to_markdown(f'<p>{text}</p>')) == text
+
+
 def test_signs_between_words_never_change():
     words = (
         r'x**2 __init__ a_b f[i](x) $a_1$ \(x\) {y_1} M[0](t) a*b c++ a/b.c `c` [b] * - # > | + _ ** ~ & < ! \\ 1.'
@@ -105,6 +119,7 @@ def test_what_a_saved_description_does_not_say_clearly_keeps_its_signs():
 def test_a_page_reads_the_same_wherever_it_is_cut_into_steps(monkeypatch, step):
     page = '<p><b>Abgabe bis</b> Mon<b>tag</b> <i>im Sekretariat</i> &amp; <em>on<b>line</b></em>, 1. Mai</p>' * 3
     page += '<ul><li>ein <a href="https://a.invalid/b_c">Blatt &lt;1&gt;</a></li></ul><pre>if x:\n    y = 1</pre>'
+    page += r'<p>Formel \(a_1 + b\) und \[c\] <del>alt</del></p>'
     page += '<table><tr><td>Montag</td><td>B12</td></tr></table>'
     whole = html_to_text(page)
 
@@ -112,6 +127,7 @@ def test_a_page_reads_the_same_wherever_it_is_cut_into_steps(monkeypatch, step):
 
     assert html_to_text(page) == whole
     assert whole[0].count('Abgabe bis Montag im Sekretariat & online, 1. Mai') == 3
+    assert r'Formel \(a_1 + b\) und \[c\] ~~alt~~' in whole[0]
 
 
 @pytest.mark.parametrize(
@@ -147,7 +163,20 @@ def test_no_markdown_takes_long(part):
 
 
 @pytest.mark.parametrize(
-    'part', ['<blockquote>x', '<b>a</b>, ', '<li>x', '<table><tr><td>x', '<!-- ', '<a ', '</', '&', '<a href="x">y']
+    'part',
+    [
+        '<blockquote>x',
+        '<b>a</b>, ',
+        '<li>x',
+        '<table><tr><td>x',
+        '<!-- ',
+        '<a ',
+        '</',
+        '&',
+        '<a href="x">y',
+        '\n',
+        '\n ',
+    ],
 )
 def test_no_page_takes_long_or_becomes_much_longer(part):
     started = time.monotonic()
@@ -164,6 +193,11 @@ def test_no_page_takes_long_or_becomes_much_longer(part):
         ('<p>Exam on Monday</p>', 'Exam on Monday', False),
         # A pasted picture
         (f'<img src="data:image/png;base64,{"iVBOR/w0=" * 50_000}"><p>Exam on Monday</p>', 'Exam on Monday', False),
+        (
+            '<p>So beginnt data:image/png;base64, und dann folgt der Inhalt des Bildes in Base64 ohne ein Ende</p>',
+            'So beginnt data:image/png;base64, und dann folgt der Inhalt des Bildes in Base64 ohne ein Ende',
+            False,
+        ),
         (f'<style>{"p{}" * LONGEST_TEXT}</style><p>Exam on Monday</p>', '', True),
         ('<blockquote>x' * 5000, None, True),
         ('<p>&nbsp;x</p>' * 20_000, None, True),

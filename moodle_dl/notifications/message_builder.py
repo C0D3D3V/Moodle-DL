@@ -43,7 +43,8 @@ _OPEN_MOODLE = N_('Log in to Moodle in your browser and do what it asks for. The
 _OPEN_THE_FILE = N_('Try to open the file on Moodle in your browser. If that does not work either, ask your teacher.')
 _FOUND_NOTHING = N_('Moodle-DL could not look for new files. It tries again next time.')
 
-_ADDRESS_AT_THE_END = re.compile(r'https?://\S*$')
+# In Chinese or Japanese, the text goes on without a space.
+_ADDRESS_AT_THE_END = re.compile(r'https?://[!-(*-~]*$')
 
 _REASONS = {
     DownloadFailureKind.TIMEOUT: N_('The server did not answer in time.'),
@@ -493,12 +494,13 @@ def one_line(text: str, max_length: int | None = None) -> str:
     text = ' '.join(_clean(text).split())
     if max_length is None or len(text) <= max_length:
         return text
-    return _without_half_an_emoji(text[: max_length - 3]).rstrip(' ,') + '...'
+    return _cut_between_emoji(text, max_length - 3).rstrip(' ,') + '...'
 
 
-def _without_half_an_emoji(text: str) -> str:
+def _cut_between_emoji(text: str, length: int) -> str:
     "One emoji can consist of several characters, joined by U+200D."
-    return re.sub('(?:[^\u200d]\u200d)+$', '', text)
+    start = text[:length] + ('\u200d' if text.startswith('\u200d', length) else '')
+    return re.sub('(?:[^\u200d]\u200d)+$', '', start)
 
 
 def _clean(text: str) -> str:
@@ -511,7 +513,7 @@ def _file_name(name: str, max_length: int) -> str:
     stem, dot, extension = name.rpartition('.')
     if len(name) <= max_length or not dot or len(extension) > _LONGEST_EXTENSION:
         return one_line(name, max_length)
-    return _without_half_an_emoji(stem[: max_length - 3 - len(extension)]) + '...' + extension
+    return _cut_between_emoji(stem, max_length - 3 - len(extension)) + '...' + extension
 
 
 def _find_only_news(changes: list[Change]) -> Change | None:
@@ -532,7 +534,9 @@ def _cut_text(text: str, max_length: int | None) -> str:
     start = text[:max_length]
     # Half an address leads nowhere.
     if not text[max_length].isspace() and (address := _ADDRESS_AT_THE_END.search(start)):
-        return start[: address.start()].rstrip(' ,.\n(') + ' ...'
+        before = start[: address.start()].rstrip(' ,.\n(')
+        if before:
+            return f'{before} ...'
     last_space = max(start.rfind(' '), start.rfind('\n'))
     return (start[:last_space] if last_space > max_length // 2 else start).rstrip(' ,.\n') + ' ...'
 

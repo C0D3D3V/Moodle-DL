@@ -11,6 +11,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
+from moodle_dl.failures import RunFailureKind, classify_failed_run
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import (
@@ -102,6 +103,8 @@ class LoginWorker(AsyncWorker):
     connection_failed = Signal(str)
     # A server answered, but not as a Moodle that lets apps in.
     apps_refused = Signal(str)
+    # It passes by itself.
+    moodle_has_problem = Signal(str)
     login_failed = Signal(str)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, username: str, password: str) -> None:
@@ -125,7 +128,8 @@ class LoginWorker(AsyncWorker):
             else:
                 self.login_failed.emit(describe_error(e))
         except (BadStatusError, NoWebServiceError) as e:
-            self.apps_refused.emit(describe_error(e))
+            passes = classify_failed_run(e) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
+            (self.moodle_has_problem if passes else self.apps_refused).emit(describe_error(e))
         except ConnectionError as e:
             self.connection_failed.emit(describe_error(e))
         except (RuntimeError, ValueError) as e:

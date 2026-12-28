@@ -572,6 +572,20 @@ def test_an_address_in_a_text_is_never_cut(send, channel, tmp_path):
     assert 'a.invalid/x' not in sent.text
 
 
+@all_channels
+@pytest.mark.parametrize('start', ['\u8bf7\u770b https://a.invalid/x\u3002', 'https://a.invalid/x'])
+def test_a_text_without_spaces_after_an_address_is_not_lost(send, channel, tmp_path, start):
+    post = make_post(tmp_path, start + '\u5b57y' * 1000)
+
+    assert send(channel, 'changes_in_moodle', [make_course(files=[post])]).text.count('\u5b57') > 200
+
+
+def test_a_text_that_is_one_long_address_is_not_empty(send, tmp_path):
+    post = make_post(tmp_path, 'https://a.invalid/' + 'x' * 3000)
+
+    assert 'https://a.invalid/xxx' in send('telegram', 'changes_in_moodle', [make_course(files=[post])]).text
+
+
 @pytest.mark.parametrize('length', range(50, 62))
 def test_a_cut_name_ends_with_a_whole_emoji(send, length):
     family = '\U0001f468\u200d\U0001f469\u200d\U0001f467'
@@ -580,6 +594,7 @@ def test_a_cut_name_ends_with_a_whole_emoji(send, length):
     title = send('telegram', 'changes_in_moodle', [course]).title
 
     assert '\u200d...' not in title
+    assert not re.search('(?<!\u200d)\U0001f468\\.\\.\\.', title)
 
 
 @all_channels

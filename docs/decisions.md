@@ -16,7 +16,7 @@ the user, so the GUI and the wizard save the language they used in `config.json`
 writes `config.json` by itself: the GUI writes it at its start, but only if the language changed.
 
 A message that Discord refuses is an error like in every other channel, so the changes stay pending. If a chat takes no more messages at the
-moment, Moodle-DL waits as long as it is told, up to a minute, because complete lists need many messages.
+moment, Moodle-DL waits as long as it is told, up to a minute each time and ten minutes in all, because complete lists need many messages.
 
 Texts of Moodle are read up to 300,000 characters, also with the option for whole texts, and every pattern on them has to take linear time: a
 long or odd text must not hold up a run.

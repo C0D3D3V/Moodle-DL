@@ -16,14 +16,16 @@ from moodle_dl.downloader.address_replacer import is_list_item, split_into_code_
 LONGEST_TEXT = 300_000
 # With the pictures that are written into addresses
 _LONGEST_FILE = 20_000_000
-_PICTURE_IN_ADDRESS = re.compile(r'\bdata:[\w/+.-]{1,50};base64,[A-Za-z0-9+/=%\s]*+')
-_CHARACTERS_PER_STEP = 5000
+_PICTURE_IN_ADDRESS = re.compile(r'\bdata:[\w/+.-]{1,50};base64,[A-Za-z0-9+/=%\r\n]{100,}+')
+_CHARACTERS_PER_STEP = 1000
+# html2text escapes a backslash only if it sees the sign behind it.
+_END_OF_STEP = re.compile(r'[<\s]|\Z')
 
 # Parts that stay as they are, until everything else is done
 _KEPT = '\ue000{}\ue001'
 _KEPT_NUMBER = re.compile('\ue000(\\d+)\ue001')
 _SIGNS_OF_KEPT = str.maketrans('', '', '\ue000\ue001')
-_CODE = re.compile(r'`[^`]+`')
+_CODE = re.compile(r'`[^`\n]+`')
 _BARE_ADDRESS = re.compile(r'https?://[^\s<>]*[^\s<>*_.,;:!?)]')
 
 # Only a bracket without a backslash starts or ends a name or an address. Both can contain pairs of brackets.
@@ -50,6 +52,9 @@ _NEEDLESS_SPACE = re.compile(' (?=[,;:]|["\'“”«»](?!\\w))')
 _ESCAPED = re.compile(r'\\([\\`*_{}\[\]()#+.!-])')
 _HEADING = re.compile(r'^#{1,6} ')
 _BULLET = re.compile(r'(\s+)\* ')
+# textwrap breaks a line here. "Vor- und" has the same form, but there the space is from the text.
+_BROKEN_AFTER_HYPHEN = re.compile(r'(?:[^\d\W]{2}|[^\d\W]-[^\d\W])-$')
+_SECOND_HALF = re.compile(r'(?!(?:und|oder|bzw|sowie|bis|and|or|to)(?![\w-]))[^\d\W]-?[^\d\W]')
 _NEW_BLOCK = re.compile(r'\s+(?:\*|\d+\.) |\s{4}')
 
 
@@ -70,10 +75,12 @@ def html_to_text(content: str) -> tuple[str, bool]:
     converter.use_automatic_links = False
     # Without its markers, all stars and underscores are from the page, and a step can end inside of a bold word.
     converter.ignore_emphasis = True
-    length = steps_done = 0
+    length = steps_done = start = 0
     is_too_long = False
-    for start in range(0, len(content), _CHARACTERS_PER_STEP):
-        converter.feed(content[start : start + _CHARACTERS_PER_STEP])
+    while start < len(content):
+        end = _END_OF_STEP.search(content, start + _CHARACTERS_PER_STEP).start()
+        converter.feed(content[start:end])
+        start = end
         length += sum(map(len, converter.outtextlist[steps_done:]))
         steps_done = len(converter.outtextlist)
         # A few nested quotes can become a text that is a thousand times longer.
@@ -108,15 +115,20 @@ def _indent_first_line(content: str) -> str:
 
 def _join_lines(block: str) -> list[str]:
     "The descriptions that Moodle-DL saves have at most 78 characters in a line, so the lines are joined again."
-    # Parts of a line that are joined later
+    # Parts that are joined later. Lines with a line break between them stay together, because they can share a marker.
     lines: list[list[str]] = []
-    can_continue = is_in_table = False
+    is_in_table = False
     follows_empty_line = True
+    previous_line = ''
     for line in block.splitlines():
         text = line.strip()
+        if line == '  ' and previous_line.endswith('  ') and lines and lines[-1] and not is_in_table:
+            # A second line break, and not a new paragraph
+            lines[-1].append('\n')
+            continue
         if not text or text == '* * *':
             lines.append([])
-            can_continue = is_in_table = False
+            is_in_table = False
             follows_empty_line = True
             continue
         if _is_line_of_table(text):
@@ -125,14 +137,21 @@ def _join_lines(block: str) -> list[str]:
                 lines[-1] = [_row_of_table(''.join(lines[-1]))]
         elif is_in_table:
             lines.append([_row_of_table(text)])
-        elif can_continue and not _NEW_BLOCK.match(line) and not (line[0] == lines[-1][0][0] == '>'):
-            lines[-1].append(' ' + text)
+        elif lines and lines[-1] and not _NEW_BLOCK.match(line) and not (line[0] == lines[-1][0][0] == '>'):
+            lines[-1].append(_separator_between(previous_line, line) + line.strip())
         else:
             lines.append([_HEADING.sub('', line.rstrip(), count=1) if follows_empty_line else line.rstrip()])
-        # Two spaces at the end are a line break.
-        can_continue = not is_in_table and not line.endswith('  ')
+        previous_line = line
         follows_empty_line = False
     return [''.join(parts) for parts in lines]
+
+
+def _separator_between(line: str, next_line: str) -> str:
+    if line.endswith('  '):
+        return '\n'
+    if _BROKEN_AFTER_HYPHEN.search(line) and (_SECOND_HALF.match(next_line) or '://' in line.rpartition(' ')[2]):
+        return ''
+    return ' '
 
 
 def _is_line_of_table(text: str) -> bool:
@@ -158,8 +177,8 @@ def _without_markup(line: str, has_emphasis: bool) -> str:
     def write_link(link: re.Match) -> str:
         # A title can follow the address.
         name, address = link[1].strip(), _ESCAPED.sub(r'\1', link[2].partition(' "')[0].strip(' <>'))
-        if address.startswith(('http://', 'https://', 'mailto:')):
-            address = address.removeprefix('mailto:').replace(' ', '%20')
+        if address.lower().startswith(('http://', 'https://', 'mailto:')):
+            address = re.sub('^mailto:', '', address, flags=re.IGNORECASE).replace(' ', '%20')
             if _ESCAPED.sub(r'\1', name) in ('', address):
                 return keep(address)
             return f'{name} ({keep(address)})'

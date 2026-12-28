@@ -873,6 +873,12 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 {}</translation>
     </message>
     <message>
+        <source>Moodle has a problem at the moment. Try again later.
+{}</source>
+        <translation>Moodle hat gerade ein Problem. Versuche es später noch einmal.
+{}</translation>
+    </message>
+    <message>
         <source>Enter a token.</source>
         <translation>Gib ein Token ein.</translation>
     </message>
