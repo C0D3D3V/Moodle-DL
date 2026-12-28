@@ -34,6 +34,7 @@ moodle_dl/
     same_named_events.py      keeps events with the same time and name apart
     html_addresses.py         finds the addresses in the tags of a text
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
+    activity_ids.py           gives entries that have the instance id of their activity its course module id
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
@@ -86,6 +87,7 @@ wizards.
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
+   - `replace_instance_ids()` corrects entries and notes that have the instance id of their activity;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything, and
      `use_places_of_saved_posts()` gives saved posts the names they have in the archive;
    - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
@@ -131,6 +133,8 @@ then sees every event of the web view of the SSO login, and the process crashes.
   `assign_file`, `database_file`, `cookie_mod-...`, `index_mod-...`). These strings are the only typing
   of "what part of which module" a file belongs to, which is why granular options (#210) and reliable
   move detection (#186) are hard today.
+- `File.module_id` is the course module id. Activities that are not on the course page have the section id -3. Entries of
+  them with the section id -1 still have the instance id, see `File.has_instance_id`.
 - `Course` holds the files and the per course options (`overwrite_name_with`,
   `create_directory_structure`, excluded sections).
 - The config is a free form JSON object; defaults live in the getters of `ConfigHelper` and in

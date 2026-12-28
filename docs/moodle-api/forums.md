@@ -100,6 +100,20 @@ Important attributes:
 * `cmid` is the module id that was returned by `core_course_get_contents`
 * `name` is the name of the forum
 
+The list can have forums that `core_course_get_contents` does not list. Checked as a student on Moodle 4.5.17 and 5.3.2:
+
+| Forum | on the course page | in this list |
+|---|---|---|
+| available but not shown ("stealth"), in a visible section | yes, with `visibleoncoursepage: 0` | yes |
+| available but not shown, in a hidden section | no | yes |
+| in a section with a number far above the others | yes | yes |
+| restricted, the reason is shown | yes, with `uservisible: false` | no |
+| hidden, or restricted without a shown reason | no | no |
+| in a hidden or restricted section | no | no |
+
+The lists of the other activity types come from the same function of Moodle (`get_all_instances_in_courses()`), apart from
+assignments, which have code of their own.
+
 ## Load a list of all discussions of a forum
 ### mod_forum_get_forum_discussions_paginated
 

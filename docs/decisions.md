@@ -28,6 +28,19 @@ The text of a message is read from the saved file. Descriptions are saved as Mar
 marker, a link or an escape is only removed where it has the exact form that html2text writes, and everything unclear stays: asterisks around a
 few letters are better than a formula that is wrong. This rules out general patterns for Markdown.
 
+## 2026-12-28: Entries say which id of their activity they have
+
+An activity that Moodle does not list on the course page was stored with its instance id, which can also be the course
+module id of another activity. Everything uses the course module id now. An entry is corrected as soon as Moodle names both ids, and
+only if course, type and instance id match one activity. Until then it stays as it is.
+
+The section id of such an entry is a number of Moodle-DL: -1 means instance id, -3 course module id. So no entry is
+corrected twice, although the new id can be the old id of another forum, and it does no harm if an older version runs in between.
+That version saves the texts of these activities that Moodle lists in each run, such as the intro, a second time.
+
+This rules out a new schema version for the correction: a migration does not know the ids, and Moodle does not name those of activities
+that are hidden at that time. It also rules out -1 as the section id of new entries.
+
 ## 2026-12-28: A normal sync compares each listed forum discussion with the archive
 
 Moodle lists pinned discussions first, then starred ones, then the others by their last post or their start, if that is later.
