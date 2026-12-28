@@ -4,10 +4,16 @@ from typing import Any
 from moodle_dl.config import ConfigHelper
 from moodle_dl.types import MoodleDlOpts
 
+# Downloads at the same time when the user sets no number: 10 in all, of which 5 are large or of unknown size.
+MAX_SMALL_DOWNLOADS = 10
+MAX_LARGE_DOWNLOADS = 5
+SMALL_FILE_BYTES = 1024 * 1024
+
 # The options that can be given as a command line flag and saved in config.json under the same name.
 RUN_OPTION_DEFAULTS: dict[str, Any] = {
     'max_parallel_api_calls': 10,
-    'max_parallel_downloads': 5,
+    # Automatic, see MAX_SMALL_DOWNLOADS
+    'max_parallel_downloads': None,
     'max_parallel_yt_dlp': 5,
     'download_chunk_size': 102400,
     'allow_insecure_ssl': False,
@@ -25,6 +31,16 @@ SAVED_OPTION_LIMITS: dict[str, int] = {
     'max_parallel_yt_dlp': MAX_YT_DLP_THREADS,
     'download_chunk_size': 10 * 1024 * 1024,
 }
+
+
+def describe_default(name: str) -> str:
+    default = RUN_OPTION_DEFAULTS[name]
+    if default is not None:
+        return str(default)
+    return (
+        f'automatic: up to {MAX_SMALL_DOWNLOADS} files at a time, of which at most {MAX_LARGE_DOWNLOADS} have'
+        f' {SMALL_FILE_BYTES // 1024**2} MB or more'
+    )
 
 
 def use_command_line_run_options(opts: MoodleDlOpts) -> None:
@@ -53,23 +69,32 @@ def get_saved_run_options(config: ConfigHelper) -> dict[str, Any]:
         value = config.get_property_or(name)
         if value is None:
             continue
+        is_switch = isinstance(default, bool)
         # bool is a subclass of int, so isinstance() would accept true as a number.
-        if type(value) is type(default) and (isinstance(value, bool) or value > 0):
+        if type(value) is (bool if is_switch else int) and (is_switch or value > 0):
             limit = SAVED_OPTION_LIMITS.get(name, value)
             if value > limit:
                 logging.warning('%s in config.json is limited to %d.', name, limit)
             saved[name] = min(value, limit)
         else:
-            expected = 'true or false' if isinstance(default, bool) else 'a whole number above 0'
-            logging.error('%s in config.json must be %s. The default (%s) is used.', name, expected, default)
+            expected = 'true or false' if is_switch else 'a whole number above 0'
+            logging.error(
+                '%s in config.json must be %s. The default (%s) is used.', name, expected, describe_default(name)
+            )
     return saved
 
 
 def save_run_options(opts: MoodleDlOpts, config: ConfigHelper, values: dict[str, Any]) -> None:
-    "Save the options the user chose. A flag stays in effect for this session unless its option was changed."
+    """
+    Save the options the user chose. A flag stays in effect for this session unless its option was changed.
+    @param values: None removes the option from config.json, so that its default applies
+    """
     previous = {**RUN_OPTION_DEFAULTS, **get_saved_run_options(config)}
     for name, value in values.items():
-        config.set_property(name, value)
+        if value is None:
+            config.remove_property(name)
+        else:
+            config.set_property(name, value)
         if value != previous[name]:
             opts.command_line_options.pop(name, None)
     use_saved_run_options(opts, config)
@@ -90,4 +115,6 @@ def format_command_line_flags(opts: MoodleDlOpts) -> list[str]:
 def _set_run_options(opts: MoodleDlOpts, saved: dict[str, Any]) -> None:
     for name, value in {**RUN_OPTION_DEFAULTS, **saved, **opts.command_line_options}.items():
         setattr(opts, name, value)
-    opts.max_parallel_yt_dlp = min(opts.max_parallel_downloads, opts.max_parallel_yt_dlp, MAX_YT_DLP_THREADS)
+    # The size of videos is not known before their download.
+    max_downloads = opts.max_parallel_downloads or MAX_LARGE_DOWNLOADS
+    opts.max_parallel_yt_dlp = min(max_downloads, opts.max_parallel_yt_dlp, MAX_YT_DLP_THREADS)

@@ -53,6 +53,7 @@ moodle_dl/
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
                               external_program.py (runs a program of external_file_downloaders),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
+                              download_queue.py (which download starts next, by size),
                               local_links.py (points addresses in saved pages to the downloaded files,
                               which address_replacer.py finds in HTML and Markdown)
   failures.py             L2  which kind of failure an exception is, by its type and codes

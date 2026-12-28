@@ -1,6 +1,6 @@
 # Where Moodle-DL falls short
 
-> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-12-28 · **Change:** G11: a sync keeps its connections open, new speed numbers
+> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-12-28 · **Change:** G11: a sync keeps its connections open and loads more small files at a time, new speed numbers
 
 Every known shortfall, one entry each, ranked by how much it holds back the goal: everything a student
 can see, downloaded fast and configurably, and usable by agents for learning. This is the work list:
@@ -129,8 +129,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   service calls (a full rescan). Each external HTML link costs a HEAD and two GETs and a new `YoutubeDL`
   (9.6 s in constructors for 150 links). One database commit per file costs about 5 s on ext4.
 - **Done, measured 2026-12-28** with 50 ms latency plus 100 ms per new connection, no links: a sync keeps its connections
-  open. First sync 65.6 s before and 25.0 s after, second sync 4.0 s and 1.7 s, 2116 and 17 connections, the same
-  number of web service calls. What is left is 5 downloads at a time: with 20 the first sync takes 8.5 s.
+  open, and downloads up to 10 files at a time, of which at most 5 are large. First sync 65.6 s before and 14.2 s after
+  (25.3 s with 5 at a time), second sync 4.0 s and 1.9 s, 2116 and 22 connections, the same number of web service calls.
 
 ## G12. Distribution and languages
 - **Missing:** standalone builds that survive Python upgrades (#222); more languages (#123, the GUI and the

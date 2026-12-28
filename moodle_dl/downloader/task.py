@@ -47,9 +47,10 @@ from moodle_dl.moodle.error_answers import (
     has_date_of_error,
     is_saved_error_answer,
 )
-from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
+from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError, find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
+from moodle_dl.run_options import SMALL_FILE_BYTES
 from moodle_dl.types import (
     Course,
     DlEvent,
@@ -91,6 +92,9 @@ class Task:
     SECONDS_BETWEEN_MOVES = (0.2, 0.5, 1, 2, 3, 3.5)
     # Timeout, conflict, too many requests
     RETRYABLE_STATUSES = (408, 409, 429)
+    # Also an overloaded server. Links to other sites are not tried again after a HEAD request with this status, because
+    # sites that keep out programs send it in every run.
+    RETRYABLE_STATUSES_OF_DOWNLOADS = (*RETRYABLE_STATUSES, 503)
     MISSING_COOKIES = 'Moodle cookies are missing. Set a private token so that moodle-dl can obtain moodle cookies'
 
     RQ_HEADER = {
@@ -505,7 +509,10 @@ class Task:
                 return None
             except aiohttp.ClientResponseError as head_err:
                 check_for_maintenance(dl_url, self.opts.moodle_url, head_err.status, head_err.message)
-                if head_err.status in self.RETRYABLE_STATUSES:
+                is_overloaded_moodle = (
+                    head_err.status == 503 and find_path_on_moodle(dl_url, self.opts.moodle_url) is not None
+                )
+                if head_err.status in self.RETRYABLE_STATUSES or is_overloaded_moodle:
                     logging.warning(
                         '[%d] Head request failed with status: %s %s', self.task_id, head_err.status, head_err.message
                     )
@@ -1040,6 +1047,15 @@ class Task:
             self._download_moodle_file,
         )
 
+    @functools.cached_property
+    def is_small(self) -> bool:
+        "Whether it is done soon. What Moodle tells about a link is not the size of what it leads to."
+        method = self._get_download_method()
+        if self.is_local_move or method in (self.create_description, self.create_html_file, self.create_data_url_file):
+            return True
+        size = self.file.content_filesize
+        return method == self._download_moodle_file and isinstance(size, int) and 0 < size < SMALL_FILE_BYTES
+
     async def real_run(self) -> None:
         try:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
@@ -1259,7 +1275,8 @@ class Task:
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError, MoodleErrorAnswer) as err:
                         is_error_answer = isinstance(err, MoodleErrorAnswer)
                         is_final_error = (is_error_answer and not err.can_pass_in_seconds) or (
-                            isinstance(err, aiohttp.ClientResponseError) and err.status not in self.RETRYABLE_STATUSES
+                            isinstance(err, aiohttp.ClientResponseError)
+                            and err.status not in self.RETRYABLE_STATUSES_OF_DOWNLOADS
                         )
                         if is_error_answer:
                             # What arrived is not the start of the file.

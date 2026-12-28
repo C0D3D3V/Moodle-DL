@@ -145,7 +145,7 @@ def _kind_of_error_answer(error: MoodleErrorAnswer) -> tuple[DownloadFailureKind
     if error.code == 'filenotfound':
         return kinds.MISSING, str(int(HTTPStatus.NOT_FOUND))
     if error.can_pass_in_seconds:
-        return kinds.SERVER, error.code
+        return kinds.SERVER, error.code or str(int(error.status))
     if error.status != HTTPStatus.OK:
         return _kind_of_status(error.status)
     return (kinds.OTHER if error.code else kinds.WEB_PAGE), error.code

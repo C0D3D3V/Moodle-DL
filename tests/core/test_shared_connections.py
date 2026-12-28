@@ -20,6 +20,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.run_options import MAX_SMALL_DOWNLOADS
 from tests.conftest import load_configured, sync
 from tests.fake_moodle import SESSION_COOKIE, TOKEN, FakeMoodle, resource_module, section
 
@@ -344,7 +345,7 @@ def test_a_self_signed_certificate_is_accepted_on_kept_connections_only_with_the
 
     assert failed == []
     assert len(https_moodle.downloads) == 36
-    assert len(ports['pluginfile.php']) <= opts.max_parallel_downloads
+    assert len(ports['pluginfile.php']) <= MAX_SMALL_DOWNLOADS
     assert leaks() == []
 
 

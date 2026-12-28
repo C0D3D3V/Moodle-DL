@@ -4,6 +4,14 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-28: Without a number of the user, small and large downloads have limits of their own
+
+Up to 10 files at the same time, of which at most 5 have 1 MB or more or an unknown size. Small files wait for the answer of
+the server, so more of them at a time are faster: at 50 ms latency 10 take half the time of 5. Large files fill the line with 5
+already. In a simulated Moodle with 8 PHP processes, 10 large files at a time made another student wait 11 seconds for a page, and the limit of 5
+kept it at 0.2. Small files take the free places while large ones wait. A number that adapts itself was as fast, but needs far more code
+and gives a different speed in each run.
+
 ## 2026-12-28: The requests of a run share connections, not sessions
 
 A sync keeps its connections open between requests, but each web service call and each file has a session of its own.

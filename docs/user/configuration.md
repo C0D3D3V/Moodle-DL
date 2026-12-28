@@ -46,13 +46,22 @@ size of 10485760 bytes.
 | Key | Flag | Default |
 |---|---|---|
 | `max_parallel_api_calls` | `--max-parallel-api-calls` | 10 |
-| `max_parallel_downloads` | `--max-parallel-downloads` | 5 |
-| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32), also limits [external programs](external-downloaders.md) |
+| `max_parallel_downloads` | `--max-parallel-downloads` | automatic, see below |
+| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32, and with automatic downloads never more than 5), also limits [external programs](external-downloaders.md) |
 | `download_chunk_size` (bytes) | `--download-chunk-size` | 102400 |
 | `allow_insecure_ssl` | `--allow-insecure-ssl`, `--no-allow-insecure-ssl` | false |
 | `use_all_ciphers` | `--use-all-ciphers`, `--no-use-all-ciphers` | false |
 | `skip_cert_verify` | `--skip-cert-verify`, `--no-skip-cert-verify` | false |
 | `verbose` | `--verbose`, `--no-verbose` (`--quiet` also wins over the saved value) | false |
+
+**Downloads at the same time.** Without `max_parallel_downloads`, Moodle-DL downloads up to 10 files at the same time, of which at
+most 5 have 1 MB or more. Links, videos and files whose size Moodle does not tell count as large. Small files mostly wait for the
+answer of the server, so many of them are done faster this way. Large files need the whole line anyway, and many at the same time can make a small
+Moodle slow for everybody. A number of your own counts for all files, small and large. To get back to automatic, remove the key from
+`config.json`. A value that is no whole number above 0 also means automatic, and the log says so.
+
+If a server answers that it is overloaded (HTTP status 503), a download is tried up to three times. If Moodle stays overloaded, the run
+stops asking for files, and the next run downloads the rest.
 
 ## Files that are always skipped
 
