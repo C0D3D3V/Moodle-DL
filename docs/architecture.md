@@ -29,13 +29,15 @@ moodle_dl/
     error_answers.py          tells an error that Moodle sends instead of a file from the file
     saved_error_answers.py    replaces such errors that older versions saved as files
     pending_files.py          tries files again that Moodle lists only once, like those of forum posts
+    saved_posts.py            up to which time the archive knows a forum discussion
     full_sync.py              finds saved posts that a full sync lists again under another name
     same_named_events.py      keeps events with the same time and name apart
     html_addresses.py         finds the addresses in the tags of a text
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
-    remembered_answers.py     calls web service functions that log a view only after a change
+    remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
+                              which posts a forum discussion had when it was read
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     mods/                     one class per activity type (assign, book, calendar, data, folder,

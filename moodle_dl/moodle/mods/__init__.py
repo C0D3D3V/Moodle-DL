@@ -5,6 +5,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
+from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.types import Course
 
 from moodle_dl.moodle.mods.assign import AssignMod  # noqa: F401 isort:skip
@@ -32,12 +33,22 @@ def get_all_mods(
     last_timestamps: dict[str, dict[int, int]],
     config: ConfigHelper,
     remembered_answers: RememberedAnswers,
+    saved_posts: SavedPosts,
     is_full_sync: bool = False,
 ) -> list[MoodleMod]:
     result = []
     for mod in ALL_MODS:
         result.append(
-            mod(request_helper, moodle_version, user_id, last_timestamps, config, remembered_answers, is_full_sync)
+            mod(
+                request_helper,
+                moodle_version,
+                user_id,
+                last_timestamps,
+                config,
+                remembered_answers,
+                saved_posts,
+                is_full_sync,
+            )
         )
     return result
 

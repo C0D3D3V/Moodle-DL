@@ -163,4 +163,8 @@ Times since 3.7: `timecreated` of a post is the start time of its discussion (`t
 (`get_start_time()` in `exporters/post.php`, 4.5). Who has `mod/forum:viewhiddentimedposts`, for example a teacher, sees the discussion
 before it starts. `timemodified` of a discussion is the time of its last new post. An edit does not change it (`forum_update_post()` in
 `mod/forum/lib.php`), and neither does the start time. The list is sorted by the start time if that is later
-(`vaults/discussion_list.php`), after pinned and starred discussions.
+(`vaults/discussion_list.php`), after pinned and starred discussions. `sortorder` can not change that: `get_sort_order()` puts them first in
+every order (4.5 and 5.3). The answer names them with `pinned` and `starred`.
+
+A private reply (`forum_add_new_post()`) also changes `timemodified` and the place in the list for students who can not see it. A page with
+fewer entries than `perpage` (discussions and warnings together) is the last one.
