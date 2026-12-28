@@ -1,8 +1,12 @@
 # User guide
 
-Start with the [README](../../README.md) for installation and the first run. The GUI
-(`moodle-dl --gui`) covers login, course selection, downloads and the most common settings; the pages
-below explain every option in `config.json`.
+Start with the [README](../../README.md) for the installation. Then choose your way:
+
+- **With windows and buttons:** [Moodle-DL with the graphical interface](gui.md), a guide with pictures from the first login on.
+- **On the command line:** `moodle-dl --init` asks for everything it needs, see
+  [Usage](../../README.md#usage).
+
+The pages below explain single topics and the options in `config.json`. They apply to both ways.
 
 ## Configuration
 

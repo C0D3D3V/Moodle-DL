@@ -20,11 +20,11 @@ off by default:
 > **Teachers see a view, and the activity may count as completed.** This is logged as if you had opened the activity
 > yourself.
 
-- You can also set the options in the GUI (Courses, What to download) and with `moodle-dl --config`.
+- You can also set the options [in the GUI](gui.md#what-teachers-see-a-view-means) (Courses, What to download) and with `moodle-dl --config`.
 - They need a private token (`moodle-dl --new-token`), but not `download_also_with_cookie`.
 - The page is opened only for the first download of an activity, never again by a later run. This also holds if the
   download failed. To try again, remove the activity from the database with `moodle-dl --manage-database`, or under
-  Missing files in the GUI. Each try can log another view.
+  [Missing files](gui.md#missing-files) in the GUI. Each try can log another view.
 - If only some videos of an activity could be downloaded, it is not listed under Missing files. Move its finished videos
   to another folder first, then remove the activity as described above.
 - If `video_passwords` lists several passwords for the domain of your Moodle, only the first one is used.

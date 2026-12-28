@@ -1,6 +1,6 @@
 # Configuration and config.json options
 
-The easiest way to configure Moodle-DL is the GUI (`moodle-dl --gui`). On the command line almost everything can be changed with a wizard: run `moodle-dl -c` in the folder that holds the configuration file.
+The easiest way to configure Moodle-DL is [the GUI](gui.md) (`moodle-dl --gui`). On the command line almost everything can be changed with a wizard: run `moodle-dl -c` in the folder that holds the configuration file.
 
 This page lists the options by hand. It does not yet cover every key the code reads (for example `course_filter_mode`, `dont_download_course_ids`, and the ntfy and xmpp blocks).
 
@@ -35,8 +35,7 @@ size of 10485760 bytes.
 
 ## Files that are always skipped
 
-On the Download page of the GUI, tick a file and press "Always skip" to add it to `always_skip_files`. No run downloads
-these files. The Download page shows them crossed out, and the arrow in front of a file restores it. Each entry has the form
+The button "Always skip" [in the GUI](gui.md#leave-files-out) adds a file to `always_skip_files`. No run downloads these files. Each entry has the form
 `<course id>::<module id>::<content type>::<folder in the module>::<file name>`, for example
 `202::601::file::/::sheet01.pdf`. Older entries without the content type keep working. If a description and a
 file of the same module share such an entry, it skips the file and can also skip the description. Restore the

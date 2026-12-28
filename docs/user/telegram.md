@@ -20,7 +20,7 @@ replace `XXX:YYYY` with your bot token. If you do not see an entry with your use
 ```
 zzzzzzzzzz is your chat id (possibly with a minus sign).
 
-7. Execute `moodle-dl -ct` in your usual download directory and enter the appropriate data (token and chatid). If everything was correct you will receive a test message.
+7. Execute `moodle-dl -ct` in your usual download directory and enter the appropriate data (token and chatid). If everything was correct you will receive a test message. You can also enter both [in the GUI](gui.md#notifications).
 
 Alternatively you can add directly a corresponding section to your `config.json`.
 ```
