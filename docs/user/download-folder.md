@@ -28,15 +28,6 @@ Pictures and files inside a section summary or a description are saved next to i
 several texts of a course show is saved once. If an older version saved only a link or an error message under this
 name, it is kept as an old version, usually with the ending `_old`. You can delete these files with `moodle-dl --delete-old-files`.
 
-## Files of old forum posts
-
-Versions up to 2.3.13 did not download pictures inside forum posts, and never tried again when an attachment failed. If
-`download_forums` is on, the first run after the update reads every old discussion once and downloads what is missing.
-This takes one request per discussion, so it can take some minutes for forums with thousands of them. If you
-stop the run, the next one continues where it was. In the GUI this happens during the scan, and only closing the window
-stops it. These files are not reported as new. Files you deleted yourself do not
-come back, and saved texts stay as they are.
-
 ## Error messages instead of files
 
 If Moodle sends an error message instead of a file, Moodle-DL reports the file as failed, keeps an older version you

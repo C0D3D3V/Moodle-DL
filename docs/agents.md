@@ -11,6 +11,7 @@ Everything the CLI can do runs without a terminal prompt once a `config.json` ex
 
 ```sh
 moodle-dl --path ~/moodle                              # sync: fetch changes, download, notify
+moodle-dl --path ~/moodle --full-sync                  # also read old forum posts and events again
 moodle-dl --path ~/moodle --without-downloading-files  # mark everything as known without downloading
 moodle-dl --path ~/moodle --log-responses              # write every Moodle JSON reply to responses.log
 moodle-dl --path ~/moodle --verbose --log-to-file      # full debug log in MoodleDL.log

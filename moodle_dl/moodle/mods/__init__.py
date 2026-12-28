@@ -31,10 +31,13 @@ def get_all_mods(
     last_timestamps: dict[str, dict[int, int]],
     config: ConfigHelper,
     remembered_answers: RememberedAnswers,
+    is_full_sync: bool = False,
 ) -> list[MoodleMod]:
     result = []
     for mod in ALL_MODS:
-        result.append(mod(request_helper, moodle_version, user_id, last_timestamps, config, remembered_answers))
+        result.append(
+            mod(request_helper, moodle_version, user_id, last_timestamps, config, remembered_answers, is_full_sync)
+        )
     return result
 
 

@@ -122,8 +122,6 @@ class File:
 
         # The row of a file that Moodle lists only once and that did not arrive yet
         self.pending_id = None
-        # A file of an old forum post that an older version did not save. It is not reported as new.
-        self.was_missed = False
 
         # To manage the corresponding moved or changed files
         self.old_file = None
@@ -343,6 +341,8 @@ class MoodleDlOpts:
     download_chunk_size: int
     ignore_ytdl_errors: bool
     without_downloading_files: bool
+    # Read everything again that a sync normally reads only after a change
+    full_sync: bool
     max_path_length_workaround: bool
     allow_insecure_ssl: bool
     use_all_ciphers: bool

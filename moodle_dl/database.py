@@ -295,12 +295,19 @@ class StateRecorder:
         Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk. If a current
         entry has the same path, the file there belongs to that one.
         """
+        return self._get_deleted_files_on_disk("content_fileurl LIKE '%pluginfile.php%'")
+
+    def get_deleted_forum_and_calendar_files_on_disk(self) -> list[Course]:
+        "Like get_deleted_moodle_files_on_disk(), also texts and events. They only count as deleted with their course."
+        return self._get_deleted_files_on_disk("module_modname IN ('forum', 'calendar')")
+
+    def _get_deleted_files_on_disk(self, condition: str) -> list[Course]:
         courses: dict[int, Course] = {}
         with self._transaction() as cursor:
             cursor.row_factory = sqlite3.Row
             cursor.execute(
-                """SELECT * FROM files
-                WHERE deleted = 1 AND modified = 0 AND moved = 0 AND content_fileurl LIKE '%pluginfile.php%'
+                f"""SELECT * FROM files
+                WHERE deleted = 1 AND modified = 0 AND moved = 0 AND {condition}
                 AND saved_to NOT IN (
                     SELECT saved_to FROM files WHERE deleted = 0 AND modified = 0 AND moved = 0
                 );"""
@@ -344,7 +351,6 @@ class StateRecorder:
                     'text_content': file.text_content,
                     'html_content': file.html_content,
                     'has_optional_text': file.has_optional_text,
-                    'was_missed': file.was_missed,
                 }
                 cursor.execute(
                     'INSERT OR REPLACE INTO pending_files (pending_id, course_id, content) VALUES (?, ?, ?);',
@@ -376,7 +382,6 @@ class StateRecorder:
         file.text_content = content['text_content']
         file.html_content = content['html_content']
         file.has_optional_text = content['has_optional_text']
-        file.was_missed = content.get('was_missed', False)
         cursor.execute(
             'SELECT * FROM files WHERE file_id = ? AND modified = 0 AND moved = 0 AND deleted = 0;',
             (content['old_file_id'],),
@@ -449,7 +454,6 @@ class StateRecorder:
                 WHERE file_id = :link_id;""",
                 {**file.getMap(), 'link_id': link.file_id},
             )
-            self._forget_pending_file(cursor, file)
             self._add_older_versions(cursor, link)
 
     def store_new_path(self, file: File):
@@ -539,13 +543,6 @@ class StateRecorder:
         with self._transaction() as cursor:
             cursor.row_factory = sqlite3.Row
             cursor.execute("SELECT * FROM files WHERE saved_to != '' AND modified = 0 AND moved = 0;")
-            return [File.fromRow(row) for row in cursor.fetchall()]
-
-    def get_all_entries_of_course(self, course_id: int) -> list[File]:
-        "Also of files that were replaced, moved or deleted"
-        with self._transaction() as cursor:
-            cursor.row_factory = sqlite3.Row
-            cursor.execute('SELECT * FROM files WHERE course_id = ?;', (course_id,))
             return [File.fromRow(row) for row in cursor.fetchall()]
 
     def _get_saved_files(self, condition: str) -> list[SavedFile]:
@@ -953,7 +950,7 @@ class StateRecorder:
             data = {'course_id': course_id, 'course_fullname': course_fullname}
             data.update(file.getMap())
 
-            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 1 if file.was_missed else 0})
+            data.update({'modified': 0, 'deleted': 0, 'moved': 0, 'notified': 0})
 
             cursor.execute(File.INSERT, data)
 
@@ -1064,11 +1061,10 @@ class StateRecorder:
 
                 data_old = {'course_id': course_id, 'course_fullname': course_fullname}
                 data_old.update(file.old_file.getMap())
-                data_old['notified'] = 1 if file.was_missed else 0
 
                 cursor.execute(
                     """UPDATE files
-                SET notified = :notified, modified = 1,
+                SET notified = 0, modified = 1,
                 saved_to = :saved_to
                 WHERE file_id = :file_id;
                 """,

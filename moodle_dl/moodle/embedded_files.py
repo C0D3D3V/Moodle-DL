@@ -10,7 +10,7 @@ from urllib.parse import quote
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import load_saved_error_answer
-from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, find_path_of_copy, parse_pluginfile_url
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, find_copied_file, parse_pluginfile_url
 from moodle_dl.moodle.saved_error_answers import has_error_instead_of_file
 from moodle_dl.types import Course, File, MoodleURL
 
@@ -36,35 +36,29 @@ def settle_embedded_files(
         course.files = [file for file in course.files if not _is_move_between_posts(file)]
         archive = archived_files.get(course.id, [])
         skipped_ids = {id(file) for file in find_always_skipped_files(course, always_skip_files)}
-        _remove_known_files(course, archive, skipped_ids, database)
+        _remove_known_files(course, archive, skipped_ids)
         _replace_links(course, archive, skipped_ids, database, moodle_url)
     return [course for course in changes if course.files]
 
 
-def _remove_known_files(
-    course: Course, archive: list[File], skipped_ids: Collection[int], database: StateRecorder
-) -> None:
+def _remove_known_files(course: Course, archive: list[File], skipped_ids: Collection[int]) -> None:
     listed_files = [
         file
         for file in course.files
         if not (file.deleted or _is_new_embedded_file(file)) and id(file) not in skipped_ids
     ]
-    new_paths = {find_path_of_copy(file) for file in course.files if _is_new_embedded_file(file)}
-    known_paths = {find_path_of_copy(file) for file in listed_files}
-    archived_paths = {
+    new_paths = {_path_on_moodle(file) for file in course.files if _is_new_embedded_file(file)}
+    known_paths = {_path_on_moodle(file) for file in listed_files}
+    known_paths.update(
         path
         for entry in archive
-        if (path := find_path_of_copy(entry)) in new_paths and not has_error_instead_of_file(entry)
-    }
-    known_paths |= archived_paths
+        if (path := _path_on_moodle(entry)) in new_paths and not has_error_instead_of_file(entry)
+    )
     kept_files = []
     for file in course.files:
         if _is_new_embedded_file(file) and id(file) not in skipped_ids:
-            path = find_path_of_copy(file)
+            path = _path_on_moodle(file)
             if path in known_paths:
-                # A file that only arrives in this run can still fail, so its note stays.
-                if path in archived_paths and file.pending_id is not None:
-                    database.forget_pending_file(file)
                 continue
             known_paths.add(path)
         kept_files.append(file)
@@ -78,12 +72,12 @@ def _replace_links(
     A link that an older version saved is a shortcut, an error message, or the file itself. The file is taken over.
     Everything else becomes the old version of the new file.
     """
-    new_paths = {find_path_of_copy(file) for file in course.files if _is_new_embedded_file(file)}
+    new_paths = {_path_on_moodle(file) for file in course.files if _is_new_embedded_file(file)}
     links_by_path = _find_links_to_files(archive, new_paths, moodle_url)
     settled_link_ids = set()
     kept_files = []
     for file in course.files:
-        links = links_by_path.get(find_path_of_copy(file), []) if _is_new_embedded_file(file) else []
+        links = links_by_path.get(_path_on_moodle(file), []) if _is_new_embedded_file(file) else []
         if not links or id(file) in skipped_ids:
             kept_files.append(file)
             continue
@@ -132,6 +126,12 @@ def _is_move_between_posts(file: File) -> bool:
         and file.module_modname.endswith('forum')
         and not file.has_optional_text
     )
+
+
+def _path_on_moodle(file: File) -> str | None:
+    "Without the site, because its address can change."
+    moodle_file = find_copied_file(file)
+    return moodle_file.path if moodle_file is not None else None
 
 
 def _is_the_file_itself(link: File, file: File) -> bool:

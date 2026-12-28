@@ -75,12 +75,6 @@ def find_copied_file(entry: FileEntry) -> PluginFile | None:
     return parse_pluginfile_url(entry.content_fileurl)
 
 
-def find_path_of_copy(entry: FileEntry) -> str | None:
-    "Like find_copied_file(), but without the site, because its address can change."
-    copied_file = find_copied_file(entry)
-    return copied_file.path if copied_file is not None else None
-
-
 def is_file_script(path_on_moodle: str | None) -> bool:
     "@param path_on_moodle: The path below the folder of the site, see find_path_on_moodle()"
     return path_on_moodle is not None and _FILE_SCRIPT_OF_SITE.match(path_on_moodle) is not None

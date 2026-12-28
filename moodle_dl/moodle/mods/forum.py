@@ -1,9 +1,9 @@
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text
+from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
 from moodle_dl.moodle.mods import MoodleMod
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
@@ -20,8 +20,6 @@ class Discussion:
 @dataclass(frozen=True)
 class ForumPost:
     post_id: int
-    # What get_last_timestamp_per_mod_module() is made of (Unix seconds)
-    time: int
     # Moodle sends a placeholder for a post that was deleted, or that the student can not see yet.
     is_placeholder: bool
     # The text and the attachments, in the form that ResultBuilder expects
@@ -78,21 +76,19 @@ class ForumMod(MoodleMod):
         await self.add_forum_posts(result)
         return result
 
-    @property
-    def reads_discussions(self) -> bool:
-        return self.config.get_download_forums() and self.version >= 2014111000  # 2.8
-
-    def get_time_of_last_saved_post(self, forum: dict) -> int:
-        "@return: 0 if no post of the forum is saved"
-        return self.last_timestamps.get(self.MOD_NAME, {}).get(forum.get('_cmid', 0), 0)
-
     async def add_forum_posts(self, forums: dict[int, dict[int, dict]]):
         """
         Fetches for the forums list the forum posts
         @param forums: Dictionary of all forums, indexed by courses, then module id
         """
-        if self.reads_discussions:
-            await self.run_async_load_function_on_mod_entries(forums, self.load_latest_discussions)
+        if not self.config.get_download_forums():
+            return
+
+        if self.version < 2014111000:  # 2.8
+            return
+
+        load_function = self.load_all_discussions if self.is_full_sync else self.load_latest_discussions
+        await self.run_async_load_function_on_mod_entries(forums, load_function)
 
     async def _fetch_page_of_discussions(self, forum: dict, page_num: int, discussions_per_page: int = 10) -> dict:
         data = {'forumid': forum.get('id', 0), 'perpage': discussions_per_page, 'page': page_num}
@@ -106,7 +102,7 @@ class ForumMod(MoodleMod):
         )
         return answer
 
-    async def fetch_all_discussions(self, forum: dict) -> list[Discussion]:
+    async def _fetch_all_discussions(self, forum: dict) -> list[Discussion]:
         "Raises an exception if an answer is no list of discussions, so a list that is returned is complete."
         discussions: dict[int, Discussion] = {}
         hidden_ids = set()
@@ -118,20 +114,70 @@ class ForumMod(MoodleMod):
             known_count = len(discussions) + len(hidden_ids)
             for item in get_objects(answer, 'discussions'):
                 discussion_id = int(get_number(item, 'discussion') or 0)
-                if discussion_id > 0:
-                    discussions[discussion_id] = Discussion(
-                        discussion_id, get_text(item, 'subject') or '', int(get_number(item, 'created') or 0)
-                    )
+                discussions[discussion_id] = Discussion(
+                    discussion_id, get_text(item, 'subject') or '', int(get_number(item, 'created') or 0)
+                )
             # Moodle names a discussion that the student can not see only here, so a page in between can be empty.
             hidden_ids.update(get_number(warning, 'itemid') for warning in get_objects(answer, 'warnings'))
             if len(discussions) + len(hidden_ids) == known_count:
                 return list(discussions.values())
             page_num += 1
 
+    async def load_all_discussions(self, forum: dict):
+        "Adds the posts of all discussions to the forum dict. A broken discussion costs only itself."
+
+        async def load_files(discussion: dict) -> list[dict]:
+            posts = await self._fetch_posts_unless_broken(forum, Discussion(**discussion))
+            if posts is None or any(post.is_placeholder for post in posts):
+                # Another file with the same name must not replace one that is not listed.
+                self.add_unread_part(forum, lambda _file: True)
+            return [file for post in posts or [] if not post.is_placeholder for file in post.files]
+
+        forum['files'] += await self.run_async_collect_function_on_list(
+            [asdict(discussion) for discussion in await self._fetch_all_discussions(forum)],
+            load_files,
+            'discussion',
+            {'collect_id': 'discussion_id', 'collect_name': 'subject'},
+        )
+
+    async def _fetch_posts_unless_broken(self, forum: dict, discussion: Discussion) -> list[ForumPost] | None:
+        "@return: None if only this discussion can not be read"
+        error = None
+        for _attempt in range(2):
+            try:
+                posts = await self.fetch_posts(discussion)
+                return [replace(post, files=self._select_files_of_post(post)) for post in posts]
+            except Exception as err:
+                # The answer can have any form.
+                error = err
+            # If this fails too, Moodle is in trouble. Then the run ends, because new posts that are skipped now would
+            # be older than the last saved one for the next sync.
+            await self._fetch_page_of_discussions(forum, 0)
+        logging.warning(
+            'The discussion %r in the forum %r is skipped, because Moodle does not send it: %r. The next full sync'
+            ' tries it again',
+            discussion.subject,
+            forum.get('name', ''),
+            error,
+        )
+        return None
+
+    @staticmethod
+    def _select_files_of_post(post: ForumPost) -> list[dict]:
+        "Raises MalformedAnswerError for a damaged post, because it would stop the whole sync later."
+        if not isinstance(post.post_id, int):
+            raise MalformedAnswerError('A post in the answer of Moodle has no id.')
+        text, *attachments = post.files
+        get_text(text, 'fileurl')
+        selected_attachments = select_files({'attachments': attachments}, 'attachments')
+        if not all(file.get('filename') and file.get('fileurl') for file in selected_attachments):
+            raise MalformedAnswerError('An attachment in the answer of Moodle has no name or no address.')
+        return [text, *({**file, 'type': 'forum_file'} for file in selected_attachments)]
+
     async def load_latest_discussions(self, forum: dict):
         "Adds the discussions that needs to be updated to the forum dict"
         page_num = 0
-        last_timestamp = self.get_time_of_last_saved_post(forum)
+        last_timestamp = self.last_timestamps.get(self.MOD_NAME, {}).get(forum.get('_cmid', 0), 0)
         latest_discussions = []
         done = False
         while not done:
@@ -236,7 +282,7 @@ class ForumMod(MoodleMod):
 
             # A placeholder has no time. Before 3.7, hidden posts are left out, and deleted ones have a time and a mark.
             is_placeholder = post_modified == 0 or bool(post.get('deleted'))
-            result.append(ForumPost(post.get('id', 0), post_modified, is_placeholder, [post_text, *post_files]))
+            result.append(ForumPost(post.get('id', 0), is_placeholder, [post_text, *post_files]))
 
         return result
 

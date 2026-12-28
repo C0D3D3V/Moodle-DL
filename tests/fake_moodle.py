@@ -39,6 +39,8 @@ VIEW_LOGGING_REQUEST = re.compile(
     r'|/mod/folder/download_folder\.php.*|/mod/[^/]+/view\.php.*|/mod/[^/]+/launch\.php(?!.*triggerview=0).*)$'
 )
 
+# JSON data, or a Response for a server that fails
+# JSON data, or a Response for a server that fails
 WsAnswer = Any | Callable[[dict[str, str]], Any]
 
 
@@ -198,7 +200,7 @@ class FakeMoodle:
         answer = self.ws[function]
         if callable(answer):
             answer = answer(form)
-        return self._json(answer)
+        return answer if isinstance(answer, Response) else self._json(answer)
 
     def _handle_file(self, request: Request) -> Response:
         if 'token' not in request.args:

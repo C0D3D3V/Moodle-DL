@@ -49,7 +49,6 @@ def add_pending_files(
             if id(listed_file) in ids_of_changed_files:
                 # What Moodle lists now is newer.
                 listed_file.pending_id = file.pending_id
-                listed_file.was_missed = file.was_missed
             else:
                 database.forget_pending_file(file)
             continue

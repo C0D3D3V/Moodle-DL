@@ -29,10 +29,12 @@ class MoodleMod(metaclass=ABCMeta):
         last_timestamps: dict[str, dict[int, int]],
         config: ConfigHelper,
         remembered_answers: RememberedAnswers,
+        is_full_sync: bool = False,
     ):
         """
         @param last_timestamps: A Dict per mod of timestamps per course module id,
                                 prevents downloading older content of a corse module
+        @param is_full_sync: Read everything, also what a sync skips without a change. Then last_timestamps is empty.
         @param remembered_answers: For functions that log a view, so that they are only called after a change
         """
 
@@ -42,6 +44,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.last_timestamps = last_timestamps
         self.config = config
         self.remembered_answers = remembered_answers
+        self.is_full_sync = is_full_sync
 
     @classmethod
     @abstractmethod

@@ -55,7 +55,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 |---|---|---|---|---|
 | COV-20 | Assignment: description and attachments | done | `mod_assign_get_assignments` | |
 | COV-21 | Assignment: own submissions, feedback files, grade and comments | done | `mod_assign_get_submission_status`, optional | |
-| COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text; what an older version missed is fetched once; a pinned old discussion hides newer ones; one broken discussion with new posts aborts the forum load | T-005, #240 |
+| COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text; `--full-sync` fetches what older versions missed; a pinned old discussion hides newer ones from a normal sync; one broken discussion aborts the forum load of a normal sync | T-005, #240 |
 | COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML; question media not checked; `mod_quiz_get_user_attempts` is deprecated since 5.0 | T-019, T-040 |
 | COV-24 | Lesson: pages and own attempts | partial | content pages the student has reached, all with an option; feedback missing | T-019, #148 |
 | COV-25 | Workshop: instructions, own submissions, assessments | done | `mod_workshop_*`, optional | |
@@ -76,7 +76,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 
 | Id | Content | Status | How / evidence | Ticket |
 |---|---|---|---|---|
-| COV-40 | Calendar events and deadlines | done | `core_calendar_get_calendar_events`, optional | |
+| COV-40 | Calendar events and deadlines | done | `core_calendar_get_calendar_events`, optional; `--full-sync` fetches events that were added for an earlier date | |
 | COV-41 | Grades (course grade report, overview) | missing | | T-017, #221 |
 | COV-42 | Activity completion state | missing | | T-017 |
 | COV-43 | Course blocks (HTML, Panopto, ...) | missing | | T-017, #235 |

@@ -52,23 +52,6 @@ class ResultBuilder:
 
         return files
 
-    def get_files_of_mod_entry(
-        self, course_sections: list[dict], mod_name: str, module_id: int, mod_entry: dict
-    ) -> list[File]:
-        """
-        @param mod_entry: What a mod returns for the course module, with any part of its files
-        @return: The files with the same place in the course as in get_files_in_sections()
-        """
-        sections = [
-            {
-                **section,
-                'summary': '',
-                'modules': [module for module in section.get('modules', []) if module.get('id', 0) == module_id],
-            }
-            for section in course_sections
-        ]
-        return self.get_files_in_sections(sections, {mod_name: {module_id: mod_entry}})
-
     def _get_files_in_modules(self, section_modules: list, fetched_mods: dict[str, dict], **location) -> list[File]:
         """
         Iterates over all modules to find files (or content) in them.

@@ -70,21 +70,19 @@ arrives. If Moodle does not have a noted file, it is asked for again after a wee
 reported in every run, like the files of all other activities. A note is only used for the site that is configured now,
 because the token must not reach another one. The same holds for saved error messages of files that Moodle does not list.
 
-## 2026-12-28: Forums of an existing archive are read in full once
+## 2026-12-28: The user starts a full sync, nothing searches old archives by itself
 
-Older versions left out pictures in forum posts and gave up attachments that failed. Only a full read finds
-them, because Moodle lists files only with their discussion. It happens by itself, since a student does not know
-that something is missing. The list of discussions to read is stored first and worked off in batches. The missing files of
-a batch are noted before its discussions leave the list, so a stopped run repeats one batch at most. A discussion that
-Moodle refuses is tried again after about a week, and one that failed with the connection or the site in the sync of the next day. Those never
-tried come first, so broken ones block no others. A batch in which only the connection or the site failed ends the reading for
-this run. If Moodle lists no discussion of a forum that has saved posts, the list is asked for again in the next sync, because
-the student may have lost access for a while.
+Older versions missed files in forums and calendars, and a normal sync never looks at old posts and events again. One option,
+`--full-sync`, reads all of it once more. An automatic search with tables of its own was built and rejected: it would
+serve one job only, and the next forgotten kind of file would need another one. The full sync is the normal sync without the last timestamps, so
+content that is skipped for the same reason is covered without new code. The release notes say when to run it.
 
-A file counts as missing only if the database never had its address, not even as a deleted or replaced one. A saved text is
-not compared again, because a new name of an author or a discussion would bring a second copy of each post. Links in
-saved texts are not followed up, because dead ones would fail in every run. The files are not reported as new,
-because hundreds can arrive at once. The log says how many.
+What it finds is reported like any new file. A saved post is recognised by its id, an attachment by its address, and both
+keep their place, because a renamed author would otherwise bring a second copy of every post. Edited posts are normal changes with
+an old version. Submissions and lessons are left out, because reading them again can log a view.
+
+A broken discussion is skipped if Moodle still answers for the forum. If it does not, the run ends before anything is saved.
+Otherwise new posts that were skipped would be older than the last saved one, and no normal sync would ask for them.
 
 ## 2026-12-27: CI tests macOS only on main
 
