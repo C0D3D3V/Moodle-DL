@@ -6,7 +6,6 @@ import json
 import re
 import smtplib
 import sqlite3
-import time
 from dataclasses import fields, is_dataclass
 from email import message_from_string
 from html.parser import HTMLParser
@@ -30,6 +29,7 @@ from moodle_dl.notifications.readable_text import LONGEST_TEXT
 from moodle_dl.types import Course, File, TaskStatus
 from tests.conftest import load_configured
 from tests.contrast import contrast, luminance
+from tests.run_time import check_that_work_grows_with_length
 
 CHANNELS = {
     'telegram': {'token': '1:fake', 'chat_id': '42'},
@@ -539,13 +539,21 @@ def test_a_text_that_can_not_be_read_does_not_stop_the_message(send, channel, tm
 
 @all_channels
 @pytest.mark.parametrize('line', ['word ' * 15 + '\n\n', 'a  \n', 'x' * 1000 + ' '])
-def test_a_whole_book_is_sent_in_a_moment_and_says_where_it_goes_on(send, channel, tmp_path, line):
+def test_the_work_grows_with_the_length_of_a_whole_text(send, channel, tmp_path, line):
+    def send_text(length):
+        post = make_post(tmp_path, (line * length)[:length])
+        send(channel, 'changes_in_moodle', [make_course(files=[post])], complete_texts_in_notifications=True)
+
+    check_that_work_grows_with_length(send_text)
+
+
+@all_channels
+@pytest.mark.parametrize('line', ['word ' * 15 + '\n\n', 'a  \n', 'x' * 1000 + ' '])
+def test_a_whole_book_is_sent_and_says_where_it_goes_on(send, channel, tmp_path, line):
     post = make_post(tmp_path, line * (2 * LONGEST_TEXT // len(line)))
-    started = time.monotonic()
 
     sent = send(channel, 'changes_in_moodle', [make_course(files=[post])], complete_texts_in_notifications=True)
 
-    assert time.monotonic() - started < 10
     assert 'The text goes on in the file post.md.' in sent.text
     check_limits(channel, sent)
 

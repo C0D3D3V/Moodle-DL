@@ -2,13 +2,13 @@
 
 import html
 import random
-import time
 
 import pytest
 
 from moodle_dl.downloader.task import convert_description_to_markdown
 from moodle_dl.notifications import readable_text
 from moodle_dl.notifications.readable_text import LONGEST_TEXT, html_to_text, markdown_to_text, read_text
+from tests.run_time import check_that_work_grows_with_length
 
 CODE = 'def f(a, **kw):\n    x[0](a)\n    print("__name__")\n\n    return a**2 * b_[1]  # (c)'
 YAML = '- name: x_\n  image: _y_\n    * z'
@@ -153,13 +153,8 @@ def test_a_page_reads_the_same_wherever_it_is_cut_into_steps(monkeypatch, step):
     ]
     + ['a|b\n', '<', '[a](b "', '`', '`a', 'https://', 'https://.', '    a\n\n', '**a** ,', '[a](https://b.c) ', '| '],
 )
-def test_no_markdown_takes_long(part):
-    started = time.monotonic()
-
-    markdown_to_text((part * LONGEST_TEXT)[:LONGEST_TEXT])
-
-    # Usually much less than a second. A pattern that goes back again and again needs minutes.
-    assert time.monotonic() - started < 5
+def test_the_work_grows_with_the_length_of_odd_markdown(part):
+    check_that_work_grows_with_length(lambda length: markdown_to_text((part * length)[:length]))
 
 
 @pytest.mark.parametrize(
@@ -174,14 +169,18 @@ def test_no_markdown_takes_long(part):
         '</',
         '&',
         '<a href="x">y',
+        '\n',
+        '\n ',
     ],
 )
-def test_no_page_takes_long_or_becomes_much_longer(part):
-    started = time.monotonic()
+def test_the_work_grows_with_the_length_of_an_odd_page(part):
+    check_that_work_grows_with_length(lambda length: html_to_text((part * length)[:length]))
 
+
+@pytest.mark.parametrize('part', ['<blockquote>x', '<ul><li>x', '&'])
+def test_no_page_becomes_much_longer(part):
     text, _is_cut = html_to_text((part * LONGEST_TEXT)[:LONGEST_TEXT])
 
-    assert time.monotonic() - started < 5
     assert len(text) <= LONGEST_TEXT
 
 
