@@ -9,6 +9,17 @@
     </message>
 </context>
 <context>
+    <name>ChannelList</name>
+    <message>
+        <source>On</source>
+        <translation>An</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Aus</translation>
+    </message>
+</context>
+<context>
     <name>ChannelPanel</name>
     <message>
         <source>Send a test</source>
@@ -1069,14 +1080,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Telegram</source>
         <translation>Telegram</translation>
-    </message>
-    <message>
-        <source>on</source>
-        <translation>an</translation>
-    </message>
-    <message>
-        <source>off</source>
-        <translation>aus</translation>
     </message>
     <message>
         <source>Channels and length</source>

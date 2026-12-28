@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (  # noqa: E402
     QComboBox,
     QLabel,
     QLineEdit,
-    QListWidget,
     QMenu,
     QPushButton,
     QRadioButton,
@@ -43,6 +42,7 @@ from moodle_dl.gui.theme import (  # noqa: E402
     build_style_sheet,
     high_contrast_colors,
 )
+from moodle_dl.gui.widgets.channel_list import ChannelEntry, ChannelList  # noqa: E402
 from moodle_dl.gui.widgets.file_table import FileRow, FileTable, FileTableModel, _Room  # noqa: E402
 from moodle_dl.gui.widgets.forms import button, lines_field  # noqa: E402
 from moodle_dl.gui.widgets.message import Message  # noqa: E402
@@ -398,9 +398,9 @@ def sample_tabs() -> QTabBar:
     return tabs
 
 
-def sample_list() -> QListWidget:
-    names = QListWidget()
-    names.addItems(['Sample', 'Other'])
+def sample_list() -> ChannelList:
+    names = ChannelList()
+    names.set_entries([ChannelEntry('Sample', 'send', True), ChannelEntry('Other', 'bell', False)])
     names.setCurrentRow(0)
     return names
 

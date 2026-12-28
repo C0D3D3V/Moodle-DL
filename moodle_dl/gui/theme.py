@@ -467,11 +467,6 @@ QTreeWidget::branch:closed:has-children { image: url($pictures/chevron-right.svg
 QTreeWidget::branch:open:has-children { image: url($pictures/chevron-down.svg); }
 QListWidget { background: transparent; border: none; }
 QListWidget:focus { border: none; }
-QListWidget::item {
-    color: $ink; min-height: 34px; padding: 4px 6px; border: 2px solid transparent; border-radius: 6px;
-}
-QListWidget::item:selected { background: $soft; border-color: $accent; color: $ink; }
-QListWidget::item:selected:focus { border-color: $focus; }
 
 QMenu { background: $surface; color: $ink; border: 1px solid $control; padding: 4px; }
 QMenu::item { padding: 7px 22px; border-radius: 4px; }

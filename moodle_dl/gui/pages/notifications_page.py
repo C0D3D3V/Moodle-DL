@@ -1,13 +1,9 @@
 import logging
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -15,9 +11,9 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.gui.icon_loader import themed_pixmap
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM, current_theme, icon_size
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
+from moodle_dl.gui.widgets.channel_list import ChannelEntry, ChannelList
 from moodle_dl.gui.widgets.channel_panel import ChannelPanel
 from moodle_dl.gui.widgets.forms import PageScroll, button, lines_field, option, text_label
 from moodle_dl.gui.widgets.message import Message
@@ -292,11 +288,10 @@ class NotificationsPage(QWidget):
         )
 
         columns = QHBoxLayout()
-        columns.setSpacing(SPACE)
-        self.channel_list = QListWidget()
+        columns.setSpacing(SPACE_LARGE)
+        self.channel_list = ChannelList()
         self.channel_list.setObjectName('channels')
         self.channel_list.setAccessibleName(self.tr('Channels and length'))
-        self.channel_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         columns.addWidget(self.channel_list)
 
         self.telegram = TelegramPanel(self.config, self._show_which_channels_are_on)
@@ -305,21 +300,20 @@ class NotificationsPage(QWidget):
         self.ntfy = NtfyPanel(self.config, self._show_which_channels_are_on)
         self.xmpp = XmppPanel(self.config, self._show_which_channels_are_on)
         self._channels = [
-            (self.tr('Telegram'), self.telegram),
-            (self.tr('Discord'), self.discord),
-            (self.tr('Email'), self.mail),
-            (self.tr('ntfy'), self.ntfy),
-            (self.tr('XMPP'), self.xmpp),
+            (self.tr('Telegram'), 'send', self.telegram),
+            (self.tr('Discord'), 'message-circle', self.discord),
+            (self.tr('Email'), 'mail', self.mail),
+            (self.tr('ntfy'), 'bell', self.ntfy),
+            (self.tr('XMPP'), 'hash', self.xmpp),
         ]
         self.length = LengthPanel(self.config)
         self.tabs = QStackedWidget()
-        for panel in (*(panel for _name, panel in self._channels), self.length):
+        for panel in (*(panel for _name, _icon, panel in self._channels), self.length):
             scroll = PageScroll()
             scroll.widget().setMaximumWidth(WIDEST_FORM)
             scroll.content.addWidget(panel)
             scroll.content.addStretch()
             self.tabs.addWidget(scroll)
-            self.channel_list.addItem(QListWidgetItem())
         columns.addWidget(self.tabs, 1)
         layout.addLayout(columns, 1)
 
@@ -327,26 +321,18 @@ class NotificationsPage(QWidget):
         self.channel_list.currentRowChanged.connect(self.tabs.setCurrentIndex)
         self.tabs.currentChanged.connect(self.channel_list.setCurrentRow)
         self.channel_list.setCurrentRow(0)
-        current_theme().changed.connect(self._show_which_channels_are_on)
 
     def _show_which_channels_are_on(self) -> None:
-        for row, (name, panel) in enumerate(self._channels):
-            state = self.tr('on') if panel.is_on() else self.tr('off')
-            item = self.channel_list.item(row)
-            item.setText(f'{name}: {state}')
-            icon = 'circle-check' if panel.is_on() else 'minus'
-            item.setIcon(QIcon(themed_pixmap(icon, 'success' if panel.is_on() else 'muted', 2 * icon_size())))
-        length_item = self.channel_list.item(len(self._channels))
-        length_item.setText(self.tr('Length of messages'))
-        length_item.setIcon(QIcon(themed_pixmap('sliders-horizontal', 'muted', 2 * icon_size())))
-        self.channel_list.setIconSize(QSize(icon_size(), icon_size()))
-        self.channel_list.setFixedWidth(
-            self.channel_list.sizeHintForColumn(0) + 2 * self.channel_list.frameWidth() + SPACE
-        )
+        entries = [ChannelEntry(name, icon, panel.is_on()) for name, icon, panel in self._channels]
+        self.channel_list.set_entries([*entries, ChannelEntry(self.tr('Length of messages'), 'sliders-horizontal')])
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.channel_list.fit_into(self.width())
 
     def on_show(self) -> None:
         """Load current notification configuration."""
-        for _name, panel in self._channels:
+        for _name, _icon, panel in self._channels:
             panel.load()
         self.length.load()
         self._show_which_channels_are_on()
