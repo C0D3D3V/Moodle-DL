@@ -475,7 +475,7 @@ def test_another_program_is_refused_while_the_window_scans(page, qtbot, fake_moo
 
 
 @pytest.mark.parametrize('state', ['_wait_to_scan', '_wait_to_download'])
-def test_the_longest_texts_fit_into_a_small_window(german, window_with_courses, large_font, workdir, state):
+def test_the_longest_texts_fit_into_a_small_window(german, large_font, window_with_courses, workdir, state):
     window = window_with_courses
     window.resize(800, 600)
     page = window.download_page
