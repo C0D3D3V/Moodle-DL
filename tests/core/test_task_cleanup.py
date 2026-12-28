@@ -196,6 +196,7 @@ def test_cancelled_move_to_another_drive_keeps_the_old_file(workdir, fake_moodle
     sync(config, opts)
     add_module(fake_moodle, module, section_name='Introduction')
     has_started = threading.Event()
+    was_told_to_stop = []
     copy_to_disk = task_module._copy_to_disk
 
     def is_another_drive(*_):
@@ -203,7 +204,7 @@ def test_cancelled_move_to_another_drive_keeps_the_old_file(workdir, fake_moodle
 
     def copy_until_cancelled(source, target, should_stop):
         has_started.set()
-        assert should_stop.wait(LIMIT_SECONDS)
+        was_told_to_stop.append(should_stop.wait(LIMIT_SECONDS))
         copy_to_disk(source, target, should_stop)
 
     monkeypatch.setattr(os, 'replace', is_another_drive)
@@ -211,6 +212,7 @@ def test_cancelled_move_to_another_drive_keeps_the_old_file(workdir, fake_moodle
 
     asyncio.run(cancel_download(config, opts, lambda _service: has_started.is_set()))
 
+    assert was_told_to_stop == [True]
     (notes,) = workdir.rglob('notes*.pdf')
     assert notes.parent.name == 'Week 1'
     assert notes.read_bytes() == content

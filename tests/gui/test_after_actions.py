@@ -24,7 +24,7 @@ NO_INTERNET = (
 
 
 @pytest.fixture(params=['normal-font', 'large-font'])
-def small_german_window(request, german, slow_layout, qtbot):
+def small_german_window(request, german, messages_are_followed_long, qtbot):
     if request.param == 'large-font':
         request.getfixturevalue('large_font')
     main_window = request.getfixturevalue('window_with_courses')
@@ -176,7 +176,7 @@ def test_every_action_of_a_channel_brings_its_message_into_sight(
 
 
 def test_the_result_of_a_test_does_not_take_a_field_away_from_who_types(
-    large_font, slow_layout, window_with_courses, qtbot
+    large_font, messages_are_followed_long, window_with_courses, qtbot
 ):
     window_with_courses.act_notifications.trigger()
     panel = window_with_courses.notifications_page.telegram
@@ -189,7 +189,9 @@ def test_the_result_of_a_test_does_not_take_a_field_away_from_who_types(
     assert not panel.token_input.visibleRegion().isEmpty()
 
 
-def test_a_dialog_says_that_its_options_were_not_saved(slow_layout, window_with_courses, qtbot, failing_write):
+def test_a_dialog_says_that_its_options_were_not_saved(
+    messages_are_followed_long, window_with_courses, qtbot, failing_write
+):
     dialog = CourseOptionsDialog(window_with_courses.config, window_with_courses.opts, 303, 'Databases')
     qtbot.addWidget(dialog)
     dialog.show()

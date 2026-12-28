@@ -366,6 +366,7 @@ class Child:
 
     def __init__(self, folder):
         self._listener = socket.create_server(('127.0.0.1', 0))
+        self._listener.settimeout(LIMIT_SECONDS)
         self._started = folder / 'child has started'
         self.start_code = START_CHILD.format(port=self._listener.getsockname()[1], started=str(self._started))
 

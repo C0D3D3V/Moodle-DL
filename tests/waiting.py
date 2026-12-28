@@ -25,3 +25,4 @@ async def wait_until_async(condition: Callable[[], object], limit_seconds: float
 async def wait_to_be_cancelled() -> None:
     "For work that never ends by itself, for example a server that does not answer."
     await asyncio.sleep(2 * LIMIT_SECONDS)
+    raise AssertionError('Nobody has cancelled it')

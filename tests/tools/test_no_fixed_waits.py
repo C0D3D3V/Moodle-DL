@@ -16,6 +16,8 @@ def fixed_waits(source: str) -> list[int]:
         for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.Call)
         and ast.unparse(node.func) in FIXED_WAITS
+        # That only gives other tasks a turn.
+        and ast.unparse(node) != 'asyncio.sleep(0)'
         and ALLOWED not in lines[node.lineno - 1]
     ]
 
@@ -32,4 +34,6 @@ def test_no_test_waits_for_a_fixed_time():
 
 
 def test_a_fixed_wait_is_found_unless_it_has_a_reason():
-    assert fixed_waits('time.sleep(1)\nqtbot.wait(5)  # fixed wait: no event\nevent.wait(5)\nqtbot.wait(5)') == [1, 4]
+    assert fixed_waits(
+        'time.sleep(1)\nasyncio.sleep(0)\nqtbot.wait(5)  # fixed wait: no event\nevent.wait(5)\nqtbot.wait(5)'
+    ) == [1, 5]

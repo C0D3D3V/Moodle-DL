@@ -39,10 +39,12 @@ from moodle_dl.gui.theme import (  # noqa: E402
     LEVELS,
     LIGHT,
     TEXT_PAIRS,
+    TICK_GAP,
     Colors,
     build_style_sheet,
     high_contrast_colors,
     icon_size,
+    tick_size,
 )
 from moodle_dl.gui.widgets.channel_list import _ENTRY_ROLE, _LOOK_OF_A_STATE, ChannelEntry, ChannelList  # noqa: E402
 from moodle_dl.gui.widgets.file_table import FileRow, FileTable, FileTableModel, _Room  # noqa: E402
@@ -136,7 +138,7 @@ def test_texts_grow_with_the_font_of_the_system(qapp, qtbot, window, large_font)
     font.setPointSizeF(font.pointSizeF() * 1.5)
     qapp.setFont(font)
 
-    qtbot.waitUntil(lambda: title.font().pointSizeF() > 1.4 * size_before)
+    qtbot.waitUntil(lambda: title.font().pointSizeF() > 1.4 * size_before, timeout=WAIT_MS)
 
 
 def black_and_white_system() -> QPalette:
@@ -163,7 +165,7 @@ ENLARGED = 4
 
 
 def drawn_colors(widget: QWidget, area: QRect | None = None) -> list[str]:
-    "Each colour that fills an area, the most frequent one first. The mixed colours of smooth edges are left out."
+    "Each colour that fills an area, the most frequent one first. Colours of single pixels are left out."
     # A picture of the widget alone would have no ground where the widget is transparent.
     window = widget.window()
     area = area or widget.rect()
@@ -182,6 +184,21 @@ def drawn_contrast(widget: QWidget, area: QRect | None = None) -> float:
     """
     ground, *others = drawn_colors(widget, area)
     return max((contrast(ground, color) for color in others), default=1)
+
+
+def inside(area: QRect) -> QRect:
+    "Without edges, lines and round corners, which can hide that the text can not be read, like icons and ticks."
+    return area.adjusted(6, 6, -6, -6)
+
+
+def area_of_the_letters(widget: QWidget) -> QRect:
+    area = widget.rect()
+    if isinstance(widget, (QCheckBox, QRadioButton)):
+        area.setLeft(tick_size() + TICK_GAP)
+    elif isinstance(widget, QToolButton) and widget.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon:
+        area = inside(area)
+        area.setLeft(area.left() + 6 + widget.iconSize().width())
+    return area
 
 
 @pytest.fixture(params=THEMES)
@@ -257,20 +274,19 @@ def test_every_button_can_be_read_in_every_state(qtbot, every_theme, kind, icon)
     QVBoxLayout(page).addWidget(push_button)
     qtbot.addWidget(page)
     page.show()
-    # Without the edge, which can hide that the text can not be read.
-    inside = push_button.rect().adjusted(8, 6, -8, -6)
-    measured = {'normal': drawn_contrast(push_button, inside)}
+    letters = inside(push_button.rect())
+    measured = {'normal': drawn_contrast(push_button, letters)}
     without_mouse = push_button.grab().toImage()
     # The mouse can still stand there since the last test, and only a move is noticed.
     qtbot.mouseMove(push_button, QPoint(1, 1))
     qtbot.mouseMove(push_button)
-    qtbot.waitUntil(lambda: push_button.grab().toImage() != without_mouse)
-    measured['hover'] = drawn_contrast(push_button, inside)
+    qtbot.waitUntil(lambda: push_button.grab().toImage() != without_mouse, timeout=WAIT_MS)
+    measured['hover'] = drawn_contrast(push_button, letters)
     push_button.setDown(True)
-    measured['pressed'] = drawn_contrast(push_button, inside)
+    measured['pressed'] = drawn_contrast(push_button, letters)
     push_button.setDown(False)
     push_button.setEnabled(False)
-    measured['disabled'] = drawn_contrast(push_button, inside)
+    measured['disabled'] = drawn_contrast(push_button, letters)
 
     assert {state: value for state, value in measured.items() if value < 4.5} == {}
 
@@ -294,7 +310,7 @@ def test_every_page_can_be_read_in_every_theme(window_with_courses, qtbot, every
         for widget in window_with_courses.findChildren(QWidget):
             is_text = isinstance(widget, (QLabel, QCheckBox, QRadioButton, QToolButton, QPushButton))
             if is_text and widget.isVisible() and not widget.visibleRegion().isEmpty() and widget.text():
-                value = drawn_contrast(widget)
+                value = drawn_contrast(widget, area_of_the_letters(widget))
                 if value < 4.5:
                     too_low[name, widget.text()] = round(value, 2)
 
@@ -303,6 +319,9 @@ def test_every_page_can_be_read_in_every_theme(window_with_courses, qtbot, every
 
 def test_every_tab_channel_and_menu_entry_can_be_read(window_with_courses, qtbot, every_theme):
     main_window = window_with_courses
+    # Qt shows no focus in a window that is not active.
+    with qtbot.waitActive(main_window, timeout=WAIT_MS):
+        main_window.activateWindow()
     main_window.act_notifications.trigger()
     menu = QMenu(main_window)
     menu.addAction('Skip this time')
@@ -310,10 +329,9 @@ def test_every_tab_channel_and_menu_entry_can_be_read(window_with_courses, qtbot
     channels = main_window.notifications_page.channel_list
     channels.setFocus()
     measured = {}
-    # Parts with letters and without icons and round corners, which can hide that the text can not be read
     letters = 2 * icon_size()
     for row in range(channels.count()):
-        entry = channels.visualRect(channels.model().index(row, 0)).adjusted(10, 5, -10, -5)
+        entry = inside(channels.visualRect(channels.model().index(row, 0)))
         name = entry.adjusted(letters, 0, -letters, 0)
         name.setWidth(letters)
         measured[f'name of channel {row}'] = drawn_contrast(channels.viewport(), name)
@@ -323,22 +341,24 @@ def test_every_tab_channel_and_menu_entry_can_be_read(window_with_courses, qtbot
     main_window.act_config.trigger()
     let_qt_finish()
     tab_bar = main_window.config_page.tabs.tabBar()
-    measured |= {f'tab {number}': drawn_contrast(tab_bar, tab_bar.tabRect(number)) for number in range(tab_bar.count())}
+    measured |= {
+        f'tab {number}': drawn_contrast(tab_bar, inside(tab_bar.tabRect(number))) for number in range(tab_bar.count())
+    }
     tab_bar.setFocus()
-    measured['tab with the focus'] = drawn_contrast(tab_bar, tab_bar.tabRect(0))
+    measured['tab with the focus'] = drawn_contrast(tab_bar, inside(tab_bar.tabRect(0)))
     main_window.act_settings.trigger()
     choice = main_window.settings_page.findChild(QComboBox, 'language')
     choice.showPopup()
+    # Before that, a button for scrolling covers the text.
+    let_qt_finish()
     entries = choice.view()
-    measured['chosen language'] = drawn_contrast(
-        entries.viewport(), entries.visualRect(entries.currentIndex()).adjusted(6, 4, -6, -4)
-    )
+    # The entry is wider than the list that can be seen.
+    chosen = entries.visualRect(entries.currentIndex()).intersected(entries.viewport().rect())
+    measured['chosen language'] = drawn_contrast(entries.viewport(), inside(chosen))
     choice.hidePopup()
     menu.popup(main_window.pos())
     menu.setActiveAction(menu.actions()[0])
-    measured['menu entry below the mouse'] = drawn_contrast(
-        menu, menu.actionGeometry(menu.actions()[0]).adjusted(6, 4, -6, -4)
-    )
+    measured['menu entry below the mouse'] = drawn_contrast(menu, inside(menu.actionGeometry(menu.actions()[0])))
     menu.close()
 
     assert {name: value for name, value in measured.items() if value < 4.5} == {}

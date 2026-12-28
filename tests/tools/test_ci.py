@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -49,6 +50,7 @@ subprocess.Popen([sys.executable, '-c', {SLEEP!r}, sys.argv[1]])
 signal.signal(signal.SIGTERM, lambda *_: Path(sys.argv[1] + ' was asked to end').touch())
 while not Path(sys.argv[1]).exists():
     time.sleep(0.01)
+Path(sys.argv[1] + ' and its gate run').touch()
 time.sleep(float(sys.argv[2]))
 """
 CRASH_AFTER_THE_LAST_TEST = """
@@ -215,9 +217,11 @@ def test_a_failed_gate_names_itself_and_shows_its_output():
 
 def test_the_output_keeps_the_usual_order_if_a_later_gate_ends_first(monkeypatch, capsys):
     ended = []
+    deadline = time.monotonic() + LIMIT_SECONDS
 
     class GateRunInTheOtherOrder(ci.GateRun):
         def update(self):
+            assert time.monotonic() < deadline, 'The gates never end'
             if self.gate.name == 'first' and 'second' not in ended:
                 return
             super().update()
@@ -322,7 +326,7 @@ def test_an_interrupted_run_leaves_no_gate_behind(tmp_path, sent_signal):
 def test_a_second_signal_does_not_save_processes_that_ignore_the_first(tmp_path):
     worker_pid = tmp_path / 'worker'
     process = start_ci([('stubborn', python(IGNORE_SIGTERM_AND_START_A_WORKER, worker_pid, 30))])
-    wait_until(lambda: has_text(worker_pid))
+    wait_until(lambda: has_text(worker_pid) and (tmp_path / 'worker and its gate run').exists())
 
     process.send_signal(signal.SIGTERM)
     wait_until((tmp_path / 'worker was asked to end').exists)

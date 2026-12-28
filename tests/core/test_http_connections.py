@@ -81,7 +81,7 @@ async def always_ok(_server, _connection, _number):
 
 def run_with(server, work, **options):
     async def run():
-        async with asyncio.timeout(20), server.run(), connect(**options) as connections:
+        async with asyncio.timeout(1.5 * LIMIT_SECONDS), server.run(), connect(**options) as connections:
             return await work(connections)
 
     return asyncio.run(run())

@@ -385,7 +385,7 @@ def test_announcement_reaches_qt(window, monkeypatch):
 
 @pytest.mark.parametrize('size', [(640, 460), (800, 600)], ids=str)
 def test_after_a_failed_login_the_field_the_button_and_the_reason_are_in_sight(
-    german, slow_layout, window, qtbot, size
+    german, messages_are_followed_long, window, qtbot, size
 ):
     main_window = window()
     main_window.resize(*size)
