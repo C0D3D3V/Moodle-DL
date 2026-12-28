@@ -6,7 +6,7 @@ from abc import abstractmethod
 from collections.abc import Callable
 from typing import Any
 
-from moodle_dl.failures import classify_failed_download
+from moodle_dl.failures import classify_failed_download, find_folder_of_problem
 from moodle_dl.language import load_translations
 from moodle_dl.notifications.message import Message, Room
 from moodle_dl.notifications.message_builder import FailedFile, MessageBuilder
@@ -44,7 +44,8 @@ class RemoteNotificationService(NotificationService):
             return
         opts = self.config.opts
         log_path = os.path.join(opts.log_file_path, 'MoodleDL.log') if opts.log_to_file else ''
-        message = self._create_builder().build_error(error, self.config.get_download_path(), log_path)
+        folder = find_folder_of_problem(error, self.config.get_download_path(), self.config.get_misc_files_path())
+        message = self._create_builder().build_error(error, folder, log_path)
         self._send(lambda _room: message)
 
     def notify_about_failed_downloads(self, failed_downloads) -> None:

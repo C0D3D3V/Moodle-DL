@@ -43,6 +43,8 @@ _OPEN_MOODLE = N_('Log in to Moodle in your browser and do what it asks for. The
 _OPEN_THE_FILE = N_('Try to open the file on Moodle in your browser. If that does not work either, ask your teacher.')
 _FOUND_NOTHING = N_('Moodle-DL could not look for new files. It tries again next time.')
 
+_ADDRESS_AT_THE_END = re.compile(r'https?://\S*$')
+
 _REASONS = {
     DownloadFailureKind.TIMEOUT: N_('The server did not answer in time.'),
     DownloadFailureKind.NOT_CONNECTED: N_('Moodle-DL could not connect to the server.'),
@@ -136,6 +138,11 @@ _RUN_FAILURES = {
             ' computer that runs Moodle-DL.'
         ),
     ),
+    RunFailureKind.MOODLE_PROBLEM: (
+        N_('Moodle has a problem at the moment'),
+        _FOUND_NOTHING,
+        N_('You do not have to do anything.'),
+    ),
     RunFailureKind.CERTIFICATE: (
         N_('The certificate of Moodle is not valid'),
         _FOUND_NOTHING,
@@ -172,6 +179,7 @@ _RUN_FAILURES = {
 }
 _WITH_TECHNICAL_TEXT = (
     RunFailureKind.CONNECTION,
+    RunFailureKind.MOODLE_PROBLEM,
     RunFailureKind.CERTIFICATE,
     RunFailureKind.APP_ACCESS,
     RunFailureKind.NOT_WRITABLE,
@@ -485,7 +493,12 @@ def one_line(text: str, max_length: int | None = None) -> str:
     text = ' '.join(_clean(text).split())
     if max_length is None or len(text) <= max_length:
         return text
-    return text[: max_length - 3].rstrip(' ,') + '...'
+    return _without_half_an_emoji(text[: max_length - 3]).rstrip(' ,') + '...'
+
+
+def _without_half_an_emoji(text: str) -> str:
+    "One emoji can consist of several characters, joined by U+200D."
+    return re.sub('(?:[^\u200d]\u200d)+$', '', text)
 
 
 def _clean(text: str) -> str:
@@ -498,7 +511,7 @@ def _file_name(name: str, max_length: int) -> str:
     stem, dot, extension = name.rpartition('.')
     if len(name) <= max_length or not dot or len(extension) > _LONGEST_EXTENSION:
         return one_line(name, max_length)
-    return stem[: max_length - 3 - len(extension)] + '...' + extension
+    return _without_half_an_emoji(stem[: max_length - 3 - len(extension)]) + '...' + extension
 
 
 def _find_only_news(changes: list[Change]) -> Change | None:
@@ -517,6 +530,9 @@ def _cut_text(text: str, max_length: int | None) -> str:
     if max_length is None or len(text) <= max_length:
         return text
     start = text[:max_length]
+    # Half an address leads nowhere.
+    if not text[max_length].isspace() and (address := _ADDRESS_AT_THE_END.search(start)):
+        return start[: address.start()].rstrip(' ,.\n(') + ' ...'
     last_space = max(start.rfind(' '), start.rfind('\n'))
     return (start[:last_space] if last_space > max_length // 2 else start).rstrip(' ,.\n') + ' ...'
 

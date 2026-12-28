@@ -867,6 +867,12 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 {}</translation>
     </message>
     <message>
+        <source>This address does not answer like a Moodle that allows apps. Check the address.
+{}</source>
+        <translation>Unter dieser Adresse antwortet kein Moodle, das Apps erlaubt. Prüfe die Adresse.
+{}</translation>
+    </message>
+    <message>
         <source>Enter a token.</source>
         <translation>Gib ein Token ein.</translation>
     </message>

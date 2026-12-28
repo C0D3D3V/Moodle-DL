@@ -13,7 +13,12 @@ from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
+from moodle_dl.moodle.request_helper import (
+    BadStatusError,
+    NoWebServiceError,
+    RequestHelper,
+    RequestRejectedError,
+)
 from moodle_dl.types import MoodleDlOpts, TaskState
 
 
@@ -95,6 +100,8 @@ class LoginWorker(AsyncWorker):
     # The user name or the password is wrong.
     login_rejected = Signal()
     connection_failed = Signal(str)
+    # A server answered, but not as a Moodle that lets apps in.
+    apps_refused = Signal(str)
     login_failed = Signal(str)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, username: str, password: str) -> None:
@@ -117,6 +124,8 @@ class LoginWorker(AsyncWorker):
                 self.login_rejected.emit()
             else:
                 self.login_failed.emit(describe_error(e))
+        except (BadStatusError, NoWebServiceError) as e:
+            self.apps_refused.emit(describe_error(e))
         except ConnectionError as e:
             self.connection_failed.emit(describe_error(e))
         except (RuntimeError, ValueError) as e:

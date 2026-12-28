@@ -406,6 +406,7 @@ class LoginPage(QWidget):
                 'login_successful': self._on_worker_login_success,
                 'login_rejected': self._on_login_rejected,
                 'connection_failed': self._on_connection_failed,
+                'apps_refused': self._on_apps_refused,
                 'login_failed': self._on_worker_login_failed,
                 'error_occurred': self._on_worker_login_failed,
             },
@@ -441,6 +442,14 @@ class LoginPage(QWidget):
     def _on_connection_failed(self, error_msg: str) -> None:
         self._end_failed_login(
             self.tr('Moodle can not be reached. Check the address and your internet connection.\n{}').format(error_msg),
+            self.url_input,
+        )
+
+    def _on_apps_refused(self, error_msg: str) -> None:
+        self._end_failed_login(
+            self.tr('This address does not answer like a Moodle that allows apps. Check the address.\n{}').format(
+                error_msg
+            ),
             self.url_input,
         )
 

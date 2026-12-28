@@ -24,6 +24,10 @@ long or odd text must not hold up a run.
 The kind of a failure comes from the class, the status and the code of the exception (`failures.py`). So an HTTP status and a missing web
 service are `ConnectionError` in both ways to call Moodle, and never a `RequestRejectedError`, which means that Moodle itself refused the call.
 
+The text of a message is read from the saved file. Descriptions are saved as Markdown, and html2text does not mark which signs are its own. So a
+marker, a link or an escape is only removed where it has the exact form that html2text writes, and everything unclear stays: asterisks around a
+few letters are better than a formula that is wrong. This rules out general patterns for Markdown.
+
 ## 2026-12-27: External programs run in a thread and in a folder of their own
 
 A program of `external_file_downloaders` starts in a new folder inside the target folder. After success its content

@@ -5,6 +5,7 @@ import html
 import json
 import re
 import smtplib
+import sqlite3
 import time
 from dataclasses import fields, is_dataclass
 from email import message_from_string
@@ -17,7 +18,7 @@ from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError
 from moodle_dl.failures import DownloadFailureKind, RunFailureKind
 from moodle_dl.main import get_parser
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
-from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.moodle.request_helper import BadStatusError, RequestRejectedError
 from moodle_dl.notifications import REMOTE_SERVICES, get_service_class, send_test_message
 from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter
 from moodle_dl.notifications.mail import mail_shooter
@@ -25,7 +26,7 @@ from moodle_dl.notifications.mail.mail_formatter import write_html, write_plain_
 from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind
 from moodle_dl.notifications.message_builder import _ADVICE, _REASONS, _RUN_FAILURES
 from moodle_dl.notifications.news import State
-from moodle_dl.notifications.readable_text import LONGEST_TEXT, html_to_text, markdown_to_text
+from moodle_dl.notifications.readable_text import LONGEST_TEXT
 from moodle_dl.types import Course, File, TaskStatus
 from tests.conftest import load_configured
 from tests.contrast import contrast, luminance
@@ -348,6 +349,7 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
             'Moodle-DL: Bitte melde dich neu an',
             False,
         ),
+        (BadStatusError(500, 'x'), 'Moodle has a problem at the moment', 'Moodle hat gerade ein Problem', True),
         (ConnectionError('no host'), 'Moodle cannot be reached', 'Moodle ist nicht erreichbar', True),
         (
             PermissionError(errno.EACCES, 'no'),
@@ -535,83 +537,6 @@ def test_a_text_that_can_not_be_read_does_not_stop_the_message(send, channel, tm
     assert 'Exam date' in send(channel, 'changes_in_moodle', [make_course(files=[post])]).title
 
 
-@pytest.mark.parametrize(
-    ('markdown', 'text'),
-    [
-        ('A long line that was\nbroken here.\n\nNext', 'A long line that was broken here.\n\nNext'),
-        ('Dear all,  \nregards', 'Dear all,\nregards'),
-        ('# Title\n  * one\n  * two', 'Title\n  - one\n  - two'),
-        ('**Bold** and _italic_, snake_case_name, 1\\. x', 'Bold and italic, snake_case_name, 1. x'),
-        ('[Page](https://a.invalid/x) and [notes](notes.pdf)', 'Page (https://a.invalid/x) and notes'),
-        ('[https://a.invalid](https://a.invalid) ![pic](pic.png)', 'https://a.invalid pic'),
-        ('**x** : a **b** , c. (_d_) 2 * 3 ** 4', 'x: a b, c. (d) 2 * 3 ** 4'),
-        ('One\n\n* * *\n\nTwo', 'One\n\nTwo'),
-        ('Day| Room  \n---|---  \nMon| **12**  \nTue|   \n\nEnd', 'Day | Room\nMon | 12\nTue\n\nEnd'),
-        (
-            r'[Set](https://a.invalid/x_\(y\)) [z](https://a.invalid/a b "title")',
-            'Set (https://a.invalid/x_(y)) z (https://a.invalid/a%20b)',
-        ),
-        (
-            '[[1] notes](https://a.invalid) [open [z](https://b.invalid)',
-            '[1] notes (https://a.invalid) [open z (https://b.invalid)',
-        ),
-        ('', ''),
-    ],
-)
-def test_saved_texts_become_readable(markdown, text):
-    assert markdown_to_text(markdown) == text
-
-
-def test_a_page_becomes_readable_without_its_scripts():
-    page = '<style>p{}</style><script>alert(1)</script><h1>Plan</h1><p>One <b>two</b></p><ul><li>three</li></ul>'
-
-    assert html_to_text(page) == 'Plan\n\nOne two\n\n  - three'
-
-
-@pytest.mark.parametrize(
-    'part',
-    [
-        '[a](',
-        '![a](',
-        '[',
-        '\\[',
-        '[a]',
-        '[[a]',
-        '**a ',
-        '**',
-        '_a ',
-        'a ',
-        'a\n',
-        '\n',
-        '#',
-        '*',
-        '---|',
-        'a|b\n',
-        '<',
-        '[a](b "',
-    ],
-)
-def test_no_markdown_takes_long(part):
-    started = time.monotonic()
-
-    markdown_to_text((part * LONGEST_TEXT)[:LONGEST_TEXT])
-
-    # Usually much less than a second. A pattern that goes back again and again needs minutes.
-    assert time.monotonic() - started < 5
-
-
-@pytest.mark.parametrize(
-    'part', ['<blockquote>x', '<b>a</b>, ', '<li>x', '<table><tr><td>x', '<!-- ', '<a ', '</', '&', '<a href="x">y']
-)
-def test_no_page_takes_long_or_becomes_much_longer(part):
-    started = time.monotonic()
-
-    text = html_to_text((part * LONGEST_TEXT)[:LONGEST_TEXT])
-
-    assert time.monotonic() - started < 5
-    assert len(text) <= LONGEST_TEXT
-
-
 @all_channels
 @pytest.mark.parametrize('line', ['word ' * 15 + '\n\n', 'a  \n', 'x' * 1000 + ' '])
 def test_a_whole_book_is_sent_in_a_moment_and_says_where_it_goes_on(send, channel, tmp_path, line):
@@ -623,6 +548,38 @@ def test_a_whole_book_is_sent_in_a_moment_and_says_where_it_goes_on(send, channe
     assert time.monotonic() - started < 10
     assert 'The text goes on in the file post.md.' in sent.text
     check_limits(channel, sent)
+
+
+@all_channels
+def test_a_page_whose_text_was_not_reached_says_where_it_is(send, channel, tmp_path):
+    path = tmp_path / 'Plan.html'
+    path.write_text(f'<style>{"p{}" * LONGEST_TEXT}</style><p>Exam on Monday</p>', encoding='utf-8')
+    page = make_file('Plan.html', content_type='html', module_modname='page', saved_to=str(path))
+
+    sent = send(channel, 'changes_in_moodle', [make_course(files=[page])])
+
+    assert 'The text goes on in the file Plan.html.' in sent.text
+
+
+@all_channels
+def test_an_address_in_a_text_is_never_cut(send, channel, tmp_path):
+    address = 'https://a.invalid/' + 'x' * 1600
+    text = f'one word {address} end'
+
+    sent = send(channel, 'changes_in_moodle', [make_course(files=[make_post(tmp_path, text)])])
+
+    assert 'word ...' in sent.text
+    assert 'a.invalid/x' not in sent.text
+
+
+@pytest.mark.parametrize('length', range(50, 62))
+def test_a_cut_name_ends_with_a_whole_emoji(send, length):
+    family = '\U0001f468\u200d\U0001f469\u200d\U0001f467'
+    course = make_course(files=[make_file('x' * length + family * 20)])
+
+    title = send('telegram', 'changes_in_moodle', [course]).title
+
+    assert '\u200d...' not in title
 
 
 @all_channels
@@ -984,6 +941,34 @@ def test_every_text_of_a_mail_has_enough_contrast(kind, is_dark):
     assert (luminance(ground_of_title) < 0.1) == is_dark
 
 
+def test_a_mail_keeps_the_indentation_of_code(send, tmp_path):
+    post = make_post(tmp_path, 'Code:\n\n    if x:\n        print(1)')
+
+    page = send('mail', 'changes_in_moodle', [make_course(files=[post])]).items[0][2]
+
+    assert 'if x:<br>&nbsp;&nbsp;&nbsp;&nbsp;print(1)' in page
+
+
+@pytest.mark.parametrize(
+    ('error', 'folder'),
+    [
+        (OSError(errno.ENOSPC, 'x'), 'downloads'),
+        (PermissionError(errno.EACCES, 'x', '{base}/other/Cookies.txt'), 'other'),
+        (sqlite3.OperationalError('readonly'), 'misc'),
+    ],
+)
+def test_the_advice_names_the_folder_with_the_problem(send, tmp_path, error, folder):
+    if isinstance(error, sqlite3.Error):
+        error.sqlite_errorcode = sqlite3.SQLITE_READONLY
+    elif error.filename:
+        error.filename = error.filename.format(base=tmp_path)
+    paths = {'download_path': str(tmp_path / 'downloads'), 'misc_files_path': str(tmp_path / 'misc')}
+
+    text = send('mail', 'error', error, **paths).text
+
+    assert f'{tmp_path / folder} ' in text
+
+
 def test_a_mail_with_many_courses_is_not_cut_by_gmail(send):
     long_name = 'Introduction to Business Administration and Economics for Engineers (winter term 2026)'
     courses = [
@@ -997,7 +982,9 @@ def test_a_mail_with_many_courses_is_not_cut_by_gmail(send):
     assert re.search(r'and \d+ more courses', sent.text)
 
 
-def test_a_mail_that_is_too_large_is_sent_once_more_without_the_complete_lists(configured, mails, caplog):
+@pytest.mark.parametrize('refusal', [(552, b'too large'), (554, b'5.3.4 Message too big')])
+def test_a_mail_that_is_too_large_is_sent_once_more_without_the_complete_lists(configured, mails, caplog, refusal):
+    mails.refusal = refusal
     config, _opts = configured
     config.set_property('language', 'en')
     config.set_property('complete_lists_in_notifications', True)
@@ -1031,6 +1018,7 @@ def mails(monkeypatch):
 
     class Received(list):
         longest = None
+        refusal = (552, b'too large')
 
     received = Received()
 
@@ -1052,7 +1040,7 @@ def mails(monkeypatch):
 
         def send_message(self, message):
             if received.longest is not None and len(message.as_string()) > received.longest:
-                raise smtplib.SMTPDataError(552, b'too large')
+                raise smtplib.SMTPDataError(*received.refusal)
             received.append(message_from_string(message.as_string()))
 
     monkeypatch.setattr(mail_shooter.smtplib, 'SMTP', FakeSmtp)

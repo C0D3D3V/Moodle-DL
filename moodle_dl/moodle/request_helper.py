@@ -226,6 +226,8 @@ class RequestHelper:
                         raise BadStatusError(req_err.status, url) from None
                     if isinstance(req_err, json.JSONDecodeError):
                         raise NoWebServiceError() from None
+                    if isinstance(req_err, RetryableRequestError):
+                        raise BusyMoodleError(str(req_err)) from None
                     raise ConnectionError(f"Connection error: {describe_error(req_err)}") from None
 
         self.log_response(function, data, str(resp.url), resp_json)
@@ -465,6 +467,10 @@ class NoWebServiceError(ConnectionError):
 
     def __init__(self):
         super().__init__('The Moodle Mobile API does not appear to be available at this time.')
+
+
+class BusyMoodleError(ConnectionError):
+    "Moodle answered every try with an error that passes by itself."
 
 
 class BadStatusError(ConnectionError):

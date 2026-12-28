@@ -44,13 +44,13 @@ def fail(request, fake_moodle, configured, monkeypatch):
     [
         (Response('Forbidden', 403), 'APP_ACCESS'),
         (Response('Not found', 404), 'APP_ACCESS'),
-        (Response('Slow down', 429), 'CONNECTION'),
-        (Response('Error', 500), 'CONNECTION'),
+        (Response('Slow down', 429), 'MOODLE_PROBLEM'),
+        (Response('Error', 500), 'MOODLE_PROBLEM'),
         (Response('Maintenance', 503), 'MAINTENANCE'),
         (Response('<html>Log in</html>', content_type='text/html'), 'APP_ACCESS'),
         (Response('<html>Log in</html>', content_type='application/json'), 'APP_ACCESS'),
         (moodle_error('invalidtoken', 'x'), 'LOGIN'),
-        (moodle_error('ex_unabletolock', 'x'), 'CONNECTION'),
+        (moodle_error('ex_unabletolock', 'x'), 'MOODLE_PROBLEM'),
     ],
 )
 def test_the_kind_of_a_refused_call(fail, answer, kind):

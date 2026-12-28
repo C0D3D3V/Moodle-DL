@@ -4,7 +4,7 @@ from requests.exceptions import RequestException
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.error_text import describe_answer
-from moodle_dl.notifications.patient_request import send_patiently
+from moodle_dl.notifications.patient_request import PatientSender
 from moodle_dl.utils import SslHelper
 
 
@@ -21,6 +21,7 @@ class TelegramShooter:
     def __init__(self, telegram_token: str, telegram_chatid: str):
         self.telegram_token = telegram_token.strip()
         self.telegram_chatid = telegram_chatid
+        self._patient_sender = PatientSender()
         register_secret(self.telegram_token)
 
     def send(self, message: str):
@@ -38,7 +39,7 @@ class TelegramShooter:
             skip_cert_verify=False, allow_insecure_ssl=False, use_all_ciphers=False
         )
         try:
-            response = send_patiently(
+            response = self._patient_sender.send(
                 lambda: session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=60)
             )
         except RequestException as error:

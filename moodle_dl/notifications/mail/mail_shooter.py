@@ -6,6 +6,8 @@ from pathlib import Path
 from moodle_dl.notifications.remote_service import MessageTooLargeError
 
 _TOO_LARGE = 552
+# RFC 3463. Some servers send it with another status.
+_EXTENDED_CODE_OF_TOO_LARGE = b'5.3.4'
 
 
 class MailShooter:
@@ -47,7 +49,7 @@ class MailShooter:
             try:
                 smtp_connection.send_message(msg)
             except smtplib.SMTPResponseException as error:
-                if error.smtp_code == _TOO_LARGE:
+                if error.smtp_code == _TOO_LARGE or _starts_with_code_of_too_large(error.smtp_error):
                     raise MessageTooLargeError('The mail is too large for the server.') from error
                 raise
 
@@ -55,3 +57,7 @@ class MailShooter:
         "The name that the user gave the sender stays."
         name, address = parseaddr(self.sender)
         return self.sender if name or not address else formataddr(('Moodle-DL', address))
+
+
+def _starts_with_code_of_too_large(answer: bytes | str) -> bool:
+    return (answer if isinstance(answer, bytes) else answer.encode()).startswith(_EXTENDED_CODE_OF_TOO_LARGE)

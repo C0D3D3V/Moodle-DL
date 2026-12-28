@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
-from moodle_dl.notifications.readable_text import LONGEST_TEXT, html_to_text, markdown_to_text
+from moodle_dl.notifications.readable_text import read_text
 from moodle_dl.types import Course, File
 
 # The names that the forum downloader gives to the text and to the folder of a post
@@ -63,28 +63,26 @@ class Change:
         # A page can have its pictures in folders.
         return other.is_html or self.is_part_of_text or (bool(other.author) and self.folder == other.folder)
 
-    @cached_property
+    @property
     def text(self) -> str:
         "The text of a post, a description or a page. Empty if there is none or it can not be read."
+        return self._text_and_whether_it_is_cut[0]
+
+    @property
+    def is_text_cut(self) -> bool:
+        "Whether the text is so long that only its start was read. That start can be empty."
+        return self._text_and_whether_it_is_cut[1]
+
+    @cached_property
+    def _text_and_whether_it_is_cut(self) -> tuple[str, bool]:
         if not self.has_text:
-            return ''
+            return '', False
         try:
-            content = self._start_of_file[:LONGEST_TEXT]
-            return html_to_text(content) if self.is_html else markdown_to_text(content)
+            return read_text(self.path, self.is_html)
         except Exception as error:
             # The converter gets the HTML of a server. The message goes on without the text.
             logging.warning('The text of %r is not in the notification: %s', self.path, error)
-            return ''
-
-    @cached_property
-    def is_text_cut(self) -> bool:
-        "Whether the text is so long that only its start was read"
-        return bool(self.text) and len(self._start_of_file) > LONGEST_TEXT
-
-    @cached_property
-    def _start_of_file(self) -> str:
-        with open(self.path, encoding='utf-8', errors='replace') as text_file:
-            return text_file.read(LONGEST_TEXT + 1)
+            return '', False
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ from requests.utils import requote_uri
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.error_text import describe_answer
-from moodle_dl.notifications.patient_request import send_patiently
+from moodle_dl.notifications.patient_request import PatientSender
 from moodle_dl.utils import SslHelper
 
 
@@ -21,13 +21,14 @@ class DiscordShooter:
 
     def __init__(self, webhook_url: str):
         self.webhook_url = webhook_url
+        self._patient_sender = PatientSender()
         for url in (webhook_url, requote_uri(webhook_url)):
             register_secret(urlsplit(url).path.strip('/ '))
 
     def send(self, message: dict) -> None:
         "@param message: Has the content and the embeds. Names of files never notify other members of the server."
         data = {**message, 'username': 'Moodle-DL', 'allowed_mentions': {'parse': []}}
-        self._check_response_code(send_patiently(lambda: self._post(data)))
+        self._check_response_code(self._patient_sender.send(lambda: self._post(data)))
 
     def _post(self, data: dict) -> Response:
         session = SslHelper.custom_requests_session(

@@ -66,3 +66,13 @@ def test_a_page_with_a_picture_in_a_folder(message_after_sync, fake_moodle):
 
     assert 'New in Linear Algebra: Notes' in sent.title
     assert 'Bring a laptop.' in sent.text
+
+
+def test_a_post_with_a_formula_and_code_arrives_unchanged(message_after_sync, fake_moodle):
+    message = '<p><b>Aufgabe:</b> Zeige x**2 + y**2 = 2**5 für $a_1 + b_2$.</p><pre>if x:\n    y = f[i](x) ** 2</pre>'
+    set_course(fake_moodle, set_forum(fake_moodle, message, subject='Blatt 3'))
+
+    sent = message_after_sync()
+
+    assert 'Aufgabe: Zeige x**2 + y**2 = 2**5 für $a_1 + b_2$.' in sent.text
+    assert 'if x:\n    y = f[i](x) ** 2' in sent.text

@@ -350,6 +350,19 @@ def test_a_chat_that_stays_too_busy_is_an_error(send_to_a_chat, messenger, waite
     assert len(messenger.received) == tries
 
 
+def test_all_messages_together_wait_only_for_a_limited_time(messenger, waited, monkeypatch):
+    monkeypatch.setattr(TelegramShooter, 'API_URL', messenger.url)
+    messenger.retry_after_header = '60'
+    shooter = TelegramShooter(TELEGRAM_TOKEN, '42')
+
+    with pytest.raises(ConnectionError, match='Too many messages'):
+        for _ in range(20):
+            messenger.first_statuses = [429]
+            shooter.send('text')
+
+    assert sum(waited) == 600
+
+
 def test_names_never_notify_other_members_of_a_discord_server(messenger):
     DiscordShooter(f'{messenger.url}/hook').send({'content': '@everyone'})
 

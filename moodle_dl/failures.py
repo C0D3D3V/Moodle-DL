@@ -4,6 +4,7 @@ for each kind.
 """
 
 import errno
+import os
 import sqlite3
 import ssl
 import traceback
@@ -31,6 +32,7 @@ from moodle_dl.moodle.error_answers import (
 )
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
+    BusyMoodleError,
     NoWebServiceError,
     RequestHelper,
     RequestRejectedError,
@@ -78,6 +80,8 @@ class RunFailureKind(Enum):
     LOGIN = auto()
     BROWSER = auto()
     CONNECTION = auto()
+    # It answered, but could not do its work.
+    MOODLE_PROBLEM = auto()
     CERTIFICATE = auto()
     MAINTENANCE = auto()
     APP_ACCESS = auto()
@@ -179,7 +183,9 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
             return kind
     if _is_refused_certificate(error):
         return kinds.CERTIFICATE
-    if isinstance(error, (*_CONNECTION_ERRORS, RetryableRequestError)):
+    if isinstance(error, (BusyMoodleError, RetryableRequestError)):
+        return kinds.MOODLE_PROBLEM
+    if isinstance(error, _CONNECTION_ERRORS):
         return kinds.CONNECTION
     if _is_full_disk(error):
         return kinds.DISK_FULL
@@ -190,7 +196,7 @@ def _kind_of_run_with_status(status: int) -> RunFailureKind:
     if status == HTTPStatus.SERVICE_UNAVAILABLE:
         return RunFailureKind.MAINTENANCE
     passes_by_itself = status >= HTTPStatus.INTERNAL_SERVER_ERROR or status in RequestHelper.RETRYABLE_STATUSES
-    return RunFailureKind.CONNECTION if passes_by_itself else RunFailureKind.APP_ACCESS
+    return RunFailureKind.MOODLE_PROBLEM if passes_by_itself else RunFailureKind.APP_ACCESS
 
 
 def _is_refused_certificate(error: BaseException | None) -> bool:
@@ -210,6 +216,16 @@ def _is_full_disk(error: BaseException | None) -> bool:
     if isinstance(error, sqlite3.Error):
         return _sqlite_code(error) == sqlite3.SQLITE_FULL
     return isinstance(error, OSError) and error.errno in _FULL_DISK
+
+
+def find_folder_of_problem(error: BaseException, download_folder: str, database_folder: str) -> str:
+    "@return: The folder that is full or must not be written to"
+    if isinstance(error, sqlite3.Error):
+        return database_folder
+    path = getattr(error, 'filename', None)
+    if not isinstance(path, str):
+        return download_folder
+    return path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path))
 
 
 def _is_not_writable(error: BaseException | None) -> bool:

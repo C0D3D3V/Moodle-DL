@@ -13,6 +13,7 @@ PICTURE_ID = 'ribbon@moodle-dl'
 _FONT = "font-family:-apple-system,'Segoe UI','Noto Sans',Roboto,Helvetica,Arial,sans-serif"
 _TABLE = 'role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse'
 _BAND = '#0B6262'
+_INDENTATION = re.compile('^ +', re.MULTILINE)
 _COMMAND = re.compile(r'(moodle-dl(?: --[\w-]+)+)')
 
 
@@ -153,7 +154,9 @@ def _body(message: Message) -> str:
 
 
 def _paragraph(text: str, size: int = 16, color: _Color = _INK, margin: str = '0 0 14px', weight: int = 400) -> str:
-    content = _COMMAND.sub(r'<code>\1</code>', html.escape(text)).replace('\n', '<br>')
+    content = _COMMAND.sub(r'<code>\1</code>', html.escape(text))
+    # Outlook ignores white-space:pre.
+    content = _INDENTATION.sub(lambda spaces: '&nbsp;' * len(spaces[0]), content).replace('\n', '<br>')
     return (
         f'<p class="{color.name}" style="margin:{margin};{_FONT};font-size:{size}px;line-height:{size * 3 // 2}px;'
         f'font-weight:{weight};overflow-wrap:anywhere;{color.text}">{content}</p>'

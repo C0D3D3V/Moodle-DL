@@ -155,9 +155,9 @@ class ChatFormatter(ABC):
             lines += [Line(paragraph), EMPTY_LINE]
         if message.text:
             lines += _quoted(message.text)
-            if message.text_note:
-                lines.append(Line(message.text_note))
-            lines.append(EMPTY_LINE)
+        if message.text_note:
+            lines.append(Line(message.text_note))
+        lines.append(EMPTY_LINE)
         for group in message.groups:
             # A group with only a heading is one line of a list.
             is_list_of_courses = not group.entries

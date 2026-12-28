@@ -113,6 +113,10 @@ msgid "Moodle does not let Moodle-DL in"
 msgstr "Moodle lässt Moodle-DL nicht herein"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle has a problem at the moment"
+msgstr "Moodle hat gerade ein Problem"
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle is under maintenance"
 msgstr "Moodle wird gerade gewartet"
 
