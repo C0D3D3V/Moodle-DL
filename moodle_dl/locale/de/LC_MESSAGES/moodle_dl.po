@@ -1,0 +1,418 @@
+# German texts of Moodle-DL outside the GUI, for example of the notifications.
+# GPL-3.0, like Moodle-DL.
+msgid ""
+msgstr ""
+"Project-Id-Version: Moodle-DL 2.4\n"
+"Report-Msgid-Bugs-To: https://github.com/C0D3D3V/Moodle-DL/issues\n"
+"POT-Creation-Date: 2026-12-28 08:25+0100\n"
+"PO-Revision-Date: 2026-12-28 00:00+0000\n"
+"Last-Translator: Moodle-DL contributors\n"
+"Language: de\n"
+"Language-Team: German\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#: moodle_dl/notifications/message_builder.py
+msgctxt "state of a file"
+msgid "Changed"
+msgstr "Geändert"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Changed in {course}: {name}"
+msgstr "Geändert in {course}: {name}"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Check the rights of the download folder."
+msgstr "Prüfe die Rechte des Download-Ordners."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Deleted in {course}: {name}"
+msgstr "Gelöscht in {course}: {name}"
+
+#: moodle_dl/notifications/message_builder.py
+msgctxt "state of a file"
+msgid "Deleted on Moodle"
+msgstr "Auf Moodle gelöscht"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Download failed: {name}"
+msgstr "Download fehlgeschlagen: {name}"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Free up space, then start Moodle-DL again."
+msgstr "Schaffe Platz und starte Moodle-DL dann erneut."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Free up space, then start Moodle-DL again. It continues where it stopped."
+msgstr "Schaffe Platz und starte Moodle-DL dann erneut. Es macht dort weiter, wo es aufgehört hat."
+
+#: moodle_dl/notifications/message_builder.py
+msgid ""
+"If Moodle does not open in your browser either, just wait. Otherwise check the internet connection of the computer "
+"that runs Moodle-DL."
+msgstr ""
+"Wenn sich Moodle auch im Browser nicht öffnet, warte einfach ab. Sonst prüfe die Internetverbindung des Computers, "
+"auf dem Moodle-DL läuft."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "If it never works, run {command} once. Then Moodle-DL stops trying."
+msgstr "Wenn es nie klappt, starte einmal {command}. Dann versucht Moodle-DL es nicht mehr."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "If this keeps happening, report it at {url} with the text below. Remove private data first."
+msgstr "Wenn das wieder passiert, melde es unter {url} mit dem Text unten. Entferne vorher private Daten."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "If this stays, ask the support of your university whether the Moodle app is allowed."
+msgstr "Wenn das so bleibt, frag den Support deiner Hochschule, ob die Moodle-App erlaubt ist."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "It works. You get a message here when Moodle-DL finds something new."
+msgstr "Es klappt. Du bekommst hier eine Nachricht, wenn Moodle-DL etwas Neues findet."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Log in again: {command}."
+msgstr "Melde dich neu an: {command}."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again."
+msgstr "Melde dich im Browser in Moodle an und mach, was dort steht. Dann läuft auch Moodle-DL wieder."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Log out and in again in the program, or run {command}."
+msgstr "Melde dich im Programm ab und wieder an, oder starte {command}."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle cannot be reached"
+msgstr "Moodle ist nicht erreichbar"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle does not let Moodle-DL in"
+msgstr "Moodle lässt Moodle-DL nicht herein"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle is under maintenance"
+msgstr "Moodle wird gerade gewartet"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle is waiting for you in the browser"
+msgstr "Moodle wartet im Browser auf dich"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle no longer accepts your login, so Moodle-DL finds no new files."
+msgstr "Moodle nimmt deine Anmeldung nicht mehr an. Moodle-DL findet deshalb keine neuen Dateien."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle sent a web page instead of the file, for example a login page."
+msgstr "Moodle hat eine Webseite statt der Datei gesendet, zum Beispiel eine Anmeldeseite."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle wants something from you first, for example a new password."
+msgstr "Moodle möchte erst etwas von dir, zum Beispiel ein neues Passwort."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL could not look for new files. It tries again next time."
+msgstr "Moodle-DL konnte nicht nach neuen Dateien suchen. Es versucht es beim nächsten Mal erneut."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL does not delete your copies of deleted files."
+msgstr "Deine Kopien gelöschter Dateien löscht Moodle-DL nicht."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL may not write to the folder."
+msgstr "Moodle-DL darf nicht in den Ordner schreiben."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL needs you to log in again"
+msgstr "Moodle-DL: Bitte melde dich neu an"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL opens this activity only once, because teachers see each view."
+msgstr "Moodle-DL öffnet diese Aktivität nur einmal, weil Lehrende jeden Aufruf sehen."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL stopped unexpectedly"
+msgstr "Moodle-DL wurde unerwartet beendet"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL tries again next time."
+msgstr "Moodle-DL versucht es beim nächsten Mal erneut."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL tries again next time. You do not have to do anything."
+msgstr "Moodle-DL versucht es beim nächsten Mal erneut. Du musst nichts tun."
+
+#: moodle_dl/notifications/message_builder.py
+msgctxt "state of a file"
+msgid "Moved"
+msgstr "Verschoben"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Moved in {course}: {name}"
+msgstr "Verschoben in {course}: {name}"
+
+#: moodle_dl/notifications/message_builder.py
+msgctxt "state of a file"
+msgid "New"
+msgstr "Neu"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "New in {course}: {name}"
+msgstr "Neu in {course}: {name}"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "New post in {course}: {name}"
+msgstr "Neuer Beitrag in {course}: {name}"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "News from your courses"
+msgstr "Neues aus deinen Kursen"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "No space left for Moodle-DL"
+msgstr "Kein Platz mehr für Moodle-DL"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Open the course on Moodle"
+msgstr "Kurs auf Moodle öffnen"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Open the post on Moodle"
+msgstr "Beitrag auf Moodle öffnen"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Post \"{name}\" by {author}"
+msgstr "Beitrag \"{name}\" von {author}"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Problem report"
+msgstr "Fehlerbericht"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Sent by Moodle-DL on your computer. Moodle-DL is an independent project and not part of Moodle."
+msgstr "Gesendet von Moodle-DL auf deinem Computer. Moodle-DL ist ein unabhängiges Projekt und kein Teil von Moodle."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Technical text:"
+msgstr "Technischer Text:"
+
+#: moodle_dl/notifications/message_builder.py
+msgctxt "kind of a mail"
+msgid "Test"
+msgstr "Test"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Test message from Moodle-DL"
+msgstr "Testnachricht von Moodle-DL"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The connection broke during the download."
+msgstr "Die Verbindung ist beim Herunterladen abgebrochen."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "The disk with the folder {folder} is full. Moodle-DL stopped."
+msgstr "Die Festplatte mit dem Ordner {folder} ist voll. Moodle-DL hat angehalten."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The file is not on the server any more (error 404)."
+msgstr "Die Datei ist nicht mehr auf dem Server (Fehler 404)."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The file opens only in a logged in browser, and Moodle-DL has no private token."
+msgstr "Die Datei öffnet sich nur im angemeldeten Browser, und Moodle-DL hat kein privates Token."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The files you already have stay as they are. Moodle-DL tries again next time."
+msgstr "Die Dateien, die du schon hast, bleiben, wie sie sind. Moodle-DL versucht es beim nächsten Mal erneut."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "The log has more details: {path}"
+msgstr "Mehr Einzelheiten stehen im Protokoll: {path}"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The server did not answer in time."
+msgstr "Der Server hat nicht rechtzeitig geantwortet."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "The server has a problem (error {status})."
+msgstr "Der Server hat ein Problem (Fehler {status})."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "The server refused access (error {status})."
+msgstr "Der Server hat den Zugriff verweigert (Fehler {status})."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "The text goes on in the file {name}."
+msgstr "Der Text geht in der Datei {name} weiter."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The video could not be downloaded."
+msgstr "Das Video konnte nicht heruntergeladen werden."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "There is no space left on the disk."
+msgstr "Auf der Festplatte ist kein Platz mehr."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "To try again, choose it in the program under Missing files or run {command}."
+msgstr "Für einen neuen Versuch wähle sie im Programm unter Fehlende Dateien aus oder starte {command}."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Try to open the file on Moodle in your browser. If that does not work either, ask your teacher."
+msgstr "Öffne die Datei auf Moodle im Browser. Wenn das auch nicht geht, frag deine Lehrperson."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Unknown reason: {error}"
+msgstr "Unbekannter Grund: {error}"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "What you can do"
+msgstr "Was du tun kannst"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "You do not have to do anything."
+msgstr "Du musst nichts tun."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Your Moodle does not answer programs like the Moodle app at the moment."
+msgstr "Dein Moodle antwortet Programmen wie der Moodle-App gerade nicht."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "and {n} more"
+msgid_plural "and {n} more"
+msgstr[0] "und {n} weitere"
+msgstr[1] "und {n} weitere"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "and {n} more course"
+msgid_plural "and {n} more courses"
+msgstr[0] "und {n} weiterer Kurs"
+msgstr[1] "und {n} weitere Kurse"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "changed"
+msgstr "geändert"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "deleted on Moodle"
+msgstr "auf Moodle gelöscht"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "moved, was in {place}"
+msgstr "verschoben, war in {place}"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "renamed, was {name}"
+msgstr "umbenannt, hieß {name}"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "was in {place}"
+msgstr "war in {place}"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{author} in {forum}"
+msgstr "{author} in {forum}"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{course1}, {course2}: {summary}"
+msgstr "{course1}, {course2}: {summary}"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{course} ({n})"
+msgstr "{course} ({n})"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{course}: {summary}"
+msgstr "{course}: {summary}"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{name} ({course})"
+msgstr "{name} ({course})"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} change"
+msgid_plural "{n} changes"
+msgstr[0] "{n} Änderung"
+msgstr[1] "{n} Änderungen"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} changed"
+msgid_plural "{n} changed"
+msgstr[0] "{n} geändert"
+msgstr[1] "{n} geändert"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} deleted"
+msgid_plural "{n} deleted"
+msgstr[0] "{n} gelöscht"
+msgstr[1] "{n} gelöscht"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} download failed"
+msgid_plural "{n} downloads failed"
+msgstr[0] "{n} Download fehlgeschlagen"
+msgstr[1] "{n} Downloads fehlgeschlagen"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} moved"
+msgid_plural "{n} moved"
+msgstr[0] "{n} verschoben"
+msgstr[1] "{n} verschoben"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} new"
+msgid_plural "{n} new"
+msgstr[0] "{n} neu"
+msgstr[1] "{n} neu"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} new file"
+msgid_plural "{n} new files"
+msgstr[0] "{n} neue Datei"
+msgstr[1] "{n} neue Dateien"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{summary} in {n} course"
+msgid_plural "{summary} in {n} courses"
+msgstr[0] "{summary} in {n} Kurs"
+msgstr[1] "{summary} in {n} Kursen"
+

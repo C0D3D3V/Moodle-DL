@@ -23,6 +23,7 @@ jobs:
       - run: uv sync --all-extras
       - run: uv run lint-imports
       - run: uv run python scripts/check_style.py
+      - run: uv run python scripts/core_translations.py
 
   core-and-cli:
     name: Core and CLI (${{ matrix.os }}, Python ${{ matrix.python }})

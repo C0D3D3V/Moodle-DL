@@ -285,7 +285,12 @@ def test_saving_a_channel_keeps_its_unknown_keys(open_page, qtbot, workdir):
     page.ntfy.topic_input.setText('new')
     qtbot.mouseClick(page.ntfy.save_btn, Qt.MouseButton.LeftButton)
 
-    assert saved_config(workdir)['ntfy'] == {'topic': 'new', 'priority': 'high', 'server': ''}
+    assert saved_config(workdir)['ntfy'] == {
+        'topic': 'new',
+        'priority': 'high',
+        'server': '',
+        'send_error_msg': False,
+    }
 
 
 def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot, fake_moodle, workdir, monkeypatch):

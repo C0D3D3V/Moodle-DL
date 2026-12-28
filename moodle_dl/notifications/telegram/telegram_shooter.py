@@ -22,7 +22,12 @@ class TelegramShooter:
         register_secret(self.telegram_token)
 
     def send(self, message: str):
-        payload = {'chat_id': self.telegram_chatid, 'text': message, 'parse_mode': 'HTML'}
+        payload = {
+            'chat_id': self.telegram_chatid,
+            'text': message,
+            'parse_mode': 'HTML',
+            'link_preview_options': '{"is_disabled": true}',
+        }
 
         url = f'{self.API_URL}/bot{self.telegram_token}/sendMessage'
         data_urlencoded = urllib.parse.urlencode(payload)

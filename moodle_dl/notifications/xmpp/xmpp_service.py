@@ -1,57 +1,23 @@
 import logging
 
-from moodle_dl.downloader.task import Task
-from moodle_dl.notifications.notification_service import NotificationService
-from moodle_dl.notifications.xmpp.xmpp_formater import XmppFormater as XF
+from moodle_dl.notifications.message import Message, Room
+from moodle_dl.notifications.remote_service import RemoteNotificationService
+from moodle_dl.notifications.xmpp.xmpp_formatter import XmppFormatter
 from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
-from moodle_dl.types import Course
 
 
-class XmppService(NotificationService):
+class XmppService(RemoteNotificationService):
     CHANNEL = 'xmpp'
     REQUIRED_KEYS = ('sender', 'target')
+    ROOM = Room(entries_in_few_courses=8, entries_in_many_courses=3, courses=8, files_per_problem=8, text_length=1500)
+    MAX_LENGTH = 4096
 
-    def _send_messages(self, messages: list[str]):
-        """
-        Sends an message
-        """
+    def write(self, message: Message) -> list[str]:
+        return XmppFormatter().write(message, self.MAX_LENGTH, len, has_title=True)
+
+    def deliver(self, items: list[str]) -> None:
         logging.info('Sending Notification via XMPP...')
-
         xmpp_shooter = XmppShooter(
             self.channel_config['sender'], self.channel_config.get('password', ''), self.channel_config['target']
         )
-        self._send_each(xmpp_shooter.send, messages)
-
-    def notify_about_changes_in_moodle(self, changes: list[Course]) -> None:
-        """
-        Sends out a notification about the downloaded changes.
-        @param changes: A list of changed courses with changed files.
-        """
-        if not self.is_configured():
-            return
-
-        messages = XF.create_full_moodle_diff_messages(changes)
-
-        self._send_messages(messages)
-
-    def notify_about_error(self, error_description: str):
-        """
-        Sends out an error message if configured to do so.
-        @param error_description: The error object.
-        """
-        if not self._sends_error_reports():
-            return
-        messages = XF.create_full_error_messages(error_description)
-
-        self._send_messages(messages)
-
-    def notify_about_failed_downloads(self, failed_downloads: list[Task]):
-        """
-        Sends out an message about failed download if configured to send out error messages.
-        @param failed_downloads: A list of failed Tasks.
-        """
-        if not self._sends_error_reports():
-            return
-        messages = XF.create_full_failed_downloads_messages(failed_downloads)
-
-        self._send_messages(messages)
+        self._send_each(xmpp_shooter.send, items)

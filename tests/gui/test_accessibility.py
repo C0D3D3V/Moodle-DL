@@ -183,7 +183,7 @@ TAB_ORDER_OF_PAGES = {
         'save_settings',
     ],
     'notifications-0': ['channels', 'telegram_token', 'telegram_chat_id', 'telegram_send_error_msg'],
-    'notifications-1': ['channels', 'discord_webhook_urls'],
+    'notifications-1': ['channels', 'discord_webhook_urls', 'discord_send_error_msg'],
     'notifications-2': [
         'channels',
         'mail_sender',
@@ -194,9 +194,15 @@ TAB_ORDER_OF_PAGES = {
         'mail_password',
         'mail_send_error_msg',
     ],
-    'notifications-3': ['channels', 'ntfy_topic', 'ntfy_server'],
+    'notifications-3': ['channels', 'ntfy_topic', 'ntfy_server', 'ntfy_send_error_msg'],
     'notifications-4': ['channels', 'xmpp_sender', 'xmpp_password', 'xmpp_target', 'xmpp_send_error_msg'],
 }
+TAB_ORDER_OF_PAGES['notifications-5'] = [
+    'channels',
+    'complete_lists_in_notifications',
+    'complete_texts_in_notifications',
+    'length_save',
+]
 for number, channel in enumerate(('telegram', 'discord', 'mail', 'ntfy', 'xmpp')):
     TAB_ORDER_OF_PAGES[f'notifications-{number}'] += [f'{channel}_save', f'{channel}_test', f'{channel}_turn_off']
 

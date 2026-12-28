@@ -161,7 +161,7 @@ def test_an_unreachable_xmpp_server_is_tried_once(configured, monkeypatch):
     monkeypatch.setattr('xmpp.Client.connect', lambda _client: connects.append(1) or '')
 
     with pytest.raises(ConnectionError, match='XMPP server is not reachable'):
-        XmppService(config)._send_messages(['first', 'second'])
+        XmppService(config).deliver(['first', 'second'])
 
     assert len(connects) == 1
 

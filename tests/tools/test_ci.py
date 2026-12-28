@@ -154,7 +154,14 @@ def run_tests_like_the_gate(tmp_path: Path, options: list[str], **files: str) ->
 
 
 def test_all_gates_are_run_and_fast_leaves_out_the_gui_and_the_translations():
-    fast = ['ruff check', 'ruff format --check', 'import layers', 'writing style', 'tests (without GUI)']
+    fast = [
+        'ruff check',
+        'ruff format --check',
+        'import layers',
+        'writing style',
+        'translations (core)',
+        'tests (without GUI)',
+    ]
 
     assert [gate.name for gate in ci.gates(fast=True)] == fast
     assert [gate.name for gate in ci.gates(fast=False)] == [*fast, 'tests (GUI)', 'translations']

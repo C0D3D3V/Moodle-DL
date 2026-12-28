@@ -462,7 +462,7 @@ class DownloadPage(QWidget):
         self._show_result()
         self._download_service = None
         self._workers.start(
-            NotifyWorker(self.config, self._fetched_database),
+            NotifyWorker(self.config, self._fetched_database, self._download_worker.failed_tasks),
             {'notify_finished': self._on_notify_done, 'error_occurred': self._on_notify_done},
         )
         if failed:

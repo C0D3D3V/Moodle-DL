@@ -17,16 +17,10 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.icon_loader import themed_pixmap
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM, current_theme, icon_size
-from moodle_dl.gui.widgets.adaptive import Columns
+from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.channel_panel import ChannelPanel
-from moodle_dl.gui.widgets.forms import PageScroll, lines_field, text_label
-from moodle_dl.gui.workers import (
-    TestDiscordWorker,
-    TestMailWorker,
-    TestNtfyWorker,
-    TestTelegramWorker,
-    TestXmppWorker,
-)
+from moodle_dl.gui.widgets.forms import PageScroll, button, lines_field, option, text_label
+from moodle_dl.gui.widgets.message import Message
 
 DEFAULT_MAIL_PORT = 587
 
@@ -49,8 +43,6 @@ class TelegramPanel(ChannelPanel):
     def build_fields(self) -> None:
         self.token_input = _line('123456:ABC-DEF...')
         self.chat_id_input = _line('123456789')
-        self.send_errors = QCheckBox(self.tr('Also send error reports'))
-        self.send_errors.setObjectName(f'{self.config_key}_send_error_msg')
         self.fields.addLayout(
             self.field(
                 'token', self.tr('Bot token'), self.token_input, self.tr('You get it from @BotFather in Telegram.')
@@ -61,12 +53,12 @@ class TelegramPanel(ChannelPanel):
                 'chat_id', self.tr('Chat ID'), self.chat_id_input, self.tr('Send /start to @userinfobot to find it.')
             )
         )
-        self.fields.addWidget(self.send_errors)
+        self.add_error_reports_option()
 
     def show_settings(self, settings: dict) -> None:
         self.token_input.setText(self.text_of(settings, 'token'))
         self.chat_id_input.setText(self.text_of(settings, 'chat_id'))
-        self.send_errors.setChecked(self.sends_error_reports(settings))
+        self.show_error_reports_option(settings)
 
     def settings(self) -> dict:
         return {
@@ -77,10 +69,6 @@ class TelegramPanel(ChannelPanel):
 
     def fields_for_saving(self) -> list[QWidget]:
         return [self.token_input, self.chat_id_input]
-
-    def test_worker(self) -> TestTelegramWorker:
-        settings = self.settings()
-        return TestTelegramWorker(settings['token'], settings['chat_id'])
 
 
 class DiscordPanel(ChannelPanel):
@@ -93,20 +81,22 @@ class DiscordPanel(ChannelPanel):
                 'webhook_urls', self.tr('Webhook addresses'), self.webhooks_input, self.tr('One address per line.')
             )
         )
+        self.add_error_reports_option()
 
     def show_settings(self, settings: dict) -> None:
         webhook_urls = settings.get('webhook_urls')
         self.webhooks_input.setPlainText('\n'.join(map(str, webhook_urls)) if isinstance(webhook_urls, list) else '')
+        self.show_error_reports_option(settings)
 
     def settings(self) -> dict:
         lines = self.webhooks_input.toPlainText().splitlines()
-        return {'webhook_urls': [line.strip() for line in lines if line.strip()]}
+        return {
+            'webhook_urls': [line.strip() for line in lines if line.strip()],
+            'send_error_msg': self.send_errors.isChecked(),
+        }
 
     def fields_for_saving(self) -> list[QWidget]:
         return [self.webhooks_input]
-
-    def test_worker(self) -> TestDiscordWorker:
-        return TestDiscordWorker(self.settings()['webhook_urls'])
 
 
 class MailPanel(ChannelPanel):
@@ -121,8 +111,6 @@ class MailPanel(ChannelPanel):
         self.port_spin.setValue(DEFAULT_MAIL_PORT)
         self.username_input = _line('user@example.com')
         self.password_input = _password_line()
-        self.send_errors = QCheckBox(self.tr('Also send error reports'))
-        self.send_errors.setObjectName(f'{self.config_key}_send_error_msg')
         self.fields.addWidget(
             Columns(
                 [
@@ -135,7 +123,7 @@ class MailPanel(ChannelPanel):
                 ]
             )
         )
-        self.fields.addWidget(self.send_errors)
+        self.add_error_reports_option()
 
     def show_settings(self, settings: dict) -> None:
         self.sender_input.setText(self.text_of(settings, 'sender'))
@@ -144,7 +132,7 @@ class MailPanel(ChannelPanel):
         self.username_input.setText(self.text_of(settings, 'username'))
         self.password_input.setText(self.text_of(settings, 'password'))
         self.target_input.setText(self.text_of(settings, 'target'))
-        self.send_errors.setChecked(self.sends_error_reports(settings))
+        self.show_error_reports_option(settings)
 
     @staticmethod
     def _port(settings: dict) -> int:
@@ -172,17 +160,6 @@ class MailPanel(ChannelPanel):
     def fields_for_a_test(self) -> list[QWidget]:
         return [*self.fields_for_saving(), self.username_input, self.password_input]
 
-    def test_worker(self) -> TestMailWorker:
-        settings = self.settings()
-        return TestMailWorker(
-            settings['sender'],
-            settings['server_host'],
-            settings['server_port'],
-            settings['username'],
-            settings['password'],
-            settings['target'],
-        )
-
 
 class NtfyPanel(ChannelPanel):
     config_key = 'ntfy'
@@ -196,20 +173,22 @@ class NtfyPanel(ChannelPanel):
                 'server', self.tr('Server'), self.server_input, self.tr('Leave it empty for the default server.')
             )
         )
+        self.add_error_reports_option()
 
     def show_settings(self, settings: dict) -> None:
         self.topic_input.setText(self.text_of(settings, 'topic'))
         self.server_input.setText(self.text_of(settings, 'server'))
+        self.show_error_reports_option(settings)
 
     def settings(self) -> dict:
-        return {'topic': self.topic_input.text().strip(), 'server': self.server_input.text().strip()}
+        return {
+            'topic': self.topic_input.text().strip(),
+            'server': self.server_input.text().strip(),
+            'send_error_msg': self.send_errors.isChecked(),
+        }
 
     def fields_for_saving(self) -> list[QWidget]:
         return [self.topic_input]
-
-    def test_worker(self) -> TestNtfyWorker:
-        settings = self.settings()
-        return TestNtfyWorker(settings['topic'], settings['server'])
 
 
 class XmppPanel(ChannelPanel):
@@ -219,18 +198,16 @@ class XmppPanel(ChannelPanel):
         self.jid_input = _line('bot@jabber.example')
         self.password_input = _password_line()
         self.target_input = _line('user@jabber.example')
-        self.send_errors = QCheckBox(self.tr('Also send error reports'))
-        self.send_errors.setObjectName(f'{self.config_key}_send_error_msg')
         self.fields.addLayout(self.field('sender', self.tr('Address of the sender (JID)'), self.jid_input))
         self.fields.addLayout(self.field('password', self.tr('Password'), self.password_input))
         self.fields.addLayout(self.field('target', self.tr('Address of the recipient (JID)'), self.target_input))
-        self.fields.addWidget(self.send_errors)
+        self.add_error_reports_option()
 
     def show_settings(self, settings: dict) -> None:
         self.jid_input.setText(self.text_of(settings, 'sender'))
         self.password_input.setText(self.text_of(settings, 'password'))
         self.target_input.setText(self.text_of(settings, 'target'))
-        self.send_errors.setChecked(self.sends_error_reports(settings))
+        self.show_error_reports_option(settings)
 
     def settings(self) -> dict:
         return {
@@ -246,9 +223,56 @@ class XmppPanel(ChannelPanel):
     def fields_for_a_test(self) -> list[QWidget]:
         return [self.jid_input, self.password_input, self.target_input]
 
-    def test_worker(self) -> TestXmppWorker:
-        settings = self.settings()
-        return TestXmppWorker(settings['sender'], settings['password'], settings['target'])
+
+class LengthPanel(QWidget):
+    "How much the messages of all channels contain."
+
+    def __init__(self, config: ConfigHelper) -> None:
+        super().__init__()
+        self.config = config
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACE)
+        layout.addWidget(text_label(self.tr('How long the messages are, in all channels.'), 'help'))
+        self.complete_lists = QCheckBox(self.tr('Name every file'))
+        self.complete_lists.setObjectName('complete_lists_in_notifications')
+        layout.addLayout(
+            option(
+                self.complete_lists,
+                self.tr(
+                    'If this is off, a long list ends with "and 12 more", and each run sends one message. If it is on,'
+                    ' a first run can send many messages.'
+                ),
+            )
+        )
+        self.complete_texts = QCheckBox(self.tr('Always send whole texts'))
+        self.complete_texts.setObjectName('complete_texts_in_notifications')
+        layout.addLayout(
+            option(
+                self.complete_texts,
+                self.tr(
+                    'If this is off, the text of a post or page comes along only if it is the only news, and a long'
+                    ' text is cut.'
+                ),
+            )
+        )
+        buttons = FlowRow()
+        self.save_btn = button('length_save', self.tr('Save'), 'save', 'primary')
+        self.save_btn.clicked.connect(self._on_save)
+        buttons.add(self.save_btn)
+        layout.addWidget(buttons)
+        self.status = Message()
+        layout.addWidget(self.status)
+
+    def load(self) -> None:
+        self.status.clear()
+        self.complete_lists.setChecked(self.config.has_complete_lists_in_notifications())
+        self.complete_texts.setChecked(self.config.has_complete_texts_in_notifications())
+
+    def _on_save(self) -> None:
+        for checkbox in (self.complete_lists, self.complete_texts):
+            self.config.set_property(checkbox.objectName(), checkbox.isChecked())
+        self.status.show_text(self.tr('Saved. It applies from the next message on.'), 'success')
 
 
 class NotificationsPage(QWidget):
@@ -287,8 +311,9 @@ class NotificationsPage(QWidget):
             (self.tr('ntfy'), self.ntfy),
             (self.tr('XMPP'), self.xmpp),
         ]
+        self.length = LengthPanel(self.config)
         self.tabs = QStackedWidget()
-        for _name, panel in self._channels:
+        for panel in (*(panel for _name, panel in self._channels), self.length):
             scroll = PageScroll()
             scroll.widget().setMaximumWidth(WIDEST_FORM)
             scroll.content.addWidget(panel)
@@ -311,6 +336,9 @@ class NotificationsPage(QWidget):
             item.setText(f'{name}: {state}')
             icon = 'circle-check' if panel.is_on() else 'minus'
             item.setIcon(QIcon(themed_pixmap(icon, 'success' if panel.is_on() else 'muted', 2 * icon_size())))
+        length_item = self.channel_list.item(len(self._channels))
+        length_item.setText(self.tr('Length'))
+        length_item.setIcon(QIcon(themed_pixmap('sliders-horizontal', 'muted', 2 * icon_size())))
         self.channel_list.setIconSize(QSize(icon_size(), icon_size()))
         self.channel_list.setFixedWidth(
             self.channel_list.sizeHintForColumn(0) + 2 * self.channel_list.frameWidth() + SPACE
@@ -320,4 +348,5 @@ class NotificationsPage(QWidget):
         """Load current notification configuration."""
         for _name, panel in self._channels:
             panel.load()
+        self.length.load()
         self._show_which_channels_are_on()

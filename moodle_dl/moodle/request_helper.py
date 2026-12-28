@@ -340,11 +340,12 @@ class RequestHelper:
     def _check_response_code(response):
         # Normally Moodle answer with response 200
         if response.status_code != 200:
-            raise RequestRejectedError(
+            raise BadStatusError(
                 'An Unexpected Error happened on side of the Moodle System!'
                 + f' Status-Code: {str(response.status_code)}'
                 + f'\nHeader: {response.headers}'
-                + f'\nResponse: {response.text}'
+                + f'\nResponse: {response.text}',
+                response.status_code,
             )
 
     def _initial_parse(self, response, url: str, data: dict) -> object:
@@ -361,7 +362,7 @@ class RequestHelper:
         try:
             resp_json = replace_lone_surrogates(response.json())
         except ValueError:
-            raise RequestRejectedError('The Moodle Mobile API does not appear to be available at this time.') from None
+            raise NoWebServiceError('The Moodle Mobile API does not appear to be available at this time.') from None
         except Exception as error:
             raise RequestRejectedError(
                 'An Unexpected Error occurred while trying'
@@ -402,7 +403,8 @@ class RequestHelper:
             if error_code == 'invalidtoken':
                 raise RequestRejectedError(
                     'Your Moodle token has expired.'
-                    + ' To create a new one run "moodle-dl -nt -u USERNAME -pw PASSWORD" or "moodle-dl -nt -sso"'
+                    + ' To create a new one run "moodle-dl -nt -u USERNAME -pw PASSWORD" or "moodle-dl -nt -sso"',
+                    error_code,
                 )
 
             error_msg = (
@@ -452,6 +454,17 @@ class RequestRejectedError(Exception):
         "@param error_code: The error code of Moodle, empty if the answer has none"
         super().__init__(message)
         self.error_code = error_code
+
+
+class NoWebServiceError(RequestRejectedError):
+    "The answer is no JSON, so the web service for apps is switched off or blocked."
+
+
+class BadStatusError(RequestRejectedError):
+    def __init__(self, message: str, status: int):
+        "@param status: The HTTP status"
+        super().__init__(message)
+        self.status = status
 
 
 class RetryableRequestError(RequestRejectedError):

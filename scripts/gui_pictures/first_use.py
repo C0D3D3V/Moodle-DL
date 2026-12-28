@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 from gui_pictures import demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera
 from moodle_dl.gui import gui_settings
-from moodle_dl.gui.i18n import install_translators, set_language, size_text
+from moodle_dl.gui.i18n import install_translators, size_text
 from moodle_dl.gui.main_window import MainWindow
 from moodle_dl.gui.theme import install_theme
 from moodle_dl.gui.workers import AsyncWorker
@@ -32,8 +32,7 @@ def make_pictures(out: Path, home: Path, all_dark: bool, any_font: bool) -> list
         app.setFont(QFont(FONT, FONT_SIZE))
     elif not any_font:
         raise SystemExit(f'Install the font {FONT}. With another font, all pictures would change.')
-    set_language('en')
-    install_translators(app)
+    install_translators(app, 'en')
 
     workdir = home / 'Moodle'
     workdir.mkdir()

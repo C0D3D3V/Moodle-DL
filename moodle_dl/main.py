@@ -137,11 +137,9 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
         if sentry_connected:
             sentry_sdk.capture_exception(base_err)
 
-        short_error = str(base_err)
-        if not short_error or short_error.isspace():
-            short_error = traceback.format_exc(limit=1)
-
-        notify_about_error(notify_services, short_error)
+        # Nobody needs a message about a run that he stopped himself.
+        if not isinstance(base_err, KeyboardInterrupt):
+            notify_about_error(notify_services, base_err)
 
         raise base_err
 

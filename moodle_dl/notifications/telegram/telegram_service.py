@@ -1,55 +1,23 @@
 import logging
 
-from moodle_dl.downloader.task import Task
-from moodle_dl.notifications.notification_service import NotificationService
-from moodle_dl.notifications.telegram.telegram_formater import TelegramFormater as TF
+from moodle_dl.notifications.chat_formatter import utf16_length
+from moodle_dl.notifications.message import Message, Room
+from moodle_dl.notifications.remote_service import RemoteNotificationService
+from moodle_dl.notifications.telegram.telegram_formatter import TelegramFormatter
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
-from moodle_dl.types import Course
 
 
-class TelegramService(NotificationService):
+class TelegramService(RemoteNotificationService):
     CHANNEL = 'telegram'
     REQUIRED_KEYS = ('token', 'chat_id')
+    ROOM = Room(entries_in_few_courses=8, entries_in_many_courses=3, courses=8, files_per_problem=8, text_length=1500)
+    # Telegram counts without the tags, so this is never too much.
+    MAX_LENGTH = 4096
 
-    def _send_messages(self, messages: list[str]):
-        """
-        Sends an message
-        """
+    def write(self, message: Message) -> list[str]:
+        return TelegramFormatter().write(message, self.MAX_LENGTH, utf16_length, has_title=True)
+
+    def deliver(self, items: list[str]) -> None:
         logging.info('Sending Notification via Telegram...')
-
         telegram_shooter = TelegramShooter(self.channel_config['token'], self.channel_config['chat_id'])
-        self._send_each(telegram_shooter.send, messages)
-
-    def notify_about_changes_in_moodle(self, changes: list[Course]) -> None:
-        """
-        Sends out a notification about the downloaded changes.
-        @param changes: A list of changed courses with changed files.
-        """
-        if not self.is_configured():
-            return
-
-        messages = TF.create_full_moodle_diff_messages(changes)
-
-        self._send_messages(messages)
-
-    def notify_about_error(self, error_description: str):
-        """
-        Sends out an error message if configured to do so.
-        @param error_description: The error object.
-        """
-        if not self._sends_error_reports():
-            return
-        messages = TF.create_full_error_messages(error_description)
-
-        self._send_messages(messages)
-
-    def notify_about_failed_downloads(self, failed_downloads: list[Task]):
-        """
-        Sends out an message about failed download if configured to send out error messages.
-        @param failed_downloads: A list of failed Tasks.
-        """
-        if not self._sends_error_reports():
-            return
-        messages = TF.create_full_failed_downloads_messages(failed_downloads)
-
-        self._send_messages(messages)
+        self._send_each(telegram_shooter.send, items)

@@ -5,7 +5,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES, get_language, set_language
+from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns
 from moodle_dl.gui.widgets.forms import (
@@ -86,7 +86,12 @@ class SettingsPage(QWidget):
             display = self.tr('System default') if code == 'system' else label
             self.lang_combo.addItem(display, code)
         section.content.addLayout(
-            field('language', self.tr('Language of the program'), self.lang_combo, self.tr('Changes after a restart.'))
+            field(
+                'language',
+                self.tr('Language of the program and of notifications'),
+                self.lang_combo,
+                self.tr('The program changes after a restart, notifications at once.'),
+            )
         )
         return section
 
@@ -242,8 +247,7 @@ class SettingsPage(QWidget):
         self.download_path_input.setText(self.config.get_download_path())
         self.misc_path_input.setText(self.config.get_misc_files_path())
 
-        # Load current UI language
-        lang_index = self.lang_combo.findData(get_language())
+        lang_index = self.lang_combo.findData(self.config.get_language_choice())
         self.lang_combo.setCurrentIndex(lang_index if lang_index >= 0 else 0)
 
         # Flags of this session are not shown, otherwise saving would make them permanent.
@@ -299,11 +303,9 @@ class SettingsPage(QWidget):
 
     def _on_save(self) -> None:
         """Save all settings."""
-        # UI language (stored separately in Qt settings; applied on next start)
         selected_lang = self.lang_combo.currentData()
-        language_changed = selected_lang != get_language()
-        if language_changed:
-            set_language(selected_lang)
+        language_changed = selected_lang != self.config.get_language_choice()
+        self.config.set_property('language', selected_lang)
 
         # Save paths
         dl_path = self.download_path_input.text().strip()

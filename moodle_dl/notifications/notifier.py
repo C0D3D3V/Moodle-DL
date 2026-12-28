@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Callable
 
-from moodle_dl.censoring import censor
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
 from moodle_dl.notifications.notification_service import NotificationService
@@ -32,8 +31,8 @@ def notify_about_failed_downloads(services: list[NotificationService], failed_do
         _notify_each(services, lambda service: service.notify_about_failed_downloads(failed_downloads))
 
 
-def notify_about_error(services: list[NotificationService], error_description: str) -> None:
-    _notify_each(services, lambda service: service.notify_about_error(censor(error_description)))
+def notify_about_error(services: list[NotificationService], error: BaseException) -> None:
+    _notify_each(services, lambda service: service.notify_about_error(error))
 
 
 def _notify_each(

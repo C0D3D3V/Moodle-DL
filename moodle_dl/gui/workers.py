@@ -220,6 +220,8 @@ class DownloadWorker(AsyncWorker):
         self.changed_courses = changed_courses
         self.database = database
         self.download_service = None
+        # Without those that the user skipped
+        self.failed_tasks: list = []
         self._cancel_requested = False
 
     async def do_work(self) -> None:
@@ -240,13 +242,12 @@ class DownloadWorker(AsyncWorker):
 
             await self.download_service.real_run()
 
-            failed = []
-            for task in self.download_service.get_failed_tasks():
-                if task.status.skip_requested:
-                    continue
-                failed.append(f'{task.file.content_filename}: {task.status.get_error_text()}')
-
-            self.download_finished.emit(failed)
+            self.failed_tasks = [
+                task for task in self.download_service.get_failed_tasks() if not task.status.skip_requested
+            ]
+            self.download_finished.emit(
+                [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in self.failed_tasks]
+            )
         except (ConnectionError, ValueError, RuntimeError) as e:
             self.error_occurred.emit(censor(str(e)))
         except Exception as e:
@@ -263,117 +264,23 @@ class DownloadWorker(AsyncWorker):
                     task.status.skip_requested = True
 
 
-class TestTelegramWorker(AsyncWorker):
-    """Sends a test message via Telegram."""
+class TestMessageWorker(AsyncWorker):
+    """Sends a test message with settings that may not be saved yet."""
 
     test_successful = Signal()
     test_failed = Signal(str)
 
-    def __init__(self, token: str, chat_id: str) -> None:
+    def __init__(self, config: ConfigHelper, channel: str, settings: dict) -> None:
         super().__init__()
-        self.token = token
-        self.chat_id = chat_id
+        self.config = config
+        self.channel = channel
+        self.settings = settings
 
     async def do_work(self) -> None:
         try:
-            from moodle_dl.notifications.telegram.telegram_shooter import (
-                TelegramShooter,
-            )
+            from moodle_dl.notifications import send_test_message
 
-            shooter = TelegramShooter(self.token, self.chat_id)
-            shooter.send('Moodle-DL GUI: Test message')
-            self.test_successful.emit()
-        except Exception as e:
-            self.test_failed.emit(censor(str(e)))
-
-
-class TestDiscordWorker(AsyncWorker):
-    """Sends a test message via Discord."""
-
-    test_successful = Signal()
-    test_failed = Signal(str)
-
-    def __init__(self, webhook_urls: list) -> None:
-        super().__init__()
-        self.webhook_urls = webhook_urls
-
-    async def do_work(self) -> None:
-        try:
-            from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
-
-            for webhook_url in self.webhook_urls:
-                DiscordShooter(webhook_url).send_msg('Moodle-DL GUI: Test message')
-            self.test_successful.emit()
-        except Exception as e:
-            self.test_failed.emit(censor(str(e)))
-
-
-class TestMailWorker(AsyncWorker):
-    """Sends a test email via SMTP."""
-
-    test_successful = Signal()
-    test_failed = Signal(str)
-
-    def __init__(self, sender: str, host: str, port: int, username: str, password: str, target: str) -> None:
-        super().__init__()
-        self.sender = sender
-        self.host = host
-        self.port = port
-        self.username = username
-        self.password = password
-        self.target = target
-
-    async def do_work(self) -> None:
-        try:
-            from moodle_dl.notifications.mail.mail_shooter import MailShooter
-
-            shooter = MailShooter(self.sender, self.host, self.port, self.username, self.password)
-            shooter.send(self.target, 'Moodle-DL GUI: Test', '<p>This is a test message from Moodle-DL GUI.</p>', {})
-            self.test_successful.emit()
-        except Exception as e:
-            self.test_failed.emit(censor(str(e)))
-
-
-class TestNtfyWorker(AsyncWorker):
-    """Sends a test message via ntfy."""
-
-    test_successful = Signal()
-    test_failed = Signal(str)
-
-    def __init__(self, topic: str, server: str) -> None:
-        super().__init__()
-        self.topic = topic
-        self.server = server or None
-
-    async def do_work(self) -> None:
-        try:
-            from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
-
-            shooter = NtfyShooter(self.topic, self.server)
-            shooter.send('Moodle-DL GUI: Test', 'This is a test message from Moodle-DL GUI.')
-            self.test_successful.emit()
-        except Exception as e:
-            self.test_failed.emit(censor(str(e)))
-
-
-class TestXmppWorker(AsyncWorker):
-    """Sends a test message via XMPP."""
-
-    test_successful = Signal()
-    test_failed = Signal(str)
-
-    def __init__(self, jid: str, password: str, recipient: str) -> None:
-        super().__init__()
-        self.jid = jid
-        self.password = password
-        self.recipient = recipient
-
-    async def do_work(self) -> None:
-        try:
-            from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
-
-            shooter = XmppShooter(self.jid, self.password, self.recipient)
-            shooter.send('Moodle-DL GUI: Test message')
+            send_test_message(self.config, self.channel, self.settings)
             self.test_successful.emit()
         except Exception as e:
             self.test_failed.emit(censor(str(e)))
@@ -384,16 +291,19 @@ class NotifyWorker(AsyncWorker):
 
     notify_finished = Signal()
 
-    def __init__(self, config: ConfigHelper, database: object) -> None:
+    def __init__(self, config: ConfigHelper, database: object, failed_tasks: list) -> None:
         super().__init__()
         self.config = config
         self.database = database
+        self.failed_tasks = failed_tasks
 
     async def do_work(self) -> None:
         from moodle_dl.notifications import get_all_notify_services
-        from moodle_dl.notifications.notifier import notify_about_pending_changes
+        from moodle_dl.notifications.notifier import notify_about_failed_downloads, notify_about_pending_changes
 
-        notify_about_pending_changes(get_all_notify_services(self.config), self.database)
+        services = get_all_notify_services(self.config)
+        notify_about_pending_changes(services, self.database)
+        notify_about_failed_downloads(services, self.failed_tasks)
         self.notify_finished.emit()
 
 
