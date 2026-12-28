@@ -7,7 +7,6 @@ import re
 import socketserver
 import ssl
 import threading
-import time
 import warnings
 from collections import Counter
 from pathlib import Path
@@ -115,21 +114,25 @@ def test_a_redirected_web_service_call_does_not_take_the_token_along(workdir, fa
 
 
 class AnswersHeadWithContent(socketserver.StreamRequestHandler):
-    "Wrong, but it happens. The content arrives shortly after the headers."
+    "Wrong, but it happens. The content arrives at the worst moment, after the next request."
 
     content = b''
     disable_nagle_algorithm = True
 
     def handle(self):
+        late_content = b''
         while request := self.rfile.readline():
             while self.rfile.readline().strip():
                 pass
+            self.wfile.write(late_content)
             self.wfile.write(
                 b'HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nContent-Length: %d\r\n\r\n' % len(self.content)
             )
             if request.startswith(b'HEAD'):
-                time.sleep(0.001)
-            self.wfile.write(self.content)
+                late_content = self.content
+            else:
+                self.wfile.write(self.content)
+                late_content = b''
 
 
 def answer_with_the_file_before(monkeypatch, contents: dict[str, bytes]) -> list[str]:
@@ -291,6 +294,8 @@ def test_a_cookie_that_moodle_sets_for_one_file_is_not_sent_with_the_next(workdi
 @pytest.fixture
 def leaks(caplog):
     "Names every connection that was not closed. asyncio and aiohttp tell it when the object is deleted."
+    # What earlier tests left behind does not count.
+    gc.collect()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always', ResourceWarning)
 

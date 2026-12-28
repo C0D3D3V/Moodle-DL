@@ -9,6 +9,7 @@ from pathlib import Path
 
 import aiohttp
 import pytest
+from aiohttp.client_proto import ResponseHandler
 
 from moodle_dl.http_connections import HttpConnections
 from tests.conftest import make_opts
@@ -73,13 +74,20 @@ async def fetch(connections, url, method='POST', **options) -> bytes:
         return await response.read()
 
 
+async def wait_until(condition) -> None:
+    # Less than the 4 seconds after which an unused connection is closed anyway
+    async with asyncio.timeout(3):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
 async def always_ok(_server, _connection, _number):
     return OK
 
 
 def run_with(server, work, **options):
     async def run():
-        async with server.run(), connect(**options) as connections:
+        async with asyncio.timeout(20), server.run(), connect(**options) as connections:
             return await work(connections)
 
     return asyncio.run(run())
@@ -104,11 +112,7 @@ def test_requests_one_after_another_share_a_connection():
 
 
 def test_no_more_connections_than_requests_at_the_same_time():
-    async def answer(_server, _connection, _number):
-        await asyncio.sleep(0.002)
-        return OK
-
-    server = RawServer(answer)
+    server = RawServer(always_ok)
 
     async def work(connections):
         slots = asyncio.Semaphore(4)
@@ -128,7 +132,6 @@ def test_no_more_connections_than_requests_at_the_same_time():
 @pytest.mark.parametrize('method', ['POST', 'GET'])
 def test_a_request_on_connections_that_die_at_that_moment_is_sent_on_a_new_one(method):
     async def answer(_server, _connection, number):
-        await asyncio.sleep(0.05)
         return OK if number == 1 else None
 
     server = RawServer(answer)
@@ -161,13 +164,9 @@ def test_a_kept_connection_without_any_answer_is_given_up(monkeypatch):
 
 
 def test_a_slow_answer_on_a_new_connection_is_waited_for(monkeypatch):
-    monkeypatch.setattr(HttpConnections, 'MAX_SECONDS_FOR_ANSWER', 0.05)
-
-    async def slow_from_the_start(_server, _connection, _number):
-        await asyncio.sleep(0.3)
-        return OK
-
-    server = RawServer(slow_from_the_start)
+    # On a kept connection, every answer would be too slow.
+    monkeypatch.setattr(HttpConnections, 'MAX_SECONDS_FOR_ANSWER', 0)
+    server = RawServer(always_ok)
     assert run_with(server, lambda connections: fetch(connections, server.url)) == b'ok'
     assert len(server.requests) == 1
 
@@ -208,18 +207,29 @@ WRONG = b'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nWRONG'
 
 @pytest.mark.parametrize('method', ['POST', 'GET'])
 @pytest.mark.parametrize(
-    ('late_bytes', 'seconds'),
-    [(WRONG, 0), (WRONG, 0.02), (WRONG[:20], 0.02), (b'ok\r\n', 0.02), (b'<p>Warning</p>', 0.02), (b'H', 0.02)],
+    ('late_bytes', 'is_late'),
+    [(WRONG, False), (WRONG, True), (WRONG[:20], True), (b'ok\r\n', True), (b'<p>Warning</p>', True), (b'H', True)],
 )
-def test_bytes_after_an_answer_never_become_the_next_answer(method, late_bytes, seconds):
+def test_bytes_after_an_answer_never_become_the_next_answer(method, late_bytes, is_late, monkeypatch):
+    has_answer, has_late_bytes = asyncio.Event(), asyncio.Event()
+    data_received = ResponseHandler.data_received
+
+    def receive(protocol, data):
+        data_received(protocol, data)
+        if data == late_bytes:
+            has_late_bytes.set()
+
+    monkeypatch.setattr(ResponseHandler, 'data_received', receive)
+
     class TalkativeServer(RawServer):
         async def _handle(self, reader, writer):
             self.connections += 1
             with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
                 while await reader.readuntil(b'\r\n\r\n'):
-                    writer.write(OK if seconds else OK + late_bytes)
-                    if seconds:
-                        await asyncio.sleep(seconds)
+                    writer.write(OK if is_late else OK + late_bytes)
+                    if is_late:
+                        await has_answer.wait()
+                        has_answer.clear()
                         writer.write(late_bytes)
             writer.close()
 
@@ -229,18 +239,22 @@ def test_bytes_after_an_answer_never_become_the_next_answer(method, late_bytes, 
         contents = []
         for _ in range(3):
             contents.append(await fetch(connections, server.url, method))
-            await asyncio.sleep(2 * seconds)
+            if is_late:
+                has_answer.set()
+                await has_late_bytes.wait()
+                has_late_bytes.clear()
         return contents
 
     assert run_with(server, work) == [b'ok'] * 3
 
 
 class TwiceAnsweringServer(threading.Thread):
-    "Sends a second complete answer shortly after each answer, also while the program is busy."
+    "Sends a second complete answer after each answer, when it is told to."
 
-    def __init__(self, seconds: float):
+    def __init__(self):
         super().__init__(daemon=True)
-        self._seconds = seconds
+        self._may_send = threading.Event()
+        self._has_sent = threading.Event()
         self._listener = socket.create_server(('127.0.0.1', 0))
         self.url = f'http://127.0.0.1:{self._listener.getsockname()[1]}/'
         self.connections = 0
@@ -259,29 +273,39 @@ class TwiceAnsweringServer(threading.Thread):
                 while requests.readline().strip():
                     pass
                 connection.sendall(OK)
-                time.sleep(self._seconds)
+                if not self._may_send.wait(10):
+                    return
+                self._may_send.clear()
                 connection.sendall(WRONG)
+                self._has_sent.set()
+
+    def send_second_answer(self) -> None:
+        "Afterwards it is in the socket of the client. Blocks its event loop, like a write to the database."
+        self._may_send.set()
+        assert self._has_sent.wait(10)
+        self._has_sent.clear()
+        # No event tells it: Windows does not show what a socket has received, and asyncio must not run here.
+        time.sleep(0.01)
 
     def close(self):
         self._listener.close()
 
 
 def test_bytes_that_arrive_while_the_program_is_busy_never_become_the_next_answer():
-    server = TwiceAnsweringServer(0.001)
+    server = TwiceAnsweringServer()
     server.start()
 
     async def run():
         contents = []
         async with connect() as connections:
-            for _ in range(100):
+            for _ in range(30):
                 contents.append(await fetch(connections, server.url, 'GET'))
-                # Like a write to the database
-                time.sleep(0.005)  # noqa: ASYNC251
+                server.send_second_answer()
         return contents
 
     try:
-        assert asyncio.run(run()) == [b'ok'] * 100
-        assert server.connections <= 100
+        assert asyncio.run(run()) == [b'ok'] * 30
+        assert server.connections <= 30
     finally:
         server.close()
 
@@ -354,7 +378,6 @@ def test_a_session_uses_no_kept_connection_after_one_broke():
 
     async def answer(_server, connection, number):
         asked.append(connection)
-        await asyncio.sleep(0.02)
         return OK if number == 1 and connection != 3 else None
 
     server = RawServer(answer)
@@ -470,8 +493,7 @@ def test_an_unused_connection_is_closed_soon(monkeypatch):
 
     async def work(connections):
         await fetch(connections, server.url)
-        await asyncio.sleep(0.5)
-        assert server.open_connections == 0
+        await wait_until(lambda: server.open_connections == 0)
         await fetch(connections, server.url)
 
     run_with(server, work)
@@ -486,8 +508,7 @@ def test_all_connections_are_closed_at_the_end():
             async with connect() as connections:
                 await fetch(connections, server.url)
                 assert server.open_connections == 1
-            await asyncio.sleep(0.05)
-            assert server.open_connections == 0
+            await wait_until(lambda: server.open_connections == 0)
             with pytest.raises(aiohttp.ClientConnectionError):
                 await fetch(connections, server.url)
             # A second run, for example another scan, opens them again.
@@ -510,19 +531,23 @@ def test_a_task_that_already_cleans_up_is_not_cancelled_again():
     async def run():
         async with server.run():
             async with connect() as connections:
+                started, cleans_up, may_finish = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
                 async def work():
                     async with connections.open_session():
                         try:
+                            started.set()
                             await asyncio.sleep(30)
                         finally:
-                            await asyncio.sleep(0.05)
+                            cleans_up.set()
+                            await may_finish.wait()
                             cleaned_up.append(True)
 
                 task = asyncio.create_task(work())
-                await asyncio.sleep(0.01)
+                await started.wait()
                 task.cancel()
-                await asyncio.sleep(0.01)
+                await cleans_up.wait()
+                may_finish.set()
             assert cleaned_up == [True]
 
     asyncio.run(run())
