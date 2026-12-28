@@ -14,7 +14,7 @@ from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, set_kind
+from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
 from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import button, text_label
@@ -76,7 +76,7 @@ class DownloadPage(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
+        layout.setContentsMargins(SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_BESIDE_A_PAGE, SPACE_LARGE)
         layout.setSpacing(SPACE)
         header = QHBoxLayout()
         header.addWidget(text_label(self.tr('Download'), 'title'), 1)
@@ -173,10 +173,10 @@ class DownloadPage(QWidget):
             # Without a button the panel keeps the focus, so that the keyboard goes on from here.
             (buttons[-1] if buttons else self.panel).setFocus()
 
-    def _name_scan_button(self, text: str, is_next_step: bool) -> None:
-        self.scan_btn.setText(text)
+    def _offer_scan(self, is_first: bool, is_next_step: bool) -> None:
+        self.scan_btn.setText(self.tr('Scan Moodle') if is_first else self.tr('Scan again'))
         set_kind(self.scan_btn, 'primary' if is_next_step else '')
-        set_icon(self.scan_btn, 'search', 'on_accent' if is_next_step else 'ink')
+        set_icon(self.scan_btn, 'search' if is_first else 'refresh-cw', 'on_accent' if is_next_step else 'ink')
 
     def _show_idle(self) -> None:
         self.panel.show_state(
@@ -193,7 +193,7 @@ class DownloadPage(QWidget):
         )
         self._show_list(False)
         self.progress_bar.hide()
-        self._name_scan_button(self.tr('Scan Moodle'), is_next_step=True)
+        self._offer_scan(is_first=True, is_next_step=True)
         self._show_buttons(self.scan_btn)
 
     def _show_scanning(self) -> None:
@@ -251,7 +251,7 @@ class DownloadPage(QWidget):
         )
         self._show_list(False)
         self.progress_bar.hide()
-        self._name_scan_button(self.tr('Scan again'), is_next_step=True)
+        self._offer_scan(is_first=False, is_next_step=True)
         self._show_buttons(self.scan_btn)
         self._report_state(error_msg)
 
@@ -271,7 +271,7 @@ class DownloadPage(QWidget):
             )
             self.empty_state.show_reason(
                 'circle-check',
-                'success',
+                'accent',
                 self.tr('Nothing to do'),
                 self.tr(
                     'Do you miss something? Under Courses you choose the courses and what is downloaded from them.'
@@ -289,7 +289,11 @@ class DownloadPage(QWidget):
             )
         else:
             size = size_text(sum(usable_size(file.content_filesize) for file in remaining))
-            details = self.tr('{} in total.').format(size)
+            number_of_courses = len(self._preview_model.get_remaining_courses())
+            if number_of_courses == 1:
+                details = self.tr('{} in 1 course.').format(size)
+            else:
+                details = self.tr('{} in {} courses.').format(size, number_of_courses)
             if skipped:
                 details += ' ' + self._count(
                     skipped, self.tr('1 more file is always skipped.'), self.tr('{} more files are always skipped.')
@@ -297,7 +301,7 @@ class DownloadPage(QWidget):
             headline = self._count(len(remaining), self.tr('1 file to download'), self.tr('{} files to download'))
             self.panel.show_state('download', 'accent', headline, details)
         self._show_list(self._preview_model.rowCount() > 0)
-        self._name_scan_button(self.tr('Scan again'), is_next_step=not remaining)
+        self._offer_scan(is_first=False, is_next_step=False)
         self._show_buttons(*([self.scan_btn, self.start_btn] if remaining else [self.scan_btn]))
         self._show_ticks()
         if not remaining:
@@ -479,8 +483,12 @@ class DownloadPage(QWidget):
     def _show_failed_files(self, failed: list[str]) -> None:
         tell(
             self,
-            self.tr('Some files could not be downloaded'),
-            self.tr('Scan again to try them once more.'),
+            self._count(
+                len(failed), self.tr('1 file could not be downloaded'), self.tr('{} files could not be downloaded')
+            ),
+            self.tr('Scan again to try it once more.')
+            if len(failed) == 1
+            else self.tr('Scan again to try them once more.'),
             details='\n\n'.join(failed),
         )
 
@@ -489,9 +497,7 @@ class DownloadPage(QWidget):
         self._phase = Phase.DONE
         self.unsetCursor()
         self._show_result()
-        self._name_scan_button(
-            self.tr('Scan again'), is_next_step=self.panel.progress_bar.property('kind') != 'success'
-        )
+        self._offer_scan(is_first=False, is_next_step=self.panel.progress_bar.property('kind') != 'success')
         self._show_buttons(self.scan_btn)
 
     def _on_download_error(self, error_msg: str) -> None:
@@ -502,7 +508,7 @@ class DownloadPage(QWidget):
         self._task_model.end_run()
         self.panel.show_state('circle-alert', 'error', self.tr('The download stopped with an error'), error_msg)
         self.progress_bar.hide()
-        self._name_scan_button(self.tr('Scan again'), is_next_step=True)
+        self._offer_scan(is_first=False, is_next_step=True)
         self._show_buttons(self.scan_btn)
         self._report_state(error_msg)
 
@@ -662,6 +668,7 @@ class DownloadPage(QWidget):
             self.tr('Cancel all downloads?'),
             self.tr('Files that are done stay. The next scan finds the others again.'),
             action=self.tr('Cancel all'),
+            icon='x',
             keep=self.tr('Keep downloading'),
             is_dangerous=True,
         ):

@@ -315,13 +315,13 @@ def test_failed_file_is_listed_with_its_reason(page, qtbot, fake_moodle, monkeyp
     fake_moodle.file_errors['10/mod_resource/content/1/sheet.pdf'] = file_error('nopermissions', 'No permission')
 
     page.start_btn.click()
-    wait_for(qtbot, page, 'Finished, but some files could not be downloaded')
+    wait_for(qtbot, page, 'Finished, 1 of 2 files not downloaded')
     qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
 
     shot(page.window(), 'download-one-failed')
     assert states_of_the_files(page) == {'intro.pdf': 'Done', 'sheet.pdf': 'Failed'}
     ((title, details),) = told
-    assert title == 'Some files could not be downloaded'
+    assert title == '1 file could not be downloaded'
     assert details.startswith('sheet.pdf: ')
     assert 'No permission' in details
 
@@ -615,7 +615,7 @@ def answer_about_a_full_scan(monkeypatch):
     "What the page asked before a full scan. The user agrees."
     questions = []
 
-    def agree(_parent, title, text, action, keep):
+    def agree(_parent, title, text, action, keep, icon):
         questions.append(text)
         return True
 
@@ -808,7 +808,7 @@ def test_question_before_a_full_scan_says_what_it_reads(
     window_with_courses.download_page.full_scan_btn.click()
 
     (question,) = answer_about_a_full_scan
-    assert question.startswith('A normal scan asks only for new forum posts and calendar events.')
+    assert question.startswith('This reads all old forum posts and calendar events again')
     assert 'also submissions and lessons, is read as in every scan.' in question
     assert question.split('\n\n')[-1].count(expected) == 1
     assert extents == [True]
@@ -816,7 +816,9 @@ def test_question_before_a_full_scan_says_what_it_reads(
 
 def test_no_full_scan_without_forums_and_calendars(window_with_courses, extents, monkeypatch):
     texts = []
-    monkeypatch.setattr('moodle_dl.gui.dialogs.full_scan.tell', lambda _parent, _title, text: texts.append(text))
+    monkeypatch.setattr(
+        'moodle_dl.gui.dialogs.full_scan.tell', lambda _parent, _title, text, is_warning: texts.append(text)
+    )
     window_with_courses.config.set_property('download_forums', False)
 
     window_with_courses.download_page.full_scan_btn.click()
@@ -919,7 +921,7 @@ def test_problems_stand_first_once_the_run_is_over(qtbot):
     assert [model.file_row(row).name for row in range(4)] == ['2.pdf', '3.pdf', '0.pdf', '1.pdf']
     assert table.currentIndex().row() == 3
     assert model.describe_result(False, False)[2:] == (
-        'Finished, but some files could not be downloaded',
+        'Finished, 2 of 4 files not downloaded',
         '2 downloaded. 1 failed. 1 not available on Moodle or too large. Scan again to try them once more.',
     )
 

@@ -1,7 +1,7 @@
 """Building blocks of the pages: headings, fields with a label above them, options with an explanation."""
 
-from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtCore import QEvent, QObject, QRect, Qt
+from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
     QButtonGroup,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QRadioButton,
     QSizePolicy,
@@ -22,10 +23,9 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.gui.accessibility import show_full_text
-from moodle_dl.gui.icon_loader import set_icon, set_label_icon
+from moodle_dl.gui.icon_loader import button_icon_size, set_icon, set_label_icon
 from moodle_dl.gui.theme import (
     FONT_FACTORS,
-    ICON_IN_A_CARD,
     SPACE,
     SPACE_MEDIUM,
     SPACE_SMALL,
@@ -37,8 +37,12 @@ from moodle_dl.gui.theme import (
     set_kind,
     tick_size,
 )
-from moodle_dl.gui.widgets.adaptive import TextLabel
+from moodle_dl.gui.widgets.adaptive import LabelBesideAnIcon, TextLabel
 from moodle_dl.gui.widgets.info import Explanation, InfoButton
+from moodle_dl.gui.widgets.painting import paint_icon
+
+# Fusion leaves it between the icon and the text.
+GAP_BEHIND_A_RADIO_ICON = 4
 
 
 def option_indent() -> int:
@@ -54,11 +58,13 @@ def text_label(text: str, kind: str = '') -> TextLabel:
     return label
 
 
-def button(name: str, text: str, icon: str = '', kind: str = '') -> QPushButton:
+def button(name: str, text: str, icon: str = '', kind: str = '', is_large: bool = False) -> QPushButton:
     "`name` is the object name, so that tests and agents find the button. `kind` is primary, danger, flat or empty."
     push_button = QPushButton(text)
     push_button.setObjectName(name)
     push_button.setAutoDefault(False)
+    if is_large:
+        push_button.setProperty('scale', 'large')
     if kind:
         set_kind(push_button, kind)
     if icon:
@@ -78,7 +84,8 @@ def label_with_info(text: str, kind: str, subject: str, more: str) -> QVBoxLayou
     layout.setSpacing(SPACE_SMALL)
     explanation = Explanation(more)
     info_button = InfoButton(text, subject, explanation)
-    label = text_label(text, kind)
+    label = LabelBesideAnIcon(text)
+    set_kind(label, kind)
     # The icon stands in the middle of the first line.
     first_line = QFontMetrics(scaled_font(FONT_FACTORS.get(kind, 1), bold=True)).height()
     label.setContentsMargins(0, max(0, (info_button.height() - first_line) // 2), 0, 0)
@@ -137,10 +144,11 @@ def lines_field(example: str) -> QTextEdit:
     return lines
 
 
-def option(widget: QAbstractButton, explanation: str, more: str = '') -> QVBoxLayout:
+def option(widget: QAbstractButton, explanation: str, more: str = '', icon_width: int = 0) -> QVBoxLayout:
     """
     A check box or radio button with one short sentence below it. `more` is opened with an icon behind the name of the
     option, so nothing that has a consequence may stand only there. The option already needs its object name then.
+    Between the tick and the name can be an icon of the width `icon_width`.
     """
     layout = QVBoxLayout()
     layout.setSpacing(0)
@@ -155,7 +163,7 @@ def option(widget: QAbstractButton, explanation: str, more: str = '') -> QVBoxLa
     else:
         layout.addWidget(widget)
     text = text_label(explanation, 'help')
-    text.setContentsMargins(option_indent(), 0, 0, 0)
+    text.setContentsMargins(option_indent() + icon_width, 0, 0, 0)
     widget.setAccessibleDescription(explanation)
     layout.addWidget(text)
     if more:
@@ -188,12 +196,23 @@ class Section(QGroupBox):
         if icon:
             icon_label = QLabel()
             set_label_icon(icon_label, icon, icon_role, icon_size())
+            # In the middle of the first line of the heading.
+            line_height = QFontMetrics(scaled_font(FONT_FACTORS['heading'], bold=True)).height()
+            icon_label.setFixedHeight(max(line_height, icon_size()))
             heading.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
         heading.addWidget(text_label(title, 'heading'), 1)
         self.content.addLayout(heading)
 
     def title(self) -> str:
         return self._title
+
+
+def add_sections(layout: QVBoxLayout, *sections: Section) -> None:
+    "With a line between them."
+    for number, section in enumerate(sections):
+        if number:
+            layout.addWidget(separator())
+        layout.addWidget(section)
 
 
 class ChoiceGroup(QButtonGroup):
@@ -217,11 +236,11 @@ class ChoiceCard(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(SPACE, SPACE_SMALL, SPACE, SPACE_SMALL)
         self.radio = QRadioButton(name)
-        layout.addLayout(option(self.radio, explanation), 1)
+        set_icon(self.radio, icon, 'accent', color_role_when_checked='accent')
+        layout.addLayout(
+            option(self.radio, explanation, icon_width=button_icon_size().width() + GAP_BEHIND_A_RADIO_ICON), 1
+        )
         self.radio.setAccessibleDescription(f'{question} {explanation}')
-        icon_label = QLabel()
-        set_label_icon(icon_label, icon, 'accent', icon_size(ICON_IN_A_CARD))
-        layout.addWidget(icon_label)
         self.set_chosen(False)
 
     def set_chosen(self, is_chosen: bool) -> None:
@@ -230,6 +249,21 @@ class ChoiceCard(QFrame):
     def mousePressEvent(self, _event) -> None:
         self.radio.setChecked(True)
         self.radio.setFocus()
+
+
+class SearchField(QLineEdit):
+    "With a magnifier. An action of QLineEdit would have an icon that does not grow with the font."
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTextMargins(icon_size() + SPACE_SMALL, 0, 0, 0)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        icon_area = QRect(SPACE_MEDIUM + 2, 0, icon_size(), self.height())
+        painter = QPainter(self)
+        paint_icon(painter, icon_area, self, 'search', 'muted', icon_size())
+        painter.end()
 
 
 class ElidedCheckBox(QCheckBox):

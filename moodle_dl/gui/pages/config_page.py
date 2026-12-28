@@ -5,8 +5,8 @@ from PySide6.QtGui import QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
-    QLineEdit,
     QRadioButton,
+    QStackedWidget,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -15,17 +15,22 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import tell
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_SMALL, WIDEST_FORM, set_kind
+from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM, set_kind
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.course_row import CourseRow
+from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.forms import (
     ChoiceGroup,
+    SearchField,
     Section,
+    add_sections,
     button,
+    label_with_info,
     option,
     option_indent,
     text_label,
 )
+from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.row_keys import RowKeys
@@ -59,7 +64,7 @@ class ConfigPage(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE)
+        layout.setContentsMargins(SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_BESIDE_A_PAGE, SPACE)
         layout.setSpacing(SPACE)
         header = QHBoxLayout()
         header.addWidget(text_label(self.tr('Courses'), 'title'), 1)
@@ -83,6 +88,16 @@ class ConfigPage(QWidget):
         layout.addWidget(self.save_bar)
 
     def _build_course_tab(self) -> QWidget:
+        self.no_courses = EmptyState(is_card=False)
+        self.fetch_again_btn = button('load_courses_again', self.tr('Load courses again'), 'refresh-cw', 'primary')
+        self.fetch_again_btn.clicked.connect(self._on_fetch_courses)
+        self.no_courses.add_button(self.fetch_again_btn)
+        self.course_views = QStackedWidget()
+        self.course_views.addWidget(self.no_courses)
+        self.course_views.addWidget(self._build_course_choice())
+        return self.course_views
+
+    def _build_course_choice(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setContentsMargins(0, SPACE, 0, 0)
@@ -91,7 +106,7 @@ class ConfigPage(QWidget):
         self.courses_status = Message()
         layout.addWidget(self.courses_status)
 
-        self.course_filter_input = QLineEdit()
+        self.course_filter_input = SearchField()
         self.course_filter_input.setObjectName('course_filter')
         self.course_filter_input.setPlaceholderText(self.tr('Find a course'))
         self.course_filter_input.setAccessibleName(self.tr('Find a course'))
@@ -111,7 +126,7 @@ class ConfigPage(QWidget):
         self.no_match = text_label(self.tr('No course has these letters in its name.'), 'help')
         self.no_match.hide()
         layout.addWidget(self.no_match)
-        self.course_scroll = PageScroll(margins=(SPACE, SPACE_SMALL, SPACE, SPACE_SMALL))
+        self.course_scroll = PageScroll(margins=(1, 1, 1, 1))
         set_kind(self.course_scroll, 'card')
         self.course_scroll.setObjectName('course_list')
         self.course_scroll.setAccessibleName(self.tr('Courses'))
@@ -129,7 +144,7 @@ class ConfigPage(QWidget):
         self._mode_group.addButton(self.radio_whitelist)
         self._mode_group.addButton(self.radio_blacklist)
         self.radio_whitelist.setChecked(True)
-        question = self.tr('When a new course appears in Moodle:')
+        question = self.tr('When a new course appears in Moodle')
         layout.addWidget(text_label(question, 'label'))
         answers = FlowRow()
         for radio in (self.radio_whitelist, self.radio_blacklist):
@@ -164,7 +179,10 @@ class ConfigPage(QWidget):
                 self.tr('What the descriptions link to, and the pictures and files of Moodle inside.'),
             ),
             (self.opt_books, self.tr('Book pages as HTML.')),
-            (self.opt_linked_files, self.tr('Files on other websites that a course links to.')),
+            (
+                self.opt_linked_files,
+                self.tr('Files and videos on other websites that a course links to. Can be large.'),
+            ),
             (self.opt_cookie_files, self.tr('Files that open only in a logged in browser.')),
             (self.opt_calendars, self.tr('Dates of the course calendar.')),
         ]
@@ -180,25 +198,25 @@ class ConfigPage(QWidget):
         self.options_scroll.widget().setMaximumWidth(WIDEST_FORM)
         content = self.options_scroll.content
         content.addWidget(text_label(self.tr('This applies to all courses.'), 'help'))
-        for title, options in ((self.tr('Course material'), material), (self.tr('Activities'), activities)):
-            section = Section(title)
+        sections = [Section(self.tr('Course material')), Section(self.tr('Activities'))]
+        for section, options in zip(sections, (material, activities), strict=True):
             section.content.addWidget(Columns([option(checkbox, text) for checkbox, text in options]))
-            content.addWidget(section)
-        content.addWidget(self._build_view_after_change_options())
-        content.addWidget(self._build_view_once_options())
+        add_sections(content, *sections, self._build_view_logging_options())
         content.addStretch()
         layout.addWidget(self.options_scroll)
         return tab
 
-    def _build_view_after_change_options(self) -> Section:
+    def _build_view_logging_options(self) -> Section:
         section = Section(
-            self.tr(
-                'Teachers see a view, and the activity may count as completed'
-                ' (logged again only after the activity changed)'
-            ),
-            'eye',
-            SEEN_BY_TEACHERS,
+            self.tr('Teachers see a view, and the activity may count as completed'), 'eye', SEEN_BY_TEACHERS
         )
+        self._add_view_after_change_options(section)
+        section.content.addSpacing(SPACE)
+        self._add_view_once_options(section)
+        return section
+
+    def _add_view_after_change_options(self, section: Section) -> None:
+        section.content.addWidget(text_label(self.tr('Logged again only after the activity changed'), 'label'))
         self.opt_submissions = _option('download_submissions', self.tr('Submissions'))
         self.opt_lessons = _option('download_lessons', self.tr('Lessons'))
         self.opt_all_lesson_pages = _option('download_all_lesson_pages', self.tr('Also pages you have not reached yet'))
@@ -206,32 +224,28 @@ class ConfigPage(QWidget):
         self.opt_lessons.toggled.connect(self.opt_all_lesson_pages.setEnabled)
         all_pages = option(
             self.opt_all_lesson_pages,
-            self.tr(
-                'Example: you started a lesson with 10 pages and stopped at page 4. Without this option, only the'
-                ' pages you have reached are saved, and the others follow as you go on. With it, the whole lesson is'
-                ' saved. Teachers then also see views of pages you never opened, and these pages can give away answers'
-                ' to questions you have not worked on yet. Lessons you never started are not saved either way.'
+            self.tr('Teachers also see views of pages you never opened. These pages can give away answers.'),
+            more=self.tr(
+                'Example: a lesson has 10 pages and you stopped at page 4. Without this option, pages 1 to 4 are saved,'
+                ' and the others follow as you go on. With it, all 10 are saved, and teachers see views of pages 5 to'
+                ' 10. Lessons you never started are not saved either way.'
             ),
         )
         all_pages.setContentsMargins(option_indent(), 0, 0, 0)
         section.content.addLayout(option(self.opt_submissions, self.tr('Your assignment submissions.')))
         section.content.addLayout(option(self.opt_lessons, self.tr('The lesson pages you have reached.')))
         section.content.addLayout(all_pages)
-        return section
 
-    def _build_view_once_options(self) -> Section:
-        section = Section(
-            self.tr('Teachers see a view, and the activity may count as completed (page opened once per activity)'),
-            'eye',
-            SEEN_BY_TEACHERS,
-        )
-        section.content.addWidget(
-            text_label(
+    def _add_view_once_options(self, section: Section) -> None:
+        section.content.addLayout(
+            label_with_info(
+                self.tr('The page is opened once per activity'),
+                'label',
+                'view_logging_videos',
                 self.tr(
                     'Moodle offers these videos only through the page of the activity. Opening it is logged as if'
                     ' you had looked at the activity yourself.'
                 ),
-                'help',
             )
         )
         self.opt_view_logging_mods = {
@@ -242,7 +256,6 @@ class ConfigPage(QWidget):
         for mod, checkbox in self.opt_view_logging_mods.items():
             checkbox.setObjectName(view_logging_option(mod))
             section.content.addWidget(checkbox)
-        return section
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""
@@ -252,6 +265,7 @@ class ConfigPage(QWidget):
     def on_show(self) -> None:
         """Called when this page becomes visible."""
         self.save_bar.message.clear()
+        close_explanations(self)
         self._load_current_options()
         if not self._courses_loaded:
             self._on_fetch_courses()
@@ -278,11 +292,30 @@ class ConfigPage(QWidget):
         except (ValueError, ConfigHelper.NoConfigError):
             pass
 
+    def _show_no_courses(self, icon: str, color_role: str, title: str, text: str, is_loading: bool = False) -> None:
+        had_focus = self.fetch_again_btn.hasFocus()
+        self.course_views.setCurrentWidget(self.no_courses)
+        self.no_courses.show_reason(icon, color_role, title, text, is_loading)
+        self.no_courses.announce_reason()
+        is_error = color_role == 'error'
+        self.fetch_again_btn.setVisible(is_error)
+        # One of two equal buttons is enough.
+        self.fetch_btn.setHidden(is_error)
+        if had_focus and is_loading:
+            self.tabs.tabBar().setFocus()
+
+    def _show_course_choice(self) -> None:
+        self.course_views.setCurrentIndex(1)
+        self.fetch_btn.show()
+
     def _on_fetch_courses(self) -> None:
         """Fetch the course list from Moodle."""
         self.fetch_btn.setEnabled(False)
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
-        self.courses_status.show_text(self.tr('Your courses are loading...'), 'info')
+        if self._course_rows:
+            self.courses_status.show_text(self.tr('Your courses are loading...'), 'info')
+        else:
+            self._show_no_courses('loader-circle', 'accent', self.tr('Your courses are loading...'), '', True)
 
         self._workers.start(
             FetchCoursesWorker(self.config, self.opts),
@@ -294,11 +327,17 @@ class ConfigPage(QWidget):
         self.fetch_btn.setEnabled(True)
         self.unsetCursor()
         self._courses_loaded = True
-        if courses:
-            self.courses_status.clear()
-        else:
-            self.courses_status.show_text(self.tr('Moodle lists no course for you.'), 'info')
+        self.courses_status.clear()
         self._remove_courses()
+        if courses:
+            self._show_course_choice()
+        else:
+            self._show_no_courses(
+                'graduation-cap',
+                'accent',
+                self.tr('Moodle lists no course for you'),
+                self.tr('Courses appear here as soon as you are enrolled in them.'),
+            )
         self._can_choose_courses(bool(courses))
 
         # Detect whitelist vs blacklist mode
@@ -357,12 +396,12 @@ class ConfigPage(QWidget):
         """Handle course fetch error."""
         self.fetch_btn.setEnabled(True)
         self.unsetCursor()
-        self.courses_status.show_text(
-            self.tr('Your courses could not be loaded: {}\nLoad them again, or log out and log in again.').format(
-                error_msg
-            ),
-            'error',
-        )
+        title = self.tr('Your courses could not be loaded')
+        advice = self.tr('Load them again, or log out and log in again.')
+        if self._course_rows:
+            self.courses_status.show_text(f'{title}: {error_msg}\n{advice}', 'error')
+        else:
+            self._show_no_courses('circle-alert', 'error', title, f'{error_msg}\n{advice}')
         logging.error('Failed to fetch courses: %s', error_msg)
 
     def _on_filter_changed(self, text: str) -> None:
@@ -440,7 +479,12 @@ class ConfigPage(QWidget):
         else:
             if not ticked:
                 self.tabs.setCurrentIndex(0)
-                tell(self, self.tr('No course is ticked'), self.tr('Tick at least one course, then save again.'))
+                tell(
+                    self,
+                    self.tr('No course is ticked'),
+                    self.tr('Tick at least one course, then save again.'),
+                    is_warning=False,
+                )
                 return False
             self.config.set_property('download_course_ids', ticked)
             self.config.remove_property('dont_download_course_ids')

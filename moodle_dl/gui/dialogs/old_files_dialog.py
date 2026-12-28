@@ -50,6 +50,7 @@ class OldFilesDialog(StoredFilesDialog):
             self.tr('Ticked files: {}. They are deleted from your disk. You cannot undo this.').format(len(files)),
             action=self.tr('Delete files'),
             keep=self.tr('Cancel'),
+            icon='trash-2',
             is_dangerous=True,
         ):
             return False

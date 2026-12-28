@@ -300,7 +300,8 @@ class TaskTableModel(FileTableModel):
             details.append(self.tr('Scan again to try them once more.'))
         if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
             icon, color_role = 'triangle-alert', 'warning'
-            headline = self.tr('Finished, but some files could not be downloaded')
+            missing = counts[Outcome.FAILED] + counts[Outcome.NOT_AVAILABLE]
+            headline = self.tr('Finished, {} of {} files not downloaded').format(missing, counts.total())
         elif counts[Outcome.SKIPPED]:
             icon, color_role = 'circle-check', 'success'
             headline = self.tr('Finished, without the files that you skipped')

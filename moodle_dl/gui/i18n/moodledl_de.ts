@@ -11,12 +11,20 @@
 <context>
     <name>ChannelList</name>
     <message>
+        <source>not set up</source>
+        <translation>nicht eingerichtet</translation>
+    </message>
+    <message>
         <source>On</source>
         <translation>An</translation>
     </message>
     <message>
         <source>Off</source>
         <translation>Aus</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>Pausiert</translation>
     </message>
 </context>
 <context>
@@ -26,32 +34,96 @@
         <translation>Test senden</translation>
     </message>
     <message>
-        <source>Turn off</source>
-        <translation>Ausschalten</translation>
-    </message>
-    <message>
         <source>Save</source>
         <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pausieren</translation>
+    </message>
+    <message>
+        <source>Delete data...</source>
+        <translation>Daten löschen...</translation>
+    </message>
+    <message>
+        <source>Asks before it deletes.</source>
+        <translation>Fragt vor dem Löschen nach.</translation>
+    </message>
+    <message>
+        <source>Turn on</source>
+        <translation>Einschalten</translation>
+    </message>
+    <message>
+        <source>Starts the messages again.</source>
+        <translation>Startet die Nachrichten wieder.</translation>
+    </message>
+    <message>
+        <source>Stops the messages. What you filled in stays.</source>
+        <translation>Stoppt die Nachrichten. Was du ausgefüllt hast, bleibt.</translation>
+    </message>
+    <message>
+        <source>{} is paused. It sends no messages and no error reports. What you filled in stays.</source>
+        <translation>{} ist pausiert. Es sendet keine Nachrichten und keine Fehlerberichte. Was du ausgefüllt hast, bleibt.</translation>
+    </message>
+    <message>
+        <source>The password is saved as plain text in config.json. Use an account that you need for nothing else.</source>
+        <translation>Das Passwort steht im Klartext in config.json. Nimm ein Konto, das du sonst nicht brauchst.</translation>
     </message>
     <message>
         <source>Also send error reports</source>
         <translation>Auch Fehlerberichte senden</translation>
     </message>
     <message>
-        <source>Files that could not be downloaded, and errors that stop a run, with the reason and what you can do.</source>
-        <translation>Dateien, die nicht heruntergeladen werden konnten, und Fehler, die einen Lauf beenden, mit dem Grund und dem, was du tun kannst.</translation>
+        <source>Failed files, and errors that stop a run.</source>
+        <translation>Fehlgeschlagene Dateien und Fehler, die einen Lauf beenden.</translation>
     </message>
     <message>
         <source>Fill in first: {}</source>
         <translation>Fülle zuerst aus: {}</translation>
     </message>
     <message>
-        <source>Saved. You get a message when Moodle-DL finds something new.</source>
-        <translation>Gespeichert. Du bekommst eine Nachricht, wenn Moodle-DL etwas Neues findet.</translation>
+        <source>Saved. {} stays paused. Press Turn on to get messages.</source>
+        <translation>Gespeichert. {} bleibt pausiert. Mit Einschalten bekommst du wieder Nachrichten.</translation>
     </message>
     <message>
-        <source>This channel is off.</source>
-        <translation>Dieser Kanal ist aus.</translation>
+        <source>Saved. {} is on. You get a message when Moodle-DL finds something new.</source>
+        <translation>Gespeichert. {} ist an. Du bekommst eine Nachricht, wenn Moodle-DL etwas Neues findet.</translation>
+    </message>
+    <message>
+        <source>{} is on again. What was new during the pause is not sent later.</source>
+        <translation>{} ist wieder an. Was in der Pause neu war, wird nicht nachgesendet.</translation>
+    </message>
+    <message>
+        <source>Your changes are not saved yet.</source>
+        <translation>Deine Änderungen sind noch nicht gespeichert.</translation>
+    </message>
+    <message>
+        <source>Everything that is saved for this channel is deleted, and it sends no more messages. You cannot undo this.</source>
+        <translation>Alles, was für diesen Kanal gespeichert ist, wird gelöscht, und er sendet keine Nachrichten mehr. Das lässt sich nicht rückgängig machen.</translation>
+    </message>
+    <message>
+        <source>To stop the messages only for a while, use Pause.</source>
+        <translation>Wenn du nur eine Weile keine Nachrichten willst, nimm Pausieren.</translation>
+    </message>
+    <message>
+        <source>Delete the data of {}?</source>
+        <translation>Daten von {} löschen?</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Löschen</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>Behalten</translation>
+    </message>
+    <message>
+        <source>Deleted. {} is off.</source>
+        <translation>Gelöscht. {} ist aus.</translation>
+    </message>
+    <message>
+        <source>{} stays paused.</source>
+        <translation>{} bleibt pausiert.</translation>
     </message>
     <message>
         <source>The test message is sent...</source>
@@ -73,10 +145,6 @@
         <translation>Kurse</translation>
     </message>
     <message>
-        <source>Teachers see a view, and the activity may count as completed (logged again only after the activity changed)</source>
-        <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (erneut nur, wenn sie sich geändert hat)</translation>
-    </message>
-    <message>
         <source>Load courses again</source>
         <translation>Kurse neu laden</translation>
     </message>
@@ -86,7 +154,7 @@
     </message>
     <message>
         <source>What to download</source>
-        <translation>Was heruntergeladen wird</translation>
+        <translation>Welche Inhalte</translation>
     </message>
     <message>
         <source>Save</source>
@@ -111,10 +179,6 @@
     <message>
         <source>Download it too</source>
         <translation>Ebenfalls herunterladen</translation>
-    </message>
-    <message>
-        <source>When a new course appears in Moodle:</source>
-        <translation>Wenn ein neuer Kurs in Moodle erscheint:</translation>
     </message>
     <message>
         <source>Descriptions</source>
@@ -169,10 +233,6 @@
         <translation>Buchseiten als HTML.</translation>
     </message>
     <message>
-        <source>Files on other websites that a course links to.</source>
-        <translation>Dateien auf anderen Websites, auf die ein Kurs verlinkt.</translation>
-    </message>
-    <message>
         <source>Files that open only in a logged in browser.</source>
         <translation>Dateien, die sich nur im angemeldeten Browser öffnen.</translation>
     </message>
@@ -209,6 +269,14 @@
         <translation>Aktivitäten</translation>
     </message>
     <message>
+        <source>Teachers see a view, and the activity may count as completed</source>
+        <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten</translation>
+    </message>
+    <message>
+        <source>Logged again only after the activity changed</source>
+        <translation>Erneut protokolliert nur, wenn sich die Aktivität geändert hat</translation>
+    </message>
+    <message>
         <source>Submissions</source>
         <translation>Abgaben</translation>
     </message>
@@ -221,16 +289,40 @@
         <translation>Auch noch nicht erreichte Seiten</translation>
     </message>
     <message>
+        <source>Teachers also see views of pages you never opened. These pages can give away answers.</source>
+        <translation>Lehrende sehen auch Aufrufe von Seiten, die du nie geöffnet hast. Diese Seiten können Antworten verraten.</translation>
+    </message>
+    <message>
+        <source>Example: a lesson has 10 pages and you stopped at page 4. Without this option, pages 1 to 4 are saved, and the others follow as you go on. With it, all 10 are saved, and teachers see views of pages 5 to 10. Lessons you never started are not saved either way.</source>
+        <translation>Beispiel: Eine Lektion hat 10 Seiten, und du hast bei Seite 4 aufgehört. Ohne diese Option werden die Seiten 1 bis 4 gespeichert, die anderen folgen, wenn du weitermachst. Mit ihr werden alle 10 gespeichert, und Lehrende sehen Aufrufe der Seiten 5 bis 10. Lektionen, die du nie begonnen hast, werden in keinem Fall gespeichert.</translation>
+    </message>
+    <message>
+        <source>The page is opened once per activity</source>
+        <translation>Die Seite wird pro Aktivität einmal geöffnet</translation>
+    </message>
+    <message>
         <source>Videos of external tools (LTI, Opencast)</source>
         <translation>Videos externer Tools (LTI, Opencast)</translation>
     </message>
     <message>
-        <source>No course is ticked</source>
-        <translation>Kein Kurs ist angekreuzt</translation>
+        <source>Moodle lists no course for you</source>
+        <translation>Moodle nennt keine Kurse für dich</translation>
     </message>
     <message>
-        <source>Example: you started a lesson with 10 pages and stopped at page 4. Without this option, only the pages you have reached are saved, and the others follow as you go on. With it, the whole lesson is saved. Teachers then also see views of pages you never opened, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way.</source>
-        <translation>Beispiel: Du hast eine Lektion mit 10 Seiten begonnen und bei Seite 4 aufgehört. Ohne diese Option werden nur die Seiten gespeichert, die du erreicht hast, und die anderen folgen, wenn du weitermachst. Mit ihr wird die ganze Lektion gespeichert. Lehrende sehen dann auch Aufrufe von Seiten, die du nie geöffnet hast, und diese Seiten können Antworten auf Fragen verraten, die du noch nicht bearbeitet hast. Lektionen, die du nie begonnen hast, werden in keinem Fall gespeichert.</translation>
+        <source>Courses appear here as soon as you are enrolled in them.</source>
+        <translation>Kurse erscheinen hier, sobald du in sie eingeschrieben bist.</translation>
+    </message>
+    <message>
+        <source>Your courses could not be loaded</source>
+        <translation>Deine Kurse konnten nicht geladen werden</translation>
+    </message>
+    <message>
+        <source>Load them again, or log out and log in again.</source>
+        <translation>Lade sie neu, oder melde dich ab und wieder an.</translation>
+    </message>
+    <message>
+        <source>No course is ticked</source>
+        <translation>Kein Kurs ist angekreuzt</translation>
     </message>
     <message>
         <source>Tick all</source>
@@ -241,16 +333,20 @@
         <translation>Keine ankreuzen</translation>
     </message>
     <message>
+        <source>When a new course appears in Moodle</source>
+        <translation>Wenn ein neuer Kurs in Moodle erscheint</translation>
+    </message>
+    <message>
+        <source>Files and videos on other websites that a course links to. Can be large.</source>
+        <translation>Dateien und Videos auf anderen Websites, auf die ein Kurs verlinkt. Kann groß werden.</translation>
+    </message>
+    <message>
         <source>Your assignment submissions.</source>
         <translation>Deine Abgaben zu Aufgaben.</translation>
     </message>
     <message>
         <source>The lesson pages you have reached.</source>
         <translation>Die Lektionsseiten, die du erreicht hast.</translation>
-    </message>
-    <message>
-        <source>Teachers see a view, and the activity may count as completed (page opened once per activity)</source>
-        <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten (Seite wird pro Aktivität einmal geöffnet)</translation>
     </message>
     <message>
         <source>Kaltura videos</source>
@@ -265,22 +361,12 @@
         <translation>Deine Kurse werden geladen...</translation>
     </message>
     <message>
-        <source>Moodle lists no course for you.</source>
-        <translation>Moodle nennt keine Kurse für dich.</translation>
-    </message>
-    <message>
         <source>Options</source>
         <translation>Optionen</translation>
     </message>
     <message>
         <source>Which courses ({} of {})</source>
         <translation>Welche Kurse ({} von {})</translation>
-    </message>
-    <message>
-        <source>Your courses could not be loaded: {}
-Load them again, or log out and log in again.</source>
-        <translation>Deine Kurse konnten nicht geladen werden: {}
-Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
     <message>
         <source>Your choice is saved.</source>
@@ -348,6 +434,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Untick a section to leave it out.</source>
         <translation>Abschnitte ohne Kreuz werden ausgelassen.</translation>
+    </message>
+    <message>
+        <source>Load sections again</source>
+        <translation>Abschnitte neu laden</translation>
     </message>
     <message>
         <source>The sections could not be loaded: {}</source>
@@ -504,10 +594,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Scanne erneut, um die Dateien zu sehen, die du nur diesmal übersprungen hast.</translation>
     </message>
     <message>
-        <source>{} in total.</source>
-        <translation>Insgesamt {}.</translation>
-    </message>
-    <message>
         <source>1 more file is always skipped.</source>
         <translation>1 weitere Datei wird immer übersprungen.</translation>
     </message>
@@ -536,12 +622,32 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, {} alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
     </message>
     <message>
+        <source>1 file could not be downloaded</source>
+        <translation>1 Datei konnte nicht heruntergeladen werden</translation>
+    </message>
+    <message>
+        <source>{} files could not be downloaded</source>
+        <translation>{} Dateien konnten nicht heruntergeladen werden</translation>
+    </message>
+    <message>
+        <source>Scan again to try it once more.</source>
+        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
+    </message>
+    <message>
         <source>Scan again to try them once more.</source>
         <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
     </message>
     <message>
         <source>Go to Courses and tick the courses that you want to download.</source>
         <translation>Gehe zu Kurse und kreuze die Kurse an, die du herunterladen möchtest.</translation>
+    </message>
+    <message>
+        <source>{} in 1 course.</source>
+        <translation>{} in 1 Kurs.</translation>
+    </message>
+    <message>
+        <source>{} in {} courses.</source>
+        <translation>{} in {} Kursen.</translation>
     </message>
     <message>
         <source>Files</source>
@@ -566,10 +672,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Do you miss something? Under Courses you choose the courses and what is downloaded from them.</source>
         <translation>Fehlt dir etwas? Unter Kurse wählst du die Kurse und was daraus heruntergeladen wird.</translation>
-    </message>
-    <message>
-        <source>Some files could not be downloaded</source>
-        <translation>Einige Dateien konnten nicht heruntergeladen werden</translation>
     </message>
     <message>
         <source>The download stopped with an error</source>
@@ -679,19 +781,15 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
     <message>
         <source>A full scan reads old forum posts and calendar events again, but forums and calendars are switched off. You find them under Courses, What to download.</source>
-        <translation>Ein vollständiger Scan liest alte Forenbeiträge und Termine noch einmal, aber Foren und Kalender sind ausgeschaltet. Du findest sie unter Kurse, Was heruntergeladen wird.</translation>
+        <translation>Ein vollständiger Scan liest alte Forenbeiträge und Termine noch einmal, aber Foren und Kalender sind ausgeschaltet. Du findest sie unter Kurse, Welche Inhalte.</translation>
     </message>
     <message>
-        <source>A normal scan asks only for new forum posts and calendar events. A full scan reads all old ones again and finds what an older version of Moodle-DL missed.</source>
-        <translation>Ein normaler Scan fragt nur nach neuen Forenbeiträgen und Terminen. Ein vollständiger Scan liest auch alle alten noch einmal und findet, was eine ältere Version von Moodle-DL übersehen hat.</translation>
+        <source>This reads all old forum posts and calendar events again and finds what an older version of Moodle-DL missed. Once after an update is enough.</source>
+        <translation>Das liest alle alten Forenbeiträge und Termine noch einmal und findet, was eine ältere Version von Moodle-DL übersehen hat. Einmal nach einem Update reicht.</translation>
     </message>
     <message>
-        <source>Once after an update of Moodle-DL is enough. It can take some minutes.</source>
-        <translation>Einmal nach einem Update von Moodle-DL reicht. Das kann einige Minuten dauern.</translation>
-    </message>
-    <message>
-        <source>Everything else, also submissions and lessons, is read as in every scan.</source>
-        <translation>Alles andere, auch Abgaben und Lektionen, wird wie bei jedem Scan gelesen.</translation>
+        <source>It can take some minutes. Everything else, also submissions and lessons, is read as in every scan.</source>
+        <translation>Das kann einige Minuten dauern. Alles andere, auch Abgaben und Lektionen, wird wie bei jedem Scan gelesen.</translation>
     </message>
     <message>
         <source>Forums are switched off, so they are left out.</source>
@@ -732,23 +830,31 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 <context>
     <name>LengthPanel</name>
     <message>
-        <source>How long the messages are, in all channels.</source>
-        <translation>Wie lang die Nachrichten sind, in allen Kanälen.</translation>
-    </message>
-    <message>
         <source>Name every file</source>
         <translation>Jede Datei nennen</translation>
-    </message>
-    <message>
-        <source>If this is off, a long list ends with &quot;and 12 more&quot;, and each run sends one message about new files. If it is on, a first run can send many messages or a very long mail.</source>
-        <translation>Ohne Haken endet eine lange Liste mit &quot;und 12 weitere&quot;, und jeder Lauf sendet eine Nachricht über neue Dateien. Mit Haken kann ein erster Lauf viele Nachrichten oder eine sehr lange Mail senden.</translation>
     </message>
     <message>
         <source>Always send whole texts</source>
         <translation>Texte immer ganz senden</translation>
     </message>
     <message>
-        <source>If this is off, the text of a post or page comes along only if it is the only news, and a long text is cut.</source>
+        <source>For all channels</source>
+        <translation>Für alle Kanäle</translation>
+    </message>
+    <message>
+        <source>A first run can then send many messages or a very long mail.</source>
+        <translation>Ein erster Lauf kann dann viele Nachrichten oder eine sehr lange Mail senden.</translation>
+    </message>
+    <message>
+        <source>Without the tick, a long list ends with &quot;and 12 more&quot;, and each run sends one message about new files.</source>
+        <translation>Ohne Haken endet eine lange Liste mit &quot;und 12 weitere&quot;, und jeder Lauf sendet eine Nachricht über neue Dateien.</translation>
+    </message>
+    <message>
+        <source>Messages can get very long.</source>
+        <translation>Nachrichten können sehr lang werden.</translation>
+    </message>
+    <message>
+        <source>Without the tick, the text of a post or page comes along only if it is the only news, and a long text is cut.</source>
         <translation>Ohne Haken kommt der Text eines Beitrags oder einer Seite nur mit, wenn er die einzige Neuigkeit ist, und ein langer Text wird gekürzt.</translation>
     </message>
     <message>
@@ -801,10 +907,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>For experts who already have a Moodle token.</source>
         <translation>Für Erfahrene, die schon ein Moodle-Token haben.</translation>
-    </message>
-    <message>
-        <source>Your course files, on your computer</source>
-        <translation>Deine Kursdateien, auf deinem Computer</translation>
     </message>
     <message>
         <source>Log in once</source>
@@ -947,6 +1049,12 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>The login did not work: {}</source>
         <translation>Die Anmeldung hat nicht geklappt: {}</translation>
+    </message>
+    <message>
+        <source>Your course files,
+on your computer</source>
+        <translation>Deine Kursdateien,
+auf deinem Computer</translation>
     </message>
     <message>
         <source>Optional</source>
@@ -1128,6 +1236,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Thema</translation>
     </message>
     <message>
+        <source>Everyone who knows the name can read along. Choose one that nobody guesses.</source>
+        <translation>Wer den Namen kennt, kann mitlesen. Wähle einen, den niemand errät.</translation>
+    </message>
+    <message>
         <source>Server</source>
         <translation>Server</translation>
     </message>
@@ -1207,6 +1319,13 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Could not extract token from SSO response.</source>
         <translation>Token konnte nicht aus der SSO-Antwort extrahiert werden.</translation>
+    </message>
+</context>
+<context>
+    <name>SaveBar</name>
+    <message>
+        <source>Shortcut: {}</source>
+        <translation>Tastenkürzel: {}</translation>
     </message>
 </context>
 <context>
@@ -1556,8 +1675,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
     </message>
     <message>
-        <source>Finished, but some files could not be downloaded</source>
-        <translation>Beendet, aber einige Dateien konnten nicht heruntergeladen werden</translation>
+        <source>Finished, {} of {} files not downloaded</source>
+        <translation>Beendet, {} von {} Dateien nicht heruntergeladen</translation>
     </message>
     <message>
         <source>Finished, without the files that you skipped</source>
@@ -1569,7 +1688,7 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
     <message>
         <source>Downloading</source>
-        <translation>Wird heruntergeladen</translation>
+        <translation>Lädt</translation>
     </message>
     <message>
         <source>Waiting</source>
@@ -1599,8 +1718,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Chat-ID</translation>
     </message>
     <message>
-        <source>Send /start to @userinfobot to find it.</source>
-        <translation>Sende /start an @userinfobot, um sie zu finden.</translation>
+        <source>Write to your bot once, then ask @userinfobot for your ID.</source>
+        <translation>Schreibe deinem Bot einmal, dann frage @userinfobot nach deiner ID.</translation>
     </message>
 </context>
 <context>

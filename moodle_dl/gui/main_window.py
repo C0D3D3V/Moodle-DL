@@ -118,7 +118,8 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self.navigation.show_names(self.width() > _LETTERS_WITH_NAMES * self.fontMetrics().averageCharWidth())
+        are_names_shown = self.width() > _LETTERS_WITH_NAMES * self.fontMetrics().averageCharWidth()
+        self.navigation.show_names(are_names_shown, self.width())
 
     def event(self, event) -> bool:
         # Not with an event filter of the application: Python would see every event of the web view, and crash.
@@ -214,6 +215,7 @@ class MainWindow(QMainWindow):
             self.tr('Log out?'),
             self.tr('Running downloads are cancelled. Your files and settings stay on this computer.'),
             action=self.tr('Log out'),
+            icon='log-out',
             keep=self.tr('Stay logged in'),
         ):
             return

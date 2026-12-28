@@ -126,18 +126,41 @@ def test_notifications_page_shows_what_the_cli_wizard_saved(open_page):
     shot(main_window, 'notifications-discord-configured')
 
 
-def test_cli_run_succeeds_after_every_channel_was_disabled_in_the_gui(open_page, qtbot, workdir):
-    page = open_page(MainWindow.PAGE_NOTIFICATIONS).notifications_page
-    for button in (
-        page.telegram.disable_btn,
-        page.discord.disable_btn,
-        page.mail.disable_btn,
-        page.ntfy.disable_btn,
-        page.xmpp.disable_btn,
-    ):
-        qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
+CHANNELS = {
+    'telegram': {'token': '1:fake', 'chat_id': '42'},
+    'discord': {'webhook_urls': ['http://127.0.0.1:1/hook']},
+    'mail': {'sender': 'a@example.org', 'server_host': '127.0.0.1', 'server_port': 1, 'target': 'b@example.org'},
+    'ntfy': {'topic': 'moodle', 'server': 'http://127.0.0.1:1/'},
+    'xmpp': {'sender': 'a@example.org', 'target': 'b@example.org'},
+}
 
-    run_sync(workdir)
+
+@pytest.mark.parametrize('action', ['pause', 'delete'])
+def test_no_channel_is_used_after_it_was_paused_or_deleted_in_the_gui(open_page, workdir, monkeypatch, action):
+    page = open_page(MainWindow.PAGE_NOTIFICATIONS, **CHANNELS).notifications_page
+    monkeypatch.setattr('moodle_dl.gui.widgets.channel_panel.confirm', lambda *_args, **_kwargs: True)
+
+    for _icon, panel in page._channels:
+        (panel.pause_btn if action == 'pause' else panel.delete_btn).click()
+    result = run_sync(workdir)
+
+    assert not CHANNELS.keys() & saved_config(workdir).keys()
+    assert (saved_config(workdir).get('paused_notifications') == CHANNELS) == (action == 'pause')
+    # An error of a channel that can not be reached would stand here.
+    assert 'failed' not in result.stderr
+
+
+@pytest.mark.parametrize('is_paused', [False, True], ids=['on', 'paused'])
+def test_a_download_in_the_gui_sends_nothing_to_a_paused_channel(open_page, qtbot, messenger, is_paused):
+    ntfy = {'topic': 'moodle', 'server': messenger.url, 'send_error_msg': True}
+    channels = {'paused_notifications': {'ntfy': ntfy}} if is_paused else {'ntfy': ntfy}
+    page = open_page(MainWindow.PAGE_DOWNLOAD, **channels).download_page
+    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+
+    page.start_btn.click()
+    wait_for_the_end_of_the_download(qtbot, page)
+
+    assert bool(messenger.received) != is_paused
 
 
 def test_empty_channels_saved_by_an_older_gui_do_not_abort_a_cli_run(fake_moodle, workdir):

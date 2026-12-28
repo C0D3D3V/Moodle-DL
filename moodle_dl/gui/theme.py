@@ -17,6 +17,8 @@ SPACE_SMALL = 6
 SPACE_MEDIUM = 8
 SPACE = 12
 SPACE_LARGE = 20
+SPACE_BESIDE_A_PAGE = 24
+SPACE_BESIDE_THE_LOGIN = 48
 
 # A form that is wider is harder to read.
 WIDEST_FORM = 900
@@ -249,7 +251,7 @@ def _palette(colors: Colors) -> QPalette:
 
 
 # How much larger than the font of the system a text of this kind is
-FONT_FACTORS = {'title': 1.75, 'headline': 1.3, 'heading': 1.1, 'small': 0.93}
+FONT_FACTORS = {'welcome title': 2.1, 'title': 1.75, 'headline': 1.3, 'heading': 1.1, 'small': 0.93}
 
 # How much larger than beside a text an icon is
 ICON_IN_A_BAR = 1.1
@@ -288,6 +290,7 @@ def build_style_sheet(colors: Colors, font: QFont) -> str:
     values['pictures'] = f'{ICON_SEARCH_PATH}:{colors.pictures}'
     # A minimum height in the style sheet replaces the one that a control calculates for its text.
     values['text_height'] = f'{max(22, round(1.15 * QFontMetrics(font).height()))}px'
+    values['large_text_height'] = f'{max(28, round(1.4 * QFontMetrics(font).height()))}px'
     values['tick'] = f'{tick_size() - 4}px'
     values['round_tick'] = f'{tick_size() // 2}px'
     ring = round(tick_size() * 0.3)
@@ -305,7 +308,7 @@ def build_style_sheet(colors: Colors, font: QFont) -> str:
     values['border_of_tick'] = f'{TICK_BORDER}px'
     values['tree_row'] = f'{tick_size() + 8}px'
     values['text_area_height'] = f'{4 * QFontMetrics(font).lineSpacing() + SPACE}px'
-    values |= {name: size(factor) for name, factor in FONT_FACTORS.items()}
+    values |= {name.replace(' ', '_'): size(factor) for name, factor in FONT_FACTORS.items()}
     sheet = _STYLE_SHEET
     # The longest names first, because $success is the start of $success_background.
     for name in sorted(values, key=len, reverse=True):
@@ -318,14 +321,16 @@ _STYLE_SHEET = """
 QMainWindow, QDialog { background: $background; }
 QToolTip { background: $surface; color: $ink; border: 1px solid $control; padding: 4px 6px; }
 
+QLabel[kind="welcome title"] { font-size: $welcome_title; font-weight: bold; }
 QLabel[kind="title"] { font-size: $title; font-weight: bold; }
 QLabel[kind="headline"] { font-size: $headline; font-weight: bold; }
 QLabel[kind="heading"] { font-size: $heading; font-weight: bold; }
-QLabel[kind="label"] { font-weight: 600; }
+QLabel[kind="label"] { font-weight: bold; }
+QLabel[kind="muted"] { color: $muted; }
 QLabel[kind="help"] { color: $muted; font-size: $small; }
 
 QPushButton {
-    background: $surface; color: $ink; font-weight: 600;
+    background: $surface; color: $ink; font-weight: bold;
     border: 1px solid $control; border-radius: 6px; padding: 5px 14px; min-height: $text_height;
 }
 QPushButton:hover { background: $soft; }
@@ -345,6 +350,12 @@ QPushButton[kind="danger"]:disabled { color: $muted; border-color: $control; }
 QPushButton[kind="flat"] { background: transparent; color: $accent; border-color: transparent; }
 QPushButton[kind="flat"]:hover { background: $soft; }
 QPushButton[kind="flat"]:focus { border-color: $focus; }
+
+/* The one button of the login */
+QPushButton[scale="large"] { min-height: $large_text_height; padding: 5px 24px; }
+QPushButton[scale="large"]:hover { padding: 4px 23px; }
+QPushButton[scale="large"]:focus { padding: 3px 22px; }
+QPushButton[scale="large"]:pressed:focus { padding: 5px 21px 1px 23px; }
 
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QComboBox {
     background: $surface; color: $ink; border: 1px solid $control; border-radius: 6px; padding: 4px 9px;
@@ -410,7 +421,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QTabWidget::pane { border: none; border-top: 1px solid $line; top: -1px; }
 QTabBar { background: transparent; }
 QTabBar::tab {
-    background: transparent; color: $muted; font-weight: 600; padding: 7px 14px; min-height: $text_height;
+    background: transparent; color: $muted; font-weight: bold; padding: 7px 14px; min-height: $text_height;
     border: 2px solid transparent; border-bottom: 3px solid transparent;
 }
 QTabBar::tab:selected { color: $accent; border-bottom-color: $accent; }
@@ -423,10 +434,10 @@ QProgressBar[kind="success"]::chunk { background: $success; }
 QProgressBar[kind="warning"]::chunk { background: $warning; }
 
 QWidget#side_navigation { background: $side; border-right: 1px solid $line; }
-QWidget#side_navigation QLabel { color: $muted; font-weight: 600; padding: 14px 10px 2px 10px; }
+QWidget#side_navigation QLabel { color: $muted; font-size: $small; font-weight: bold; padding: 14px 12px 2px 12px; }
 QWidget#side_navigation QToolButton {
-    background: transparent; color: $ink; font-weight: 600; text-align: left;
-    border: 3px solid transparent; border-radius: 6px; padding: 5px 7px;
+    background: transparent; color: $ink; text-align: left;
+    border: 3px solid transparent; border-radius: 6px; padding: 6px 9px;
 }
 QWidget#side_navigation QToolButton:hover { background: $soft; }
 QWidget#side_navigation QToolButton[kind="current"] { background: $accent; color: $on_accent; }
@@ -453,7 +464,7 @@ QFrame[kind="explanation"] { background: $info_background; border: 1px solid $ed
 
 QFrame[kind="choice"] { background: $surface; border: 1px solid $control; border-radius: 8px; margin: 1px; }
 QFrame[kind="chosen"] { background: $soft; border: 2px solid $accent; border-radius: 8px; }
-QFrame[kind="choice"] QRadioButton, QFrame[kind="chosen"] QRadioButton { font-weight: 600; }
+QFrame[kind="choice"] QRadioButton, QFrame[kind="chosen"] QRadioButton { font-weight: bold; }
 
 QFrame#welcome { background: $welcome; border-right: 1px solid $edge; }
 QFrame#welcome QLabel { color: $on_welcome; }
@@ -467,7 +478,7 @@ QTableView, QTreeWidget { padding: 3px; }
 QTableView:focus, QTreeWidget:focus, QListWidget:focus { border: 1px solid $focus; }
 QHeaderView { background: $side; border: none; }
 QHeaderView::section {
-    background: $side; color: $muted; font-size: $small; font-weight: 600;
+    background: $side; color: $muted; font-size: $small; font-weight: bold;
     border: none; padding: 6px 8px;
 }
 QTreeWidget::item { min-height: $tree_row; border-bottom: 1px solid $line; color: $ink; }

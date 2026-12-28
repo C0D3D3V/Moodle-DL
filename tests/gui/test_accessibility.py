@@ -33,6 +33,7 @@ from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
 from moodle_dl.gui.theme import icon_size, scaled_font  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
 from moodle_dl.gui.widgets.forms import ElidedCheckBox  # noqa: E402
+from moodle_dl.gui.widgets.page_scroll import PageScroll  # noqa: E402
 from moodle_dl.gui.widgets.row_keys import RowKeys  # noqa: E402
 from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
 
@@ -112,6 +113,14 @@ def cut_off_texts(top: QWidget) -> list[str]:
     return cut_off
 
 
+def pages_that_scroll_sideways(top: QWidget) -> list[str]:
+    return [
+        f'{scroll.objectName()} scrolls sideways'
+        for scroll in top.findChildren(PageScroll)
+        if scroll.isVisibleTo(top) and scroll.horizontalScrollBar().maximum() > 0
+    ]
+
+
 def too_small_targets(top: QWidget) -> list[str]:
     return [
         description(widget) for widget in shown_controls(top) if min(widget.width(), widget.height()) < MIN_TARGET_SIZE
@@ -156,6 +165,9 @@ TAB_ORDER_OF_PAGES = {
         'download_workshops',
         'download_submissions',
         'download_lessons',
+        # Works although its option can not be ticked yet.
+        'info_download_all_lesson_pages',
+        'info_view_logging_videos',
         'download_lti_and_log_view',
         'download_kalvidres_and_log_view',
         'download_helixmedia_and_log_view',
@@ -167,18 +179,19 @@ TAB_ORDER_OF_PAGES = {
         'browse_download_path',
         'misc_files_path',
         'browse_misc_files_path',
-        'max_parallel_api_calls',
-        'max_parallel_downloads',
-        'max_parallel_yt_dlp',
-        'download_chunk_size',
+        'restricted_filenames',
         'exclude_file_extensions',
         'max_file_size',
         'download_domains_whitelist',
         'download_domains_blacklist',
+        'max_parallel_downloads',
+        'max_parallel_api_calls',
+        'max_parallel_yt_dlp',
+        'info_download_chunk_size',
+        'download_chunk_size',
         'allow_insecure_ssl',
         'use_all_ciphers',
         'skip_cert_verify',
-        'restricted_filenames',
         'verbose',
         'save_settings',
     ],
@@ -200,11 +213,13 @@ TAB_ORDER_OF_PAGES = {
 TAB_ORDER_OF_PAGES['notifications-5'] = [
     'channels',
     'complete_lists_in_notifications',
+    'info_complete_lists_in_notifications',
     'complete_texts_in_notifications',
+    'info_complete_texts_in_notifications',
     'length_save',
 ]
 for number, channel in enumerate(('telegram', 'discord', 'mail', 'ntfy', 'xmpp')):
-    TAB_ORDER_OF_PAGES[f'notifications-{number}'] += [f'{channel}_save', f'{channel}_test', f'{channel}_turn_off']
+    TAB_ORDER_OF_PAGES[f'notifications-{number}'] += [f'{channel}_test', f'{channel}_save']
 
 
 def problems_of(top: QWidget) -> list[str]:
@@ -268,7 +283,7 @@ def dialog(request, qtbot, window_with_courses):
         opened = (MissingFilesDialog if request.param == 'missing files' else OldFilesDialog)(config, opts)
         opened.show()
         qtbot.waitUntil(opened.refresh_btn.isEnabled, timeout=WAIT_MS)
-        opened.first, opened.expected_order = opened.tree, ['stored_files', 'close', 'refresh']
+        opened.first, opened.expected_order = opened.tree, ['stored_files', 'refresh', 'close']
     qtbot.addWidget(opened)
     return opened
 
@@ -428,7 +443,7 @@ def test_german_texts_are_not_cut_off_at_800_x_600(request, german, font, qtbot)
     for name in open_every_page(main_window, qtbot):
         qtbot.wait(50)
         shot(main_window, f'{name}-german-{font.replace(" ", "-")}')
-        found = cut_off_texts(main_window)
+        found = cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
         if found:
             problems[name] = found
 

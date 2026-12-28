@@ -112,10 +112,10 @@ def test_no_tick_is_left_while_the_files_load_again(dialog_with_many_files, qtbo
     assert dialog.action_btn.text() == 'Delete (0)'
 
 
-def test_folder_has_the_most_room_and_names_no_file(dialog_with_many_files):
+def test_name_has_the_most_room_and_the_folder_names_no_file(dialog_with_many_files):
     tree = dialog_with_many_files.tree
 
-    assert tree.columnWidth(2) > tree.columnWidth(0) > tree.columnWidth(1)
+    assert tree.columnWidth(0) >= 0.44 * tree.viewport().width() > tree.columnWidth(2) > tree.columnWidth(1)
     assert tree.horizontalScrollBar().maximum() == 0
     assert Path(tree.topLevelItem(0).child(0).text(2)) == Path('/studies/Recordings/Week 1')
     assert tree.topLevelItem(0).child(0).toolTip(2).endswith('0.mp4')

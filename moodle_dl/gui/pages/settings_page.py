@@ -6,17 +6,19 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpi
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
-from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM
+from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns
 from moodle_dl.gui.widgets.forms import (
     Section,
     WheelScrollsThePage,
+    add_sections,
     button,
     field,
     lines_field,
     option,
     text_label,
 )
+from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
@@ -44,7 +46,7 @@ class SettingsPage(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE)
+        layout.setContentsMargins(SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_BESIDE_A_PAGE, SPACE)
         layout.setSpacing(SPACE)
         layout.addWidget(text_label(self.tr('Settings'), 'title'))
 
@@ -54,16 +56,15 @@ class SettingsPage(QWidget):
         scroll = PageScroll()
         scroll.setObjectName('settings_scroll_area')
         scroll.widget().setMaximumWidth(WIDEST_FORM)
-        scroll.content.setSpacing(SPACE_LARGE)
-        for section in (
+        add_sections(
+            scroll.content,
             self._build_language(),
             self._build_folders(),
-            self._build_speed(),
             self._build_file_filters(),
             self._build_websites(),
+            self._build_speed(),
             self._build_connection(),
-        ):
-            scroll.content.addWidget(section)
+        )
         scroll.content.addStretch()
         layout.addWidget(scroll, 1)
 
@@ -125,6 +126,11 @@ class SettingsPage(QWidget):
                 self.browse_misc_btn,
             )
         )
+        self.cb_restricted_filenames = QCheckBox(self.tr('Only simple characters in file names'))
+        self.cb_restricted_filenames.setObjectName('restricted_filenames')
+        section.content.addLayout(
+            option(self.cb_restricted_filenames, self.tr('Letters like umlauts are replaced by plain ones.'))
+        )
         return section
 
     def _build_speed(self) -> Section:
@@ -138,14 +144,14 @@ class SettingsPage(QWidget):
         section.content.addWidget(
             Columns(
                 [
-                    field('max_parallel_api_calls', self.tr('Requests to Moodle at a time'), self.spin_api_calls),
                     field('max_parallel_downloads', self.tr('Downloads at a time'), self.spin_downloads),
+                    field('max_parallel_api_calls', self.tr('Requests to Moodle at a time'), self.spin_api_calls),
                     field('max_parallel_yt_dlp', self.tr('Videos at a time (yt-dlp)'), self.spin_ytdlp),
                     field(
                         'download_chunk_size',
                         self.tr('Size of a download step'),
                         self.spin_chunk,
-                        self.tr('Leave this as it is, unless fast downloads use too much processor time.'),
+                        more=self.tr('Leave this as it is, unless fast downloads use too much processor time.'),
                     ),
                 ]
             )
@@ -211,7 +217,6 @@ class SettingsPage(QWidget):
         self.cb_allow_insecure = QCheckBox(self.tr('Allow old, insecure TLS'))
         self.cb_all_ciphers = QCheckBox(self.tr('Allow all encryption methods'))
         self.cb_skip_cert = QCheckBox(self.tr('Do not check certificates'))
-        self.cb_restricted_filenames = QCheckBox(self.tr('Only simple characters in file names'))
         self.cb_verbose = QCheckBox(self.tr('Detailed log'))
         for config_key, checkbox, explanation in (
             (
@@ -225,11 +230,6 @@ class SettingsPage(QWidget):
                 self.tr('Leave this off, unless the connection fails with an error about ciphers.'),
             ),
             ('skip_cert_verify', self.cb_skip_cert, self.tr('Dangerous: others in your network could read your data.')),
-            (
-                'restricted_filenames',
-                self.cb_restricted_filenames,
-                self.tr('Letters like umlauts are replaced by plain ones.'),
-            ),
             ('verbose', self.cb_verbose, self.tr('Helps to find the cause of a problem.')),
         ):
             checkbox.setObjectName(config_key)
@@ -244,6 +244,7 @@ class SettingsPage(QWidget):
     def on_show(self) -> None:
         """Called when this page becomes visible. Load current settings."""
         self.save_bar.message.clear()
+        close_explanations(self)
         self.download_path_input.setText(self.config.get_download_path())
         self.misc_path_input.setText(self.config.get_misc_files_path())
 

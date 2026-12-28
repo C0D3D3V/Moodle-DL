@@ -67,18 +67,33 @@ class TextLabel(QLabel):
         _set_minimum_height(self, max(heights) + margins.top() + margins.bottom() if heights else 0)
 
 
+class LabelBesideAnIcon(TextLabel):
+    "As wide as its text if there is room, so that what stands behind it follows directly. Otherwise it wraps."
+
+    def sizeHint(self) -> QSize:
+        margins = self.contentsMargins()
+        # The painter can need a little more width than the measured one.
+        width = self.fontMetrics().horizontalAdvance(self.text()) + margins.left() + margins.right() + 2
+        return QSize(width, self.minimumHeight())
+
+
 class FlowRow(QWidget):
     "Widgets beside each other. Those that do not fit move to the next line."
 
-    def __init__(self, stretched: QWidget | None = None, pushed_right: bool = False) -> None:
+    def __init__(self, stretched: QWidget | None = None) -> None:
         "`stretched` is the first widget and takes the width that is left in its line."
         super().__init__()
-        self._flow = _FlowLayout(self, stretched, pushed_right)
+        self._flow = _FlowLayout(self, stretched)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         if stretched is not None:
             self.add(stretched)
 
     def add(self, widget: QWidget) -> None:
+        self._flow.addWidget(widget)
+
+    def add_at_the_right(self, widget: QWidget) -> None:
+        "This widget and those after it stand at the right end."
+        self._flow.pushed_right.add(widget)
         self._flow.addWidget(widget)
 
     def sizeHint(self) -> QSize:
@@ -102,11 +117,11 @@ class FlowRow(QWidget):
 
 
 class _FlowLayout(QLayout):
-    def __init__(self, parent: QWidget, stretched: QWidget | None, pushed_right: bool) -> None:
+    def __init__(self, parent: QWidget, stretched: QWidget | None) -> None:
         super().__init__(parent)
         self._items = []
         self._stretched = stretched
-        self._pushed_right = pushed_right
+        self.pushed_right: set[QWidget] = set()
         self.setContentsMargins(0, 0, 0, 0)
         self.setSpacing(SPACE_MEDIUM)
 
@@ -167,9 +182,11 @@ class _FlowLayout(QLayout):
                 widths[0] = rect.width() - sum(widths[1:]) - self.spacing() * (len(line) - 1)
             if not is_dry_run:
                 x = rect.x()
-                if self._pushed_right:
-                    x += rect.width() - sum(widths) - self.spacing() * (len(line) - 1)
+                free_width = rect.width() - sum(widths) - self.spacing() * (len(line) - 1)
                 for item, width in zip(line, widths, strict=True):
+                    if item.widget() in self.pushed_right:
+                        x += free_width
+                        free_width = 0
                     top = y + (height - item.sizeHint().height()) // 2
                     item.setGeometry(QRect(QPoint(x, top), QSize(width, item.sizeHint().height())))
                     x += width + self.spacing()
