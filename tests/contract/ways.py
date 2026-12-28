@@ -1,0 +1,187 @@
+"""The three ways to the core. Each does the same work, and a check compares what the user gets."""
+
+import base64
+import json
+import logging
+from pathlib import Path
+
+from moodle_dl import config
+from moodle_dl.config import ConfigHelper
+from moodle_dl.core.courses import fetch_courses, fetch_sections
+from moodle_dl.core.login import log_in_with_password, log_in_with_sso_answer, save_login
+from moodle_dl.core.session import Session
+from moodle_dl.error_text import describe_error
+from tests.conftest import make_opts, run_cli
+from tests.gui.helpers import WAIT_MS
+
+WRITES_THE_CONFIG = 'config.json is written'
+
+
+def sso_answer(*tokens: str) -> str:
+    "To which address Moodle leads the browser after the login"
+    return 'moodledl://token=' + base64.b64encode(':::'.join(('signature', *tokens)).encode()).decode()
+
+
+class Way:
+    "The methods for a login return everything that the user, the console and the log showed."
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+
+
+class InThisProcess(Way):
+    def __init__(self, folder: Path, caplog, capsys, monkeypatch):
+        super().__init__(folder)
+        self.caplog = caplog
+        self.capsys = capsys
+        # caplog shows the lines before the registered secrets are replaced.
+        caplog.set_level(logging.DEBUG)
+
+        write = config.replace_private_file
+
+        def report_and_write(path, content):
+            logging.debug(WRITES_THE_CONFIG)
+            write(path, content)
+
+        monkeypatch.setattr(config, 'replace_private_file', report_and_write)
+
+    def _opts_and_config(self):
+        opts = make_opts(self.folder)
+        loaded_config = ConfigHelper(opts)
+        loaded_config.load()
+        return opts, loaded_config
+
+    def _output(self) -> str:
+        return self.caplog.text + ''.join(self.capsys.readouterr())
+
+
+class Core(InThisProcess):
+    def _log_in(self, function, *args) -> str:
+        session = Session(*self._opts_and_config())
+        shown = ''
+        try:
+            function(session, session.config.get_moodle_URL(), *args)
+        except Exception as error:
+            shown = describe_error(error)
+        return shown + self._output()
+
+    def log_in_with_password(self, username: str, password: str) -> str:
+        return self._log_in(log_in_with_password, username, password)
+
+    def log_in_with_sso_answer(self, address: str) -> str:
+        return self._log_in(log_in_with_sso_answer, address)
+
+    def log_in_with_token(self, token: str) -> str:
+        return self._log_in(save_login, token)
+
+    def names_of_courses(self) -> list[str]:
+        return [course.fullname for course in fetch_courses(Session(*self._opts_and_config()))]
+
+    def names_of_sections(self, course_id: int, _number_in_the_list: int) -> list[str]:
+        return [section['name'] for section in fetch_sections(Session(*self._opts_and_config()), course_id)]
+
+
+class CommandLine(Way):
+    REPORT_WRITES = (
+        'import moodle_dl.config as config\n'
+        'write = config.replace_private_file\n'
+        f'config.replace_private_file = lambda *args: (print({WRITES_THE_CONFIG!r}), write(*args))\n'
+    )
+
+    def _run(self, *args: str, prepare: str = '') -> str:
+        result = run_cli('--path', str(self.folder), '--verbose', *args, prepare=self.REPORT_WRITES + prepare)
+        return result.stdout + result.stderr
+
+    def log_in_with_password(self, username: str, password: str) -> str:
+        return self._run('--new-token', '--username', username, '--password', password)
+
+    def log_in_with_sso_answer(self, address: str) -> str:
+        return self._run('--new-token', '--sso', prepare=f'import builtins\nbuiltins.input = lambda *_: {address!r}\n')
+
+    def log_in_with_token(self, token: str) -> str:
+        return self._run('--new-token', '--token', token)
+
+    def _lists_offered_by_the_wizard(self, number_of_the_course: int = 0) -> list[list[str]]:
+        "In their order: the courses, and the sections of the course with this number, counted from 1."
+        shown_by = (
+            'import builtins, json\n'
+            'from moodle_dl.cli.prompts import Cutie\n'
+            f'chosen = iter([{number_of_the_course}, 0])\n'
+            'def select_multiple(options, ticked_indices):\n'
+            '    print("OFFERED", json.dumps(options))\n'
+            '    return ticked_indices\n'
+            'Cutie.select_multiple = select_multiple\n'
+            'Cutie.select = lambda **_: next(chosen)\n'
+            'Cutie.prompt_yes_or_no = lambda question, **_: "individual sections" in question\n'
+            'builtins.input = lambda *_: ""\n'
+        )
+        output = self._run('--config', prepare=shown_by)
+        return [json.loads(line.removeprefix('OFFERED ')) for line in output.splitlines() if 'OFFERED ' in line]
+
+    def names_of_courses(self) -> list[str]:
+        return [_without_id(option) for option in self._lists_offered_by_the_wizard()[0]]
+
+    def names_of_sections(self, _course_id: int, number_in_the_list: int) -> list[str]:
+        return [_without_id(option) for option in self._lists_offered_by_the_wizard(number_in_the_list)[1]]
+
+
+def _without_id(option: str) -> str:
+    return option.split(maxsplit=1)[1]
+
+
+class Gui(InThisProcess):
+    def __init__(self, folder: Path, caplog, capsys, monkeypatch, qtbot):
+        super().__init__(folder, caplog, capsys, monkeypatch)
+        self.qtbot = qtbot
+
+    def _show(self, widget_class, *args):
+        opts, loaded_config = self._opts_and_config()
+        widget = widget_class(loaded_config, opts, *args)
+        self.qtbot.addWidget(widget)
+        return widget
+
+    def _login_page(self):
+        from moodle_dl.gui.pages.login_page import LoginPage
+
+        return self._show(LoginPage)
+
+    def _output_of(self, page) -> str:
+        self.qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+        messages = (page.address_status, page.normal_status, page.sso_status, page.token_status, page.browser_message)
+        return self._output() + '\n'.join(message.text() for message in messages)
+
+    def log_in_with_password(self, username: str, password: str) -> str:
+        page = self._login_page()
+        page.username_input.setText(username)
+        page.password_input.setText(password)
+        page.login_btn.click()
+        return self._output_of(page)
+
+    def log_in_with_sso_answer(self, address: str) -> str:
+        page = self._login_page()
+        page._sso_moodle_url = page._read_address()
+        page._on_sso_token_received(address)
+        return self._output_of(page)
+
+    def log_in_with_token(self, token: str) -> str:
+        page = self._login_page()
+        page.login_methods['token'].radio.click()
+        page.token_input.setText(token)
+        page.token_login_btn.click()
+        return self._output_of(page)
+
+    def names_of_courses(self) -> list[str]:
+        from moodle_dl.gui.pages.config_page import ConfigPage
+
+        page = self._show(ConfigPage)
+        page.fetch_btn.click()
+        self.qtbot.waitUntil(lambda: bool(page._course_checkboxes), timeout=WAIT_MS)
+        return [checkbox.text() for checkbox in page._course_checkboxes.values()]
+
+    def names_of_sections(self, course_id: int, _number_in_the_list: int) -> list[str]:
+        from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog
+
+        dialog = self._show(CourseOptionsDialog, course_id, 'Any course')
+        dialog.load_sections_btn.click()
+        self.qtbot.waitUntil(lambda: bool(dialog._section_checkboxes), timeout=WAIT_MS)
+        return [checkbox.text() for checkbox in dialog._section_checkboxes.values()]
