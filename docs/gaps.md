@@ -110,7 +110,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Works:** user name and password, and the login on the page of the university (#234), in the window and with a normal
   browser on the command line.
 - **Missing:** the site check the Moodle app does (#177), the login with the normal browser in the window, identity
-  provider buttons, QR code login, re-login on expired tokens.
+  provider buttons, re-login on expired tokens. The QR code waits for an app on the phone.
 - **Impact:** login is the first step for every student and the most common reason the tool fails.
 
 ## G10. Verification against real Moodle

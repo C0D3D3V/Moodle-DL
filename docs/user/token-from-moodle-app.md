@@ -15,7 +15,7 @@ need a token from the Moodle app for it.
 5. Moodle now shows a page with the link **Click here if the app does not open automatically**, in the language of your Moodle. It can also say that your registration has been
    confirmed, which means nothing here. If the browser asks whether it may open an app, refuse.
 6. Click on this link with the right mouse button and choose **Copy link** (in some browsers "Copy link address"). It begins with a name like `moodlemobile://token=`.
-7. Paste it into Moodle-DL and press Enter. Like a password, it is not shown.
+7. Paste it into Moodle-DL and press Enter. Like a password, it is not shown. If a console on Windows does not paste with Ctrl+V, click with the right mouse button.
 
 **The link is a key to your account.** Give it to nobody, and copy something else afterwards, so that it does not stay in the clipboard.
 
@@ -27,6 +27,7 @@ need a token from the Moodle app for it.
 | "The answer belongs to another login." | The link is from an older try. Each start of Moodle-DL has new addresses, so begin again with the first one. |
 | "This is not the answer of a login." | You copied the address of the page. Copy the one of the link on it. |
 | No link, but your courses | Moodle 4.1 and 4.2 can not come back to this page with their default settings. Try your user name and password (without `--sso`), or ask the administrators to set the type of login of the Moodle app to "via a browser window". |
+| "This login would go on without encryption" | Your Moodle leads to an address without https. If you accept that others in the network can read your login, enter the address with `http://` in front. |
 | "The Moodle Mobile API does not appear to be available" | The address is wrong, or your university has switched off the access for apps. The Moodle app does not work then either. |
 
 If you already have a token, you can save it with `moodle-dl --new-token --token YOUR_TOKEN`. The history of your terminal then holds it.
