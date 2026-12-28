@@ -164,13 +164,18 @@ class FakeMessenger:
         self.status = 200
         # Answers before all others, for example 429
         self.first_statuses = []
+        # How long a chat that is too busy wants to be left alone, in the header and in the answer
+        self.retry_after_header = '0.01'
+        self.retry_after_answer = None
         server.expect_request(re.compile('.*')).respond_with_handler(self._handle)
 
     def _handle(self, request: Request) -> Response:
         body = request.form.to_dict() or json.loads(request.get_data())
         self.received.append((request.path, body))
         status = self.first_statuses.pop(0) if self.first_statuses else self.status
-        return Response(json.dumps({'ok': True}), status, {'Retry-After': '0.01'}, content_type='application/json')
+        answer = {'ok': status == 200, 'parameters': {'retry_after': self.retry_after_answer}}
+        headers = {'Retry-After': self.retry_after_header} if self.retry_after_header else {}
+        return Response(json.dumps(answer), status, headers, content_type='application/json')
 
     @property
     def redirect_telegram(self) -> str:

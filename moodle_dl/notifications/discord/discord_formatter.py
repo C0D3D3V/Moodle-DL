@@ -5,7 +5,7 @@ from moodle_dl.notifications.chat_formatter import ChatFormatter
 _ADDRESS = re.compile(r'(https?://[^\s<>]+)')
 _MARKUP = re.compile(r'([\\*_~`|<>\[\]#])')
 # Lists that start with a sign or a number
-_START_OF_LIST = re.compile(r'^(\s*)([-+]|\d+(?=\.))(\.?)(?=\s)', re.MULTILINE)
+_START_OF_LIST = re.compile(r'^([ \t]*)([-+]|\d+(?=\.))(\.?)(?=\s)', re.MULTILINE)
 
 
 class DiscordFormatter(ChatFormatter):
@@ -16,6 +16,10 @@ class DiscordFormatter(ChatFormatter):
         parts = _ADDRESS.split(text)
         parts[::2] = [_MARKUP.sub(r'\\\1', part) for part in parts[::2]]
         return _START_OF_LIST.sub(_escape_start_of_list, ''.join(parts))
+
+    def escape_name_of_link(self, text: str) -> str:
+        # Also inside of an address, because it could end the name and begin the address of another link.
+        return _MARKUP.sub(r'\\\1', text).replace('://', r'\://')
 
     def bold(self, escaped_text: str) -> str:
         return f'**{escaped_text}**'

@@ -137,8 +137,8 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
         if sentry_connected:
             sentry_sdk.capture_exception(base_err)
 
-        # Nobody needs a message about a run that he stopped himself.
-        if not isinstance(base_err, KeyboardInterrupt):
+        # Nobody needs a message about a run that he stopped himself. A pipe breaks if its reader ends, like `head`.
+        if not isinstance(base_err, (KeyboardInterrupt, BrokenPipeError)):
             notify_about_error(notify_services, base_err)
 
         raise base_err

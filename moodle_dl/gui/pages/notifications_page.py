@@ -240,8 +240,8 @@ class LengthPanel(QWidget):
             option(
                 self.complete_lists,
                 self.tr(
-                    'If this is off, a long list ends with "and 12 more", and each run sends one message. If it is on,'
-                    ' a first run can send many messages.'
+                    'If this is off, a long list ends with "and 12 more", and each run sends one message about new'
+                    ' files. If it is on, a first run can send many messages or a very long mail.'
                 ),
             )
         )
@@ -295,7 +295,7 @@ class NotificationsPage(QWidget):
         columns.setSpacing(SPACE)
         self.channel_list = QListWidget()
         self.channel_list.setObjectName('channels')
-        self.channel_list.setAccessibleName(self.tr('Channels'))
+        self.channel_list.setAccessibleName(self.tr('Channels and length'))
         self.channel_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         columns.addWidget(self.channel_list)
 
@@ -337,7 +337,7 @@ class NotificationsPage(QWidget):
             icon = 'circle-check' if panel.is_on() else 'minus'
             item.setIcon(QIcon(themed_pixmap(icon, 'success' if panel.is_on() else 'muted', 2 * icon_size())))
         length_item = self.channel_list.item(len(self._channels))
-        length_item.setText(self.tr('Length'))
+        length_item.setText(self.tr('Length of messages'))
         length_item.setIcon(QIcon(themed_pixmap('sliders-horizontal', 'muted', 2 * icon_size())))
         self.channel_list.setIconSize(QSize(icon_size(), icon_size()))
         self.channel_list.setFixedWidth(

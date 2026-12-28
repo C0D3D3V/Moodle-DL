@@ -14,7 +14,7 @@ class DiscordService(RemoteNotificationService):
     CHANNEL = 'discord'
     REQUIRED_KEYS = ('webhook_urls',)
     SENDS_ERROR_REPORTS_BY_DEFAULT = False
-    ROOM = Room(entries_in_few_courses=8, entries_in_many_courses=3, courses=8, files_per_problem=8, text_length=1500)
+    ROOM = Room(entries_in_few_courses=8, entries_in_many_courses=3, groups=8, files_per_problem=8, text_length=1500)
     # Of the description of an embed. All embeds of a message together have at most 6000, so each message has one.
     MAX_LENGTH = 4096
 

@@ -4,6 +4,7 @@ import requests
 from requests.exceptions import RequestException
 
 from moodle_dl.notifications.message import Link
+from moodle_dl.notifications.patient_request import send_patiently
 
 
 class NtfyShooter:
@@ -21,7 +22,7 @@ class NtfyShooter:
             data["actions"] = [{"action": "view", "label": link.text, "url": link.address}]
 
         try:
-            resp = requests.post(self.server, data=json.dumps(data), timeout=60)
+            resp = send_patiently(lambda: requests.post(self.server, data=json.dumps(data), timeout=60))
         except RequestException as error:
             # The text of a request error contains the URL, which can hold access data.
             raise ConnectionError(f'ntfy is not reachable ({type(error).__name__})') from None

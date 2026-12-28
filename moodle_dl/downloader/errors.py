@@ -11,3 +11,7 @@ class VideoDownloadError(RuntimeError):
 
 class OpenedOnlyOnceError(RuntimeError):
     "The activity did not arrive, and is not tried again by itself, because each try logs a view."
+
+
+class PartlyDownloadedActivityError(OpenedOnlyOnceError):
+    "Some videos of the activity arrived, and the others are not tried again by themselves."

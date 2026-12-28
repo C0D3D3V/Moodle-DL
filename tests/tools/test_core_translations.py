@@ -30,7 +30,7 @@ def test_a_new_text_is_found(catalog):
     [('', 'not translated'), ('Neu an: {befehl}.', 'other placeholders than in English')],
 )
 def test_an_empty_or_wrong_translation_is_found(catalog, translation, problem):
-    text = 'Log in again: {command}.'
+    text = 'If it never works, run {command} once. Then Moodle-DL stops trying.'
     catalog.get(text).string = translation
 
     assert core_translations.find_problems(catalog, core_translations.extract_texts()) == [f'{problem}: {text!r}']

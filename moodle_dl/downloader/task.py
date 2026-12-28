@@ -27,7 +27,12 @@ import html2text
 from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
-from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError, VideoDownloadError
+from moodle_dl.downloader.errors import (
+    MissingCookiesError,
+    OpenedOnlyOnceError,
+    PartlyDownloadedActivityError,
+    VideoDownloadError,
+)
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
@@ -668,7 +673,7 @@ class Task:
             if self.file.saved_to == '':
                 raise OpenedOnlyOnceError(f'yt-dlp could not download the activity. {RETRY_ADVICE}')
             self.callback(DlEvent.PARTLY_FINISHED, self)
-            raise OpenedOnlyOnceError(
+            raise PartlyDownloadedActivityError(
                 'yt-dlp could not download all videos of the activity. The others are kept. To try again, move them'
                 f' away first. {RETRY_ADVICE}'
             )

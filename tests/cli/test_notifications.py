@@ -7,6 +7,7 @@ import pytest
 from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
 from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
+from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from moodle_dl.notifications.xmpp.xmpp_service import XmppService
 from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
 from tests.conftest import run_cli, write_config
@@ -303,21 +304,50 @@ def test_a_message_that_discord_refuses_is_sent_again_in_the_next_run(run_with_c
     assert 'notes.pdf' in messenger.received[1][1]['content']
 
 
-def test_discord_gets_a_message_again_when_it_was_too_busy(messenger):
+SEND_TO_A_CHAT = {
+    'telegram': lambda url: TelegramShooter(TELEGRAM_TOKEN, '42').send('text'),
+    'discord': lambda url: DiscordShooter(f'{url}/hook').send({'content': 'text'}),
+    'ntfy': lambda url: NtfyShooter('moodle', url).send('', 'text'),
+}
+
+
+@pytest.fixture(params=SEND_TO_A_CHAT)
+def send_to_a_chat(request, messenger, monkeypatch):
+    monkeypatch.setattr(TelegramShooter, 'API_URL', messenger.url)
+    return lambda: SEND_TO_A_CHAT[request.param](messenger.url)
+
+
+@pytest.fixture
+def waited(monkeypatch):
+    "How many seconds the program waited each time, without waiting"
+    seconds = []
+    monkeypatch.setattr('moodle_dl.notifications.patient_request.time.sleep', seconds.append)
+    return seconds
+
+
+@pytest.mark.parametrize(
+    ('header', 'answer', 'seconds'),
+    [('0.5', None, 0.5), (None, 30, 30), (None, None, 5), ('nan', None, 5), ('soon', None, 5), ('-3', None, 0)],
+)
+def test_a_chat_that_was_too_busy_gets_the_message_again(send_to_a_chat, messenger, waited, header, answer, seconds):
+    messenger.retry_after_header, messenger.retry_after_answer = header, answer
     messenger.first_statuses = [429, 429]
 
-    DiscordShooter(f'{messenger.url}/hook').send({'content': 'text'})
+    send_to_a_chat()
 
+    assert waited == [seconds, seconds]
     assert len(messenger.received) == 3
 
 
-def test_a_discord_that_stays_busy_is_an_error(messenger):
+@pytest.mark.parametrize(('wanted_break', 'tries'), [('1', 3), ('3600', 1)])
+def test_a_chat_that_stays_too_busy_is_an_error(send_to_a_chat, messenger, waited, wanted_break, tries):
     messenger.status = 429
+    messenger.retry_after_header = wanted_break
 
-    with pytest.raises(RuntimeError, match='429'):
-        DiscordShooter(f'{messenger.url}/hook').send({'content': 'text'})
+    with pytest.raises(ConnectionError, match='Too many messages'):
+        send_to_a_chat()
 
-    assert len(messenger.received) == DiscordShooter.MAX_TRIES
+    assert len(messenger.received) == tries
 
 
 def test_names_never_notify_other_members_of_a_discord_server(messenger):

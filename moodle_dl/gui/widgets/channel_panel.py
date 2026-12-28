@@ -8,7 +8,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.i18n import language_of_system
 from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
-from moodle_dl.gui.widgets.forms import button, field
+from moodle_dl.gui.widgets.forms import button, field, option
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import TestMessageWorker
@@ -90,7 +90,15 @@ class ChannelPanel(QWidget):
     def add_error_reports_option(self) -> None:
         self.send_errors = QCheckBox(self.tr('Also send error reports'))
         self.send_errors.setObjectName(f'{self.config_key}_send_error_msg')
-        self.fields.addWidget(self.send_errors)
+        self.fields.addLayout(
+            option(
+                self.send_errors,
+                self.tr(
+                    'Files that could not be downloaded, and errors that stop a run, with the reason and what you can'
+                    ' do.'
+                ),
+            )
+        )
 
     def show_error_reports_option(self, settings: dict) -> None:
         "On for a new channel. A saved channel shows what it does."

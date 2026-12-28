@@ -68,7 +68,8 @@ def test_an_unknown_language_is_reported(workdir, fake_moodle, caplog):
     config, _opts = load_configured(workdir, fake_moodle, language='tlh')
 
     assert config.get_language_choice() == 'en'
-    assert "does not speak the language 'tlh'" in caplog.text
+    assert config.get_language() == 'en'
+    assert caplog.text.count("does not speak the language 'tlh'") == 1
 
 
 def test_the_language_on_the_screen_wins_over_the_environment(workdir, fake_moodle, environment):

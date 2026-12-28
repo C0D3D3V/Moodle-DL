@@ -35,76 +35,118 @@ _UNWANTED_CHARACTERS = re.compile(
     '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff\u202a-\u202e\u2066-\u2069]'
 )
 
+_COMMAND_FOR_A_NEW_LOGIN = 'moodle-dl --new-token'
+_LOGIN_IS_REFUSED = N_('Moodle no longer accepts your login, so Moodle-DL finds no new files.')
+_LOG_IN_AGAIN = N_('Log out and in again in the program, or run {command}.')
+_MOODLE_WANTS_SOMETHING = N_('Moodle wants something from you first, for example a new password.')
+_OPEN_MOODLE = N_('Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again.')
+_OPEN_THE_FILE = N_('Try to open the file on Moodle in your browser. If that does not work either, ask your teacher.')
+_FOUND_NOTHING = N_('Moodle-DL could not look for new files. It tries again next time.')
+
 _REASONS = {
     DownloadFailureKind.TIMEOUT: N_('The server did not answer in time.'),
+    DownloadFailureKind.NOT_CONNECTED: N_('Moodle-DL could not connect to the server.'),
+    DownloadFailureKind.CERTIFICATE: N_('The certificate of the server is not valid, for example because it expired.'),
     DownloadFailureKind.INTERRUPTED: N_('The connection broke during the download.'),
     DownloadFailureKind.REFUSED: N_('The server refused access (error {status}).'),
-    DownloadFailureKind.MISSING: N_('The file is not on the server any more (error 404).'),
+    DownloadFailureKind.MISSING: N_('The file is not on the server any more (error {status}).'),
+    DownloadFailureKind.TOO_MANY_REQUESTS: N_('The server got too many requests (error {status}).'),
     DownloadFailureKind.SERVER: N_('The server has a problem (error {status}).'),
+    DownloadFailureKind.BAD_STATUS: N_('The server answered with an error (error {status}).'),
     DownloadFailureKind.WEB_PAGE: N_('Moodle sent a web page instead of the file, for example a login page.'),
     DownloadFailureKind.VIDEO: N_('The video could not be downloaded.'),
     DownloadFailureKind.NEEDS_BROWSER_LOGIN: N_(
         'The file opens only in a logged in browser, and Moodle-DL has no private token.'
     ),
-    DownloadFailureKind.ONCE_ONLY: N_('Moodle-DL opens this activity only once, because teachers see each view.'),
+    DownloadFailureKind.ONCE_ONLY: N_(
+        'The activity could not be downloaded. Moodle-DL opens it only once, because teachers see each view.'
+    ),
+    DownloadFailureKind.PARTLY: N_(
+        'Not all videos of the activity could be downloaded. Moodle-DL opens it only once, because teachers see each'
+        ' view.'
+    ),
     DownloadFailureKind.DISK_FULL: N_('There is no space left on the disk.'),
     DownloadFailureKind.NOT_WRITABLE: N_('Moodle-DL may not write to the folder.'),
-    DownloadFailureKind.LOGIN: N_('Moodle no longer accepts your login, so Moodle-DL finds no new files.'),
-    DownloadFailureKind.BROWSER: N_('Moodle wants something from you first, for example a new password.'),
-    DownloadFailureKind.MAINTENANCE: N_('Moodle is under maintenance'),
-    DownloadFailureKind.OTHER: N_('Unknown reason: {error}'),
+    DownloadFailureKind.FILE_IN_USE: N_('The file is open in another program.'),
+    DownloadFailureKind.LOGIN: _LOGIN_IS_REFUSED,
+    DownloadFailureKind.BROWSER: _MOODLE_WANTS_SOMETHING,
+    DownloadFailureKind.MAINTENANCE: N_('Moodle is under maintenance.'),
+    DownloadFailureKind.OTHER: N_('The reason is not known.'),
 }
 
 # What to do, and the command in it
 _ADVICE = {
-    DownloadFailureKind.REFUSED: (
-        N_('Try to open the file on Moodle in your browser. If that does not work either, ask your teacher.'),
-        '',
-    ),
+    DownloadFailureKind.REFUSED: (_OPEN_THE_FILE, ''),
+    DownloadFailureKind.BAD_STATUS: (_OPEN_THE_FILE, ''),
+    DownloadFailureKind.WEB_PAGE: (_OPEN_THE_FILE, ''),
     DownloadFailureKind.VIDEO: (
         N_('If it never works, run {command} once. Then Moodle-DL stops trying.'),
         'moodle-dl --ignore-ytdl-errors',
     ),
-    DownloadFailureKind.NEEDS_BROWSER_LOGIN: (N_('Log in again: {command}.'), 'moodle-dl --new-token'),
+    DownloadFailureKind.NEEDS_BROWSER_LOGIN: (_LOG_IN_AGAIN, _COMMAND_FOR_A_NEW_LOGIN),
     DownloadFailureKind.ONCE_ONLY: (
         N_('To try again, choose it in the program under Missing files or run {command}.'),
         'moodle-dl --manage-database',
     ),
+    DownloadFailureKind.PARTLY: (
+        N_(
+            'To try again, first move the videos that you have to another folder. Then choose the activity in the'
+            ' program under Missing files or run {command}.'
+        ),
+        'moodle-dl --manage-database',
+    ),
     DownloadFailureKind.DISK_FULL: (N_('Free up space, then start Moodle-DL again.'), ''),
     DownloadFailureKind.NOT_WRITABLE: (N_('Check the rights of the download folder.'), ''),
-    DownloadFailureKind.LOGIN: (
-        N_('Log out and in again in the program, or run {command}.'),
-        'moodle-dl --new-token',
-    ),
-    DownloadFailureKind.BROWSER: (
-        N_('Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again.'),
-        '',
-    ),
+    DownloadFailureKind.FILE_IN_USE: (N_('Close it in the other program.'), ''),
+    DownloadFailureKind.LOGIN: (_LOG_IN_AGAIN, _COMMAND_FOR_A_NEW_LOGIN),
+    DownloadFailureKind.BROWSER: (_OPEN_MOODLE, ''),
 }
+_CAN_PASS_BY_THEMSELVES = frozenset(
+    {
+        DownloadFailureKind.TIMEOUT,
+        DownloadFailureKind.NOT_CONNECTED,
+        DownloadFailureKind.CERTIFICATE,
+        DownloadFailureKind.INTERRUPTED,
+        DownloadFailureKind.MISSING,
+        DownloadFailureKind.TOO_MANY_REQUESTS,
+        DownloadFailureKind.SERVER,
+        DownloadFailureKind.MAINTENANCE,
+    }
+)
+# Another try is useless or does not happen before the user has done something.
+_NEED_THE_USER = frozenset(
+    {
+        DownloadFailureKind.NEEDS_BROWSER_LOGIN,
+        DownloadFailureKind.ONCE_ONLY,
+        DownloadFailureKind.PARTLY,
+        DownloadFailureKind.LOGIN,
+        DownloadFailureKind.BROWSER,
+    }
+)
 
 # Title, what happened, what to do
 _RUN_FAILURES = {
-    RunFailureKind.LOGIN: (
-        N_('Moodle-DL needs you to log in again'),
-        N_('Moodle no longer accepts your login, so Moodle-DL finds no new files.'),
-        N_('Log out and in again in the program, or run {command}.'),
-    ),
-    RunFailureKind.BROWSER: (
-        N_('Moodle is waiting for you in the browser'),
-        N_('Moodle wants something from you first, for example a new password.'),
-        N_('Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again.'),
-    ),
+    RunFailureKind.LOGIN: (N_('Moodle-DL needs you to log in again'), _LOGIN_IS_REFUSED, _LOG_IN_AGAIN),
+    RunFailureKind.BROWSER: (N_('Moodle is waiting for you in the browser'), _MOODLE_WANTS_SOMETHING, _OPEN_MOODLE),
     RunFailureKind.CONNECTION: (
         N_('Moodle cannot be reached'),
-        N_('Moodle-DL could not look for new files. It tries again next time.'),
+        _FOUND_NOTHING,
         N_(
             'If Moodle does not open in your browser either, just wait. Otherwise check the internet connection of the'
             ' computer that runs Moodle-DL.'
         ),
     ),
+    RunFailureKind.CERTIFICATE: (
+        N_('The certificate of Moodle is not valid'),
+        _FOUND_NOTHING,
+        N_(
+            'If your browser warns you about Moodle too, just wait. Otherwise check the date and the time of the'
+            ' computer that runs Moodle-DL.'
+        ),
+    ),
     RunFailureKind.MAINTENANCE: (
         N_('Moodle is under maintenance'),
-        N_('Moodle-DL could not look for new files. It tries again next time.'),
+        _FOUND_NOTHING,
         N_('You do not have to do anything.'),
     ),
     RunFailureKind.APP_ACCESS: (
@@ -117,13 +159,24 @@ _RUN_FAILURES = {
         N_('The disk with the folder {folder} is full. Moodle-DL stopped.'),
         N_('Free up space, then start Moodle-DL again. It continues where it stopped.'),
     ),
+    RunFailureKind.NOT_WRITABLE: (
+        N_('Moodle-DL may not save anything'),
+        N_('Moodle-DL may not write to its files, so it stopped.'),
+        N_('Check the rights of the folder {folder} and of the files in it.'),
+    ),
     RunFailureKind.UNEXPECTED: (
         N_('Moodle-DL stopped unexpectedly'),
         N_('The files you already have stay as they are. Moodle-DL tries again next time.'),
         N_('If this keeps happening, report it at {url} with the text below. Remove private data first.'),
     ),
 }
-_WITH_TECHNICAL_TEXT = (RunFailureKind.APP_ACCESS, RunFailureKind.UNEXPECTED)
+_WITH_TECHNICAL_TEXT = (
+    RunFailureKind.CONNECTION,
+    RunFailureKind.CERTIFICATE,
+    RunFailureKind.APP_ACCESS,
+    RunFailureKind.NOT_WRITABLE,
+    RunFailureKind.UNEXPECTED,
+)
 
 
 @dataclass(frozen=True)
@@ -131,7 +184,6 @@ class FailedFile:
     name: str
     course: str
     failure: DownloadFailure
-    error_text: str
     # Files that failed for the same reason and are not listed one by one
     other_files: int = 0
 
@@ -141,6 +193,23 @@ class MessageBuilder:
         self._gettext = translations.gettext
         self._ngettext = translations.ngettext
         self._pgettext = translations.pgettext
+
+    def _create_message(self, kind: MessageKind, title: str, preview: str, **parts: Any) -> Message:
+        return Message(
+            kind,
+            title,
+            one_line(preview, _PREVIEW),
+            kind_name={
+                MessageKind.CHANGES: self._gettext('News from your courses'),
+                MessageKind.PROBLEM: self._gettext('Problem report'),
+                MessageKind.TEST: self._pgettext('kind of a mail', 'Test'),
+            }[kind],
+            heading_of_advice=self._gettext('What you can do'),
+            last_line=self._gettext(
+                'Sent by Moodle-DL on your computer. Moodle-DL is an independent project and not part of Moodle.'
+            ),
+            **parts,
+        )
 
     # ---------------------------- Changes ------------------------------------
 
@@ -155,9 +224,9 @@ class MessageBuilder:
             attached = [change for change in changes if change is not only_change]
             return self._build_single_change(news[0], only_change, attached, room, hint)
 
-        shown_courses, hidden_courses = _first_ones(news, room.courses)
+        shown_courses, hidden_courses = _first_ones(news, room.groups)
         is_one_course = len(news) == 1
-        return Message(
+        return self._create_message(
             MessageKind.CHANGES,
             self._title_of_changes(news, changes),
             self._preview_of_changes(news, changes),
@@ -172,7 +241,7 @@ class MessageBuilder:
     def _build_single_change(
         self, course: CourseNews, change: Change, attached: list[Change], room: Room, hint: str
     ) -> Message:
-        full_text = _clean(change.load_text())
+        full_text = _clean(change.text)
         text = _cut_text(full_text, room.text_length)
         place = one_line(change.section, _PLACE_IN_LIST)
         if change.author:
@@ -182,18 +251,18 @@ class MessageBuilder:
         # The addresses of links are in the text.
         files = [other for other in attached if not other.is_link or room.entries_in_few_courses is None]
         shown, hidden = _first_ones(files, room.entries_in_few_courses)
-        paragraph = ', '.join(part for part in (place, self._note_of(change)) if part)
+        paragraph = ', '.join(part for part in (place, self._note_beside_state(change)) if part)
         link = self._link_to_course(course)
-        if change.post_address:
+        if change.post_address and change.state != State.DELETED:
             link = Link(self._gettext('Open the post on Moodle'), change.post_address)
-        return Message(
+        return self._create_message(
             MessageKind.CHANGES,
             self._title_of_single_change(course, change),
-            one_line(text or paragraph, _PREVIEW),
+            text or paragraph,
             paragraphs=[paragraph] if paragraph else [],
             text=text,
             text_note=self._gettext('The text goes on in the file {name}.').format(name=one_line(change.file_name))
-            if text != full_text
+            if text != full_text or change.is_text_cut
             else '',
             groups=[
                 Group(
@@ -214,6 +283,7 @@ class MessageBuilder:
                 State.NEW: self._gettext('New in {course}: {name}'),
                 State.CHANGED: self._gettext('Changed in {course}: {name}'),
                 State.MOVED: self._gettext('Moved in {course}: {name}'),
+                State.RENAMED: self._gettext('Renamed in {course}: {name}'),
                 State.DELETED: self._gettext('Deleted in {course}: {name}'),
             }[change.state]
         return title.format(
@@ -250,6 +320,7 @@ class MessageBuilder:
             State.NEW: self._ngettext('{n} new', '{n} new', count),
             State.CHANGED: self._ngettext('{n} changed', '{n} changed', count),
             State.MOVED: self._ngettext('{n} moved', '{n} moved', count),
+            State.RENAMED: self._ngettext('{n} renamed', '{n} renamed', count),
             State.DELETED: self._ngettext('{n} deleted', '{n} deleted', count),
         }[state].format(n=count)
 
@@ -258,7 +329,7 @@ class MessageBuilder:
             names = [self._course_with_count(course) for course in news]
         else:
             names = [_file_name(change.name, _NAME_IN_LIST) for change in changes]
-        return one_line(', '.join(names), _PREVIEW)
+        return ', '.join(names)
 
     def _course_with_count(self, course: CourseNews) -> str:
         return self._gettext('{course} ({n})').format(
@@ -292,9 +363,10 @@ class MessageBuilder:
                 State.NEW: self._pgettext('state of a file', 'New'),
                 State.CHANGED: self._pgettext('state of a file', 'Changed'),
                 State.MOVED: self._pgettext('state of a file', 'Moved'),
+                State.RENAMED: self._pgettext('state of a file', 'Renamed'),
                 State.DELETED: self._pgettext('state of a file', 'Deleted on Moodle'),
             }[change.state],
-            text=_clean(change.load_text()) if room.text_length is None else '',
+            text=_clean(change.text) + (' ...' if change.is_text_cut else '') if room.text_length is None else '',
         )
 
     def _note_of(self, change: Change) -> str:
@@ -302,15 +374,16 @@ class MessageBuilder:
             return self._gettext('changed')
         if change.state == State.DELETED:
             return self._gettext('deleted on Moodle')
-        if change.old_name:
-            return self._note_beside_state(change)
-        if change.state == State.MOVED and change.old_place:
+        if change.state == State.RENAMED:
+            return self._gettext('renamed, was {name}').format(name=_file_name(change.old_name, _NAME_IN_LIST))
+        if change.old_place:
             return self._gettext('moved, was in {place}').format(place=one_line(change.old_place, _PLACE_IN_LIST))
         return ''
 
     def _note_beside_state(self, change: Change) -> str:
+        "Where the state stands beside it"
         if change.old_name:
-            return self._gettext('renamed, was {name}').format(name=_file_name(change.old_name, _NAME_IN_LIST))
+            return self._gettext('was {name}').format(name=_file_name(change.old_name, _NAME_IN_LIST))
         if change.old_place:
             return self._gettext('was in {place}').format(place=one_line(change.old_place, _PLACE_IN_LIST))
         return ''
@@ -333,57 +406,63 @@ class MessageBuilder:
         if count == 1:
             title = self._gettext('Download failed: {name}').format(name=_file_name(files[0].name, _NAME_IN_TITLE))
 
+        retry = self._gettext('Moodle-DL tries again next time.')
+        retry_for_all = retry_for_some = ''
         kinds = {file.failure.kind for file in files}
-        retry = self._gettext('Moodle-DL tries again next time. You do not have to do anything.')
-        if kinds == {DownloadFailureKind.ONCE_ONLY}:
-            retry = ''
-        elif kinds & _ADVICE.keys():
-            retry = self._gettext('Moodle-DL tries again next time.')
+        if kinds <= _CAN_PASS_BY_THEMSELVES:
+            retry_for_all = self._gettext('Moodle-DL tries again next time. You do not have to do anything.')
+        elif not kinds & _NEED_THE_USER:
+            retry_for_all = retry
+        else:
+            retry_for_some = retry
 
         reasons = list(by_reason.items())
-        shown, _hidden = _first_ones(reasons, room.courses)
+        shown, _hidden = _first_ones(reasons, room.groups)
         hidden_files = sum(1 + file.other_files for _reason, group in reasons[len(shown) :] for file in group)
-        return Message(
+        return self._create_message(
             MessageKind.PROBLEM,
             title,
-            one_line(f'{shown[0][0]} {retry}', _PREVIEW),
-            paragraphs=[retry] if retry else [],
-            groups=[self._group_of_reason(reason, group, room) for reason, group in shown],
+            f'{shown[0][0]} {retry_for_all}',
+            paragraphs=[retry_for_all] if retry_for_all else [],
+            groups=[self._group_of_reason(reason, group, room, retry_for_some) for reason, group in shown],
             more=self._more(hidden_files),
         )
 
     def _reason_of(self, file: FailedFile) -> str:
-        return self._gettext(_REASONS[file.failure.kind]).format(
-            status=one_line(file.failure.code, _NAME_IN_LIST), error=one_line(file.error_text, _ERROR_TEXT)
-        )
+        return self._gettext(_REASONS[file.failure.kind]).format(status=one_line(file.failure.code, _NAME_IN_LIST))
 
-    def _group_of_reason(self, reason: str, files: list[FailedFile], room: Room) -> Group:
+    def _group_of_reason(self, reason: str, files: list[FailedFile], room: Room, retry: str) -> Group:
         shown, hidden = _first_ones(files, room.files_per_problem)
-        advice, command = _ADVICE.get(files[0].failure.kind, ('', ''))
+        kind = files[0].failure.kind
+        advice, command = _ADVICE.get(kind, ('', ''))
+        advice = self._gettext(advice).format(command=command) if advice else ''
+        if kind not in _NEED_THE_USER:
+            advice = f'{retry} {advice}'.strip()
         return Group(
             heading=reason,
             entries=[
                 Entry(
                     self._gettext('{name} ({course})').format(
                         name=_file_name(file.name, _NAME_IN_LIST), course=one_line(file.course, _COURSE_IN_TITLE)
-                    )
+                    ),
+                    technical_text=one_line(file.failure.technical_text, _ERROR_TEXT),
                 )
                 for file in shown
             ],
             more=self._more(hidden + sum(file.other_files for file in files)),
-            advice=self._gettext(advice).format(command=command) if advice else '',
+            advice=advice,
         )
 
     def build_error(self, error: BaseException, folder: str, log_path: str = '') -> Message:
         "@param log_path: Empty if this run writes no log file"
         kind = classify_failed_run(error)
-        values = {'folder': one_line(folder), 'command': 'moodle-dl --new-token', 'url': BUG_TRACKER}
+        values = {'folder': one_line(folder), 'command': _COMMAND_FOR_A_NEW_LOGIN, 'url': BUG_TRACKER}
         title, text, advice = (self._gettext(part).format(**values) for part in _RUN_FAILURES[kind])
         has_technical_text = kind in _WITH_TECHNICAL_TEXT
-        return Message(
+        return self._create_message(
             MessageKind.PROBLEM,
             title,
-            one_line(text, _PREVIEW),
+            text,
             paragraphs=[text],
             advice=advice,
             technical_heading=self._gettext('Technical text:') if has_technical_text else '',
@@ -397,21 +476,8 @@ class MessageBuilder:
 
     def build_test(self) -> Message:
         text = self._gettext('It works. You get a message here when Moodle-DL finds something new.')
-        return Message(MessageKind.TEST, self._gettext('Test message from Moodle-DL'), text, paragraphs=[text])
-
-    def name_kind_of_mail(self, kind: MessageKind) -> str:
-        return {
-            MessageKind.CHANGES: self._gettext('News from your courses'),
-            MessageKind.PROBLEM: self._gettext('Problem report'),
-            MessageKind.TEST: self._pgettext('kind of a mail', 'Test'),
-        }[kind]
-
-    def heading_of_advice(self) -> str:
-        return self._gettext('What you can do')
-
-    def last_line_of_mail(self) -> str:
-        return self._gettext(
-            'Sent by Moodle-DL on your computer. Moodle-DL is an independent project and not part of Moodle.'
+        return self._create_message(
+            MessageKind.TEST, self._gettext('Test message from Moodle-DL'), text, paragraphs=[text]
         )
 
 
@@ -436,13 +502,15 @@ def _file_name(name: str, max_length: int) -> str:
 
 
 def _find_only_news(changes: list[Change]) -> Change | None:
-    "A single change, or the only post or page if everything else hangs on it."
+    "A single change, or the only one with a text if everything else hangs on it."
     if len(changes) == 1:
         return changes[0]
-    main_changes = [change for change in changes if change.is_post_or_page]
-    if len(main_changes) == 1 and all(change.origin == main_changes[0].origin for change in changes):
-        return main_changes[0]
-    return None
+    main_changes = (
+        change
+        for change in changes
+        if change.has_text and all(other is change or other.hangs_on(change) for other in changes)
+    )
+    return next(main_changes, None)
 
 
 def _cut_text(text: str, max_length: int | None) -> str:

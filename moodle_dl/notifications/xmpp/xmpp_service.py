@@ -9,7 +9,7 @@ from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
 class XmppService(RemoteNotificationService):
     CHANNEL = 'xmpp'
     REQUIRED_KEYS = ('sender', 'target')
-    ROOM = Room(entries_in_few_courses=8, entries_in_many_courses=3, courses=8, files_per_problem=8, text_length=1500)
+    ROOM = Room(entries_in_few_courses=8, entries_in_many_courses=3, groups=8, files_per_problem=8, text_length=1500)
     MAX_LENGTH = 4096
 
     def write(self, message: Message) -> list[str]:

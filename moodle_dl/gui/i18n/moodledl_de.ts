@@ -27,6 +27,10 @@
         <translation>Auch Fehlerberichte senden</translation>
     </message>
     <message>
+        <source>Files that could not be downloaded, and errors that stop a run, with the reason and what you can do.</source>
+        <translation>Dateien, die nicht heruntergeladen werden konnten, und Fehler, die einen Lauf beenden, mit dem Grund und dem, was du tun kannst.</translation>
+    </message>
+    <message>
         <source>Fill in first: {}</source>
         <translation>Fülle zuerst aus: {}</translation>
     </message>
@@ -702,16 +706,16 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 <context>
     <name>LengthPanel</name>
     <message>
-        <source>If this is off, a long list ends with &quot;and 12 more&quot;, and each run sends one message. If it is on, a first run can send many messages.</source>
-        <translation>Ohne Haken endet eine lange Liste mit &quot;und 12 weitere&quot;, und jeder Lauf sendet eine Nachricht. Mit Haken kann ein erster Lauf viele Nachrichten senden.</translation>
-    </message>
-    <message>
         <source>How long the messages are, in all channels.</source>
         <translation>Wie lang die Nachrichten sind, in allen Kanälen.</translation>
     </message>
     <message>
         <source>Name every file</source>
         <translation>Jede Datei nennen</translation>
+    </message>
+    <message>
+        <source>If this is off, a long list ends with &quot;and 12 more&quot;, and each run sends one message about new files. If it is on, a first run can send many messages or a very long mail.</source>
+        <translation>Ohne Haken endet eine lange Liste mit &quot;und 12 weitere&quot;, und jeder Lauf sendet eine Nachricht über neue Dateien. Mit Haken kann ein erster Lauf viele Nachrichten oder eine sehr lange Mail senden.</translation>
     </message>
     <message>
         <source>Always send whole texts</source>
@@ -1051,10 +1055,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Moodle-DL kann dir eine Nachricht senden, wenn es etwas Neues gefunden hat.</translation>
     </message>
     <message>
-        <source>Channels</source>
-        <translation>Kanäle</translation>
-    </message>
-    <message>
         <source>Telegram</source>
         <translation>Telegram</translation>
     </message>
@@ -1067,8 +1067,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>aus</translation>
     </message>
     <message>
-        <source>Length</source>
-        <translation>Länge</translation>
+        <source>Channels and length</source>
+        <translation>Kanäle und Länge</translation>
     </message>
     <message>
         <source>Discord</source>
@@ -1085,6 +1085,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>XMPP</source>
         <translation>XMPP</translation>
+    </message>
+    <message>
+        <source>Length of messages</source>
+        <translation>Länge der Nachrichten</translation>
     </message>
 </context>
 <context>

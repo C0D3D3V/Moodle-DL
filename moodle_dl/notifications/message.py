@@ -28,6 +28,8 @@ class Entry:
     place_and_note: str = ''
     state: State | None = None
     state_name: str = ''
+    # Why a file failed, only if its group does not say it
+    technical_text: str = ''
     # Only if the texts are complete
     text: str = ''
 
@@ -58,12 +60,15 @@ class Message:
     text: str = ''
     text_note: str = ''
     link: Link | None = None
-    # Only for mails
-    hint: str = ''
     advice: str = ''
     technical_heading: str = ''
     technical_text: str = ''
     log_note: str = ''
+    # Only for mails
+    hint: str = ''
+    kind_name: str = ''
+    heading_of_advice: str = ''
+    last_line: str = ''
 
 
 @dataclass(frozen=True)
@@ -72,7 +77,8 @@ class Room:
 
     entries_in_few_courses: int | None
     entries_in_many_courses: int | None
-    courses: int | None
+    # Courses, or reasons of failures
+    groups: int | None
     files_per_problem: int | None
     text_length: int | None
     # With more than two courses, show only how many changes each course has
@@ -83,7 +89,7 @@ class Room:
             self,
             entries_in_few_courses=None,
             entries_in_many_courses=None,
-            courses=None,
+            groups=None,
             files_per_problem=None,
             counts_many_courses=False,
         )
@@ -101,7 +107,7 @@ class Room:
             self,
             entries_in_few_courses=half(self.entries_in_few_courses),
             entries_in_many_courses=half(self.entries_in_many_courses),
-            courses=half(self.courses),
+            groups=half(self.groups),
             files_per_problem=half(self.files_per_problem),
             text_length=half(self.text_length),
         )

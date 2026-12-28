@@ -31,6 +31,15 @@ msgstr "Prüfe die Rechte des Download-Ordners."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
+msgid "Check the rights of the folder {folder} and of the files in it."
+msgstr "Prüfe die Rechte des Ordners {folder} und der Dateien darin."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Close it in the other program."
+msgstr "Schließe sie im anderen Programm."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
 msgid "Deleted in {course}: {name}"
 msgstr "Gelöscht in {course}: {name}"
 
@@ -75,13 +84,16 @@ msgid "If this stays, ask the support of your university whether the Moodle app 
 msgstr "Wenn das so bleibt, frag den Support deiner Hochschule, ob die Moodle-App erlaubt ist."
 
 #: moodle_dl/notifications/message_builder.py
-msgid "It works. You get a message here when Moodle-DL finds something new."
-msgstr "Es klappt. Du bekommst hier eine Nachricht, wenn Moodle-DL etwas Neues findet."
+msgid ""
+"If your browser warns you about Moodle too, just wait. Otherwise check the date and the time of the computer that "
+"runs Moodle-DL."
+msgstr ""
+"Wenn auch dein Browser vor Moodle warnt, warte einfach. Sonst prüfe Datum und Uhrzeit des Computers, auf dem Moodle-"
+"DL läuft."
 
 #: moodle_dl/notifications/message_builder.py
-#, python-brace-format
-msgid "Log in again: {command}."
-msgstr "Melde dich neu an: {command}."
+msgid "It works. You get a message here when Moodle-DL finds something new."
+msgstr "Es klappt. Du bekommst hier eine Nachricht, wenn Moodle-DL etwas Neues findet."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again."
@@ -105,6 +117,10 @@ msgid "Moodle is under maintenance"
 msgstr "Moodle wird gerade gewartet"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle is under maintenance."
+msgstr "Moodle wird gerade gewartet."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle is waiting for you in the browser"
 msgstr "Moodle wartet im Browser auf dich"
 
@@ -121,6 +137,10 @@ msgid "Moodle wants something from you first, for example a new password."
 msgstr "Moodle möchte erst etwas von dir, zum Beispiel ein neues Passwort."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL could not connect to the server."
+msgstr "Moodle-DL konnte den Server nicht erreichen."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL could not look for new files. It tries again next time."
 msgstr "Moodle-DL konnte nicht nach neuen Dateien suchen. Es versucht es beim nächsten Mal erneut."
 
@@ -129,16 +149,20 @@ msgid "Moodle-DL does not delete your copies of deleted files."
 msgstr "Deine Kopien gelöschter Dateien löscht Moodle-DL nicht."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL may not save anything"
+msgstr "Moodle-DL darf nichts speichern"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL may not write to its files, so it stopped."
+msgstr "Moodle-DL darf nicht in seine Dateien schreiben und hat deshalb angehalten."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL may not write to the folder."
 msgstr "Moodle-DL darf nicht in den Ordner schreiben."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL needs you to log in again"
 msgstr "Moodle-DL: Bitte melde dich neu an"
-
-#: moodle_dl/notifications/message_builder.py
-msgid "Moodle-DL opens this activity only once, because teachers see each view."
-msgstr "Moodle-DL öffnet diese Aktivität nur einmal, weil Lehrende jeden Aufruf sehen."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL stopped unexpectedly"
@@ -186,6 +210,12 @@ msgid "No space left for Moodle-DL"
 msgstr "Kein Platz mehr für Moodle-DL"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Not all videos of the activity could be downloaded. Moodle-DL opens it only once, because teachers see each view."
+msgstr ""
+"Nicht alle Videos der Aktivität konnten heruntergeladen werden. Moodle-DL öffnet sie nur einmal, weil Lehrende jeden "
+"Aufruf sehen."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Open the course on Moodle"
 msgstr "Kurs auf Moodle öffnen"
 
@@ -201,6 +231,16 @@ msgstr "Beitrag \"{name}\" von {author}"
 #: moodle_dl/notifications/message_builder.py
 msgid "Problem report"
 msgstr "Fehlerbericht"
+
+#: moodle_dl/notifications/message_builder.py
+msgctxt "state of a file"
+msgid "Renamed"
+msgstr "Umbenannt"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Renamed in {course}: {name}"
+msgstr "Umbenannt in {course}: {name}"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Sent by Moodle-DL on your computer. Moodle-DL is an independent project and not part of Moodle."
@@ -220,6 +260,18 @@ msgid "Test message from Moodle-DL"
 msgstr "Testnachricht von Moodle-DL"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "The activity could not be downloaded. Moodle-DL opens it only once, because teachers see each view."
+msgstr "Die Aktivität konnte nicht heruntergeladen werden. Moodle-DL öffnet sie nur einmal, weil Lehrende jeden Aufruf sehen."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The certificate of Moodle is not valid"
+msgstr "Das Zertifikat von Moodle ist nicht gültig"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The certificate of the server is not valid, for example because it expired."
+msgstr "Das Zertifikat des Servers ist nicht gültig, zum Beispiel weil es abgelaufen ist."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "The connection broke during the download."
 msgstr "Die Verbindung ist beim Herunterladen abgebrochen."
 
@@ -229,8 +281,13 @@ msgid "The disk with the folder {folder} is full. Moodle-DL stopped."
 msgstr "Die Festplatte mit dem Ordner {folder} ist voll. Moodle-DL hat angehalten."
 
 #: moodle_dl/notifications/message_builder.py
-msgid "The file is not on the server any more (error 404)."
-msgstr "Die Datei ist nicht mehr auf dem Server (Fehler 404)."
+#, python-brace-format
+msgid "The file is not on the server any more (error {status})."
+msgstr "Die Datei ist nicht mehr auf dem Server (Fehler {status})."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The file is open in another program."
+msgstr "Die Datei ist in einem anderen Programm geöffnet."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "The file opens only in a logged in browser, and Moodle-DL has no private token."
@@ -246,8 +303,22 @@ msgid "The log has more details: {path}"
 msgstr "Mehr Einzelheiten stehen im Protokoll: {path}"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "The reason is not known."
+msgstr "Der Grund ist nicht bekannt."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "The server answered with an error (error {status})."
+msgstr "Der Server hat mit einem Fehler geantwortet (Fehler {status})."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "The server did not answer in time."
 msgstr "Der Server hat nicht rechtzeitig geantwortet."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "The server got too many requests (error {status})."
+msgstr "Der Server hat zu viele Anfragen bekommen (Fehler {status})."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
@@ -278,13 +349,17 @@ msgid "To try again, choose it in the program under Missing files or run {comman
 msgstr "Für einen neuen Versuch wähle sie im Programm unter Fehlende Dateien aus oder starte {command}."
 
 #: moodle_dl/notifications/message_builder.py
-msgid "Try to open the file on Moodle in your browser. If that does not work either, ask your teacher."
-msgstr "Öffne die Datei auf Moodle im Browser. Wenn das auch nicht geht, frag deine Lehrperson."
+#, python-brace-format
+msgid ""
+"To try again, first move the videos that you have to another folder. Then choose the activity in the program under "
+"Missing files or run {command}."
+msgstr ""
+"Für einen neuen Versuch verschiebe zuerst die Videos, die du schon hast, in einen anderen Ordner. Wähle die Aktivität"
+" dann im Programm unter Fehlende Dateien aus oder starte {command}."
 
 #: moodle_dl/notifications/message_builder.py
-#, python-brace-format
-msgid "Unknown reason: {error}"
-msgstr "Unbekannter Grund: {error}"
+msgid "Try to open the file on Moodle in your browser. If that does not work either, ask your teacher."
+msgstr "Öffne die Datei auf Moodle im Browser. Wenn das auch nicht geht, frag deine Lehrperson."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "What you can do"
@@ -334,6 +409,11 @@ msgstr "umbenannt, hieß {name}"
 #, python-brace-format
 msgid "was in {place}"
 msgstr "war in {place}"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "was {name}"
+msgstr "hieß {name}"
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
@@ -408,6 +488,13 @@ msgid "{n} new file"
 msgid_plural "{n} new files"
 msgstr[0] "{n} neue Datei"
 msgstr[1] "{n} neue Dateien"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} renamed"
+msgid_plural "{n} renamed"
+msgstr[0] "{n} umbenannt"
+msgstr[1] "{n} umbenannt"
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format

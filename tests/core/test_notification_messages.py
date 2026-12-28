@@ -4,20 +4,31 @@ import errno
 import html
 import json
 import re
+import smtplib
+import time
+from dataclasses import fields, is_dataclass
 from email import message_from_string
 from html.parser import HTMLParser
 from types import SimpleNamespace
 
 import pytest
 
+from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError, PartlyDownloadedActivityError
+from moodle_dl.failures import DownloadFailureKind, RunFailureKind
+from moodle_dl.main import get_parser
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.notifications import REMOTE_SERVICES, get_service_class, send_test_message
 from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter
 from moodle_dl.notifications.mail import mail_shooter
-from moodle_dl.notifications.readable_text import html_to_text, markdown_to_text
+from moodle_dl.notifications.mail.mail_formatter import write_html, write_plain_text
+from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind
+from moodle_dl.notifications.message_builder import _ADVICE, _REASONS, _RUN_FAILURES
+from moodle_dl.notifications.news import State
+from moodle_dl.notifications.readable_text import LONGEST_TEXT, html_to_text, markdown_to_text
 from moodle_dl.types import Course, File, TaskStatus
 from tests.conftest import load_configured
+from tests.contrast import contrast, luminance
 
 CHANNELS = {
     'telegram': {'token': '1:fake', 'chat_id': '42'},
@@ -188,6 +199,44 @@ def test_a_renamed_file_and_a_file_that_moved_inside_its_section(send, channel):
 
 @all_channels
 @pytest.mark.parametrize(
+    ('language', 'title', 'note', 'count'),
+    [
+        ('en', 'Renamed in Linear Algebra: new.pdf', 'Week 1, was old.pdf', '2 renamed'),
+        ('de', 'Umbenannt in Linear Algebra: new.pdf', 'Week 1, hieß old.pdf', '2 umbenannt'),
+    ],
+)
+def test_a_renamed_file_is_not_called_moved(send, channel, language, title, note, count):
+    renamed = make_file('old.pdf', moved=1)
+    renamed.new_file = make_file('new.pdf')
+
+    one = send(channel, 'changes_in_moodle', [make_course(files=[renamed])], language=language)
+    two = send(channel, 'changes_in_moodle', [make_course(files=[renamed, renamed])], language=language)
+
+    assert title in one.title
+    assert note in one.text
+    assert count in two.title
+
+
+@all_channels
+@pytest.mark.parametrize('state', ['modified', 'deleted'])
+def test_the_state_of_a_single_change_stands_only_in_the_title(send, channel, state):
+    sent = send(channel, 'changes_in_moodle', [make_course(files=[make_file(**{state: 1})])])
+
+    lines = sent.text.replace(sent.title, '').splitlines()
+    assert 'Week 1' in lines
+    assert not any(re.search('changed$|deleted on Moodle', line) for line in lines)
+
+
+@all_channels
+def test_a_deleted_post_links_to_its_course(send, channel, tmp_path):
+    sent = send(channel, 'changes_in_moodle', [make_course(files=[make_post(tmp_path, deleted=1)])])
+
+    assert 'discuss.php' not in str(sent.items)
+    assert 'course/view.php?id=101' in str(sent.items)
+
+
+@all_channels
+@pytest.mark.parametrize(
     ('language', 'title', 'texts'),
     [
         (
@@ -218,6 +267,76 @@ def test_failed_downloads(send, channel, language, title, texts):
     assert has_sign == (channel != 'mail')
 
 
+RETRY = 'Moodle-DL tries again next time.'
+NOTHING_TO_DO = 'You do not have to do anything.'
+
+
+@all_channels
+@pytest.mark.parametrize(
+    ('errors', 'retries', 'has_nothing_to_do'),
+    [
+        ([TimeoutError()], 1, True),
+        ([TimeoutError(), OSError(errno.ENOSPC, 'x')], 1, False),
+        ([RuntimeError('strange')], 1, False),
+        ([OpenedOnlyOnceError()], 0, False),
+        ([PartlyDownloadedActivityError()], 0, False),
+        ([MissingCookiesError()], 0, False),
+        ([MoodleErrorAnswer('x', 'invalidtoken')], 0, False),
+        # The sentence stands below each group for which it is true.
+        ([TimeoutError(), MoodleErrorAnswer('x', 'nopermissions'), OpenedOnlyOnceError()], 2, False),
+    ],
+)
+def test_another_try_is_only_promised_where_it_happens(send, channel, errors, retries, has_nothing_to_do):
+    sent = send(channel, 'failed_downloads', [failed_task(f'{n}.mp4', error) for n, error in enumerate(errors)])
+
+    assert sent.text.count(RETRY) == retries
+    assert (NOTHING_TO_DO in sent.text) == has_nothing_to_do
+
+
+@all_channels
+def test_an_activity_that_arrived_in_part_says_what_to_do_first(send, channel):
+    sent = send(channel, 'failed_downloads', [failed_task('Lecture', PartlyDownloadedActivityError('x'))])
+
+    assert 'Not all videos of the activity could be downloaded.' in sent.text
+    assert 'first move the videos that you have to another folder' in sent.text
+
+
+@all_channels
+def test_an_unknown_reason_has_its_text_below_the_file(send, channel):
+    known_to_moodle = MoodleErrorAnswer('Coding error', 'codingerror')
+    known_to_moodle.other_affected_files = 40
+    tasks = [failed_task('a.pdf', RuntimeError('strange')), failed_task('b.pdf', known_to_moodle)]
+
+    text = send(channel, 'failed_downloads', tasks, language='de').text
+
+    assert re.search(r'a\.pdf \(Linear Algebra\)\nstrange\n', text)
+    assert re.search(r'b\.pdf \(Linear Algebra\)\nCoding error \(codingerror\)\n', text)
+    assert text.count('Der Grund ist nicht bekannt.') == 1
+    assert 'Other files' not in text
+
+
+@all_channels
+@pytest.mark.parametrize(('module_name', 'shown'), [('Recording', 'Recording'), (None, '?')])
+def test_a_failed_file_without_a_name_does_not_stop_the_report(send, channel, module_name, shown):
+    task = failed_task(None, TimeoutError())
+    task.file.module_name = module_name
+
+    assert f'Download failed: {shown}' in send(channel, 'failed_downloads', [task]).title
+
+
+def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send):
+    assert set(_REASONS) == set(DownloadFailureKind)
+    assert set(_RUN_FAILURES) == set(RunFailureKind)
+    assert {DownloadFailureKind.VIDEO, DownloadFailureKind.PARTLY} <= set(_ADVICE)
+    commands = {command for _advice, command in _ADVICE.values() if command}
+    login = send('mail', 'error', RequestRejectedError('x', 'invalidtoken')).text
+    commands |= set(re.findall(r'moodle-dl --[\w-]+', login))
+
+    assert len(commands) == 3
+    for command in commands:
+        get_parser().parse_args(command.split()[1:])
+
+
 @all_channels
 @pytest.mark.parametrize(
     ('error', 'title_en', 'title_de', 'has_technical_text'),
@@ -228,7 +347,13 @@ def test_failed_downloads(send, channel, language, title, texts):
             'Moodle-DL: Bitte melde dich neu an',
             False,
         ),
-        (ConnectionError('x'), 'Moodle cannot be reached', 'Moodle ist nicht erreichbar', False),
+        (ConnectionError('no host'), 'Moodle cannot be reached', 'Moodle ist nicht erreichbar', True),
+        (
+            PermissionError(errno.EACCES, 'no'),
+            'Moodle-DL may not save anything',
+            'Moodle-DL darf nichts speichern',
+            True,
+        ),
         (OSError(errno.ENOSPC, 'x'), 'No space left for Moodle-DL', 'Kein Platz mehr für Moodle-DL', False),
         (KeyError('timemodified'), 'Moodle-DL stopped unexpectedly', 'Moodle-DL wurde unerwartet beendet', True),
     ],
@@ -238,7 +363,7 @@ def test_errors_of_a_run(send, channel, error, title_en, title_de, has_technical
         sent = send(channel, 'error', error, language=language)
 
         assert title in sent.title
-        assert ("KeyError 'timemodified'" in sent.text) == has_technical_text
+        assert (f'{type(error).__name__} {error}' in sent.text) == has_technical_text
 
 
 @all_channels
@@ -363,6 +488,36 @@ def test_a_post_with_a_picture_and_a_link_is_still_the_only_news(send, channel, 
 
 
 @all_channels
+def test_a_description_with_a_link_and_a_picture_keeps_its_text(send, channel, tmp_path):
+    label = {'module_modname': 'label', 'module_name': 'Rules'}
+    text = make_post(tmp_path, 'Read the rules.', content_filepath='/', **label)
+    text.content_filename = 'Rules'
+    things = [
+        make_file('https://a.invalid/rules', content_type='description-url', module_modname='url-label'),
+        make_file('plan.png', content_type='embedded_file', module_modname='embedded-label'),
+    ]
+
+    alone = send(channel, 'changes_in_moodle', [make_course(files=[*things, text])])
+    with_a_sheet = send(channel, 'changes_in_moodle', [make_course(files=[*things, text, make_file('sheet.pdf')])])
+
+    assert 'New in Linear Algebra: Rules' in alone.title
+    assert 'Read the rules.' in alone.text
+    assert 'Read the rules.' not in with_a_sheet.text
+
+
+@all_channels
+def test_a_page_with_a_picture_in_a_folder_keeps_its_text(send, channel, tmp_path):
+    path = tmp_path / 'Plan.html'
+    path.write_text('<p>Bring a <b>laptop</b>, please.</p>', encoding='utf-8')
+    page = make_file('Plan.html', content_type='html', module_modname='page', saved_to=str(path))
+    picture = make_file('map.png', content_type='page_file', module_modname='page', content_filepath='/sub/')
+
+    sent = send(channel, 'changes_in_moodle', [make_course(files=[picture, page])])
+
+    assert 'Bring a laptop, please.' in sent.text
+
+
+@all_channels
 def test_a_file_of_another_activity_does_not_hang_on_a_post(send, channel, tmp_path):
     things = [*make_things_that_hang_on_the_post(), make_file(module_id=2)]
 
@@ -388,6 +543,17 @@ def test_a_text_that_can_not_be_read_does_not_stop_the_message(send, channel, tm
         ('**Bold** and _italic_, snake_case_name, 1\\. x', 'Bold and italic, snake_case_name, 1. x'),
         ('[Page](https://a.invalid/x) and [notes](notes.pdf)', 'Page (https://a.invalid/x) and notes'),
         ('[https://a.invalid](https://a.invalid) ![pic](pic.png)', 'https://a.invalid pic'),
+        ('**x** : a **b** , c. (_d_) 2 * 3 ** 4', 'x: a b, c. (d) 2 * 3 ** 4'),
+        ('One\n\n* * *\n\nTwo', 'One\n\nTwo'),
+        ('Day| Room  \n---|---  \nMon| **12**  \nTue|   \n\nEnd', 'Day | Room\nMon | 12\nTue\n\nEnd'),
+        (
+            r'[Set](https://a.invalid/x_\(y\)) [z](https://a.invalid/a b "title")',
+            'Set (https://a.invalid/x_(y)) z (https://a.invalid/a%20b)',
+        ),
+        (
+            '[[1] notes](https://a.invalid) [open [z](https://b.invalid)',
+            '[1] notes (https://a.invalid) [open z (https://b.invalid)',
+        ),
         ('', ''),
     ],
 )
@@ -399,6 +565,75 @@ def test_a_page_becomes_readable_without_its_scripts():
     page = '<style>p{}</style><script>alert(1)</script><h1>Plan</h1><p>One <b>two</b></p><ul><li>three</li></ul>'
 
     assert html_to_text(page) == 'Plan\n\nOne two\n\n  - three'
+
+
+@pytest.mark.parametrize(
+    'part',
+    [
+        '[a](',
+        '![a](',
+        '[',
+        '\\[',
+        '[a]',
+        '[[a]',
+        '**a ',
+        '**',
+        '_a ',
+        'a ',
+        'a\n',
+        '\n',
+        '#',
+        '*',
+        '---|',
+        'a|b\n',
+        '<',
+        '[a](b "',
+    ],
+)
+def test_no_markdown_takes_long(part):
+    started = time.monotonic()
+
+    markdown_to_text((part * LONGEST_TEXT)[:LONGEST_TEXT])
+
+    # Usually much less than a second. A pattern that goes back again and again needs minutes.
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize(
+    'part', ['<blockquote>x', '<b>a</b>, ', '<li>x', '<table><tr><td>x', '<!-- ', '<a ', '</', '&', '<a href="x">y']
+)
+def test_no_page_takes_long_or_becomes_much_longer(part):
+    started = time.monotonic()
+
+    text = html_to_text((part * LONGEST_TEXT)[:LONGEST_TEXT])
+
+    assert time.monotonic() - started < 5
+    assert len(text) <= LONGEST_TEXT
+
+
+@all_channels
+@pytest.mark.parametrize('line', ['word ' * 15 + '\n\n', 'a  \n', 'x' * 1000 + ' '])
+def test_a_whole_book_is_sent_in_a_moment_and_says_where_it_goes_on(send, channel, tmp_path, line):
+    post = make_post(tmp_path, line * (2 * LONGEST_TEXT // len(line)))
+    started = time.monotonic()
+
+    sent = send(channel, 'changes_in_moodle', [make_course(files=[post])], complete_texts_in_notifications=True)
+
+    assert time.monotonic() - started < 10
+    assert 'The text goes on in the file post.md.' in sent.text
+    check_limits(channel, sent)
+
+
+@all_channels
+@pytest.mark.parametrize('length', [490, 600, 5000])
+def test_an_address_of_any_length_ends_and_keeps_the_limits(send, channel, tmp_path, length):
+    address = 'https://a.invalid/?' + '&' * (length - 19)
+
+    sent = send(channel, 'changes_in_moodle', [make_course(files=[make_post(tmp_path, content_fileurl=address)])])
+
+    check_limits(channel, sent)
+    assert 'the exam is on Monday.' in sent.text
+    assert ('Open the post on Moodle' in str(sent.items)) == (length < 500)
 
 
 # ---------------------------- Long lists ------------------------------------
@@ -543,6 +778,15 @@ def test_discord_shows_markdown_of_others_as_text(text, escaped):
     assert DiscordFormatter().escape(text) == escaped
 
 
+def test_a_name_never_ends_the_link_of_a_course_in_discord(send):
+    course = make_course('https://a.invalid](http://evil.invalid/x)', [make_file()])
+
+    sent = send('discord', 'changes_in_moodle', [course, make_course('B', [make_file()], 102)])
+
+    assert r'\](http\://evil.invalid/x)' in sent.text
+    assert '](http://evil' not in sent.text
+
+
 def test_no_message_loads_a_picture_from_a_foreign_host(send, tmp_path):
     course = make_course(files=[make_post(tmp_path, '![x](https://evil.invalid/pixel.png)'), make_file()])
     for channel in CHANNELS:
@@ -575,7 +819,7 @@ def test_a_wrong_value_of_an_option_is_reported_and_ignored(send, caplog, value)
     sent = send('telegram', 'changes_in_moodle', many_courses(1, 50), complete_lists_in_notifications=value)
 
     assert 'and 42 more' in sent.text
-    assert 'complete_lists_in_notifications in config.json must be true or false' in caplog.text
+    assert caplog.text.count('complete_lists_in_notifications in config.json must be true or false') == 1
 
 
 def test_the_log_is_named_only_if_there_is_one(send, workdir, fake_moodle):
@@ -594,10 +838,200 @@ def test_the_log_is_named_only_if_there_is_one(send, workdir, fake_moodle):
 # ---------------------------- Mail ------------------------------------
 
 
+class VisibleTextOf(HTMLParser):
+    "The visible text of a mail, with the colours of each part"
+
+    WITHOUT_END = ('meta', 'img', 'br')
+
+    def __init__(self, page, is_dark):
+        super().__init__()
+        style = re.search('<style>(.*?)</style>', page)[1]
+        self.dark_colors = {
+            (name, kind): color for name, kind, color in re.findall(r'\.([\w-]+){([\w-]+):(#\w+)!important}', style)
+        }
+        self.is_dark = is_dark
+        # Tag, text colour, ground, whether it is visible
+        self.stack = [('', '#000000', '#FFFFFF', True)]
+        self.parts = []
+        self.addresses = []
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        style = attrs.get('style', '')
+        _tag, color, ground, is_visible = self.stack[-1]
+        color = self._find_color('color', attrs, color)
+        ground = self._find_color('background-color', attrs, ground)
+        is_visible = is_visible and tag not in ('style', 'title') and 'display:none' not in style
+        self.addresses.append(attrs.get('href'))
+        if tag not in self.WITHOUT_END:
+            self.stack.append((tag, color, ground, is_visible))
+
+    def _find_color(self, kind, attrs, inherited):
+        if self.is_dark:
+            for name in attrs.get('class', '').split():
+                if (name, kind) in self.dark_colors:
+                    return self.dark_colors[name, kind]
+        found = re.search(rf'(?:^|;){kind}:(#\w+)', attrs.get('style', ''))
+        return found[1] if found else inherited
+
+    def handle_endtag(self, tag):
+        assert self.stack.pop()[0] == tag
+
+    def handle_data(self, data):
+        _tag, color, ground, is_visible = self.stack[-1]
+        if is_visible and data.strip():
+            self.parts.append((data, color, ground))
+
+    @property
+    def text(self):
+        return ''.join(text for text, _color, _ground in self.parts)
+
+
+def full_message(kind) -> Message:
+    "Every field has a text of its own."
+    entries = [
+        Entry(
+            f'<name of {state}>',
+            f'<note of {state}>',
+            f'<place of {state}>',
+            f'<place and note of {state}>',
+            state,
+            f'<label of {state}>',
+            f'<technical text of {state}>',
+            f'<text of {state}>',
+        )
+        for state in State
+    ]
+    return Message(
+        kind,
+        '<title>',
+        '<preview>',
+        ['<paragraph>'],
+        [Group('<heading>', 'https://a.invalid/course', entries, '<more in group>', '<advice of group>')],
+        '<more>',
+        '<text>',
+        '<text note>',
+        Link('<link>', 'https://a.invalid/post'),
+        '<advice>',
+        '<technical heading>',
+        '<technical text>',
+        '<log note>',
+        '<hint>',
+        '<kind name>',
+        '<heading of advice>',
+        '<last line>',
+    )
+
+
+def texts_in(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [text for item in value for text in texts_in(item)]
+    return (
+        [text for field in fields(value) for text in texts_in(getattr(value, field.name))]
+        if is_dataclass(value)
+        else []
+    )
+
+
+@pytest.mark.parametrize('kind', MessageKind)
+def test_no_part_of_a_message_is_missing_in_a_mail(kind):
+    message = full_message(kind)
+    page = write_html(message, 'en')
+    visible = VisibleTextOf(page, is_dark=False)
+    is_problem = kind == MessageKind.PROBLEM
+    # These have their place in one kind of mail.
+    only_in = {
+        'advice of group': is_problem,
+        'technical text of': is_problem,
+        'text of State': not is_problem,
+        'label of': not is_problem,
+        'place and note of': not is_problem,
+        'a.invalid/course': not is_problem,
+    }
+    only_in_other_channels = ('<note of', '<place of')
+
+    for text in texts_in(message):
+        if text.startswith(only_in_other_channels) or not all(
+            is_there for part, is_there in only_in.items() if part in text
+        ):
+            continue
+        if text == '<preview>':
+            assert html.escape(text) in page
+        else:
+            assert text in visible.text or text in visible.addresses, text
+
+    plain_text = write_plain_text(message)
+    for text in texts_in(message):
+        only_in_html = ('<preview>', '<kind name>', '<heading of advice>', '<place', '<label')
+        if text == 'https://a.invalid/course' and kind != MessageKind.CHANGES:
+            continue
+        assert text in plain_text or text.startswith(only_in_html), text
+
+
+@pytest.mark.parametrize('kind', MessageKind)
+@pytest.mark.parametrize('is_dark', [False, True])
+def test_every_text_of_a_mail_has_enough_contrast(kind, is_dark):
+    page = VisibleTextOf(write_html(full_message(kind), 'en'), is_dark)
+
+    too_low = {(text, color, ground) for text, color, ground in page.parts if contrast(color, ground) < 4.5}
+
+    assert too_low == set()
+    _text, _color, ground_of_title = next(part for part in page.parts if part[0] == '<title>')
+    assert (luminance(ground_of_title) < 0.1) == is_dark
+
+
+def test_a_mail_with_many_courses_is_not_cut_by_gmail(send):
+    long_name = 'Introduction to Business Administration and Economics for Engineers (winter term 2026)'
+    courses = [
+        make_course(f'{number} {long_name}', [make_file(f'{n} {long_name}.pdf', long_name) for n in range(20)], number)
+        for number in range(1, 100)
+    ]
+
+    sent = send('mail', 'changes_in_moodle', courses)
+
+    assert len(sent.items[0][2].encode()) < 102_000
+    assert re.search(r'and \d+ more courses', sent.text)
+
+
+def test_a_mail_that_is_too_large_is_sent_once_more_without_the_complete_lists(configured, mails, caplog):
+    config, _opts = configured
+    config.set_property('language', 'en')
+    config.set_property('complete_lists_in_notifications', True)
+    mails.longest = 50_000
+    service = get_service_class('mail')(config, CHANNELS['mail'])
+
+    service.notify_about_changes_in_moodle(many_courses(1, 400))
+
+    assert len(mails) == 1
+    assert 'and 375 more' in str(mails[0])
+    assert 'too large' in caplog.text
+
+
+def test_a_mail_that_is_always_too_large_is_an_error(configured, mails):
+    mails.longest = 10
+
+    with pytest.raises(RuntimeError, match='too large'):
+        get_service_class('mail')(configured[0], CHANNELS['mail']).send_test_message()
+
+
+def test_a_mail_names_its_date_and_that_a_program_wrote_it(configured, mails):
+    get_service_class('mail')(configured[0], CHANNELS['mail']).send_test_message()
+
+    assert mails[0]['Date']
+    assert mails[0]['Auto-Submitted'] == 'auto-generated'
+
+
 @pytest.fixture
 def mails(monkeypatch):
     "The mails that a fake SMTP server got"
-    received = []
+
+    class Received(list):
+        longest = None
+
+    received = Received()
 
     class FakeSmtp:
         def __init__(self, *_args, **_kwargs):
@@ -616,6 +1050,8 @@ def mails(monkeypatch):
             pass
 
         def send_message(self, message):
+            if received.longest is not None and len(message.as_string()) > received.longest:
+                raise smtplib.SMTPDataError(552, b'too large')
             received.append(message_from_string(message.as_string()))
 
     monkeypatch.setattr(mail_shooter.smtplib, 'SMTP', FakeSmtp)

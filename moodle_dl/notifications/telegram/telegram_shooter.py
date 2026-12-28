@@ -3,6 +3,7 @@ import urllib
 from requests.exceptions import RequestException
 
 from moodle_dl.censoring import register_secret
+from moodle_dl.notifications.patient_request import send_patiently
 from moodle_dl.utils import SslHelper
 
 
@@ -36,7 +37,9 @@ class TelegramShooter:
             skip_cert_verify=False, allow_insecure_ssl=False, use_all_ciphers=False
         )
         try:
-            response = session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=60)
+            response = send_patiently(
+                lambda: session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=60)
+            )
         except RequestException as error:
             # The text of a request error contains the URL, and with it the bot token.
             raise ConnectionError(f'Telegram is not reachable ({type(error).__name__})') from None

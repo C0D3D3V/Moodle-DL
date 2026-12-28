@@ -4,9 +4,8 @@
     uv run python scripts/core_translations.py --update   # take over new texts and compile the .mo files
 
 A text is found if it is an argument of gettext(), ngettext(), pgettext(), npgettext() or N_(), also with an underscore
-before the name. The .po files are for
-translators, for example with Poedit. moodle-dl reads the .mo files, so both are committed. The texts of the GUI have
-their own catalogs, see moodle_dl/gui/i18n/README.md.
+before the name. The .po files are for translators, for example with Poedit. moodle-dl reads the .mo files, so both are
+committed. The texts of the GUI have their own catalogs, see moodle_dl/gui/i18n/README.md.
 """
 
 import argparse

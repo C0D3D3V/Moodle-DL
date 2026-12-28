@@ -46,6 +46,7 @@ class ConfigHelper:
         self._lock = threading.RLock()
         self.opts = opts
         self._is_file_unreadable = False
+        self._reported_problems: set[str] = set()
         self.config_path = str(Path(opts.path) / 'config.json')
 
     def is_present(self) -> bool:
@@ -346,11 +347,17 @@ class ConfigHelper:
         # keeps the keys of the channel that are not in settings
         self.set_property(channel, {**self.get_notification_config(channel), **settings})
 
+    def _report_once(self, problem: str):
+        # Every channel asks for the same options.
+        if problem not in self._reported_problems:
+            self._reported_problems.add(problem)
+            logging.error(problem)
+
     def _is_switched_on(self, key: str) -> bool:
         # return whether an option that is off by default is true, and report every other value than true and false
         value = self.get_property_or(key, False)
         if not isinstance(value, bool):
-            logging.error('%s in config.json must be true or false. It is ignored.', key)
+            self._report_once(f'{key} in config.json must be true or false. It is ignored.')
         return value is True
 
     def has_complete_lists_in_notifications(self) -> bool:
@@ -368,7 +375,7 @@ class ConfigHelper:
             return SYSTEM_LANGUAGE
         language = find_supported_language([str(choice)])
         if language is None:
-            logging.error('Moodle-DL does not speak the language %r in config.json. English is used.', choice)
+            self._report_once(f'Moodle-DL does not speak the language {choice!r} in config.json. English is used.')
         return language or DEFAULT_LANGUAGE
 
     def get_language(self) -> str:

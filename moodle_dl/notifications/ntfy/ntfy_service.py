@@ -13,7 +13,7 @@ class NtfyService(RemoteNotificationService):
     ROOM = Room(
         entries_in_few_courses=5,
         entries_in_many_courses=5,
-        courses=5,
+        groups=5,
         files_per_problem=3,
         text_length=500,
         counts_many_courses=True,
