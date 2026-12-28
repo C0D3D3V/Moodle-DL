@@ -1,5 +1,6 @@
 import logging
 from collections import Counter
+from dataclasses import replace
 from enum import Enum, auto
 
 from PySide6.QtCore import Qt, QTimer
@@ -53,6 +54,8 @@ class DownloadPage(QWidget):
         self._phase = Phase.IDLE
         # The found files or the result no longer fit to the settings.
         self._is_outdated = False
+        # The extent of the running scan, and of the next one that starts by itself.
+        self._is_full_scan = opts.full_sync
         self._workers = WorkerSlot(self)
         self._workers.ended.connect(self._on_last_run_ended)
         self._download_worker = None
@@ -86,7 +89,7 @@ class DownloadPage(QWidget):
         self.cancel_btn = button('cancel_download', self.tr('Cancel all'), 'x')
         self.cancel_btn.clicked.connect(self._on_cancel_all)
         self.scan_btn = button('scan', self.tr('Scan Moodle'), 'search')
-        self.scan_btn.clicked.connect(self._on_scan)
+        self.scan_btn.clicked.connect(lambda: self._scan(is_full=False))
         self.start_btn = button('start_download', self.tr('Start download'), 'download', 'primary')
         self.start_btn.clicked.connect(self._on_start_download)
         for run_button in (self.cancel_btn, self.scan_btn, self.start_btn):
@@ -128,6 +131,18 @@ class DownloadPage(QWidget):
         self._list_area.addWidget(self.empty_state)
         self._list_area.addWidget(self.table_view)
         layout.addWidget(self._list_area, 1)
+        layout.addWidget(self._build_full_scan_bar())
+
+    def _build_full_scan_bar(self) -> TextWithButtons:
+        self.full_scan_bar = TextWithButtons(ICON_IN_A_BAR)
+        set_kind(self.full_scan_bar, 'card')
+        self.full_scan_bar.set_icon('history', 'muted')
+        self.full_scan_hint = text_label('', 'help')
+        self.full_scan_bar.texts.addWidget(self.full_scan_hint)
+        self.full_scan_btn = button('full_scan', self.tr('Full scan'), 'refresh-cw')
+        self.full_scan_btn.clicked.connect(lambda: self._scan(is_full=True))
+        self.full_scan_bar.add_button(self.full_scan_btn)
+        return self.full_scan_bar
 
     def _setup_shortcuts(self) -> None:
         for key, target in ((SCAN_KEY, self.scan_btn), (START_KEY, self.start_btn)):
@@ -142,13 +157,36 @@ class DownloadPage(QWidget):
     def _show_buttons(self, *buttons: QPushButton) -> None:
         "Only the actions that make sense now. The last one is the next step of the user, and takes over the focus."
         run_buttons = (self.cancel_btn, self.scan_btn, self.start_btn)
-        had_focus = self.panel.hasFocus() or any(run_button.hasFocus() for run_button in run_buttons)
+        had_focus = any(widget.hasFocus() for widget in (self.panel, self.full_scan_btn, *run_buttons))
         for run_button in run_buttons:
             run_button.setVisible(run_button in buttons)
             run_button.setEnabled(run_button in buttons)
+        self.full_scan_bar.setVisible(self.scan_btn in buttons)
+        self._update_full_scan_hint()
         if had_focus:
             # Without a button the panel keeps the focus, so that the keyboard goes on from here.
             (buttons[-1] if buttons else self.panel).setFocus()
+
+    def _update_full_scan_hint(self) -> None:
+        switched_off = self.config.switched_off_parts_of_a_full_sync()
+        if switched_off == {'forums', 'calendars'}:
+            hint = self.tr(
+                'Forums and calendars are switched off, so there is nothing to read again. You find them under Courses.'
+            )
+        else:
+            hint = {
+                frozenset(): self.tr('Reads all forums and calendars again, also what is old.'),
+                frozenset({'calendars'}): self.tr(
+                    'Reads all forums again, also old posts. Calendars are switched off.'
+                ),
+                frozenset({'forums'}): self.tr('Reads all calendars again, also old events. Forums are switched off.'),
+            }[frozenset(switched_off)]
+            hint += ' ' + self.tr(
+                'Useful once after an update, can take some minutes. Submissions and lessons are left out.'
+            )
+        self.full_scan_hint.setText(hint)
+        self.full_scan_btn.setAccessibleDescription(hint)
+        self.full_scan_btn.setEnabled(switched_off != {'forums', 'calendars'})
 
     def _name_scan_button(self, text: str, is_next_step: bool) -> None:
         self.scan_btn.setText(text)
@@ -177,8 +215,10 @@ class DownloadPage(QWidget):
         self.panel.show_state(
             'loader-circle',
             'accent',
-            self.tr('Looking for new files...'),
-            self.tr('This can take a minute if you have many courses.'),
+            self.tr('The full scan is running...') if self._is_full_scan else self.tr('Looking for new files...'),
+            self.tr('This can take some minutes if your forums have many posts.')
+            if self._is_full_scan
+            else self.tr('This can take a minute if you have many courses.'),
         )
         self.empty_state.show_reason(
             'loader-circle',
@@ -311,11 +351,15 @@ class DownloadPage(QWidget):
     def on_show(self) -> None:
         """Called when this page becomes visible."""
         if self._phase == Phase.IDLE or (self._is_outdated and self._phase in (Phase.PREVIEW, Phase.DONE)):
-            self._on_scan()
+            self._scan(self._is_full_scan)
+        else:
+            # The options can have changed on another page.
+            self._update_full_scan_hint()
 
-    def _on_scan(self) -> None:
-        """Start scanning Moodle for changes."""
+    def _scan(self, is_full: bool) -> None:
+        "`is_full` is the full sync of the core, for this one scan."
         self._is_outdated = False
+        self._is_full_scan = is_full
         self._has_skipped_files = False
         self._preview_model.set_data([], [])
         self._task_model.set_tasks([])
@@ -336,20 +380,20 @@ class DownloadPage(QWidget):
             return
 
         self._workers.start(
-            FetchWorker(self.config, self.opts),
+            FetchWorker(self.config, replace(self.opts, full_sync=is_full)),
             {'fetch_finished': self._on_fetch_finished, 'error_occurred': self._on_fetch_error},
         )
 
     def _on_last_run_ended(self) -> None:
         if self._phase == Phase.WAITING_FOR_THE_LAST_RUN:
-            self._on_scan()
+            self._scan(self._is_full_scan)
 
     def _on_fetch_finished(self, courses, database) -> None:
         """Scan complete: populate the preview table."""
         self._fetched_database = database
         self.unsetCursor()
         if self._is_outdated:
-            self._on_scan()
+            self._scan(self._is_full_scan)
             return
         self._phase = Phase.PREVIEW
         self._preview_model.set_data(courses, self.config.get_always_skip_files())
@@ -372,6 +416,7 @@ class DownloadPage(QWidget):
             return
 
         self._phase = Phase.DOWNLOADING
+        self._is_full_scan = False
         self._is_cancelled = False
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self._task_model.set_tasks([])
@@ -700,6 +745,7 @@ class DownloadPage(QWidget):
     def _reset_to_idle(self) -> None:
         self._phase = Phase.IDLE
         self._is_outdated = False
+        self._is_full_scan = False
         self.unsetCursor()
         self._fetched_database = None
         self._preview_model.set_data([], [])

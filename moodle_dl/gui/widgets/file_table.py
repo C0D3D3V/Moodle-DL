@@ -227,7 +227,7 @@ class FileTable(QTableView):
         lines = 3 if self.room == _Room.THREE_LINES else 2
         row_height = max(lines * metrics.height() + 14, 40)
         self.verticalHeader().setDefaultSectionSize(row_height)
-        self.setMinimumHeight(4 * row_height)
+        self.setMinimumHeight(3 * row_height)
         fixed[model.COL_FILENAME] = viewport_width - sum(fixed.values())
         for column in range(model.columnCount()):
             self.setColumnHidden(column, column in hidden)

@@ -256,6 +256,11 @@ class ConfigHelper:
             self.get_download_course_ids() or self.get_download_public_course_ids()
         )
 
+    def switched_off_parts_of_a_full_sync(self) -> set[str]:
+        # return which of 'forums' and 'calendars' a full sync does not read again
+        parts = {'forums': self.get_download_forums(), 'calendars': self.get_download_calendars()}
+        return {name for name, is_on in parts.items() if not is_on}
+
     def get_dont_download_course_ids(self) -> list:
         # return a stored list of ids that should not be downloaded
         return self.get_property_or('dont_download_course_ids', [])

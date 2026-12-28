@@ -98,7 +98,7 @@ def window_with_courses(qtbot, fake_moodle, workdir):
     url = fake_moodle.add_file('10/mod_resource/content/1/sheet.pdf', b'%PDF-1.4 sheet\n')
     sheet = resource_module(702, 'Sheet', url, 'sheet.pdf', 15, 1)
     fake_moodle.add_course(304, 'Algebra', [section(32, 'Week 1', [sheet])])
-    write_config(workdir, fake_moodle)
+    write_config(workdir, fake_moodle, download_forums=True)
     main_window = MainWindow(make_opts(workdir))
     qtbot.addWidget(main_window)
     main_window.resize(800, 600)

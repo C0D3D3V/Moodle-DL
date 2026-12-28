@@ -104,6 +104,10 @@ wizards.
 The GUI runs the same steps through `gui/workers.py` (`FetchWorker`, `DownloadWorker`...), each a
 `QThread` with its own event loop, partly re-implementing what `main.py` does.
 
+A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
+still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
+use the database at the same time.
+
 The look of the GUI has one source: `gui/theme.py` holds the colours of the light, dark and high contrast theme, the
 spacing and the style sheet, and `gui/icons/` the icons. Pages are built from the parts in `gui/widgets/` and only name the
 kind of a widget (`primary`, `danger`, `flat`...). Do not install a Python event filter on the application: PySide6

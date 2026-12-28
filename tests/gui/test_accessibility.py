@@ -121,7 +121,7 @@ NAVIGATION = [
     'go_to_log_out',
 ]
 TAB_ORDER_OF_PAGES = {
-    'download': ['scan', 'start_download', 'files'],
+    'download': ['scan', 'start_download', 'files', 'full_scan'],
     'courses': [
         'load_courses',
         'courses_or_options',

@@ -405,6 +405,30 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Kein Scan lädt die Datei herunter, bis du auf den Pfeil davor drückst.</translation>
     </message>
     <message>
+        <source>Full scan</source>
+        <translation>Vollständiger Scan</translation>
+    </message>
+    <message>
+        <source>Forums and calendars are switched off, so there is nothing to read again. You find them under Courses.</source>
+        <translation>Foren und Kalender sind ausgeschaltet, also gibt es nichts noch einmal zu lesen. Du findest sie unter Kurse.</translation>
+    </message>
+    <message>
+        <source>Reads all forums and calendars again, also what is old.</source>
+        <translation>Liest alle Foren und Kalender noch einmal, auch Altes.</translation>
+    </message>
+    <message>
+        <source>Reads all forums again, also old posts. Calendars are switched off.</source>
+        <translation>Liest alle Foren noch einmal, auch alte Beiträge. Kalender sind ausgeschaltet.</translation>
+    </message>
+    <message>
+        <source>Reads all calendars again, also old events. Forums are switched off.</source>
+        <translation>Liest alle Kalender noch einmal, auch alte Termine. Foren sind ausgeschaltet.</translation>
+    </message>
+    <message>
+        <source>Useful once after an update, can take some minutes. Submissions and lessons are left out.</source>
+        <translation>Nützlich einmal nach einem Update, kann einige Minuten dauern. Ohne Abgaben und Lektionen.</translation>
+    </message>
+    <message>
         <source>Ready to look for new files</source>
         <translation>Bereit für die Suche nach neuen Dateien</translation>
     </message>
@@ -423,6 +447,14 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Looking for new files...</source>
         <translation>Neue Dateien werden gesucht...</translation>
+    </message>
+    <message>
+        <source>The full scan is running...</source>
+        <translation>Der vollständige Scan läuft...</translation>
+    </message>
+    <message>
+        <source>This can take some minutes if your forums have many posts.</source>
+        <translation>Das kann einige Minuten dauern, wenn deine Foren viele Beiträge haben.</translation>
     </message>
     <message>
         <source>This can take a minute if you have many courses.</source>

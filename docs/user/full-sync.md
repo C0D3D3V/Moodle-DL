@@ -7,6 +7,9 @@ sync reads all forums and calendars again and downloads what your archive lacks:
 moodle-dl --path ~/moodle --full-sync
 ```
 
+In the GUI, press "Full scan" at the bottom of the Download page. It counts for this one scan, and you see what it found before
+anything is downloaded. If you start the GUI with `--full-sync`, only the first scan is a full one.
+
 ## When to use it
 
 - **Once after an update.** Older versions missed files. Up to 2.3.13, pictures inside forum posts were not downloaded, an

@@ -159,7 +159,7 @@ def test_file_always_skipped_in_the_gui_is_not_downloaded_by_a_cli_run(open_page
 
     assert not (workdir / 'Databases' / 'Intro' / 'intro.pdf').exists()
 
-    page._on_scan()
+    page.scan_btn.click()
     qtbot.waitUntil(lambda: model.rowCount() == 1, timeout=WAIT_MS)
     assert model.is_always_skipped(0)
     assert not page.start_btn.isEnabled()

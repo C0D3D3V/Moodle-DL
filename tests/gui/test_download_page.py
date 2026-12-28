@@ -13,9 +13,12 @@ from werkzeug import Response  # noqa: E402
 
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
+from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.widgets.file_table import FILE_ROW_ROLE  # noqa: E402
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker  # noqa: E402
 from moodle_dl.types import DownloadStatus, TaskState, TaskStatus  # noqa: E402
+from tests.conftest import make_opts, write_config  # noqa: E402
+from tests.fake_forum import Forum  # noqa: E402
 from tests.fake_moodle import TOKEN, FakeMoodle, file_error, resource_module, section  # noqa: E402
 from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
 
@@ -525,3 +528,111 @@ def test_refresh_reports_only_files_that_changed(page, running_download):
     page._task_model.refresh()
 
     assert reported == [1]
+
+
+@pytest.fixture
+def extents(monkeypatch):
+    "Whether each scan so far was a full one."
+    scans = []
+    start = FetchWorker.start
+
+    def remember_and_start(worker):
+        scans.append(worker.opts.full_sync)
+        start(worker)
+
+    monkeypatch.setattr(FetchWorker, 'start', remember_and_start)
+    return scans
+
+
+def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(qtbot, fake_moodle, workdir, extents):
+    forum = Forum(fake_moodle, posts=2)
+    write_config(workdir, fake_moodle, download_forums=True)
+    main_window = MainWindow(make_opts(workdir))
+    qtbot.addWidget(main_window)
+    main_window.show()
+    page = main_window.download_page
+    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+    page.start_btn.click()
+    qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
+    # Older than what is saved, like a post that an older version missed.
+    forum.subjects[0], forum.modified[0] = 'Forgotten', 1
+    for path in (forum.attachment(0), forum.picture(0)):
+        fake_moodle.add_file(path, b'forgotten')
+    page.scan_btn.click()
+    wait_for(qtbot, page, 'No new files')
+
+    page.full_scan_btn.setFocus()
+    qtbot.keyClick(page.full_scan_btn, Qt.Key.Key_Space)
+    texts_of_the_scan = (page.panel.headline.text(), page.panel.details.text())
+    shot(main_window, 'download-full-scan')
+    keeps_the_focus = page.panel.hasFocus() and page.full_scan_bar.isHidden()
+    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+    found = states_of_the_files(page)
+    qtbot.keyClick(page, Qt.Key.Key_F5)
+    wait_for(qtbot, page, 'No new files')
+
+    assert texts_of_the_scan == (
+        'The full scan is running...',
+        'This can take some minutes if your forums have many posts.',
+    )
+    assert keeps_the_focus
+    assert set(found.values()) == {'New'}
+    assert {'0.pdf', '0.png'} <= set(found)
+    assert extents == [False, False, True, False]
+    assert not main_window.opts.full_sync
+
+
+def test_flag_full_sync_counts_only_for_the_first_scan(qtbot, fake_moodle, workdir, extents):
+    Forum(fake_moodle, posts=1)
+    write_config(workdir, fake_moodle, download_forums=True)
+    main_window = MainWindow(make_opts(workdir, '--full-sync'))
+    qtbot.addWidget(main_window)
+    main_window.show()
+    page = main_window.download_page
+    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+
+    page.scan_btn.click()
+    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+
+    assert extents == [True, False]
+
+
+def test_full_scan_that_became_outdated_is_repeated_as_a_full_scan(window_with_courses, qtbot, extents):
+    page = window_with_courses.download_page
+    page.full_scan_btn.click()
+    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+
+    window_with_courses.act_settings.trigger()
+    page.invalidate()
+    window_with_courses.act_download.trigger()
+    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+
+    assert extents == [True, True]
+
+
+@pytest.mark.parametrize(
+    ('options', 'expected', 'is_usable'),
+    [
+        ({'download_forums': False}, 'so there is nothing to read again', False),
+        ({'download_forums': True}, 'Reads all forums again, also old posts. Calendars are switched off.', True),
+        (
+            {'download_forums': False, 'download_calendars': True},
+            'Reads all calendars again, also old events. Forums are switched off.',
+            True,
+        ),
+        ({'download_forums': True, 'download_calendars': True}, 'Reads all forums and calendars again', True),
+    ],
+    ids=['nothing', 'forums', 'calendars', 'both'],
+)
+def test_page_says_what_a_full_scan_reads(window_with_courses, options, expected, is_usable):
+    page = window_with_courses.download_page
+    window_with_courses.act_settings.trigger()
+    for name, value in options.items():
+        window_with_courses.config.set_property(name, value)
+
+    window_with_courses.act_download.trigger()
+
+    assert expected in page.full_scan_hint.text()
+    assert ('Submissions and lessons are left out.' in page.full_scan_hint.text()) is is_usable
+    assert page.full_scan_btn.accessibleDescription() == page.full_scan_hint.text()
+    assert page.full_scan_btn.isEnabled() is is_usable
