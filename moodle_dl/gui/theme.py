@@ -326,10 +326,13 @@ QPushButton {
 QPushButton:hover { background: $soft; }
 QPushButton:pressed { background: $soft; border: 2px solid $ink; padding: 4px 13px; }
 QPushButton:focus { border: 3px solid $focus; padding: 3px 12px; }
+/* The text moves a little, because the border of the focus hides the one of a pressed button. */
+QPushButton:pressed:focus { padding: 5px 11px 1px 13px; }
 QPushButton:disabled { color: $muted; background: $background; border: 1px dashed $control; }
 QPushButton[kind="primary"] { background: $accent; color: $on_accent; border-color: $accent; }
 QPushButton[kind="primary"]:hover { border: 2px solid $ink; padding: 4px 13px; }
 QPushButton[kind="primary"]:focus { border: 3px solid $focus; padding: 3px 12px; }
+QPushButton[kind="primary"]:pressed:focus { padding: 5px 11px 1px 13px; }
 QPushButton[kind="primary"]:disabled { background: $background; color: $muted; border: 1px dashed $control; }
 QPushButton[kind="danger"] { color: $error; border-color: $error; }
 QPushButton[kind="danger"]:focus { border-color: $focus; }

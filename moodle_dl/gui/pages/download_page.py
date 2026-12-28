@@ -61,6 +61,7 @@ class DownloadPage(QWidget):
         # Whether the scan that runs, or starts next by itself, is a full one: the first scan with the flag --full-sync,
         # and the repetition of a full scan while its files still wait for the download.
         self._is_full_scan = opts.full_sync
+        self._has_failed_full_scan = False
         self._workers = WorkerSlot(self)
         self._workers.ended.connect(self._on_last_run_ended)
         self._download_worker = None
@@ -99,7 +100,7 @@ class DownloadPage(QWidget):
         self.cancel_btn = button('cancel_download', self.tr('Cancel all'), 'x')
         self.cancel_btn.clicked.connect(self._on_cancel_all)
         self.scan_btn = button('scan', self.tr('Scan Moodle'), 'search')
-        self.scan_btn.clicked.connect(lambda: self._scan(is_full=False))
+        self.scan_btn.clicked.connect(lambda: self._scan(is_full=self._has_failed_full_scan))
         self.start_btn = button('start_download', self.tr('Start download'), 'download', 'primary')
         self.start_btn.clicked.connect(self._on_start_download)
         for run_button in (self.cancel_btn, self.scan_btn, self.start_btn):
@@ -145,6 +146,7 @@ class DownloadPage(QWidget):
     def _report_state(self, details: str = '') -> None:
         "A new state is read out loud, and is in sight also if the user has scrolled down in a small window."
         announce(self, '. '.join(text for text in (self.panel.headline.text(), details) if text))
+        self.table_view.scrollToTop()
         ancestor = self.parentWidget()
         while ancestor is not None and not isinstance(ancestor, PageScroll):
             ancestor = ancestor.parentWidget()
@@ -248,7 +250,8 @@ class DownloadPage(QWidget):
         )
         self._show_list(False)
         self.progress_bar.hide()
-        self._name_scan_button(self.tr('Scan again'), is_next_step=True)
+        repeat = self.tr('Repeat the full scan') if self._has_failed_full_scan else self.tr('Scan again')
+        self._name_scan_button(repeat, is_next_step=True)
         self._show_buttons(self.scan_btn)
         self._report_state(error_msg)
 
@@ -344,7 +347,7 @@ class DownloadPage(QWidget):
 
     def on_show(self) -> None:
         """Called when this page becomes visible."""
-        if self._phase == Phase.IDLE:
+        if self._phase == Phase.IDLE and not self._has_failed_full_scan:
             self._scan(self._is_full_scan)
         else:
             self.scan_if_outdated()
@@ -361,6 +364,7 @@ class DownloadPage(QWidget):
         "`is_full` is the full sync of the core, for this one scan."
         self._is_outdated = False
         self._is_full_scan = is_full
+        self._has_failed_full_scan = False
         self._has_skipped_files = False
         self._preview_model.set_data([], [])
         self._task_model.set_tasks([])
@@ -404,6 +408,7 @@ class DownloadPage(QWidget):
     def _on_fetch_error(self, error_msg: str) -> None:
         self.unsetCursor()
         self._phase = Phase.IDLE
+        self._has_failed_full_scan = self._is_full_scan
         self._is_full_scan = False
         self._show_scan_error(error_msg)
 
@@ -471,7 +476,6 @@ class DownloadPage(QWidget):
             self.progress_bar.setValue(100)
         self._show_buttons()
         if self._phase == Phase.NOTIFYING:
-            self.table_view.scrollToTop()
             self._report_state(details)
 
     def _show_failed_files(self, failed: list[str]) -> None:
@@ -674,6 +678,7 @@ class DownloadPage(QWidget):
         self._phase = Phase.IDLE
         self._is_outdated = False
         self._is_full_scan = False
+        self._has_failed_full_scan = False
         self.unsetCursor()
         self._fetched_database = None
         self._preview_model.set_data([], [])

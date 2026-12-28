@@ -241,9 +241,11 @@ def test_every_file_can_be_read_in_every_state(qtbot, every_theme, width):
     assert too_low == {}
 
 
+# An icon can hide that the text can not be read.
+@pytest.mark.parametrize('icon', ['', 'download'], ids=['text', 'text and icon'])
 @pytest.mark.parametrize('kind', ['', 'primary', 'danger', 'flat'])
-def test_every_button_can_be_read_in_every_state(qtbot, every_theme, kind):
-    push_button = button('sample', 'Sample', 'download', kind)
+def test_every_button_can_be_read_in_every_state(qtbot, every_theme, kind, icon):
+    push_button = button('sample', 'Sample', icon, kind)
     page = QWidget()
     QVBoxLayout(page).addWidget(push_button)
     qtbot.addWidget(page)
@@ -264,6 +266,17 @@ def test_every_button_can_be_read_in_every_state(qtbot, every_theme, kind):
     measured['disabled'] = drawn_contrast(push_button, inside)
 
     assert {state: value for state, value in measured.items() if value < 4.5} == {}
+
+
+@pytest.mark.parametrize('kind', ['', 'primary', 'danger', 'flat'])
+def test_press_on_a_button_with_the_focus_can_be_seen(shown_in_a_page, every_theme, kind):
+    push_button = shown_in_a_page(button('sample', 'Sample', kind=kind))
+    push_button.setFocus()
+    before = push_button.grab().toImage()
+
+    push_button.setDown(True)
+
+    assert push_button.grab().toImage() != before
 
 
 def test_every_page_can_be_read_in_every_theme(window_with_courses, qtbot, every_theme):

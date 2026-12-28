@@ -37,6 +37,8 @@ class StoredFilesDialog(QDialog):
         self.opts = opts
         self._workers = WorkerSlot(self)
         self._is_count_planned = False
+        self._is_sharing_width = False
+        self._has_width_of_the_user = False
         self.action_btn = action_btn
         self.setWindowTitle(title)
         self.setMinimumSize(480, 360)
@@ -71,6 +73,7 @@ class StoredFilesDialog(QDialog):
         self.tree.setIndentation(icon_size() + 2)
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.tree.header().sectionResized.connect(self._keep_width_of_the_user)
         self.tree.itemChanged.connect(self._plan_count)
         self.tree.currentItemChanged.connect(self._show_full_path)
         QShortcut(QKeySequence.StandardKey.SelectAll, self.tree).activated.connect(lambda: self._tick_all(True))
@@ -104,11 +107,20 @@ class StoredFilesDialog(QDialog):
         super().resizeEvent(event)
         call_later(self, self._share_width)
 
+    def _keep_width_of_the_user(self, column: int, _old_width: int, _new_width: int) -> None:
+        # The last column also changes with the size of the dialog.
+        if not self._is_sharing_width and column < len(_SHARES_OF_THE_COLUMNS) - 1:
+            self._has_width_of_the_user = True
+
     def _share_width(self) -> None:
+        if self._has_width_of_the_user:
+            return
+        self._is_sharing_width = True
         width = self.tree.viewport().width()
         # The last column takes the rest.
         for column, share in enumerate(_SHARES_OF_THE_COLUMNS[:-1]):
             self.tree.setColumnWidth(column, width * share // sum(_SHARES_OF_THE_COLUMNS))
+        self._is_sharing_width = False
 
     def _load_files(self) -> None:
         self.tree.clear()

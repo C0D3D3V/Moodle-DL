@@ -555,7 +555,7 @@ def test_hint_does_not_say_that_skipped_files_are_downloaded(page, qtbot):
     assert with_one_skipped.startswith('All files will be downloaded, except the crossed out ones.')
     assert with_all_skipped.startswith('All files in this list are always skipped.')
     assert tooltip == 'Stop skipping intro.pdf'
-    assert page.skip_bar.skip_btn.toolTip() == 'The next scan shows the file again.'
+    assert page.skip_bar.skip_btn.toolTip().startswith('The next scan shows the file again.')
 
 
 def test_refresh_reports_only_files_that_changed(page, running_download):
@@ -687,7 +687,7 @@ def test_full_scan_is_repeated_only_while_its_files_wait_for_the_download(page_w
     assert extents == [False, True, True, False, True, False]
 
 
-def test_failed_full_scan_does_not_start_again_by_itself(page_with_a_forum, qtbot, fake_moodle, extents):
+def test_failed_full_scan_waits_until_the_user_repeats_it(page_with_a_forum, qtbot, fake_moodle, extents):
     main_window = page_with_a_forum()
     page = main_window.download_page
     answer = fake_moodle.ws.pop('core_webservice_get_site_info')
@@ -697,9 +697,13 @@ def test_failed_full_scan_does_not_start_again_by_itself(page_with_a_forum, qtbo
 
     main_window.act_settings.trigger()
     main_window.act_download.trigger()
+    after_the_return = (page.panel.headline.text(), page.scan_btn.text(), list(extents))
+    page.scan_btn.click()
     qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
 
-    assert extents == [False, True, False]
+    assert after_the_return == ('The scan did not work', 'Repeat the full scan', [False, True])
+    assert extents == [False, True, True]
+    assert page.scan_btn.text() == 'Scan again'
 
 
 def test_dialog_without_a_change_starts_no_scan_after_a_failed_one(
@@ -776,15 +780,49 @@ def test_keyboard_keeps_its_place_after_files_were_skipped(page_with_many_files,
     assert page._preview_model.rowCount() == 38
 
 
-def test_ctrl_a_ticks_all_files_and_then_none(page_with_many_files, qtbot):
+def test_ctrl_a_ticks_all_files(page_with_many_files, qtbot):
     page = page_with_many_files
     page._always_skip_entries({3})
-    ticked = []
+
     for _ in range(2):
         qtbot.keyClick(page.table_view, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
-        ticked.append(len(page._preview_model.selected_rows()))
 
-    assert ticked == [39, 0]
+    assert page._preview_model.selected_rows() == set(range(40)) - {3}
+    assert 'Ctrl+A ticks all files.' in page.skip_bar.skip_btn.toolTip()
+
+
+def test_file_that_is_always_skipped_stays_the_same_when_one_above_it_is_skipped(page_with_many_files):
+    page = page_with_many_files
+    page._always_skip_entries({5})
+
+    page._skip_entries({1, 3, 7})
+
+    (crossed_out,) = page._preview_model.always_skipped_rows()
+    (course,) = page._preview_model.get_remaining_courses()
+    left = {f'{number:02}.mp4' for number in range(40)} - {'01.mp4', '03.mp4', '05.mp4', '07.mp4'}
+    assert page._preview_model.file_row(crossed_out).name == '05.mp4'
+    assert {file.content_filename for file in course.files} == left
+
+
+def test_list_starts_at_its_top_when_the_run_is_over(page, running_download):
+    page._task_model.set_tasks(running_download * 30)
+    page.table_view.scrollToBottom()
+    was_at_the_top = page.table_view.verticalScrollBar().value() == 0
+
+    page._on_download_error('No space left')
+
+    assert not was_at_the_top
+    assert page.table_view.verticalScrollBar().value() == 0
+
+
+def test_cancel_after_the_last_file_promises_nothing_more(running_download):
+    model = TaskTableModel()
+    for task in running_download:
+        task.status.state = TaskState.FINISHED
+    model.set_tasks(running_download)
+
+    number = len(running_download)
+    assert model.describe_result(True, False)[3] == f'{number} of {number} files are downloaded.'
 
 
 def test_problems_stand_first_once_the_run_is_over(qtbot):
@@ -813,8 +851,7 @@ def test_problems_stand_first_once_the_run_is_over(qtbot):
     assert table.currentIndex().row() == 3
     assert model.describe_result(False, False)[2:] == (
         'Finished, but some files could not be downloaded',
-        '2 downloaded. 1 failed. 1 not available on Moodle or too large, tried again next time.'
-        ' Scan again to try them once more.',
+        '2 downloaded. 1 failed. 1 not available on Moodle or too large. Scan again to try them once more.',
     )
 
 

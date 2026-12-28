@@ -119,3 +119,16 @@ def test_folder_has_the_most_room_and_names_no_file(dialog_with_many_files):
     assert tree.horizontalScrollBar().maximum() == 0
     assert Path(tree.topLevelItem(0).child(0).text(2)) == Path('/studies/Recordings/Week 1')
     assert tree.topLevelItem(0).child(0).toolTip(2).endswith('0.mp4')
+
+
+def test_column_keeps_the_width_that_the_user_gave_it(dialog_with_many_files, qtbot):
+    dialog = dialog_with_many_files
+    before = dialog.tree.columnWidth(0)
+    dialog.resize(dialog.width() + 100, dialog.height())
+    qtbot.waitUntil(lambda: dialog.tree.columnWidth(0) > before, timeout=WAIT_MS)
+
+    dialog.tree.header().resizeSection(0, 333)
+    dialog.resize(dialog.width() + 100, dialog.height())
+    qtbot.wait(20)
+
+    assert dialog.tree.columnWidth(0) == 333

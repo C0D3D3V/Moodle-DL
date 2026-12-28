@@ -96,9 +96,7 @@ class PreviewTableModel(FileTableModel):
             self.endRemoveRows()
 
     def tick_all(self) -> None:
-        "Unticks them if all are ticked already."
-        rows = set(range(len(self._entries))) - self._always_skipped_rows
-        self._ticked_rows = set() if self._ticked_rows == rows else rows
+        self._ticked_rows = set(range(len(self._entries))) - self._always_skipped_rows
         self._report_change()
 
     def mark_always_skipped(self, rows) -> None:
@@ -287,19 +285,19 @@ class TaskTableModel(FileTableModel):
             details = [self.tr('{} of {} files are downloaded.').format(counts[Outcome.DONE], counts.total())]
             if counts[Outcome.FAILED]:
                 details.append(self.tr('{} failed.').format(counts[Outcome.FAILED]))
-            details.append(self.tr('The next scan finds the others again.'))
+            if counts[Outcome.DONE] < counts.total():
+                details.append(self.tr('The next scan finds the others again.'))
             return 'circle-alert', 'warning', self.tr('You cancelled the download'), ' '.join(details)
 
         texts = {
             Outcome.DONE: self.tr('{} downloaded.'),
             Outcome.FAILED: self.tr('{} failed.'),
             Outcome.SKIPPED: self.tr('{} skipped.'),
-            Outcome.NOT_AVAILABLE: self.tr('{} not available on Moodle or too large, tried again next time.'),
+            Outcome.NOT_AVAILABLE: self.tr('{} not available on Moodle or too large.'),
         }
         details = [text.format(counts[outcome]) for outcome, text in texts.items() if counts[outcome]]
-        if counts[Outcome.FAILED]:
-            details.append(self.tr('Scan again to try them once more.'))
         if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
+            details.append(self.tr('Scan again to try them once more.'))
             icon, color_role = 'triangle-alert', 'warning'
             headline = self.tr('Finished, but some files could not be downloaded')
         elif counts[Outcome.SKIPPED]:

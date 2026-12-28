@@ -21,6 +21,7 @@ class SkipBar(TextWithButtons):
         self.skip_btn.clicked.connect(self.skip_this_time)
         self.always_skip_btn = button('always_skip_ticked_files', self.tr('Always skip'), 'ban')
         self.always_skip_btn.clicked.connect(self.always_skip)
+        all_files = self.tr('Ctrl+A ticks all files.')
         for skip_button, explanation in (
             (self.skip_btn, self.tr('The next scan shows the file again.')),
             (
@@ -30,8 +31,8 @@ class SkipBar(TextWithButtons):
                 ),
             ),
         ):
-            skip_button.setToolTip(explanation)
-            skip_button.setAccessibleDescription(explanation)
+            skip_button.setToolTip(f'{explanation} {all_files}')
+            skip_button.setAccessibleDescription(f'{explanation} {all_files}')
             self.add_button(skip_button)
 
     def show_counts(self, ticked: int, always_skipped: int, total: int) -> None:

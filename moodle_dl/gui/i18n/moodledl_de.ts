@@ -453,6 +453,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Erneut scannen</translation>
     </message>
     <message>
+        <source>Repeat the full scan</source>
+        <translation>Vollständigen Scan wiederholen</translation>
+    </message>
+    <message>
         <source>You have all files of the courses and options that you ticked.</source>
         <translation>Du hast alle Dateien der Kurse und Optionen, die du angekreuzt hast.</translation>
     </message>
@@ -1333,6 +1337,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Immer überspringen</translation>
     </message>
     <message>
+        <source>Ctrl+A ticks all files.</source>
+        <translation>Strg+A kreuzt alle Dateien an.</translation>
+    </message>
+    <message>
         <source>The next scan shows the file again.</source>
         <translation>Der nächste Scan zeigt die Datei wieder.</translation>
     </message>
@@ -1459,8 +1467,8 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>{} übersprungen.</translation>
     </message>
     <message>
-        <source>{} not available on Moodle or too large, tried again next time.</source>
-        <translation>{} nicht auf Moodle verfügbar oder zu groß, beim nächsten Mal wieder versucht.</translation>
+        <source>{} not available on Moodle or too large.</source>
+        <translation>{} nicht auf Moodle verfügbar oder zu groß.</translation>
     </message>
     <message>
         <source>Scan again to try them once more.</source>
