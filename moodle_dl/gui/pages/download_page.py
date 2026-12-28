@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 from dataclasses import replace
 from enum import Enum, auto
 
@@ -61,7 +62,6 @@ class DownloadPage(QWidget):
         # Whether the scan that runs, or starts next by itself, is a full one: the first scan with the flag --full-sync,
         # and the repetition of a full scan while its files still wait for the download.
         self._is_full_scan = opts.full_sync
-        self._has_failed_full_scan = False
         self._workers = WorkerSlot(self)
         self._workers.ended.connect(self._on_last_run_ended)
         self._download_worker = None
@@ -100,7 +100,7 @@ class DownloadPage(QWidget):
         self.cancel_btn = button('cancel_download', self.tr('Cancel all'), 'x')
         self.cancel_btn.clicked.connect(self._on_cancel_all)
         self.scan_btn = button('scan', self.tr('Scan Moodle'), 'search')
-        self.scan_btn.clicked.connect(lambda: self._scan(is_full=self._has_failed_full_scan))
+        self.scan_btn.clicked.connect(lambda: self._scan(is_full=False))
         self.start_btn = button('start_download', self.tr('Start download'), 'download', 'primary')
         self.start_btn.clicked.connect(self._on_start_download)
         for run_button in (self.cancel_btn, self.scan_btn, self.start_btn):
@@ -238,20 +238,26 @@ class DownloadPage(QWidget):
         self._show_buttons()
         self._report_state()
 
-    def _show_scan_error(self, error_msg: str) -> None:
+    def _show_scan_error(self, error_msg: str, is_full: bool) -> None:
         self.panel.show_state(
             'circle-alert',
             'error',
-            self.tr('The scan did not work'),
-            self.tr('Check your internet connection and scan again. If it keeps happening, log out and log in again.'),
+            self.tr('The full scan did not work') if is_full else self.tr('The scan did not work'),
+            self.tr(
+                'Check your internet connection. "Scan again" starts a normal scan, "Full scan..." repeats the full'
+                ' one.'
+            )
+            if is_full
+            else self.tr(
+                'Check your internet connection and scan again. If it keeps happening, log out and log in again.'
+            ),
         )
         self.empty_state.show_reason(
             'circle-alert', 'error', self.tr('Your files on this computer are not changed'), error_msg
         )
         self._show_list(False)
         self.progress_bar.hide()
-        repeat = self.tr('Repeat the full scan') if self._has_failed_full_scan else self.tr('Scan again')
-        self._name_scan_button(repeat, is_next_step=True)
+        self._name_scan_button(self.tr('Scan again'), is_next_step=True)
         self._show_buttons(self.scan_btn)
         self._report_state(error_msg)
 
@@ -347,7 +353,7 @@ class DownloadPage(QWidget):
 
     def on_show(self) -> None:
         """Called when this page becomes visible."""
-        if self._phase == Phase.IDLE and not self._has_failed_full_scan:
+        if self._phase == Phase.IDLE:
             self._scan(self._is_full_scan)
         else:
             self.scan_if_outdated()
@@ -364,7 +370,6 @@ class DownloadPage(QWidget):
         "`is_full` is the full sync of the core, for this one scan."
         self._is_outdated = False
         self._is_full_scan = is_full
-        self._has_failed_full_scan = False
         self._has_skipped_files = False
         self._preview_model.set_data([], [])
         self._task_model.set_tasks([])
@@ -408,9 +413,8 @@ class DownloadPage(QWidget):
     def _on_fetch_error(self, error_msg: str) -> None:
         self.unsetCursor()
         self._phase = Phase.IDLE
-        self._has_failed_full_scan = self._is_full_scan
+        self._show_scan_error(error_msg, self._is_full_scan)
         self._is_full_scan = False
-        self._show_scan_error(error_msg)
 
     # -------------------------------------------------------------------
     # Download
@@ -483,7 +487,7 @@ class DownloadPage(QWidget):
             self,
             self.tr('Some files could not be downloaded'),
             self.tr('Scan again to try them once more.'),
-            details='\n'.join(failed),
+            details='\n\n'.join(failed),
         )
 
     def _on_notify_done(self, *_args) -> None:
@@ -547,13 +551,27 @@ class DownloadPage(QWidget):
         elif self._phase == Phase.DOWNLOADING and self._task_model.skip(row):
             logging.info('Skip requested for file %d', row)
 
-    def _note_for_the_next_scan(self, rows) -> None:
+    def _note_for_the_next_scan(self, rows) -> bool:
+        "@return: False if that is not possible, and the page says why. Then nothing may be skipped."
         entries = [self._preview_model.get_entry(row) for row in rows]
-        note_files_listed_only_once(((course.id, file) for course, file in entries), self._fetched_database)
+        try:
+            note_files_listed_only_once(((course.id, file) for course, file in entries), self._fetched_database)
+        except sqlite3.Error as error:
+            logging.error('The files could not be skipped: %s', error)
+            self.panel.show_state(
+                'triangle-alert',
+                'warning',
+                self.tr('The files are not skipped'),
+                self.tr('The database could not be written: {}. Try it once more in a moment.').format(error),
+            )
+            self._report_state(self.panel.details.text())
+            return False
+        return True
 
     def _skip_entries(self, rows) -> None:
         """Remove given rows from preview (one-time skip)."""
-        self._note_for_the_next_scan(rows)
+        if not self._note_for_the_next_scan(rows):
+            return
         self._has_skipped_files = True
         self._preview_model.remove_rows(rows)
         self._show_preview()
@@ -567,7 +585,8 @@ class DownloadPage(QWidget):
         for row in rows:
             course, file = self._preview_model.get_entry(row)
             always_skip.add(always_skip_key(course.id, file))
-        self._note_for_the_next_scan(rows)
+        if not self._note_for_the_next_scan(rows):
+            return
         self.config.set_property('always_skip_files', sorted(always_skip))
         self._preview_model.mark_always_skipped(rows)
         self._show_preview()
@@ -678,7 +697,6 @@ class DownloadPage(QWidget):
         self._phase = Phase.IDLE
         self._is_outdated = False
         self._is_full_scan = False
-        self._has_failed_full_scan = False
         self.unsetCursor()
         self._fetched_database = None
         self._preview_model.set_data([], [])

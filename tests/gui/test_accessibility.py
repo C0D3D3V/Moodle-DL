@@ -467,6 +467,8 @@ def test_dialog_with_many_failed_files_fits_on_a_small_screen(request, german, f
         sizes.append(dialog.size())
         assert cut_off_texts(dialog) == []
         assert dialog.details.toPlainText().count('\n') == 199
+        # The reason stands at the end of a line.
+        assert dialog.details.horizontalScrollBar().maximum() == 0
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr('moodle_dl.gui.dialogs.confirm._MessageDialog.exec', look)
