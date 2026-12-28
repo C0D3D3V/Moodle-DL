@@ -1,8 +1,8 @@
 """What the GUI tells screen readers, and what the user asked the system for."""
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QAccessible, QAccessibleEvent, QGuiApplication
-from PySide6.QtWidgets import QToolTip, QWidget
+from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 
 
 def announce(widget: QWidget, text: str) -> None:
@@ -21,9 +21,18 @@ def announcement(widget: QWidget, text: str) -> QAccessibleEvent:
     return QAccessibleAnnouncementEvent(widget, text)
 
 
-def show_full_text(widget: QWidget, position: QPoint, text: str) -> None:
-    "The mouse finds a shortened text in the tooltip. This shows it when the keyboard gets there."
-    QToolTip.showText(widget.mapToGlobal(position), text, widget)
+def show_full_text(widget: QWidget, area: QRect, text: str) -> None:
+    """
+    The mouse finds a shortened text in the tooltip. This shows it when the keyboard gets to the `area` of the
+    widget. It stands above the area, because the keyboard usually goes on downwards.
+    """
+    top_left = widget.mapToGlobal(area.topLeft())
+    QToolTip.showText(top_left, text, widget)
+    for tooltip in QApplication.topLevelWidgets():
+        if tooltip.inherits('QTipLabel') and tooltip.isVisible():
+            above = top_left.y() - tooltip.height() - 2
+            if above >= tooltip.screen().availableGeometry().top():
+                tooltip.move(tooltip.x(), above)
 
 
 def prefers_reduced_motion() -> bool:

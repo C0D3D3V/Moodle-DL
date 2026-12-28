@@ -8,7 +8,8 @@ from moodle_dl.gui.widgets.forms import ElidedCheckBox, button, option_indent, t
 class CourseRow(QFrame):
     "A course that can be ticked, with a button for its options. A double click opens the options too."
 
-    options_requested = Signal(int, str)
+    # The id is no int for Qt, because Moodle can send a larger number than Qt knows.
+    options_requested = Signal(object, str)
 
     def __init__(self, course_id: int, name: str, options_text: str) -> None:
         super().__init__()

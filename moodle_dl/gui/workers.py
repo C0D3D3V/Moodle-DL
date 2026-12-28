@@ -78,6 +78,8 @@ class AsyncWorker(QThread):
             asyncio.run(self._do_cancellable_work())
         except asyncio.CancelledError:
             logging.debug('%s was cancelled', type(self).__name__)
+            # Without any answer, the page would wait forever.
+            self.error_occurred.emit(self.tr('The work was stopped before it was done.'))
         except Exception as e:
             logging.error('Worker error (%s): %s', type(e).__name__, e)
             logging.debug(traceback.format_exc())

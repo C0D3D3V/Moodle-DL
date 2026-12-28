@@ -393,6 +393,9 @@ class LoginPage(QWidget):
 
     def _on_login_clicked(self) -> None:
         """Handle normal login button click."""
+        # Enter in a field does not look at the disabled button.
+        if not self.login_btn.isEnabled():
+            return
         moodle_url = self._read_address()
         if moodle_url is None:
             return
@@ -405,9 +408,7 @@ class LoginPage(QWidget):
             self._show_error(self.normal_status, self.tr('Enter your user name and your password.'), empty_field)
             return
 
-        self.login_btn.setEnabled(False)
-        self.login_btn.setText(self.tr('Logging in...'))
-        self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+        self._show_running_login(True)
         self.normal_status.show_text(self.tr('Logging in...'), 'info')
 
         self._workers.start(
@@ -417,14 +418,24 @@ class LoginPage(QWidget):
                 'login_rejected': self._on_login_rejected,
                 'connection_failed': self._on_connection_failed,
                 'login_failed': self._on_worker_login_failed,
+                'error_occurred': self._on_worker_login_failed,
             },
         )
 
+    def _show_running_login(self, is_running: bool) -> None:
+        "Two logins at the same time would replace each other's token, so the other ways wait."
+        self.login_btn.setEnabled(not is_running)
+        self.login_btn.setText(self.tr('Logging in...') if is_running else self.tr('Log in'))
+        for card in self.login_methods.values():
+            card.setEnabled(not is_running)
+        if is_running:
+            self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+        else:
+            self.unsetCursor()
+
     def _on_worker_login_success(self) -> None:
         """Handle successful normal login."""
-        self.login_btn.setEnabled(True)
-        self.login_btn.setText(self.tr('Log in'))
-        self.unsetCursor()
+        self._show_running_login(False)
         self.normal_status.clear()
         self.password_input.clear()
         self.login_successful.emit()
@@ -448,9 +459,7 @@ class LoginPage(QWidget):
         self._end_failed_login(self.tr('The login did not work: {}').format(error_msg), self.password_input)
 
     def _end_failed_login(self, text: str, field_to_correct: QWidget) -> None:
-        self.login_btn.setEnabled(True)
-        self.login_btn.setText(self.tr('Log in'))
-        self.unsetCursor()
+        self._show_running_login(False)
         self._show_error(self.normal_status, text, field_to_correct)
         self.login_failed.emit(text)
 
@@ -605,7 +614,11 @@ class LoginPage(QWidget):
         self.sso_back_btn.setEnabled(False)
         self._workers.start(
             SSOTokenWorker(self.config, self.opts, self._sso_moodle_url, callback_url),
-            {'login_successful': self._on_sso_login_success, 'login_failed': self._on_sso_login_failed},
+            {
+                'login_successful': self._on_sso_login_success,
+                'login_failed': self._on_sso_login_failed,
+                'error_occurred': self._on_sso_login_failed,
+            },
         )
 
     def _leave_browser(self) -> None:

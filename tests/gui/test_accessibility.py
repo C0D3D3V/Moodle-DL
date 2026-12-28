@@ -10,23 +10,30 @@ from PySide6.QtWidgets import (  # noqa: E402
     QAbstractButton,
     QAbstractItemView,
     QAbstractSpinBox,
+    QApplication,  # noqa: E402
+    QCheckBox,
     QComboBox,
     QHeaderView,
+    QLabel,
     QLineEdit,
     QTabBar,
     QTextEdit,
     QToolButton,
+    QToolTip,
+    QVBoxLayout,
     QWidget,
 )
 
+from moodle_dl.gui.accessibility import show_full_text  # noqa: E402
 from moodle_dl.gui.dialogs.confirm import tell  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
-from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
+from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
 from moodle_dl.gui.theme import icon_size, scaled_font  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
 from moodle_dl.gui.widgets.forms import ElidedCheckBox  # noqa: E402
+from moodle_dl.gui.widgets.row_keys import RowKeys  # noqa: E402
 from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -121,7 +128,7 @@ NAVIGATION = [
     'go_to_log_out',
 ]
 TAB_ORDER_OF_PAGES = {
-    'download': ['scan', 'start_download', 'files', 'full_scan'],
+    'download': ['full_scan', 'scan', 'start_download', 'files'],
     'courses': [
         'load_courses',
         'courses_or_options',
@@ -252,10 +259,10 @@ def dialog(request, qtbot, window_with_courses):
             ],
         )
     else:
-        opened = (DatabaseManagementDialog if request.param == 'missing files' else OldFilesDialog)(config, opts)
+        opened = (MissingFilesDialog if request.param == 'missing files' else OldFilesDialog)(config, opts)
         opened.show()
         qtbot.waitUntil(opened.refresh_btn.isEnabled, timeout=WAIT_MS)
-        opened.first, opened.expected_order = opened.tree, ['stored_files', 'refresh', 'close']
+        opened.first, opened.expected_order = opened.tree, ['stored_files', 'close', 'refresh']
     qtbot.addWidget(opened)
     return opened
 
@@ -283,6 +290,76 @@ def test_arrow_keys_lead_through_the_courses_and_tab_leads_on(window_with_course
     assert after_down is second.checkbox
     assert after_tab is second.options_btn
     assert after_up is first.options_btn
+
+
+@pytest.fixture
+def long_list(qtbot):
+    "A list of 25 rows with one check box each, in the hands of `RowKeys`, and a line before it."
+    page = QWidget()
+    layout = QVBoxLayout(page)
+    before = QLineEdit()
+    boxes = [QCheckBox(str(number)) for number in range(25)]
+    for widget in (before, *boxes):
+        row = QWidget()
+        QVBoxLayout(row).addWidget(widget)
+        layout.addWidget(row)
+    keys = RowKeys(page, 'The arrow keys lead to the other rows.')
+    keys.set_rows([[box] for box in boxes], after=before)
+    qtbot.addWidget(page)
+    page.show()
+    # A return would let Python delete the page.
+    yield before, boxes
+    page.close()
+
+
+@pytest.mark.parametrize(
+    ('start', 'key', 'end'),
+    [
+        (3, Qt.Key.Key_Down, 4),
+        (3, Qt.Key.Key_Up, 2),
+        (3, Qt.Key.Key_Home, 0),
+        (3, Qt.Key.Key_End, 24),
+        (3, Qt.Key.Key_PageDown, 13),
+        (13, Qt.Key.Key_PageUp, 3),
+        (20, Qt.Key.Key_PageDown, 24),
+        (0, Qt.Key.Key_Up, 0),
+    ],
+    ids=str,
+)
+def test_keys_of_a_list_lead_to_other_rows(long_list, qtbot, start, key, end):
+    _before, boxes = long_list
+    boxes[start].setFocus()
+
+    qtbot.keyClick(boxes[start], key)
+
+    assert boxes[start].window().focusWidget() is boxes[end]
+
+
+def test_list_says_that_the_arrow_keys_work(long_list, qtbot):
+    before, boxes = long_list
+    with qtbot.waitActive(before.window(), timeout=2000):
+        before.window().activateWindow()
+    before.setFocus()
+
+    qtbot.keyClick(before, Qt.Key.Key_Tab)
+
+    qtbot.waitUntil(QToolTip.isVisible, timeout=WAIT_MS)
+    assert QToolTip.text() == 'The arrow keys lead to the other rows.'
+    assert boxes[0].accessibleDescription() == 'The arrow keys lead to the other rows.'
+    QToolTip.hideText()
+
+
+def test_full_text_stands_above_its_row(qtbot):
+    label = QLabel('Sample')
+    qtbot.addWidget(label)
+    label.move(100, 300)
+    label.show()
+
+    show_full_text(label, label.rect(), 'The whole text')
+
+    (tooltip,) = (top for top in QApplication.topLevelWidgets() if top.inherits('QTipLabel') and top.isVisible())
+    assert tooltip.geometry().bottom() < label.mapToGlobal(label.rect().topLeft()).y()
+    QToolTip.hideText()
 
 
 def test_screen_reader_hears_pages_as_buttons_and_each_file_as_a_sentence(window_with_courses, qtbot):

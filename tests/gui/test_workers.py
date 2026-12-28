@@ -1,5 +1,6 @@
 "Background threads of the GUI never crash the program, also when the window that started them is gone."
 
+import asyncio
 import gc
 import threading
 
@@ -8,6 +9,9 @@ from werkzeug import Response
 
 pytest.importorskip('PySide6')
 
+from PySide6.QtCore import QObject  # noqa: E402
+
+from moodle_dl.gui.worker_slot import WorkerSlot  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
 from tests.fake_moodle import FakeMoodle  # noqa: E402
@@ -138,3 +142,16 @@ def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_not
     assert 'MESSAGE BOX' not in result.stdout
     assert ('did not end in time' in result.stderr + result.stdout) == (seconds_for_workers < 1)
     assert [path for path in (workdir / 'Databases').rglob('*') if path.is_file()] == []
+
+
+def test_page_is_told_when_a_worker_ends_without_a_result(qtbot):
+    class Worker(AsyncWorker):
+        async def do_work(self):
+            raise asyncio.CancelledError
+
+    owner, errors = QObject(), []
+    slot = WorkerSlot(owner)
+
+    slot.start(Worker(), {'error_occurred': errors.append})
+
+    qtbot.waitUntil(lambda: errors == ['The work was stopped before it was done.'], timeout=WAIT_MS)

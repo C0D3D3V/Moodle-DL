@@ -152,8 +152,8 @@ def test_file_always_skipped_in_the_gui_is_not_downloaded_by_a_cli_run(open_page
     page = main_window.download_page
     model = page._preview_model
     model.setData(model.index(0, model.COL_SELECT), Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
-    page._update_skip_buttons_enabled()
-    qtbot.mouseClick(page.always_skip_selected_btn, Qt.MouseButton.LeftButton)
+    page._show_ticks()
+    qtbot.mouseClick(page.skip_bar.always_skip_btn, Qt.MouseButton.LeftButton)
 
     run_sync(workdir)
 

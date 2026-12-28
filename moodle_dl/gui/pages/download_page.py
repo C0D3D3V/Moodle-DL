@@ -1,5 +1,4 @@
 import logging
-from collections import Counter
 from dataclasses import replace
 from enum import Enum, auto
 
@@ -10,14 +9,16 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, Q
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
+from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
 from moodle_dl.gui.i18n import size_text
 from moodle_dl.gui.icon_loader import set_icon
-from moodle_dl.gui.pages.download_models import Outcome, PreviewTableModel, TaskTableModel, usable_size
-from moodle_dl.gui.theme import ICON_IN_A_BAR, SPACE, SPACE_LARGE, set_kind
+from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
+from moodle_dl.gui.theme import SPACE, SPACE_LARGE, set_kind
 from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.file_table import FileTable
-from moodle_dl.gui.widgets.forms import button, text_label
-from moodle_dl.gui.widgets.run_panel import RunPanel, TextWithButtons
+from moodle_dl.gui.widgets.forms import PageScroll, button, text_label
+from moodle_dl.gui.widgets.run_panel import RunPanel
+from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker
 from moodle_dl.moodle.always_skip import always_skip_key, always_skip_key_without_type
@@ -38,6 +39,8 @@ class Phase(Enum):
     DONE = auto()
 
 
+_LETTERS_WITH_SHORTCUTS = 65
+
 SCAN_KEY = 'F5'
 START_KEY = 'Ctrl+D'
 
@@ -54,7 +57,8 @@ class DownloadPage(QWidget):
         self._phase = Phase.IDLE
         # The found files or the result no longer fit to the settings.
         self._is_outdated = False
-        # The extent of the running scan, and of the next one that starts by itself.
+        # Whether the scan that runs, or starts next by itself, is a full one: the first scan with the flag --full-sync,
+        # and the repetition of a full scan while its files still wait for the download.
         self._is_full_scan = opts.full_sync
         self._workers = WorkerSlot(self)
         self._workers.ended.connect(self._on_last_run_ended)
@@ -77,9 +81,14 @@ class DownloadPage(QWidget):
         layout.setSpacing(SPACE)
         header = QHBoxLayout()
         header.addWidget(text_label(self.tr('Download'), 'title'), 1)
-        shortcuts = text_label(self.tr('F5 scans, {} starts the download').format(_key_text(START_KEY)), 'help')
-        shortcuts.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        header.addWidget(shortcuts, 1)
+        self.shortcuts = text_label('', 'help')
+        self.shortcuts.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(self.shortcuts, 2)
+        # The dots say that a question comes first.
+        self.full_scan_btn = button('full_scan', self.tr('Full scan...'), kind='flat')
+        self.full_scan_btn.clicked.connect(self._on_full_scan)
+        self._keep_place_when_hidden(self.full_scan_btn)
+        header.addWidget(self.full_scan_btn)
         layout.addLayout(header)
 
         self.panel = RunPanel()
@@ -96,25 +105,9 @@ class DownloadPage(QWidget):
             self.panel.add_button(run_button)
         layout.addWidget(self.panel)
 
-        self.skip_bar = TextWithButtons(ICON_IN_A_BAR)
-        set_kind(self.skip_bar, 'selection')
-        self.skip_bar.set_icon('list-checks', 'ink')
-        self.skip_hint = text_label('')
-        self.skip_bar.texts.addWidget(self.skip_hint)
-        self.skip_selected_btn = button('skip_ticked_files', self.tr('Skip this time'), 'skip-forward')
-        self.skip_selected_btn.clicked.connect(self._on_skip_selected)
-        self.always_skip_selected_btn = button('always_skip_ticked_files', self.tr('Always skip'), 'ban')
-        self.always_skip_selected_btn.clicked.connect(self._on_always_skip_selected)
-        for skip_button, explanation in (
-            (self.skip_selected_btn, self.tr('The next scan shows the file again.')),
-            (
-                self.always_skip_selected_btn,
-                self.tr('No scan downloads the file, until you press the arrow in front of it.'),
-            ),
-        ):
-            skip_button.setToolTip(explanation)
-            skip_button.setAccessibleDescription(explanation)
-            self.skip_bar.add_button(skip_button)
+        self.skip_bar = SkipBar()
+        self.skip_bar.skip_this_time.connect(lambda: self._skip_entries(self._preview_model.selected_rows()))
+        self.skip_bar.always_skip.connect(lambda: self._always_skip_entries(self._preview_model.selected_rows()))
         layout.addWidget(self.skip_bar)
 
         self._preview_model = PreviewTableModel()
@@ -124,25 +117,19 @@ class DownloadPage(QWidget):
         self.table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table_view.customContextMenuRequested.connect(self._on_table_context_menu)
         self.table_view.row_action_requested.connect(self._on_row_action)
-        self._preview_model.dataChanged.connect(self._update_skip_buttons_enabled)
-        self._preview_model.modelReset.connect(self._update_skip_buttons_enabled)
+        self._preview_model.dataChanged.connect(self._show_ticks)
+        self._preview_model.modelReset.connect(self._show_ticks)
         self.empty_state = EmptyState()
         self._list_area = QStackedWidget()
         self._list_area.addWidget(self.empty_state)
         self._list_area.addWidget(self.table_view)
         layout.addWidget(self._list_area, 1)
-        layout.addWidget(self._build_full_scan_bar())
 
-    def _build_full_scan_bar(self) -> TextWithButtons:
-        self.full_scan_bar = TextWithButtons(ICON_IN_A_BAR)
-        set_kind(self.full_scan_bar, 'card')
-        self.full_scan_bar.set_icon('history', 'muted')
-        self.full_scan_hint = text_label('', 'help')
-        self.full_scan_bar.texts.addWidget(self.full_scan_hint)
-        self.full_scan_btn = button('full_scan', self.tr('Full scan'), 'refresh-cw')
-        self.full_scan_btn.clicked.connect(lambda: self._scan(is_full=True))
-        self.full_scan_bar.add_button(self.full_scan_btn)
-        return self.full_scan_bar
+    @staticmethod
+    def _keep_place_when_hidden(widget: QWidget) -> None:
+        size_policy = widget.sizePolicy()
+        size_policy.setRetainSizeWhenHidden(True)
+        widget.setSizePolicy(size_policy)
 
     def _setup_shortcuts(self) -> None:
         for key, target in ((SCAN_KEY, self.scan_btn), (START_KEY, self.start_btn)):
@@ -154,6 +141,20 @@ class DownloadPage(QWidget):
     # What the page shows in each state
     # -------------------------------------------------------------------
 
+    def _report_state(self, details: str = '') -> None:
+        "A new state is read out loud, and is in sight also if the user has scrolled down in a small window."
+        announce(self, '. '.join(text for text in (self.panel.headline.text(), details) if text))
+        ancestor = self.parentWidget()
+        while ancestor is not None and not isinstance(ancestor, PageScroll):
+            ancestor = ancestor.parentWidget()
+        if ancestor is not None:
+            ancestor.verticalScrollBar().setValue(0)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # In more than one line, it would take room from the list. The tooltips of the buttons have the keys too.
+        self.shortcuts.setVisible(self.width() > _LETTERS_WITH_SHORTCUTS * self.fontMetrics().averageCharWidth())
+
     def _show_buttons(self, *buttons: QPushButton) -> None:
         "Only the actions that make sense now. The last one is the next step of the user, and takes over the focus."
         run_buttons = (self.cancel_btn, self.scan_btn, self.start_btn)
@@ -161,32 +162,19 @@ class DownloadPage(QWidget):
         for run_button in run_buttons:
             run_button.setVisible(run_button in buttons)
             run_button.setEnabled(run_button in buttons)
-        self.full_scan_bar.setVisible(self.scan_btn in buttons)
-        self._update_full_scan_hint()
+        self.full_scan_btn.setVisible(self.scan_btn in buttons)
+        shortcuts = [
+            text
+            for run_button, text in (
+                (self.scan_btn, self.tr('F5 scans')),
+                (self.start_btn, self.tr('{} starts the download').format(_key_text(START_KEY))),
+            )
+            if run_button in buttons
+        ]
+        self.shortcuts.setText(', '.join(shortcuts))
         if had_focus:
             # Without a button the panel keeps the focus, so that the keyboard goes on from here.
             (buttons[-1] if buttons else self.panel).setFocus()
-
-    def _update_full_scan_hint(self) -> None:
-        switched_off = self.config.switched_off_parts_of_a_full_sync()
-        if switched_off == {'forums', 'calendars'}:
-            hint = self.tr(
-                'Forums and calendars are switched off, so there is nothing to read again. You find them under Courses.'
-            )
-        else:
-            hint = {
-                frozenset(): self.tr('Reads all forums and calendars again, also what is old.'),
-                frozenset({'calendars'}): self.tr(
-                    'Reads all forums again, also old posts. Calendars are switched off.'
-                ),
-                frozenset({'forums'}): self.tr('Reads all calendars again, also old events. Forums are switched off.'),
-            }[frozenset(switched_off)]
-            hint += ' ' + self.tr(
-                'Useful once after an update, can take some minutes. Submissions and lessons are left out.'
-            )
-        self.full_scan_hint.setText(hint)
-        self.full_scan_btn.setAccessibleDescription(hint)
-        self.full_scan_btn.setEnabled(switched_off != {'forums', 'calendars'})
 
     def _name_scan_button(self, text: str, is_next_step: bool) -> None:
         self.scan_btn.setText(text)
@@ -230,7 +218,7 @@ class DownloadPage(QWidget):
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(not prefers_reduced_motion())
         self._show_buttons()
-        announce(self, self.panel.headline.text())
+        self._report_state()
 
     def _show_waiting_for_the_last_run(self) -> None:
         self.panel.show_state(
@@ -245,6 +233,7 @@ class DownloadPage(QWidget):
         self._show_list(False)
         self.progress_bar.hide()
         self._show_buttons()
+        self._report_state()
 
     def _show_scan_error(self, error_msg: str) -> None:
         self.panel.show_state(
@@ -260,7 +249,7 @@ class DownloadPage(QWidget):
         self.progress_bar.hide()
         self._name_scan_button(self.tr('Scan again'), is_next_step=True)
         self._show_buttons(self.scan_btn)
-        announce(self, f'{self.panel.headline.text()}. {error_msg}')
+        self._report_state(error_msg)
 
     def _show_preview(self) -> None:
         "The found files, or that there are none. Also after files were skipped."
@@ -274,7 +263,7 @@ class DownloadPage(QWidget):
                 'circle-check',
                 'success',
                 self.tr('No new files'),
-                self.tr('You have all files of the courses and options that you chose.'),
+                self.tr('You have all files of the courses and options that you ticked.'),
             )
             self.empty_state.show_reason(
                 'circle-check',
@@ -306,21 +295,22 @@ class DownloadPage(QWidget):
         self._show_list(self._preview_model.rowCount() > 0)
         self._name_scan_button(self.tr('Scan again'), is_next_step=not remaining)
         self._show_buttons(*([self.scan_btn, self.start_btn] if remaining else [self.scan_btn]))
-        self._keep_room_in_the_skip_bar()
-        self._update_skip_buttons_enabled()
+        self._show_ticks()
+        if not remaining:
+            self._is_full_scan = False
 
     def _show_that_no_course_is_chosen(self) -> None:
         self.panel.show_state(
             'circle-alert',
             'warning',
-            self.tr('No course is chosen'),
+            self.tr('No course is ticked'),
             self.tr('Go to Courses and tick the courses that you want to download.'),
         )
         self.empty_state.show_reason(
             'graduation-cap',
             'accent',
             self.tr('Nothing to download'),
-            self.tr('Moodle-DL downloads only chosen courses.'),
+            self.tr('Moodle-DL downloads only ticked courses.'),
         )
 
     def _show_list(self, has_files: bool) -> None:
@@ -330,7 +320,10 @@ class DownloadPage(QWidget):
             self.table_view.show_model(self._preview_model if is_preview else self._task_model)
             self.table_view.setAccessibleName(self.tr('Files'))
             self.table_view.setAccessibleDescription(
-                self.tr('Space ticks a file that you want to skip.')
+                self.tr(
+                    'Space ticks a file that you want to skip, Ctrl+A ticks all. Shift+Tab leads to the buttons for the'
+                    ' ticked files.'
+                )
                 if is_preview
                 else self.tr('Space skips a file while it is downloaded.')
             )
@@ -350,11 +343,18 @@ class DownloadPage(QWidget):
 
     def on_show(self) -> None:
         """Called when this page becomes visible."""
-        if self._phase == Phase.IDLE or (self._is_outdated and self._phase in (Phase.PREVIEW, Phase.DONE)):
+        if self._phase == Phase.IDLE:
             self._scan(self._is_full_scan)
         else:
-            # The options can have changed on another page.
-            self._update_full_scan_hint()
+            self.scan_if_outdated()
+
+    def scan_if_outdated(self) -> None:
+        if self._is_outdated and self._phase in (Phase.PREVIEW, Phase.DONE):
+            self._scan(self._is_full_scan)
+
+    def _on_full_scan(self) -> None:
+        if ask_for_full_scan(self, self.config):
+            self._scan(is_full=True)
 
     def _scan(self, is_full: bool) -> None:
         "`is_full` is the full sync of the core, for this one scan."
@@ -398,11 +398,12 @@ class DownloadPage(QWidget):
         self._phase = Phase.PREVIEW
         self._preview_model.set_data(courses, self.config.get_always_skip_files())
         self._show_preview()
-        announce(self, f'{self.panel.headline.text()}. {self.panel.details.text()}')
+        self._report_state(self.panel.details.text())
 
     def _on_fetch_error(self, error_msg: str) -> None:
         self.unsetCursor()
         self._phase = Phase.IDLE
+        self._is_full_scan = False
         self._show_scan_error(error_msg)
 
     # -------------------------------------------------------------------
@@ -441,7 +442,7 @@ class DownloadPage(QWidget):
         self._download_service = download_service
         self._task_model.set_tasks(download_service.all_tasks)
         self._poll_status()
-        announce(self, self.panel.headline.text())
+        self._report_state()
         self._poll_timer.start()
 
     def _on_download_finished(self, failed: list) -> None:
@@ -458,8 +459,9 @@ class DownloadPage(QWidget):
             self._show_failed_files(failed)
 
     def _show_result(self) -> None:
-        counts = self._task_model.count_outcomes()
-        icon, color_role, headline, details = self._describe_result(counts)
+        icon, color_role, headline, details = self._task_model.describe_result(
+            self._is_cancelled, self.opts.without_downloading_files
+        )
         if self._phase == Phase.NOTIFYING:
             details += ' ' + self.tr('The notifications are sent...')
         self.panel.show_state(icon, color_role, headline, details)
@@ -468,46 +470,14 @@ class DownloadPage(QWidget):
             self.progress_bar.setValue(100)
         self._show_buttons()
         if self._phase == Phase.NOTIFYING:
-            announce(self, f'{headline}. {details}')
-
-    def _describe_result(self, counts: Counter) -> tuple[str, str, str, str]:
-        "The icon, its colour, the headline and the details."
-        if self.opts.without_downloading_files:
-            return (
-                'circle-check',
-                'success',
-                self.tr('Saved as known, nothing was downloaded'),
-                self.tr('Download complete. The flag --without-downloading-files is set.'),
-            )
-        if self._is_cancelled:
-            details = self.tr('{} of {} files are downloaded.').format(counts[Outcome.DONE], counts.total())
-            if counts[Outcome.FAILED]:
-                details += ' ' + self.tr('{} failed.').format(counts[Outcome.FAILED])
-            details += ' ' + self.tr('The next scan finds the others again.')
-            return 'circle-alert', 'warning', self.tr('You cancelled the download'), details
-
-        details = self.tr('Download complete. {} succeeded, {} failed.').format(
-            counts[Outcome.DONE], counts[Outcome.FAILED]
-        )
-        if counts[Outcome.SKIPPED]:
-            details += ' ' + self.tr('{} skipped.').format(counts[Outcome.SKIPPED])
-        if counts[Outcome.NOT_AVAILABLE]:
-            details += ' ' + self.tr('{} missing on Moodle or too large, tried again next time.').format(
-                counts[Outcome.NOT_AVAILABLE]
-            )
-        if counts[Outcome.FAILED]:
-            details += ' ' + self.tr('Scan again to get the missing files.')
-        if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
-            return 'triangle-alert', 'warning', self.tr('Finished, but some files are missing'), details
-        if counts[Outcome.SKIPPED]:
-            return 'circle-check', 'success', self.tr('Finished, without the files that you skipped'), details
-        return 'circle-check', 'success', self.tr('All files are downloaded'), details
+            self.table_view.scrollToTop()
+            self._report_state(details)
 
     def _show_failed_files(self, failed: list[str]) -> None:
         tell(
             self,
             self.tr('Some files could not be downloaded'),
-            self.tr('Scan again later to try them once more.'),
+            self.tr('Scan again to try them once more.'),
             details='\n'.join(failed),
         )
 
@@ -531,7 +501,7 @@ class DownloadPage(QWidget):
         self.progress_bar.hide()
         self._name_scan_button(self.tr('Scan again'), is_next_step=True)
         self._show_buttons(self.scan_btn)
-        announce(self, f'{self.panel.headline.text()}. {error_msg}')
+        self._report_state(error_msg)
 
     def _poll_status(self) -> None:
         """Update UI from download status."""
@@ -608,12 +578,6 @@ class DownloadPage(QWidget):
         self._preview_model.unmark_always_skipped(rows)
         self._show_preview()
 
-    def _on_skip_selected(self) -> None:
-        self._skip_entries(self._preview_model.selected_rows())
-
-    def _on_always_skip_selected(self) -> None:
-        self._always_skip_entries(self._preview_model.selected_rows())
-
     def _on_table_context_menu(self, pos) -> None:
         if self._phase != Phase.PREVIEW:
             return
@@ -654,57 +618,14 @@ class DownloadPage(QWidget):
 
         menu.exec(self.table_view.viewport().mapToGlobal(pos))
 
-    def _update_skip_buttons_enabled(self) -> None:
-        "Says what the ticks do, and how many files the buttons are about."
+    def _show_ticks(self) -> None:
+        had_focus = self.skip_bar.skip_btn.hasFocus() or self.skip_bar.always_skip_btn.hasFocus()
         ticked = len(self._preview_model.selected_rows())
-        self.skip_hint.setText(self._skip_hint_text(ticked))
-        self.skip_selected_btn.setText(self._skip_text(ticked))
-        self.always_skip_selected_btn.setText(self._always_skip_text(ticked))
-        had_focus = self.skip_selected_btn.hasFocus() or self.always_skip_selected_btn.hasFocus()
-        for skip_button in (self.skip_selected_btn, self.always_skip_selected_btn):
-            skip_button.setEnabled(ticked > 0)
+        self.skip_bar.show_counts(
+            ticked, len(self._preview_model.always_skipped_rows()), self._preview_model.rowCount()
+        )
         if had_focus and not ticked:
             (self.table_view if self.table_view.isVisible() else self.scan_btn).setFocus()
-
-    def _skip_hint_text(self, ticked: int) -> str:
-        if ticked:
-            return self._count(
-                ticked,
-                self.tr('1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded.'),
-                self.tr(
-                    '{} files are ticked. Choose: skip them only this time, or always. Otherwise they are downloaded.'
-                ),
-            )
-        skipped = len(self._preview_model.always_skipped_rows())
-        if skipped and skipped == self._preview_model.rowCount():
-            return self.tr('All files in this list are always skipped. The arrow in front of a file stops that.')
-        if skipped:
-            return self.tr('All files are downloaded, except the crossed out ones. Tick the ones you want to skip.')
-        return self.tr('All files in this list are downloaded. Tick the ones you want to skip.')
-
-    def _skip_text(self, ticked: int) -> str:
-        if not ticked:
-            return self.tr('Skip this time')
-        return self._count(ticked, self.tr('Skip 1 file this time'), self.tr('Skip {} files this time'))
-
-    def _always_skip_text(self, ticked: int) -> str:
-        if not ticked:
-            return self.tr('Always skip')
-        return self._count(ticked, self.tr('Always skip 1 file'), self.tr('Always skip {} files'))
-
-    def _keep_room_in_the_skip_bar(self) -> None:
-        "The list must not move below the mouse when a file is ticked."
-        numbers = (0, 1, self._preview_model.rowCount())
-        self.skip_hint.keep_room_for([self._skip_hint_text(number) for number in numbers])
-        for skip_button, text_for in (
-            (self.skip_selected_btn, self._skip_text),
-            (self.always_skip_selected_btn, self._always_skip_text),
-        ):
-            widths = []
-            for number in numbers:
-                skip_button.setText(text_for(number))
-                widths.append(skip_button.sizeHint().width())
-            skip_button.setMinimumWidth(max(widths))
 
     # -------------------------------------------------------------------
     # Cancel

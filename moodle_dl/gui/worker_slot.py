@@ -19,6 +19,7 @@ class WorkerSlot(QObject):
         self._current: AsyncWorker | None = None
         self._handlers: dict[str, Callable] = {}
         self._running: set[AsyncWorker] = set()
+        self._is_shut_down = False
 
     @property
     def is_running(self) -> bool:
@@ -27,6 +28,8 @@ class WorkerSlot(QObject):
 
     def start(self, worker: AsyncWorker, handlers: dict[str, Callable]) -> None:
         "`handlers` has the names of the signals of the worker."
+        if self._is_shut_down:
+            return
         self._current = worker
         self._handlers = handlers
         self._running.add(worker)
@@ -39,6 +42,12 @@ class WorkerSlot(QObject):
         "The worker goes on, but nobody waits for its result."
         self._current = None
         self._handlers = {}
+
+    def shut_down(self) -> None:
+        "The window closes: no result arrives and no worker starts any more."
+        self._is_shut_down = True
+        self.drop()
+        self.blockSignals(True)
 
     def _deliver(self, *results) -> None:
         worker = self.sender()

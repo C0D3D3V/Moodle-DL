@@ -25,7 +25,18 @@ from PySide6.QtWidgets import (
 from moodle_dl.gui.accessibility import show_full_text
 from moodle_dl.gui.icon_loader import set_icon, set_label_icon
 from moodle_dl.gui.later import call_later
-from moodle_dl.gui.theme import ICON_IN_A_CARD, SPACE, SPACE_MEDIUM, SPACE_SMALL, icon_size, set_kind, tick_size
+from moodle_dl.gui.theme import (
+    ICON_IN_A_CARD,
+    SPACE,
+    SPACE_MEDIUM,
+    SPACE_SMALL,
+    TICK_BORDER,
+    TICK_GAP,
+    TICK_PADDING,
+    icon_size,
+    set_kind,
+    tick_size,
+)
 from moodle_dl.gui.widgets.adaptive import TextLabel
 
 _FOLLOW_MILLISECONDS = 1000
@@ -34,7 +45,7 @@ _SEEN_AROUND_THE_FOCUS = 64
 
 def option_indent() -> int:
     "The width of the tick and its gap, so that an explanation starts where the text of its option starts."
-    return tick_size() + 13
+    return tick_size() + TICK_BORDER + TICK_PADDING + TICK_GAP
 
 
 def text_label(text: str, kind: str = '') -> TextLabel:
@@ -260,7 +271,7 @@ class ElidedCheckBox(QCheckBox):
         style_option = QStyleOptionButton()
         self.initStyleOption(style_option)
         if event.reason() != Qt.FocusReason.MouseFocusReason and self._shortened_text(style_option) != self.text():
-            show_full_text(self, self.rect().bottomLeft(), self.text())
+            show_full_text(self, self.rect(), self.text())
 
 
 class WheelScrollsThePage(QObject):

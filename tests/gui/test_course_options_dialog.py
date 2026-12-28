@@ -76,3 +76,9 @@ def test_excluded_sections_of_a_wrong_type_do_not_keep_the_dialog_closed(
 
     assert options_dialog.sections_hint.text().startswith('All sections are downloaded.')
     assert 'excluded_sections of course 101' in caplog.text
+
+
+def test_odd_sections_of_moodle_are_listed_once(dialog):
+    dialog._on_sections_fetched([{'id': 11, 'name': 7}, {'id': 11, 'name': 7}, {'id': 12, 'name': None}])
+
+    assert [box.text() for box in dialog._section_checkboxes.values()] == ['7', 'Section 12']

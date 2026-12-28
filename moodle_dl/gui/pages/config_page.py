@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper, view_logging_option
+from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import tell
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_SMALL, WIDEST_FORM, set_kind
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
@@ -97,11 +98,11 @@ class ConfigPage(QWidget):
         self.course_filter_input.setClearButtonEnabled(True)
         self.course_filter_input.textChanged.connect(self._on_filter_changed)
         tools = FlowRow(stretched=self.course_filter_input)
-        self.select_all_btn = button('select_all_courses', self.tr('Select all'))
+        self.select_all_btn = button('select_all_courses', self.tr('Tick all'))
         self.select_all_btn.clicked.connect(self._select_all_courses)
         self.select_all_btn.setEnabled(False)
         tools.add(self.select_all_btn)
-        self.deselect_all_btn = button('select_no_course', self.tr('Select none'))
+        self.deselect_all_btn = button('select_no_course', self.tr('Tick none'))
         self.deselect_all_btn.clicked.connect(self._deselect_all_courses)
         self.deselect_all_btn.setEnabled(False)
         tools.add(self.deselect_all_btn)
@@ -113,7 +114,8 @@ class ConfigPage(QWidget):
         self.course_scroll = PageScroll(margins=(SPACE, SPACE_SMALL, SPACE, SPACE_SMALL))
         set_kind(self.course_scroll, 'card')
         self.course_scroll.setObjectName('course_list')
-        self._row_keys = RowKeys(self)
+        self.course_scroll.setAccessibleName(self.tr('Courses'))
+        self._row_keys = RowKeys(self, self.tr('The arrow keys lead to the other courses.'))
         self.course_list_layout = self.course_scroll.content
         self.course_list_layout.setSpacing(0)
         self.course_list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -316,7 +318,9 @@ class ConfigPage(QWidget):
         # Checked always means "this course will be downloaded"
         for course_info in courses:
             course_id = course_info['id']
-            fullname = course_info['fullname']
+            if course_id in self._course_rows:
+                continue
+            fullname = str(course_info['fullname'])
             row = CourseRow(course_id, fullname, self.tr('Options'))
             row.options_requested.connect(self._open_course_options)
             cb = row.checkbox
@@ -378,7 +382,7 @@ class ConfigPage(QWidget):
         """Open per-course options dialog."""
         from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog
 
-        if CourseOptionsDialog(self.config, self.opts, course_id, course_name, self).exec():
+        if run_dialog(CourseOptionsDialog(self.config, self.opts, course_id, course_name, self)):
             self.config_saved.emit()
 
     def _select_all_courses(self) -> None:
@@ -436,7 +440,7 @@ class ConfigPage(QWidget):
         else:
             if not ticked:
                 self.tabs.setCurrentIndex(0)
-                tell(self, self.tr('No course selected'), self.tr('Tick at least one course, then save again.'))
+                tell(self, self.tr('No course is ticked'), self.tr('Tick at least one course, then save again.'))
                 return False
             self.config.set_property('download_course_ids', ticked)
             self.config.remove_property('dont_download_course_ids')

@@ -21,7 +21,7 @@ class CourseOptionsDialog(QDialog):
         self.course_id = course_id
         self.course_name = course_name
         self._workers = WorkerSlot(self)
-        self._section_keys = RowKeys(self)
+        self._section_keys = RowKeys(self, self.tr('The arrow keys lead to the other sections.'))
         self._section_checkboxes = {}
 
         self.setWindowTitle(self.tr('Options for: {}').format(course_name))
@@ -120,7 +120,9 @@ class CourseOptionsDialog(QDialog):
 
         for section in sections:
             section_id = section['id']
-            cb = ElidedCheckBox(section.get('name') or self.tr('Section {}').format(section_id))
+            if section_id in self._section_checkboxes:
+                continue
+            cb = ElidedCheckBox(str(section.get('name') or '') or self.tr('Section {}').format(section_id))
             cb.setObjectName(f'section_{section_id}')
             cb.setAccessibleDescription(f'ID {section_id}')
             cb.setChecked(section_id not in excluded)

@@ -1,6 +1,7 @@
 """The Download page: what a tick does, which actions a state offers, and what stays after the end."""
 
 import json
+import re
 import threading
 from types import SimpleNamespace
 
@@ -9,14 +10,18 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 from werkzeug import Response  # noqa: E402
 
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
-from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
+from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
-from moodle_dl.gui.widgets.file_table import FILE_ROW_ROLE  # noqa: E402
+from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
+from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
+from moodle_dl.gui.widgets.file_table import FILE_ROW_ROLE, FileTable  # noqa: E402
+from moodle_dl.gui.widgets.skip_bar import SkipBar  # noqa: E402
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker  # noqa: E402
-from moodle_dl.types import DownloadStatus, TaskState, TaskStatus  # noqa: E402
+from moodle_dl.types import Course, DownloadStatus, File, TaskState, TaskStatus  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_forum import Forum  # noqa: E402
 from tests.fake_moodle import TOKEN, FakeMoodle, file_error, resource_module, section  # noqa: E402
@@ -31,7 +36,7 @@ def page(window_with_courses):
 
 
 def usable_buttons(page) -> set[str]:
-    buttons = (page.cancel_btn, page.scan_btn, page.start_btn, page.skip_selected_btn, page.always_skip_selected_btn)
+    buttons = (page.cancel_btn, page.scan_btn, page.start_btn, page.skip_bar.skip_btn, page.skip_bar.always_skip_btn)
     return {button.text() for button in buttons if button.isVisible() and button.isEnabled()}
 
 
@@ -52,11 +57,11 @@ def press_space_on_row(page, row: int, qtbot) -> None:
 
 
 def test_page_says_what_a_tick_does_and_counts_the_ticked_files(page, qtbot):
-    hint_before = page.skip_hint.text()
+    hint_before = page.skip_bar.hint.text()
     buttons_before = usable_buttons(page)
 
     press_space_on_row(page, 0, qtbot)
-    with_one = (page.skip_hint.text(), usable_buttons(page) - buttons_before)
+    with_one = (page.skip_bar.hint.text(), usable_buttons(page) - buttons_before)
     press_space_on_row(page, 1, qtbot)
     with_two = usable_buttons(page) - buttons_before
     shot(page.window(), 'download-two-files-ticked')
@@ -65,12 +70,12 @@ def test_page_says_what_a_tick_does_and_counts_the_ticked_files(page, qtbot):
 
     header = page._preview_model.headerData(0, Qt.Orientation.Horizontal)
     assert header == 'Skip?'
-    assert hint_before == 'All files in this list are downloaded. Tick the ones you want to skip.'
+    assert hint_before == 'All files in this list will be downloaded. Tick the ones you want to skip.'
     assert buttons_before == {'Scan again', 'Start download'}
     assert with_one[0].startswith('1 file is ticked. Choose: skip it only this time, or always.')
-    assert with_one[1] == {'Skip 1 file this time', 'Always skip 1 file'}
-    assert with_two == {'Skip 2 files this time', 'Always skip 2 files'}
-    assert page.skip_hint.text() == hint_before
+    assert with_one[1] == {'Skip this time', 'Always skip'}
+    assert with_two == {'Skip this time', 'Always skip'}
+    assert page.skip_bar.hint.text() == hint_before
     assert usable_buttons(page) == buttons_before
 
 
@@ -86,7 +91,7 @@ def test_mouse_ticks_a_file_only_in_the_column_of_the_tick(page, qtbot):
 
 def test_file_that_is_always_skipped_can_be_downloaded_again_with_the_keyboard(page, qtbot, workdir):
     press_space_on_row(page, 0, qtbot)
-    page.always_skip_selected_btn.click()
+    page.skip_bar.always_skip_btn.click()
     skipped = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['always_skip_files']
     headline_with_one_file = page.panel.headline.text()
 
@@ -102,7 +107,7 @@ def test_skipping_all_files_for_this_time_leaves_only_a_new_scan(page, qtbot):
     press_space_on_row(page, 0, qtbot)
     press_space_on_row(page, 1, qtbot)
 
-    page.skip_selected_btn.click()
+    page.skip_bar.skip_btn.click()
 
     assert page.panel.headline.text() == 'Nothing to download'
     assert usable_buttons(page) == {'Scan again'}
@@ -162,7 +167,7 @@ def test_result_stays_on_the_page_until_the_next_scan(page, qtbot, monkeypatch):
     assert page.progress_bar.value() == 100
     assert page.panel.headline.text() == 'All files are downloaded'
     assert usable_buttons(page) == {'Scan again'}
-    assert announced[-1].startswith('All files are downloaded. Download complete. 2 succeeded, 0 failed.')
+    assert announced[-1].startswith('All files are downloaded. 2 downloaded.')
 
     page.scan_btn.click()
     qtbot.waitUntil(lambda: page.panel.headline.text() == 'No new files', timeout=WAIT_MS)
@@ -278,7 +283,7 @@ def test_file_that_the_user_skips_is_neither_failed_nor_missing(page, qtbot, sta
 
     shot(page.window(), 'download-one-skipped')
     assert states_of_the_files(page) == {'intro.pdf': 'Done', 'sheet.pdf': 'Skipped'}
-    assert page.stats_label.text() == 'Download complete. 1 succeeded, 0 failed. 1 skipped.'
+    assert page.stats_label.text() == '1 downloaded. 1 skipped.'
     assert told == []
 
 
@@ -307,7 +312,7 @@ def test_failed_file_is_listed_with_its_reason(page, qtbot, fake_moodle, monkeyp
     fake_moodle.file_errors['10/mod_resource/content/1/sheet.pdf'] = file_error('nopermissions', 'No permission')
 
     page.start_btn.click()
-    wait_for(qtbot, page, 'Finished, but some files are missing')
+    wait_for(qtbot, page, 'Finished, but some files could not be downloaded')
     qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
 
     shot(page.window(), 'download-one-failed')
@@ -426,7 +431,7 @@ def test_result_of_a_scan_that_is_already_queued_does_not_survive_a_logout(page,
 
 @pytest.mark.parametrize('change', ['course options', 'missing files'])
 def test_changes_in_a_dialog_lead_to_a_new_scan_after_a_download(page, qtbot, monkeypatch, workdir, change):
-    monkeypatch.setattr('moodle_dl.gui.dialogs.database_dialog.confirm', lambda *_, **__: True)
+    monkeypatch.setattr('moodle_dl.gui.dialogs.missing_files_dialog.confirm', lambda *_, **__: True)
     window = page.window()
     page.start_btn.click()
     qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
@@ -437,12 +442,13 @@ def test_changes_in_a_dialog_lead_to_a_new_scan_after_a_download(page, qtbot, mo
         def tick_and_download_again(dialog):
             qtbot.waitUntil(lambda: dialog.tree.topLevelItemCount() == 1, timeout=WAIT_MS)
             dialog.tree.topLevelItem(0).setCheckState(0, Qt.CheckState.Checked)
-            dialog.delete_btn.click()
+            qtbot.waitUntil(dialog.action_btn.isEnabled, timeout=WAIT_MS)
+            dialog.action_btn.click()
             qtbot.waitUntil(dialog.refresh_btn.isEnabled, timeout=WAIT_MS)
             dialog.close()
 
-        monkeypatch.setattr(DatabaseManagementDialog, 'exec', tick_and_download_again)
-        window.act_manage_db.trigger()
+        monkeypatch.setattr(MissingFilesDialog, 'exec', tick_and_download_again)
+        window.act_missing_files.trigger()
         wait_for(qtbot, page, '1 file to download')
     else:
 
@@ -461,7 +467,7 @@ def test_changes_in_a_dialog_lead_to_a_new_scan_after_a_download(page, qtbot, mo
 @pytest.mark.parametrize(
     ('config_options', 'headline'),
     [
-        ({'course_filter_mode': 'whitelist', 'download_course_ids': []}, 'No course is chosen'),
+        ({'course_filter_mode': 'whitelist', 'download_course_ids': []}, 'No course is ticked'),
         ({'max_file_size': 1}, 'No new files'),
     ],
     ids=['no course', 'size limit'],
@@ -490,33 +496,66 @@ def test_page_says_that_a_flag_keeps_the_files_away(page, qtbot):
     assert '--without-downloading-files' in page.stats_label.text()
 
 
-@pytest.mark.parametrize('size', [(640, 460), (800, 600), (1080, 720)], ids=str)
-def test_list_stays_in_place_when_a_file_is_ticked(german, page, qtbot, size):
-    page.window().resize(*size)
-    qtbot.wait(100)
-    table = page.table_view
-    before = table.mapTo(page.window(), table.rect().topLeft())
+def test_list_stays_in_place_when_a_file_is_ticked(qtbot, german):
+    bar = SkipBar()
+    qtbot.addWidget(bar)
+    bar.show()
+    heights = {}
+    # At some of these widths, one of the texts needs a line more than the others.
+    for width in range(300, 1100, 20):
+        for ticked in (0, 1, 40):
+            bar.show_counts(ticked, 0, 40)
+            bar.resize(width, 200)
+            for _ in range(3):
+                QApplication.processEvents()
+            heights.setdefault(width, set()).add(bar.minimumSizeHint().height())
 
-    press_space_on_row(page, 0, qtbot)
-    qtbot.wait(100)
+    assert {width: different for width, different in heights.items() if len(different) > 1} == {}
 
-    assert table.mapTo(page.window(), table.rect().topLeft()) == before
+
+def test_every_new_state_is_read_out_loud(window_with_courses, qtbot, fake_moodle, monkeypatch):
+    page = window_with_courses.download_page
+    announced = []
+    monkeypatch.setattr('moodle_dl.gui.pages.download_page.announce', lambda _page, text: announced.append(text))
+    page.scan_btn.click()
+    wait_for(qtbot, page, '2 files to download')
+    page.start_btn.click()
+    qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+    del fake_moodle.ws['core_webservice_get_site_info']
+    page.scan_btn.click()
+    wait_for(qtbot, page, 'The scan did not work')
+    page._show_waiting_for_the_last_run()
+    page._on_download_error('No space left')
+
+    headlines = [re.split(r'\.(?= |$)', text)[0] for text in announced]
+    assert headlines[0] == 'Looking for new files..'
+    assert headlines[1] == '2 files to download'
+    assert headlines[2].startswith('Downloading, ')
+    assert headlines[3:] == [
+        'All files are downloaded',
+        'Looking for new files..',
+        'The scan did not work',
+        'The last run is still ending..',
+        'The download stopped with an error',
+    ]
+    assert announced[-1].endswith('No space left')
 
 
 def test_hint_does_not_say_that_skipped_files_are_downloaded(page, qtbot):
     press_space_on_row(page, 0, qtbot)
-    page.always_skip_selected_btn.click()
-    with_one_skipped = page.skip_hint.text()
+    page.skip_bar.always_skip_btn.click()
+    with_one_skipped = page.skip_bar.hint.text()
     press_space_on_row(page, 1, qtbot)
-    page.always_skip_selected_btn.click()
-    with_all_skipped = page.skip_hint.text()
+    page.skip_bar.always_skip_btn.click()
+    with_all_skipped = page.skip_bar.hint.text()
     shot(page.window(), 'download-all-always-skipped')
 
     tooltip = page._preview_model.index(0, 0).data(Qt.ItemDataRole.ToolTipRole)
-    assert with_one_skipped.startswith('All files are downloaded, except the crossed out ones.')
+    assert with_one_skipped.startswith('All files will be downloaded, except the crossed out ones.')
     assert with_all_skipped.startswith('All files in this list are always skipped.')
     assert tooltip == 'Stop skipping intro.pdf'
-    assert page.skip_selected_btn.toolTip() == 'The next scan shows the file again.'
+    assert page.skip_bar.skip_btn.toolTip() == 'The next scan shows the file again.'
 
 
 def test_refresh_reports_only_files_that_changed(page, running_download):
@@ -544,7 +583,38 @@ def extents(monkeypatch):
     return scans
 
 
-def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(qtbot, fake_moodle, workdir, extents):
+@pytest.fixture
+def answer_about_a_full_scan(monkeypatch):
+    "What the page asked before a full scan. The user agrees."
+    questions = []
+
+    def agree(_parent, title, text, action, keep):
+        questions.append(text)
+        return True
+
+    monkeypatch.setattr('moodle_dl.gui.dialogs.full_scan.confirm', agree)
+    return questions
+
+
+@pytest.fixture
+def page_with_a_forum(qtbot, fake_moodle, workdir, extents, answer_about_a_full_scan):
+    "Opens the window with the given flags. Its first scan has found one post with two files."
+    Forum(fake_moodle, posts=1)
+    write_config(workdir, fake_moodle, download_forums=True)
+
+    def open_window(*flags):
+        main_window = MainWindow(make_opts(workdir, *flags))
+        qtbot.addWidget(main_window)
+        main_window.show()
+        qtbot.waitUntil(main_window.download_page.start_btn.isVisible, timeout=WAIT_MS)
+        return main_window
+
+    return open_window
+
+
+def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(
+    qtbot, fake_moodle, workdir, extents, answer_about_a_full_scan
+):
     forum = Forum(fake_moodle, posts=2)
     write_config(workdir, fake_moodle, download_forums=True)
     main_window = MainWindow(make_opts(workdir))
@@ -566,7 +636,7 @@ def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(qtbo
     qtbot.keyClick(page.full_scan_btn, Qt.Key.Key_Space)
     texts_of_the_scan = (page.panel.headline.text(), page.panel.details.text())
     shot(main_window, 'download-full-scan')
-    keeps_the_focus = page.panel.hasFocus() and page.full_scan_bar.isHidden()
+    keeps_the_focus = page.panel.hasFocus() and page.full_scan_btn.isHidden()
     qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
     found = states_of_the_files(page)
     qtbot.keyClick(page, Qt.Key.Key_F5)
@@ -583,14 +653,8 @@ def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(qtbo
     assert not main_window.opts.full_sync
 
 
-def test_flag_full_sync_counts_only_for_the_first_scan(qtbot, fake_moodle, workdir, extents):
-    Forum(fake_moodle, posts=1)
-    write_config(workdir, fake_moodle, download_forums=True)
-    main_window = MainWindow(make_opts(workdir, '--full-sync'))
-    qtbot.addWidget(main_window)
-    main_window.show()
-    page = main_window.download_page
-    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+def test_flag_full_sync_counts_only_for_the_first_scan(page_with_a_forum, qtbot, extents):
+    page = page_with_a_forum('--full-sync').download_page
 
     page.scan_btn.click()
     qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
@@ -598,42 +662,183 @@ def test_flag_full_sync_counts_only_for_the_first_scan(qtbot, fake_moodle, workd
     assert extents == [True, False]
 
 
-def test_full_scan_that_became_outdated_is_repeated_as_a_full_scan(window_with_courses, qtbot, extents):
-    page = window_with_courses.download_page
+def come_back_after_saving(main_window, qtbot) -> None:
+    page = main_window.download_page
+    main_window.act_settings.trigger()
+    page.invalidate()
+    main_window.act_download.trigger()
+    qtbot.waitUntil(lambda: page.scan_btn.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
+
+
+def test_full_scan_is_repeated_only_while_its_files_wait_for_the_download(page_with_a_forum, qtbot, extents):
+    main_window = page_with_a_forum()
+    page = main_window.download_page
     page.full_scan_btn.click()
     qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
 
-    window_with_courses.act_settings.trigger()
-    page.invalidate()
-    window_with_courses.act_download.trigger()
+    come_back_after_saving(main_window, qtbot)
+    page.start_btn.click()
+    qtbot.waitUntil(lambda: page.scan_btn.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
+    come_back_after_saving(main_window, qtbot)
+    page.full_scan_btn.click()
+    wait_for(qtbot, page, 'No new files')
+    come_back_after_saving(main_window, qtbot)
+
+    assert extents == [False, True, True, False, True, False]
+
+
+def test_failed_full_scan_does_not_start_again_by_itself(page_with_a_forum, qtbot, fake_moodle, extents):
+    main_window = page_with_a_forum()
+    page = main_window.download_page
+    answer = fake_moodle.ws.pop('core_webservice_get_site_info')
+    page.full_scan_btn.click()
+    wait_for(qtbot, page, 'The scan did not work')
+    fake_moodle.ws['core_webservice_get_site_info'] = answer
+
+    main_window.act_settings.trigger()
+    main_window.act_download.trigger()
     qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
 
-    assert extents == [True, True]
+    assert extents == [False, True, False]
+
+
+def test_dialog_without_a_change_starts_no_scan_after_a_failed_one(
+    window_with_courses, qtbot, fake_moodle, extents, monkeypatch
+):
+    page = window_with_courses.download_page
+    del fake_moodle.ws['core_webservice_get_site_info']
+    page.scan_btn.click()
+    wait_for(qtbot, page, 'The scan did not work')
+    monkeypatch.setattr(MissingFilesDialog, 'exec', lambda _dialog: 0)
+
+    window_with_courses.act_missing_files.trigger()
+
+    assert page.panel.headline.text() == 'The scan did not work'
+    assert extents == [False]
 
 
 @pytest.mark.parametrize(
-    ('options', 'expected', 'is_usable'),
+    ('options', 'expected'),
     [
-        ({'download_forums': False}, 'so there is nothing to read again', False),
-        ({'download_forums': True}, 'Reads all forums again, also old posts. Calendars are switched off.', True),
-        (
-            {'download_forums': False, 'download_calendars': True},
-            'Reads all calendars again, also old events. Forums are switched off.',
-            True,
-        ),
-        ({'download_forums': True, 'download_calendars': True}, 'Reads all forums and calendars again', True),
+        ({'download_forums': True}, 'Calendars are switched off'),
+        ({'download_forums': False, 'download_calendars': True}, 'Forums are switched off'),
+        ({'download_forums': True, 'download_calendars': True}, 'is read as in every scan.'),
     ],
-    ids=['nothing', 'forums', 'calendars', 'both'],
+    ids=['forums', 'calendars', 'both'],
 )
-def test_page_says_what_a_full_scan_reads(window_with_courses, options, expected, is_usable):
-    page = window_with_courses.download_page
-    window_with_courses.act_settings.trigger()
+def test_question_before_a_full_scan_says_what_it_reads(
+    window_with_courses, answer_about_a_full_scan, extents, options, expected
+):
     for name, value in options.items():
         window_with_courses.config.set_property(name, value)
 
-    window_with_courses.act_download.trigger()
+    window_with_courses.download_page.full_scan_btn.click()
 
-    assert expected in page.full_scan_hint.text()
-    assert ('Submissions and lessons are left out.' in page.full_scan_hint.text()) is is_usable
-    assert page.full_scan_btn.accessibleDescription() == page.full_scan_hint.text()
-    assert page.full_scan_btn.isEnabled() is is_usable
+    (question,) = answer_about_a_full_scan
+    assert question.startswith('A normal scan asks only for new forum posts and calendar events.')
+    assert 'also submissions and lessons, is read as in every scan.' in question
+    assert question.split('\n\n')[-1].count(expected) == 1
+    assert extents == [True]
+
+
+def test_no_full_scan_without_forums_and_calendars(window_with_courses, extents, monkeypatch):
+    texts = []
+    monkeypatch.setattr('moodle_dl.gui.dialogs.full_scan.tell', lambda _parent, _title, text: texts.append(text))
+    window_with_courses.config.set_property('download_forums', False)
+
+    window_with_courses.download_page.full_scan_btn.click()
+
+    assert 'forums and calendars are switched off' in texts[0]
+    assert extents == []
+
+
+@pytest.fixture
+def page_with_many_files(window_with_courses, qtbot):
+    page = window_with_courses.download_page
+    course = Course(1, 'Recordings')
+    for number in range(40):
+        course.files.append(File(1, 'S', 1, 'M', '/', f'{number:02}.mp4', '', 10, 1, 'resource', 'file', False))
+    page._on_fetch_finished([course], None)
+    return page
+
+
+def test_keyboard_keeps_its_place_after_files_were_skipped(page_with_many_files, qtbot):
+    page = page_with_many_files
+    for row in (18, 20):
+        press_space_on_row(page, row, qtbot)
+
+    page.skip_bar.skip_btn.setFocus()
+    qtbot.keyClick(page.skip_bar.skip_btn, Qt.Key.Key_Space)
+
+    current = page.table_view.currentIndex()
+    assert page.table_view.hasFocus()
+    assert page._preview_model.file_row(current.row()).name in ('19.mp4', '21.mp4')
+    assert page._preview_model.rowCount() == 38
+
+
+def test_ctrl_a_ticks_all_files_and_then_none(page_with_many_files, qtbot):
+    page = page_with_many_files
+    page._always_skip_entries({3})
+    ticked = []
+    for _ in range(2):
+        qtbot.keyClick(page.table_view, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        ticked.append(len(page._preview_model.selected_rows()))
+
+    assert ticked == [39, 0]
+
+
+def test_problems_stand_first_once_the_run_is_over(qtbot):
+    states = [TaskState.FINISHED, TaskState.FINISHED, TaskState.FAILED, TaskState.NOT_AVAILABLE]
+    course = Course(1, 'Algebra')
+    tasks = [
+        SimpleNamespace(
+            task_id=number,
+            course=course,
+            file=File(1, 'S', 1, 'M', '/', f'{number}.pdf', '', 10, 1, 'resource', 'file', False),
+            status=TaskStatus(),
+        )
+        for number in range(len(states))
+    ]
+    for task, state in zip(tasks, states, strict=True):
+        task.status.state = state
+    model, table = TaskTableModel(), FileTable()
+    qtbot.addWidget(table)
+    model.set_tasks(tasks)
+    table.show_model(model)
+    table.setCurrentIndex(model.index(1, model.COL_FILENAME))
+
+    model.end_run()
+
+    assert [model.file_row(row).name for row in range(4)] == ['2.pdf', '3.pdf', '0.pdf', '1.pdf']
+    assert table.currentIndex().row() == 3
+    assert model.describe_result(False, False)[2:] == (
+        'Finished, but some files could not be downloaded',
+        '2 downloaded. 1 failed. 1 not available on Moodle or too large, tried again next time.'
+        ' Scan again to try them once more.',
+    )
+
+
+def test_result_that_arrives_while_the_window_closes_starts_nothing(window_with_courses, qtbot, monkeypatch):
+    page = window_with_courses.download_page
+    monkeypatch.setattr(NotifyWorker, 'start', lambda _worker: pytest.fail('The window is closed'))
+    page.start_btn.click()
+    worker = page._download_worker
+    # The result waits in the event queue.
+    assert worker.wait(WAIT_MS)
+
+    window_with_courses.close()
+    qtbot.wait(20)
+
+    assert page._phase == Phase.DOWNLOADING
+
+
+def test_shortcuts_are_shown_only_while_they_work(window_with_courses):
+    page = window_with_courses.download_page
+    found = page.shortcuts.text()
+    page._show_scan_error('No answer')
+    after_an_error = page.shortcuts.text()
+    page._show_scanning()
+
+    assert found == 'F5 scans, Ctrl+D starts the download'
+    assert after_an_error == 'F5 scans'
+    assert page.shortcuts.text() == ''

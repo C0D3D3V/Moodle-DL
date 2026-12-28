@@ -21,7 +21,7 @@ def shot(widget, name: str) -> None:
 
 def wait_for_the_end_of_the_download(qtbot, page) -> None:
     "The file on disk is no sign of the end: it exists, still empty, from the start of its download."
-    qtbot.waitUntil(lambda: 'Download complete' in page.stats_label.text(), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: not page.scan_btn.isHidden(), timeout=WAIT_MS)
 
 
 def add_course(site):

@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
+from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.theme import ICON_OF_AN_EMPTY_LIST, SPACE, SPACE_LARGE, icon_size
 from moodle_dl.gui.widgets.adaptive import FlowRow
@@ -57,11 +58,11 @@ def confirm(parent: QWidget, title: str, text: str, action: str, keep: str, is_d
     dialog = _MessageDialog(parent, title, text, '', icon, color_role)
     dialog.add_button('keep', keep, '', True, dialog.reject)
     dialog.add_button('do_it', action, 'danger' if is_dangerous else 'primary', False, dialog.accept)
-    return dialog.exec() == QDialog.DialogCode.Accepted
+    return run_dialog(dialog)
 
 
 def tell(parent: QWidget, title: str, text: str, details: str = '') -> None:
     "For what the user has to see before going on. Everything else is a message on the page."
     dialog = _MessageDialog(parent, title, text, details, 'triangle-alert', 'warning')
     dialog.add_button('ok', 'OK', 'primary', True, dialog.accept)
-    dialog.exec()
+    run_dialog(dialog)

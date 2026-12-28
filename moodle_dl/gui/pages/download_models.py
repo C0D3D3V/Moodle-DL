@@ -85,17 +85,21 @@ class PreviewTableModel(FileTableModel):
         return True
 
     def remove_rows(self, rows) -> None:
-        if not rows:
-            return
-        removed = set(rows)
-        kept_rows = [row for row in range(len(self._entries)) if row not in removed]
-        self.beginResetModel()
-        self._entries = [self._entries[row] for row in kept_rows]
         self._ticked_rows.clear()
-        self._always_skipped_rows = {
-            new_row for new_row, old_row in enumerate(kept_rows) if old_row in self._always_skipped_rows
-        }
-        self.endResetModel()
+        # Not with a reset, so that the view keeps the place in the list.
+        for row in sorted(rows, reverse=True):
+            self.beginRemoveRows(QModelIndex(), row, row)
+            del self._entries[row]
+            self._always_skipped_rows = {
+                other - 1 if other > row else other for other in self._always_skipped_rows if other != row
+            }
+            self.endRemoveRows()
+
+    def tick_all(self) -> None:
+        "Unticks them if all are ticked already."
+        rows = set(range(len(self._entries))) - self._always_skipped_rows
+        self._ticked_rows = set() if self._ticked_rows == rows else rows
+        self._report_change()
 
     def mark_always_skipped(self, rows) -> None:
         """Mark rows as always-skipped (visual only; the caller persists the config)."""
@@ -168,6 +172,9 @@ _OUTCOME_LOOKS = {
 }
 
 
+_PROBLEMS = {Outcome.FAILED, Outcome.NOT_AVAILABLE, Outcome.UNFINISHED}
+
+
 class TaskTableModel(FileTableModel):
     """The files of a run."""
 
@@ -196,7 +203,7 @@ class TaskTableModel(FileTableModel):
     def set_tasks(self, tasks) -> None:
         "The files of a new run."
         self.beginResetModel()
-        self._tasks = tasks
+        self._tasks = list(tasks)
         self._skipped_task_ids.clear()
         self._is_run_over = False
         self._reported_rows = [self.file_row(row) for row in range(len(tasks))]
@@ -205,7 +212,21 @@ class TaskTableModel(FileTableModel):
     def end_run(self) -> None:
         "No file changes any more, so none is waiting or running."
         self._is_run_over = True
+        self._put_problems_first()
         self.refresh()
+
+    def _put_problems_first(self) -> None:
+        "Nobody should search for the one failed file in a long list."
+        order = sorted(range(len(self._tasks)), key=lambda row: self.outcome(self._tasks[row]) not in _PROBLEMS)
+        new_rows = {old_row: new_row for new_row, old_row in enumerate(order)}
+        self.layoutAboutToBeChanged.emit()
+        old_indexes = self.persistentIndexList()
+        self._tasks = [self._tasks[row] for row in order]
+        self._reported_rows = [self._reported_rows[row] for row in order]
+        self.changePersistentIndexList(
+            old_indexes, [self.index(new_rows[index.row()], index.column()) for index in old_indexes]
+        )
+        self.layoutChanged.emit()
 
     def refresh(self) -> None:
         "Reports only the files that changed, because a screen reader can read every reported cell."
@@ -251,6 +272,43 @@ class TaskTableModel(FileTableModel):
 
     def count_outcomes(self) -> Counter:
         return Counter(self.outcome(task) for task in self._tasks)
+
+    def describe_result(self, is_cancelled: bool, is_without_download: bool) -> tuple[str, str, str, str]:
+        "@return: The icon, its colour, the headline and the details of a run that is over."
+        counts = self.count_outcomes()
+        if is_without_download:
+            return (
+                'circle-check',
+                'success',
+                self.tr('Saved as known, nothing was downloaded'),
+                self.tr('The flag --without-downloading-files is set.'),
+            )
+        if is_cancelled:
+            details = [self.tr('{} of {} files are downloaded.').format(counts[Outcome.DONE], counts.total())]
+            if counts[Outcome.FAILED]:
+                details.append(self.tr('{} failed.').format(counts[Outcome.FAILED]))
+            details.append(self.tr('The next scan finds the others again.'))
+            return 'circle-alert', 'warning', self.tr('You cancelled the download'), ' '.join(details)
+
+        texts = {
+            Outcome.DONE: self.tr('{} downloaded.'),
+            Outcome.FAILED: self.tr('{} failed.'),
+            Outcome.SKIPPED: self.tr('{} skipped.'),
+            Outcome.NOT_AVAILABLE: self.tr('{} not available on Moodle or too large, tried again next time.'),
+        }
+        details = [text.format(counts[outcome]) for outcome, text in texts.items() if counts[outcome]]
+        if counts[Outcome.FAILED]:
+            details.append(self.tr('Scan again to try them once more.'))
+        if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
+            icon, color_role = 'triangle-alert', 'warning'
+            headline = self.tr('Finished, but some files could not be downloaded')
+        elif counts[Outcome.SKIPPED]:
+            icon, color_role = 'circle-check', 'success'
+            headline = self.tr('Finished, without the files that you skipped')
+        else:
+            icon, color_role = 'circle-check', 'success'
+            headline = self.tr('All files are downloaded')
+        return icon, color_role, headline, ' '.join(details)
 
     def skip(self, row: int) -> bool:
         "@return: False if the file is not downloaded at the moment."

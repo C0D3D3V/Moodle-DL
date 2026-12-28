@@ -2,6 +2,13 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="de_DE">
 <context>
+    <name>AsyncWorker</name>
+    <message>
+        <source>The work was stopped before it was done.</source>
+        <translation>Die Arbeit wurde beendet, bevor sie fertig war.</translation>
+    </message>
+</context>
+<context>
     <name>ChannelPanel</name>
     <message>
         <source>Send a test</source>
@@ -71,16 +78,12 @@
         <translation>Kurs suchen</translation>
     </message>
     <message>
-        <source>Select all</source>
-        <translation>Alle auswählen</translation>
-    </message>
-    <message>
-        <source>Select none</source>
-        <translation>Keine auswählen</translation>
-    </message>
-    <message>
         <source>No course has these letters in its name.</source>
         <translation>Kein Kurs enthält diese Buchstaben im Namen.</translation>
+    </message>
+    <message>
+        <source>The arrow keys lead to the other courses.</source>
+        <translation>Die Pfeiltasten führen zu den anderen Kursen.</translation>
     </message>
     <message>
         <source>Leave it out until I tick it</source>
@@ -203,8 +206,20 @@
         <translation>Videos externer Tools (LTI, Opencast)</translation>
     </message>
     <message>
+        <source>No course is ticked</source>
+        <translation>Kein Kurs ist angekreuzt</translation>
+    </message>
+    <message>
         <source>Example: you started a lesson with 10 pages and stopped at page 4. Without this option, only the pages you have reached are saved, and the others follow as you go on. With it, the whole lesson is saved. Teachers then also see views of pages you never opened, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way.</source>
         <translation>Beispiel: Du hast eine Lektion mit 10 Seiten begonnen und bei Seite 4 aufgehört. Ohne diese Option werden nur die Seiten gespeichert, die du erreicht hast, und die anderen folgen, wenn du weitermachst. Mit ihr wird die ganze Lektion gespeichert. Lehrende sehen dann auch Aufrufe von Seiten, die du nie geöffnet hast, und diese Seiten können Antworten auf Fragen verraten, die du noch nicht bearbeitet hast. Lektionen, die du nie begonnen hast, werden in keinem Fall gespeichert.</translation>
+    </message>
+    <message>
+        <source>Tick all</source>
+        <translation>Alle ankreuzen</translation>
+    </message>
+    <message>
+        <source>Tick none</source>
+        <translation>Keine ankreuzen</translation>
     </message>
     <message>
         <source>Your assignment submissions.</source>
@@ -253,10 +268,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Deine Auswahl ist gespeichert.</translation>
     </message>
     <message>
-        <source>No course selected</source>
-        <translation>Kein Kurs ausgewählt</translation>
-    </message>
-    <message>
         <source>Tick at least one course, then save again.</source>
         <translation>Kreuze mindestens einen Kurs an und speichere dann erneut.</translation>
     </message>
@@ -267,6 +278,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
 </context>
 <context>
     <name>CourseOptionsDialog</name>
+    <message>
+        <source>The arrow keys lead to the other sections.</source>
+        <translation>Die Pfeiltasten führen zu den anderen Abschnitten.</translation>
+    </message>
     <message>
         <source>Options for: {}</source>
         <translation>Optionen für: {}</translation>
@@ -313,7 +328,7 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
     <message>
         <source>Untick a section to leave it out.</source>
-        <translation>Entferne den Haken, um einen Abschnitt auszulassen.</translation>
+        <translation>Abschnitte ohne Kreuz werden ausgelassen.</translation>
     </message>
     <message>
         <source>The sections could not be loaded: {}</source>
@@ -322,45 +337,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Section {}</source>
         <translation>Abschnitt {}</translation>
-    </message>
-</context>
-<context>
-    <name>DatabaseManagementDialog</name>
-    <message>
-        <source>Missing files</source>
-        <translation>Fehlende Dateien</translation>
-    </message>
-    <message>
-        <source>Moodle-DL downloaded these files before, but they are no longer in your folder. Tick files to download them again with the next scan.</source>
-        <translation>Moodle-DL hat diese Dateien schon einmal heruntergeladen, sie liegen aber nicht mehr in deinem Ordner. Kreuze Dateien an, um sie beim nächsten Scan erneut herunterzuladen.</translation>
-    </message>
-    <message>
-        <source>No file is missing.</source>
-        <translation>Es fehlt keine Datei.</translation>
-    </message>
-    <message>
-        <source>Missing files: {}</source>
-        <translation>Fehlende Dateien: {}</translation>
-    </message>
-    <message>
-        <source>Download again ({})</source>
-        <translation>Erneut herunterladen ({})</translation>
-    </message>
-    <message>
-        <source>Download these files again?</source>
-        <translation>Diese Dateien erneut herunterladen?</translation>
-    </message>
-    <message>
-        <source>Ticked files: {}. The next scan finds them again.</source>
-        <translation>Angekreuzte Dateien: {}. Der nächste Scan findet sie wieder.</translation>
-    </message>
-    <message>
-        <source>Download again</source>
-        <translation>Erneut herunterladen</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Abbrechen</translation>
     </message>
 </context>
 <context>
@@ -385,10 +361,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Download</translation>
     </message>
     <message>
-        <source>F5 scans, {} starts the download</source>
-        <translation>F5 scannt, {} startet den Download</translation>
-    </message>
-    <message>
         <source>Cancel all</source>
         <translation>Alle abbrechen</translation>
     </message>
@@ -397,36 +369,16 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Download starten</translation>
     </message>
     <message>
-        <source>The next scan shows the file again.</source>
-        <translation>Der nächste Scan zeigt die Datei wieder.</translation>
+        <source>Full scan...</source>
+        <translation>Vollständiger Scan...</translation>
     </message>
     <message>
-        <source>No scan downloads the file, until you press the arrow in front of it.</source>
-        <translation>Kein Scan lädt die Datei herunter, bis du auf den Pfeil davor drückst.</translation>
+        <source>F5 scans</source>
+        <translation>F5 scannt</translation>
     </message>
     <message>
-        <source>Full scan</source>
-        <translation>Vollständiger Scan</translation>
-    </message>
-    <message>
-        <source>Forums and calendars are switched off, so there is nothing to read again. You find them under Courses.</source>
-        <translation>Foren und Kalender sind ausgeschaltet, also gibt es nichts noch einmal zu lesen. Du findest sie unter Kurse.</translation>
-    </message>
-    <message>
-        <source>Reads all forums and calendars again, also what is old.</source>
-        <translation>Liest alle Foren und Kalender noch einmal, auch Altes.</translation>
-    </message>
-    <message>
-        <source>Reads all forums again, also old posts. Calendars are switched off.</source>
-        <translation>Liest alle Foren noch einmal, auch alte Beiträge. Kalender sind ausgeschaltet.</translation>
-    </message>
-    <message>
-        <source>Reads all calendars again, also old events. Forums are switched off.</source>
-        <translation>Liest alle Kalender noch einmal, auch alte Termine. Foren sind ausgeschaltet.</translation>
-    </message>
-    <message>
-        <source>Useful once after an update, can take some minutes. Submissions and lessons are left out.</source>
-        <translation>Nützlich einmal nach einem Update, kann einige Minuten dauern. Ohne Abgaben und Lektionen.</translation>
+        <source>{} starts the download</source>
+        <translation>{} startet den Download</translation>
     </message>
     <message>
         <source>Ready to look for new files</source>
@@ -501,6 +453,10 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Erneut scannen</translation>
     </message>
     <message>
+        <source>You have all files of the courses and options that you ticked.</source>
+        <translation>Du hast alle Dateien der Kurse und Optionen, die du angekreuzt hast.</translation>
+    </message>
+    <message>
         <source>Nothing to do</source>
         <translation>Nichts zu tun</translation>
     </message>
@@ -541,24 +497,28 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>{} Dateien zum Herunterladen</translation>
     </message>
     <message>
-        <source>No course is chosen</source>
-        <translation>Kein Kurs ist ausgewählt</translation>
+        <source>No course is ticked</source>
+        <translation>Kein Kurs ist angekreuzt</translation>
+    </message>
+    <message>
+        <source>Moodle-DL downloads only ticked courses.</source>
+        <translation>Moodle-DL lädt nur angekreuzte Kurse herunter.</translation>
+    </message>
+    <message>
+        <source>Space ticks a file that you want to skip, Ctrl+A ticks all. Shift+Tab leads to the buttons for the ticked files.</source>
+        <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, Strg+A alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
+    </message>
+    <message>
+        <source>Scan again to try them once more.</source>
+        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
     </message>
     <message>
         <source>Go to Courses and tick the courses that you want to download.</source>
         <translation>Gehe zu Kurse und kreuze die Kurse an, die du herunterladen möchtest.</translation>
     </message>
     <message>
-        <source>Moodle-DL downloads only chosen courses.</source>
-        <translation>Moodle-DL lädt nur ausgewählte Kurse herunter.</translation>
-    </message>
-    <message>
         <source>Files</source>
         <translation>Dateien</translation>
-    </message>
-    <message>
-        <source>Space ticks a file that you want to skip.</source>
-        <translation>Mit der Leertaste kreuzt du eine Datei an, die du überspringen möchtest.</translation>
     </message>
     <message>
         <source>Space skips a file while it is downloaded.</source>
@@ -573,84 +533,16 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Die Benachrichtigungen werden gesendet...</translation>
     </message>
     <message>
-        <source>{} of {} files are downloaded.</source>
-        <translation>{} von {} Dateien sind heruntergeladen.</translation>
-    </message>
-    <message>
-        <source>{} failed.</source>
-        <translation>{} fehlgeschlagen.</translation>
-    </message>
-    <message>
-        <source>The next scan finds the others again.</source>
-        <translation>Der nächste Scan findet die anderen wieder.</translation>
-    </message>
-    <message>
-        <source>Download complete. {} succeeded, {} failed.</source>
-        <translation>Download abgeschlossen. {} erfolgreich, {} fehlgeschlagen.</translation>
-    </message>
-    <message>
-        <source>{} skipped.</source>
-        <translation>{} übersprungen.</translation>
-    </message>
-    <message>
-        <source>{} missing on Moodle or too large, tried again next time.</source>
-        <translation>Nicht auf Moodle oder zu groß: {}, nächstes Mal neuer Versuch.</translation>
-    </message>
-    <message>
-        <source>1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded.</source>
-        <translation>1 Datei ist angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst wird sie heruntergeladen.</translation>
-    </message>
-    <message>
-        <source>{} files are ticked. Choose: skip them only this time, or always. Otherwise they are downloaded.</source>
-        <translation>{} Dateien sind angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst werden sie heruntergeladen.</translation>
-    </message>
-    <message>
-        <source>All files in this list are always skipped. The arrow in front of a file stops that.</source>
-        <translation>Alle Dateien in dieser Liste werden immer übersprungen. Der Pfeil vor einer Datei beendet das.</translation>
-    </message>
-    <message>
-        <source>All files are downloaded, except the crossed out ones. Tick the ones you want to skip.</source>
-        <translation>Alle Dateien werden heruntergeladen, außer den durchgestrichenen. Kreuze die an, die du überspringen möchtest.</translation>
-    </message>
-    <message>
-        <source>You cancelled the download</source>
-        <translation>Du hast den Download abgebrochen</translation>
-    </message>
-    <message>
         <source>No new files</source>
         <translation>Keine neuen Dateien</translation>
-    </message>
-    <message>
-        <source>You have all files of the courses and options that you chose.</source>
-        <translation>Du hast alle Dateien der Kurse und Optionen, die du gewählt hast.</translation>
     </message>
     <message>
         <source>Do you miss something? Under Courses you choose the courses and what is downloaded from them.</source>
         <translation>Fehlt dir etwas? Unter Kurse wählst du die Kurse und was daraus heruntergeladen wird.</translation>
     </message>
     <message>
-        <source>Finished, but some files are missing</source>
-        <translation>Beendet, aber einige Dateien fehlen</translation>
-    </message>
-    <message>
-        <source>Finished, without the files that you skipped</source>
-        <translation>Beendet, ohne die Dateien, die du übersprungen hast</translation>
-    </message>
-    <message>
-        <source>All files are downloaded</source>
-        <translation>Alle Dateien sind heruntergeladen</translation>
-    </message>
-    <message>
-        <source>Scan again to get the missing files.</source>
-        <translation>Scanne erneut, um die fehlenden Dateien zu holen.</translation>
-    </message>
-    <message>
         <source>Some files could not be downloaded</source>
         <translation>Einige Dateien konnten nicht heruntergeladen werden</translation>
-    </message>
-    <message>
-        <source>Scan again later to try them once more.</source>
-        <translation>Scanne später erneut, um es noch einmal zu versuchen.</translation>
     </message>
     <message>
         <source>The download stopped with an error</source>
@@ -685,40 +577,12 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Immer überspringen</translation>
     </message>
     <message>
-        <source>Saved as known, nothing was downloaded</source>
-        <translation>Als bekannt gespeichert, nichts wurde heruntergeladen</translation>
-    </message>
-    <message>
-        <source>Download complete. The flag --without-downloading-files is set.</source>
-        <translation>Download abgeschlossen. Die Option --without-downloading-files ist gesetzt.</translation>
-    </message>
-    <message>
         <source>Stop skipping ({})</source>
         <translation>Nicht mehr überspringen ({})</translation>
     </message>
     <message>
         <source>Stop skipping</source>
         <translation>Nicht mehr überspringen</translation>
-    </message>
-    <message>
-        <source>All files in this list are downloaded. Tick the ones you want to skip.</source>
-        <translation>Alle Dateien in dieser Liste werden heruntergeladen. Kreuze die an, die du überspringen möchtest.</translation>
-    </message>
-    <message>
-        <source>Skip 1 file this time</source>
-        <translation>1 Datei diesmal überspringen</translation>
-    </message>
-    <message>
-        <source>Skip {} files this time</source>
-        <translation>{} Dateien diesmal überspringen</translation>
-    </message>
-    <message>
-        <source>Always skip 1 file</source>
-        <translation>1 Datei immer überspringen</translation>
-    </message>
-    <message>
-        <source>Always skip {} files</source>
-        <translation>{} Dateien immer überspringen</translation>
     </message>
     <message>
         <source>Cancel all downloads?</source>
@@ -764,8 +628,55 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Überspringen</translation>
     </message>
     <message>
+        <source>Ctrl+A ticks all files</source>
+        <translation>Strg+A kreuzt alle Dateien an</translation>
+    </message>
+    <message>
         <source>Skip {}</source>
         <translation>{} überspringen</translation>
+    </message>
+</context>
+<context>
+    <name>FullScan</name>
+    <message>
+        <source>There is nothing to read again</source>
+        <translation>Es gibt nichts noch einmal zu lesen</translation>
+    </message>
+    <message>
+        <source>A full scan reads old forum posts and calendar events again, but forums and calendars are switched off. You find them under Courses, What to download.</source>
+        <translation>Ein vollständiger Scan liest alte Forenbeiträge und Termine noch einmal, aber Foren und Kalender sind ausgeschaltet. Du findest sie unter Kurse, Was heruntergeladen wird.</translation>
+    </message>
+    <message>
+        <source>A normal scan asks only for new forum posts and calendar events. A full scan reads all old ones again and finds what an older version of Moodle-DL missed.</source>
+        <translation>Ein normaler Scan fragt nur nach neuen Forenbeiträgen und Terminen. Ein vollständiger Scan liest auch alle alten noch einmal und findet, was eine ältere Version von Moodle-DL übersehen hat.</translation>
+    </message>
+    <message>
+        <source>Once after an update of Moodle-DL is enough. It can take some minutes.</source>
+        <translation>Einmal nach einem Update von Moodle-DL reicht. Das kann einige Minuten dauern.</translation>
+    </message>
+    <message>
+        <source>Everything else, also submissions and lessons, is read as in every scan.</source>
+        <translation>Alles andere, auch Abgaben und Lektionen, wird wie bei jedem Scan gelesen.</translation>
+    </message>
+    <message>
+        <source>Forums are switched off, so they are left out.</source>
+        <translation>Foren sind ausgeschaltet und werden deshalb ausgelassen.</translation>
+    </message>
+    <message>
+        <source>Calendars are switched off, so they are left out.</source>
+        <translation>Kalender sind ausgeschaltet und werden deshalb ausgelassen.</translation>
+    </message>
+    <message>
+        <source>Start a full scan?</source>
+        <translation>Vollständigen Scan starten?</translation>
+    </message>
+    <message>
+        <source>Start full scan</source>
+        <translation>Vollständigen Scan starten</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
     </message>
 </context>
 <context>
@@ -1041,6 +952,45 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Stay logged in</source>
         <translation>Angemeldet bleiben</translation>
+    </message>
+</context>
+<context>
+    <name>MissingFilesDialog</name>
+    <message>
+        <source>Missing files</source>
+        <translation>Fehlende Dateien</translation>
+    </message>
+    <message>
+        <source>Moodle-DL downloaded these files before, but they are no longer in your folder. Tick files to download them again with the next scan.</source>
+        <translation>Moodle-DL hat diese Dateien schon einmal heruntergeladen, sie liegen aber nicht mehr in deinem Ordner. Kreuze Dateien an, um sie beim nächsten Scan erneut herunterzuladen.</translation>
+    </message>
+    <message>
+        <source>No file is missing.</source>
+        <translation>Es fehlt keine Datei.</translation>
+    </message>
+    <message>
+        <source>Missing files: {}</source>
+        <translation>Fehlende Dateien: {}</translation>
+    </message>
+    <message>
+        <source>Download again ({})</source>
+        <translation>Erneut herunterladen ({})</translation>
+    </message>
+    <message>
+        <source>Download these files again?</source>
+        <translation>Diese Dateien erneut herunterladen?</translation>
+    </message>
+    <message>
+        <source>Ticked files: {}. The next scan finds them again.</source>
+        <translation>Angekreuzte Dateien: {}. Der nächste Scan findet sie wieder.</translation>
+    </message>
+    <message>
+        <source>Download again</source>
+        <translation>Erneut herunterladen</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
     </message>
 </context>
 <context>
@@ -1373,6 +1323,45 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
 </context>
 <context>
+    <name>SkipBar</name>
+    <message>
+        <source>Skip this time</source>
+        <translation>Diesmal überspringen</translation>
+    </message>
+    <message>
+        <source>Always skip</source>
+        <translation>Immer überspringen</translation>
+    </message>
+    <message>
+        <source>The next scan shows the file again.</source>
+        <translation>Der nächste Scan zeigt die Datei wieder.</translation>
+    </message>
+    <message>
+        <source>The file is never downloaded, until you stop that with the arrow in front of it, or with Space.</source>
+        <translation>Die Datei wird nie heruntergeladen, bis du das mit dem Pfeil davor oder mit der Leertaste beendest.</translation>
+    </message>
+    <message>
+        <source>1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded.</source>
+        <translation>1 Datei ist angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst wird sie heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>{} files are ticked. Choose: skip them only this time, or always. Otherwise they are downloaded.</source>
+        <translation>{} Dateien sind angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst werden sie heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>All files in this list are always skipped. The arrow in front of a file stops that.</source>
+        <translation>Alle Dateien in dieser Liste werden immer übersprungen. Der Pfeil vor einer Datei beendet das.</translation>
+    </message>
+    <message>
+        <source>All files will be downloaded, except the crossed out ones. Tick the ones you want to skip.</source>
+        <translation>Alle Dateien werden heruntergeladen, außer den durchgestrichenen. Kreuze die an, die du überspringen möchtest.</translation>
+    </message>
+    <message>
+        <source>All files in this list will be downloaded. Tick the ones you want to skip.</source>
+        <translation>Alle Dateien in dieser Liste werden heruntergeladen. Kreuze die an, die du überspringen möchtest.</translation>
+    </message>
+</context>
+<context>
     <name>StoredFilesDialog</name>
     <message>
         <source>Space ticks a file, or all files of a course. Ctrl+A ticks all.</source>
@@ -1387,12 +1376,20 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Abschnitt</translation>
     </message>
     <message>
-        <source>Path</source>
-        <translation>Pfad</translation>
+        <source>Tick all</source>
+        <translation>Alle ankreuzen</translation>
+    </message>
+    <message>
+        <source>Tick none</source>
+        <translation>Keine ankreuzen</translation>
     </message>
     <message>
         <source>Refresh</source>
         <translation>Aktualisieren</translation>
+    </message>
+    <message>
+        <source>Folder</source>
+        <translation>Ordner</translation>
     </message>
     <message>
         <source>Close</source>
@@ -1428,6 +1425,58 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Not available</source>
         <translation>Nicht verfügbar</translation>
+    </message>
+    <message>
+        <source>Saved as known, nothing was downloaded</source>
+        <translation>Als bekannt gespeichert, nichts wurde heruntergeladen</translation>
+    </message>
+    <message>
+        <source>The flag --without-downloading-files is set.</source>
+        <translation>Die Option --without-downloading-files ist gesetzt.</translation>
+    </message>
+    <message>
+        <source>{} of {} files are downloaded.</source>
+        <translation>{} von {} Dateien sind heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>{} failed.</source>
+        <translation>{} fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <source>The next scan finds the others again.</source>
+        <translation>Der nächste Scan findet die anderen wieder.</translation>
+    </message>
+    <message>
+        <source>You cancelled the download</source>
+        <translation>Du hast den Download abgebrochen</translation>
+    </message>
+    <message>
+        <source>{} downloaded.</source>
+        <translation>{} heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>{} skipped.</source>
+        <translation>{} übersprungen.</translation>
+    </message>
+    <message>
+        <source>{} not available on Moodle or too large, tried again next time.</source>
+        <translation>{} nicht auf Moodle verfügbar oder zu groß, beim nächsten Mal wieder versucht.</translation>
+    </message>
+    <message>
+        <source>Scan again to try them once more.</source>
+        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
+    </message>
+    <message>
+        <source>Finished, but some files could not be downloaded</source>
+        <translation>Beendet, aber einige Dateien konnten nicht heruntergeladen werden</translation>
+    </message>
+    <message>
+        <source>Finished, without the files that you skipped</source>
+        <translation>Beendet, ohne die Dateien, die du übersprungen hast</translation>
+    </message>
+    <message>
+        <source>All files are downloaded</source>
+        <translation>Alle Dateien sind heruntergeladen</translation>
     </message>
     <message>
         <source>Downloading</source>
@@ -1486,13 +1535,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Address of the recipient (JID)</source>
         <translation>Adresse des Empfängers (JID)</translation>
-    </message>
-</context>
-<context>
-    <name>model</name>
-    <message>
-        <source>unknown size</source>
-        <translation>Größe unbekannt</translation>
     </message>
 </context>
 </TS>

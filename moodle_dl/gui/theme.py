@@ -21,6 +21,11 @@ SPACE_LARGE = 20
 # A form that is wider is harder to read.
 WIDEST_FORM = 900
 
+# Around the tick of a check box and between the tick and the text
+TICK_BORDER = 2
+TICK_PADDING = 2
+TICK_GAP = 9
+
 
 @dataclass(frozen=True)
 class Colors:
@@ -283,6 +288,16 @@ def build_style_sheet(colors: Colors, font: QFont) -> str:
     ring = round(tick_size() * 0.3)
     values['ring'] = f'{ring}px'
     values['chosen_dot'] = f'{tick_size() - 2 * ring}px'
+    arrow = round(icon_size() * 0.72)
+    values['arrow'] = f'{arrow}px'
+    arrow_button = arrow + 15
+    values['step_button'] = f'{arrow_button}px'
+    values['second_step'] = f'{arrow_button + 4}px'
+    values['room_for_steps_focused'] = f'{2 * arrow_button + 4}px'
+    values['room_for_steps'] = f'{2 * arrow_button + 6}px'
+    values['gap_after_tick'] = f'{TICK_GAP}px'
+    values['padding_of_tick'] = f'{TICK_PADDING}px'
+    values['border_of_tick'] = f'{TICK_BORDER}px'
     values['tree_row'] = f'{tick_size() + 8}px'
     values['text_area_height'] = f'{4 * QFontMetrics(font).lineSpacing() + SPACE}px'
     values |= {'title': size(1.75), 'headline': size(1.3), 'heading': size(1.1), 'small': size(0.93)}
@@ -309,7 +324,7 @@ QPushButton {
     border: 1px solid $control; border-radius: 6px; padding: 5px 14px; min-height: $text_height;
 }
 QPushButton:hover { background: $soft; }
-QPushButton:pressed { background: $line; }
+QPushButton:pressed { background: $soft; border: 2px solid $ink; padding: 4px 13px; }
 QPushButton:focus { border: 3px solid $focus; padding: 3px 12px; }
 QPushButton:disabled { color: $muted; background: $background; border: 1px dashed $control; }
 QPushButton[kind="primary"] { background: $accent; color: $on_accent; border-color: $accent; }
@@ -334,22 +349,25 @@ QTextEdit { min-height: $text_area_height; max-height: $text_area_height; }
 QPlainTextEdit { min-height: $text_area_height; }
 QLineEdit, QTextEdit { placeholder-text-color: $muted; }
 QLineEdit:read-only { background: $background; }
-QComboBox::drop-down { border: none; width: 28px; }
-QComboBox::down-arrow { image: url($pictures/chevron-down.svg); width: 16px; height: 16px; }
+QComboBox::drop-down { border: none; width: $step_button; }
+QComboBox::down-arrow { image: url($pictures/chevron-down.svg); width: $arrow; height: $arrow; }
 QComboBox QAbstractItemView { background: $surface; color: $ink; border: 1px solid $control; }
 QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; }
 QComboBox QAbstractItemView::item:selected { background: $accent; color: $on_accent; }
-QSpinBox { padding-right: 62px; }
-QSpinBox:focus { padding-right: 60px; }
+QSpinBox { padding-right: $room_for_steps; }
+QSpinBox:focus { padding-right: $room_for_steps_focused; }
 QSpinBox::up-button { subcontrol-origin: border; subcontrol-position: center right; right: 3px; }
-QSpinBox::down-button { subcontrol-origin: border; subcontrol-position: center right; right: 32px; }
-QSpinBox::up-button, QSpinBox::down-button { width: 28px; height: 26px; border: none; border-radius: 4px; }
+QSpinBox::down-button { subcontrol-origin: border; subcontrol-position: center right; right: $second_step; }
+QSpinBox::up-button, QSpinBox::down-button {
+    width: $step_button; height: $text_height; border: none; border-radius: 4px;
+}
 QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: $soft; }
-QSpinBox::up-arrow { image: url($pictures/chevron-up.svg); width: 13px; height: 13px; }
-QSpinBox::down-arrow { image: url($pictures/chevron-down.svg); width: 13px; height: 13px; }
+QSpinBox::up-arrow { image: url($pictures/chevron-up.svg); width: $arrow; height: $arrow; }
+QSpinBox::down-arrow { image: url($pictures/chevron-down.svg); width: $arrow; height: $arrow; }
 
 QCheckBox, QRadioButton {
-    spacing: 9px; padding: 2px; min-height: $text_height; border: 2px solid transparent; border-radius: 6px;
+    spacing: $gap_after_tick; padding: $padding_of_tick; min-height: $text_height;
+    border: $border_of_tick solid transparent; border-radius: 6px;
 }
 QCheckBox:focus, QRadioButton:focus { border-color: $focus; }
 QCheckBox:disabled, QRadioButton:disabled { color: $muted; }
@@ -431,6 +449,8 @@ QTableView, QTreeWidget, QListWidget {
     background: $surface; color: $ink; border: 1px solid $line; border-radius: 8px; outline: none;
     alternate-background-color: $surface;
 }
+/* The rows are square, so they must not reach the round corners. */
+QTableView, QTreeWidget { padding: 3px; }
 QTableView:focus, QTreeWidget:focus, QListWidget:focus { border: 1px solid $focus; }
 QHeaderView { background: $side; border: none; }
 QHeaderView::section {

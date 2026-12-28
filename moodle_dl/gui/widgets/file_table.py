@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyledItemDelegate, QTableView
 
 from moodle_dl.gui.accessibility import show_full_text
@@ -58,6 +58,9 @@ class FileTableModel(QAbstractTableModel):
     def file_row(self, row: int) -> FileRow:
         raise NotImplementedError
 
+    def tick_all(self) -> None:
+        "Only for a list whose files can be ticked."
+
     def possible_states(self) -> list[str]:
         "The longest one decides how wide the column is."
         raise NotImplementedError
@@ -73,7 +76,10 @@ class FileTableModel(QAbstractTableModel):
         }
 
     def size_of(self, file_row: FileRow) -> str:
-        return size_text(file_row.size_bytes) if file_row.size_bytes else self.tr('unknown size')
+        return size_text(file_row.size_bytes) if file_row.size_bytes else self.unknown_size_text()
+
+    def unknown_size_text(self) -> str:
+        return self.tr('unknown size')
 
     def short_action(self) -> str:
         return self.tr('Skip')
@@ -88,6 +94,8 @@ class FileTableModel(QAbstractTableModel):
             return self.headers()[section]
         if role == Qt.ItemDataRole.TextAlignmentRole:
             return self._alignment(section)
+        if role == Qt.ItemDataRole.ToolTipRole and section == self.COL_SELECT:
+            return self.tr('Ctrl+A ticks all files')
         return None
 
     def _alignment(self, column: int) -> Qt.AlignmentFlag:
@@ -155,7 +163,7 @@ class _Room(Enum):
     ALL_COLUMNS = auto()
     # Course and size stand below the name.
     TWO_LINES = auto()
-    # The state stands below the name too, and actions are only icons.
+    # The state stands below the name too.
     THREE_LINES = auto()
 
 
@@ -169,6 +177,8 @@ class FileTable(QTableView):
     def __init__(self) -> None:
         super().__init__()
         self.room = _Room.ALL_COLUMNS
+        # The buttons of the rows are icons without a word.
+        self.has_short_actions = False
         # The current file has a frame. A selection would only paint over the colours of the row.
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.setShowGrid(False)
@@ -203,24 +213,34 @@ class FileTable(QTableView):
         action_width = width_of([model.short_action()]) + 2 * _MARGIN
         widths = {
             model.COL_SELECT: width_of([model.headers()[model.COL_SELECT]]),
-            model.COL_SIZE: width_of([size_text(1023 * 1024**2), model.tr('unknown size')]),
+            model.COL_SIZE: width_of([size_text(1023 * 1024**2), model.unknown_size_text()]),
             model.COL_STATUS: width_of(model.possible_states()) + icon_size() + SPACE_SMALL,
             model.COL_ACTION: action_width,
         }
         fixed = {column: width for column, width in widths.items() if column not in model.hidden_columns}
         room_for_names = viewport_width - sum(fixed.values())
         hidden = set(model.hidden_columns)
-        if room_for_names >= 2 * _LETTERS_OF_A_NAME * letter:
+        icon_column = tick_size() + 2 * _MARGIN
+        # The word on the button goes first, then the columns.
+        self.has_short_actions = False
+        needed_for_all, needed_for_two_lines = 2 * _LETTERS_OF_A_NAME * letter, _LETTERS_OF_A_NAME * letter
+        if model.COL_ACTION in fixed and room_for_names < needed_for_all:
+            room_with_icons = room_for_names + action_width - icon_column
+            is_word_no_help = room_for_names + fixed[model.COL_SIZE] < needed_for_two_lines
+            if room_with_icons >= needed_for_all or is_word_no_help:
+                self.has_short_actions = True
+                fixed[model.COL_ACTION] = icon_column
+                room_for_names = room_with_icons
+        if room_for_names >= needed_for_all:
             self.room = _Room.ALL_COLUMNS
             fixed[model.COL_COURSE] = room_for_names * 2 // 5
-        elif room_for_names + fixed.pop(model.COL_SIZE) >= _LETTERS_OF_A_NAME * letter:
+        elif room_for_names + fixed.pop(model.COL_SIZE) >= needed_for_two_lines:
             self.room = _Room.TWO_LINES
             hidden |= {model.COL_COURSE, model.COL_SIZE}
         else:
             self.room = _Room.THREE_LINES
             hidden |= {model.COL_COURSE, model.COL_SIZE, model.COL_STATUS}
             fixed.pop(model.COL_STATUS)
-            icon_column = tick_size() + 2 * _MARGIN
             fixed = dict.fromkeys(fixed, icon_column)
         # Its long words would take the width from the names. The sentence above the list says what a tick does.
         self.horizontalHeader().setHidden(self.room == _Room.THREE_LINES)
@@ -254,6 +274,10 @@ class FileTable(QTableView):
         self.viewport().update()
 
     def keyPressEvent(self, event) -> None:
+        if event.matches(QKeySequence.StandardKey.SelectAll):
+            self.model().tick_all()
+            self.viewport().update()
+            return
         index = self.currentIndex()
         if event.key() != Qt.Key.Key_Space or not index.isValid():
             super().keyPressEvent(event)
@@ -278,7 +302,7 @@ class FileTable(QTableView):
         texts = {file_row.name: scaled_font(1, bold=True), details_of(self.model(), file_row): scaled_font(0.93)}
         room = rect.width() - 2 * _MARGIN
         if any(QFontMetrics(font).horizontalAdvance(text) > room for text, font in texts.items()):
-            show_full_text(self.viewport(), rect.bottomLeft(), '\n'.join(texts))
+            show_full_text(self.viewport(), rect, '\n'.join(texts))
 
     def focusInEvent(self, event) -> None:
         super().focusInEvent(event)
@@ -400,7 +424,7 @@ class _CellDelegate(QStyledItemDelegate):
         if not file_row.action:
             return
         colors = current_theme().colors
-        if view.room == _Room.THREE_LINES:
+        if view.has_short_actions:
             _paint_icon(painter, rect, view, 'skip-forward', colors.accent)
             return
         height = max(_MIN_BUTTON_HEIGHT, view.fontMetrics().height() + 8)

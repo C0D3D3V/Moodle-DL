@@ -5,6 +5,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.gui_settings import open_gui_settings
 from moodle_dl.gui.pages.config_page import ConfigPage
@@ -15,6 +16,7 @@ from moodle_dl.gui.pages.settings_page import SettingsPage
 from moodle_dl.gui.theme import current_theme
 from moodle_dl.gui.widgets.forms import PageScroll
 from moodle_dl.gui.widgets.side_navigation import SideNavigation
+from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.version import __version__
 
@@ -82,8 +84,8 @@ class MainWindow(QMainWindow):
             self.PAGE_NOTIFICATIONS: self.act_notifications,
         }
 
-        self.act_manage_db = self._action('missing_files', self.tr('Missing files'), self._on_manage_db)
-        self.act_manage_db.setToolTip(
+        self.act_missing_files = self._action('missing_files', self.tr('Missing files'), self._on_missing_files)
+        self.act_missing_files.setToolTip(
             self.tr('Files that Moodle-DL downloaded before, but that are no longer in your folder.')
         )
         self.act_old_files = self._action('outdated_copies', self.tr('Outdated copies'), self._on_old_files)
@@ -99,7 +101,7 @@ class MainWindow(QMainWindow):
         ):
             self.navigation.add_entry(action, icon)
         self.navigation.add_heading(self.tr('Clean up'))
-        self.navigation.add_entry(self.act_manage_db, 'file-question')
+        self.navigation.add_entry(self.act_missing_files, 'file-question')
         self.navigation.add_entry(self.act_old_files, 'history')
         self.navigation.add_stretch()
         self.navigation.add_entry(self.act_logout, 'log-out')
@@ -185,7 +187,7 @@ class MainWindow(QMainWindow):
     def _set_logged_in(self, is_logged_in: bool) -> None:
         "Without a login there is only the login page."
         self._logged_in = is_logged_in
-        for action in (*self._page_actions.values(), self.act_manage_db, self.act_old_files, self.act_logout):
+        for action in (*self._page_actions.values(), self.act_missing_files, self.act_old_files, self.act_logout):
             action.setEnabled(is_logged_in)
         self.navigation.setVisible(is_logged_in)
 
@@ -221,27 +223,27 @@ class MainWindow(QMainWindow):
         self._navigate(self.PAGE_LOGIN)
         self.login_page.show_logged_out()
 
-    def _on_manage_db(self) -> None:
-        from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog
+    def _on_missing_files(self) -> None:
+        from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog
 
-        dialog = DatabaseManagementDialog(self.config, self.opts, self)
+        dialog = MissingFilesDialog(self.config, self.opts, self)
         dialog.files_changed.connect(self.download_page.invalidate)
-        dialog.exec()
-        self._scan_again_if_outdated()
+        run_dialog(dialog)
+        # The dialog is open above any page, so the Download page does not notice that it is shown again.
+        if self.stack.currentIndex() == self.PAGE_DOWNLOAD:
+            self.download_page.scan_if_outdated()
 
     def _on_old_files(self) -> None:
         from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog
 
-        OldFilesDialog(self.config, self.opts, self).exec()
-
-    def _scan_again_if_outdated(self) -> None:
-        "The dialogs are open above any page, so the Download page does not notice that it is shown again."
-        if self.stack.currentIndex() == self.PAGE_DOWNLOAD:
-            self.download_page.on_show()
+        run_dialog(OldFilesDialog(self.config, self.opts, self))
 
     def closeEvent(self, event) -> None:
         """Save geometry, stop downloads, and clean up WebEngine on close."""
         self._settings.setValue('window/geometry', self.saveGeometry())
+        # A download that has just ended sends its notifications in the next run.
+        for slot in self.findChildren(WorkerSlot):
+            slot.shut_down()
         AsyncWorker.silence_running()
         self.download_page.cancel_all()
         # Clean up SSO WebEngine resources to avoid profile/page teardown warning

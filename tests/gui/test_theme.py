@@ -7,18 +7,25 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QRect, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QImage, QPalette  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, QSize, Qt  # noqa: E402
+from PySide6.QtGui import QAction, QColor, QImage, QPalette  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMenu,
     QPushButton,
     QRadioButton,
     QSpinBox,
+    QStyle,
+    QStyleOptionButton,
+    QTabBar,
     QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -36,8 +43,10 @@ from moodle_dl.gui.theme import (  # noqa: E402
     build_style_sheet,
     high_contrast_colors,
 )
-from moodle_dl.gui.widgets.file_table import FileRow, FileTable, FileTableModel  # noqa: E402
-from moodle_dl.gui.widgets.forms import button  # noqa: E402
+from moodle_dl.gui.widgets.file_table import FileRow, FileTable, FileTableModel, _Room  # noqa: E402
+from moodle_dl.gui.widgets.forms import button, lines_field  # noqa: E402
+from moodle_dl.gui.widgets.message import Message  # noqa: E402
+from moodle_dl.gui.widgets.side_navigation import SideNavigation  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.gui.helpers import WAIT_MS, open_every_page, shot  # noqa: E402
 
@@ -205,6 +214,7 @@ def test_every_file_can_be_read_in_every_state(qtbot, every_theme, width):
     table.show()
     table.setFocus()
     qtbot.wait(20)
+    lines_of_the_name = {_Room.ALL_COLUMNS: 1, _Room.TWO_LINES: 2, _Room.THREE_LINES: 3}
     too_low = {}
     for row, file_row in enumerate(FILE_ROWS):
         # The keyboard, a click and nothing: the current file, the file after a click, and any other one.
@@ -218,9 +228,14 @@ def test_every_file_can_be_read_in_every_state(qtbot, every_theme, width):
                 if table.isColumnHidden(column) or is_empty:
                     continue
                 needed = 3 if column == model.COL_SELECT else 4.5
-                measured = drawn_contrast(table.viewport(), cell)
-                if measured < needed:
-                    too_low[file_row.name, column, is_current] = round(measured, 2)
+                # A text that can be read must not hide the one below it.
+                lines = lines_of_the_name[table.room] if column == model.COL_FILENAME else 1
+                height = cell.height() // lines
+                for line in range(lines):
+                    area = QRect(cell.x(), cell.y() + line * height, cell.width(), height)
+                    measured = drawn_contrast(table.viewport(), area)
+                    if measured < needed:
+                        too_low[file_row.name, column, line, is_current] = round(measured, 2)
     shot(table, f'table-{every_theme.replace(" ", "-")}-{width}')
 
     assert too_low == {}
@@ -233,16 +248,21 @@ def test_every_button_can_be_read_in_every_state(qtbot, every_theme, kind):
     QVBoxLayout(page).addWidget(push_button)
     qtbot.addWidget(page)
     page.show()
-    measured = {'normal': drawn_contrast(push_button)}
-    push_button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse)
-    measured['hover'] = drawn_contrast(push_button)
+    # Without the edge, which can hide that the text can not be read.
+    inside = push_button.rect().adjusted(8, 6, -8, -6)
+    measured = {'normal': drawn_contrast(push_button, inside)}
+    without_mouse = push_button.grab().toImage()
+    qtbot.mouseMove(push_button)
+    qtbot.waitUntil(push_button.underMouse)
+    measured['hover'] = drawn_contrast(push_button, inside)
+    differs_below_the_mouse = push_button.grab().toImage() != without_mouse
     push_button.setDown(True)
-    measured['pressed'] = drawn_contrast(push_button)
+    measured['pressed'] = drawn_contrast(push_button, inside)
     push_button.setDown(False)
-    push_button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
     push_button.setEnabled(False)
-    measured['disabled'] = drawn_contrast(push_button)
+    measured['disabled'] = drawn_contrast(push_button, inside)
 
+    assert differs_below_the_mouse
     assert {state: value for state, value in measured.items() if value < 4.5} == {}
 
 
@@ -293,37 +313,151 @@ def test_every_tab_channel_and_menu_entry_can_be_read(window_with_courses, qtbot
     assert {name: value for name, value in measured.items() if value < 4.5} == {}
 
 
-@pytest.mark.parametrize('kind', ['button', 'primary button', 'check box', 'radio button', 'line', 'choice', 'number'])
-def test_the_focus_can_be_seen(qtbot, every_theme, kind):
-    widget = {
-        'button': lambda: button('sample', 'Sample'),
-        'primary button': lambda: button('sample', 'Sample', kind='primary'),
-        'check box': lambda: QCheckBox('Sample'),
-        'radio button': lambda: QRadioButton('Sample'),
-        'line': QLineEdit,
-        'choice': QComboBox,
-        'number': QSpinBox,
-    }[kind]()
-    page = QWidget()
-    layout = QVBoxLayout(page)
-    other = QLineEdit()
-    layout.addWidget(other)
-    layout.addWidget(widget)
-    qtbot.addWidget(page)
-    page.show()
-    with qtbot.waitActive(page, timeout=2000):
-        page.activateWindow()
+def edge_contrast(widget: QWidget, area: QRect) -> float:
+    "Between the left edge of the area and what is outside of it."
+    window = widget.window()
+    middle = widget.mapTo(window, QPoint(area.left(), area.center().y()))
+    image = window.grab(QRect(middle - QPoint(3, 0), QSize(6, 1))).toImage()
+    outside, *edge = (image.pixelColor(x, 0).name() for x in range(6))
+    return max(contrast(outside, color) for color in edge)
+
+
+@pytest.fixture
+def shown_in_a_page(qtbot):
+    pages = []
+
+    def show(widget: QWidget) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLineEdit(objectName='other'))
+        layout.addWidget(widget)
+        qtbot.addWidget(page)
+        pages.append(page)
+        page.show()
+        with qtbot.waitActive(page, timeout=2000):
+            page.activateWindow()
+        page.findChild(QLineEdit, 'other').setFocus()
+        return widget
+
+    return show
+
+
+@pytest.mark.parametrize('kind', ['button', 'check box', 'radio button', 'line', 'text', 'choice', 'number'])
+def test_the_edge_of_a_control_can_be_seen(shown_in_a_page, every_theme, kind):
+    widget = shown_in_a_page(
+        {
+            'button': lambda: button('sample', 'Sample'),
+            'check box': lambda: QCheckBox('Sample'),
+            'radio button': lambda: QRadioButton('Sample'),
+            'line': QLineEdit,
+            'text': lambda: lines_field('Sample'),
+            'choice': QComboBox,
+            'number': QSpinBox,
+        }[kind]()
+    )
+    area = widget.rect()
+    parts = {
+        'check box': QStyle.SubElement.SE_CheckBoxIndicator,
+        'radio button': QStyle.SubElement.SE_RadioButtonIndicator,
+    }
+    if kind in parts:
+        option = QStyleOptionButton()
+        option.initFrom(widget)
+        area = widget.style().subElementRect(parts[kind], option, widget)
+
+    assert edge_contrast(widget, area) >= 3
+
+
+def test_placeholders_and_messages_can_be_read(shown_in_a_page, every_theme):
+    line = QLineEdit(placeholderText='https://moodle.example.com')
+    shown_in_a_page(line)
+    measured = {'line': drawn_contrast(line, line.rect().adjusted(8, 5, -8, -5))}
+    text = shown_in_a_page(lines_field('https://moodle.example.com'))
+    measured['text'] = drawn_contrast(text.viewport())
+    for level in LEVELS:
+        message = Message()
+        message.show_text('Something happened', level)
+        shown_in_a_page(message)
+        measured[level] = drawn_contrast(message._label)
+
+    assert {name: value for name, value in measured.items() if value < 4.5} == {}
+
+
+def sample_navigation() -> SideNavigation:
+    navigation = SideNavigation()
+    navigation.add_entry(QAction('Sample', navigation), 'download')
+    return navigation
+
+
+def sample_tabs() -> QTabBar:
+    tabs = QTabBar()
+    tabs.addTab('Sample')
+    tabs.addTab('Other')
+    return tabs
+
+
+def sample_list() -> QListWidget:
+    names = QListWidget()
+    names.addItems(['Sample', 'Other'])
+    names.setCurrentRow(0)
+    return names
+
+
+def sample_tree() -> QTreeWidget:
+    tree = QTreeWidget()
+    tree.addTopLevelItems([QTreeWidgetItem(['Sample']), QTreeWidgetItem(['Other'])])
+    tree.setCurrentItem(tree.topLevelItem(0))
+    return tree
+
+
+def sample_file_list() -> FileTable:
+    table = FileTable()
+    table.model_of_the_sample = SampleFiles()
+    table.show_model(table.model_of_the_sample)
+    table.setCurrentIndex(table.model().index(0, FileTableModel.COL_FILENAME))
+    return table
+
+
+# How to make each kind of control, and the part that shows the focus.
+FOCUSABLE = {
+    'button': (lambda: button('sample', 'Sample'), QWidget.rect),
+    'primary button': (lambda: button('sample', 'Sample', kind='primary'), QWidget.rect),
+    'check box': (lambda: QCheckBox('Sample'), QWidget.rect),
+    'radio button': (lambda: QRadioButton('Sample'), QWidget.rect),
+    'line': (QLineEdit, QWidget.rect),
+    'choice': (QComboBox, QWidget.rect),
+    'number': (QSpinBox, QWidget.rect),
+    'navigation': (sample_navigation, QWidget.rect),
+    'tabs': (sample_tabs, lambda tabs: tabs.tabRect(0)),
+    'channels': (sample_list, lambda names: names.visualItemRect(names.item(0))),
+    'tree': (sample_tree, lambda tree: tree.visualItemRect(tree.topLevelItem(0))),
+    'files': (
+        sample_file_list,
+        lambda table: QRect(0, 0, table.viewport().width(), table.rowHeight(0)),
+    ),
+}
+
+
+@pytest.mark.parametrize('kind', FOCUSABLE)
+def test_the_focus_can_be_seen(shown_in_a_page, every_theme, kind):
+    make, area_of = FOCUSABLE[kind]
+    widget = shown_in_a_page(make())
+    page = widget.window()
+    if kind == 'navigation':
+        widget = widget.findChild(QToolButton)
+    area = area_of(widget)
+    ground = widget.viewport() if isinstance(widget, QAbstractItemView) else widget
     focus = QColor(THEMES[every_theme].focus).name()
 
     def pixels_in_the_focus_color() -> int:
-        return colors_of(widget.grab().toImage())[focus]
+        return colors_of(ground.grab(area).toImage())[focus]
 
-    other.setFocus()
     without_focus = pixels_in_the_focus_color()
     widget.setFocus()
 
-    # At least a line of one pixel around the widget.
-    assert pixels_in_the_focus_color() - without_focus >= widget.width() + widget.height()
+    # At least a line of one pixel around it.
+    assert page.focusWidget() is widget
+    assert pixels_in_the_focus_color() - without_focus >= area.width() + area.height()
 
 
 def test_ticked_files_stand_out_in_the_dialogs(qtbot, every_theme, window_with_courses):
@@ -337,6 +471,7 @@ def test_ticked_files_stand_out_in_the_dialogs(qtbot, every_theme, window_with_c
     dialog._on_files_fetched([course])
     ticked, not_ticked = (dialog.tree.topLevelItem(0).child(number) for number in range(2))
     ticked.setCheckState(0, Qt.CheckState.Checked)
+    qtbot.waitUntil(dialog.action_btn.isEnabled, timeout=WAIT_MS)
     pictures = [
         dialog.tree.viewport().grab(dialog.tree.visualItemRect(item)).toImage() for item in (ticked, not_ticked)
     ]
@@ -347,8 +482,11 @@ def test_ticked_files_stand_out_in_the_dialogs(qtbot, every_theme, window_with_c
         for y in range(pictures[0].height())
     )
 
+    section = dialog.tree.visualRect(dialog.tree.indexFromItem(not_ticked, 1)).adjusted(4, 4, -4, -4)
+
+    assert drawn_contrast(dialog.tree.viewport(), section) >= 4.5
     assert dialog._ticked_files() == [course.files[0]]
-    assert dialog.delete_btn.text() == 'Delete (1)'
+    assert dialog.action_btn.text() == 'Delete (1)'
     assert differing > 100
 
 

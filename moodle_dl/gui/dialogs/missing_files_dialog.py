@@ -7,7 +7,7 @@ from moodle_dl.gui.workers import FetchStoredFilesWorker
 from moodle_dl.types import File
 
 
-class DatabaseManagementDialog(StoredFilesDialog):
+class MissingFilesDialog(StoredFilesDialog):
     """Files that are missing on the disk. Without their entry in the database, the next scan finds them again."""
 
     def __init__(self, config: ConfigHelper, opts, parent=None) -> None:

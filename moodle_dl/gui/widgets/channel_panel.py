@@ -125,7 +125,12 @@ class ChannelPanel(QWidget):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self.status.show_text(self.tr('The test message is sent...'), 'info')
         self._workers.start(
-            self.test_worker(), {'test_successful': self._on_test_success, 'test_failed': self._on_test_failed}
+            self.test_worker(),
+            {
+                'test_successful': self._on_test_success,
+                'test_failed': self._on_test_failed,
+                'error_occurred': self._on_test_failed,
+            },
         )
 
     def _on_test_success(self) -> None:

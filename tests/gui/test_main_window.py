@@ -12,14 +12,20 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QCheckBox  # noqa: E402
+from PySide6.QtWidgets import (
+    QCheckBox,  # noqa: E402
+    QDialog,  # noqa: E402
+)
 
 from moodle_dl.censoring import register_secret  # noqa: E402
 from moodle_dl.config import view_logging_option  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
-from moodle_dl.gui.dialogs.database_dialog import DatabaseManagementDialog  # noqa: E402
+from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
-from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
+from moodle_dl.gui.workers import (
+    AsyncWorker,  # noqa: E402
+    LoginWorker,  # noqa: E402
+)
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
 from tests.fake_moodle import TOKEN, section  # noqa: E402
@@ -96,7 +102,7 @@ def test_picture_that_moodle_does_not_have_is_shown_as_not_available(window, qtb
     qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
 
     shot(main_window, 'download-not-available')
-    assert '1 succeeded, 0 failed. 1 missing on Moodle' in page.stats_label.text()
+    assert '1 downloaded. 1 not available on Moodle' in page.stats_label.text()
     assert states_of_the_files(page) == {'Done', 'Not available'}
 
 
@@ -126,7 +132,7 @@ def test_window_with_a_run_that_downloads_no_files_saves_the_state_and_closes(qt
     qtbot.waitUntil(page.start_btn.isEnabled, timeout=WAIT_MS)
 
     qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
-    qtbot.waitUntil(lambda: 'Download complete' in page.stats_label.text(), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: not page.scan_btn.isHidden(), timeout=WAIT_MS)
     main_window.close()
 
     stored_files = changed_files(StateRecorder(config, opts).get_stored_files())
@@ -207,7 +213,7 @@ def test_activity_whose_download_failed_is_listed_under_missing_files(qtbot, fak
         content_isexternalfile=True,
     )
     StateRecorder(config, opts).start_logged_view(file, 303, 'Databases')
-    dialog = DatabaseManagementDialog(config, opts)
+    dialog = MissingFilesDialog(config, opts)
     qtbot.addWidget(dialog)
 
     qtbot.waitUntil(lambda: dialog.tree.topLevelItemCount() == 1, timeout=WAIT_MS)
@@ -414,3 +420,49 @@ def test_channel_names_the_empty_fields_and_goes_to_the_first(window_with_course
 
     assert page.mail.status.text() == 'Fill in first: Recipient, Mail server (SMTP)'
     assert window_with_courses.focusWidget() is page.mail.target_input
+
+
+def test_other_ways_to_log_in_wait_for_a_running_login(window, qtbot, fake_moodle, monkeypatch):
+    may_answer = threading.Event()
+    requests = []
+
+    async def reject(worker):
+        requests.append(1)
+        may_answer.wait(WAIT_MS / 1000)
+        worker.login_rejected.emit()
+
+    monkeypatch.setattr(LoginWorker, 'do_work', reject)
+    page = window().login_page
+    page.url_input.setText(fake_moodle.base_url)
+    page.username_input.setText('student')
+    page.password_input.setText('wrong')
+    page.login_btn.click()
+    while_running = [card.radio.isEnabled() for card in page.login_methods.values()]
+    page._on_login_clicked()
+    may_answer.set()
+    qtbot.waitUntil(page.login_btn.isEnabled, timeout=WAIT_MS)
+
+    assert while_running == [False, False, False]
+    assert len(requests) == 1
+    assert all(card.radio.isEnabled() for card in page.login_methods.values())
+    assert page.login_btn.text() == 'Log in'
+
+
+def test_closed_dialogs_do_not_stay_in_memory(window_with_courses, qtbot, monkeypatch):
+    monkeypatch.setattr(QDialog, 'exec', lambda _dialog: 0)
+    window_with_courses.act_old_files.trigger()
+    window_with_courses.act_logout.trigger()
+
+    qtbot.waitUntil(lambda: window_with_courses.findChildren(QDialog) == [], timeout=WAIT_MS)
+
+
+def test_odd_courses_of_moodle_are_listed_once(window_with_courses, qtbot):
+    page = window_with_courses.config_page
+    opened = []
+    page._open_course_options = lambda *course: opened.append(course)
+
+    page._on_courses_fetched([{'id': 2**70, 'fullname': 7}, {'id': 3, 'fullname': 'A'}, {'id': 3, 'fullname': 'A'}])
+    page._course_rows[2**70].options_btn.click()
+
+    assert len(page._course_rows) == 2
+    assert opened == [(2**70, '7')]
