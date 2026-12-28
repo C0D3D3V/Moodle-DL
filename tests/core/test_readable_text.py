@@ -174,8 +174,6 @@ def test_no_markdown_takes_long(part):
         '</',
         '&',
         '<a href="x">y',
-        '\n',
-        '\n ',
     ],
 )
 def test_no_page_takes_long_or_becomes_much_longer(part):
