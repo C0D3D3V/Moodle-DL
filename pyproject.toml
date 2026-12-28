@@ -138,6 +138,7 @@ source_modules = [
     "moodle_dl.http_connections",
     "moodle_dl.language",
     "moodle_dl.logging_setup",
+    "moodle_dl.lost_output",
     "moodle_dl.moodle",
     "moodle_dl.notifications",
     "moodle_dl.old_files",
