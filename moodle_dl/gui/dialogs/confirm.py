@@ -34,7 +34,6 @@ class _MessageDialog(QDialog):
             self.details.setAccessibleName(title)
             self.details.setReadOnly(True)
             self.details.setTabChangesFocus(True)
-            self.details.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             texts.addWidget(self.details, 1)
         columns.addLayout(texts, 1)
         layout.addLayout(columns, 1)

@@ -132,3 +132,17 @@ def test_column_keeps_the_width_that_the_user_gave_it(dialog_with_many_files, qt
     qtbot.wait(20)
 
     assert dialog.tree.columnWidth(0) == 333
+
+
+def test_name_is_the_one_on_the_disk(dialog_with_many_files):
+    dialog = dialog_with_many_files
+    course = Course(1, 'Algebra')
+    for saved_to in ('/studies/Algebra/Sheet_old.pdf', ''):
+        file = File(1, 'S', 1, 'M', '/', 'Sheet.pdf', '', 10, 1, 'resource', 'file', False)
+        file.saved_to = saved_to
+        course.files.append(file)
+
+    dialog._on_files_fetched([course])
+
+    item = dialog.tree.topLevelItem(0)
+    assert [item.child(number).text(0) for number in range(2)] == ['Sheet_old.pdf', 'Sheet.pdf']

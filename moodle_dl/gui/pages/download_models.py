@@ -296,8 +296,9 @@ class TaskTableModel(FileTableModel):
             Outcome.NOT_AVAILABLE: self.tr('{} not available on Moodle or too large.'),
         }
         details = [text.format(counts[outcome]) for outcome, text in texts.items() if counts[outcome]]
-        if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
+        if counts[Outcome.FAILED]:
             details.append(self.tr('Scan again to try them once more.'))
+        if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
             icon, color_role = 'triangle-alert', 'warning'
             headline = self.tr('Finished, but some files could not be downloaded')
         elif counts[Outcome.SKIPPED]:

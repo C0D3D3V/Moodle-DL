@@ -441,6 +441,14 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
         <translation>Der Scan hat nicht geklappt</translation>
     </message>
     <message>
+        <source>The full scan did not work</source>
+        <translation>Der vollständige Scan hat nicht geklappt</translation>
+    </message>
+    <message>
+        <source>Check your internet connection. &quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; repeats the full one.</source>
+        <translation>Prüfe deine Internetverbindung. &quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; wiederholt den vollständigen.</translation>
+    </message>
+    <message>
         <source>Check your internet connection and scan again. If it keeps happening, log out and log in again.</source>
         <translation>Prüfe deine Internetverbindung und scanne erneut. Wenn es wieder passiert, melde dich ab und wieder an.</translation>
     </message>
@@ -451,10 +459,6 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>Scan again</source>
         <translation>Erneut scannen</translation>
-    </message>
-    <message>
-        <source>Repeat the full scan</source>
-        <translation>Vollständigen Scan wiederholen</translation>
     </message>
     <message>
         <source>You have all files of the courses and options that you ticked.</source>
@@ -563,6 +567,14 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     <message>
         <source>{} of {} ({} %), {} failed</source>
         <translation>{} von {} ({} %), {} fehlgeschlagen</translation>
+    </message>
+    <message>
+        <source>The files are not skipped</source>
+        <translation>Die Dateien werden nicht übersprungen</translation>
+    </message>
+    <message>
+        <source>The database could not be written: {}. Try it once more in a moment.</source>
+        <translation>In die Datenbank konnte nicht geschrieben werden: {}. Versuche es gleich noch einmal.</translation>
     </message>
     <message>
         <source>Skip this time ({})</source>

@@ -2,6 +2,7 @@
 
 import json
 import re
+import sqlite3
 import threading
 from types import SimpleNamespace
 
@@ -687,23 +688,65 @@ def test_full_scan_is_repeated_only_while_its_files_wait_for_the_download(page_w
     assert extents == [False, True, True, False, True, False]
 
 
-def test_failed_full_scan_waits_until_the_user_repeats_it(page_with_a_forum, qtbot, fake_moodle, extents):
+def test_failed_full_scan_offers_the_normal_one_and_the_full_one(page_with_a_forum, qtbot, fake_moodle, extents):
     main_window = page_with_a_forum()
     page = main_window.download_page
     answer = fake_moodle.ws.pop('core_webservice_get_site_info')
     page.full_scan_btn.click()
-    wait_for(qtbot, page, 'The scan did not work')
+    wait_for(qtbot, page, 'The full scan did not work')
+    shot(main_window, 'download-full-scan-error')
+    hint = page.panel.details.text()
     fake_moodle.ws['core_webservice_get_site_info'] = answer
 
-    main_window.act_settings.trigger()
-    main_window.act_download.trigger()
-    after_the_return = (page.panel.headline.text(), page.scan_btn.text(), list(extents))
     page.scan_btn.click()
     qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
 
-    assert after_the_return == ('The scan did not work', 'Repeat the full scan', [False, True])
-    assert extents == [False, True, True]
-    assert page.scan_btn.text() == 'Scan again'
+    assert '"Scan again" starts a normal scan, "Full scan..." repeats the full one.' in hint
+    assert extents == [False, True, False]
+
+
+def test_return_to_the_page_after_a_failed_full_scan_starts_a_normal_one(
+    page_with_a_forum, qtbot, fake_moodle, extents
+):
+    main_window = page_with_a_forum()
+    page = main_window.download_page
+    answer = fake_moodle.ws.pop('core_webservice_get_site_info')
+    page.full_scan_btn.click()
+    wait_for(qtbot, page, 'The full scan did not work')
+    fake_moodle.ws['core_webservice_get_site_info'] = answer
+
+    come_back_after_saving(main_window, qtbot)
+
+    assert page.start_btn.isVisible()
+    assert extents == [False, True, False]
+
+
+@pytest.mark.parametrize('skip', ['_skip_entries', '_always_skip_entries'])
+def test_page_says_when_a_file_can_not_be_skipped(page_with_two_posts, monkeypatch, skip):
+    page = page_with_two_posts
+
+    def fail(*_args):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(page._fetched_database, 'store_pending_files', fail)
+
+    getattr(page, skip)({0})
+
+    assert page.panel.headline.text() == 'The files are not skipped'
+    assert 'database is locked' in page.panel.details.text()
+    assert page._preview_model.rowCount() == 6
+    assert page._preview_model.always_skipped_rows() == set()
+    assert page.config.get_always_skip_files() == []
+    assert page.start_btn.isVisible()
+
+
+def test_only_failed_files_are_worth_another_scan(running_download):
+    model = TaskTableModel()
+    running_download[0].status.state = TaskState.NOT_AVAILABLE
+    running_download[1].status.state = TaskState.FINISHED
+    model.set_tasks(running_download)
+
+    assert model.describe_result(False, False)[3] == '1 downloaded. 1 not available on Moodle or too large.'
 
 
 def test_dialog_without_a_change_starts_no_scan_after_a_failed_one(
@@ -872,7 +915,7 @@ def test_result_that_arrives_while_the_window_closes_starts_nothing(window_with_
 def test_shortcuts_are_shown_only_while_they_work(window_with_courses):
     page = window_with_courses.download_page
     found = page.shortcuts.text()
-    page._show_scan_error('No answer')
+    page._show_scan_error('No answer', is_full=False)
     after_an_error = page.shortcuts.text()
     page._show_scanning()
 

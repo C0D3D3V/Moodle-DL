@@ -142,7 +142,9 @@ class StoredFilesDialog(QDialog):
             course_item.setCheckState(0, Qt.CheckState.Unchecked)
             for file in course.files:
                 path = file.saved_to or ''
-                texts = [file.content_filename, file.section_name or '', str(Path(path).parent) if path else '']
+                # The name on the disk, because an old version can have another one than on Moodle.
+                name = Path(path).name or file.content_filename
+                texts = [name, file.section_name or '', str(Path(path).parent) if path else '']
                 file_item = QTreeWidgetItem(texts)
                 for column, tip in enumerate((texts[0], texts[1], path)):
                     file_item.setToolTip(column, tip)
