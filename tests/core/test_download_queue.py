@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from moodle_dl.downloader.download_queue import DownloadQueue
-from moodle_dl.run_options import SMALL_FILE_BYTES
+from moodle_dl.run_options import SMALL_FILE_BYTES, get_download_limits
 from tests.conftest import load_configured, sync
 from tests.fake_moodle import FakeMoodle, resource_module, section
 
@@ -29,7 +29,7 @@ def start_all_that_fit(queue, running):
 
 
 def test_small_files_pass_large_ones_that_have_to_wait():
-    queue = DownloadQueue(tasks_of('LLLLLLLsssssssL'), None)
+    queue = DownloadQueue(tasks_of('LLLLLLLsssssssL'), get_download_limits(None))
     running = []
 
     assert start_all_that_fit(queue, running) == [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]
@@ -42,9 +42,9 @@ def test_small_files_pass_large_ones_that_have_to_wait():
 
 
 def test_a_number_of_the_user_counts_for_all_files_in_their_order():
-    assert start_all_that_fit(DownloadQueue(tasks_of('LLLLLLLLsL'), 8), []) == list(range(8))
-    assert start_all_that_fit(DownloadQueue(tasks_of('ssssssssssssss'), 12), []) == list(range(12))
-    assert start_all_that_fit(DownloadQueue(tasks_of('LsL'), 1), []) == [0]
+    assert start_all_that_fit(DownloadQueue(tasks_of('LLLLLLLLsL'), get_download_limits(8)), []) == list(range(8))
+    assert start_all_that_fit(DownloadQueue(tasks_of('ssssssssssssss'), get_download_limits(12)), []) == list(range(12))
+    assert start_all_that_fit(DownloadQueue(tasks_of('LsL'), get_download_limits(1)), []) == [0]
 
 
 @pytest.fixture

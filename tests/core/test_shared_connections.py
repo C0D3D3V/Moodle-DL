@@ -20,7 +20,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.run_options import MAX_SMALL_DOWNLOADS
+from moodle_dl.run_options import AUTOMATIC_DOWNLOADS
 from tests.conftest import load_configured, sync
 from tests.fake_moodle import SESSION_COOKIE, TOKEN, FakeMoodle, resource_module, section
 
@@ -130,6 +130,78 @@ class AnswersHeadWithContent(socketserver.StreamRequestHandler):
             if request.startswith(b'HEAD'):
                 time.sleep(0.001)
             self.wfile.write(self.content)
+
+
+def answer_with_the_file_before(monkeypatch, contents: dict[str, bytes]) -> list[str]:
+    "On a used connection, the server sends each time what the request before asked for."
+    last_paths = {}
+    requested = []
+
+    def answer(request):
+        requested.append(request.path)
+        port = request.environ['REMOTE_PORT']
+        path = last_paths.get(port, request.path)
+        last_paths[port] = request.path
+        return Response(contents[path], content_type='application/pdf')
+
+    monkeypatch.setattr(FakeMoodle, '_handle_file', lambda _site, request: answer(request))
+    return requested
+
+
+@pytest.mark.parametrize('is_size_listed', [True, False])
+def test_a_file_never_gets_the_content_of_another_one(workdir, fake_moodle, monkeypatch, is_size_listed):
+    modules, contents = [], {}
+    for number in range(30):
+        content = PDF + b'x' * number
+        url = fake_moodle.add_file(f'{number}/mod_resource/content/1/{number}.pdf', content)
+        contents[f'/webservice/pluginfile.php/{number}/mod_resource/content/1/{number}.pdf'] = content
+        size = len(content) if is_size_listed else 0
+        modules.append(resource_module(500 + number, f'File {number}', url, f'{number}.pdf', size, 1))
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', modules)])
+    requested = answer_with_the_file_before(monkeypatch, contents)
+
+    _, failed = sync(*load_configured(workdir, fake_moodle))
+
+    assert failed == []
+    assert {path.name: path.read_bytes() for path in workdir.rglob('*.pdf')} == {
+        path.rpartition('/')[2]: content for path, content in contents.items()
+    }
+    assert (len(requested) > 30) == is_size_listed
+
+
+def test_a_file_whose_size_moodle_lists_wrongly_arrives_after_one_more_request(workdir, fake_moodle):
+    add_courses_with_files(fake_moodle, courses=1, files=30)
+    for file in fake_moodle.files.values():
+        file.content = PDF * 2
+
+    _, failed = sync(*load_configured(workdir, fake_moodle))
+
+    assert failed == []
+    assert [path.read_bytes() for path in workdir.rglob('*.pdf')] == [PDF * 2] * 30
+    assert len(fake_moodle.downloads) <= 60
+
+
+def test_each_linked_file_is_loaded_on_a_connection_of_its_own(workdir, fake_moodle):
+    ports = []
+
+    def answer(request):
+        ports.append(request.environ['REMOTE_PORT'])
+        return Response(PDF, content_type='application/pdf')
+
+    with HTTPServer(host='127.0.0.1', port=0) as site:
+        site.expect_request(re.compile('.*')).respond_with_handler(answer)
+        modules = []
+        for number in range(8):
+            address = site.url_for(f'/{number}.pdf')
+            link = {'type': 'url', 'filename': 'Link', 'filepath': '/', 'filesize': 0, 'fileurl': address}
+            modules.append({'id': number, 'name': f'Link {number}', 'modname': 'url', 'url': '', 'contents': [link]})
+        fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', modules)])
+
+        _, failed = sync(*load_configured(workdir, fake_moodle, download_linked_files=True))
+
+    assert failed == []
+    # HEAD and GET for each
+    assert len(ports) == len(set(ports)) == 16
 
 
 # The second content would pass for an answer itself.
@@ -345,13 +417,21 @@ def test_a_self_signed_certificate_is_accepted_on_kept_connections_only_with_the
 
     assert failed == []
     assert len(https_moodle.downloads) == 36
-    assert len(ports['pluginfile.php']) <= MAX_SMALL_DOWNLOADS
+    assert len(ports['pluginfile.php']) <= AUTOMATIC_DOWNLOADS.all_files
     assert leaks() == []
 
 
 def test_a_broken_download_goes_on_with_a_self_signed_certificate(workdir, https_moodle, monkeypatch):
     content = bytes(range(256)) * 40
     ranges = []
+    first_part_arrived = threading.Event()
+    report_received_bytes = Task.report_received_bytes
+
+    def report_and_tell(task, bytes_received):
+        report_received_bytes(task, bytes_received)
+        first_part_arrived.set()
+
+    monkeypatch.setattr(Task, 'report_received_bytes', report_and_tell)
 
     def break_the_first_answer(_site, request):
         if wanted := request.headers.get('Range'):
@@ -360,7 +440,13 @@ def test_a_broken_download_goes_on_with_a_self_signed_certificate(workdir, https
             part = content[int(start) : int(end) + 1 if end else None]
             last = int(start) + len(part) - 1
             return Response(part, 206, {'Content-Range': f'bytes {start}-{last}/{len(content)}'})
-        return Response(iter([content[:5000]]), headers={'Content-Length': str(len(content))})
+
+        def first_part():
+            yield content[:5000]
+            # aiohttp drops bytes that nobody has read when the connection breaks.
+            first_part_arrived.wait(10)
+
+        return Response(first_part(), headers={'Content-Length': str(len(content))})
 
     monkeypatch.setattr(FakeMoodle, '_handle_file', break_the_first_answer)
     add_courses_with_files(https_moodle, courses=1, files=1)
@@ -370,5 +456,5 @@ def test_a_broken_download_goes_on_with_a_self_signed_certificate(workdir, https
     _, failed = sync(config, opts)
 
     assert failed == []
-    assert ranges[0] == 'bytes=0-4'
+    assert ranges == ['bytes=0-4', 'bytes=5000-']
     assert [path.read_bytes() for path in workdir.rglob('*.pdf')] == [content]

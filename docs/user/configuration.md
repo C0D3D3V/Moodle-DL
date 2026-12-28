@@ -60,8 +60,9 @@ answer of the server, so many of them are done faster this way. Large files need
 Moodle slow for everybody. A number of your own counts for all files, small and large. To get back to automatic, remove the key from
 `config.json`. A value that is no whole number above 0 also means automatic, and the log says so.
 
-If a server answers that it is overloaded (HTTP status 503), a download is tried up to three times. If Moodle stays overloaded, the run
-stops asking for files, and the next run downloads the rest.
+If a server answers that it is overloaded (HTTP status 503), a download is tried up to three times. While Moodle stays overloaded, each
+further file is asked for only once, so that the run does not take long. A linked file on your Moodle is asked for once. The next run
+tries again what is missing.
 
 ## Files that are always skipped
 

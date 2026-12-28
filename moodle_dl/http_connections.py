@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import logging
 import sys
+import weakref
 from collections.abc import AsyncIterator, Sequence
 
 import aiohttp
@@ -94,7 +95,10 @@ class HttpSession:
         self._max_seconds_for_answer = max_seconds_for_answer
         self._cookie_jar = cookie_jar
         self._trace_configs = trace_configs
-        self._needs_new_connection = False
+        # After a broken connection, all kept ones can be dead.
+        self.needs_new_connection = False
+        # By the last request, or by its last redirect
+        self.used_kept_connection = False
 
     @contextlib.asynccontextmanager
     async def request(
@@ -108,16 +112,17 @@ class HttpSession:
         """
         try:
             response = None
-            if not (on_new_connection or self._needs_new_connection):
+            if not (on_new_connection or self.needs_new_connection):
                 response = await self._send_on_kept_connection(method, url, options)
             if response is None:
+                self.used_kept_connection = False
                 response = await self._send(self._new, self._trace_configs, method, url, options)
             async with response:
                 yield response
         except (aiohttp.ClientError, OSError) as err:
             # A bad status is a complete answer, so its connection can still be in use.
             if not isinstance(err, aiohttp.ClientResponseError):
-                self._needs_new_connection = True
+                self.needs_new_connection = True
             raise
 
     async def _send(
@@ -141,12 +146,14 @@ class HttpSession:
         trace_configs = [attempt.watch(self._max_seconds_for_answer), *self._trace_configs]
         try:
             async with asyncio.timeout(None) as attempt.answer_limit:
-                return await self._send(self._kept, trace_configs, method, url, options)
+                response = await self._send(self._kept, trace_configs, method, url, options)
         except (aiohttp.ClientError, TimeoutError) as err:
             if not attempt.uses_kept_connection or not attempt.failed_because_of_connection(err):
                 raise
             logging.debug('A kept connection was not usable (%s), using a new one', type(err).__name__)
             return None
+        self.used_kept_connection = attempt.uses_kept_connection
+        return response
 
 
 async def cancel_and_wait(tasks: set[asyncio.Task]) -> None:
@@ -159,12 +166,33 @@ async def cancel_and_wait(tasks: set[asyncio.Task]) -> None:
 
 
 class _KeepingConnector(aiohttp.TCPConnector):
+    """
+    aiohttp does not look whether something arrived on an unused connection, and the next request would take it for its
+    own answer. Such a connection is closed here.
+    """
+
+    def __init__(self, **options):
+        super().__init__(**options)
+        self._used: weakref.WeakSet[aiohttp.client_proto.ResponseHandler] = weakref.WeakSet()
+
     async def connect(self, *args, **kwargs) -> aiohttp.connector.Connection:
-        # aiohttp does not look whether something arrived on the unused connection. The next request would take it for
-        # its own answer.
-        while (connection := await super().connect(*args, **kwargs)).protocol.should_close:
+        while True:
+            connection = await super().connect(*args, **kwargs)
+            if connection.protocol not in self._used:
+                # Never close a new one here: a server that talks first would be asked for the next one without end.
+                self._used.add(connection.protocol)
+                return connection
+            try:
+                # What arrived while the program was busy is still in the socket. asyncio needs one round to see it and
+                # one to read it.
+                for _ in range(3):
+                    await asyncio.sleep(0)
+            except BaseException:
+                connection.close()
+                raise
+            if not connection.protocol.should_close:
+                return connection
             connection.close()
-        return connection
 
 
 class _Attempt:

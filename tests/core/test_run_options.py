@@ -4,7 +4,7 @@ import logging
 import pytest
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.run_options import MAX_LARGE_DOWNLOADS, RUN_OPTION_DEFAULTS, use_saved_run_options
+from moodle_dl.run_options import AUTOMATIC_DOWNLOADS, RUN_OPTION_DEFAULTS, use_saved_run_options
 from tests.conftest import make_opts
 
 
@@ -42,7 +42,7 @@ def test_a_flag_wins_even_if_it_equals_the_default(resolve):
 def test_yt_dlp_limit_follows_the_resolved_download_limit(resolve):
     assert resolve({'max_parallel_downloads': 10}, '--max-parallel-yt-dlp', '8').max_parallel_yt_dlp == 8
     assert resolve({'max_parallel_downloads': 2, 'max_parallel_yt_dlp': 8}).max_parallel_yt_dlp == 2
-    assert resolve({}, '--max-parallel-yt-dlp', '8').max_parallel_yt_dlp == MAX_LARGE_DOWNLOADS
+    assert resolve({}, '--max-parallel-yt-dlp', '8').max_parallel_yt_dlp == AUTOMATIC_DOWNLOADS.large_files
     assert resolve({'max_parallel_downloads': 50, 'max_parallel_yt_dlp': 40}).max_parallel_yt_dlp == 32
 
 

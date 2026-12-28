@@ -1,18 +1,36 @@
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.types import MoodleDlOpts
 
-# Downloads at the same time when the user sets no number: 10 in all, of which 5 are large or of unknown size.
-MAX_SMALL_DOWNLOADS = 10
-MAX_LARGE_DOWNLOADS = 5
 SMALL_FILE_BYTES = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class DownloadLimits:
+    "How many files are downloaded at the same time"
+
+    all_files: int
+    # With SMALL_FILE_BYTES or more, or of unknown size
+    large_files: int
+
+
+AUTOMATIC_DOWNLOADS = DownloadLimits(all_files=10, large_files=5)
+
+
+def get_download_limits(max_parallel_downloads: int | None) -> DownloadLimits:
+    "@param max_parallel_downloads: The number of the user, which counts for all files. None for automatic"
+    if max_parallel_downloads is None:
+        return AUTOMATIC_DOWNLOADS
+    return DownloadLimits(all_files=max_parallel_downloads, large_files=max_parallel_downloads)
+
 
 # The options that can be given as a command line flag and saved in config.json under the same name.
 RUN_OPTION_DEFAULTS: dict[str, Any] = {
     'max_parallel_api_calls': 10,
-    # Automatic, see MAX_SMALL_DOWNLOADS
+    # See AUTOMATIC_DOWNLOADS
     'max_parallel_downloads': None,
     'max_parallel_yt_dlp': 5,
     'download_chunk_size': 102400,
@@ -38,8 +56,8 @@ def describe_default(name: str) -> str:
     if default is not None:
         return str(default)
     return (
-        f'automatic: up to {MAX_SMALL_DOWNLOADS} files at a time, of which at most {MAX_LARGE_DOWNLOADS} have'
-        f' {SMALL_FILE_BYTES // 1024**2} MB or more'
+        f'automatic: up to {AUTOMATIC_DOWNLOADS.all_files} files at a time, of which at most'
+        f' {AUTOMATIC_DOWNLOADS.large_files} have {SMALL_FILE_BYTES // 1024**2} MB or more'
     )
 
 
@@ -116,5 +134,5 @@ def _set_run_options(opts: MoodleDlOpts, saved: dict[str, Any]) -> None:
     for name, value in {**RUN_OPTION_DEFAULTS, **saved, **opts.command_line_options}.items():
         setattr(opts, name, value)
     # The size of videos is not known before their download.
-    max_downloads = opts.max_parallel_downloads or MAX_LARGE_DOWNLOADS
+    max_downloads = get_download_limits(opts.max_parallel_downloads).large_files
     opts.max_parallel_yt_dlp = min(max_downloads, opts.max_parallel_yt_dlp, MAX_YT_DLP_THREADS)

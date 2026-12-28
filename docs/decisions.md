@@ -19,9 +19,14 @@ A session also carries cookies and the check that no page logs a view. A shared 
 set for one file along with the next. A request whose kept connection turns out to be dead is sent once more on a
 new one, without counting as a failed try, because every request of a sync only reads.
 
-A wrong answer must never become the content of a file. So a connection is only used again if its last answer was read
-completely and nothing arrived after it, and what is no HTTP answer counts as a dead connection. HEAD requests always use a
-new connection, because some servers wrongly send the content too. A connection is not used again after 4 seconds
+A server that mixes up its answers must not put the content of one file into another. Before a kept connection is
+used again, everything that arrived in the meantime is read, and if there was something, the connection is closed. This
+can not see an answer that arrives only after the next request was sent. So a file of Moodle that came over a kept
+connection and has another size than Moodle lists is loaded once more on a new one, and files without a known size, links
+and HEAD requests always use a new connection. What is left, if such a server sends one answer twice: two files of exactly
+the same size, and answers of the web service.
+
+A connection is not used again after 4 seconds
 without a request, and closed after 8 at the latest, so that it does not occupy a process of the server.
 
 ## 2026-12-28: Notifications are short, in the language of the user, and have their words in one place

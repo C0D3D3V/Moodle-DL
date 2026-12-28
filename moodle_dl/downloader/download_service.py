@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
@@ -12,7 +13,7 @@ from moodle_dl.downloader.task import Task
 from moodle_dl.http_connections import HttpConnections, cancel_and_wait
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.pending_files import note_files_listed_only_once
-from moodle_dl.run_options import MAX_SMALL_DOWNLOADS
+from moodle_dl.run_options import get_download_limits
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
 from moodle_dl.utils import calc_speed, format_bytes, format_speed
 
@@ -36,7 +37,8 @@ class DownloadService:
         # Seconds of time.monotonic()
         self._last_counted_failure = 0.0
         self._refusal_of_all_files: MoodleErrorAnswer | None = None
-        self._connections = HttpConnections(opts.max_parallel_downloads or MAX_SMALL_DOWNLOADS, opts)
+        self._limits = get_download_limits(opts.max_parallel_downloads)
+        self._connections = HttpConnections(self._limits.all_files, opts)
         self.all_tasks = self.gen_all_tasks()
 
     def gen_all_tasks(self) -> list:
@@ -58,6 +60,7 @@ class DownloadService:
                         callback=self.status_callback,
                         stored_paths=stored_paths,
                         connections=self._connections,
+                        is_moodle_overloaded=self._is_moodle_overloaded,
                     )
                     all_tasks.append(task)
                     if not task.is_local_move and isinstance(course_file.content_filesize, int):
@@ -107,6 +110,9 @@ class DownloadService:
             elif event == DlEvent.TOTAL_SIZE_UPDATE:
                 self.status.bytes_to_download += extra_args['content_length_diff']
 
+    def _is_moodle_overloaded(self) -> bool:
+        return self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW
+
     def _stop_if_moodle_refuses_all_files(self, failed_task: Task) -> None:
         error = failed_task.status.error
         if (
@@ -122,7 +128,8 @@ class DownloadService:
             self._failures_in_a_row += 1
             self._last_counted_failure = time.monotonic()
 
-        if error.concerns_all_files or self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW:
+        can_concern_single_files = error.status == HTTPStatus.SERVICE_UNAVAILABLE and error.code == ''
+        if error.concerns_all_files or (self._is_moodle_overloaded() and not can_concern_single_files):
             logging.error('No more files are requested from Moodle in this run. %s', error)
             self._refusal_of_all_files = error
             for task in self.all_tasks:
@@ -146,9 +153,8 @@ class DownloadService:
         await asyncio.to_thread(self._link_documents_to_local_files)
 
     async def _run_all_tasks(self):
+        queue = DownloadQueue(self.all_tasks, self._limits)
         status_logger_task = asyncio.create_task(self.log_download_status())
-
-        queue = DownloadQueue(self.all_tasks, self.opts.max_parallel_downloads)
         running: dict[asyncio.Task, Task] = {}
         try:
             while True:

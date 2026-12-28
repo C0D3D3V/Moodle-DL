@@ -1,6 +1,9 @@
 import asyncio
 import contextlib
 import gzip
+import socket
+import ssl
+import threading
 import time
 from pathlib import Path
 
@@ -10,6 +13,7 @@ import pytest
 from moodle_dl.http_connections import HttpConnections
 from tests.conftest import make_opts
 
+SELF_SIGNED = Path(__file__).parent.parent / 'fixtures' / 'self_signed_localhost.pem'
 HEAD = b'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n'
 OK = HEAD + b'\r\nok'
 
@@ -229,6 +233,107 @@ def test_bytes_after_an_answer_never_become_the_next_answer(method, late_bytes, 
         return contents
 
     assert run_with(server, work) == [b'ok'] * 3
+
+
+class TwiceAnsweringServer(threading.Thread):
+    "Sends a second complete answer shortly after each answer, also while the program is busy."
+
+    def __init__(self, seconds: float):
+        super().__init__(daemon=True)
+        self._seconds = seconds
+        self._listener = socket.create_server(('127.0.0.1', 0))
+        self.url = f'http://127.0.0.1:{self._listener.getsockname()[1]}/'
+        self.connections = 0
+
+    def run(self):
+        with contextlib.suppress(OSError):
+            while True:
+                connection, _ = self._listener.accept()
+                self.connections += 1
+                threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
+
+    def _serve(self, connection: socket.socket):
+        with contextlib.suppress(OSError), connection, connection.makefile('rb') as requests:
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            while requests.readline():
+                while requests.readline().strip():
+                    pass
+                connection.sendall(OK)
+                time.sleep(self._seconds)
+                connection.sendall(WRONG)
+
+    def close(self):
+        self._listener.close()
+
+
+def test_bytes_that_arrive_while_the_program_is_busy_never_become_the_next_answer():
+    server = TwiceAnsweringServer(0.001)
+    server.start()
+
+    async def run():
+        contents = []
+        async with connect() as connections:
+            for _ in range(100):
+                contents.append(await fetch(connections, server.url, 'GET'))
+                # Like a write to the database
+                time.sleep(0.005)  # noqa: ASYNC251
+        return contents
+
+    try:
+        assert asyncio.run(run()) == [b'ok'] * 100
+        assert server.connections <= 100
+    finally:
+        server.close()
+
+
+def answer_tls_handshake_with_more(connection: socket.socket, context: ssl.SSLContext, more: bytes) -> None:
+    "The bytes arrive together with the last part of the handshake."
+    received, to_send = ssl.MemoryBIO(), ssl.MemoryBIO()
+    tls = context.wrap_bio(received, to_send, server_side=True)
+    while True:
+        try:
+            tls.do_handshake()
+            break
+        except ssl.SSLWantReadError:
+            connection.sendall(to_send.read())
+            received.write(connection.recv(65536))
+    tls.write(more)
+    connection.sendall(to_send.read())
+
+
+@pytest.mark.parametrize('version', [ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3])
+@pytest.mark.parametrize('more', [b'HTTP/1.1 503 Busy\r\nContent-Length: 0\r\n\r\n', b'220 hello\r\n'])
+def test_a_server_that_talks_first_is_not_connected_without_end(version, more):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(SELF_SIGNED)
+    context.minimum_version = context.maximum_version = version
+    listener = socket.create_server(('127.0.0.1', 0))
+    accepted = []
+
+    def serve():
+        with contextlib.suppress(OSError):
+            while True:
+                connection, _ = listener.accept()
+                accepted.append(connection)
+                with contextlib.suppress(OSError):
+                    answer_tls_handshake_with_more(connection, context, more)
+
+    async def run():
+        opts = make_opts(Path.cwd(), '--skip-cert-verify')
+        async with HttpConnections(5, opts) as connections:
+            with contextlib.suppress(aiohttp.ClientError, TimeoutError):
+                await fetch(connections, f'https://127.0.0.1:{listener.getsockname()[1]}/', 'GET', timeout=3)
+
+    threading.Thread(target=serve, daemon=True).start()
+    try:
+        asyncio.run(run())
+    finally:
+        listener.close()
+        for connection in accepted:
+            connection.close()
+
+    # aiohttp itself tries a GET twice.
+    assert 1 <= len(accepted) <= 2
 
 
 @pytest.mark.parametrize('method', ['POST', 'GET'])

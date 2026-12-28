@@ -116,6 +116,7 @@ class Task:
         callback: Callable[[], None],
         stored_paths: StoredPaths,
         connections: HttpConnections,
+        is_moodle_overloaded: Callable[[], bool],
     ):
         self.task_id = task_id
         self.file = file
@@ -124,6 +125,7 @@ class Task:
         self.thread_pool = thread_pool
         self.callback = callback
         self._connections = connections
+        self._is_moodle_overloaded = is_moodle_overloaded
 
         self.destination = self.gen_path(options.download_path, course, file)
         self.filename = PT.to_valid_name(self.file.content_filename, is_file=True)
@@ -508,9 +510,11 @@ class Task:
                 )
                 return None
             except aiohttp.ClientResponseError as head_err:
-                check_for_maintenance(dl_url, self.opts.moodle_url, head_err.status, head_err.message)
+                # After redirects, the address that answered
+                url = str(head_err.request_info.real_url)
+                check_for_maintenance(url, self.opts.moodle_url, head_err.status, head_err.message)
                 is_overloaded_moodle = (
-                    head_err.status == 503 and find_path_on_moodle(dl_url, self.opts.moodle_url) is not None
+                    head_err.status == 503 and find_path_on_moodle(url, self.opts.moodle_url) is not None
                 )
                 if head_err.status in self.RETRYABLE_STATUSES or is_overloaded_moodle:
                     logging.warning(
@@ -858,7 +862,7 @@ class Task:
 
         self.set_path(True)
 
-        await self.download_url(url_to_download, self.file.saved_to)
+        await self.download_url(url_to_download, self.file.saved_to, on_new_connection=True)
 
     def is_filtered_external_domain(self):
         """
@@ -996,7 +1000,12 @@ class Task:
         url = self.add_token_to_url(self.file.content_fileurl)
         is_embedded = self.file.content_type == EMBEDDED_FILE_TYPE
         try:
-            await self.download_url(url, self.file.saved_to, max_size=self.opts.max_file_size if is_embedded else 0)
+            await self.download_url(
+                url,
+                self.file.saved_to,
+                max_size=self.opts.max_file_size if is_embedded else 0,
+                on_new_connection=self._listed_size == 0,
+            )
         except (MoodleErrorAnswer, aiohttp.ClientResponseError) as err:
             is_missing = err.says_file_is_not_there if isinstance(err, MoodleErrorAnswer) else err.status == 404
             if not is_missing or not (is_embedded or self.file.may_be_gone):
@@ -1053,8 +1062,13 @@ class Task:
         method = self._get_download_method()
         if self.is_local_move or method in (self.create_description, self.create_html_file, self.create_data_url_file):
             return True
+        return method == self._download_moodle_file and 0 < self._listed_size < SMALL_FILE_BYTES
+
+    @property
+    def _listed_size(self) -> int:
+        "What Moodle tells about the file, 0 if it is not known"
         size = self.file.content_filesize
-        return method == self._download_moodle_file and isinstance(size, int) and 0 < size < SMALL_FILE_BYTES
+        return size if isinstance(size, int) and size > 0 else 0
 
     async def real_run(self) -> None:
         try:
@@ -1185,8 +1199,13 @@ class Task:
                     self.status.external_total_size = content_length
                 self.callback(DlEvent.TOTAL_SIZE, self, content_length=content_length)
 
-    async def download_url(self, dl_url: str, dest_path: str, timeout: int = None, max_size: int = 0):
-        "@param max_size: Raise FileNotAvailableError if the server announces this many bytes or more, 0 for no limit"
+    async def download_url(
+        self, dl_url: str, dest_path: str, timeout: int = None, max_size: int = 0, on_new_connection: bool = False
+    ):
+        """
+        @param max_size: Raise FileNotAvailableError if the server announces this many bytes or more, 0 for no limit
+        @param on_new_connection: If nothing else can tell whether the answer belongs to this file
+        """
         total_bytes_received = 0
         done_tries = 0
         can_continue_on_fail = False
@@ -1214,6 +1233,7 @@ class Task:
                         async with session.request(
                             "GET",
                             dl_url,
+                            on_new_connection=on_new_connection,
                             headers=headers,
                             timeout=timeout,
                         ) as resp:
@@ -1268,20 +1288,26 @@ class Task:
                         check_downloaded_answer(
                             dl_url, str(resp.url), self.opts.moodle_url, resp.headers, self.file, dest_path
                         )
+                        # Moodle can also change a file while it sends it, so on a new connection every size is right.
+                        if session.used_kept_connection and total_bytes_received != self._listed_size:
+                            session.needs_new_connection = True
+                            raise OtherSizeError(f'[{self.task_id}] Got {total_bytes_received} bytes')
 
                         logging.debug('[%d] Successfully downloaded %s', self.task_id, dest_path)
                         break
 
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError, MoodleErrorAnswer) as err:
                         is_error_answer = isinstance(err, MoodleErrorAnswer)
-                        is_final_error = (is_error_answer and not err.can_pass_in_seconds) or (
+                        is_final_error = (
+                            is_error_answer and (not err.can_pass_in_seconds or self._is_moodle_overloaded())
+                        ) or (
                             isinstance(err, aiohttp.ClientResponseError)
                             and err.status not in self.RETRYABLE_STATUSES_OF_DOWNLOADS
                         )
                         if is_error_answer:
                             # What arrived is not the start of the file.
                             can_continue_on_fail = False
-                        elif done_tries == 0 and not is_final_error:
+                        elif done_tries == 0 and total_bytes_received > 0 and not isinstance(err, OtherSizeError):
                             can_continue_on_fail = await self.check_range_download_opt(dl_url, session)
 
                         done_tries += 1
@@ -1310,7 +1336,10 @@ class Task:
                             logging.debug(
                                 '[%d] Download error occurred: %s', self.task_id, describe_error_with_type(err)
                             )
-                            await asyncio.sleep(self.SECONDS_BEFORE_RETRIES[done_tries - 1] if is_error_answer else 1)
+                            if not isinstance(err, OtherSizeError):
+                                await asyncio.sleep(
+                                    self.SECONDS_BEFORE_RETRIES[done_tries - 1] if is_error_answer else 1
+                                )
                             continue
 
                         # No more tries
@@ -1359,6 +1388,10 @@ def _copy_to_disk(source: str, target: str, should_stop: threading.Event) -> Non
 
 class ContentRangeError(ConnectionError):
     pass
+
+
+class OtherSizeError(ContentRangeError):
+    "The answer can belong to another request on the same connection, if the server mixes them up."
 
 
 class FileNotAvailableError(Exception):
