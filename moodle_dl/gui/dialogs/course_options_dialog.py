@@ -4,8 +4,9 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLineEdit, QVBoxL
 
 from moodle_dl.config import ConfigHelper, exclude_sections
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_SMALL
-from moodle_dl.gui.widgets.forms import ElidedCheckBox, PageScroll, Section, button, field, text_label
+from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.row_keys import RowKeys
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchSectionsWorker

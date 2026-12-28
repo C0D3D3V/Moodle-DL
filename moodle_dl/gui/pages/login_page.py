@@ -20,8 +20,9 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_address, describe_error
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.theme import ICON_IN_A_CARD, SPACE, SPACE_LARGE, icon_size
-from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, PageScroll, button, field, text_label
+from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import LoginWorker, SSOTokenWorker
 from moodle_dl.moodle.moodle_service import MoodleService

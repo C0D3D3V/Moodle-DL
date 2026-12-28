@@ -715,6 +715,21 @@ Lade sie neu, oder melde dich ab und wieder an.</translation>
     </message>
 </context>
 <context>
+    <name>InfoButton</name>
+    <message>
+        <source>Info: {}</source>
+        <translation>Info: {}</translation>
+    </message>
+    <message>
+        <source>More about this</source>
+        <translation>Mehr dazu</translation>
+    </message>
+    <message>
+        <source>Closed</source>
+        <translation>Geschlossen</translation>
+    </message>
+</context>
+<context>
     <name>LengthPanel</name>
     <message>
         <source>How long the messages are, in all channels.</source>

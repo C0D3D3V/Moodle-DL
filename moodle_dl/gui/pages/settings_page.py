@@ -9,7 +9,6 @@ from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns
 from moodle_dl.gui.widgets.forms import (
-    PageScroll,
     Section,
     WheelScrollsThePage,
     button,
@@ -19,6 +18,7 @@ from moodle_dl.gui.widgets.forms import (
     text_label,
 )
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (

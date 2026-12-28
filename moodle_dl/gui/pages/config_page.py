@@ -20,7 +20,6 @@ from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.course_row import CourseRow
 from moodle_dl.gui.widgets.forms import (
     ChoiceGroup,
-    PageScroll,
     Section,
     button,
     option,
@@ -28,6 +27,7 @@ from moodle_dl.gui.widgets.forms import (
     text_label,
 )
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.row_keys import RowKeys
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
 from moodle_dl.gui.worker_slot import WorkerSlot

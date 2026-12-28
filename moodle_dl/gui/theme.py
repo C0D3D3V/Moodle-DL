@@ -118,6 +118,8 @@ TEXT_PAIRS = (
     *((level, ground) for level in LEVELS for ground in (*_GROUNDS, f'{level}_background')),
     *((text, f'{level}_background') for text in ('ink', 'muted') for level in LEVELS),
     ('on_accent', 'accent'),
+    # The info icon in the box of what teachers see
+    ('info', 'warning_background'),
     ('on_welcome', 'welcome'),
 )
 CONTROL_PAIRS = tuple(
@@ -246,6 +248,9 @@ def _palette(colors: Colors) -> QPalette:
     return palette
 
 
+# How much larger than the font of the system a text of this kind is
+FONT_FACTORS = {'title': 1.75, 'headline': 1.3, 'heading': 1.1, 'small': 0.93}
+
 # How much larger than beside a text an icon is
 ICON_IN_A_BAR = 1.1
 ICON_IN_A_CARD = 1.3
@@ -300,7 +305,7 @@ def build_style_sheet(colors: Colors, font: QFont) -> str:
     values['border_of_tick'] = f'{TICK_BORDER}px'
     values['tree_row'] = f'{tick_size() + 8}px'
     values['text_area_height'] = f'{4 * QFontMetrics(font).lineSpacing() + SPACE}px'
-    values |= {'title': size(1.75), 'headline': size(1.3), 'heading': size(1.1), 'small': size(0.93)}
+    values |= {name: size(factor) for name, factor in FONT_FACTORS.items()}
     sheet = _STYLE_SHEET
     # The longest names first, because $success is the start of $success_background.
     for name in sorted(values, key=len, reverse=True):
@@ -440,6 +445,11 @@ QFrame[kind="message info"] { background: $info_background; border: 1px solid $e
 QFrame[kind="message success"] { background: $success_background; border: 1px solid $edge; border-radius: 6px; }
 QFrame[kind="message warning"] { background: $warning_background; border: 1px solid $edge; border-radius: 6px; }
 QFrame[kind="message error"] { background: $error_background; border: 1px solid $edge; border-radius: 6px; }
+
+QToolButton[kind="info"] { background: transparent; border: 3px solid transparent; border-radius: 6px; }
+QToolButton[kind="info"]:hover { background: $soft; }
+QToolButton[kind="info"]:focus { border-color: $focus; }
+QFrame[kind="explanation"] { background: $info_background; border: 1px solid $edge; border-left: 3px solid $info; }
 
 QFrame[kind="choice"] { background: $surface; border: 1px solid $control; border-radius: 8px; margin: 1px; }
 QFrame[kind="chosen"] { background: $soft; border: 2px solid $accent; border-radius: 8px; }

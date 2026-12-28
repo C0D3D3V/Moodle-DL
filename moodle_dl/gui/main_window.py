@@ -15,7 +15,7 @@ from moodle_dl.gui.pages.login_page import LoginPage
 from moodle_dl.gui.pages.notifications_page import NotificationsPage
 from moodle_dl.gui.pages.settings_page import SettingsPage
 from moodle_dl.gui.theme import current_theme
-from moodle_dl.gui.widgets.forms import PageScroll
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.side_navigation import SideNavigation
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker

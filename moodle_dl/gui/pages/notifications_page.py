@@ -15,8 +15,9 @@ from moodle_dl.gui.theme import SPACE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.channel_list import ChannelEntry, ChannelList
 from moodle_dl.gui.widgets.channel_panel import ChannelPanel
-from moodle_dl.gui.widgets.forms import PageScroll, button, lines_field, option, text_label
+from moodle_dl.gui.widgets.forms import button, lines_field, option, text_label
 from moodle_dl.gui.widgets.message import Message
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 
 DEFAULT_MAIL_PORT = 587
 

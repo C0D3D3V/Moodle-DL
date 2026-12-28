@@ -17,7 +17,8 @@ from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableMode
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, set_kind
 from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
-from moodle_dl.gui.widgets.forms import PageScroll, button, text_label
+from moodle_dl.gui.widgets.forms import button, text_label
+from moodle_dl.gui.widgets.page_scroll import page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.worker_slot import WorkerSlot
@@ -143,11 +144,8 @@ class DownloadPage(QWidget):
         "A new state is read out loud, and is in sight also if the user has scrolled down in a small window."
         announce(self, '. '.join(text for text in (self.panel.headline.text(), details) if text))
         self.table_view.scrollToTop()
-        ancestor = self.parentWidget()
-        while ancestor is not None and not isinstance(ancestor, PageScroll):
-            ancestor = ancestor.parentWidget()
-        if ancestor is not None:
-            ancestor.show_top()
+        if scroll := page_scroll_around(self):
+            scroll.show_top()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
