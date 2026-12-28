@@ -1,0 +1,167 @@
+"""A lock has one holder, ends with its process, and never blocks for ever where the drive knows locks."""
+
+import errno
+import os
+import subprocess
+import sys
+import threading
+
+import pytest
+
+from moodle_dl import file_lock
+from moodle_dl.file_lock import FileLock
+from tests.waiting import LIMIT_SECONDS
+
+HOLD_IT = """
+import subprocess, sys
+from pathlib import Path
+from moodle_dl.file_lock import FileLock
+assert FileLock(Path(sys.argv[1])).try_acquire()
+if 'with a child' in sys.argv:
+    # It lives until the test closes the pipe.
+    subprocess.Popen([sys.executable, '-c', 'import sys; print("held", flush=True); sys.stdin.read()'])
+else:
+    print('held', flush=True)
+sys.stdin.read()
+"""
+
+
+@pytest.fixture
+def path(tmp_path):
+    return tmp_path / 'running.lock'
+
+
+@pytest.fixture
+def drive_without_locks(monkeypatch):
+    def refuse(*_):
+        raise OSError(errno.ENOLCK, 'No locks available')
+
+    if os.name == 'nt':
+        monkeypatch.setattr(file_lock.msvcrt, 'locking', refuse)
+    else:
+        monkeypatch.setattr(file_lock.fcntl, 'flock', refuse)
+
+
+def test_only_one_holder_also_within_a_process(path):
+    first, second = FileLock(path), FileLock(path)
+
+    assert first.try_acquire()
+    assert not second.try_acquire()
+    first.release()
+    assert not path.exists()
+    assert second.try_acquire()
+    # Whoever does not hold it takes it away from nobody.
+    first.release()
+    assert not first.try_acquire()
+    second.release()
+
+
+@pytest.mark.parametrize('child', [[], ['with a child']], ids=['alone', 'its child goes on'])
+def test_a_killed_process_holds_nothing(path, child):
+    lock = FileLock(path)
+    with subprocess.Popen(
+        [sys.executable, '-c', HOLD_IT, str(path), *child], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    ) as process:
+        assert process.stdout.readline() == 'held\n'
+        was_free = lock.try_acquire()
+        process.kill()
+        process.wait(LIMIT_SECONDS)
+
+        assert not was_free
+        assert path.exists()
+        assert lock.try_acquire()
+        lock.release()
+        assert not path.exists()
+
+
+def test_a_file_that_an_older_version_left_behind_does_not_block(path):
+    path.touch()
+
+    assert FileLock(path).try_acquire()
+
+
+def test_a_file_that_belongs_to_somebody_else_does_not_block(path):
+    path.touch()
+    path.chmod(0o444)
+
+    assert FileLock(path).try_acquire()
+
+
+def test_without_locks_of_the_drive_the_file_counts(path, drive_without_locks):
+    first, second = FileLock(path), FileLock(path)
+
+    assert first.try_acquire()
+    assert not second.try_acquire()
+    first.release()
+    assert not path.exists()
+    path.touch()
+    assert not second.try_acquire()
+    assert path.exists()
+
+
+def test_a_file_that_the_last_holder_deletes_in_that_moment_is_not_locked(path, monkeypatch):
+    first, second, late = FileLock(path), FileLock(path), FileLock(path)
+    assert first.try_acquire()
+    open_file = late._open
+
+    def open_and_let_others_go_on():
+        opened = open_file()
+        monkeypatch.undo()
+        # Windows does not delete an open file, so the first one keeps it here.
+        if os.name != 'nt':
+            first.release()
+            assert second.try_acquire()
+        return opened
+
+    monkeypatch.setattr(late, '_open', open_and_let_others_go_on)
+
+    assert not late.try_acquire()
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows does not delete an open file')
+def test_the_file_of_the_next_holder_is_not_deleted(path):
+    first, second = FileLock(path), FileLock(path)
+    assert first.try_acquire()
+    # The message about a locked folder tells the user to do this.
+    path.unlink()
+    assert second.try_acquire()
+
+    first.release()
+
+    assert path.exists()
+    assert not first.try_acquire()
+
+
+def test_many_threads_are_never_inside_together(path):
+    inside, meetings, rounds = [], [], []
+
+    def work():
+        lock = FileLock(path)
+        for _ in range(300):
+            if lock.try_acquire():
+                inside.append(1)
+                if len(inside) > 1:
+                    meetings.append(1)
+                rounds.append(1)
+                inside.pop()
+                lock.release()
+
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(LIMIT_SECONDS)
+
+    assert meetings == []
+    assert rounds
+    assert FileLock(path).try_acquire()
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='Only the rights of other systems, and not for root')
+def test_a_folder_that_must_not_be_written_to_is_an_error(path):
+    path.parent.chmod(0o555)
+    try:
+        with pytest.raises(PermissionError):
+            FileLock(path).try_acquire()
+    finally:
+        path.parent.chmod(0o755)

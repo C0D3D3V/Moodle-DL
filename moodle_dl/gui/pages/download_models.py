@@ -138,6 +138,9 @@ class PreviewTableModel(FileTableModel):
             course_map[course.id].files.append(file)
         return list(course_map.values())
 
+    def entries(self) -> list[tuple[Course, File]]:
+        return list(self._entries)
+
     def get_entry(self, row: int) -> tuple[Course, File]:
         return self._entries[row]
 

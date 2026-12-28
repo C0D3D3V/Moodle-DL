@@ -26,8 +26,11 @@ class RunPanel(TextWithButtons):
     def show_state(self, icon: str, color_role: str, headline: str, details: str) -> None:
         self.set_icon(icon, color_role)
         self.headline.setText(headline)
-        self.details.setText(details)
+        self.show_details(details)
         self.setAccessibleName(headline)
-        self.setAccessibleDescription(details)
         self.progress_bar.setAccessibleName(headline)
         set_kind(self.progress_bar, color_role)
+
+    def show_details(self, details: str) -> None:
+        self.details.setText(details)
+        self.setAccessibleDescription(details)

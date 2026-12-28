@@ -28,6 +28,12 @@ class SyncPlan:
     # Only with the files that are new, changed, moved or deleted
     courses: list[Course]
     database: StateRecorder
+    # What the database knew when the scan ended, see StateRecorder.get_state_of_current_files()
+    known_state: str
+
+
+class OutdatedPlanError(Exception):
+    "Another run has changed the files since the scan. The plan could bring files a second time."
 
 
 async def plan_sync(session: Session, control: RunControl, keep_always_skipped: bool = False) -> SyncPlan:
@@ -44,7 +50,7 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
         core_handler, user_id = session.connect()
         moodle = MoodleService(session.config, session.opts)
         courses = await moodle.fetch_state(database, keep_always_skipped, (core_handler, user_id))
-    return SyncPlan(courses, database)
+    return SyncPlan(courses, database, database.get_state_of_current_files())
 
 
 async def download(session: Session, plan: SyncPlan, control: RunControl) -> list[Task]:
@@ -52,7 +58,10 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
     After a stop, what has arrived stays and is known to the database, and the next sync finds the rest again. With
     `without_downloading_files` in the options of the session, all files only become known.
     @return: The failed downloads, without the files that the user skipped or stopped
+    @raise OutdatedPlanError: Nothing was changed, and a new plan is needed
     """
+    if plan.database.get_state_of_current_files() != plan.known_state:
+        raise OutdatedPlanError
     logging.debug('Start downloading changed files...')
     service_class = FakeDownloadService if session.opts.without_downloading_files else DownloadService
     service = service_class(plan.courses, session.config, session.opts, plan.database)

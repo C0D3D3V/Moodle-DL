@@ -48,6 +48,7 @@ moodle_dl/
     always_skip.py            files the user chose to never download
     moodle_service.py         login, token extraction, fetch_state(), course and file filters
   old_files.py            L2  deletes replaced versions, never a file that a current entry names
+  file_lock.py            L0  a lock on a file that the system ends with the process
   path_identity.py        L0  whether two spellings of a path lead to the same file
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
@@ -63,12 +64,12 @@ moodle_dl/
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
   core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py),
-                              courses and sections (courses.py), a sync (sync.py) and how to watch
-                              and stop it (run_control.py)
+                              courses and sections (courses.py), a sync (sync.py), how to watch
+                              and stop it (run_control.py), and one run at a time (run_lock.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
   gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n
-  main.py                 L4  argparse entry point, process lock, Sentry, --log-responses
+  main.py                 L4  argparse entry point, lock of the run, Sentry, --log-responses
 ```
 
 `lint-imports` enforces that L0 to L3 never import `cli`, `gui`, `main` or Qt, that L0 to L2 never import `core`,
@@ -78,7 +79,7 @@ A new module below the front ends has to be put into two lists in `pyproject.tom
 ### 1.2 One sync run
 
 1. `main.py` parses options into `MoodleDlOpts`, loads `config.json` (`Session.load_config()`), takes the
-   process lock in the misc files folder and calls `sync()` in `core/sync.py`, which does the steps 2 to 4.
+   lock of the run in the misc files folder and calls `sync()` in `core/sync.py`, which does the steps 2 to 4.
 2. `plan_sync()` opens the database, connects and calls `MoodleService.fetch_state()`:
    - `core_webservice_get_site_info` -> user id and Moodle version (or taken from the config);
    - optionally `tool_mobile_get_autologin_key` -> session cookie;
@@ -115,11 +116,22 @@ A new module below the front ends has to be put into two lists in `pyproject.tom
    one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to
    the database. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
    (`local_links.py`).
-4. `send_news()` sends the changes and the failed tasks to the channels; `main.py` releases the process lock.
+4. `send_news()` sends the changes and the failed tasks to the channels; `main.py` releases the lock.
 
-The GUI calls the same three functions one after the other, because the user chooses the files between scan and download.
-Each worker in `gui/workers.py` (`FetchWorker`, `DownloadWorker`, `NotifyWorker`) is a `QThread` with its own event loop
-that calls one function and hands the result to the page as a signal.
+The GUI calls the same three functions, because the user chooses the files between scan and download. Each worker in
+`gui/workers.py` (`FetchWorker` for the scan, `DownloadWorker` for the download and the news) is a `QThread` with its own
+event loop that hands the results to the page as signals.
+
+**One run at a time.** `core/run_lock.py` holds a lock on `running.lock`. The system ends it with the process, so a file that
+a crash left behind blocks nobody. The command line holds it during its whole command and ends with an error if it is taken. The
+GUI holds it during a scan, during a download with its news, and while a dialog deletes something, but not while it shows the
+list. If it is taken, the page waits and starts by itself. `download()` compares what the database knows with the end of the
+scan, and refuses an outdated plan (`OutdatedPlanError`), so that no file arrives twice. Limits:
+
+- A drive without locks: the file itself counts, and somebody has to delete it after a crash.
+- Locks reach only as far as the drive passes them on. A container in Docker Desktop and the system around it, or WSL and Windows,
+  do not always see the locks of each other. Containers on the same Linux system do.
+- An older version of Moodle-DL refuses to run beside a newer one, but not the other way round, because it only creates the file.
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
@@ -159,7 +171,6 @@ then sees every event of the web view of the SSO login, and the process crashes.
 | Debt | Effect | Ticket |
 |---|---|---|
 | Stored files and skipping have rules in the GUI and in `cli/` | fixes land in one front end only | T-001 |
-| The GUI does not look at the process lock | a sync beside it can save a file twice | T-001 |
 | Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |

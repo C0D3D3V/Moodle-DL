@@ -570,6 +570,30 @@
         <translation>Erneut scannen</translation>
     </message>
     <message>
+        <source>Stop waiting</source>
+        <translation>Nicht mehr warten</translation>
+    </message>
+    <message>
+        <source>Moodle-DL has also run somewhere else in the meantime, so your list was no longer right. Your download has not started yet.</source>
+        <translation>Moodle-DL ist inzwischen auch woanders gelaufen, deshalb stimmte deine Liste nicht mehr. Dein Download hat noch nicht begonnen.</translation>
+    </message>
+    <message>
+        <source>The scan starts by itself as soon as it has finished there. Does it take long? Then look for a second window of Moodle-DL or an open terminal, and end it there.</source>
+        <translation>Der Scan startet von selbst, sobald es dort fertig ist. Dauert es lange? Dann suche ein zweites Fenster von Moodle-DL oder ein offenes Terminal und beende es dort.</translation>
+    </message>
+    <message>
+        <source>The download starts by itself as soon as it has finished there, if your list is still right. Does it take long? Then look for a second window of Moodle-DL or an open terminal, and end it there.</source>
+        <translation>Der Download startet von selbst, sobald es dort fertig ist und wenn deine Liste dann noch stimmt. Dauert es lange? Dann suche ein zweites Fenster von Moodle-DL oder ein offenes Terminal und beende es dort.</translation>
+    </message>
+    <message>
+        <source>If you are sure that Moodle-DL runs nowhere any more, delete the file {}.</source>
+        <translation>Wenn Moodle-DL sicher nirgends mehr läuft, lösche die Datei {}.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL is also running somewhere else</source>
+        <translation>Moodle-DL läuft gerade auch woanders</translation>
+    </message>
+    <message>
         <source>You have all files of the courses and options that you ticked.</source>
         <translation>Du hast alle Dateien der Kurse und Optionen, die du angekreuzt hast.</translation>
     </message>
@@ -608,6 +632,10 @@
     <message>
         <source>{} files to download</source>
         <translation>{} Dateien zum Herunterladen</translation>
+    </message>
+    <message>
+        <source>The list is new, because Moodle-DL has also run somewhere else.</source>
+        <translation>Die Liste ist neu, weil Moodle-DL inzwischen auch woanders gelaufen ist.</translation>
     </message>
     <message>
         <source>No course is ticked</source>
@@ -1621,6 +1649,10 @@ auf deinem Computer</translation>
     <message>
         <source>The files could not be loaded: {}</source>
         <translation>Die Dateien konnten nicht geladen werden: {}</translation>
+    </message>
+    <message>
+        <source>Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.</source>
+        <translation>Moodle-DL arbeitet gerade in diesem Ordner. Versuche es noch einmal, wenn es fertig ist. Es wurde nichts geändert.</translation>
     </message>
 </context>
 <context>
