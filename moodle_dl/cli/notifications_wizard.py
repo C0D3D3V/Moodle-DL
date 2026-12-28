@@ -1,12 +1,12 @@
 from getpass import getpass
 
+from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.language import language_of_environment
 from moodle_dl.notifications import send_test_message
 from moodle_dl.notifications.telegram.telegram_shooter import RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
-from moodle_dl.utils import Cutie
 
 
 class NotificationsWizard:
