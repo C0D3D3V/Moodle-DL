@@ -1,0 +1,62 @@
+{
+  "course-options-light.png": {
+    "url": "https://github.com/user-attachments/assets/79e13573-f602-41ce-b369-ccb1d3779e0b",
+    "sha256": "ef513e0c91d065e7bbf31a56b85d3d1e6bbedacfc659630ed5afc62d7196208c"
+  },
+  "courses-light.png": {
+    "url": "https://github.com/user-attachments/assets/5884adeb-04a0-499f-897d-828998ad8ec8",
+    "sha256": "834a92228babb3c9935b811b3d480a6fdd48b44fee14cf9b0ede9027528d69f3"
+  },
+  "downloading-light.png": {
+    "url": "https://github.com/user-attachments/assets/40a54082-9734-45aa-b4d4-f0a6e508ff99",
+    "sha256": "2cec7d4f30abc0bd886be7e2116d3b83a4e9b9d5b900fb05d12bb2537137a856"
+  },
+  "failed-file-light.png": {
+    "url": "https://github.com/user-attachments/assets/64745908-b000-4e2b-b633-9bae9d1b2120",
+    "sha256": "2986e079b8bd5c61a479a50ec4c57173ee94d91da093f9319e5f749d43ef30aa"
+  },
+  "found-files-dark.png": {
+    "url": "https://github.com/user-attachments/assets/9fe70b68-aa9d-4133-a77c-5e826e97c338",
+    "sha256": "399dfae9159fc600077c1b288ce90693be1c2363be3fc4bf5fc1d021b2736937"
+  },
+  "found-files-light.png": {
+    "url": "https://github.com/user-attachments/assets/6c20ca4f-3687-4e57-a076-b6594cfe8ff4",
+    "sha256": "fb48dcc43371ff00a30b412d69b63ddb4c1f8df800a05579f9ca066688245239"
+  },
+  "full-scan-light.png": {
+    "url": "https://github.com/user-attachments/assets/cf44b244-64bd-4d78-8ffd-010d3f13de1d",
+    "sha256": "477339dfa87549645f3c285da5e1aa3795953e2987a9b9e3eeb79525c696769f"
+  },
+  "login-light.png": {
+    "url": "https://github.com/user-attachments/assets/eef8f394-505e-4a9a-bdba-a79ad5a4c1b9",
+    "sha256": "9dd71b0bd7014ba19e76db39d0306945e2cf40b9515917c24fd013d0c6569e79"
+  },
+  "missing-files-light.png": {
+    "url": "https://github.com/user-attachments/assets/afe3935d-2e07-455c-a672-68538db6e74f",
+    "sha256": "f9ee482abf8412819a5b115607f50151ece924263460629d1e2948766de40cbe"
+  },
+  "notifications-light.png": {
+    "url": "https://github.com/user-attachments/assets/84d56b3f-19df-49fc-9c17-e68be255f1b8",
+    "sha256": "a376cf933f830957d83b18b51cb2edf3d49852ccd691a10bf5cd0a2fb0b6a5c3"
+  },
+  "outdated-copies-light.png": {
+    "url": "https://github.com/user-attachments/assets/f3448757-4f91-4b32-aed1-312cd6e88340",
+    "sha256": "73ec988d4e1d1cd4bb0ee7932618ec0ede95e421891380fffc9746a62f24ca1d"
+  },
+  "seen-by-teachers-light.png": {
+    "url": "https://github.com/user-attachments/assets/6bdb9d4d-9f1d-409d-82ff-3530d55d1630",
+    "sha256": "3f36c2a773fe4d08dc7b6566d24a6b5abf97d265a6951f8b8813197ff555e717"
+  },
+  "settings-light.png": {
+    "url": "https://github.com/user-attachments/assets/64725ff3-35c7-4d10-8fef-a1df24a37594",
+    "sha256": "822e77d82160cc9a6359a94696afede827eac0db2757e57ae67ad898d1fbee4d"
+  },
+  "ticked-file-light.png": {
+    "url": "https://github.com/user-attachments/assets/85505ca2-b09b-48ac-af70-34caf5138381",
+    "sha256": "04597662a1cbcc0a6764a5fde989fbed7a4028f149a5ba51b9ee6e35d3d46400"
+  },
+  "what-to-download-light.png": {
+    "url": "https://github.com/user-attachments/assets/88b82cb7-8520-4709-bc7a-7c73a586bf07",
+    "sha256": "2f05bb56725dd2e62b489e0ce87c2a2e9cc807b232947f2e13524ef69a238539"
+  }
+}

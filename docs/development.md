@@ -114,7 +114,39 @@ GUI strings go through `self.tr(...)`. After changing them run `uv run python sc
 translate the new entries in `moodle_dl/gui/i18n/moodledl_<lang>.ts` and commit `.ts` and `.qm`.
 Details: [../moodle_dl/gui/i18n/README.md](../moodle_dl/gui/i18n/README.md).
 
-## 7. Releasing
+## 7. Pictures of the GUI
+
+The pictures in the README and in [user/gui.md](user/gui.md) lie on GitHub (`github.com/user-attachments`) and not in the repository, so that
+it stays small. `scripts/gui_pictures/uploads.json` has the address and the SHA-256 of each one. Make them again before a release, or when a
+page or dialog in them changed:
+
+```sh
+uv run python scripts/make_gui_pictures.py         # into ui-shots/guide, which git ignores
+uv run python scripts/make_gui_pictures.py --dark  # each one in the dark theme too, to look at
+```
+
+At the end the script names the pictures that differ from the uploaded ones. Only for these:
+
+1. Look at each one.
+2. The orchestrator or the maintainer uploads them as a comment on the pull request:
+   `gh pr comment <n> --attach ./courses-light.png` (gh 2.108 or later). The script and other agents upload nothing.
+3. Put the new address and the SHA-256 into `uploads.json`, and replace the old address in the README and the guide.
+
+Never delete a comment with uploads. Old versions of the docs, also on PyPI, still use the old addresses.
+
+The script drives the real window through a first use, against an invented Moodle site (`scripts/gui_pictures/demo_site.py`). It needs the font
+Noto Sans and `optipng`, but no network and no display, and it leaves your own settings alone. The same versions of Qt, the font and `optipng`
+give the same files. With another version, all pictures can differ although nobody sees it. Then upload only those that look different.
+
+A new state gets its picture in `scripts/gui_pictures/first_use.py`, and in the guide an alternative text and an explanation that also helps
+without the picture. `tests/gui/test_gui_pictures.py` compares the script, the list and the docs, without network.
+
+| Asset | Author and source | Licence |
+|---|---|---|
+| the pictures in `uploads.json` | Moodle-DL contributors, made by `scripts/make_gui_pictures.py`; all courses, files and names in them are invented | GPL-3.0, like Moodle-DL |
+| icons in these pictures | [Lucide](https://lucide.dev), see `moodle_dl/gui/icons/LICENSE` | ISC |
+
+## 8. Releasing
 
 Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
 `docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`. Before a release, the macOS job of the
