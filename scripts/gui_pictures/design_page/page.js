@@ -42,7 +42,7 @@ function overview() {
     <p>All pictures come from the program itself, made by a script on an invented Moodle. So this book shows what exists, not what is planned. It is made again after every change.</p>
     <p class="muted small">Made on ${D.made.on} from commit ${D.made.commit} with Qt ${D.made.qt}.</p>
     <div class="overview">${pages.map(page => `<a href="#${page.id}">${shot(page.states[0].id, chosen.language, Object.keys(D.pictures[page.states[0].id][chosen.language])[0], chosen.theme, '', true)}<b>${escape(page.title)}</b><span class="muted">${page.states.length} states</span></a>`).join('')}</div>
-    <h2>Principles</h2><ol class="rules">${D.principles.map(({ title, text }) => `<li><b>${escape(title)}</b> ${escape(text)}</li>`).join('')}</ol>
+    <h2>Principles</h2><ol class="rules">${D.principles.map(({ title, text }) => `<li><b>${escape(title)}</b>${escape(text)}</li>`).join('')}</ol>
     <h2>Not there yet</h2><div class="scroll"><table><tbody>${later.map(entry => `<tr><td><code>${entry.ticket}</code></td><td><b>${escape(entry.title)}</b><br>${escape(entry.text)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
@@ -72,7 +72,7 @@ function mails() {
     <div class="app">${row('on-light')}${row('on-dark')}</div><p class="muted small">Sizes: ${D.appIcons.join(', ')} px. From 128 px on they are shown at 128 px.</p>
     <h2>Mails</h2><p>These are mails of the program, written by the same code as the real ones. The subject says the most important thing, the reason and the next step come first.</p>
     <div class="bar">${choice('mail', 'Mail', MAILS, chosen.mail)}${choice('language', 'Language', LANGUAGES, chosen.language)}${choice('scheme', 'Mail program', { light: 'Light', dark: 'Dark' }, chosen.scheme)}</div>
-    <p><b>Subject:</b> ${escape(mail.subject)}</p><iframe sandbox title="${escape(mail.subject)}" src="mails/${chosen.mail}-${chosen.language}-${chosen.scheme}.html"></iframe>`;
+    <p><b>Subject:</b> ${escape(mail.subject)}</p><iframe sandbox="allow-same-origin" title="${escape(mail.subject)}" src="mails/${chosen.mail}-${chosen.language}-${chosen.scheme}.html"></iframe>`;
 }
 
 function words() {

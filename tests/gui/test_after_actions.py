@@ -90,11 +90,14 @@ def test_saving_fits_into_the_page(small_german_window, qtbot):
     window.act_settings.trigger()
     window.settings_page.save_btn.click()
     after_saving = problems_after(window, qtbot, 'settings-saved')
+    bar = window.settings_page.save_bar
+    is_above_the_button = bar.message.geometry().bottom() < bar.save_btn.y()
     window.settings_page.lang_combo.setCurrentIndex(1)
     window.settings_page.save_btn.click()
     after_a_new_language = problems_after(window, qtbot, 'language-saved')
 
     assert after_saving == []
+    assert is_above_the_button == (window.name_of_the_font == 'large-font')
     assert after_a_new_language == []
 
 

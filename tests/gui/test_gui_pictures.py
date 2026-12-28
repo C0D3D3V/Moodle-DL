@@ -118,6 +118,7 @@ def test_design_page_has_everything_it_shows(qapp, design_content, pictures, tmp
     assert sheets[0]['tops'] == {'light': 0, 'dark': 5, 'contrast': 10}
     assert design['principles'][0]['title'] == 'Ask what the student wants to do, not what the setting is called.'
     assert len(design['principles']) >= 10
+    assert not re.search(r'`|section \d| \.', json.dumps(design['principles']))
     assert design['colors']['light']['values']['accent'] == LIGHT.accent
     assert ['Pause', 'Pausieren'] in [word for group in design['words'] for word in group['words']]
     mails = {f'{mail["kind"]}-{mail["language"]}' for mail in design['mails']}

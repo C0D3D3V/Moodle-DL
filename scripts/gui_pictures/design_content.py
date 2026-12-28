@@ -77,9 +77,9 @@ def _principles(guide: str) -> list[dict[str, str]]:
     entries = re.findall(r'^\d+\. \*\*(.+?)\*\*(.*?)(?=^\d+\. |\Z)', section, re.MULTILINE | re.DOTALL)
     if not entries:
         raise SystemExit(f'{PRINCIPLES} has no list of principles any more')
-    # The page has other sections.
+    # The page has other sections, and shows no code. A text that goes on behind the title keeps its space.
     return [
-        {'title': title, 'text': ' '.join(text.replace(' (section 3)', '').replace('`', '').split())}
+        {'title': title.replace('`', ''), 'text': re.sub(r'\s+', ' ', re.sub(r' \(section 3\)|`', '', text)).rstrip()}
         for title, text in entries
     ]
 
