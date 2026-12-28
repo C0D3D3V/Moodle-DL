@@ -21,6 +21,7 @@ from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.types import MoodleURL, TaskState
 from tests.conftest import changed_files, load_configured, store_link, sync
 from tests.fake_moodle import TOKEN, section
+from tests.waiting import LIMIT_SECONDS
 
 LABEL_PICTURE = '17/mod_label/intro/banner.png'
 POST_PICTURE = '33/mod_forum/post/3/sketch.png'
@@ -626,7 +627,7 @@ def test_old_links_that_fit_two_files_do_not_stop_the_sync(config_and_opts, fake
     first_sync = threading.Thread(target=lambda: results.append(sync(*config_and_opts)), daemon=True)
 
     first_sync.start()
-    first_sync.join(timeout=20)
+    first_sync.join(LIMIT_SECONDS)
 
     assert len(results) == 1
     second_changes, _ = sync(*config_and_opts)

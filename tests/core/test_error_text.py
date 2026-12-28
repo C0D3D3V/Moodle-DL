@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import time
 
 import aiohttp
 import pytest
@@ -25,6 +24,7 @@ from moodle_dl.notifications.discord.discord_shooter import DiscordShooter
 from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from tests.conftest import call_async, load_configured, run_cli
+from tests.run_time import check_that_work_grows_with_length
 
 SECRET = 'secret0that1nobody2has3registered'
 
@@ -271,14 +271,13 @@ def test_addresses_in_a_text_are_shortened(text, shortened):
     ],
 )
 def test_long_answers_of_a_server_are_described_quickly(part):
-    text = (part * 200_000)[:200_000]
-    start = time.process_time()
+    def describe(length):
+        text = (part * length)[:length]
+        for described in (text, f'https://{text}', f'https://moodle.invalid/a?{text}'):
+            shorten_addresses(described)
+        describe_error(aiohttp_error(text))
 
-    for described in (text, f'https://{text}', f'https://moodle.invalid/a?{text}'):
-        shorten_addresses(described)
-    describe_error(aiohttp_error(text))
-
-    assert time.process_time() - start < 5
+    check_that_work_grows_with_length(describe)
 
 
 def test_failed_call_names_its_function_in_the_error_and_in_the_log(workdir, fake_moodle, httpserver, caplog):

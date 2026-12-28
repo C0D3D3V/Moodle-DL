@@ -20,18 +20,19 @@ from moodle_dl.notifications.notifier import notify_about_error
 from moodle_dl.types import DownloadStatus, File
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import TOKEN, resource_module, section
+from tests.waiting import LIMIT_SECONDS
 
 PDF = b'%PDF-1.4 lecture slides\n'
 
 
 class LockThatNeverWaits:
-    "Raises after a second where a real lock would wait forever, so a test ends instead of hanging."
+    "Raises where a real lock would wait forever, so a test ends instead of hanging."
 
     def __init__(self):
         self.lock = threading.Lock()
 
     def __enter__(self):
-        if not self.lock.acquire(timeout=1):
+        if not self.lock.acquire(timeout=LIMIT_SECONDS):
             raise RuntimeError('The lock was never released')
 
     def __exit__(self, *_):

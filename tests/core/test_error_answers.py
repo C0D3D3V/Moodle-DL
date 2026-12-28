@@ -24,6 +24,7 @@ from moodle_dl.notifications import MailService, TelegramService, XmppService
 from moodle_dl.old_files import delete_old_files
 from tests.conftest import changed_files, load_configured, run_cli, sync
 from tests.fake_moodle import TOKEN, FakeFile, FakeMoodle, file_error, resource_module, section, unreadable_file_error
+from tests.waiting import LIMIT_SECONDS
 
 PDF = b'%PDF-1.4 notes\n'
 NOTES = '42/mod_resource/content/1/notes.pdf'
@@ -207,7 +208,7 @@ def test_error_that_the_server_cuts_into_ranges_does_not_complete_a_started_file
     def send_first_part():
         yield first_part
         # aiohttp drops bytes that nobody has read when the connection breaks.
-        first_part_arrived.wait(timeout=10)
+        first_part_arrived.wait(LIMIT_SECONDS)
 
     def break_off_and_fail(_site, request):
         wanted = request.headers.get('Range')

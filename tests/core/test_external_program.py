@@ -1,14 +1,17 @@
 """Programs of external_file_downloaders: what they get, where their files end up, and that they always end."""
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
+import socket
 import sqlite3
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from pytest_httpserver import HTTPServer
@@ -21,6 +24,7 @@ from moodle_dl.downloader.task import Task
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import changed_files, load_configured, run_cli, sync, write_config
 from tests.fake_moodle import TOKEN, resource_module, section
+from tests.waiting import LIMIT_SECONDS, wait_until, wait_until_async
 
 LOG = logging.getLogger()
 PDF = b'%PDF-1.4 notes\n'
@@ -347,54 +351,86 @@ for percent in range(3):
 
 START_CHILD = """
 import subprocess
-code = "import sys, time\\nwhile True:\\n    open(sys.argv[1], 'a').write('.'); time.sleep(0.02)"
-subprocess.Popen([sys.executable, '-c', code, {alive!r}])
-while not os.path.exists({alive!r}):
+code = (
+    "import socket, sys, time; connection = socket.create_connection(('127.0.0.1', int(sys.argv[1])));"
+    "open(sys.argv[2], 'x').close(); time.sleep(300)"
+)
+subprocess.Popen([sys.executable, '-c', code, '{port}', {started!r}])
+while not os.path.exists({started!r}):
     time.sleep(0.01)
-print('child runs', flush=True)
 """
 
 
+class Child:
+    "A program that is started by the program. The system closes its connection when it ends, however it ends."
+
+    def __init__(self, folder):
+        self._listener = socket.create_server(('127.0.0.1', 0))
+        self._started = folder / 'child has started'
+        self.start_code = START_CHILD.format(port=self._listener.getsockname()[1], started=str(self._started))
+
+    def has_started(self):
+        return self._started.exists()
+
+    def assert_has_ended(self):
+        connection, _ = self._listener.accept()
+        with connection:
+            connection.settimeout(LIMIT_SECONDS)
+            # Windows can tell the end of a killed program as an error.
+            with contextlib.suppress(ConnectionResetError):
+                assert connection.recv(1) == b''
+
+    def close(self):
+        self._listener.close()
+
+
 @pytest.fixture
-def alive(tmp_path):
-    "A child of the program writes to this file as long as it lives."
-    return tmp_path / 'alive'
+def child(tmp_path):
+    child = Child(tmp_path)
+    yield child
+    child.close()
 
 
-def assert_nothing_writes_to(path):
-    size = path.stat().st_size
-    time.sleep(0.5)
-    assert path.stat().st_size == size
+@pytest.fixture
+def started(tmp_path):
+    "The program creates this file when it runs."
+    return tmp_path / 'started'
 
 
 @pytest.mark.skipif(
     sys.platform == 'win32', reason='Windows does not tell which processes an ended program has started'
 )
-def test_process_that_the_program_leaves_behind_is_ended(tmp_path, program, alive):
-    run_program(program(START_CHILD.format(alive=str(alive))), tmp_path)
+def test_process_that_the_program_leaves_behind_is_ended(tmp_path, program, child):
+    run_program(program(child.start_code), tmp_path)
 
-    assert_nothing_writes_to(alive)
+    child.assert_has_ended()
 
 
-def test_stopped_program_ends_with_its_children(tmp_path, program, alive):
-    code = START_CHILD.format(alive=str(alive)) + 'time.sleep(60)'
+def test_stopped_program_ends_with_its_children(tmp_path, program, child):
+    code = child.start_code + 'time.sleep(60)'
 
     with pytest.raises(RuntimeError, match='skipped'):
-        run_program(program(code), tmp_path, is_skipped=alive.exists)
+        run_program(program(code), tmp_path, is_skipped=child.has_started)
 
-    assert_nothing_writes_to(alive)
+    child.assert_has_ended()
     assert working_folders(tmp_path) == []
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='taskkill gives a program no chance to refuse')
-def test_program_that_ignores_the_request_to_end_is_killed(tmp_path, program, alive):
-    code = f'import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); save({str(alive)!r}); time.sleep(60)'
-    started = time.monotonic()
+def test_program_that_ignores_the_request_to_end_is_killed(tmp_path, program, started):
+    ended_by_itself = tmp_path / 'ended by itself'
+    code = f"""
+import signal
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+save({str(started)!r})
+time.sleep({LIMIT_SECONDS})
+save({str(ended_by_itself)!r})
+"""
 
     with pytest.raises(RuntimeError, match='skipped'):
-        run_program(program(code), tmp_path, is_skipped=alive.exists)
+        run_program(program(code), tmp_path, is_skipped=started.exists)
 
-    assert time.monotonic() - started < 30
+    assert not ended_by_itself.exists()
 
 
 def test_silent_program_is_named_again_and_again(tmp_path, program, monkeypatch, caplog):
@@ -412,13 +448,33 @@ def test_silent_program_is_named_again_and_again(tmp_path, program, monkeypatch,
         assert f'end the process {(tmp_path / "pid").read_text()}' in caplog.text
 
 
-@pytest.mark.parametrize('sign', ["print('.', flush=True)", "open('part', 'a').write('.')"])
-def test_program_with_signs_of_life_is_not_called_silent(tmp_path, program, monkeypatch, caplog, sign):
-    monkeypatch.setattr(external_program, '_SECONDS_BETWEEN_SILENCE_WARNINGS', 2)
-    monkeypatch.setattr(external_program, '_SECONDS_BETWEEN_LOOKS', 0.1)
+@pytest.mark.parametrize('sign', ['output', 'file'])
+def test_program_with_signs_of_life_is_not_called_silent(tmp_path, program, output, monkeypatch, caplog, sign):
+    seconds = 0
+    signs = 4
+    monkeypatch.setattr(external_program, 'time', SimpleNamespace(monotonic=lambda: seconds, sleep=time.sleep))
+    code = f"""
+for number in range({signs}):
+    {"print('sign', number, flush=True)" if sign == 'output' else "save(f'sign {number}')"}
+    while not os.path.exists(f'../go on {{number}}'):
+        time.sleep(0.01)
+"""
 
-    run_program(program(f'for _ in range(60):\n    {sign}; time.sleep(0.05)'), tmp_path)
+    def is_there(number):
+        return f'sign {number}' in output() if sign == 'output' else any(tmp_path.rglob(f'sign {number}'))
 
+    def let_time_pass_after_each_sign():
+        nonlocal seconds
+        number = seconds // 400
+        if number < signs and is_there(number):
+            # Less than the 600 seconds after which a silent program is named
+            seconds += 400
+            (tmp_path / f'go on {number}').touch()
+        return False
+
+    run_program(program(code), tmp_path, is_skipped=let_time_pass_after_each_sign)
+
+    assert seconds == signs * 400
     assert 'still runs' not in caplog.text
 
 
@@ -430,34 +486,46 @@ def test_start_of_a_program_is_reported(tmp_path, program, caplog):
     assert 'Starting the external program' in caplog.text
 
 
-def test_programs_share_the_threads_of_the_pool(tmp_path, program):
-    code = """
-with open('../running', 'x'):
-    time.sleep(0.3)
-os.remove('../running')
-save('done')
-"""
-    command = program(code)
+def test_programs_share_the_threads_of_the_pool(tmp_path, program, monkeypatch):
+    command = program("save('done')")
+    threads = []
+    is_running = external_program._is_running
+
+    def remember_thread(process):
+        threads.append(threading.current_thread())
+        return is_running(process)
+
+    monkeypatch.setattr(external_program, '_is_running', remember_thread)
 
     async def run_two(thread_pool):
         return await asyncio.gather(*(run_and_list_files(command, tmp_path, thread_pool) for _ in range(2)))
 
-    with ThreadPoolExecutor(max_workers=1) as thread_pool:
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix='slot of a download') as thread_pool:
         assert asyncio.run(run_two(thread_pool)) == [['done'], ['done']]
+
+    (thread,) = set(threads)
+    assert thread.name.startswith('slot of a download')
 
 
 def test_cancelled_program_that_waits_for_a_thread_never_starts(tmp_path, program):
-    is_free = threading.Event()
+    is_free, has_asked_for_a_thread = threading.Event(), threading.Event()
+
+    class ThreadPool(ThreadPoolExecutor):
+        def submit(self, *args):
+            job = super().submit(*args)
+            has_asked_for_a_thread.set()
+            return job
 
     async def cancel_while_waiting(thread_pool):
-        thread_pool.submit(is_free.wait, 30)
+        thread_pool.submit(is_free.wait, LIMIT_SECONDS)
+        has_asked_for_a_thread.clear()
         waiting = asyncio.create_task(run_and_list_files(program(''), tmp_path, thread_pool))
-        await asyncio.sleep(0.1)
+        await wait_until_async(has_asked_for_a_thread.is_set)
         waiting.cancel()
         with pytest.raises(asyncio.CancelledError):
             await waiting
 
-    with ThreadPoolExecutor(max_workers=1) as thread_pool:
+    with ThreadPool(max_workers=1) as thread_pool:
         asyncio.run(asyncio.wait_for(cancel_while_waiting(thread_pool), 20))
         is_free.set()
 
@@ -600,7 +668,7 @@ def test_cancel_while_a_part_is_in_use_leaves_nothing(
 
 @pytest.mark.parametrize('ending', ['fails', 'skipped', 'cancelled'])
 def test_old_recording_keeps_its_name_if_the_new_one_does_not_arrive(
-    workdir, fake_moodle, program, recording_url, alive, ending
+    workdir, fake_moodle, program, recording_url, started, ending
 ):
     set_modules(fake_moodle, link_module(recording_url))
     config, opts = configure(workdir, fake_moodle, program("save('meeting.mp4')"))
@@ -610,7 +678,7 @@ def test_old_recording_keeps_its_name_if_the_new_one_does_not_arrive(
     changed_link['contents'][0]['timemodified'] += 100
     set_modules(fake_moodle, changed_link)
     program(
-        f"save('meeting.mp4', 'new'); save({str(alive)!r}); "
+        f"save('meeting.mp4', 'new'); save({str(started)!r}); "
         + ('sys.exit(1)' if ending == 'fails' else 'time.sleep(60)')
     )
 
@@ -619,7 +687,7 @@ def test_old_recording_keeps_its_name_if_the_new_one_does_not_arrive(
         changes = await MoodleService(config, opts).fetch_state(database)
         service = DownloadService(changes, config, opts, database)
         download = asyncio.create_task(service.real_run())
-        await asyncio.to_thread(wait_until, alive.exists)
+        await asyncio.to_thread(wait_until, started.exists)
         if ending == 'skipped':
             service.all_tasks[0].status.skip_requested = True
         if ending == 'cancelled':
@@ -960,18 +1028,18 @@ def test_program_that_deletes_its_folder_is_done(workdir, fake_moodle, program, 
     assert working_folders(workdir) == []
 
 
-def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording_url, alive):
+def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording_url, child):
     set_modules(fake_moodle, link_module(recording_url))
-    config, opts = configure(workdir, fake_moodle, program(START_CHILD.format(alive=str(alive)) + 'time.sleep(60)'))
+    config, opts = configure(workdir, fake_moodle, program(child.start_code + 'time.sleep(60)'))
     database = StateRecorder(config, opts)
     service = DownloadService(asyncio.run(MoodleService(config, opts).fetch_state(database)), config, opts, database)
     (task,) = service.all_tasks
     download = threading.Thread(target=service.run)
     download.start()
-    wait_until(alive.exists)
+    wait_until(child.has_started)
 
     task.status.skip_requested = True
-    download.join(30)
+    download.join(LIMIT_SECONDS)
 
     assert not download.is_alive()
     assert task.status.get_error_text() == 'Download skipped by user'
@@ -979,32 +1047,27 @@ def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording
     assert working_folders(workdir) == []
 
 
-def test_cancelled_run_stops_the_program_and_deletes_its_files(workdir, fake_moodle, program, recording_url, alive):
+def test_cancelled_run_stops_the_program_and_deletes_its_files(workdir, fake_moodle, program, recording_url, child):
     set_modules(fake_moodle, link_module(recording_url))
-    config, opts = configure(workdir, fake_moodle, program(START_CHILD.format(alive=str(alive)) + 'time.sleep(60)'))
+    ended_by_itself = workdir / 'ended by itself'
+    code = child.start_code + f'time.sleep({LIMIT_SECONDS}); save({str(ended_by_itself)!r})'
+    config, opts = configure(workdir, fake_moodle, program(code))
 
     async def cancel_while_the_program_runs():
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
         download = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
-        await asyncio.to_thread(wait_until, alive.exists)
+        await asyncio.to_thread(wait_until, child.has_started)
         # asyncio.run() cancels all other tasks too, as it does after Ctrl+C.
         download.cancel()
 
-    started = time.monotonic()
     asyncio.run(cancel_while_the_program_runs())
 
-    assert time.monotonic() - started < 50
+    child.assert_has_ended()
+    assert not ended_by_itself.exists()
     assert files_below(workdir) == []
     assert working_folders(workdir) == []
     assert changed_files(StateRecorder(config, opts).get_stored_files()) == []
-
-
-def wait_until(condition):
-    deadline = time.monotonic() + 30
-    while not condition():
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows does not start scripts directly')
