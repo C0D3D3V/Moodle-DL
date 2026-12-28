@@ -2,12 +2,33 @@
 
 The easiest way to configure Moodle-DL is [the GUI](gui.md) (`moodle-dl --gui`). On the command line almost everything can be changed with a wizard: run `moodle-dl -c` in the folder that holds the configuration file.
 
-This page lists the options by hand. It does not yet cover every key the code reads (for example `course_filter_mode`, `dont_download_course_ids`, and the ntfy and xmpp blocks).
+This page lists the options by hand. It does not yet cover every key the code reads (for example `course_filter_mode`, `dont_download_course_ids`, and the xmpp block).
 
 - To change the mail settings use `moodle-dl -cm`
 - To change the telegram settings use `moodle-dl -ct`
 - To generate a new token use `moodle-dl -nt`
 - To initiate the configuration use `moodle-dl -i`
+
+## Notifications
+
+These keys apply to all channels (Telegram, Discord, mail, ntfy and XMPP). In the GUI they are under **Settings** (language) and under
+**Notifications**, **Length**.
+
+| Key | Values | Default | What it does |
+|---|---|---|---|
+| `language` | `"system"`, `"en"`, `"de"` | `"system"` | The language of the GUI and of the notifications. Every other language gives English |
+| `system_language` | `"en"`, `"de"` | written by Moodle-DL | The language that the GUI or the wizard last used for `"system"`. Runs of cron or Docker do not know the language of your computer, so they use this one. Without it, they use the language of their environment, or else English |
+| `complete_lists_in_notifications` | `true`, `false` | `false` | With `false`, a long list ends with "and 12 more" and a run sends one message about new files. With `true`, every file is named, in as many messages as it takes |
+| `complete_texts_in_notifications` | `true`, `false` | `false` | With `false`, the text of a post, description or page is only sent if it is the only news, up to 1500 characters (ntfy 500). With `true`, these texts are always sent, and never cut |
+
+If you use Moodle-DL only on the command line and want German messages from cron, add `"language": "de"`. The log and the output on the
+command line are always in English.
+
+Each channel has the key `send_error_msg`: `true` also reports failed downloads and errors that stop a run. If the key is missing, Telegram, mail
+and XMPP report them, Discord and ntfy do not. The GUI and the wizard always write the key.
+
+Courses have the name that you gave them (`overwrite_name_with`). Names of courses, files and people also stand in the subject of a mail and in
+the preview on a locked phone.
 
 ## If config.json cannot be read
 
@@ -72,8 +93,17 @@ A complete `config.json` can look like this:
         "webhook_urls": [
             "https://discord.com/api/webhooks/CHANNEL/YOUR_TOKEN",
             "https://discord.com/api/webhooks/ANOTHER_CHANNEL/ANOTHER_TOKEN"
-        ]
+        ],
+        "send_error_msg": false
     },
+    "ntfy": {
+        "topic": "my-secret-topic",
+        "server": "https://ntfy.sh/",
+        "send_error_msg": false
+    },
+    "language": "system",
+    "complete_lists_in_notifications": false,
+    "complete_texts_in_notifications": false,
     "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID",
     "mail": {
         "sender": "yourmail@provider.de",
@@ -199,8 +229,17 @@ The following snippet provides the above config file with comments for each opti
         "webhook_urls": [
             "https://discord.com/api/webhooks/CHANNEL/YOUR_TOKEN",
             "https://discord.com/api/webhooks/ANOTHER_CHANNEL/ANOTHER_TOKEN"
-        ]
+        ],
+        "send_error_msg": false # can be true or false, default false. Determines whether to send error messages via Discord
     },
+    "ntfy": {
+        "topic": "my-secret-topic", # everybody who knows the topic can read the messages
+        "server": "https://ntfy.sh/", # empty for the default server
+        "send_error_msg": false # can be true or false, default false. Determines whether to send error messages via ntfy
+    },
+    "language": "system", # "system", "en" or "de", see Notifications above
+    "complete_lists_in_notifications": false, # can be true or false, default false, see Notifications above
+    "complete_texts_in_notifications": false, # can be true or false, default false, see Notifications above
     "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID", # optional, your own Sentry project that receives error reports. A report holds the error, the log lines before it and the name of your computer; the tokens and cookies that Moodle-DL knows are censored
     "mail": { # information needed to send emails
         "sender": "yourmail@provider.de",

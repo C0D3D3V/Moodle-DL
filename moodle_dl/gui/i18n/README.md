@@ -4,7 +4,8 @@ The PySide6 GUI is localized with Qt's translation system. User-facing strings
 are wrapped in `self.tr(...)` (inside `QObject` subclasses) or
 `QCoreApplication.translate(...)`. At startup `install_translators()` (see
 `__init__.py`) loads the catalog for the language selected on the Settings page
-(or the system locale).
+(or the system locale). The texts outside the GUI, for example of the notifications, have catalogs of their own, see
+docs/development.md section 6.
 
 ## Files
 
@@ -63,7 +64,9 @@ lrelease6 moodle_dl/gui/i18n/moodledl_de.ts
    ```
 2. Translate it with Qt Linguist.
 3. Run `python scripts/update_translations.py` to compile `moodledl_fr.qm`.
-4. Add `('fr', 'Français')` to `AVAILABLE_LANGUAGES` in `__init__.py`.
+4. Add `'fr': 'Français'` to `LANGUAGES` in `moodle_dl/language.py`, and create the catalog of the texts outside
+   the GUI: copy `moodle_dl/locale/de` to `moodle_dl/locale/fr`, set the
+   language and the plural forms in its header, translate it, and run `python scripts/core_translations.py --update`.
 
 From then on the pre-commit hook and the CI check cover the new language
 automatically (every `moodledl_*.ts` is picked up by glob).

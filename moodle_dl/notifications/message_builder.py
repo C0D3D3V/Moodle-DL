@@ -3,7 +3,7 @@
 import gettext
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from moodle_dl.failures import (
@@ -150,8 +150,10 @@ class MessageBuilder:
         hint = ''
         if any(change.state == State.DELETED for change in changes):
             hint = self._gettext('Moodle-DL does not delete your copies of deleted files.')
-        if len(changes) == 1:
-            return self._build_single_change(news[0], changes[0], room, hint)
+        only_change = _find_only_news(changes)
+        if only_change is not None:
+            attached = [change for change in changes if change is not only_change]
+            return self._build_single_change(news[0], only_change, attached, room, hint)
 
         shown_courses, hidden_courses = _first_ones(news, room.courses)
         is_one_course = len(news) == 1
@@ -167,7 +169,9 @@ class MessageBuilder:
             hint=hint,
         )
 
-    def _build_single_change(self, course: CourseNews, change: Change, room: Room, hint: str) -> Message:
+    def _build_single_change(
+        self, course: CourseNews, change: Change, attached: list[Change], room: Room, hint: str
+    ) -> Message:
         full_text = _clean(change.load_text())
         text = _cut_text(full_text, room.text_length)
         place = one_line(change.section, _PLACE_IN_LIST)
@@ -175,6 +179,9 @@ class MessageBuilder:
             place = self._gettext('{author} in {forum}').format(
                 author=one_line(change.author, _PERSON), forum=one_line(change.forum, _PLACE_IN_LIST)
             )
+        # The addresses of links are in the text.
+        files = [other for other in attached if not other.is_link or room.entries_in_few_courses is None]
+        shown, hidden = _first_ones(files, room.entries_in_few_courses)
         paragraph = ', '.join(part for part in (place, self._note_of(change)) if part)
         link = self._link_to_course(course)
         if change.post_address:
@@ -188,6 +195,13 @@ class MessageBuilder:
             text_note=self._gettext('The text goes on in the file {name}.').format(name=one_line(change.file_name))
             if text != full_text
             else '',
+            groups=[
+                Group(
+                    entries=[replace(self._entry_of(other, room), place='') for other in shown], more=self._more(hidden)
+                )
+            ]
+            if files
+            else [],
             link=link,
             hint=hint,
         )
@@ -419,6 +433,16 @@ def _file_name(name: str, max_length: int) -> str:
     if len(name) <= max_length or not dot or len(extension) > _LONGEST_EXTENSION:
         return one_line(name, max_length)
     return stem[: max_length - 3 - len(extension)] + '...' + extension
+
+
+def _find_only_news(changes: list[Change]) -> Change | None:
+    "A single change, or the only post or page if everything else hangs on it."
+    if len(changes) == 1:
+        return changes[0]
+    main_changes = [change for change in changes if change.is_post_or_page]
+    if len(main_changes) == 1 and all(change.origin == main_changes[0].origin for change in changes):
+        return main_changes[0]
+    return None
 
 
 def _cut_text(text: str, max_length: int | None) -> str:

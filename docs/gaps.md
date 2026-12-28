@@ -132,8 +132,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   (9.6 s in constructors for 150 links). One database commit per file costs about 5 s on ext4.
 
 ## G12. Distribution and languages
-- **Missing:** standalone builds that survive Python upgrades (#222); more GUI languages (#123, German
-  exists). **Human:** translations need native speakers; signing installers needs the maintainer.
+- **Missing:** standalone builds that survive Python upgrades (#222); more languages (#123, the GUI and the
+  notifications speak English and German), the command line speaks only English. **Human:** translations need native speakers; signing installers needs the maintainer.
 
 ## G13. Phones and server mode
 - **Missing:** a way to use Moodle-DL from a phone. Direction (T-000): first the archive in a synced

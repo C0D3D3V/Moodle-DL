@@ -38,6 +38,14 @@ class Change:
     path: str = ''
     has_text: bool = False
     is_html: bool = False
+    # Whether it is only an address in a text
+    is_link: bool = False
+    # The same for a post or page and for everything that hangs on it: pictures, attachments and links
+    origin: tuple = ()
+
+    @property
+    def is_post_or_page(self) -> bool:
+        return self.has_text and (bool(self.author) or self.is_html)
 
     @property
     def file_name(self) -> str:
@@ -99,6 +107,8 @@ def _describe_change(stored_file: File) -> Change:
         path=file.saved_to or '',
         has_text=has_text,
         is_html=file.content_type == 'html',
+        is_link=file.content_type == 'description-url',
+        origin=(file.module_id, file.content_filepath),
     )
 
 

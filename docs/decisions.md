@@ -4,6 +4,19 @@ Decisions that shape the code, newest first. Record a decision here when you cho
 alternatives that a later contributor might otherwise revisit. One entry: the decision, the reason, and
 what it rules out.
 
+## 2026-12-28: Notifications are short, in the language of the user, and have their words in one place
+
+The subject names the courses and the count. A run sends one message about new files, with "and 12 more" at the end of a long list, and
+the text of a post only if the post is the only news. Pictures, attachments and links of the post do not count as other news. Two options bring back
+complete lists and texts. Discord and ntfy report problems too, but channels that were set up before stay as they were. The maintainer chose
+the texts. This rules out own words in the formatter of a channel.
+
+Texts outside the GUI use gettext and not the Qt catalogs, because the core must work without Qt. Runs of cron do not know the language of
+the user, so the GUI and the wizard save the language they used in `config.json`. This is an exception to the rule that no run
+writes `config.json` by itself: the GUI writes it at its start, but only if the language changed.
+
+A message that Discord refuses is an error like in every other channel, so the changes stay pending.
+
 ## 2026-12-27: External programs run in a thread and in a folder of their own
 
 A program of `external_file_downloaders` starts in a new folder inside the target folder. After success its content
