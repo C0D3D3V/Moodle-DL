@@ -7,6 +7,7 @@ from collections.abc import Callable
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
+from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import get_nested, run_with_final_message
@@ -34,6 +35,7 @@ class MoodleMod(metaclass=ABCMeta):
         last_timestamps: dict[str, dict[int, int]],
         config: ConfigHelper,
         remembered_answers: RememberedAnswers,
+        saved_posts: SavedPosts,
         is_full_sync: bool = False,
     ):
         """
@@ -41,6 +43,7 @@ class MoodleMod(metaclass=ABCMeta):
                                 prevents downloading older content of a corse module
         @param is_full_sync: Read everything, also what a sync skips without a change
         @param remembered_answers: For functions that log a view, so that they are only called after a change
+        @param saved_posts: The posts of all forums in the archive
         """
 
         self.client = request_helper
@@ -49,6 +52,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.last_timestamps = last_timestamps
         self.config = config
         self.remembered_answers = remembered_answers
+        self.saved_posts = saved_posts
         self.is_full_sync = is_full_sync
 
     def is_switched_on(self) -> bool:

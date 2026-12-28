@@ -3,14 +3,10 @@ A full sync lists every saved post again. Its author, discussion or section can 
 comes before the comparison, which knows files only by their names.
 """
 
-import re
-
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.pluginfile import parse_pluginfile_url
+from moodle_dl.moodle.saved_posts import parse_post_id
 from moodle_dl.types import Course, File
-
-# The name of a saved post begins with "[<post id>]". Restricted file names have no brackets, some only the number.
-_ID_OF_SAVED_POST = re.compile(r'\[?([0-9]+)(?:[\]_]|$)')
 
 
 def use_places_of_saved_posts(courses: list[Course], database: StateRecorder) -> None:
@@ -49,6 +45,6 @@ def _key_of_post(file: File) -> tuple | None:
         return ('attachment', moodle_file.path) if moodle_file is not None else None
     # The placeholder that Moodle sends for a hidden post has no time, neither has the intro of the forum.
     if file.content_type == 'description' and file.content_timemodified != 0:
-        match = _ID_OF_SAVED_POST.match(file.content_filename)
-        return ('post', int(match[1])) if match is not None else None
+        post_id = parse_post_id(file.content_filename)
+        return ('post', post_id) if post_id is not None else None
     return None

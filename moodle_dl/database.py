@@ -710,6 +710,13 @@ class StateRecorder:
 
         return changed_courses
 
+    def get_all_saved_texts_of_forums(self) -> list[File]:
+        "@return: Also the entries that were deleted, replaced or moved"
+        with self._transaction() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute("SELECT * FROM files WHERE module_modname = 'forum' AND content_type = 'description';")
+            return [File.fromRow(row) for row in cursor.fetchall()]
+
     def get_last_timestamp_per_mod_module(self) -> dict[str, dict[int, int]]:
         """
         Returns a dict per mod of timestamps per course module id

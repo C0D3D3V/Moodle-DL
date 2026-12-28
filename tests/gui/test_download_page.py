@@ -22,6 +22,7 @@ from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.widgets.file_table import FILE_ROW_ROLE, FileTable  # noqa: E402
 from moodle_dl.gui.widgets.skip_bar import SkipBar  # noqa: E402
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker  # noqa: E402
+from moodle_dl.moodle.mods.forum import DISCUSSIONS_PER_PAGE  # noqa: E402
 from moodle_dl.types import Course, DownloadStatus, File, TaskState, TaskStatus  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_forum import Forum  # noqa: E402
@@ -616,7 +617,7 @@ def page_with_a_forum(qtbot, fake_moodle, workdir, extents, answer_about_a_full_
 def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(
     qtbot, fake_moodle, workdir, extents, answer_about_a_full_scan
 ):
-    forum = Forum(fake_moodle, posts=2)
+    forum = Forum(fake_moodle, posts=DISCUSSIONS_PER_PAGE)
     write_config(workdir, fake_moodle, download_forums=True)
     main_window = MainWindow(make_opts(workdir))
     qtbot.addWidget(main_window)
@@ -625,7 +626,7 @@ def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(
     qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
     page.start_btn.click()
     qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
-    # Older than what is saved, like a post that an older version missed.
+    # A post that an older version missed. It is on the second page of the list, where a normal scan does not look.
     forum.subjects[0], forum.modified[0] = 'Forgotten', 1
     for path in (forum.attachment(0), forum.picture(0)):
         fake_moodle.add_file(path, b'forgotten')
