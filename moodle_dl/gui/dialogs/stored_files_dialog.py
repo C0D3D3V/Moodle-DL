@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 from pathlib import Path
 
@@ -10,6 +11,12 @@ from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_o
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import show_full_text
+from moodle_dl.gui.dialogs.go_on_anyway import (
+    go_on_anyway_button,
+    make_folder_free,
+    reason_to_go_on_anyway,
+    text_for_a_leftover_of_somebody_else,
+)
 from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.later import call_later
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, current_theme, icon_size, scaled_font
@@ -67,6 +74,10 @@ class StoredFilesDialog(QDialog):
         layout.addWidget(text_label(explanation))
         self.status_label = Message()
         layout.addWidget(self.status_label)
+        self.go_on_btn = go_on_anyway_button()
+        self.go_on_btn.clicked.connect(self._on_go_on_anyway)
+        self.go_on_btn.hide()
+        layout.addWidget(self.go_on_btn, 0, Qt.AlignmentFlag.AlignLeft)
 
         tools = FlowRow()
         self.tick_all_btn = button('tick_all_files', self.tr('Tick all'))
@@ -145,6 +156,7 @@ class StoredFilesDialog(QDialog):
         self._is_sharing_width = False
 
     def _load_files(self) -> None:
+        self.go_on_btn.hide()
         self.tree.clear()
         self._show_ticks()
         self.refresh_btn.setEnabled(False)
@@ -222,6 +234,7 @@ class StoredFilesDialog(QDialog):
         files = self._ticked_files()
         if not files:
             return
+        self.go_on_btn.hide()
         session = Session(self.opts, self.config)
         try:
             # Nobody should answer a question and read afterwards that it does not work.
@@ -230,17 +243,29 @@ class StoredFilesDialog(QDialog):
                 return
             with run_lock(session):
                 self.do_action(files)
-        except RunLockedError:
-            self.status_label.show_text(
-                self.tr(
-                    'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was'
-                    ' changed.'
-                ),
-                'warning',
+        except RunLockedError as error:
+            text = self.tr(
+                'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.'
             )
+            if error.leftover is not None:
+                text += ' ' + reason_to_go_on_anyway()
+                self.go_on_btn.show()
+            self.status_label.show_text(text, 'warning')
             return
         except (OSError, sqlite3.Error) as error:
             self.status_label.show_text(describe_error(error), 'error')
             return
         self.files_changed.emit()
         self._load_files()
+
+    def _on_go_on_anyway(self) -> None:
+        # The button disappears, and the focus must not get lost.
+        self.action_btn.setFocus()
+        try:
+            if make_folder_free(self, Session(self.opts, self.config), self.tr('Cancel')):
+                self.status_label.clear()
+                self._on_action()
+        except OSError as error:
+            logging.error('The folder could not be made free: %s', describe_error(error))
+            self.go_on_btn.hide()
+            self.status_label.show_text(text_for_a_leftover_of_somebody_else(), 'warning')

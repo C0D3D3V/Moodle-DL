@@ -146,7 +146,8 @@ GUI holds it during a scan, during a download with its news, and while a dialog 
 list. If it is taken, the page waits and starts by itself. `download()` compares what the database knows with the end of the
 scan, and refuses an outdated plan (`OutdatedPlanError`), so that no file arrives twice. Limits:
 
-- A drive without locks: the file itself counts, and somebody has to delete it after a crash.
+- A drive without locks: the file itself counts. After a crash the window asks and removes it (`LeftoverFile`), but only the file it has asked about.
+  On the command line somebody has to delete it.
 - Locks reach only as far as the drive passes them on. A container in Docker Desktop and the system around it, or WSL and Windows,
   do not always see the locks of each other. Containers on the same Linux system do.
 - An older version of Moodle-DL refuses to run beside a newer one, but not the other way round, because it only creates the file.

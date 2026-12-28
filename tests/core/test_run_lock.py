@@ -89,8 +89,8 @@ def test_only_a_drive_without_locks_needs_somebody_who_deletes_the_file(session,
     with pytest.raises(RunLockedError) as without_locks:
         check_that_no_run_is_going_on(session)
 
-    assert normal.value.file_to_delete is None
-    assert without_locks.value.file_to_delete == workdir / 'running.lock'
+    assert normal.value.leftover is None
+    assert without_locks.value.leftover.path == workdir / 'running.lock'
 
 
 def test_a_plan_is_outdated_after_a_sync_that_brought_something(session, workdir):

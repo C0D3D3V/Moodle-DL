@@ -231,7 +231,7 @@ class FetchWorker(AsyncWorker):
     """Fetches current Moodle state and emits changed courses for preview."""
 
     fetch_finished = Signal(list, object)  # emits (changed_courses, plan)
-    # Another run works with the folder, so nothing was done. Emits RunLockedError.file_to_delete.
+    # Another run works with the folder, so nothing was done. Emits RunLockedError.leftover.
     folder_is_busy = Signal(object)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
@@ -247,7 +247,7 @@ class FetchWorker(AsyncWorker):
                 logging.info('Checking for changes...')
                 plan = await plan_sync(session, self.control, keep_always_skipped=True)
         except RunLockedError as e:
-            self.folder_is_busy.emit(e.file_to_delete)
+            self.folder_is_busy.emit(e.leftover)
         except RunStoppedError:
             logging.debug('The scan was stopped')
         else:
@@ -265,7 +265,7 @@ class DownloadWorker(AsyncWorker):
     download_finished = Signal(list)  # emits list of failed task descriptions
     # Also if they could not be sent
     notify_finished = Signal()
-    # In both cases nothing was done. The first one emits RunLockedError.file_to_delete.
+    # In both cases nothing was done. The first one emits RunLockedError.leftover.
     folder_is_busy = Signal(object)
     plan_outdated = Signal()
 
@@ -288,7 +288,7 @@ class DownloadWorker(AsyncWorker):
                 if not self._was_left:
                     self._send_news(failed_tasks)
         except RunLockedError as e:
-            self.folder_is_busy.emit(e.file_to_delete)
+            self.folder_is_busy.emit(e.leftover)
         except OutdatedPlanError:
             self.plan_outdated.emit()
         except (ConnectionError, ValueError, RuntimeError) as e:

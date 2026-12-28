@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from moodle_dl.core.session import Session
-from moodle_dl.file_lock import FileLock
+from moodle_dl.file_lock import FileLock, LeftoverFile
 
 _SECONDS_BETWEEN_TRIES = 1
 
@@ -17,10 +17,13 @@ _SECONDS_BETWEEN_TRIES = 1
 class RunLockedError(Exception):
     "Another run is going on, in this program or in another one."
 
-    def __init__(self, path: Path, ends_by_itself: bool):
+    def __init__(self, path: Path, leftover: LeftoverFile | None):
+        """
+        @param leftover: None if the lock ends with the other run. Otherwise its file can be left over from a crash. If
+            the user is sure that nobody works any more, leftover.remove() makes the folder free.
+        """
         super().__init__(f'A downloader is already running. Delete {path} if you think this is wrong.')
-        # After a crash, if the drive knows no locks. None if the lock ends with the process, as on nearly every drive.
-        self.file_to_delete = None if ends_by_itself else path
+        self.leftover = leftover
 
 
 @contextlib.contextmanager
@@ -28,7 +31,7 @@ def run_lock(session: Session) -> Iterator[None]:
     "@raise RunLockedError: At once, it does not wait"
     lock = FileLock(Path(session.config.get_misc_files_path()) / 'running.lock')
     if not lock.try_acquire():
-        raise RunLockedError(lock.path, ends_by_itself=lock.drive_knows_locks)
+        raise RunLockedError(lock.path, lock.leftover)
     try:
         yield
     finally:

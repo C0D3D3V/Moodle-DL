@@ -84,7 +84,7 @@ def test_a_file_that_is_deleted_in_that_moment_does_not_block(path, monkeypatch)
     monkeypatch.setattr(lock, '_open_existing', delete_and_open)
 
     assert lock.try_acquire()
-    assert lock.drive_knows_locks
+    assert lock.leftover is None
 
 
 def test_a_file_that_an_older_version_left_behind_does_not_block(path):
@@ -110,6 +110,76 @@ def test_without_locks_of_the_drive_the_file_counts(path, drive_without_locks):
     path.touch()
     assert not second.try_acquire()
     assert path.exists()
+
+
+def test_a_leftover_is_only_offered_where_it_blocks_for_ever(path, request):
+    holder, lock = FileLock(path), FileLock(path)
+    assert holder.try_acquire()
+    assert not lock.try_acquire()
+    leftover_on_a_normal_drive = lock.leftover
+    holder.release()
+
+    request.getfixturevalue('drive_without_locks')
+    path.touch()
+    assert not lock.try_acquire()
+    assert lock.leftover.remove()
+
+    assert leftover_on_a_normal_drive is None
+    assert list(path.parent.iterdir()) == []
+    assert lock.try_acquire()
+    assert lock.leftover is None
+    lock.release()
+    assert not path.exists()
+
+
+@pytest.fixture
+def leftover(path, drive_without_locks):
+    path.touch()
+    lock = FileLock(path)
+    assert not lock.try_acquire()
+    return lock.leftover
+
+
+def put_a_new_file_there(path):
+    # Before the old one is gone, so that both have different numbers
+    new = path.with_name('new')
+    new.write_text('new', encoding='utf-8')
+    os.replace(new, path)
+
+
+def test_a_new_file_in_place_of_the_leftover_stays(path, leftover):
+    put_a_new_file_there(path)
+
+    assert not leftover.remove()
+
+    assert path.read_text(encoding='utf-8') == 'new'
+
+
+def test_a_leftover_that_is_gone_already_is_no_error(path, leftover):
+    path.unlink()
+
+    assert leftover.remove()
+
+
+def test_only_one_of_many_windows_goes_on_after_they_remove_the_leftover(path, leftover):
+    together = threading.Barrier(8)
+    winners = []
+
+    def remove_and_work():
+        lock = FileLock(path)
+        together.wait(LIMIT_SECONDS)
+        leftover.remove()
+        if lock.try_acquire():
+            winners.append(lock)
+
+    threads = [threading.Thread(target=remove_and_work) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(LIMIT_SECONDS)
+
+    assert len(winners) == 1
+    assert [file.name for file in path.parent.iterdir()] == [path.name]
 
 
 def test_a_file_that_the_last_holder_deletes_in_that_moment_is_not_locked(path, monkeypatch):

@@ -586,10 +586,6 @@
         <translation>Der Download startet von selbst, sobald es dort fertig ist und wenn deine Liste dann noch stimmt. Dauert es lange? Dann suche ein zweites Fenster von Moodle-DL oder ein offenes Terminal und beende es dort.</translation>
     </message>
     <message>
-        <source>If you are sure that Moodle-DL runs nowhere any more, delete the file {}.</source>
-        <translation>Wenn Moodle-DL sicher nirgends mehr läuft, lösche die Datei {}.</translation>
-    </message>
-    <message>
         <source>Moodle-DL is also running somewhere else</source>
         <translation>Moodle-DL läuft gerade auch woanders</translation>
     </message>
@@ -648,6 +644,10 @@
     <message>
         <source>Space ticks a file that you want to skip, {} ticks all. Shift+Tab leads to the buttons for the ticked files.</source>
         <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, {} alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
+    </message>
+    <message>
+        <source>Keep waiting</source>
+        <translation>Weiter warten</translation>
     </message>
     <message>
         <source>1 file could not be downloaded</source>
@@ -838,6 +838,33 @@
     <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
+    <name>GoOnAnyway</name>
+    <message>
+        <source>Was Moodle-DL or the computer stopped suddenly before? Then it may only look as if it was still running.</source>
+        <translation>Wurde Moodle-DL oder der Computer vorher plötzlich beendet? Dann sieht es vielleicht nur so aus, als ob es noch läuft.</translation>
+    </message>
+    <message>
+        <source>Go on anyway...</source>
+        <translation>Trotzdem weitermachen...</translation>
+    </message>
+    <message>
+        <source>Go on anyway?</source>
+        <translation>Trotzdem weitermachen?</translation>
+    </message>
+    <message>
+        <source>Look first whether Moodle-DL is still open in another window, in a terminal or on another computer that uses this folder. If it still works there, files can be saved twice.</source>
+        <translation>Sieh zuerst nach, ob Moodle-DL noch in einem anderen Fenster, in einem Terminal oder auf einem anderen Computer mit diesem Ordner offen ist. Wenn es dort noch arbeitet, können Dateien doppelt gespeichert werden.</translation>
+    </message>
+    <message>
+        <source>Go on</source>
+        <translation>Weitermachen</translation>
+    </message>
+    <message>
+        <source>Moodle-DL may not go on here: another user of this computer or drive has started it. Ask this person to end it.</source>
+        <translation>Moodle-DL darf hier nicht weitermachen: Jemand anderes an diesem Computer oder Laufwerk hat es gestartet. Bitte diese Person, es zu beenden.</translation>
     </message>
 </context>
 <context>
@@ -1683,6 +1710,10 @@ auf deinem Computer</translation>
     <message>
         <source>Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.</source>
         <translation>Moodle-DL arbeitet gerade in diesem Ordner. Versuche es noch einmal, wenn es fertig ist. Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
     </message>
 </context>
 <context>

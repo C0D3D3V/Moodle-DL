@@ -12,13 +12,15 @@ from PySide6.QtWidgets import QMenu  # noqa: E402
 
 from moodle_dl import file_lock  # noqa: E402
 from moodle_dl.core import run_lock as run_lock_module  # noqa: E402
-from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on  # noqa: E402
+from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on, run_lock  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
+from moodle_dl.file_lock import LeftoverFile  # noqa: E402
+from moodle_dl.gui.dialogs import confirm as confirm_module  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
-from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
+from moodle_dl.gui.workers import AsyncWorker, FetchWorker  # noqa: E402
 from tests.conftest import changed_files, run_cli  # noqa: E402
 from tests.fake_moodle import resource_module  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
@@ -328,18 +330,140 @@ def test_a_failed_notification_does_not_hold_up_the_page(page, qtbot, monkeypatc
     assert page.panel.headline.text() == 'All files are downloaded'
 
 
-def test_without_locks_of_the_drive_the_window_names_the_file_to_delete(page, qtbot, workdir, monkeypatch):
+@pytest.fixture
+def leftover(workdir, monkeypatch):
+    "The mark of a run that crashed, on a drive without locks"
     monkeypatch.setattr(file_lock, '_try_to_lock', lambda _descriptor: file_lock._Result.NOT_SUPPORTED)
-    lock_file = workdir / 'running.lock'
-    lock_file.touch()
+    path = workdir / 'running.lock'
+    path.touch()
+    return path
 
-    page.scan_btn.click()
-    details = page.panel.details.text()
-    shot(page.window(), 'download-waiting-without-locks')
-    lock_file.unlink()
+
+@pytest.fixture
+def answer(monkeypatch):
+    "Answers the question whether to go on. The test sets what happens while it is open."
+    questions = []
+
+    def ask(_parent, _title, _text, action, keep, withdrawn_by=None, **_):
+        questions.append((action, keep))
+        return ask.while_it_is_open()
+
+    ask.while_it_is_open = lambda: True
+    ask.questions = questions
+    monkeypatch.setattr('moodle_dl.gui.dialogs.go_on_anyway.confirm', ask)
+    return ask
+
+
+def start_and_wait(page, work: str) -> None:
+    (page.scan_btn if work == 'scan' else page.start_btn).click()
+    assert page.panel.headline.text() == WAITING
+
+
+def wait_until_it_was_done(qtbot, page, work: str) -> None:
+    if work == 'scan':
+        wait_for(qtbot, page, '2 files to download')
+    else:
+        wait_for_the_end(qtbot, page)
+
+
+@pytest.mark.parametrize('work', ['scan', 'download'])
+def test_after_a_crash_on_a_drive_without_locks_the_user_can_go_on(page, qtbot, workdir, leftover, answer, work):
+    start_and_wait(page, work)
+    details, shown_buttons = page.panel.details.text(), buttons(page)
+    shot(page.window(), f'download-waiting-without-locks-{work}')
+
+    page.go_on_btn.click()
+    wait_until_it_was_done(qtbot, page, work)
+
+    assert details.endswith('Then it may only look as if it was still running.')
+    assert 'running.lock' not in details
+    assert shown_buttons == {'Go on anyway...', 'Stop waiting'}
+    assert answer.questions == [('Go on', 'Keep waiting')]
+    assert len(files(workdir)) == (0 if work == 'scan' else 2)
+    qtbot.waitUntil(lambda: not leftover.exists(), timeout=WAIT_MS)
+
+
+def test_the_window_waits_on_if_the_user_is_not_sure(page, leftover, answer):
+    answer.while_it_is_open = lambda: False
+    start_and_wait(page, 'scan')
+
+    page.go_on_btn.click()
+    let_qt_finish()
+
+    assert page.panel.headline.text() == WAITING
+    assert buttons(page) == {'Go on anyway...', 'Stop waiting'}
+    assert leftover.exists()
+
+
+def test_a_mark_that_another_run_made_during_the_question_stays(page, leftover, answer):
+    def another_run_begins():
+        new = leftover.with_name('new')
+        new.write_text('new', encoding='utf-8')
+        new.replace(leftover)
+        return True
+
+    answer.while_it_is_open = another_run_begins
+    start_and_wait(page, 'scan')
+
+    page.go_on_btn.click()
+    let_qt_finish()
+
+    assert leftover.read_text(encoding='utf-8') == 'new'
+    assert page.panel.headline.text() == WAITING
+
+
+def test_a_wait_that_ends_during_the_question_starts_the_work_once(page, qtbot, leftover, answer, monkeypatch):
+    scans = []
+    start = FetchWorker.start
+    monkeypatch.setattr(FetchWorker, 'start', lambda worker: (scans.append(worker), start(worker)))
+
+    def the_other_run_ends():
+        leftover.unlink()
+        wait_for(qtbot, page, '2 files to download')
+        return True
+
+    answer.while_it_is_open = the_other_run_ends
+    start_and_wait(page, 'scan')
+
+    page.go_on_btn.click()
+    let_qt_finish()
+
+    assert len(scans) == 1
+    assert page.panel.headline.text() == '2 files to download'
+
+
+def test_the_question_closes_when_the_wait_ends(page, qtbot, leftover, monkeypatch):
+    answers = []
+    run_dialog = confirm_module.run_dialog
+
+    def let_the_other_run_end_and_show(dialog):
+        leftover.unlink()
+        answers.append(run_dialog(dialog))
+        return answers[-1]
+
+    monkeypatch.setattr(confirm_module, 'run_dialog', let_the_other_run_end_and_show)
+    start_and_wait(page, 'scan')
+
+    page.go_on_btn.click()
     wait_for(qtbot, page, '2 files to download')
 
-    assert details.endswith(f'If you are sure that Moodle-DL runs nowhere any more, delete the file {lock_file}.')
+    assert answers == [False]
+
+
+@pytest.mark.parametrize('work', ['scan', 'download'])
+def test_a_mark_that_can_not_be_removed_is_explained(page, leftover, answer, monkeypatch, work):
+    def refuse(_leftover):
+        raise PermissionError(13, 'Permission denied')
+
+    monkeypatch.setattr(file_lock.LeftoverFile, 'remove', refuse)
+    start_and_wait(page, work)
+
+    page.go_on_btn.click()
+    let_qt_finish()
+
+    assert page.panel.details.text().endswith('Ask this person to end it.')
+    assert buttons(page) == {'Stop waiting'}
+    assert leftover.exists()
 
 
 @pytest.mark.parametrize('work', ['scan', 'download'])
@@ -442,6 +566,41 @@ def test_a_deletion_works_again_after_the_other_run(dialog, page, qtbot, other_r
     assert dialog.tree.topLevelItemCount() == 0
 
 
+@pytest.mark.parametrize('is_sure', [True, False])
+def test_a_dialog_can_go_on_after_a_crash_and_still_asks_its_question(
+    dialog, page, qtbot, workdir, leftover, answer, monkeypatch, is_sure
+):
+    answer.while_it_is_open = lambda: is_sure
+    questions = []
+    monkeypatch.setattr(f'{type(dialog).__module__}.confirm', lambda *_, **__: bool(questions.append(True)))
+    before = files(workdir), entries(page)
+
+    dialog.action_btn.click()
+    text, is_offered = dialog.status_label.text(), dialog.go_on_btn.isVisible()
+    shot(dialog, 'dialog-without-locks')
+    dialog.go_on_btn.click()
+
+    assert text.startswith(WORKING)
+    assert text.endswith('Then it may only look as if it was still running.')
+    assert is_offered
+    assert answer.questions == [('Go on', 'Cancel')]
+    assert len(questions) == is_sure
+    assert (files(workdir), entries(page)) == before
+    assert leftover.exists() is not is_sure
+    assert dialog.go_on_btn.isVisible() is not is_sure
+    assert len(dialog._ticked_files()) == 1
+
+
+def test_a_dialog_does_not_offer_to_go_on_beside_a_run_of_its_own_window(dialog, page, leftover):
+    leftover.unlink()
+
+    with run_lock(Session(page.opts, page.config)):
+        dialog.action_btn.click()
+
+    assert dialog.status_label.text() == WORKING
+    assert not dialog.go_on_btn.isVisible()
+
+
 def test_an_error_of_a_deletion_is_shown(dialog, workdir, monkeypatch):
     def fail(*_):
         raise PermissionError(13, 'Permission denied')
@@ -481,12 +640,14 @@ def test_the_longest_texts_fit_into_a_small_window(german, large_font, window_wi
     page = window.download_page
     page._phase = Phase.WAITING_TO_SCAN if state == '_wait_to_scan' else Phase.WAITING_TO_DOWNLOAD
 
-    page._show_waiting(str(workdir / 'running.lock'))
+    page._show_waiting(LeftoverFile(workdir / 'running.lock', (1, 1)))
     let_qt_finish()
     shot(window, f'download{state}_german_large')
 
     assert page.stop_waiting_btn.text() == 'Nicht mehr warten'
-    assert not page.stop_waiting_btn.visibleRegion().isEmpty()
+    assert page.go_on_btn.text() == 'Trotzdem weitermachen...'
+    assert not page.go_on_btn.visibleRegion().isEmpty()
+    assert page.stop_waiting_btn.isVisibleTo(window)
     assert horizontal_scroll_of(page) == 0
 
 

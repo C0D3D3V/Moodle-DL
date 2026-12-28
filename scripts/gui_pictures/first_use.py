@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import unittest.mock
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -11,10 +12,12 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
 from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
-from moodle_dl.core.run_lock import run_lock
+from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
+from moodle_dl.file_lock import LeftoverFile
 from moodle_dl.gui import gui_settings
+from moodle_dl.gui.dialogs import go_on_anyway
 from moodle_dl.gui.i18n import install_translators, size_text
 from moodle_dl.gui.main_window import MainWindow
 from moodle_dl.gui.pages.download_page import Phase
@@ -321,6 +324,13 @@ class _FirstUse:
             self._wait_until_no_scan_runs()
             self.page.scan_btn.click()
             self.camera.take(self.window, 'waiting-to-scan')
+            # As if the drive knew no locks
+            leftover = LeftoverFile(Path(self.opts.path) / 'running.lock', (0, 0))
+            self.page._show_waiting(leftover)
+            self.camera.take(self.window, 'waiting-without-locks')
+            busy = RunLockedError(leftover.path, leftover)
+            with unittest.mock.patch.object(go_on_anyway, 'check_that_no_run_is_going_on', side_effect=busy):
+                self.camera.take_dialog(self.page.go_on_btn.click, 'go-on-anyway')
         # The file that Moodle refuses, and the one that is always skipped
         self._wait_for_found_files(2)
         config = self.window.config

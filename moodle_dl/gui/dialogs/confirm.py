@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, SignalInstance
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from moodle_dl.gui.dialogs import run_dialog
@@ -52,16 +52,26 @@ class _MessageDialog(QDialog):
 
 
 def confirm(
-    parent: QWidget, title: str, text: str, action: str, keep: str, icon: str = '', is_dangerous: bool = False
+    parent: QWidget,
+    title: str,
+    text: str,
+    action: str,
+    keep: str,
+    icon: str = '',
+    is_dangerous: bool = False,
+    withdrawn_by: SignalInstance | None = None,
 ) -> bool:
     """
     The buttons say what they do. `keep` changes nothing and is the default, also for Escape.
 
     `icon` is the one of the action. A dangerous action has it only on its button, because the question warns.
+    `withdrawn_by` closes the question like Escape.
     """
     question_icon, color_role = ('triangle-alert', 'warning') if is_dangerous else (icon or 'info', 'info')
     dialog = _MessageDialog(parent, title, text, '', question_icon, color_role)
     dialog.add_button('keep', keep, '', True, dialog.reject)
+    if withdrawn_by is not None:
+        withdrawn_by.connect(dialog.reject)
     dialog.add_button('do_it', action, 'danger' if is_dangerous else 'primary', False, dialog.accept, icon)
     return run_dialog(dialog)
 
