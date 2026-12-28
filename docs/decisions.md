@@ -28,18 +28,20 @@ The text of a message is read from the saved file. Descriptions are saved as Mar
 marker, a link or an escape is only removed where it has the exact form that html2text writes, and everything unclear stays: asterisks around a
 few letters are better than a formula that is wrong. This rules out general patterns for Markdown.
 
-## 2026-12-28: Entries say which id of their activity they have
+## 2026-12-28: Old entries keep the wrong id of their activity
 
-An activity that Moodle does not list on the course page was stored with its instance id, which can also be the course
-module id of another activity. Everything uses the course module id now. An entry is corrected as soon as Moodle names both ids, and
-only if course, type and instance id match one activity. Until then it stays as it is.
+An activity that Moodle does not list on the course page was stored with its instance id, which can also be the course module id of
+another activity. New entries have the course module id. Old ones stay as they are, and never match a listed file by their number. The
+section id tells which id an entry has: -1 means instance id, -3 course module id. A move by the address of the file is still found.
 
-The section id of such an entry is a number of Moodle-DL: -1 means instance id, -3 course module id. So no entry is
-corrected twice, although the new id can be the old id of another forum, and it does no harm if an older version runs in between.
-That version saves the texts of these activities that Moodle lists in each run, such as the intro, a second time.
+In the first sync after the update, texts and generated pages of these activities (an intro, the text of a page) are saved a second time, as
+`Page intro_01.md`, and reported as new. Attachments are not downloaded again. Posts of forums are neither read nor saved again, because the forum looks
+up its entries under both ids. After that, nothing is reported again. An old entry that nothing matches is not reported as deleted,
+because Moodle most likely still has the file. So a real deletion of such a file is not reported either.
 
-This rules out a new schema version for the correction: a migration does not know the ids, and Moodle does not name those of activities
-that are hidden at that time. It also rules out -1 as the section id of new entries.
+The other option was to correct the entries as soon as Moodle names both ids. It would save these few copies, but it needs a translation of the
+database, the notes and the skip entries for a rare case. If an older version ran in between, two entries of the same text got the same id, and each
+change of the text doubled them. The maintainer decided against it. An older version after the update is very unlikely and gets no code.
 
 ## 2026-12-28: A normal sync compares each listed forum discussion with the archive
 

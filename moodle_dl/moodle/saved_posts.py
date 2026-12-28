@@ -52,8 +52,8 @@ class SavedPosts:
 
     def get_time_of_last_reading(self, module_id: int, forum_id: int) -> int:
         """
-        @param forum_id: The instance id, which entries can have instead of the course module id
         Unlike MoodleMod.get_last_timestamp(), it is never the future start of a scheduled discussion.
+        @param forum_id: The instance id, which entries can have instead of the course module id
         @return: Unix seconds. A sync that saved something has read the list of discussions at about this time or later.
         """
         return _get_time_of_forum(self._time_of_last_reading, module_id, forum_id)

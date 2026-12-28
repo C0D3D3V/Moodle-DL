@@ -248,8 +248,23 @@ def test_other_types_of_an_old_archive_save_only_their_texts_again_and_only_once
         (modname, 'notes.pdf', False, True, False) for modname, name, *_ in changes if name == 'notes.pdf'
     ]
     assert fake_moodle.downloads == []
+    copies = sorted(workdir.rglob('* intro_01.md'))
+    assert len(copies) == 8
     assert len(names(workdir)) == len(files_before) + 8
     assert_nothing_happens(fake_moodle, configured)
+
+    for copy in copies:
+        first = copy.with_name(copy.name.replace('_01', ''))
+        assert first.read_bytes() == copy.read_bytes()
+        first.unlink()
+    assert_nothing_happens(fake_moodle, configured)
+    assert names(workdir).count('Page intro.md') == 0
+    fake_moodle.ws['mod_page_get_pages_by_courses']['pages'][0]['intro'] = 'changed'
+    assert changes_of(configured) == [('page', 'Page intro', True, False, False)]
+    assert [name for name in names(workdir) if name.startswith('Page intro')] == [
+        'Page intro.md',
+        'Page intro_01_old.md',
+    ]
 
 
 def make_page(site, instance_id, module_id, content):
