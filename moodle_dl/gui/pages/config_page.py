@@ -19,6 +19,7 @@ from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_S
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.course_row import CourseRow
 from moodle_dl.gui.widgets.empty_state import EmptyState
+from moodle_dl.gui.widgets.expired_login import ExpiredLoginMessage
 from moodle_dl.gui.widgets.ffmpeg_hint import FfmpegHint
 from moodle_dl.gui.widgets.forms import (
     ChoiceGroup,
@@ -73,6 +74,8 @@ class ConfigPage(QWidget):
         self.fetch_btn.clicked.connect(self._on_fetch_courses)
         header.addWidget(self.fetch_btn)
         layout.addLayout(header)
+        self.expired_login_message = ExpiredLoginMessage()
+        layout.addWidget(self.expired_login_message)
 
         self.tabs = QTabWidget()
         self.tabs.tabBar().setObjectName('courses_or_options')
@@ -338,6 +341,7 @@ class ConfigPage(QWidget):
     def _on_fetch_courses(self) -> None:
         """Fetch the course list from Moodle."""
         self.fetch_btn.setEnabled(False)
+        self.expired_login_message.clear()
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         if self._course_rows:
             self.courses_status.show_text(self.tr('Your courses are loading...'), 'info')
@@ -346,7 +350,11 @@ class ConfigPage(QWidget):
 
         self._workers.start(
             FetchCoursesWorker(self.config, self.opts),
-            {'courses_fetched': self._on_courses_fetched, 'error_occurred': self._on_fetch_error},
+            {
+                'courses_fetched': self._on_courses_fetched,
+                'login_expired': self._on_login_expired,
+                'error_occurred': self._on_fetch_error,
+            },
         )
 
     def _on_courses_fetched(self, courses: list) -> None:
@@ -434,6 +442,17 @@ class ConfigPage(QWidget):
             self._show_no_courses('circle-alert', 'error', title, f'{advice}\n{error_msg}')
         logging.error('Failed to fetch courses: %s', error_msg)
 
+    def _on_login_expired(self) -> None:
+        self.fetch_btn.setEnabled(True)
+        self.unsetCursor()
+        self.courses_status.clear()
+        if not self._course_rows:
+            self._show_no_courses('circle-alert', 'error', self.tr('Your courses could not be loaded'), '')
+            # Only the new login is the next step.
+            self.fetch_again_btn.hide()
+            self.fetch_btn.show()
+        self.expired_login_message.show_before_a_scan()
+
     def _on_filter_changed(self, text: str) -> None:
         """Filter course checkboxes by search text."""
         needle = text.strip().lower()
@@ -474,6 +493,7 @@ class ConfigPage(QWidget):
         self.fetch_btn.setEnabled(True)
         self.unsetCursor()
         self.courses_status.clear()
+        self.expired_login_message.clear()
         self._remove_courses()
         self.course_filter_input.clear()
         self._can_choose_courses(False)

@@ -169,6 +169,8 @@ work either, tell your teacher. Hold the mouse over the word **Failed** to read 
 
 If the scan itself does not work, check your internet connection. If it keeps happening, log out and log in again.
 
+If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
+
 ### Full scan
 
 You need this rarely: once after an update of Moodle-DL, or if a forum post or a date is missing. **Full scan...** at the top right explains what it does and asks before

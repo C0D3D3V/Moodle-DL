@@ -18,10 +18,11 @@ from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import SiteCheck, check_site
 from moodle_dl.core.skipping import always_skip, skip_this_time, stop_skipping
-from moodle_dl.core.sync import SyncPlan, download, plan_sync
+from moodle_dl.core.sync import SyncPlan, download, plan_sync, report_failed_run
 from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.core.web_login import start_web_login
 from moodle_dl.error_text import describe_error_with_type
+from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.notifications import get_all_notify_services
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from moodle_dl.types import Course, File
@@ -115,7 +116,11 @@ class Core(InThisProcess):
 
     def sync(self, *flags: str) -> None:
         opts, loaded_config = self._opts_and_config(*flags)
-        run_sync(Session(opts, loaded_config), RunControl(), get_all_notify_services(loaded_config))
+        services = get_all_notify_services(loaded_config)
+        try:
+            run_sync(Session(opts, loaded_config), RunControl(), services)
+        except ExpiredLoginError as error:
+            report_failed_run(services, error)
 
     def _scan(self) -> tuple[Session, SyncPlan]:
         session = Session(*self._opts_and_config())
@@ -179,7 +184,8 @@ class CommandLine(Way):
 
     def sync(self, *flags: str) -> None:
         result = self._run(*flags, prepare=self._redirect_telegram)
-        assert result.returncode == 0, result.stdout + result.stderr
+        output = result.stdout + result.stderr
+        assert result.returncode == int('Your login has expired.' in output), output
 
     def _log_in(self, *args: str, prepare: str = '') -> Login:
         result = self._run('--new-token', *args, prepare=prepare)

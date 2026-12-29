@@ -97,6 +97,11 @@ class FakeMoodle:
     web_login: FakeWebLogin = field(init=False)
     # Of web services. A test can add the token of somebody else and change `user_id`.
     accepted_tokens: set[str] = field(default_factory=lambda: {TOKEN})
+    # What a login gives. After an expiry it is another one, like in Moodle.
+    token: str = TOKEN
+    # The token expires right before this function or this file (the end of its path) is answered.
+    expires_before: str = ''
+    _expired_tokens: set[str] = field(default_factory=set)
 
     def __post_init__(self):
         self.ws.update(EMPTY_MOD_LISTINGS)
@@ -186,19 +191,38 @@ class FakeMoodle:
             return file_error('filenotfound', 'Sorry, the requested file could not be found', status=404)
         return Response('Not found', status=404)
 
+    def expire_login(self) -> None:
+        "Like Moodle 4.5 and 5.3, the site says so once, and then it does not know the token any more."
+        self._expired_tokens |= self.accepted_tokens
+        self.accepted_tokens.clear()
+        self.token += 'n'
+        self.web_login.token = self.token
+
+    def _refuse(self, token: str | None, request: str, error: Callable[[str, str], Any]) -> Any:
+        if self.expires_before and request.endswith(self.expires_before):
+            self.expires_before = ''
+            self.expire_login()
+        if token in self.accepted_tokens:
+            return None
+        if token in self._expired_tokens:
+            self._expired_tokens.remove(token)
+            return error('accessexception', 'Access control exception (Invalid token - token expired)')
+        return error('invalidtoken', 'Invalid token - token not found')
+
     def _handle_login(self, request: Request) -> Response:
         form = request.form.to_dict()
         if form.get('username') == self.username and form.get('password') == self.password:
-            return self._json({'token': TOKEN, 'privatetoken': PRIVATE_TOKEN})
+            self.accepted_tokens.add(self.token)
+            return self._json({'token': self.token, 'privatetoken': PRIVATE_TOKEN})
         return self._json({'error': 'Invalid login, please try again', 'errorcode': 'invalidlogin'})
 
     def _handle_ws(self, request: Request) -> Response:
         form = request.form.to_dict()
         form.setdefault('wsfunction', request.args.get('wsfunction', ''))
         self.calls.append(form)
-        if form.get('wstoken') not in self.accepted_tokens:
-            return self._json(moodle_error('invalidtoken', 'Invalid token - token not found'))
         function = form['wsfunction']
+        if refusal := self._refuse(form.get('wstoken'), function, moodle_error):
+            return self._json(refusal)
         if function not in self.ws:
             return self._json(
                 moodle_error(
@@ -213,8 +237,8 @@ class FakeMoodle:
     def _handle_file(self, request: Request) -> Response:
         if 'token' not in request.args:
             return file_error('missingparam', 'A required parameter (token) was missing')
-        if request.args['token'] != TOKEN:
-            return file_error('invalidtoken', 'Invalid token - token not found')
+        if refusal := self._refuse(request.args['token'], request.path, file_error):
+            return refusal
         self.downloads.append(request.path)
         fake_file = self.files[request.path]
         response = Response(fake_file.content, status=200, content_type=fake_file.content_type)

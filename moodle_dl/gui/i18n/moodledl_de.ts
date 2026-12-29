@@ -928,6 +928,21 @@
     </message>
 </context>
 <context>
+    <name>ExpiredLoginMessage</name>
+    <message>
+        <source>Log in again</source>
+        <translation>Neu anmelden</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then the scan continues.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann geht der Scan weiter.</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then a new scan finds the files that failed.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
+    </message>
+</context>
+<context>
     <name>FfmpegHint</name>
     <message>
         <source>How to install ffmpeg</source>

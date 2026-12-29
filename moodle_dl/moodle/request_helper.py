@@ -18,6 +18,7 @@ from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_address, describe_answer, describe_error
 from moodle_dl.http_connections import HttpConnections
+from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
 from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
@@ -79,6 +80,8 @@ class RequestHelper:
         self.keeps_encryption = False
         # Of the last question without a login: how many requests it took, and where the last redirect led to
         self.sent_requests = 0
+        # The caller of a function can treat this answer like one missing part, see check_that_login_is_valid().
+        self.has_doubt_about_token = False
         self.last_target = ''
 
         # Must be open during async requests. The blocking ones do not use them.
@@ -497,6 +500,8 @@ class RequestHelper:
             return
         error_code = resp_json.get('errorcode')
         error_code = error_code if isinstance(error_code, str) else ''
+        if error_code in (UNKNOWN_TOKEN, REFUSED_ACCESS):
+            self.has_doubt_about_token = True
         if 'error' in resp_json:
             self.log_failed_request(url, data)
             error_msg = (
@@ -509,7 +514,7 @@ class RequestHelper:
 
         if 'exception' in resp_json:
             self.log_failed_request(url, data)
-            if error_code == 'invalidtoken':
+            if error_code == UNKNOWN_TOKEN:
                 raise RequestRejectedError(
                     'Your Moodle token has expired.'
                     + ' To create a new one run "moodle-dl -nt -u USERNAME -pw PASSWORD" or "moodle-dl -nt -sso"',

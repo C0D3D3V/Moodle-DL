@@ -26,8 +26,9 @@ from moodle_dl.downloader.errors import (
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.error_answers import (
     CODES_FOR_THE_BROWSER,
-    CODES_OF_A_REFUSED_LOGIN,
     CODES_OF_MAINTENANCE,
+    REFUSED_ACCESS,
+    UNKNOWN_TOKEN,
     MoodleErrorAnswer,
 )
 from moodle_dl.moodle.request_helper import (
@@ -47,7 +48,7 @@ _FULL_DISK = (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC))
 _NOT_WRITABLE = (errno.EACCES, errno.EPERM, errno.EROFS)
 # ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION
 _FILE_IN_USE_ON_WINDOWS = (32, 33)
-_CODES_OF_REFUSED_FILES = frozenset({'noguest', 'nopermissions', 'requireloginerror'})
+_CODES_OF_REFUSED_FILES = frozenset({REFUSED_ACCESS, 'noguest', 'nopermissions', 'requireloginerror'})
 _CONNECTION_ERRORS = (ConnectionError, TimeoutError, RequestException, aiohttp.ClientError)
 
 
@@ -176,7 +177,7 @@ def _kind_of_failed_download(error: BaseException | None) -> tuple[DownloadFailu
 def _kind_of_error_answer(error: MoodleErrorAnswer) -> tuple[DownloadFailureKind, str]:
     kinds = DownloadFailureKind
     for codes, kind in (
-        (CODES_OF_A_REFUSED_LOGIN, kinds.LOGIN),
+        ((UNKNOWN_TOKEN,), kinds.LOGIN),
         (CODES_FOR_THE_BROWSER, kinds.BROWSER),
         (CODES_OF_MAINTENANCE, kinds.MAINTENANCE),
         (_CODES_OF_REFUSED_FILES, kinds.REFUSED),
@@ -209,6 +210,8 @@ def _kind_of_status(status: int) -> tuple[DownloadFailureKind, str]:
 
 def classify_failed_run(error: BaseException) -> RunFailureKind:
     kinds = RunFailureKind
+    if isinstance(error, ExpiredLoginError):
+        return kinds.LOGIN
     if isinstance(error, NoWebServiceError):
         return kinds.APP_ACCESS
     if isinstance(error, BadStatusError):
@@ -216,7 +219,8 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     # It comes from the answer of a server, so it can have any type.
     code = str(error.error_code) if isinstance(error, RequestRejectedError) else ''
     for codes, kind in (
-        (CODES_OF_A_REFUSED_LOGIN, kinds.LOGIN),
+        ((UNKNOWN_TOKEN,), kinds.LOGIN),
+        ((REFUSED_ACCESS,), kinds.APP_ACCESS),
         (CODES_FOR_THE_BROWSER, kinds.BROWSER),
         (CODES_OF_MAINTENANCE, kinds.MAINTENANCE),
     ):
@@ -247,6 +251,13 @@ def is_fault_of_one_function(error: BaseException) -> bool:
 class RefusedTokenError(ValueError):
     def __init__(self) -> None:
         super().__init__('Moodle does not accept this token. It may have expired. Log in another way to get a new one.')
+
+
+class ExpiredLoginError(Exception):
+    "The Moodle does not accept the saved login any more. Files, settings and the saved login stay."
+
+    def __init__(self) -> None:
+        super().__init__('Your login has expired. Log in again with `moodle-dl --new-token`.')
 
 
 def classify_failed_login(error: BaseException) -> LoginFailureKind:

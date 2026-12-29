@@ -1,7 +1,41 @@
 import getpass
 import shutil
+import signal
+import sys
+import time
 
 import readchar
+
+if sys.platform == 'win32':
+    import msvcrt
+
+_SECONDS_BETWEEN_LOOKS = 0.05
+
+
+def _read_key_in_time(seconds: float) -> str:
+    """
+    Only for the main thread, because of the signal.
+    @raise TimeoutError: Nobody has pressed a key.
+    """
+    if sys.platform == 'win32':
+        end = time.monotonic() + seconds
+        while not msvcrt.kbhit():
+            if time.monotonic() >= end:
+                raise TimeoutError
+            time.sleep(_SECONDS_BETWEEN_LOOKS)
+        return readchar.readkey()
+
+    def end_reading(*_) -> None:
+        raise TimeoutError
+
+    # Not select(): readkey() throws away what was typed before its call.
+    old_handler = signal.signal(signal.SIGALRM, end_reading)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return readchar.readkey()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old_handler)
 
 
 class Cutie:
@@ -378,6 +412,7 @@ class Cutie:
         deselected_prefix: str = '  ',
         selected_prefix: str = '\033[31m>\033[0m ',
         char_prompt: bool = True,
+        seconds_to_answer: float | None = None,
     ) -> bool | None:
         """Prompt the user to input yes or no.
         Args:
@@ -390,8 +425,9 @@ class Cutie:
             deselected_prefix (str, optional): Prefix if something is deselected.
             selected_prefix (str, optional): Prefix if something is selected (> )
             char_prompt (bool, optional): Add a [Y/N] to the prompt.
+            seconds_to_answer (float, optional): How long to wait for the first key.
         Returns:
-            Optional[bool]: The bool what has been selected.
+            Optional[bool]: The bool what has been selected. None if nobody has pressed a key in time.
         """
         is_yes = default_is_yes
         is_selected = enter_empty_confirms
@@ -410,7 +446,16 @@ class Cutie:
             print(f'\033[K{selected_prefix if yes else deselected_prefix}{yes_text}')
             print(f'\033[K{selected_prefix if no else deselected_prefix}{no_text}')
             print(f'\033[3A\r\033[K{question}{yn_prompt}{current_message}', end='', flush=True)
-            keypress = readchar.readkey()
+            if seconds_to_answer is None:
+                keypress = readchar.readkey()
+            else:
+                try:
+                    keypress = _read_key_in_time(seconds_to_answer)
+                except TimeoutError:
+                    print('\n\n')
+                    return None
+                # Somebody is there.
+                seconds_to_answer = None
             if keypress in Cutie.DefaultKeys.down or keypress in Cutie.DefaultKeys.up:
                 is_yes = not is_yes
                 is_selected = True

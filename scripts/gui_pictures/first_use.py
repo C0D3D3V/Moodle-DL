@@ -309,6 +309,10 @@ class _FirstUse:
             self.window.login_page.ways_step.login_btn.click()
             self.camera.wait_until(page.fetch_again_btn.isVisible, 'the refused courses')
             self.camera.take(self.window, 'courses-failed')
+        if self.camera.wants('courses-login-expired'):
+            page._on_login_expired()
+            self.camera.take(self.window, 'courses-login-expired')
+            page._on_fetch_error('')
         with self.site.waiting():
             page.fetch_again_btn.click()
             self.camera.take(self.window, 'courses-loading')
@@ -469,6 +473,12 @@ class _FirstUse:
         self._wait_for_the_end_of_the_run()
         del self.opts.command_line_options['max_parallel_downloads']
         self.camera.take(self.window, 'failed-file')
+        if self.camera.wants('download-login-expired'):
+            self.page._on_login_expired()
+            self.page._on_notify_done()
+            self.camera.take(self.window, 'download-login-expired')
+            self.page.expired_login_message.clear()
+            self.page._on_notify_done()
 
     def look_at_states_without_files(self) -> None:
         if not self.camera.wants('scan-failed'):
@@ -478,6 +488,9 @@ class _FirstUse:
             self.page.scan_btn.click()
             self._wait_for_the_end_of_the_run()
             self.camera.take(self.window, 'scan-failed')
+            self.page._phase = Phase.SCANNING
+            self.page._on_login_expired()
+            self.camera.take(self.window, 'scan-login-expired')
         with self._another_run():
             self._wait_until_no_scan_runs()
             self.page.scan_btn.click()
@@ -652,9 +665,7 @@ class _FirstUse:
         page = self.window.login_page
         login = CheckedLogin(parse_address(SHOWN_ADDRESS), '', None, 1, 1, True)
         error = OldCookiesError(login, PermissionError(13, 'Permission denied', '/home/robin/Moodle/Cookies.txt'))
-        self.camera.take_dialog(
-            lambda: page._on_old_cookies_left(error, page.show, print, page.show), 'login-old-cookies'
-        )
+        self.camera.take_dialog(lambda: page._on_old_cookies_left(error, print, page.show), 'login-old-cookies')
 
     def look_at_unreadable_settings(self) -> None:
         if not self.camera.wants('unreadable-settings'):

@@ -283,8 +283,13 @@ class TaskTableModel(FileTableModel):
         "Whether yt-dlp has saved something"
         return any(task.status.yt_dlp_current_file and self.outcome(task) == Outcome.DONE for task in self._tasks)
 
-    def describe_result(self, is_cancelled: bool, is_without_download: bool) -> tuple[str, str, str, str]:
-        "@return: The icon, its colour, the headline and the details of a run that is over."
+    def describe_result(
+        self, is_cancelled: bool, is_without_download: bool, can_scan_help: bool = True
+    ) -> tuple[str, str, str, str]:
+        """
+        @param can_scan_help: Whether another scan can bring the failed files
+        @return: The icon, its colour, the headline and the details of a run that is over.
+        """
         counts = self.count_outcomes()
         if is_without_download:
             return (
@@ -308,7 +313,7 @@ class TaskTableModel(FileTableModel):
             Outcome.NOT_AVAILABLE: self.tr('{} not available on Moodle or too large.'),
         }
         details = [text.format(counts[outcome]) for outcome, text in texts.items() if counts[outcome]]
-        if counts[Outcome.FAILED]:
+        if counts[Outcome.FAILED] and can_scan_help:
             details.append(self.tr('Scan again to try them once more.'))
         if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
             icon, color_role = 'triangle-alert', 'warning'

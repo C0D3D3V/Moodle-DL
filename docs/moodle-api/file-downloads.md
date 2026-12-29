@@ -27,7 +27,7 @@ It has `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store
 |---|---|---|
 | no token | 200 | `missingparam` |
 | wrong token | 200 | `invalidtoken` |
-| expired token, web services or file downloads switched off | 200 | `accessexception` |
+| expired token (only the first time, then Moodle has deleted it and answers `invalidtoken`), web services or file downloads switched off | 200 | `accessexception` |
 | suspended user | 200 | `wsaccessusersuspended` |
 | maintenance mode | 200 | `sitemaintenance` |
 | maintenance mode of the command line | 503 `Moodle under maintenance` | none, an HTML page |
