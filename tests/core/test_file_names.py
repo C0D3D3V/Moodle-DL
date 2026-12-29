@@ -16,8 +16,9 @@ from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync
 from moodle_dl.moodle.always_skip import always_skip_key
 from tests.conftest import load_configured
+from tests.core.test_error_answers import save_error_texts_like_older_versions
 from tests.core.test_missing_files import ALL_OPTIONS, add_every_activity
-from tests.fake_moodle import resource_module, section
+from tests.fake_moodle import file_error, resource_module, section
 
 EXPECTED = json.loads((Path(__file__).parent.parent / 'fixtures' / 'file_names.json').read_text('utf-8'))
 SPECIAL, LONG = 'special', 'long'
@@ -208,3 +209,40 @@ def test_files_that_were_skipped_for_ever_stay_skipped(site, workdir, kind, rest
     session = make_session(workdir, site, kind, restricted, always_skip_files=known_keys)
 
     assert run(session, workdir, site) == {'files': [], 'entries': [], 'keys': [], 'downloads': []}
+
+
+@pytest.mark.parametrize('restricted', [False, True])
+@pytest.mark.parametrize('refused', ['33/mod_forum/attachment/1/1.pdf', '80/mod_resource/content/3/3.pdf'])
+def test_a_file_that_arrives_later_has_the_same_name(site, workdir, kind, restricted, refused):
+    session = make_session(workdir, site, kind, restricted)
+    site.file_errors[refused] = file_error('nopermissions')
+    [_failed] = sync(session, RunControl(), [])
+    site.file_errors.clear()
+
+    later = run(session, workdir, site)
+
+    assert later['downloads'] == [f'/webservice/pluginfile.php/{refused}']
+    for group in ('files', 'keys'):
+        assert later[group] == EXPECTED[f'{kind}, {restricted}'][group]
+
+
+@pytest.mark.parametrize('restricted', [False, True])
+def test_a_repaired_file_has_the_same_name(site, workdir, kind, restricted):
+    session = make_session(workdir, site, kind, restricted)
+    first = run(session, workdir, site)
+    save_error_texts_like_older_versions((session.config, session.opts), workdir, 'slides*.pdf')
+
+    repaired = run(session, workdir, site)
+
+    assert repaired['downloads'] == ['/webservice/pluginfile.php/80/mod_resource/content/3/3.pdf']
+    [old_version] = set(repaired['files']) - set(first['files'])
+    assert '_old' in old_version
+    assert set(first['files']) < set(repaired['files'])
+
+
+@pytest.mark.parametrize('kind', [SPECIAL], indirect=True)
+def test_messages_after_the_option_was_switched_on_have_the_new_names_of_courses(site, workdir, kind):
+    run(make_session(workdir, site, kind, False), workdir, site)
+    database = make_session(workdir, site, kind, True).open_database()
+
+    assert all(course.fullname.isascii() for course in database.changes_to_notify())

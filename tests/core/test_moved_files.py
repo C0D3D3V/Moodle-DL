@@ -247,16 +247,19 @@ def test_link_to_another_address_does_not_replace_a_removed_one(workdir, fake_mo
     assert b'example.invalid/b' in files_on_disk(workdir)['Week 2/Link.url']
 
 
-def test_moved_link_keeps_its_extension_and_all_its_shortcuts(workdir, fake_moodle):
-    config, opts = load_configured(workdir, fake_moodle, write_url_link=True, write_desktop_link=True)
-    link = url_activity(501, 'Link', 'https://example.invalid/a')
+@pytest.mark.parametrize(('restricted', 'name'), [(False, 'L\u00f6sung 1'), (True, 'Losung_1')])
+def test_moved_link_keeps_its_extension_and_all_its_shortcuts(workdir, fake_moodle, restricted, name):
+    options = {'write_url_link': True, 'write_desktop_link': True, 'restricted_filenames': restricted}
+    config, opts = load_configured(workdir, fake_moodle, **options)
+    link = url_activity(501, 'L\u00f6sung 1', 'https://example.invalid/a')
     set_course(fake_moodle, Week_1=[link])
     sync(config, opts)
     set_course(fake_moodle, Introduction=[link])
 
     sync(config, opts)
 
-    assert sorted(files_on_disk(workdir)) == ['Introduction/Link.desktop', 'Introduction/Link.url']
+    files = sorted(path.relative_to(workdir).parts[1:] for path in workdir.glob('*/*/*'))
+    assert files == [('Introduction', f'{name}.desktop'), ('Introduction', f'{name}.url')]
     assert_next_syncs_do_nothing(config, opts, fake_moodle)
 
 
