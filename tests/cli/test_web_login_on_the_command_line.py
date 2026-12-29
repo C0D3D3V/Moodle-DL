@@ -6,6 +6,7 @@ import pytest
 
 from moodle_dl.cli import moodle_wizard
 from moodle_dl.cli.moodle_wizard import MoodleWizard
+from moodle_dl.core.login import CheckedLogin
 from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, parse_address
 from tests.conftest import load_configured, make_opts, run_cli, write_config
 from tests.fake_moodle import TOKEN
@@ -67,7 +68,13 @@ class Terminal:
             return answers.pop(0)
 
         monkeypatch.setattr(moodle_wizard, 'check_site', check_site)
-        monkeypatch.setattr(moodle_wizard, 'save_login', lambda _, site, _token: self.logins.append(site.url_base))
+        monkeypatch.setattr(
+            moodle_wizard, 'check_token', lambda _, site, token: CheckedLogin(site, token, None, 7, 1, True)
+        )
+        monkeypatch.setattr(moodle_wizard, 'is_of_another_account', lambda *_: False)
+        monkeypatch.setattr(
+            moodle_wizard, 'save_checked_login', lambda _, login: self.logins.append(login.site.url_base)
+        )
         monkeypatch.setattr(moodle_wizard, '_is_terminal', lambda: is_terminal)
         monkeypatch.setattr(moodle_wizard.Cutie, 'prompt_yes_or_no', ask)
 

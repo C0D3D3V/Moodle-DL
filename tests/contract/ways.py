@@ -13,20 +13,21 @@ from moodle_dl import config
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.archive import delete_old_files, forget_files, load_missing_files, load_old_files
 from moodle_dl.core.courses import fetch_courses, fetch_sections
-from moodle_dl.core.login import log_in_with_password, save_login
+from moodle_dl.core.login_ways import LoginWay
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import SiteCheck, check_site
 from moodle_dl.core.skipping import always_skip, skip_this_time, stop_skipping
 from moodle_dl.core.sync import SyncPlan, download, plan_sync
 from moodle_dl.core.sync import sync as run_sync
-from moodle_dl.core.web_login import log_in_with_web_answer, start_web_login
+from moodle_dl.core.web_login import start_web_login
 from moodle_dl.error_text import describe_error_with_type
 from moodle_dl.notifications import get_all_notify_services
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from moodle_dl.types import Course, File
 from tests.conftest import changed_files, make_opts, run_cli
-from tests.gui.helpers import WAIT_MS, accept_http
+from tests.gui.helpers import WAIT_MS, open_ways
+from tests.logins import log_in_with_password, log_in_with_token, log_in_with_web_answer
 
 WRITES_THE_CONFIG = 'config.json is written'
 
@@ -104,7 +105,7 @@ class Core(InThisProcess):
         )
 
     def log_in_with_token(self, address: str, token: str) -> Login:
-        return self._log_in(address, lambda session, found: save_login(session, found.site, token))
+        return self._log_in(address, lambda session, found: log_in_with_token(session, found.site, token))
 
     def names_of_courses(self) -> list[str]:
         return [course.fullname for course in fetch_courses(Session(*self._opts_and_config()))]
@@ -293,22 +294,22 @@ class Gui(InThisProcess):
 
     def _log_in(self, address: str, fill_in_and_start: Callable) -> Login:
         from moodle_dl.gui.pages.login_page import LoginPage
+        from moodle_dl.gui.widgets.message import Message
 
         page = self._show(LoginPage)
-        page.url_input.setText(address)
-        accept_http(page)
+        open_ways(page, self.qtbot, address)
         successes = []
         page.login_successful.connect(lambda: successes.append(True))
         fill_in_and_start(page)
         self.qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
-        messages = (page.address_status, page.normal_status, page.sso_status, page.token_status)
-        return Login(bool(successes), self._output() + '\n'.join(message.text() for message in messages))
+        messages = '\n'.join(message.text() for message in page.findChildren(Message))
+        return Login(bool(successes), self._output() + messages)
 
     def log_in_with_password(self, address: str, username: str, password: str) -> Login:
         def fill_in_and_start(page):
-            page.username_input.setText(username)
-            page.password_input.setText(password)
-            page.login_btn.click()
+            page.ways_step.username_input.setText(username)
+            page.ways_step.password_input.setText(password)
+            page.ways_step.login_btn.click()
 
         return self._log_in(address, fill_in_and_start)
 
@@ -318,8 +319,7 @@ class Gui(InThisProcess):
         self.monkeypatch.setattr('moodle_dl.gui.pages.login_in_built_in_browser.WebLoginView', FakeWebLoginView)
 
         def log_in_in_the_browser(page):
-            page.login_methods['sso'].radio.click()
-            page.sso_open_btn.click()
+            page.ways_step.button_of(LoginWay.LOGIN_PAGE).click()
             self.qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
             page.built_in_browser.web_view.answer_received.emit(answer)
 
@@ -327,9 +327,9 @@ class Gui(InThisProcess):
 
     def log_in_with_token(self, address: str, token: str) -> Login:
         def fill_in_and_start(page):
-            page.login_methods['token'].radio.click()
-            page.token_input.setText(token)
-            page.token_login_btn.click()
+            page.ways_step.button_of(LoginWay.TOKEN).click()
+            page.token_login.token_input.setText(token)
+            page.token_login.login_btn.click()
 
         return self._log_in(address, fill_in_and_start)
 

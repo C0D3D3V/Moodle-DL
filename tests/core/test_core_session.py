@@ -6,13 +6,14 @@ import pytest
 from werkzeug import Response
 
 from moodle_dl.core.courses import fetch_all_visible_courses, fetch_courses, fetch_sections
-from moodle_dl.core.login import log_in_with_password, save_login
+from moodle_dl.core.login import check_password, check_token
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import SiteCheck, check_site
-from moodle_dl.core.web_login import WebLogin, log_in_with_web_answer
+from moodle_dl.core.web_login import WebLogin, check_web_answer
 from moodle_dl.moodle.request_helper import BadStatusError, RequestRejectedError
 from moodle_dl.types import MoodleURL
 from tests.fake_moodle import moodle_error
+from tests.logins import log_in_with_password, log_in_with_token
 
 SITE = MoodleURL(False, 'moodle.invalid', '/')
 WEB_LOGIN = WebLogin(SiteCheck(SITE, 'https://moodle.invalid', 'Fake Moodle'))
@@ -27,16 +28,16 @@ def session(configured):
 @pytest.mark.parametrize(
     ('function', 'arguments', 'parameter'),
     [
-        (log_in_with_password, ('https://moodle.invalid', 'student', 'x'), 'site'),
-        (log_in_with_password, (SITE, None, 'x'), 'username'),
-        (log_in_with_password, (SITE, 'student', None), 'password'),
+        (check_password, ('https://moodle.invalid', 'student', 'x'), 'site'),
+        (check_password, (SITE, None, 'x'), 'username'),
+        (check_password, (SITE, 'student', None), 'password'),
         (check_site, (None,), 'address'),
-        (log_in_with_web_answer, (None, 'moodlemobile://token='), 'web_login'),
-        (log_in_with_web_answer, (WEB_LOGIN, None), 'answer'),
-        (save_login, (None, 'token'), 'site'),
-        (save_login, (SITE, ''), 'token'),
-        (save_login, (SITE, None), 'token'),
-        (save_login, (SITE, 'token', 5), 'private_token'),
+        (check_web_answer, (None, 'moodlemobile://token='), 'web_login'),
+        (check_web_answer, (WEB_LOGIN, None), 'answer'),
+        (check_token, (None, 'token'), 'site'),
+        (check_token, (SITE, ''), 'token'),
+        (check_token, (SITE, None), 'token'),
+        (check_token, (SITE, 'token', 5), 'private_token'),
         (fetch_sections, (0,), 'course_id'),
         (fetch_sections, ('101',), 'course_id'),
         (fetch_sections, (True,), 'course_id'),
@@ -68,7 +69,7 @@ def test_a_new_login_is_used_by_the_same_session(session, fake_moodle):
     fake_moodle.user_id = 8
     fake_moodle.accepted_tokens.add('tokenofanotheruser')
 
-    save_login(session, site, 'tokenofanotheruser')
+    log_in_with_token(session, site, 'tokenofanotheruser')
     new_client, user_id = session.connect()
 
     assert is_kept

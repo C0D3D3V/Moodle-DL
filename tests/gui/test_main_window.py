@@ -19,13 +19,11 @@ from werkzeug import Response  # noqa: E402
 
 from moodle_dl.censoring import register_secret  # noqa: E402
 from moodle_dl.config import view_logging_option  # noqa: E402
+from moodle_dl.core.login_ways import LoginWay  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
-from moodle_dl.gui.workers import (
-    AsyncWorker,  # noqa: E402
-    LoginWorker,  # noqa: E402
-)
+from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
 from tests.fake_moodle import TOKEN, section  # noqa: E402
@@ -34,11 +32,14 @@ from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
 from tests.gui.helpers import (  # noqa: E402
     PDF,
     WAIT_MS,
-    accept_http,
     add_course,
+    enter_password,
     let_qt_finish,
+    open_built_in_browser,
+    open_ways,
     shot,
     wait_for_the_end_of_the_download,
+    wait_for_the_login,
 )
 
 pytestmark = pytest.mark.gui
@@ -58,12 +59,8 @@ def test_password_login_saves_the_token_and_lists_courses(window, qtbot, fake_mo
     main_window = window()
     page = main_window.login_page
 
-    page.login_methods['normal'].radio.click()
-    page.url_input.setText(fake_moodle.base_url)
-    accept_http(page)
-    page.username_input.setText(fake_moodle.username)
-    page.password_input.setText(fake_moodle.password)
-    qtbot.mouseClick(page.login_btn, Qt.MouseButton.LeftButton)
+    open_ways(page, qtbot, fake_moodle.base_url)
+    enter_password(page, fake_moodle.username, fake_moodle.password)
 
     qtbot.waitUntil(lambda: main_window.stack.currentIndex() == MainWindow.PAGE_CONFIG, timeout=WAIT_MS)
     assert '"token"' in (workdir / 'config.json').read_text(encoding='utf-8')
@@ -262,19 +259,15 @@ def test_saving_options_while_the_courses_can_not_be_loaded_keeps_the_chosen_cou
 def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):
     main_window = window()
     page = main_window.login_page
-    page.login_methods['normal'].radio.click()
-    page.url_input.setText(fake_moodle.base_url)
-    accept_http(page)
-    page.username_input.setText(fake_moodle.username)
-    page.password_input.setText('wrong')
+    open_ways(page, qtbot, fake_moodle.base_url)
+    step = page.ways_step
 
-    page.login_btn.click()
-    qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
+    enter_password(page, fake_moodle.username, 'wrong')
+    wait_for_the_login(page, qtbot)
 
     shot(main_window, 'login-error')
-    assert page.normal_status.text().startswith('Moodle does not know this combination')
-    assert 'If you normally see a page of your university' in page.normal_status.text()
-    assert main_window.focusWidget() is page.password_input
+    assert step.password_message.text().startswith('Moodle does not know this combination')
+    assert main_window.focusWidget() is step.password_input
 
 
 @pytest.mark.parametrize('is_confirmed', [True, False])
@@ -294,12 +287,8 @@ def test_logout_leaves_nothing_of_the_old_login(window_with_courses, monkeypatch
 
 def open_the_browser(page, qtbot, fake_moodle, monkeypatch):
     monkeypatch.setattr('moodle_dl.gui.pages.login_in_built_in_browser.WebLoginView', FakeWebLoginView)
-    page.url_input.setText(fake_moodle.base_url)
-    accept_http(page)
-    page.login_methods['sso'].radio.click()
-    page.sso_open_btn.click()
-    qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
-    return page.built_in_browser.web_view
+    open_ways(page, qtbot, fake_moodle.base_url)
+    return open_built_in_browser(page, qtbot)
 
 
 def test_sso_login_goes_on_to_the_courses_after_the_answer_of_the_browser(
@@ -315,7 +304,7 @@ def test_sso_login_goes_on_to_the_courses_after_the_answer_of_the_browser(
 
     qtbot.waitUntil(lambda: main_window.stack.currentIndex() == MainWindow.PAGE_CONFIG, timeout=WAIT_MS)
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token'] == TOKEN
-    assert page._views.currentIndex() == 0
+    assert page._views.currentWidget() is page.address_step
     qtbot.waitUntil(lambda: 303 in main_window.config_page._course_checkboxes, timeout=WAIT_MS)
 
 
@@ -382,26 +371,11 @@ def test_search_without_a_match_says_so(window_with_courses, qtbot):
     assert not page.select_all_btn.isEnabled()
 
 
-def test_address_that_can_not_be_reached_is_not_called_a_wrong_password(window, qtbot):
-    page = window().login_page
-    page.url_input.setText('http://127.0.0.1:9/')
-    accept_http(page)
-    page.username_input.setText('student')
-    page.password_input.setText('secret')
-
-    page.login_btn.click()
-    qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
-
-    assert page.normal_status.text().startswith('Moodle can not be reached. Check the address')
-    assert 'password' not in page.normal_status.text()
-    assert page.window().focusWidget() is page.url_input
-
-
 @pytest.mark.parametrize(
     ('answer', 'text'),
     [
-        (Response('Forbidden', 403), 'Unter dieser Adresse antwortet kein Moodle, das Apps erlaubt.'),
-        (Response('<html>Hello</html>'), 'Unter dieser Adresse antwortet kein Moodle, das Apps erlaubt.'),
+        (Response('Forbidden', 403), 'Dieses Moodle lässt keine Apps zu'),
+        (Response('<html>Hello</html>'), 'Dieses Moodle lässt keine Apps zu'),
         (Response('Error', 500), 'Moodle hat gerade ein Problem.'),
         (Response('Later', 503), 'Moodle hat gerade ein Problem.'),
         (Response('Slow down', 429), 'Moodle hat gerade ein Problem.'),
@@ -412,36 +386,13 @@ def test_a_server_that_answers_the_login_with_an_error_is_not_called_unreachable
 ):
     fake_moodle._handle_login = lambda _request: answer
     page = window().login_page
-    page.url_input.setText(fake_moodle.base_url)
-    accept_http(page)
-    page.username_input.setText('student')
-    page.password_input.setText('secret')
+    open_ways(page, qtbot, fake_moodle.base_url)
 
-    page.login_btn.click()
-    qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
+    enter_password(page, 'student', 'secret')
+    wait_for_the_login(page, qtbot)
 
-    assert page.normal_status.text().startswith(text)
+    assert page.ways_step.password_message.text().startswith(text)
     shot(page.window(), f'login-answer-{answer.status_code}')
-
-
-@pytest.mark.parametrize(
-    ('address', 'username', 'message', 'focused'),
-    [
-        ('', 'student', 'Enter the address of your Moodle.', 'moodle_address'),
-        ('moodle.invalid', '', 'Enter your user name and your password.', 'username'),
-        ('moodle.invalid', 'student', 'Enter your user name and your password.', 'password'),
-    ],
-)
-def test_empty_login_field_gets_the_focus(window, address, username, message, focused):
-    page = window().login_page
-    page.url_input.setText(address)
-    page.username_input.setText(username)
-
-    page.login_btn.click()
-
-    shown = page.address_status if focused == 'moodle_address' else page.normal_status
-    assert shown.text() == message
-    assert page.window().focusWidget().objectName() == focused
 
 
 def test_no_way_back_after_the_answer_of_the_browser(window, qtbot, fake_moodle, monkeypatch):
@@ -456,7 +407,8 @@ def test_no_way_back_after_the_answer_of_the_browser(window, qtbot, fake_moodle,
     assert could_go_back
     assert not can_go_back
     assert page.built_in_browser.back_btn.isEnabled()
-    assert page.sso_status.text().startswith('The login did not work: ')
+    message = page.ways_step.message_of(page.ways_step.button_of(LoginWay.LOGIN_PAGE))
+    assert message.text().startswith('The login did not work: ')
 
 
 def test_shortcuts_follow_the_order_of_the_navigation(window):
@@ -479,31 +431,30 @@ def test_channel_names_the_empty_fields_and_goes_to_the_first(window_with_course
     assert window_with_courses.focusWidget() is page.mail.target_input
 
 
-def test_other_ways_to_log_in_wait_for_a_running_login(window, qtbot, fake_moodle, monkeypatch):
+def test_everything_waits_for_a_running_login(window, qtbot, fake_moodle):
     may_answer = threading.Event()
-    requests = []
+    refuse = fake_moodle._handle_login
 
-    async def reject(worker):
-        requests.append(1)
+    def refuse_late(request):
         may_answer.wait(WAIT_MS / 1000)
-        worker.login_rejected.emit()
+        return refuse(request)
 
-    monkeypatch.setattr(LoginWorker, 'do_work', reject)
+    fake_moodle._handle_login = refuse_late
     page = window().login_page
-    page.url_input.setText(fake_moodle.base_url)
-    accept_http(page)
-    page.username_input.setText('student')
-    page.password_input.setText('wrong')
-    page.login_btn.click()
-    while_running = [card.radio.isEnabled() for card in page.login_methods.values()]
-    page._on_login_clicked()
-    may_answer.set()
-    qtbot.waitUntil(page.login_btn.isEnabled, timeout=WAIT_MS)
+    open_ways(page, qtbot, fake_moodle.base_url)
+    step = page.ways_step
+    controls = [step.other_address_btn, step.others_btn, *step.way_buttons]
+    enter_password(page, 'student', 'wrong')
+    while_running = [control.isEnabled() for control in controls], step.login_btn.text()
 
-    assert while_running == [False, False, False]
-    assert len(requests) == 1
-    assert all(card.radio.isEnabled() for card in page.login_methods.values())
-    assert page.login_btn.text() == 'Log in'
+    qtbot.keyClick(step.password_input, Qt.Key.Key_Return)
+    may_answer.set()
+    wait_for_the_login(page, qtbot)
+
+    assert while_running == ([False] * len(controls), 'Logging in...')
+    assert fake_moodle.requests.count('POST /login/token.php') == 1
+    assert all(control.isEnabled() for control in controls)
+    assert step.login_btn.text() == 'Log in'
 
 
 def test_closed_dialogs_do_not_stay_in_memory(window_with_courses, qtbot, monkeypatch):

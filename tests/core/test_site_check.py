@@ -16,9 +16,11 @@ from moodle_dl.core.public_settings import IdentityProvider, TypeOfLogin
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import (
     MOST_REQUESTS,
+    CheckStoppedError,
     SiteCheckError,
     SiteCheckKind,
     check_site,
+    find_moodle,
     parse_address,
 )
 from moodle_dl.utils import SslHelper
@@ -240,23 +242,30 @@ ANSWER_OF_A_LOGIN = make_answer('https://uni.example', 'x', TOKEN, PRIVATE_TOKEN
 NO_ADDRESSES = [
     'a' * 64 + '.example',
     'a.' * 200 + 'example',
-    TOKEN,
-    PRIVATE_TOKEN,
-    ANSWER_OF_A_LOGIN,
-    ANSWER_OF_A_LOGIN.partition('=')[2],
     'my moodle',
     'ftp://a.b',
     '',
 ]
+KEYS = [
+    TOKEN,
+    f' {PRIVATE_TOKEN}\n',
+    ANSWER_OF_A_LOGIN,
+    ANSWER_OF_A_LOGIN.partition('=')[2],
+    f'https://uni.example/webservice/pluginfile.php/1/a.pdf?token={TOKEN}',
+]
 
 
-@pytest.mark.parametrize('pasted', NO_ADDRESSES)
-def test_what_is_no_address_is_neither_sent_nor_repeated(internet, refusal, caplog, pasted):
+@pytest.mark.parametrize(
+    ('pasted', 'kind'),
+    [(text, SiteCheckKind.NOT_AN_ADDRESS) for text in NO_ADDRESSES]
+    + [(text, SiteCheckKind.KEY_TO_AN_ACCOUNT) for text in KEYS],
+)
+def test_what_is_no_address_is_neither_sent_nor_repeated(internet, refusal, caplog, pasted, kind):
     caplog.set_level(logging.DEBUG)
 
     error = refusal(pasted)
 
-    assert error.kind is SiteCheckKind.NOT_AN_ADDRESS
+    assert error.kind is kind
     assert internet.requests == []
     assert not pasted or pasted not in str(error) + caplog.text
 
@@ -798,3 +807,60 @@ def test_every_kind_has_a_text():
     for kind in SiteCheckKind:
         assert re.fullmatch(r'[A-Z].*[.]', str(SiteCheckError(kind, host='uni.example')))
     assert site_check.SiteCheckError(SiteCheckKind.MAINTENANCE, 'Until 5 pm').details == 'Until 5 pm'
+
+
+# --- The other address that a Moodle names ---
+
+
+def test_the_moodle_at_the_other_address_is_found_with_its_ways(internet, session):
+    internet.pages['https://old.example' + PUBLIC_CONFIG] = settings_of('https://new.example')
+    internet.pages['https://new.example' + PUBLIC_CONFIG] = settings_of('https://new.example', sitename='New')
+
+    found = find_moodle(session, 'old.example')
+
+    assert (found.site_check.name, found.site_check.host) == ('New', 'new.example')
+    assert found.is_at_another_address
+    assert not find_moodle(session, 'new.example').is_at_another_address
+
+
+def test_one_consent_to_http_counts_for_both_addresses(internet, session):
+    internet.pages['http://old.example' + PUBLIC_CONFIG] = settings_of('http://new.example')
+    internet.pages['http://new.example' + PUBLIC_CONFIG] = settings_of('http://new.example')
+
+    with pytest.raises(SiteCheckError) as error:
+        find_moodle(session, 'old.example')
+    found = find_moodle(session, 'old.example', allow_http=True)
+
+    assert error.value.kind is SiteCheckKind.ONLY_HTTP
+    assert found.is_at_another_address
+    assert found.site_check.site.url_base == 'http://new.example/'
+
+
+def test_the_consent_to_http_leaves_https_where_a_moodle_has_it(internet, session):
+    for scheme in ('https', 'http'):
+        internet.pages[f'{scheme}://old.example' + PUBLIC_CONFIG] = settings_of('http://new.example')
+    internet.pages['http://new.example' + PUBLIC_CONFIG] = settings_of('http://new.example')
+
+    found = find_moodle(session, 'me:pw@old.example', allow_http=True)
+
+    assert found.site_check.site.url_base == 'http://new.example/'
+    assert [address for address in internet.addresses if address.startswith('http://old.example')] == []
+
+
+def test_moodles_that_name_each_other_come_to_an_end(internet, session):
+    internet.pages['https://a.example' + PUBLIC_CONFIG] = settings_of('https://b.example')
+    internet.pages['https://b.example' + PUBLIC_CONFIG] = settings_of('https://a.example')
+
+    with pytest.raises(SiteCheckError) as error:
+        find_moodle(session, 'a.example')
+
+    assert error.value.kind is SiteCheckKind.NO_MOODLE
+
+
+def test_after_a_stop_nothing_more_is_asked(internet, session):
+    internet.hosts['https://uni.example'] = 404
+
+    with pytest.raises(CheckStoppedError):
+        find_moodle(session, 'uni.example/a/b', has_to_stop=lambda: len(internet.requests) == 1)
+
+    assert len(internet.requests) == 1

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import math
+from dataclasses import dataclass
 
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.request_helper import RequestHelper
@@ -10,6 +11,14 @@ from moodle_dl.utils import run_with_final_message
 
 class NoAccountError(RuntimeError):
     "The Moodle answers, but does not tell the user id or its version."
+
+
+@dataclass(frozen=True)
+class Account:
+    user_id: int
+    version_of_the_moodle: int
+    # As the Moodle writes it, empty if it does not tell it
+    full_name: str = ''
 
 
 class CoreHandler:
@@ -23,9 +32,12 @@ class CoreHandler:
         self.version = 2011120500
 
     def fetch_userid_and_version(self) -> tuple[int, int]:
+        account = self.fetch_account()
+        return account.user_id, account.version_of_the_moodle
+
+    def fetch_account(self) -> Account:
         """
-        Ask the Moodle system for the user id.
-        @return: the userid and the version of the Moodle
+        Asks the Moodle who is logged in.
         """
         result = self.client.post('core_webservice_get_site_info')
 
@@ -41,7 +53,8 @@ class CoreHandler:
             raise NoAccountError(f'Error could not parse version string: "{version}" Error: {e}') from e
 
         self.version = version
-        return userid, version
+        full_name = result.get('fullname')
+        return Account(userid, version, full_name if isinstance(full_name, str) else '')
 
     def fetch_courses(self, userid: str, naming: FileNaming) -> list[Course]:
         """

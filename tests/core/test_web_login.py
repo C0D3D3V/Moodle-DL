@@ -10,8 +10,7 @@ import pytest
 import requests
 
 from moodle_dl.censoring import censor
-from moodle_dl.core import web_login
-from moodle_dl.core.login import log_in_with_password
+from moodle_dl.core.public_settings import IdentityProvider
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import SiteCheck, check_site
 from moodle_dl.core.web_login import (
@@ -19,17 +18,17 @@ from moodle_dl.core.web_login import (
     WebAnswerError,
     WebAnswerProblem,
     WebLogin,
-    log_in_with_web_answer,
+    check_web_answer,
     start_web_login,
 )
 from moodle_dl.moodle.request_helper import (
-    NoWebServiceError,
     RequestHelper,
     UnencryptedMoodleError,
 )
 from moodle_dl.types import MoodleURL
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN
 from tests.fake_web_login import PUBLIC_CONFIG, make_answer
+from tests.logins import log_in_with_password, log_in_with_web_answer
 
 LAUNCH_PAGE = 'admin/tool/mobile/launch.php'
 OTHER_TOKEN = '0f' * 16
@@ -96,9 +95,28 @@ def test_each_login_has_a_new_long_passport(start):
     assert all(re.fullmatch('[0-9a-f]{32}', passport) for passport in passports)
 
 
-def test_blocked_settings_name_no_page_to_open():
-    with pytest.raises(NoWebServiceError):
-        start_web_login(SiteCheck(SITE, 'https://moodle.invalid', 'Moodle', are_ways_known=False))
+def test_with_blocked_settings_the_login_page_can_still_be_tried():
+    login = start_web_login(SiteCheck(SITE, 'https://moodle.invalid', 'Moodle', are_ways_known=False))
+
+    assert login.start_address.startswith(f'https://moodle.invalid/{LAUNCH_PAGE}?')
+    assert login.shows_an_error_first
+
+
+PROVIDER = IdentityProvider('Nordhaven Account', 4)
+
+
+def test_a_provider_is_opened_directly_and_needs_no_page_with_an_error():
+    site_check = SiteCheck(SITE, 'https://moodle.invalid', 'Moodle', providers=(PROVIDER,))
+
+    login = start_web_login(site_check, PROVIDER)
+    second = login.start_again()
+
+    for one in (login, second):
+        assert parse_qs(urlsplit(one.start_address).query)['oauthsso'] == ['4']
+        assert not one.shows_an_error_first
+    assert 'oauthsso' not in start_web_login(site_check).start_address
+    with pytest.raises(ValueError, match='provider'):
+        start_web_login(site_check, IdentityProvider('Another', 5))
 
 
 def test_a_consent_to_http_counts_for_one_login():
@@ -288,12 +306,9 @@ def test_an_answer_is_taken_only_once(session, start):
     assert error.value.problem is WebAnswerProblem.OTHER_LOGIN
 
 
-def test_an_answer_that_could_not_be_saved_can_be_tried_again(session, start, monkeypatch):
+def test_an_answer_can_be_checked_again_until_the_login_ends(session, start):
     login = start()
-    with monkeypatch.context() as patch:
-        patch.setattr(web_login, 'save_login', lambda *_: (_ for _ in ()).throw(OSError('disk full')))
-        with pytest.raises(OSError, match='disk full'):
-            log_in_with_web_answer(session, login, answer_for(login))
+    check_web_answer(session, login, answer_for(login))
 
     log_in_with_web_answer(session, login, answer_for(login))
 

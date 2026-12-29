@@ -28,9 +28,10 @@ from tests.conftest import write_config  # noqa: E402
 from tests.gui.helpers import (  # noqa: E402
     PDF,
     WAIT_MS,
-    accept_http,
     add_course,
+    enter_password,
     let_qt_finish,
+    open_ways,
     shot,
     wait_for_the_end_of_the_download,
 )
@@ -143,11 +144,8 @@ def test_login_is_saved_in_the_chosen_folder(start, qtbot, fake_moodle, home, ch
     page_of(window).continue_btn.click()
     login = window.login_page
 
-    login.url_input.setText(fake_moodle.base_url)
-    accept_http(login)
-    login.username_input.setText(fake_moodle.username)
-    login.password_input.setText(fake_moodle.password)
-    login.login_btn.click()
+    open_ways(login, qtbot, fake_moodle.base_url)
+    enter_password(login, fake_moodle.username, fake_moodle.password)
 
     qtbot.waitUntil(lambda: window.stack.currentIndex() == MainWindow.PAGE_CONFIG, timeout=WAIT_MS)
     assert 'token' in json.loads((home / 'Uni' / 'config.json').read_text(encoding='utf-8'))
@@ -351,7 +349,7 @@ def test_switching_shows_nothing_of_the_first_folder(
     assert window.stack.currentIndex() == MainWindow.PAGE_LOGIN
     assert not window.act_download.isEnabled()
     assert window.download_page._preview_model.rowCount() == 0
-    assert window.login_page.url_input.text() == ''
+    assert window.login_page.address_step.url_input.text() == ''
     assert not window.config.is_present()
     assert not any(str(last_folder) in label.text() for label in window.findChildren(QLabel))
     assert FolderMemory().last().path == str(home / 'Second account')

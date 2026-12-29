@@ -10,18 +10,19 @@ import requests
 from moodle_dl.core.login import (
     OldCookiesError,
     RefusedTokenError,
-    log_in_with_password,
+    check_token,
+    is_of_another_account,
     log_out,
     save_checked_login,
-    save_login,
 )
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import parse_address
 from moodle_dl.moodle.cookie_handler import CookieHandler
-from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.moodle.core_handler import Account, CoreHandler
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from tests.conftest import load_configured, make_opts, write_config
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, moodle_error
+from tests.logins import log_in_with_password, log_in_with_token
 
 OTHER_TOKEN = '0f' * 16
 OTHER_USER = 8
@@ -55,7 +56,7 @@ def log_in_as_somebody_else(session, fake_moodle):
     def log_in(private_token=None):
         fake_moodle.accepted_tokens.add(OTHER_TOKEN)
         fake_moodle.user_id = OTHER_USER
-        save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN, private_token)
+        log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN, private_token)
 
     return log_in
 
@@ -77,7 +78,7 @@ def test_a_login_as_somebody_else_leaves_nothing_of_the_one_before(workdir, log_
 
 
 def test_the_private_token_stays_with_the_same_token(session, workdir):
-    save_login(session, session.config.get_moodle_URL(), TOKEN)
+    log_in_with_token(session, session.config.get_moodle_URL(), TOKEN)
 
     assert saved(workdir)['privatetoken'] == PRIVATE_TOKEN
 
@@ -90,7 +91,7 @@ def test_a_refused_token_is_not_saved_nor_shown(session, workdir, fake_moodle, c
     fake_moodle.ws['core_webservice_get_site_info'] = moodle_error(code, 'Invalid token')
 
     with pytest.raises(RefusedTokenError) as error:
-        save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN)
+        log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN)
 
     assert ((workdir / 'config.json').read_bytes(), cookies.read_bytes()) == before
     assert OTHER_TOKEN not in str(error.value) + caplog.text
@@ -112,7 +113,7 @@ def test_an_answer_that_names_no_account_is_no_login(session, workdir, fake_mood
     fake_moodle.ws['core_webservice_get_site_info'] = answer
 
     with pytest.raises(RuntimeError):
-        save_login(session, session.config.get_moodle_URL(), TOKEN)
+        log_in_with_token(session, session.config.get_moodle_URL(), TOKEN)
 
     assert saved(workdir) == before
 
@@ -121,7 +122,7 @@ def test_an_account_that_was_written_by_hand_helps_if_the_moodle_can_not_tell_it
     fake_moodle.accepted_tokens = {OTHER_TOKEN}
     fake_moodle.ws['core_webservice_get_site_info'] = moodle_error('codingerror', 'Broken')
 
-    save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN)
+    log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN)
 
     assert (saved(workdir)['token'], saved(workdir)['userid']) == (OTHER_TOKEN, 7)
 
@@ -132,7 +133,7 @@ def test_an_error_of_the_moodle_is_not_hidden_by_a_missing_address(session, fake
     fake_moodle.ws['core_webservice_get_site_info'] = moodle_error('codingerror', 'Broken')
 
     with pytest.raises(RequestRejectedError, match='codingerror'):
-        save_login(session, site, TOKEN)
+        log_in_with_token(session, site, TOKEN)
 
 
 @pytest.mark.parametrize(('code', 'has_account'), [('codingerror', False), ('sitepolicynotagreed', True)])
@@ -143,7 +144,7 @@ def test_other_errors_of_the_moodle_end_the_login(session, workdir, fake_moodle,
     fake_moodle.ws['core_webservice_get_site_info'] = moodle_error(code, 'No')
 
     with pytest.raises(RequestRejectedError):
-        save_login(session, session.config.get_moodle_URL(), TOKEN)
+        log_in_with_token(session, session.config.get_moodle_URL(), TOKEN)
 
     assert saved(workdir) == before
 
@@ -166,7 +167,7 @@ def test_the_token_is_not_led_from_https_to_http(session, workdir, https_moodle,
     site.__post_init__()
 
     with pytest.raises((ValueError, requests.RequestException), match='without encryption'):
-        save_login(session, site, TOKEN)
+        log_in_with_token(session, site, TOKEN)
 
     assert fake_moodle.requests == []
 
@@ -238,9 +239,9 @@ def test_another_spelling_of_the_address_is_the_same_account(session, fake_moodl
     session.config.save_login(site, TOKEN, None, 7, VERSION)
     content = HEADER + cookie('uni.example') + cookie('www.uni.example')
     cookies.write_text(content, encoding='utf-8')
-    monkeypatch.setattr(CoreHandler, 'fetch_userid_and_version', lambda _: (7, VERSION))
+    monkeypatch.setattr(CoreHandler, 'fetch_account', lambda _: Account(7, VERSION))
 
-    save_login(session, parse_address('https://uni.example/'), OTHER_TOKEN)
+    log_in_with_token(session, parse_address('https://uni.example/'), OTHER_TOKEN)
 
     assert cookies.read_text(encoding='utf-8') == content
 
@@ -263,7 +264,7 @@ def test_a_damaged_saved_port_does_not_stop_a_login(session, workdir, fake_moodl
     session.config.set_property('moodle_domain', 'uni.example:abc')
     fake_moodle.accepted_tokens.add(OTHER_TOKEN)
 
-    save_login(session, site, OTHER_TOKEN)
+    log_in_with_token(session, site, OTHER_TOKEN)
 
     assert saved(workdir)['moodle_domain'] == site.domain
 
@@ -272,7 +273,7 @@ def test_a_new_login_of_the_same_account_keeps_all_cookies(session, cookies, fak
     before = cookies.read_bytes()
     fake_moodle.accepted_tokens = {OTHER_TOKEN}
 
-    save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN)
+    log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN)
 
     assert cookies.read_bytes() == before
 
@@ -281,7 +282,7 @@ def test_if_nobody_knows_whose_the_old_login_is_its_cookies_go(session, cookies,
     session.config.remove_property('userid')
     fake_moodle.accepted_tokens = {OTHER_TOKEN}
 
-    save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN)
+    log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN)
 
     assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
 
@@ -290,7 +291,7 @@ def test_the_same_token_is_the_same_account(session, cookies):
     session.config.remove_property('userid')
     before = cookies.read_bytes()
 
-    save_login(session, session.config.get_moodle_URL(), TOKEN)
+    log_in_with_token(session, session.config.get_moodle_URL(), TOKEN)
 
     assert cookies.read_bytes() == before
 
@@ -304,7 +305,7 @@ def test_a_new_configuration_in_an_old_folder_removes_the_cookies(workdir, fake_
     # As --init does, which does not read the old file.
     new_session = Session(opts, ConfigHelper(opts))
 
-    save_login(new_session, check_site(new_session, fake_moodle.base_url, allow_http=True).site, TOKEN)
+    log_in_with_token(new_session, check_site(new_session, fake_moodle.base_url, allow_http=True).site, TOKEN)
 
     assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
 
@@ -333,7 +334,7 @@ def test_an_account_that_the_moodle_does_not_confirm_counts_as_another_one(sessi
     fake_moodle.accepted_tokens = {OTHER_TOKEN}
     fake_moodle.ws['core_webservice_get_site_info'] = moodle_error('codingerror', 'Broken')
 
-    save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN)
+    log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN)
 
     assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
 
@@ -401,7 +402,7 @@ def test_the_end_of_a_login_finds_cookies_that_a_run_writes_in_between(
 
 def test_a_run_keeps_the_cookies_after_a_new_login_of_the_same_account(session, workdir, run, fake_moodle):
     fake_moodle.accepted_tokens.add(OTHER_TOKEN)
-    save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN)
+    log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN)
 
     assert run()
 
@@ -439,7 +440,7 @@ def test_a_user_id_in_quotes_is_the_same_account_for_a_login_and_for_a_run(sessi
     assert run()
     before = (workdir / 'Cookies.txt').read_bytes()
 
-    save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN)
+    log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN)
     after_the_login = (workdir / 'Cookies.txt').read_bytes()
     session.config.set_property('userid', '7')
 
@@ -533,3 +534,27 @@ def test_a_password_login_saves_the_account(session, workdir):
     log_in_with_password(session, session.config.get_moodle_URL(), 'student', 'correct horse')
 
     assert (saved(workdir)['userid'], saved(workdir)['version']) == (7, VERSION)
+
+
+ACCOUNTS = {
+    'the same': ({'userid': 7}, False),
+    'somebody else': ({'userid': 9}, True),
+    'another moodle': ({'userid': 7, 'moodle_domain': 'other.example'}, True),
+    'not known': ({}, False),
+}
+
+
+@pytest.mark.parametrize(('saved', 'is_another'), ACCOUNTS.values(), ids=ACCOUNTS)
+def test_another_account_is_recognised_before_anything_is_saved(session, fake_moodle, saved, is_another):
+    site = session.config.get_moodle_URL()
+    session.config.remove_property('userid')
+    for key, value in saved.items():
+        session.config.set_property(key, value)
+
+    session.config.set_property('token', OTHER_TOKEN)
+
+    login = check_token(session, site, TOKEN)
+
+    assert is_of_another_account(session, login) is is_another
+    assert login.full_name == 'Robin Example'
+    assert session.config.get_token() == OTHER_TOKEN

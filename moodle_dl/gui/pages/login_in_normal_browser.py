@@ -6,10 +6,12 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QClipboard, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
+from moodle_dl.core.web_login import WebAnswerProblem, WebLogin, looks_like_an_answer
+from moodle_dl.failures import LoginFailureKind
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.open_link import open_link
+from moodle_dl.gui.pages.login_texts import explain_failed_login
 from moodle_dl.gui.pages.text_for_support import copy_text_for_support
 from moodle_dl.gui.theme import SPACE, SPACE_SMALL, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import FlowRow
@@ -26,15 +28,20 @@ class NormalBrowserLogin(QWidget):
     link_entered = Signal(str)
     password_wanted = Signal()
 
-    def __init__(self, web_login: WebLogin, fault: BrowserFault | None = None) -> None:
-        "@param fault: Why the built-in browser is not used. None if the user chose this way."
+    def __init__(self, web_login: WebLogin, fault: BrowserFault | None = None, is_google: bool = False) -> None:
+        """
+        @param fault: Why the built-in browser is not used. None if the user chose this way.
+        @param is_google: The login is one of Google, which refuses the built-in browser.
+        """
         super().__init__()
         self._web_login = web_login
         self._open_buttons: list[QPushButton] = []
         self._number_of_steps = 0
         # Only of a Moodle that may never show the link
         self.password_btn: QPushButton | None = None
+        self._logout_buttons: list[QPushButton] = []
         self._support_message = Message(self)
+        self.status = Message(self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
         self.back_btn = button('back', self.tr('Back'), 'arrow-left')
@@ -53,6 +60,9 @@ class NormalBrowserLogin(QWidget):
         self.reason = Message()
         if fault is not None:
             self.reason.show_text(self._explain(fault), 'info', is_announced=False)
+        elif is_google:
+            text = self.tr('Google often refuses the login in this window. Log in with your normal browser.')
+            self.reason.show_text(text, 'info', is_announced=False)
         self._scroll.content.addWidget(self.reason)
         if web_login.shows_an_error_first:
             self._add_step_that_prepares()
@@ -107,18 +117,18 @@ class NormalBrowserLogin(QWidget):
 
     def _add_step_that_logs_in(self) -> None:
         if self._web_login.shows_an_error_first:
-            text = self.tr(
-                'Log in there as usual. If you are already logged in, log out in Moodle first and begin again at 1.'
-            )
+            text = self.tr('Log in there as usual. If you are already logged in, log out first and begin again at 1.')
         else:
             text = self.tr('Log in there as usual.')
-        self._add_page_to_open(
+        row = self._add_page_to_open(
             self.tr('Open the login page and log in'),
             text,
             button('open_login_page_outside', self.tr('Open the login page'), 'globe'),
             'copy_address_of_login_page',
             self._address_of_login_page,
         )
+        if self._web_login.shows_an_error_first:
+            row.add(self._build_logout_button('open_logout_page', self.status))
 
     def _address_of_login_page(self) -> str:
         login = self._web_login
@@ -126,7 +136,7 @@ class NormalBrowserLogin(QWidget):
 
     def _add_page_to_open(
         self, title: str, text: str, open_btn: QPushButton, name_of_copy_btn: str, get_address: Callable[[], str]
-    ) -> None:
+    ) -> FlowRow:
         "@param get_address: Asked at each click, because a new login has other addresses."
         step = self._new_step()
         step.addWidget(text_label(self._numbered(title), 'label'))
@@ -141,6 +151,24 @@ class NormalBrowserLogin(QWidget):
         row.add(open_btn)
         row.add(copy_btn)
         step.addWidget(row)
+        return row
+
+    def _build_logout_button(self, name: str, message: Message) -> QPushButton:
+        "@param message: Shows that no browser opened"
+        logout_btn = button(name, self.tr('Open the page to log out'), 'log-out', 'flat')
+        logout_btn.clicked.connect(lambda: self._open_page_to_log_out(logout_btn, message))
+        self._logout_buttons.append(logout_btn)
+        return logout_btn
+
+    def _open_page_to_log_out(self, pressed: QPushButton, message: Message) -> None:
+        self.status.clear()
+        self._support_message.clear()
+        if open_link(self._web_login.logout_address):
+            return
+        text = self.tr('Your browser did not open. Open your Moodle there yourself, log out and begin again at 1.')
+        message.show_text(text, 'error')
+        pressed.setFocus()
+        self._scroll.follow(pressed, until=message)
 
     def _add_step_that_copies(self) -> None:
         more = self.tr(
@@ -194,7 +222,6 @@ class NormalBrowserLogin(QWidget):
         self.login_btn = button('log_in_with_link', self.tr('Log in'), 'log-in', 'primary', is_large=True)
         self.login_btn.clicked.connect(self._on_log_in)
         self._scroll.content.addWidget(self.login_btn, 0, Qt.AlignmentFlag.AlignLeft)
-        self.status = Message()
         self._scroll.content.addWidget(self.status)
 
     def _add_help_without_a_link(self) -> None:
@@ -213,7 +240,11 @@ class NormalBrowserLogin(QWidget):
         support_btn = button('copy_text_for_support', self.tr('Copy a text for the support'), kind='flat')
         support_btn.clicked.connect(self._copy_text_for_support)
         row = FlowRow()
-        for control in (self.password_btn, support_btn):
+        for control in (
+            self._build_logout_button('open_logout_page_without_a_link', self._support_message),
+            self.password_btn,
+            support_btn,
+        ):
             control.setAccessibleDescription(text)
             row.add(control)
         block.addWidget(row)
@@ -270,6 +301,9 @@ class NormalBrowserLogin(QWidget):
         if not self.login_btn.isEnabled():
             return
         link = self.link_input.text()
+        if not link.strip() and looks_like_an_answer(QGuiApplication.clipboard().text()):
+            self._paste()
+            link = self.link_input.text()
         if not link.strip():
             self._show_error(self.tr('Paste the copied link first.'), self.link_input)
             return
@@ -280,7 +314,7 @@ class NormalBrowserLogin(QWidget):
     # --- What became of the link ---
 
     def _show_running(self, is_running: bool) -> None:
-        controls = [self.back_btn, self.paste_btn, self.login_btn, *self._open_buttons]
+        controls = [self.back_btn, self.paste_btn, self.login_btn, *self._open_buttons, *self._logout_buttons]
         if self.password_btn is not None:
             controls.append(self.password_btn)
         for control in controls:
@@ -307,12 +341,19 @@ class NormalBrowserLogin(QWidget):
         # The next paste replaces it.
         self.link_input.selectAll()
 
-    def show_failure(self, text: str) -> None:
+    def show_failed_login(self, kind: LoginFailureKind, details: str) -> None:
         self._show_running(False)
-        self._show_error(text, self.login_btn)
+        if kind is LoginFailureKind.NOT_SAVED:
+            self.status.show_failed_save(details)
+            self._bring_into_sight(self.login_btn)
+        else:
+            self._show_error(explain_failed_login(kind, details), self.login_btn)
 
     def _show_error(self, text: str, control: QWidget) -> None:
         self.status.show_text(text, 'error')
+        self._bring_into_sight(control)
+
+    def _bring_into_sight(self, control: QWidget) -> None:
         control.setFocus()
         self._scroll.follow(control, until=self.status)
 

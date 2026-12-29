@@ -18,7 +18,7 @@ The pages below explain single topics and the options in `config.json`. They app
 
 ## Login
 
-- [Log in on the page of your university (SSO) on the command line](token-from-moodle-app.md)
+- [Log in: every way in the window and on the command line, and what to do if it does not work](login.md)
 
 ## External content
 

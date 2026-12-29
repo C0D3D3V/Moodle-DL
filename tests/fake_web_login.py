@@ -93,6 +93,19 @@ class FakeWebLogin:
             'warnings': [],
         }
 
+    def offer(self, providers: tuple[str, ...] = (), has_shibboleth: bool = False, **settings: Any) -> None:
+        """
+        @param providers: The names of those with OAuth2. Their ids count from 1.
+        @param settings: Of the public config
+        """
+        links = {name: f'oauth2/login.php?id={number}' for number, name in enumerate(providers, 1)}
+        if has_shibboleth:
+            links['University'] = 'shibboleth/index.php'
+        entries = [{'name': name, 'url': f'{self.wwwroot}/auth/{link}'} for name, link in links.items()]
+        self.public_config_answer = [
+            {'error': False, 'data': self.public_config() | {'identityproviders': entries} | settings}
+        ]
+
     def _launch(self, request: Request) -> Response:
         "A page of Moodle, also with the script that clicks on the link."
         launch = f'{self.folder}{LAUNCH_PAGE}?{urlencode(request.args)}'

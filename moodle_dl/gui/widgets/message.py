@@ -57,12 +57,12 @@ class Message(QFrame):
             announce(self, text)
         self.text_changed.emit(text)
 
-    def show_failed_save(self, error: OSError) -> None:
-        "For a file with settings that could not be written."
+    def show_failed_save(self, error: OSError | str) -> None:
+        "For a file with settings that could not be written. A text is an error that is described already."
         advice = self.tr(
             'This could not be saved. Check that the disk is not full and that config.json can be changed.'
         )
-        self.show_text(f'{advice}\n{describe_error(error)}', 'error')
+        self.show_text(f'{advice}\n{error if isinstance(error, str) else describe_error(error)}', 'error')
 
     def _limit_width(self) -> None:
         self.ensurePolished()

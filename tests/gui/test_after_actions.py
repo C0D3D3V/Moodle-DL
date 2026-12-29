@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QAccessible, QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QLabel  # noqa: E402
 
+from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
@@ -92,7 +93,7 @@ def test_errors_fit_into_every_page(small_german_window, qtbot, failing_write):
     problems['settings-not-saved'] += problems_of_the_bar(window.settings_page.save_bar)
     window._set_logged_in(False)
     window._navigate(window.PAGE_LOGIN)
-    window.login_page._on_worker_login_failed(NO_INTERNET)
+    window.login_page._on_check_failed(SiteCheckError(SiteCheckKind.NOT_REACHABLE, NO_INTERNET))
     problems['login-failed'] = problems_after(window, qtbot, 'login-failed')
 
     assert {name: found for name, found in problems.items() if found} == {}
