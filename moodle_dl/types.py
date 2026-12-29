@@ -353,6 +353,7 @@ class MoodleDlOpts:
     init: bool
     config: bool
     new_token: bool
+    logout: bool
     change_notification_mail: bool
     change_notification_telegram: bool
     change_notification_discord: bool

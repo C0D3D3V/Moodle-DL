@@ -1,26 +1,188 @@
-"""What the command line says about a login that would give up https."""
+"""What the command line asks before a login, what it says without a terminal, and the logout."""
+
+import json
 
 import pytest
 
-from tests.conftest import run_cli, write_config
+from moodle_dl.cli import moodle_wizard
+from moodle_dl.cli.moodle_wizard import MoodleWizard
+from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, parse_address
+from tests.conftest import load_configured, make_opts, run_cli, write_config
+from tests.fake_moodle import TOKEN
 from tests.fake_web_login import PUBLIC_CONFIG
 
+ONLY_HTTP = (
+    'This Moodle does not encrypt the connection. Others in the same network could read your password.'
+    ' Nothing has been sent yet.'
+)
+OTHER_ADDRESS = 'This Moodle has another address than the one you entered: moodle.example. Go on only if you know it.'
 LOGINS = {
-    'web page': (PUBLIC_CONFIG, ['--sso']),
-    'password': ('/login/token.php', ['--username', 'student', '--password', 'geheim-7-secret']),
+    'web page': ['--sso'],
+    'password': ['--username', 'student', '--password', 'geheim-7-secret'],
+    'token': ['--token', TOKEN],
 }
 
 
-@pytest.mark.parametrize(('page', 'options'), LOGINS.values(), ids=LOGINS)
-def test_a_login_that_would_go_on_without_encryption_is_explained(workdir, https_moodle, fake_moodle, page, options):
+@pytest.mark.parametrize('options', LOGINS.values(), ids=LOGINS)
+def test_without_a_terminal_a_login_never_gives_up_https(workdir, https_moodle, fake_moodle, options):
     write_config(workdir, https_moodle, use_http=False)
-    https_moodle.web_login.redirects[page] = fake_moodle.base_url.rstrip('/') + page
+    before = (workdir / 'config.json').read_bytes()
+    https_moodle.web_login.redirects[PUBLIC_CONFIG] = fake_moodle.base_url.rstrip('/') + PUBLIC_CONFIG
 
     result = run_cli('--path', str(workdir), '--new-token', '--skip-cert-verify', *options)
 
-    assert result.returncode != 0
-    assert (
-        'Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read'
-        ' your password. If you accept that, begin the address with http:// instead of https://.'
-    ) in result.stdout + result.stderr
+    assert result.returncode == 1
+    expected = f'{ONLY_HTTP} To accept that, begin the address with http://.'
+    assert expected in result.stdout + result.stderr
     assert fake_moodle.requests == []
+    assert (workdir / 'config.json').read_bytes() == before
+
+
+def test_a_saved_login_with_http_goes_on_without_a_question(workdir, fake_moodle):
+    write_config(workdir, fake_moodle)
+
+    result = run_cli('--path', str(workdir), '--new-token', '--token', TOKEN)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'Found: Fake Moodle, 127.0.0.1' in result.stdout + result.stderr
+
+
+class Terminal:
+    "Answers of the user, and what the program then did"
+
+    def __init__(self, monkeypatch, errors: dict[str, SiteCheckError], answers: list[bool], is_terminal: bool = True):
+        self.questions = []
+        self.checks = []
+        self.logins = []
+
+        def check_site(_session, address, *, allow_http):
+            self.checks.append((address, allow_http))
+            if address in errors and not (errors[address].kind is SiteCheckKind.ONLY_HTTP and allow_http):
+                raise errors[address]
+            return SiteCheck(parse_address(address), address, 'University')
+
+        def ask(question):
+            self.questions.append(question)
+            return answers.pop(0)
+
+        monkeypatch.setattr(moodle_wizard, 'check_site', check_site)
+        monkeypatch.setattr(moodle_wizard, 'save_login', lambda _, site, _token: self.logins.append(site.url_base))
+        monkeypatch.setattr(moodle_wizard, '_is_terminal', lambda: is_terminal)
+        monkeypatch.setattr(moodle_wizard.Cutie, 'prompt_yes_or_no', ask)
+
+
+@pytest.fixture
+def log_in(workdir, fake_moodle, monkeypatch):
+    def type_address(address: str) -> None:
+        monkeypatch.setattr('builtins.input', lambda _prompt: address)
+        config, _ = load_configured(workdir, fake_moodle)
+        MoodleWizard(config, make_opts(workdir, '--init', '--token', TOKEN)).interactively_acquire_token()
+
+    return type_address
+
+
+def only_http() -> SiteCheckError:
+    return SiteCheckError(SiteCheckKind.ONLY_HTTP)
+
+
+def other_address() -> SiteCheckError:
+    return SiteCheckError(SiteCheckKind.OTHER_ADDRESS, address='http://moodle.example/', host='moodle.example')
+
+
+def test_both_questions_come_one_after_the_other(monkeypatch, capsys, log_in):
+    errors = {'old.example': other_address(), 'http://moodle.example/': only_http()}
+    terminal = Terminal(monkeypatch, errors, [True, True])
+
+    log_in('old.example')
+
+    assert terminal.questions == ['Continue?', 'Continue without encryption?']
+    assert terminal.logins == ['http://moodle.example/']
+    output = ''.join(capsys.readouterr())
+    assert output.index(OTHER_ADDRESS) < output.index(ONLY_HTTP) < output.index('Found: University, moodle.example')
+
+
+def test_a_yes_to_http_does_not_count_for_another_address(monkeypatch, log_in):
+    # Over http, the first Moodle names another one.
+    errors = {'old.example': only_http(), 'http://moodle.example/': only_http()}
+    terminal = Terminal(monkeypatch, errors, [True, True, True])
+    check = moodle_wizard.check_site
+
+    def name_another_address(session, address, *, allow_http):
+        if address == 'old.example' and allow_http:
+            raise other_address()
+        return check(session, address, allow_http=allow_http)
+
+    monkeypatch.setattr(moodle_wizard, 'check_site', name_another_address)
+
+    log_in('old.example')
+
+    assert terminal.questions == ['Continue without encryption?', 'Continue?', 'Continue without encryption?']
+
+
+@pytest.mark.parametrize('error', [only_http(), other_address()], ids=['only http', 'other address'])
+def test_a_no_ends_the_login(monkeypatch, capsys, log_in, error):
+    terminal = Terminal(monkeypatch, {'http://uni.example': error}, [False])
+
+    with pytest.raises(SystemExit) as end:
+        log_in('http://uni.example')
+
+    assert end.value.code == 1
+    assert terminal.logins == []
+    assert 'Nothing was changed.' in ''.join(capsys.readouterr())
+
+
+def test_enter_means_no(monkeypatch):
+    monkeypatch.setattr('readchar.readkey', lambda: '\r')
+    monkeypatch.setattr(moodle_wizard, '_is_terminal', lambda: True)
+
+    with pytest.raises(SystemExit):
+        moodle_wizard._ask_to_go_on(only_http(), 'Continue without encryption?', '')
+
+
+def test_without_a_terminal_another_address_is_named_and_nobody_is_asked(monkeypatch, capsys, log_in):
+    terminal = Terminal(monkeypatch, {'old.example': other_address()}, [], is_terminal=False)
+
+    with pytest.raises(SystemExit):
+        log_in('old.example')
+
+    assert terminal.questions == terminal.logins == []
+    assert f'{OTHER_ADDRESS} If you know it, use this address.' in ''.join(capsys.readouterr())
+
+
+def test_without_a_terminal_a_typed_http_is_accepted(monkeypatch, log_in):
+    terminal = Terminal(monkeypatch, {'http://uni.example': only_http()}, [], is_terminal=False)
+
+    log_in('http://uni.example')
+
+    assert terminal.checks == [('http://uni.example', True)]
+    assert terminal.logins == ['http://uni.example/']
+
+
+def test_logout_twice(workdir, fake_moodle):
+    write_config(workdir, fake_moodle)
+
+    first = run_cli('--path', str(workdir), '--logout')
+    second = run_cli('--path', str(workdir), '--logout')
+
+    assert (first.returncode, second.returncode) == (0, 0)
+    assert 'You are logged out. Your files and settings stay on this computer.' in first.stdout
+    assert 'You were not logged in. Nothing was changed.' in second.stdout
+    assert 'token' not in json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert fake_moodle.requests == []
+
+
+def test_a_logout_that_fails_says_why(workdir, fake_moodle):
+    write_config(workdir, fake_moodle)
+    fail = (
+        'from moodle_dl import config\n'
+        'def fail(*_): raise PermissionError(13, "Permission denied", "config.json")\n'
+        'config.replace_private_file = fail\n'
+    )
+
+    result = run_cli('--path', str(workdir), '--logout', prepare=fail)
+
+    assert result.returncode == 1
+    shown = result.stdout + result.stderr
+    assert 'You are still logged in. The login could not be removed from this computer: ' in shown
+    assert 'config.json' in shown
+    assert TOKEN not in shown

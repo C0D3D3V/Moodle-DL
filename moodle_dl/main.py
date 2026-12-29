@@ -78,6 +78,8 @@ def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
         DatabaseManager(config, opts).interactively_manage_database()
     elif opts.new_token:
         MoodleWizard(config, opts).interactively_acquire_token(use_stored_url=True)
+    elif opts.logout:
+        MoodleWizard(config, opts).log_out()
     else:
         run_main(config, opts)
 
@@ -220,6 +222,14 @@ def get_parser():
         default=False,
         action='store_true',
         help=('Obtain a new login token. Use it if the saved token gets rejected by your Moodle.'),
+    )
+
+    group.add_argument(
+        '--logout',
+        dest='logout',
+        default=False,
+        action='store_true',
+        help='Remove the login and the Moodle cookies from this computer. All files and settings stay.',
     )
 
     group.add_argument(

@@ -11,6 +11,13 @@ class KeepAliveRequestHandler(WSGIRequestHandler):
     # Otherwise the content waits 40 ms for the client to confirm the headers.
     disable_nagle_algorithm = True
 
+    def handle_one_request(self) -> None:
+        # Like a real web server: who begins with https at a port for http must not wait for the end of a line.
+        if self.rfile.peek(1)[:1] == b'\x16':
+            self.close_connection = True
+            return
+        super().handle_one_request()
+
     def run_wsgi(self) -> None:
         environ = self.make_environ()
         # What the app does not read must not become the next request.

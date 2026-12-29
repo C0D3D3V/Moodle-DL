@@ -71,6 +71,7 @@ stays as it is, also if the teacher corrects a page. It is updated again when yo
 ## Your own cookies
 
 If you would like to set a cookie for other sites you can extend this `Cookies.txt` or create your own.
+A logout, or a login as somebody else, removes only the cookies of your Moodle from it.
 
 The `Cookies.txt` file has the following scheme, it is very sensitive to wrong spaces:
 ```

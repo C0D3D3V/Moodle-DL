@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
@@ -17,10 +16,8 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.login import save_login
-from moodle_dl.core.session import Session
+from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind, parse_address
 from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
-from moodle_dl.error_text import describe_error
 from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.pages.login_in_built_in_browser import BuiltInBrowserLogin
@@ -42,10 +39,9 @@ from moodle_dl.gui.workers import (
     LoginWorker,
     SSOTokenWorker,
     StartWebLoginWorker,
+    TokenLoginWorker,
     explain_missing_encryption,
 )
-from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.types import MoodleURL
 
 _LETTERS_WITH_WELCOME = 90
 _LETTERS_WITH_MUCH_ROOM = 125
@@ -61,6 +57,11 @@ class LoginPage(QWidget):
         self.opts = opts
         self._workers = WorkerSlot(self)
         self.normal_browser: NormalBrowserLogin | None = None
+        # While the page asks about the address
+        self._log_in_again: Callable[[], None] | None = None
+        self._checked_address = ''
+        self._real_address = ''
+        self._address_with_accepted_http = ''
 
         self._setup_ui()
 
@@ -108,6 +109,8 @@ class LoginPage(QWidget):
         )
         self.address_status = Message()
         form.addWidget(self.address_status)
+        self._answers = self._build_answers()
+        form.addWidget(self._answers)
 
         question = self.tr('How do you log in to Moodle?')
         form.addWidget(text_label(question, 'label'))
@@ -145,6 +148,21 @@ class LoginPage(QWidget):
         form.addStretch()
         columns.addWidget(self._form, 2)
         return view
+
+    def _build_answers(self) -> FlowRow:
+        "Below a question about the address"
+        self.accept_http_btn = button(
+            'continue_without_encryption', self.tr('Continue without encryption'), kind='danger'
+        )
+        self.accept_http_btn.clicked.connect(self._on_http_accepted)
+        self.use_address_btn = button('use_this_address', self.tr('Use this address'))
+        self.use_address_btn.clicked.connect(self._on_real_address_accepted)
+        answers = FlowRow()
+        answers.add(self.accept_http_btn)
+        answers.add(self.use_address_btn)
+        answers.hide()
+        self.url_input.textChanged.connect(self._forget_question)
+        return answers
 
     def _build_welcome(self) -> QFrame:
         welcome = QFrame()
@@ -237,6 +255,7 @@ class LoginPage(QWidget):
         self.login_methods[method].radio.setChecked(True)
 
     def _show_fields_of(self, method: str) -> None:
+        self._forget_question()
         for name, card in self.login_methods.items():
             card.set_chosen(name == method)
         for name, fields in self._fields.items():
@@ -276,28 +295,72 @@ class LoginPage(QWidget):
         except (ConfigHelper.NoConfigError, ValueError):
             pass
 
-    def _parse_moodle_url(self, url_text: str) -> MoodleURL:
-        """Parse a URL string into a MoodleURL object."""
-        url_text = url_text.strip()
-        if not url_text:
-            raise ValueError(self.tr('Enter the address of your Moodle.'))
-        if not re.match(r'[a-z][a-z0-9+.-]*://', url_text, re.IGNORECASE):
-            url_text = 'https://' + url_text
+    def _read_address(self) -> str:
+        "The address of the first field. Empty if it can not be used, and the page says why."
+        address = self.url_input.text().strip()
+        text = self.tr('Enter the address of your Moodle.')
+        if address:
+            try:
+                parse_address(address)
+                self._forget_question()
+                self.address_status.clear()
+                self._checked_address = self.url_input.text()
+                return address
+            except SiteCheckError:
+                text = self.tr('This is not an address of a Moodle. Copy it from your browser.')
+        self._show_error(self.address_status, text, self.url_input)
+        return ''
 
-        try:
-            return MoodleService.parse_moodle_url(url_text)
-        except ValueError:
-            raise ValueError(self.tr('This is not an address of a Moodle. Copy it from your browser.')) from None
+    # --- Decisions about the address ---
 
-    def _read_address(self) -> MoodleURL | None:
-        "The address of the first field. None if it can not be used, and the page says why."
-        try:
-            moodle_url = self._parse_moodle_url(self.url_input.text())
-        except ValueError as error:
-            self._show_error(self.address_status, str(error), self.url_input)
-            return None
-        self.address_status.clear()
-        return moodle_url
+    def _is_http_accepted(self) -> bool:
+        return self._address_with_accepted_http == self.url_input.text()
+
+    def _ask_about_the_address(self, question: SiteCheckError, log_in_again: Callable[[], None]) -> None:
+        "Only the button below the question goes on. It does once more what the user has pressed."
+        if self.url_input.text() != self._checked_address:
+            # Changed during the check, and an answer would count for the new address.
+            return
+        if question.kind is SiteCheckKind.ONLY_HTTP:
+            text = self.tr(
+                'This Moodle does not encrypt the connection. Others in the same network could read your password.'
+                ' Nothing has been sent yet.'
+            )
+        else:
+            text = self.tr(
+                'This Moodle has another address than the one you entered: {}. Go on only if you know it. Nothing has'
+                ' been sent yet.'
+            ).format(question.host)
+        self._real_address = question.address
+        self._log_in_again = log_in_again
+        self.accept_http_btn.setVisible(question.kind is SiteCheckKind.ONLY_HTTP)
+        self.use_address_btn.setVisible(question.kind is SiteCheckKind.OTHER_ADDRESS)
+        self.address_status.show_text(text, 'warning')
+        self.url_input.setFocus()
+        self._answers.show()
+        self._form.follow(self.url_input, until=self._answers)
+
+    def _forget_question(self) -> None:
+        if self._log_in_again is not None:
+            self._log_in_again = None
+            self._answers.hide()
+            self.address_status.clear()
+
+    def _on_http_accepted(self) -> None:
+        self._address_with_accepted_http = self.url_input.text()
+        self._go_on_with_the_login()
+
+    def _on_real_address_accepted(self) -> None:
+        log_in_again = self._log_in_again
+        self.url_input.setText(self._real_address)
+        self._log_in_again = log_in_again
+        self._go_on_with_the_login()
+
+    def _go_on_with_the_login(self) -> None:
+        log_in_again = self._log_in_again
+        self.url_input.setFocus()
+        self._forget_question()
+        log_in_again()
 
     def _show_error(self, message: Message, text: str, field_to_correct: QWidget) -> None:
         message.show_text(text, 'error')
@@ -311,8 +374,8 @@ class LoginPage(QWidget):
         # Enter in a field does not look at the disabled button.
         if not self.login_btn.isEnabled():
             return
-        moodle_url = self._read_address()
-        if moodle_url is None:
+        address = self._read_address()
+        if not address:
             return
 
         username = self.username_input.text().strip()
@@ -327,9 +390,10 @@ class LoginPage(QWidget):
         self.normal_status.show_text(self.tr('Logging in...'), 'info')
 
         self._workers.start(
-            LoginWorker(self.config, self.opts, moodle_url, username, password),
+            LoginWorker(self.config, self.opts, address, self._is_http_accepted(), username, password),
             {
                 'login_successful': self._on_worker_login_success,
+                'decision_needed': self._on_decision_needed,
                 'login_rejected': self._on_login_rejected,
                 'connection_failed': self._on_connection_failed,
                 'apps_refused': self._on_apps_refused,
@@ -358,6 +422,11 @@ class LoginPage(QWidget):
         self.password_input.clear()
         self.login_successful.emit()
 
+    def _on_decision_needed(self, question: SiteCheckError) -> None:
+        self._show_running_login(False)
+        self.normal_status.clear()
+        self._ask_about_the_address(question, self._on_login_clicked)
+
     def _on_login_rejected(self) -> None:
         self._end_failed_login(
             self.tr(
@@ -383,17 +452,21 @@ class LoginPage(QWidget):
         self._end_failed_login(self.tr('The login did not work: {}').format(error_msg), self.password_input)
 
     def _text_of_failed_connection(self, error_msg: str) -> str:
-        return self.tr('Moodle can not be reached. Check the address and your internet connection.\n{}').format(
-            error_msg
+        return (
+            self.tr('Moodle can not be reached. Check the address and your internet connection.\n{}')
+            .format(error_msg)
+            .rstrip()
         )
 
     def _text_of_refused_apps(self, error_msg: str) -> str:
-        return self.tr('This address does not answer like a Moodle that allows apps. Check the address.\n{}').format(
-            error_msg
+        return (
+            self.tr('This address does not answer like a Moodle that allows apps. Check the address.\n{}')
+            .format(error_msg)
+            .rstrip()
         )
 
     def _text_of_problem_of_moodle(self, error_msg: str) -> str:
-        return self.tr('Moodle has a problem at the moment. Try again later.\n{}').format(error_msg)
+        return self.tr('Moodle has a problem at the moment. Try again later.\n{}').format(error_msg).rstrip()
 
     def _end_failed_login(self, text: str, field_to_correct: QWidget) -> None:
         self._show_running_login(False)
@@ -404,8 +477,11 @@ class LoginPage(QWidget):
 
     def _on_token_login_clicked(self) -> None:
         """Handle token-based login."""
-        moodle_url = self._read_address()
-        if moodle_url is None:
+        # Enter in a field does not look at the disabled button.
+        if not self.token_login_btn.isEnabled():
+            return
+        address = self._read_address()
+        if not address:
             return
 
         token = self.token_input.text().strip()
@@ -415,19 +491,46 @@ class LoginPage(QWidget):
 
         private_token = self.private_token_input.text().strip() or None
 
-        self.token_login_btn.setEnabled(False)
-        self.token_login_btn.setText(self.tr('Saving...'))
-        self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+        self._show_saving_token(True)
+        self.token_status.clear()
+        self._workers.start(
+            TokenLoginWorker(self.config, self.opts, address, self._is_http_accepted(), token, private_token),
+            {
+                'login_successful': self._on_token_saved,
+                'decision_needed': self._on_decision_needed_for_the_token,
+                'connection_failed': lambda error: self._end_failed_token(self._text_of_failed_connection(error)),
+                'apps_refused': lambda error: self._end_failed_token(self._text_of_refused_apps(error)),
+                'moodle_has_problem': lambda error: self._end_failed_token(self._text_of_problem_of_moodle(error)),
+                'encryption_missing': lambda: self._end_failed_token(explain_missing_encryption()),
+                'login_failed': self._on_token_not_saved,
+                'error_occurred': self._on_token_not_saved,
+            },
+        )
 
-        try:
-            save_login(Session(self.opts, self.config), moodle_url, token, private_token)
-            self.login_successful.emit()
-        except Exception as e:
-            self.token_status.show_text(self.tr('The token could not be saved: {}').format(describe_error(e)), 'error')
-        finally:
-            self.token_login_btn.setEnabled(True)
-            self.token_login_btn.setText(self.tr('Save token'))
+    def _show_saving_token(self, is_saving: bool) -> None:
+        self.token_login_btn.setEnabled(not is_saving)
+        self.token_login_btn.setText(self.tr('Saving...') if is_saving else self.tr('Save token'))
+        for card in self.login_methods.values():
+            card.setEnabled(not is_saving)
+        if is_saving:
+            self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+        else:
             self.unsetCursor()
+
+    def _on_token_saved(self) -> None:
+        self._show_saving_token(False)
+        self.login_successful.emit()
+
+    def _on_decision_needed_for_the_token(self, question: SiteCheckError) -> None:
+        self._show_saving_token(False)
+        self._ask_about_the_address(question, self._on_token_login_clicked)
+
+    def _on_token_not_saved(self, error_msg: str) -> None:
+        self._end_failed_token(self.tr('The token could not be saved: {}').format(error_msg), self.token_input)
+
+    def _end_failed_token(self, text: str, field_to_correct: QWidget | None = None) -> None:
+        self._show_saving_token(False)
+        self._show_error(self.token_status, text, field_to_correct or self.url_input)
 
     # --- Login on a web page ---
 
@@ -441,15 +544,18 @@ class LoginPage(QWidget):
         # Enter in a field does not look at the disabled button.
         if not self.sso_open_btn.isEnabled():
             return
-        moodle_url = self._read_address()
-        if moodle_url is None:
+        address = self._read_address()
+        if not address:
             return
 
         self.sso_status.clear()
         self._show_opening_browser(self.sso_open_btn if wants_built_in_browser else self.normal_browser_btn)
         self._workers.start(
-            StartWebLoginWorker(self.config, self.opts, moodle_url, wants_built_in_browser),
+            StartWebLoginWorker(self.config, self.opts, address, self._is_http_accepted(), wants_built_in_browser),
             {
+                'decision_needed': lambda question: self._on_decision_needed_for_the_browser(
+                    question, wants_built_in_browser
+                ),
                 'web_login_started': lambda web_login, fault: self._show_web_login(
                     web_login, wants_built_in_browser, fault
                 ),
@@ -461,6 +567,10 @@ class LoginPage(QWidget):
                 'error_occurred': self._on_opening_failed,
             },
         )
+
+    def _on_decision_needed_for_the_browser(self, question: SiteCheckError, wants_built_in_browser: bool) -> None:
+        self._show_opening_browser(None)
+        self._ask_about_the_address(question, lambda: self._start_web_login(wants_built_in_browser))
 
     def _show_opening_browser(self, pressed: QPushButton | None) -> None:
         "The other ways wait, because only one worker runs at a time. `pressed` is None at the end."

@@ -14,9 +14,9 @@ from moodle_dl.gui.pages import login_in_built_in_browser  # noqa: E402
 from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
 from tests.conftest import make_opts  # noqa: E402
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN  # noqa: E402
-from tests.fake_web_login import PUBLIC_CONFIG, make_answer  # noqa: E402
+from tests.fake_web_login import make_answer  # noqa: E402
 from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
-from tests.gui.helpers import WAIT_MS, answer_for, let_qt_finish, pieces_in, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, accept_http, answer_for, let_qt_finish, pieces_in, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -34,6 +34,7 @@ def page(qtbot, workdir, fake_moodle, caplog, monkeypatch):
     new_page.resize(800, 600)
     new_page.show()
     new_page.url_input.setText(fake_moodle.base_url)
+    accept_http(new_page)
     new_page.login_methods['sso'].radio.click()
     return new_page
 
@@ -154,6 +155,7 @@ def test_the_way_to_user_name_and_password_leads_into_the_field(page, browser):
 
 def test_the_text_for_the_support_names_the_moodle_but_no_password(page, qtbot, fake_moodle):
     page.url_input.setText(fake_moodle.base_url.replace('://', f'://student:{PASSWORD}@'))
+    accept_http(page)
     page.sso_open_btn.click()
     qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
     page.built_in_browser.web_view.only_password_can_help.emit()
@@ -181,28 +183,35 @@ def test_a_page_without_encryption_is_explained(page, browser):
     browser.unencrypted_page_refused.emit()
 
     assert page.built_in_browser.message.text().startswith('Moodle-DL stopped this login, because it would go on')
+    assert page.built_in_browser.message.level == 'warning'
     assert page.built_in_browser.back_btn.isEnabled()
     shot(page, 'login-web-page-unencrypted')
 
 
-@pytest.mark.parametrize('method', ['sso', 'normal'])
-def test_a_moodle_that_leads_to_http_is_explained_in_the_language_of_the_user(
-    page, german, qtbot, https_moodle, fake_moodle, method
-):
-    page.opts.skip_cert_verify = True
-    for address in (PUBLIC_CONFIG, '/login/token.php'):
-        https_moodle.web_login.redirects[address] = fake_moodle.base_url.rstrip('/') + address
-    page.url_input.setText(https_moodle.base_url)
-    page.username_input.setText('student')
-    page.password_input.setText(PASSWORD)
-    page.login_methods[method].radio.click()
+def test_going_on_without_encryption_counts_for_this_login_only(page, browser, qtbot):
+    page._address_with_accepted_http = ''
+    browser.web_login.may_be_unencrypted = False
+    first_address = browser.web_login.start_address
+    browser.unencrypted_page_refused.emit()
+    window = page.built_in_browser
+    ways = [way for way in (window.normal_browser_btn, window.accept_http_btn, window.password_btn) if way.isVisible()]
 
-    with qtbot.waitSignal(page.login_failed, timeout=WAIT_MS):
-        page._on_return_pressed()
+    window.accept_http_btn.click()
 
-    message = page.sso_status if method == 'sso' else page.normal_status
-    assert message.text().startswith('Moodle-DL hat diese Anmeldung gestoppt, weil sie ohne Verschl')
-    assert fake_moodle.requests == []
+    assert ways == [window.accept_http_btn]
+    assert window.web_view.is_open
+    assert window.web_view.web_login.may_be_unencrypted
+    assert window.web_view.web_login.start_address != first_address
+    assert window.normal_browser_btn.isVisible()
+    assert not window.accept_http_btn.isVisible()
+
+
+def test_the_focus_never_goes_to_the_button_that_gives_up_the_encryption(page, browser):
+    page.built_in_browser.normal_browser_btn.setFocus()
+
+    browser.unencrypted_page_refused.emit()
+
+    assert page.window().focusWidget() is page.built_in_browser.back_btn
 
 
 def test_opening_twice_starts_one_login(page, qtbot, fake_moodle):
@@ -241,6 +250,7 @@ def test_certificates_are_ignored_only_if_the_user_asked_for_it(page, qtbot, is_
 def test_a_password_in_the_address_is_not_logged(page, browser, qtbot, caplog, fake_moodle):
     page.built_in_browser.back_btn.click()
     page.url_input.setText(fake_moodle.base_url.replace('://', f'://student:{PASSWORD}@'))
+    accept_http(page)
 
     page.sso_open_btn.click()
     qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
@@ -266,9 +276,3 @@ def test_answer_in_the_address_field_is_neither_logged_nor_shown(page, qtbot, ca
 
     assert page.address_status.text() == 'This is not an address of a Moodle. Copy it from your browser.'
     assert pieces_in(caplog.text, TOKEN, PRIVATE_TOKEN, ANSWER.partition('=')[2]) == set()
-
-
-def test_address_without_a_scheme_can_have_another_address_in_its_query(page):
-    page.url_input.setText('moodle.invalid/learn/?redirect=https://other.invalid')
-
-    assert page._read_address().url_base == 'https://moodle.invalid/learn/'

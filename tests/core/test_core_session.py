@@ -7,11 +7,12 @@ import pytest
 from moodle_dl.core.courses import fetch_all_visible_courses, fetch_courses, fetch_sections
 from moodle_dl.core.login import log_in_with_password, save_login
 from moodle_dl.core.session import Session
-from moodle_dl.core.web_login import TypeOfLogin, WebLogin, log_in_with_web_answer, start_web_login
+from moodle_dl.core.site_check import SiteCheck, check_site
+from moodle_dl.core.web_login import WebLogin, log_in_with_web_answer
 from moodle_dl.types import MoodleURL
 
 SITE = MoodleURL(False, 'moodle.invalid', '/')
-WEB_LOGIN = WebLogin(SITE, 'https://moodle.invalid', 'admin/tool/mobile/launch.php', TypeOfLogin.APP)
+WEB_LOGIN = WebLogin(SiteCheck(SITE, 'https://moodle.invalid', 'Fake Moodle'))
 
 
 @pytest.fixture
@@ -26,7 +27,7 @@ def session(configured):
         (log_in_with_password, ('https://moodle.invalid', 'student', 'x'), 'site'),
         (log_in_with_password, (SITE, None, 'x'), 'username'),
         (log_in_with_password, (SITE, 'student', None), 'password'),
-        (start_web_login, ('https://moodle.invalid',), 'site'),
+        (check_site, (None,), 'address'),
         (log_in_with_web_answer, (None, 'moodlemobile://token='), 'web_login'),
         (log_in_with_web_answer, (WEB_LOGIN, None), 'answer'),
         (save_login, (None, 'token'), 'site'),
@@ -62,10 +63,9 @@ def test_a_new_login_is_used_by_the_same_session(session, fake_moodle):
     old_client, _ = session.connect()
     is_kept = session.connect()[0] is old_client
     fake_moodle.user_id = 8
+    fake_moodle.accepted_tokens.add('tokenofanotheruser')
 
     save_login(session, site, 'tokenofanotheruser')
-    session.config.set_property('userid', 8)
-    session.config.set_property('version', 2024100700)
     new_client, user_id = session.connect()
 
     assert is_kept
@@ -75,10 +75,8 @@ def test_a_new_login_is_used_by_the_same_session(session, fake_moodle):
 
 def test_the_same_token_at_another_address_is_another_login(session):
     old_client, _ = session.connect()
-    session.config.set_property('userid', 7)
-    session.config.set_property('version', 2024100700)
 
-    save_login(session, SITE, session.config.get_token())
+    session.config.save_login(SITE, session.config.get_token(), None, 7, 2024100700)
 
     assert old_client.client.url_base != SITE.url_base
     assert session.connect()[0].client.url_base == SITE.url_base
@@ -109,12 +107,12 @@ def test_an_answer_without_a_usable_token_is_no_login(session, fake_moodle, answ
 @pytest.mark.parametrize('private_token', [None, False, 5])
 def test_an_unusable_private_token_does_not_refuse_the_login(session, fake_moodle, private_token):
     fake_moodle._handle_login = lambda _request: fake_moodle._json({'token': 'new', 'privatetoken': private_token})
-    old_private_token = session.config.get_privatetoken()
+    fake_moodle.accepted_tokens.add('new')
 
     log_in_with_password(session, session.config.get_moodle_URL(), 'student', 'x')
 
     assert session.config.get_token() == 'new'
-    assert session.config.get_privatetoken() == old_private_token
+    assert session.config.get_privatetoken() is None
 
 
 def test_all_visible_courses_are_returned_and_the_answer_is_saved(session, workdir, fake_moodle):

@@ -1,12 +1,41 @@
 import logging
 import os
 from http.cookiejar import LoadError
+from pathlib import Path
+from urllib.parse import urlsplit
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.page_guard import LOGIN_CHECK_PAGE, MoodlePageRefusedError
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.private_file import replace_private_file
+from moodle_dl.types import MoodleDlOpts, MoodleURL
+from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
+
+
+def remove_cookies_of(moodle_url: MoodleURL, misc_files_path: str) -> None:
+    "Removes every cookie that a browser would send to this Moodle. The user can have added cookies of other sites."
+    path = Path(PT.get_cookies_path(misc_files_path))
+    if not path.is_file():
+        return
+    host = urlsplit(moodle_url.url_base).hostname or ''
+    if '.' not in host:
+        # As http.cookiejar names such a host in the file
+        host += '.local'
+    # The file is edited by hand, so it can have any bytes.
+    lines = path.read_bytes().splitlines(keepends=True)
+    others = [line for line in lines if not _is_cookie_for(host, line.decode('utf-8', errors='replace'))]
+    if any(line.strip() and not line.lstrip(b'\xef\xbb\xbf').startswith(b'# ') for line in others):
+        if others != lines:
+            replace_private_file(path, b''.join(others))
+    else:
+        path.unlink()
+
+
+def _is_cookie_for(host: str, line: str) -> bool:
+    domain, tab, _ = line.removeprefix(MoodleDLCookieJar.HTTPONLY_PREFIX).partition('\t')
+    domain = domain.strip().lstrip('.').lower()
+    return bool(tab and domain) and f'.{host}'.endswith((f'.{domain}', f'.{domain}.local'))
 
 
 class CookieHandler:

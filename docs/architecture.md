@@ -66,8 +66,9 @@ moodle_dl/
                               news.py says what happened, message_builder.py has all words and makes a Message,
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
-  core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py, and web_login.py for
-                              a login in a browser), courses and sections (courses.py), a sync (sync.py), how to watch
+  core/                   L3  what the front ends call: Session (session.py), which Moodle is behind an address (site_check.py),
+                              each way to log in and the logout (login.py, and web_login.py for a login in a browser),
+                              courses and sections (courses.py), a sync (sync.py), how to watch
                               and stop it (run_control.py), and one run at a time (run_lock.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
@@ -270,6 +271,13 @@ Login lives in the core as one service that offers every method of the Moodle ap
 QR code, and the token lifecycle (expiry, re-login). Front ends only render the steps (a browser
 window or a pasted link in the GUI, a pasted link in the CLI, URLs in MCP, a web page in server
 mode). Ticket T-025.
+
+How it works today: `check_site()` finds the Moodle and what it offers, with at most 6 requests and nothing secret. It
+raises a `SiteCheckError` for the two decisions of the user, a Moodle without encryption and one with another address, so
+a front end can not forget to ask. Every way to log in ends in `save_login()`, which asks the Moodle whose token it is and
+then saves address, token, user and version in one write. After a login of another account, and after `log_out()`, the
+cookies that a browser would send to this Moodle are gone. Cookies of other sites in `Cookies.txt` stay. If nobody knows
+whose the old login was, it counts as another account.
 
 ### 2.5 Platforms
 

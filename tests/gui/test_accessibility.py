@@ -33,7 +33,7 @@ from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
 from moodle_dl.gui.theme import SPACE_SMALL, icon_size, scaled_font  # noqa: E402
 from moodle_dl.gui.widgets.file_table import _MARGIN  # noqa: E402
 from moodle_dl.gui.widgets.row_keys import RowKeys  # noqa: E402
-from tests.gui.helpers import WAIT_MS, let_qt_finish, open_every_page, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, accept_http, let_qt_finish, open_every_page, shot  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, description, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -228,6 +228,7 @@ def test_the_steps_of_the_normal_browser_work_with_keyboard_and_screen_reader(
     main_window = window()
     page = main_window.login_page
     page.url_input.setText(fake_moodle.base_url)
+    accept_http(page)
     page.login_methods['sso'].radio.click()
     page.normal_browser_btn.click()
     qtbot.waitUntil(lambda: page.normal_browser is not None, timeout=WAIT_MS)

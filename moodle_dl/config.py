@@ -606,11 +606,23 @@ class ConfigHelper:
 
     # ---------------------------- SETTERS ------------------------------------
 
-    def save_login(self, moodle_url: MoodleURL, moodle_token: str, moodle_privatetoken: str):
-        # In one write, so that a token never stands beside the address of another site.
+    def save_login(
+        self, moodle_url: MoodleURL, moodle_token: str, moodle_privatetoken: str | None, userid: int, version: int
+    ):
+        # In one write, so that a token never stands beside the address or the user of another login.
         with self.in_one_write():
+            if moodle_privatetoken is None and moodle_token != self.get_property_or('token'):
+                self.remove_property('privatetoken')
             self.set_moodle_URL(moodle_url)
             self.set_tokens(moodle_token, moodle_privatetoken)
+            self.set_property('userid', userid)
+            self.set_property('version', version)
+
+    def remove_login(self):
+        "The address stays for the next login."
+        with self.in_one_write():
+            for key in ('token', 'privatetoken', 'userid', 'version'):
+                self.remove_property(key)
 
     def set_moodle_URL(self, moodle_url: MoodleURL):
         self.set_property('moodle_domain', moodle_url.domain)

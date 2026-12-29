@@ -14,7 +14,8 @@ from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
 from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
-from moodle_dl.core.web_login import TypeOfLogin, WebAnswerProblem, WebLogin
+from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, TypeOfLogin, parse_address
+from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_lock import LeftoverFile
 from moodle_dl.gui import gui_settings
@@ -27,11 +28,11 @@ from moodle_dl.gui.pages.download_page import Phase
 from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
-from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import MoodleDlOpts
 from tests.conftest import make_opts
 from tests.gui.fake_browser import FakeWebLoginView
+from tests.gui.helpers import accept_http
 
 FONT, FONT_SIZE = 'Noto Sans', 10
 WINDOW_SIZE = 960, 640
@@ -148,6 +149,7 @@ class _FirstUse:
         self.camera.take_dialog(self.window.act_logout.trigger, 'log-out')
         if self.camera.wants('focus-dialog'):
             self.camera.take_dialog(self.window.act_logout.trigger, 'focus-dialog', has_focus=True)
+        self.fail_to_log_out()
         self.look_at_unreadable_settings()
 
     def log_in(self) -> None:
@@ -156,12 +158,22 @@ class _FirstUse:
         for method, name in (('sso', 'login-sso'), ('token', 'login-token')):
             login.login_methods[method].radio.setChecked(True)
             self.camera.take(self.window, name)
+        for name, question in (
+            ('login-only-http', SiteCheckError(SiteCheckKind.ONLY_HTTP)),
+            ('login-other-address', SiteCheckError(SiteCheckKind.OTHER_ADDRESS, host='moodle.suedhaven.example')),
+        ):
+            if self.camera.wants(name):
+                login._read_address()
+                login._ask_about_the_address(question, lambda: None)
+                self.camera.take(self.window, name)
+                login._forget_question()
         self.look_at_the_logins_in_a_browser()
         login.login_methods['normal'].radio.setChecked(True)
         login.username_input.setText(self.site.username)
         if self.camera.wants('login-failed'):
             login.password_input.setText('wrong')
             login.url_input.setText(self.site.base_url)
+            accept_http(login)
             login.login_btn.click()
             self.camera.wait_until(login.login_btn.isEnabled, 'the answer to a wrong password')
             login.url_input.setText(SHOWN_ADDRESS)
@@ -170,6 +182,7 @@ class _FirstUse:
         login.password_input.setText(self.site.password)
         self.camera.take(self.window, 'login')
         login.url_input.setText(self.site.base_url)
+        accept_http(login)
         if self.camera.wants('courses-failed'):
             self.see_courses_that_can_not_be_loaded()
         else:
@@ -178,9 +191,9 @@ class _FirstUse:
     def look_at_the_logins_in_a_browser(self) -> None:
         "Without web pages, which would not be drawn here."
         page = self.window.login_page
-        site = MoodleService.parse_moodle_url(SHOWN_ADDRESS)
+        site = parse_address(SHOWN_ADDRESS)
         by_default, in_a_browser = (
-            WebLogin(site, SHOWN_ADDRESS, 'admin/tool/mobile/launch.php', type_of_login)
+            WebLogin(SiteCheck(site, SHOWN_ADDRESS, 'Nordhaven', type_of_login=type_of_login))
             for type_of_login in (TypeOfLogin.APP, TypeOfLogin.BROWSER)
         )
         login_in_built_in_browser.WebLoginView = FakeWebLoginView
@@ -188,6 +201,7 @@ class _FirstUse:
             ('login-built-in-browser', 'page_shown'),
             ('login-page-not-loaded', 'login_not_offered'),
             ('login-only-password', 'only_password_can_help'),
+            ('login-page-unencrypted', 'unencrypted_page_refused'),
         ):
             if self.camera.wants(name):
                 page._show_web_login(by_default, wants_built_in_browser=True, fault=None)
@@ -514,6 +528,16 @@ class _FirstUse:
         page.tabs.setCurrentWidget(page.tabs.widget(2))
         page.mail.test_btn.click()
         self.camera.take(self.window, 'notifications-empty-fields')
+
+    def fail_to_log_out(self) -> None:
+        if not self.camera.wants('log-out-failed'):
+            return
+        error = PermissionError(13, 'Permission denied', '/home/robin/Moodle/config.json')
+        with (
+            unittest.mock.patch('moodle_dl.gui.main_window.confirm', return_value=True),
+            unittest.mock.patch('moodle_dl.gui.main_window.log_out', side_effect=error),
+        ):
+            self.camera.take_dialog(self.window.act_logout.trigger, 'log-out-failed')
 
     def look_at_unreadable_settings(self) -> None:
         if not self.camera.wants('unreadable-settings'):

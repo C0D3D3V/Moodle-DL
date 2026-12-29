@@ -8,6 +8,8 @@ An entry in `config.json` may look like the following:
     "version": 2021051701,
 ```
 
+Each login fetches both from Moodle and writes them into the configuration, and a logout removes them. If the call fails, a login at the same Moodle keeps what you have entered. After a logout, enter both again.
+
 **Find the user id:**
 You can find your user id on the profile page of Moodle. For example, `49408` is the user id if the URL of your profile looks like this: `https://good.moodle.it/user/profile.php?id=49408`.
 
