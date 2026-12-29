@@ -213,10 +213,8 @@ def follow(session: Session, move: Move) -> None:
         has_download_path = config.get_property_or('download_path') is not None
         with config.in_one_write():
             save_places(config, folder, str(move.misc_files_path), str(move.download_path) if has_download_path else '')
-    new_paths = move.new_paths
-    if move.kind is not MoveKind.CLEAR:
-        # Otherwise a later run would rename or replace files of the other folder.
-        new_paths = {**move.paths_of_missing_files, **new_paths}
+    # With the old path of a missing file, a later run would rename or replace files of the other folder.
+    new_paths = {**move.paths_of_missing_files, **move.new_paths}
     session.open_database().correct_paths(new_paths, move.relocate)
     logging.debug('%d paths now lead to %r instead of %r', len(new_paths), move.new_folder, move.old_folder)
 

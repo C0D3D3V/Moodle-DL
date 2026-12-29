@@ -303,14 +303,14 @@ def test_another_way_to_the_same_folder_is_no_move(archive, tmp_path):
     assert find_move(open_session(tmp_path / 'link')) is None
 
 
-def test_file_that_is_gone_keeps_its_old_path(archive, tmp_path):
+def test_file_that_is_gone_is_missing_in_the_new_folder(archive, tmp_path):
     (archive / COURSE / 'Week 1' / 'sheet1.pdf').unlink()
     new = archive.rename(tmp_path / 'new')
 
     session = follow_clear_move(new)
 
     assert [file.content_filename for file in changed_files(load_missing_files(session))] == ['sheet1.pdf']
-    assert str(archive / COURSE / 'Week 1' / 'sheet1.pdf') in saved_paths(new)
+    assert str(new / COURSE / 'Week 1' / 'sheet1.pdf') in saved_paths(new)
 
 
 def test_file_of_another_entry_is_not_taken(archive, tmp_path):
@@ -327,7 +327,8 @@ def test_file_of_another_entry_is_not_taken(archive, tmp_path):
 
     follow_clear_move(new)
 
-    assert (str(archive / path),) in execute(new, "SELECT saved_to FROM files WHERE content_filename = 'sheet1.pdf'")
+    paths = execute(new, "SELECT saved_to FROM files WHERE content_filename = 'sheet1.pdf'")
+    assert sorted(paths) == [(str(new / path),), (str((new / path).with_name('sheet1_01.pdf')),)]
 
 
 def test_two_old_folders_do_not_give_two_entries_one_path(archive, tmp_path):
@@ -347,7 +348,8 @@ def test_two_old_folders_do_not_give_two_entries_one_path(archive, tmp_path):
     follow(session, find_move(session))
 
     paths = dict(execute(new, "SELECT modified, saved_to FROM files WHERE content_filename = 'sheet1.pdf'"))
-    assert paths == {1: oldest, 0: current.replace(str(archive), str(new))}
+    new_path = Path(current.replace(str(archive), str(new)))
+    assert paths == {1: str(new_path.with_name('sheet1_01.pdf')), 0: str(new_path)}
 
 
 # --- Unclear moves ---
@@ -510,18 +512,22 @@ def assert_that_later_runs_leave_alone(first_folder: Path, session: Session, sit
     assert content_of(first_folder) == before
 
 
+@pytest.mark.parametrize(
+    ('names', 'kind'),
+    [({'sheet1.pdf'}, MoveKind.FEW_FILES), ({'sheet1.pdf', 'sheet2.pdf', 'sheet3.pdf'}, MoveKind.CLEAR)],
+)
 @pytest.mark.parametrize('has_whole_paths_in_settings', [False, True])
-def test_copy_with_few_files_leaves_a_drive_alone_that_comes_back(
-    archive, tmp_path, fake_moodle, contents, has_whole_paths_in_settings
+def test_copy_with_some_files_leaves_a_drive_alone_that_comes_back(
+    archive, tmp_path, fake_moodle, contents, has_whole_paths_in_settings, names, kind
 ):
     if has_whole_paths_in_settings:
         change_config(archive, download_path=str(archive), misc_files_path=str(archive))
     save_new_version(archive, fake_moodle, contents)
-    copy = copy_only({'sheet1.pdf'}, archive, tmp_path / 'copy')
+    copy = copy_only(names, archive, tmp_path / 'copy')
     archive.rename(tmp_path / 'not connected')
     session = open_session(copy)
     move = find_move(session)
-    assert move.kind is MoveKind.FEW_FILES
+    assert move.kind is kind
 
     follow(session, move)
     (tmp_path / 'not connected').rename(archive)

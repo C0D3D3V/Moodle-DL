@@ -172,7 +172,7 @@ about work in the folder, so an open window never holds up cron. A start from th
 
 **A moved folder** (`core/moved_folder.py`). `saved_to` has whole paths, and config.json can have them too. Before each scan of the window and each command, `find_move()` looks
 at the files whose path is not in the folder for the downloads. Nothing remembers the old folder: the end of an old path that leads to a file here (at least the course folder and the
-name) gives it away. `follow()` corrects config.json first and then the paths in one transaction, only of files that are really here, under the lock of the run. If it is interrupted,
+name) gives it away. `follow()` corrects config.json first and then the paths in one transaction, under the lock of the run. If it is interrupted,
 the next start corrects the rest or asks again. The schema stays, so older versions read the database as before.
 
 - Clear: no file is also in the old place, and at least half of the current files with an old path are here.
@@ -183,7 +183,7 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 - `misc_files_path` and `download_path` can lead to a drive that is not connected, so a missing place alone proves nothing. They only change if `misc_files_path` leads to the old folder
   of Moodle-DL: the database lies here in the same way as there, and at least one current file that it names is here too. `download_path` follows only if it lies in that folder. If both
   databases are there, this is a copy only if the other folder has a config.json too.
-- After an answer, files that are missing here get their path here too, so that no run touches the first folder. After a clear move they keep their old path.
+- Files that are missing here get their path here too, so that no run touches the old folder, also if it was a copy and the drive of the first folder comes back.
 - `save_places()` writes both settings. If the downloads are in a folder inside the folder of Moodle-DL, it also saves `misc_files_path`, otherwise nothing would tell the old folder.
 - `delete_old_files()` and `forget_files()` do nothing before the user has answered. After "Not now" with few files, only old files in this folder can be deleted. The window also looks before it opens "Missing files" and "Outdated copies".
 
