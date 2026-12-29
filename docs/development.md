@@ -191,7 +191,34 @@ After each change of the GUI:
      folder of the session.
    - It stays private. Variants that were rejected leave the texts now.
 
-## 9. Releasing
+## 9. Packages
+
+`packaging/` builds what students download: an AppImage for Linux, a setup program for Windows and a dmg for macOS.
+Each has the window, the command line, Python, the built-in browser, a small ffmpeg and quickjs. The workflow
+`.github/workflows/packages.yml` builds and tries all three when a pull request changes something about packages. The
+files are at the bottom of the page of the run for 14 days.
+
+```sh
+packaging/linux/build.sh                  # needs Docker, about 6 minutes the first time, writes to dist/
+packaging/linux/smoke_test.sh             # tries it in a container without Python
+packaging/linux/smoke_test.sh debian:13-slim
+```
+
+On Windows and macOS, `packaging/build.py` and `packaging/smoke_test.py` do the same after ffmpeg was built, see the
+workflow for the commands. A package can only be built on its own system, except ffmpeg for Windows, which Linux builds.
+
+- **A foreign file** (ffmpeg, quickjs, the AppImage runtime) stands with its version and checksum in
+  `packaging/sources.py`. For a new ffmpeg, check the signature of ffmpeg.org first.
+- **ffmpeg** has only what yt-dlp needs to join and repair recordings, and must stay LGPL. The build stops otherwise.
+- **The Linux package** is built on Ubuntu 22.04, so it needs glibc 2.35 or later. Libraries that belong to the
+  graphics of a desktop stay outside, because the driver needs its own versions (`FROM_THE_DESKTOP` in
+  `moodle_dl.spec`). If Qt needs a new library, the build names it, and it goes into `linux/package.Dockerfile`.
+- **Licence texts** are collected from what is really in the package (`packaging/licences.py`). A Python package
+  without a licence text stops the build.
+- **No signature:** Windows and macOS warn before the first start. On a Mac the app has the free ad hoc signature, so
+  nothing in it may change after the build.
+
+## 10. Releasing
 
 Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
 `docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`. Before a release, the macOS job of the
