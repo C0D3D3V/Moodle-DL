@@ -7,7 +7,7 @@ import unittest.mock
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
@@ -626,3 +626,7 @@ class _FirstUse:
             yield window
         finally:
             window.close()
+            # Otherwise the garbage collector deletes it at any time. The process crashes if Qt goes through all widgets
+            # for a new style sheet at that moment.
+            window.deleteLater()
+            QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
