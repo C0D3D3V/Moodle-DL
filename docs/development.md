@@ -238,6 +238,7 @@ and `packages.yml` (the packages for students).
    [the installation guide](user/install.md) and [the form for problems](https://github.com/C0D3D3V/Moodle-DL/issues/new?template=installation.yml) in it. Then press
    **Publish release** at once. PyPI and Docker start when a release is created, and GitHub may not start them for one that was saved as a draft
    before. So look under **Actions** whether all three have started.
+   A pre-release gets the packages too, and also goes to PyPI and Docker, but the links to the latest release skip it.
 4. After about 15 minutes, longer if GitHub has no free Mac, look at the page of the release. Until then the links to the latest release lead to a page
    without packages. In the end it has:
    - `Moodle-DL-Windows-Setup.exe`, `Moodle-DL-macOS.dmg` and `Moodle-DL-Linux-x86_64.AppImage`. The names never change, so the links in the guide stay right.

@@ -12,8 +12,8 @@ Look for it on the [page of the latest release](https://github.com/C0D3D3V/Moodl
 If the page has no file for your system yet, or your computer is older, use [pip](#with-pip) or [Docker](docker.md).
 
 Download the file only from this page. Windows and macOS warn you before the first start, because Moodle-DL is free and has no paid signature. The
-steps below lead you through the warning. If something looks different on your computer, please
-[tell us](https://github.com/C0D3D3V/Moodle-DL/issues/new?template=installation.yml).
+steps below lead you through the warning. We have not yet seen them on a real Windows or Mac computer, so the words on your screen can differ a little. If
+something is different, please [tell us](https://github.com/C0D3D3V/Moodle-DL/issues/new?template=installation.yml).
 
 When Moodle-DL is open, [the guide with pictures](gui.md#your-folder) goes on with your folder and the login.
 
@@ -22,7 +22,7 @@ When Moodle-DL is open, [the guide with pictures](gui.md#your-folder) goes on wi
 ### Install and start
 
 1. Download `Moodle-DL-Windows-Setup.exe`. The browser may say that the file is not commonly downloaded. Choose **Keep** in the menu beside the file,
-   and confirm.
+   and confirm. In Edge, **Keep anyway** can be hidden behind **Show more**.
 2. Open the file. A blue window says **Windows protected your PC**. Click **More info**, then **Run anyway**.
 3. Follow the setup. It needs no administrator password.
 4. From then on you find **Moodle-DL** in the start menu.
@@ -31,7 +31,7 @@ If you also want the command line, tick **Make the command "moodle-dl" known to 
 
 **Smart App Control:** if Windows says that Smart App Control blocked the file, there is no **Run anyway**. Some new computers with Windows 11 have it
 turned on. You can turn it off under **Windows Security**, **App & browser control**, **Smart App Control**. That turns it off for all programs, so decide
-whether you want that. On a computer of your university, only its IT department can allow the program.
+whether you want that. Recent versions of Windows can turn it on again later. On a computer of your university, only its IT department can allow the program.
 
 ### Update
 
@@ -42,7 +42,7 @@ If the setup still says that Moodle-DL runs, a planned run is working. Wait unti
 
 ### Remove
 
-Close Moodle-DL. Open the Windows settings, **Apps**, **Installed apps**, and uninstall **Moodle-DL** there. See also
+Close Moodle-DL. Open the Windows settings, **Apps**, **Installed apps** (in Windows 10 **Apps & features**), and uninstall **Moodle-DL** there. See also
 [what stays on your computer](#what-stays-on-your-computer).
 
 ## Mac
@@ -101,6 +101,13 @@ An update and the removal never touch the folder with your courses. After an upd
 
 This folder also holds your login, in the file `config.json`. If you do not want to use Moodle-DL any more, delete `config.json` and `Cookies.txt` there and
 keep the rest, or delete the whole folder.
+
+The removal also leaves these behind:
+
+- **Planned runs:** if you made one with cron or the task planner, delete it first. Otherwise it goes on looking for a program that is gone.
+- **The log,** if there is one: `%LOCALAPPDATA%\Moodle-DL` on Windows, `Library/Logs/Moodle-DL` in your home folder on a Mac, `~/.local/state/moodle-dl` on
+  Linux. You can delete this folder.
+- **Small settings of the window,** for example which folder you used last. They hold no password and no login.
 
 ## With pip
 

@@ -1,5 +1,6 @@
 """What a release gets beside the source code, and that only one job of the workflow may write."""
 
+import fnmatch
 import hashlib
 import json
 import re
@@ -152,12 +153,37 @@ def test_the_job_that_attaches_runs_nothing_but_our_script(workflow):
     ]
 
 
-def test_no_other_job_gets_a_token_or_a_secret(workflow):
-    for name, job in workflow['jobs'].items():
-        assert 'secrets.' not in json.dumps(job)
-        assert name == 'attach' or 'github.token' not in json.dumps(job)
-        for checkout in _steps(job, 'actions/checkout'):
-            assert checkout['with']['persist-credentials'] == 'false'
+def test_nothing_else_gets_a_token_or_a_secret(workflow):
+    others = {name: job for name, job in workflow['jobs'].items() if name != 'attach'}
+    assert not re.search(r'\bsecrets\b', json.dumps(workflow))
+    assert not re.search(
+        r'github\.token|toJSON\(\s*github\s*\)', json.dumps(workflow | {'jobs': others}), re.IGNORECASE
+    )
+    script = workflow['jobs']['attach']['steps'][-1]
+    assert script['env'] == {
+        'TAG': '${{ github.event.release.tag_name }}',
+        'GH_TOKEN': '${{ github.token }}',
+        'GH_REPO': '${{ github.repository }}',
+    }
+
+
+def test_every_job_takes_the_commit_that_started_the_workflow(workflow):
+    for job in workflow['jobs'].values():
+        assert [step['with'] for step in _steps(job, 'actions/checkout')] == [{'persist-credentials': 'false'}]
+
+
+def test_names_from_github_are_not_run_as_commands(workflow):
+    # A branch can have a name such as `$(command)`, which the shell would execute.
+    commands = [step['run'] for job in workflow['jobs'].values() for step in job['steps'] if 'run' in step]
+    assert [command for command in commands if re.search(r'\$\{\{(?!\s*env\.RUN\s*\}\})', command)] == []
+    assert '${{' not in workflow['env']['RUN']
+
+
+def test_all_packages_are_attested(workflow, release_files):
+    (attest,) = _steps(workflow['jobs']['attach'], 'actions/attest')
+    folder, pattern = attest['with']['subject-path'].split('/')
+    assert folder == 'release-files'
+    assert all(fnmatch.fnmatchcase(name, pattern) for name in release_files.PACKAGES)
 
 
 def test_actions_are_pinned_to_a_commit(workflow):
