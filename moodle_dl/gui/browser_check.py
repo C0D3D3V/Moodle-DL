@@ -4,6 +4,7 @@ start, for example without a sandbox, so a second process of Moodle-DL tries it.
 """
 
 import asyncio
+import faulthandler
 import logging
 import os
 import subprocess
@@ -26,7 +27,7 @@ except ImportError as error:
     _import_error = error
 
 LIMIT_SECONDS = 10
-# The second process ends by itself only if Moodle-DL is gone and can not stop it.
+# For a second process that hangs while Moodle-DL is gone and can not stop it.
 SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF = 120
 _POLL_SECONDS = 0.05
 _LONGEST_REASON = 2000
@@ -111,7 +112,10 @@ async def _try_browser(command: list[str]) -> BrowserFault | None:
 
 def run_browser_check() -> NoReturn:
     "Runs in the second process, which ends with status 0 if the browser has shown a page."
-    from PySide6.QtCore import Qt, QTimer
+    # Not a timer of Qt, which would hang too.
+    faulthandler.dump_traceback_later(SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF, exit=True, file=open(os.devnull, 'w'))
+
+    from PySide6.QtCore import Qt
     from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
     from PySide6.QtWebEngineWidgets import QWebEngineView
     from PySide6.QtWidgets import QApplication
@@ -125,7 +129,6 @@ def run_browser_check() -> NoReturn:
     view.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     page.loadFinished.connect(lambda is_loaded: app.exit(0 if is_loaded else 1))
     page.renderProcessTerminated.connect(lambda *_: app.exit(1))
-    QTimer.singleShot(SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF * 1000, lambda: app.exit(1))
     view.show()
     page.setHtml('<p>Moodle-DL</p>')
     # Without the end of Qt: a crash there would say nothing about the start.

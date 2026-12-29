@@ -34,6 +34,7 @@ class NormalBrowserLogin(QWidget):
         self._number_of_steps = 0
         # Only of a Moodle that may never show the link
         self.password_btn: QPushButton | None = None
+        self._support_message = Message(self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
         self.back_btn = button('back', self.tr('Back'), 'arrow-left')
@@ -216,10 +217,12 @@ class NormalBrowserLogin(QWidget):
             control.setAccessibleDescription(text)
             row.add(control)
         block.addWidget(row)
-        self._support_message = Message()
         self._scroll.content.addWidget(self._support_message)
 
     def _copy_text_for_support(self) -> None:
+        if self.status.level == 'info' and self.login_btn.isEnabled():
+            # The address is no longer in the clipboard.
+            self.status.clear()
         self._support_message.show_text(copy_text_for_support(self._web_login), 'info')
         self._scroll.follow_message(self._support_message)
 
@@ -248,6 +251,7 @@ class NormalBrowserLogin(QWidget):
 
     def _copy_address(self, address: str) -> None:
         QGuiApplication.clipboard().setText(address)
+        self._support_message.clear()
         self.status.show_text(self.tr('Copied. Open the address in your browser.'), 'info')
         self._scroll.follow_message(self.status)
 

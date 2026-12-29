@@ -139,6 +139,28 @@ def test_without_a_link_the_window_has_a_text_for_the_support(
     shot(page, f'normal-browser-no-link-{font}')
 
 
+def test_only_the_last_copy_says_that_it_was_copied(page, open_steps):
+    steps = open_steps()
+    copy_text = steps.findChild(QPushButton, 'copy_text_for_support')
+    copy_address = steps.findChild(QPushButton, 'copy_address_of_moodle')
+    shown = []
+
+    for copy_btn in (copy_text, copy_address, copy_text):
+        copy_btn.click()
+        shown.append((steps._support_message.isVisible(), steps.status.isVisible()))
+
+    assert shown == [(True, False), (False, True), (True, False)]
+
+
+def test_an_error_stays_after_the_text_for_the_support_was_copied(page, open_steps):
+    steps = open_steps()
+    steps.login_btn.click()
+
+    steps.findChild(QPushButton, 'copy_text_for_support').click()
+
+    assert steps.status.text() == 'Paste the copied link first.'
+
+
 @pytest.mark.parametrize('disguise', ['{}', '  {}\n', '{}/', '{}#', 'broken'])
 def test_the_pasted_link_is_saved_and_never_logged(page, open_steps, qtbot, caplog, disguise):
     steps = open_steps()
@@ -365,7 +387,7 @@ def test_german_steps_fit_into_a_small_window(
     page, open_steps = request.getfixturevalue('page'), request.getfixturevalue('open_steps')
 
     async def find_fault():
-        return BrowserFault.DOES_NOT_START
+        return BrowserFault.TOO_SLOW if type_of_login == 1 else BrowserFault.DOES_NOT_START
 
     monkeypatch.setattr(workers, 'find_browser_fault', find_fault)
     fake_moodle.web_login.type_of_login = type_of_login

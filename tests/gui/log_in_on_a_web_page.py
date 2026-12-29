@@ -20,13 +20,15 @@ import logging  # noqa: E402
 from PySide6.QtCore import QStandardPaths, QTimer, QUrl  # noqa: E402
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
-from moodle_dl.gui import web_login_view  # noqa: E402
+from moodle_dl.gui import browser_check, web_login_view  # noqa: E402
 from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
 from tests.conftest import make_opts  # noqa: E402
 
+LIMIT_SECONDS = 60
+# A slow computer is no failure here.
+browser_check.LIMIT_SECONDS = LIMIT_SECONDS
 web_login_view._LOGIN_OF_GOOGLE = os.environ.get('HOST_OF_GOOGLE', web_login_view._LOGIN_OF_GOOGLE)
 
-LIMIT_SECONDS = 60
 LOG_IN = '''
 (function (user, password) {
     const name = document.getElementById('username');

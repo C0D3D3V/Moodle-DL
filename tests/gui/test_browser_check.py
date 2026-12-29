@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import os
+import subprocess
 import sys
 
 import pytest
@@ -33,6 +35,8 @@ def use_program(monkeypatch):
             processes.append(self)
 
     monkeypatch.setattr(browser_check.subprocess, 'Popen', Process)
+    # A slow computer is no failure here.
+    monkeypatch.setattr(browser_check, 'LIMIT_SECONDS', WAIT_MS / 1000)
 
     def use(code: str):
         monkeypatch.setattr(browser_check, '_check_command', lambda: [sys.executable, '-c', code])
@@ -146,6 +150,27 @@ def test_closing_the_window_ends_a_check_that_hangs(window, qtbot, fake_moodle, 
 
     assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
     assert processes[0].returncode is not None
+
+
+def test_a_check_whose_window_hangs_ends_without_moodle_dl():
+    hangs = (
+        'import time\n'
+        'from moodle_dl.gui import browser_check\n'
+        'from PySide6.QtWebEngineWidgets import QWebEngineView\n'
+        'QWebEngineView.show = lambda _view: time.sleep(600)\n'
+        'browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF = 1\n'
+        'browser_check.run_browser_check()\n'
+    )
+
+    ended = subprocess.run(
+        [sys.executable, '-c', hangs],
+        env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
+        capture_output=True,
+        timeout=2 * WAIT_MS / 1000,
+        check=False,
+    )
+
+    assert ended.returncode == 1
 
 
 def test_a_package_calls_its_own_program(monkeypatch, tmp_path):
