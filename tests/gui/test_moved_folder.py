@@ -10,7 +10,9 @@ import pytest
 
 pytest.importorskip('PySide6')
 
+from moodle_dl.config import ConfigHelper  # noqa: E402
 from moodle_dl.core.moved_folder import find_move  # noqa: E402
+from moodle_dl.core.run_lock import run_lock  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
 from moodle_dl.gui import main_window  # noqa: E402
 from moodle_dl.gui.dialogs import confirm  # noqa: E402
@@ -104,13 +106,15 @@ def files_in(folder) -> set[str]:
     return {str(path) for path in folder.rglob('*.pdf')}
 
 
-def has_open_move(folder) -> bool:
-    from moodle_dl.config import ConfigHelper
-
+def open_session(folder) -> Session:
     opts = make_opts(folder)
     session = Session(opts, ConfigHelper(opts))
     session.load_config()
-    return find_move(session) is not None
+    return session
+
+
+def has_open_move(folder) -> bool:
+    return find_move(open_session(folder)) is not None
 
 
 def test_clear_move_is_said_once(archive, tmp_path, open_window, qtbot):
@@ -205,11 +209,12 @@ def test_open_settings_do_not_bring_the_old_folder_back(archive, tmp_path, open_
     values.update(download_path=str(archive), misc_files_path=str(archive))
     config.write_text(json.dumps(values), encoding='utf-8')
     new = archive.rename(tmp_path / 'new')
-    window = open_window(new)
-    page = window.settings_page
-    # As it was opened before the scan, which can wait for another run
-    page.on_show()
-    assert page.download_path_input.text() == str(archive)
+    # The scan waits for another run, and the user opens the settings meanwhile.
+    with run_lock(open_session(new)):
+        window = open_window(new)
+        page = window.settings_page
+        page.on_show()
+        assert page.download_path_input.text() == str(archive)
     wait_for_the_scan(qtbot, window.download_page)
 
     page.save_btn.click()
