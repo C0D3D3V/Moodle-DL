@@ -1,6 +1,8 @@
 """The window waits while Moodle-DL works in the same folder somewhere else, and never saves a file twice."""
 
+import contextlib
 import json
+import os
 import threading
 
 import pytest
@@ -15,7 +17,6 @@ from moodle_dl.core import run_lock as run_lock_module  # noqa: E402
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on, run_lock  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
-from moodle_dl.file_lock import LeftoverFile  # noqa: E402
 from moodle_dl.gui.dialogs import confirm as confirm_module  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
@@ -31,6 +32,10 @@ pytestmark = pytest.mark.gui
 WAITING = 'Moodle-DL is also running somewhere else'
 REASON = 'The list is new, because Moodle-DL has also run somewhere else.'
 WORKING = 'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.'
+AFTER_A_CRASH = 'Then it may only look as if it was still running.'
+CAN_NOT_GO_ON = 'or you may not change anything in this folder. Try again in a moment.'
+STARTED_AGAIN = 'In the meantime, Moodle-DL seems to have started again somewhere else. Look there first.'
+OF_ANOTHER_USER = 'This window can not see whether it is still working there. Whoever set it up can end it.'
 HOLD_THE_LOCK = """
 from moodle_dl.file_lock import FileLock
 lock = FileLock(Path(sys.argv[1]) / 'running.lock')
@@ -339,6 +344,19 @@ def leftover(workdir, monkeypatch):
     return path
 
 
+def change_the_mark(change) -> None:
+    "Windows refuses it while the waiting thread of the window looks at the file."
+    with file_lock._one_change_at_a_time:
+        change()
+
+
+def put_a_new_mark_there(leftover) -> None:
+    # Before the old one is gone, so that both have different numbers
+    new = leftover.with_name('new')
+    new.write_text('new', encoding='utf-8')
+    change_the_mark(lambda: new.replace(leftover))
+
+
 @pytest.fixture
 def answer(monkeypatch):
     "Answers the question whether to go on. The test sets what happens while it is open."
@@ -375,7 +393,7 @@ def test_after_a_crash_on_a_drive_without_locks_the_user_can_go_on(page, qtbot, 
     page.go_on_btn.click()
     wait_until_it_was_done(qtbot, page, work)
 
-    assert details.endswith('Then it may only look as if it was still running.')
+    assert details.endswith(AFTER_A_CRASH)
     assert 'running.lock' not in details
     assert shown_buttons == {'Go on anyway...', 'Stop waiting'}
     assert answer.questions == [('Go on', 'Keep waiting')]
@@ -396,13 +414,7 @@ def test_the_window_waits_on_if_the_user_is_not_sure(page, leftover, answer):
 
 
 def test_a_mark_that_another_run_made_during_the_question_stays(page, leftover, answer):
-    def another_run_begins():
-        new = leftover.with_name('new')
-        new.write_text('new', encoding='utf-8')
-        new.replace(leftover)
-        return True
-
-    answer.while_it_is_open = another_run_begins
+    answer.while_it_is_open = lambda: put_a_new_mark_there(leftover) is None
     start_and_wait(page, 'scan')
 
     page.go_on_btn.click()
@@ -410,6 +422,9 @@ def test_a_mark_that_another_run_made_during_the_question_stays(page, leftover, 
 
     assert leftover.read_text(encoding='utf-8') == 'new'
     assert page.panel.headline.text() == WAITING
+    assert page.panel.details.text().endswith(STARTED_AGAIN)
+    assert buttons(page) == {'Go on anyway...', 'Stop waiting'}
+    assert page.window().focusWidget() is page.go_on_btn
 
 
 def test_a_wait_that_ends_during_the_question_starts_the_work_once(page, qtbot, leftover, answer, monkeypatch):
@@ -418,7 +433,7 @@ def test_a_wait_that_ends_during_the_question_starts_the_work_once(page, qtbot, 
     monkeypatch.setattr(FetchWorker, 'start', lambda worker: (scans.append(worker), start(worker)))
 
     def the_other_run_ends():
-        leftover.unlink()
+        change_the_mark(leftover.unlink)
         wait_for(qtbot, page, '2 files to download')
         return True
 
@@ -437,7 +452,7 @@ def test_the_question_closes_when_the_wait_ends(page, qtbot, leftover, monkeypat
     run_dialog = confirm_module.run_dialog
 
     def let_the_other_run_end_and_show(dialog):
-        leftover.unlink()
+        change_the_mark(leftover.unlink)
         answers.append(run_dialog(dialog))
         return answers[-1]
 
@@ -450,20 +465,53 @@ def test_the_question_closes_when_the_wait_ends(page, qtbot, leftover, monkeypat
     assert answers == [False]
 
 
-@pytest.mark.parametrize('work', ['scan', 'download'])
-def test_a_mark_that_can_not_be_removed_is_explained(page, leftover, answer, monkeypatch, work):
-    def refuse(_leftover):
-        raise PermissionError(13, 'Permission denied')
+@contextlib.contextmanager
+def refused_deletion(path):
+    "The system itself refuses to delete the file."
+    if os.name == 'nt':
+        with open(path, 'rb'):
+            yield
+        return
+    path.parent.chmod(0o555)
+    try:
+        yield
+    finally:
+        path.parent.chmod(0o755)
 
-    monkeypatch.setattr(file_lock.LeftoverFile, 'remove', refuse)
+
+@pytest.mark.skipif(os.name != 'nt' and os.geteuid() == 0, reason='Nothing is refused for root')
+@pytest.mark.parametrize('work', ['scan', 'download'])
+def test_the_user_can_try_again_if_the_mark_can_not_be_removed(page, qtbot, workdir, leftover, answer, work):
     start_and_wait(page, work)
 
+    with refused_deletion(leftover):
+        page.go_on_btn.click()
+        details, shown_buttons = page.panel.details.text(), buttons(page)
+        focus = page.window().focusWidget()
+        shot(page.window(), f'download-can-not-go-on-{work}')
     page.go_on_btn.click()
-    let_qt_finish()
+    wait_until_it_was_done(qtbot, page, work)
 
-    assert page.panel.details.text().endswith('Ask this person to end it.')
-    assert buttons(page) == {'Stop waiting'}
-    assert leftover.exists()
+    assert details.endswith(CAN_NOT_GO_ON)
+    assert AFTER_A_CRASH not in details
+    assert shown_buttons == {'Go on anyway...', 'Stop waiting'}
+    assert focus is page.go_on_btn
+
+
+@pytest.fixture
+def run_of_another_user(leftover):
+    leftover.chmod(0o444)
+
+
+def test_the_window_only_waits_for_a_run_of_another_user(page, qtbot, leftover, run_of_another_user):
+    start_and_wait(page, 'scan')
+    details, shown_buttons = page.panel.details.text(), buttons(page)
+    shot(page.window(), 'download-waiting-for-another-user')
+    change_the_mark(lambda: (leftover.chmod(0o644), leftover.unlink()))
+    wait_for(qtbot, page, '2 files to download')
+
+    assert details.endswith(OF_ANOTHER_USER)
+    assert shown_buttons == {'Stop waiting'}
 
 
 @pytest.mark.parametrize('work', ['scan', 'download'])
@@ -581,7 +629,7 @@ def test_a_dialog_can_go_on_after_a_crash_and_still_asks_its_question(
     dialog.go_on_btn.click()
 
     assert text.startswith(WORKING)
-    assert text.endswith('Then it may only look as if it was still running.')
+    assert text.endswith(AFTER_A_CRASH)
     assert is_offered
     assert answer.questions == [('Go on', 'Cancel')]
     assert len(questions) == is_sure
@@ -589,6 +637,41 @@ def test_a_dialog_can_go_on_after_a_crash_and_still_asks_its_question(
     assert leftover.exists() is not is_sure
     assert dialog.go_on_btn.isVisible() is not is_sure
     assert len(dialog._ticked_files()) == 1
+
+
+def test_a_dialog_without_a_tick_forgets_the_message_after_going_on(dialog, leftover, answer):
+    dialog.action_btn.click()
+    dialog.tick_none_btn.click()
+
+    dialog.go_on_btn.click()
+
+    assert not leftover.exists()
+    assert dialog.status_label.text() == ''
+    assert not dialog.go_on_btn.isVisible()
+
+
+def test_a_dialog_says_that_another_run_began_during_the_question(dialog, leftover, answer):
+    answer.while_it_is_open = lambda: put_a_new_mark_there(leftover) is None
+    dialog.action_btn.click()
+    dialog.go_on_btn.setFocus()
+
+    dialog.go_on_btn.click()
+    shot(dialog, 'dialog-can-not-go-on')
+
+    assert dialog.status_label.text() == f'{WORKING} {STARTED_AGAIN}'
+    assert dialog.go_on_btn.isVisible()
+    assert dialog.focusWidget() is dialog.go_on_btn
+    assert len(dialog._ticked_files()) == 1
+
+
+def test_a_dialog_offers_nothing_beside_a_run_of_another_user(dialog, leftover, run_of_another_user):
+    dialog.action_btn.setFocus()
+
+    dialog.action_btn.click()
+
+    assert dialog.status_label.text().endswith(OF_ANOTHER_USER)
+    assert not dialog.go_on_btn.isVisible()
+    assert dialog.focusWidget() is dialog.action_btn
 
 
 def test_a_dialog_does_not_offer_to_go_on_beside_a_run_of_its_own_window(dialog, page, leftover):
@@ -633,17 +716,24 @@ def test_another_program_is_refused_while_the_window_scans(page, qtbot, fake_moo
     assert 'A downloader is already running' in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize('state', ['_wait_to_scan', '_wait_to_download'])
-def test_the_longest_texts_fit_into_a_small_window(german, large_font, window_with_courses, workdir, state):
+@pytest.mark.parametrize('work', ['scan', 'download'])
+def test_the_longest_texts_fit_into_a_small_window(
+    german, large_font, window_with_courses, leftover, answer, monkeypatch, work
+):
     window = window_with_courses
     window.resize(800, 600)
     page = window.download_page
-    page._phase = Phase.WAITING_TO_SCAN if state == '_wait_to_scan' else Phase.WAITING_TO_DOWNLOAD
+    (page.scan_btn if work == 'scan' else page.start_btn).click()
 
-    page._show_waiting(LeftoverFile(workdir / 'running.lock', (1, 1)))
+    def refuse(_leftover):
+        raise PermissionError(13, 'Permission denied')
+
+    monkeypatch.setattr(file_lock.LeftoverFile, 'remove', refuse)
+    page.go_on_btn.click()
     let_qt_finish()
-    shot(window, f'download{state}_german_large')
+    shot(window, f'download-can-not-go-on-{work}_german_large')
 
+    assert page.panel.details.text().endswith('Versuche es gleich noch einmal.')
     assert page.stop_waiting_btn.text() == 'Nicht mehr warten'
     assert page.go_on_btn.text() == 'Trotzdem weitermachen...'
     assert not page.go_on_btn.visibleRegion().isEmpty()

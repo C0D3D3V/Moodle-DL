@@ -14,8 +14,8 @@
 3. Save and you're done! (to save in vim press [ESC], then "`:x`" and then [Enter])
 - Make sure the `cronie` service is running.
 - Moodle-DL works in a folder only once at a time. If another run or the window is busy in that moment, the new run ends with "A downloader is already
-  running", and the next one works again. After a crash there is nothing to do, except on network drives that know no locks: there you have to delete
-  `running.lock`.
+  running", and the next one works again. After a crash there is nothing to do, except on network drives that know no locks: there, open the window and
+  press **Go on anyway...**. If you only use the command line, make sure that no Moodle-DL works in the folder any more, and delete `running.lock`.
 
 
 

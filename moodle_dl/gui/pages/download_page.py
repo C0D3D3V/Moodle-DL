@@ -10,16 +10,14 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, Q
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
-from moodle_dl.error_text import describe_error
-from moodle_dl.file_lock import LeftoverFile
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
 from moodle_dl.gui.dialogs.go_on_anyway import (
+    CanNotGoOnError,
+    doubt_about_the_other_run,
     go_on_anyway_button,
     make_folder_free,
-    reason_to_go_on_anyway,
-    text_for_a_leftover_of_somebody_else,
 )
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
@@ -266,7 +264,8 @@ class DownloadPage(QWidget):
         self._show_buttons()
         self._report_state()
 
-    def _show_waiting(self, leftover: LeftoverFile | None, reason_against_going_on: str = '') -> None:
+    def _show_waiting(self, doubt: str, can_go_on: bool) -> None:
+        "`doubt` is what to know if the other run perhaps does not work any more, or empty."
         if self._phase == Phase.WAITING_TO_SCAN:
             details = self.tr(
                 'The scan starts by itself as soon as it has finished there. Does it take long? Then look for a second'
@@ -277,17 +276,13 @@ class DownloadPage(QWidget):
                 'The download starts by itself as soon as it has finished there, if your list is still right. Does it'
                 ' take long? Then look for a second window of Moodle-DL or an open terminal, and end it there.'
             )
-        if reason_against_going_on:
-            details += ' ' + reason_against_going_on
-        elif leftover is not None:
-            details += ' ' + reason_to_go_on_anyway()
+        details = f'{details} {doubt}'.strip()
         self.panel.show_state('clock', 'accent', self.tr('Moodle-DL is also running somewhere else'), details)
         self.empty_state.show_reason(
             'clock', 'accent', self.tr('One moment'), self.tr('Two runs at the same time could save a file twice.')
         )
         self._show_list(self._shows_preview)
         self.progress_bar.hide()
-        can_go_on = leftover is not None and not reason_against_going_on
         self._show_buttons(*([self.go_on_btn] if can_go_on else []), self.stop_waiting_btn)
         self._report_state(details, keeps_place_in_the_list=True)
 
@@ -472,7 +467,7 @@ class DownloadPage(QWidget):
             self._fetch_worker,
             {
                 'fetch_finished': self._on_fetch_finished,
-                'folder_is_busy': lambda leftover: self._wait(Phase.WAITING_TO_SCAN, leftover),
+                'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
                 'error_occurred': self._on_fetch_error,
             },
         )
@@ -537,23 +532,27 @@ class DownloadPage(QWidget):
         try:
             check_that_no_run_is_going_on(Session(self.opts, self.config))
         except RunLockedError as error:
-            self._wait(phase, error.leftover)
+            self._wait(phase, error)
             return True
         except OSError:
             # The worker reports it.
             pass
         return False
 
-    def _wait(self, phase: Phase, leftover: LeftoverFile | None) -> None:
+    def _wait(self, phase: Phase, error: RunLockedError) -> None:
         self.unsetCursor()
         # It can be busy again after the wait. Then nothing new is to be said.
         is_new = self._phase != phase
         self._phase = phase
         if is_new:
-            self._show_waiting(leftover)
+            self._show_waiting(doubt_about_the_other_run(error), can_go_on=error.leftover is not None)
         self._wait_worker = WaitWorker(self.config, self.opts)
         # Its end is the news, see _on_last_run_ended().
         self._workers.start(self._wait_worker, {})
+
+    @property
+    def _is_waiting_for_another_run(self) -> bool:
+        return self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD)
 
     def _end_waiting(self, phase: Phase) -> None:
         self._wait_worker.stop()
@@ -564,13 +563,13 @@ class DownloadPage(QWidget):
         session = Session(self.opts, self.config)
         try:
             is_wanted = make_folder_free(self, session, self.tr('Keep waiting'), self._workers.ended)
-        except OSError as error:
-            logging.error('The folder could not be made free: %s', describe_error(error))
-            if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD):
-                self._show_waiting(None, text_for_a_leftover_of_somebody_else())
+        except CanNotGoOnError as error:
+            if self._is_waiting_for_another_run:
+                self._show_waiting(str(error), can_go_on=True)
+                self.go_on_btn.setFocus()
             return
         # Otherwise the wait has ended by itself during the question.
-        if is_wanted and self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD):
+        if is_wanted and self._is_waiting_for_another_run:
             # The page looks again as soon as nobody waits any more.
             self._wait_worker.stop()
 
@@ -616,7 +615,7 @@ class DownloadPage(QWidget):
                 'download_started': self._on_download_started,
                 'download_finished': self._on_download_finished,
                 'notify_finished': self._on_notify_done,
-                'folder_is_busy': lambda leftover: self._wait(Phase.WAITING_TO_DOWNLOAD, leftover),
+                'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_DOWNLOAD, error),
                 'plan_outdated': self._on_plan_outdated,
                 'error_occurred': self._on_download_error,
             },

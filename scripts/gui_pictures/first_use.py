@@ -326,11 +326,14 @@ class _FirstUse:
             self.camera.take(self.window, 'waiting-to-scan')
             # As if the drive knew no locks
             leftover = LeftoverFile(Path(self.opts.path) / 'running.lock', (0, 0))
-            self.page._show_waiting(leftover)
-            self.camera.take(self.window, 'waiting-without-locks')
             busy = RunLockedError(leftover.path, leftover)
+            self.page._show_waiting(go_on_anyway.doubt_about_the_other_run(busy), can_go_on=True)
+            self.camera.take(self.window, 'waiting-without-locks')
             with unittest.mock.patch.object(go_on_anyway, 'check_that_no_run_is_going_on', side_effect=busy):
                 self.camera.take_dialog(self.page.go_on_btn.click, 'go-on-anyway')
+            busy = RunLockedError(leftover.path, None, is_of_another_user=True)
+            self.page._show_waiting(go_on_anyway.doubt_about_the_other_run(busy), can_go_on=False)
+            self.camera.take(self.window, 'waiting-for-another-user')
         # The file that Moodle refuses, and the one that is always skipped
         self._wait_for_found_files(2)
         config = self.window.config

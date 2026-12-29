@@ -1,5 +1,6 @@
 """A lock has one holder, ends with its process, and never blocks for ever where the drive knows locks."""
 
+import contextlib
 import errno
 import os
 import threading
@@ -133,6 +134,51 @@ def test_a_leftover_is_only_offered_where_it_blocks_for_ever(path, request):
 
 
 @pytest.fixture
+def live_run(path, tmp_path):
+    program = OtherProgram(tmp_path / 'holder', HOLD_IT, str(path))
+    yield program
+    program.clean_up()
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='Only the rights of other systems, and not for root')
+@pytest.mark.parametrize(
+    'rights', [0o000, 0o444], ids=['closed file', 'network drive refuses to lock what is read only']
+)
+def test_a_live_run_of_another_user_is_no_leftover(path, live_run, monkeypatch, rights):
+    flock = file_lock.fcntl.flock
+
+    def lock_only_what_is_open_for_writing(descriptor, operation):
+        if file_lock.fcntl.fcntl(descriptor, file_lock.fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDONLY:
+            raise OSError(errno.EBADF, 'Bad file descriptor')
+        flock(descriptor, operation)
+
+    monkeypatch.setattr(file_lock.fcntl, 'flock', lock_only_what_is_open_for_writing)
+    path.chmod(rights)
+    lock = FileLock(path)
+
+    is_acquired = lock.try_acquire()
+
+    assert live_run.is_running
+    assert not is_acquired
+    assert lock.leftover is None
+    assert lock.is_of_another_user
+
+
+def test_a_file_that_is_always_just_being_deleted_is_no_leftover(path, monkeypatch):
+    path.touch()
+    lock = FileLock(path)
+
+    def is_gone():
+        raise FileNotFoundError
+
+    monkeypatch.setattr(lock, '_open_existing', is_gone)
+
+    assert not lock.try_acquire()
+    assert lock.leftover is None
+    assert not lock.is_of_another_user
+
+
+@pytest.fixture
 def leftover(path, drive_without_locks):
     path.touch()
     lock = FileLock(path)
@@ -161,7 +207,66 @@ def test_a_leftover_that_is_gone_already_is_no_error(path, leftover):
     assert leftover.remove()
 
 
-def test_only_one_of_many_windows_goes_on_after_they_remove_the_leftover(path, leftover):
+@pytest.fixture
+def refused_deletions(monkeypatch):
+    "As if other programs looked at a file: Windows refuses to delete it then. The test says how often."
+    unlink = type(file_lock.Path()).unlink
+    refusals = []
+
+    def refuse_or_delete(path, missing_ok=False):
+        if refusals:
+            raise refusals.pop()
+        unlink(path, missing_ok)
+
+    monkeypatch.setattr(type(file_lock.Path()), 'unlink', refuse_or_delete)
+    monkeypatch.setattr(file_lock, '_SECONDS_BETWEEN_DELETIONS', 0)
+    return refusals
+
+
+def test_a_leftover_is_removed_although_another_window_looks_at_it(path, leftover, refused_deletions):
+    refused_deletions += [PermissionError()] * 3
+
+    assert leftover.remove()
+
+    assert list(path.parent.iterdir()) == []
+
+
+def test_the_file_goes_with_the_lock_although_another_window_looks_at_it(path, drive_without_locks, refused_deletions):
+    lock = FileLock(path)
+    assert lock.try_acquire()
+    refused_deletions += [PermissionError()] * 3
+
+    lock.release()
+
+    assert not path.exists()
+
+
+def test_the_removal_does_not_try_for_ever(path, leftover, refused_deletions):
+    refused_deletions += [PermissionError()] * file_lock._MAX_DELETIONS
+
+    with pytest.raises(PermissionError):
+        leftover.remove()
+
+    assert [file.name for file in path.parent.iterdir()] == [path.name]
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows does not delete an open file')
+def test_the_end_of_a_run_that_was_alive_after_all_keeps_the_file_of_the_next(path, drive_without_locks):
+    first, second, third = FileLock(path), FileLock(path), FileLock(path)
+    assert first.try_acquire()
+    put_a_new_file_there(path)
+
+    first.release()
+
+    assert path.read_text(encoding='utf-8') == 'new'
+    assert not second.try_acquire()
+    assert second.leftover.remove()
+    assert third.try_acquire()
+
+
+def test_only_one_of_many_windows_goes_on_after_they_remove_the_leftover(path, leftover, monkeypatch):
+    # As if each thread was a program of its own
+    monkeypatch.setattr(file_lock, '_one_change_at_a_time', contextlib.nullcontext())
     together = threading.Barrier(8)
     winners = []
 

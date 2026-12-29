@@ -147,6 +147,7 @@ list. If it is taken, the page waits and starts by itself. `download()` compares
 scan, and refuses an outdated plan (`OutdatedPlanError`), so that no file arrives twice. Limits:
 
 - A drive without locks: the file itself counts. After a crash the window asks and removes it (`LeftoverFile`), but only the file it has asked about.
+  A file that can not be opened for writing belongs to another user. If the system can not lock it either, nobody knows whether that run still works, so the window only waits.
   On the command line somebody has to delete it.
 - Locks reach only as far as the drive passes them on. A container in Docker Desktop and the system around it, or WSL and Windows,
   do not always see the locks of each other. Containers on the same Linux system do.

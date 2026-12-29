@@ -121,6 +121,7 @@ While it runs, you can use the other pages. **Skip** next to a file leaves out o
 question. In both cases the next scan finds the missing files again. If you close the window, the download stops too.
 
 Moodle-DL works in a folder only once at a time. If a run in the background is busy, the window waits and goes on by itself.
+On some network drives it can look after a crash as if Moodle-DL was still running. Then the window also offers **Go on anyway...**.
 
 At the end the list stays, so you can see what happened to each file. The next scan clears it.
 

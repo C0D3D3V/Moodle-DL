@@ -23,6 +23,7 @@
    {"id": "scan-failed", "title": "Scan failed", "shows": "A scan that Moodle refused, with the reason and what to do."},
    {"id": "waiting-to-scan", "title": "Scan waits", "shows": "Moodle-DL also works in this folder somewhere else, for example started by cron. The scan starts by itself after that."},
    {"id": "waiting-without-locks", "title": "Scan waits, perhaps for nobody", "shows": "Only on drives that know no locks: after a crash it can look as if Moodle-DL was still running, so the user can go on."},
+   {"id": "waiting-for-another-user", "title": "Scan waits for another user", "shows": "Another user of the system has started Moodle-DL, for example cron as root. The window can not see whether it still works, so it offers no button."},
    {"id": "waiting-to-download", "title": "Download waits", "shows": "The same after Start download. The list stays, and files can still be skipped."},
    {"id": "list-replaced", "title": "List was replaced", "shows": "The list after another run changed something. It was scanned again, and the user starts the download once more."},
    {"id": "cancelled", "title": "Cancelled", "shows": "A download that the user cancelled."}]},

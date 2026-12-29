@@ -843,12 +843,24 @@
 <context>
     <name>GoOnAnyway</name>
     <message>
+        <source>It was started by another user of this computer or drive. That can also be a run in the background. This window can not see whether it is still working there. Whoever set it up can end it.</source>
+        <translation>Gestartet hat es ein anderer Benutzer dieses Computers oder Laufwerks. Das kann auch ein Lauf im Hintergrund sein. Dieses Fenster kann nicht sehen, ob es dort noch arbeitet. Wer es eingerichtet hat, kann es beenden.</translation>
+    </message>
+    <message>
         <source>Was Moodle-DL or the computer stopped suddenly before? Then it may only look as if it was still running.</source>
         <translation>Wurde Moodle-DL oder der Computer vorher plötzlich beendet? Dann sieht es vielleicht nur so aus, als ob es noch läuft.</translation>
     </message>
     <message>
         <source>Go on anyway...</source>
         <translation>Trotzdem weitermachen...</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not go on yet. Maybe another window is using the folder at this moment, the drive can not be reached, or you may not change anything in this folder. Try again in a moment.</source>
+        <translation>Moodle-DL kann noch nicht weitermachen. Vielleicht greift ein anderes Fenster gerade auf den Ordner zu, das Laufwerk ist nicht erreichbar, oder du darfst in diesem Ordner nichts ändern. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
+        <source>In the meantime, Moodle-DL seems to have started again somewhere else. Look there first.</source>
+        <translation>Inzwischen hat Moodle-DL anscheinend woanders neu angefangen. Sieh zuerst dort nach.</translation>
     </message>
     <message>
         <source>Go on anyway?</source>
@@ -861,10 +873,6 @@
     <message>
         <source>Go on</source>
         <translation>Weitermachen</translation>
-    </message>
-    <message>
-        <source>Moodle-DL may not go on here: another user of this computer or drive has started it. Ask this person to end it.</source>
-        <translation>Moodle-DL darf hier nicht weitermachen: Jemand anderes an diesem Computer oder Laufwerk hat es gestartet. Bitte diese Person, es zu beenden.</translation>
     </message>
 </context>
 <context>

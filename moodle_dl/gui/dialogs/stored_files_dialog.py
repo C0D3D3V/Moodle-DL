@@ -1,4 +1,3 @@
-import logging
 import sqlite3
 from pathlib import Path
 
@@ -12,10 +11,10 @@ from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import show_full_text
 from moodle_dl.gui.dialogs.go_on_anyway import (
+    CanNotGoOnError,
+    doubt_about_the_other_run,
     go_on_anyway_button,
     make_folder_free,
-    reason_to_go_on_anyway,
-    text_for_a_leftover_of_somebody_else,
 )
 from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.later import call_later
@@ -244,13 +243,7 @@ class StoredFilesDialog(QDialog):
             with run_lock(session):
                 self.do_action(files)
         except RunLockedError as error:
-            text = self.tr(
-                'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.'
-            )
-            if error.leftover is not None:
-                text += ' ' + reason_to_go_on_anyway()
-                self.go_on_btn.show()
-            self.status_label.show_text(text, 'warning')
+            self._show_that_another_run_works(doubt_about_the_other_run(error), can_go_on=error.leftover is not None)
             return
         except (OSError, sqlite3.Error) as error:
             self.status_label.show_text(describe_error(error), 'error')
@@ -258,14 +251,21 @@ class StoredFilesDialog(QDialog):
         self.files_changed.emit()
         self._load_files()
 
+    def _show_that_another_run_works(self, doubt: str, can_go_on: bool) -> None:
+        text = self.tr(
+            'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.'
+        )
+        self.status_label.show_text(f'{text} {doubt}'.strip(), 'warning')
+        self.go_on_btn.setVisible(can_go_on)
+
     def _on_go_on_anyway(self) -> None:
-        # The button disappears, and the focus must not get lost.
-        self.action_btn.setFocus()
         try:
-            if make_folder_free(self, Session(self.opts, self.config), self.tr('Cancel')):
-                self.status_label.clear()
-                self._on_action()
-        except OSError as error:
-            logging.error('The folder could not be made free: %s', describe_error(error))
+            is_wanted = make_folder_free(self, Session(self.opts, self.config), self.tr('Cancel'))
+        except CanNotGoOnError as error:
+            self._show_that_another_run_works(str(error), can_go_on=True)
+            return
+        self.action_btn.setFocus()
+        if is_wanted:
             self.go_on_btn.hide()
-            self.status_label.show_text(text_for_a_leftover_of_somebody_else(), 'warning')
+            self.status_label.clear()
+            self._on_action()
