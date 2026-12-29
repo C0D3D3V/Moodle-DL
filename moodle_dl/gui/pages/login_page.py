@@ -16,9 +16,11 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.login import OldCookiesError
 from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind, parse_address
 from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
 from moodle_dl.gui.browser_check import BrowserFault
+from moodle_dl.gui.dialogs.confirm import offer_to_try_again
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.pages.login_in_built_in_browser import BuiltInBrowserLogin
 from moodle_dl.gui.pages.login_in_normal_browser import NormalBrowserLogin
@@ -37,6 +39,7 @@ from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import (
     LoginWorker,
+    SaveLoginWorker,
     SSOTokenWorker,
     StartWebLoginWorker,
     TokenLoginWorker,
@@ -59,7 +62,6 @@ class LoginPage(QWidget):
         self.normal_browser: NormalBrowserLogin | None = None
         # While the page asks about the address
         self._log_in_again: Callable[[], None] | None = None
-        self._checked_address = ''
         self._real_address = ''
         self._address_with_accepted_http = ''
 
@@ -273,6 +275,7 @@ class LoginPage(QWidget):
         self.password_input.clear()
         self.token_input.clear()
         self.private_token_input.clear()
+        self._address_with_accepted_http = ''
         for message in (self.address_status, self.normal_status, self.sso_status, self.token_status):
             message.clear()
         self.logged_out_message.show_text(self.tr('You are logged out.'))
@@ -304,7 +307,6 @@ class LoginPage(QWidget):
                 parse_address(address)
                 self._forget_question()
                 self.address_status.clear()
-                self._checked_address = self.url_input.text()
                 return address
             except SiteCheckError:
                 text = self.tr('This is not an address of a Moodle. Copy it from your browser.')
@@ -318,9 +320,6 @@ class LoginPage(QWidget):
 
     def _ask_about_the_address(self, question: SiteCheckError, log_in_again: Callable[[], None]) -> None:
         "Only the button below the question goes on. It does once more what the user has pressed."
-        if self.url_input.text() != self._checked_address:
-            # Changed during the check, and an answer would count for the new address.
-            return
         if question.kind is SiteCheckKind.ONLY_HTTP:
             text = self.tr(
                 'This Moodle does not encrypt the connection. Others in the same network could read your password.'
@@ -362,6 +361,41 @@ class LoginPage(QWidget):
         self._forget_question()
         log_in_again()
 
+    # --- Cookies of another account ---
+
+    def _on_old_cookies_left(
+        self,
+        error: OldCookiesError,
+        on_success: Callable[[], None],
+        on_failure: Callable[[str], None],
+        on_cancel: Callable[[], None],
+    ) -> None:
+        wants_to_try_again = offer_to_try_again(
+            self,
+            self.tr('You are not logged in yet'),
+            self.tr(
+                'Moodle-DL could not delete the cookies of the login before. With them, files could be loaded with the'
+                ' old account, so the new login has not been saved. Maybe another program is using the files, or you'
+                ' may not change anything in this folder.'
+            ),
+            error.details,
+            keep=self.tr('Cancel'),
+            action=self.tr('Try again'),
+            icon='log-in',
+        )
+        if not wants_to_try_again:
+            on_cancel()
+            return
+        self._workers.start(
+            SaveLoginWorker(self.config, self.opts, error.login),
+            {
+                'login_successful': on_success,
+                'old_cookies_left': lambda error: self._on_old_cookies_left(error, on_success, on_failure, on_cancel),
+                'login_failed': on_failure,
+                'error_occurred': on_failure,
+            },
+        )
+
     def _show_error(self, message: Message, text: str, field_to_correct: QWidget) -> None:
         message.show_text(text, 'error')
         field_to_correct.setFocus()
@@ -394,6 +428,9 @@ class LoginPage(QWidget):
             {
                 'login_successful': self._on_worker_login_success,
                 'decision_needed': self._on_decision_needed,
+                'old_cookies_left': lambda error: self._on_old_cookies_left(
+                    error, self._on_worker_login_success, self._on_worker_login_failed, self._cancel_login
+                ),
                 'login_rejected': self._on_login_rejected,
                 'connection_failed': self._on_connection_failed,
                 'apps_refused': self._on_apps_refused,
@@ -406,6 +443,7 @@ class LoginPage(QWidget):
 
     def _show_running_login(self, is_running: bool) -> None:
         "Two logins at the same time would replace each other's token, so the other ways wait."
+        self.url_input.setReadOnly(is_running)
         self.login_btn.setEnabled(not is_running)
         self.login_btn.setText(self.tr('Logging in...') if is_running else self.tr('Log in'))
         for card in self.login_methods.values():
@@ -420,12 +458,18 @@ class LoginPage(QWidget):
         self._show_running_login(False)
         self.normal_status.clear()
         self.password_input.clear()
+        self._address_with_accepted_http = ''
         self.login_successful.emit()
 
     def _on_decision_needed(self, question: SiteCheckError) -> None:
         self._show_running_login(False)
         self.normal_status.clear()
         self._ask_about_the_address(question, self._on_login_clicked)
+
+    def _cancel_login(self) -> None:
+        self._show_running_login(False)
+        self.normal_status.clear()
+        self.login_btn.setFocus()
 
     def _on_login_rejected(self) -> None:
         self._end_failed_login(
@@ -498,6 +542,9 @@ class LoginPage(QWidget):
             {
                 'login_successful': self._on_token_saved,
                 'decision_needed': self._on_decision_needed_for_the_token,
+                'old_cookies_left': lambda error: self._on_old_cookies_left(
+                    error, self._on_token_saved, self._on_token_not_saved, self._cancel_token
+                ),
                 'connection_failed': lambda error: self._end_failed_token(self._text_of_failed_connection(error)),
                 'apps_refused': lambda error: self._end_failed_token(self._text_of_refused_apps(error)),
                 'moodle_has_problem': lambda error: self._end_failed_token(self._text_of_problem_of_moodle(error)),
@@ -508,6 +555,7 @@ class LoginPage(QWidget):
         )
 
     def _show_saving_token(self, is_saving: bool) -> None:
+        self.url_input.setReadOnly(is_saving)
         self.token_login_btn.setEnabled(not is_saving)
         self.token_login_btn.setText(self.tr('Saving...') if is_saving else self.tr('Save token'))
         for card in self.login_methods.values():
@@ -519,11 +567,16 @@ class LoginPage(QWidget):
 
     def _on_token_saved(self) -> None:
         self._show_saving_token(False)
+        self._address_with_accepted_http = ''
         self.login_successful.emit()
 
     def _on_decision_needed_for_the_token(self, question: SiteCheckError) -> None:
         self._show_saving_token(False)
         self._ask_about_the_address(question, self._on_token_login_clicked)
+
+    def _cancel_token(self) -> None:
+        self._show_saving_token(False)
+        self.token_login_btn.setFocus()
 
     def _on_token_not_saved(self, error_msg: str) -> None:
         self._end_failed_token(self.tr('The token could not be saved: {}').format(error_msg), self.token_input)
@@ -574,6 +627,7 @@ class LoginPage(QWidget):
 
     def _show_opening_browser(self, pressed: QPushButton | None) -> None:
         "The other ways wait, because only one worker runs at a time. `pressed` is None at the end."
+        self.url_input.setReadOnly(pressed is not None)
         self.sso_open_btn.setText(self.tr('Open the login page'))
         self.normal_browser_btn.setText(self.tr('Log in with my normal browser'))
         if pressed is not None:
@@ -615,6 +669,9 @@ class LoginPage(QWidget):
             {
                 'login_successful': self._on_sso_login_success,
                 'answer_refused': on_refused,
+                'old_cookies_left': lambda error: self._on_old_cookies_left(
+                    error, self._on_sso_login_success, on_failed, self._leave_browser
+                ),
                 'login_failed': on_failed,
                 'error_occurred': on_failed,
             },
@@ -624,6 +681,7 @@ class LoginPage(QWidget):
         if self.normal_browser is not None:
             self.normal_browser.remove_link_from_clipboard()
         self._leave_browser()
+        self._address_with_accepted_http = ''
         self.login_successful.emit()
 
     def _on_answer_refused(self, problem: WebAnswerProblem) -> None:

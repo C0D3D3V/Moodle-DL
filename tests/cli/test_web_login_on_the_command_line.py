@@ -24,17 +24,18 @@ LOGINS = {
 
 
 @pytest.mark.parametrize('options', LOGINS.values(), ids=LOGINS)
-def test_without_a_terminal_a_login_never_gives_up_https(workdir, https_moodle, fake_moodle, options):
+def test_without_a_terminal_a_login_never_gives_up_https(workdir, https_moodle, options):
     write_config(workdir, https_moodle, use_http=False)
     before = (workdir / 'config.json').read_bytes()
-    https_moodle.web_login.redirects[PUBLIC_CONFIG] = fake_moodle.base_url.rstrip('/') + PUBLIC_CONFIG
+    https_moodle.web_login.redirects[PUBLIC_CONFIG] = 'http://127.0.0.1' + PUBLIC_CONFIG
 
     result = run_cli('--path', str(workdir), '--new-token', '--skip-cert-verify', *options)
 
     assert result.returncode == 1
-    expected = f'{ONLY_HTTP} To accept that, begin the address with http://.'
+    # No address can be typed there.
+    expected = f'{ONLY_HTTP} To decide that, run moodle-dl --new-token once in a terminal.'
     assert expected in result.stdout + result.stderr
-    assert fake_moodle.requests == []
+    assert len(https_moodle.requests) == 1
     assert (workdir / 'config.json').read_bytes() == before
 
 
@@ -147,6 +148,46 @@ def test_without_a_terminal_another_address_is_named_and_nobody_is_asked(monkeyp
 
     assert terminal.questions == terminal.logins == []
     assert f'{OTHER_ADDRESS} If you know it, use this address.' in ''.join(capsys.readouterr())
+
+
+def test_without_a_terminal_http_is_explained_and_nobody_is_asked(monkeypatch, capsys, log_in):
+    terminal = Terminal(monkeypatch, {'uni.example': only_http()}, [], is_terminal=False)
+
+    with pytest.raises(SystemExit):
+        log_in('uni.example')
+
+    assert terminal.questions == terminal.logins == []
+    assert f'{ONLY_HTTP} To accept that, begin the address with http://.' in ''.join(capsys.readouterr())
+
+
+def test_without_a_terminal_a_wrong_address_ends_the_login(monkeypatch, log_in):
+    error = SiteCheckError(SiteCheckKind.NO_MOODLE)
+    terminal = Terminal(monkeypatch, {'uni.example': error}, [], is_terminal=False)
+
+    with pytest.raises(SystemExit):
+        log_in('uni.example')
+
+    assert len(terminal.checks) == 1
+
+
+@pytest.mark.parametrize('options', [['--token', TOKEN], ['--username', 'student', '--password', 'correct horse']])
+def test_cookies_of_somebody_else_that_stay_end_the_login(workdir, fake_moodle, options):
+    write_config(workdir, fake_moodle, token='tokenofsomebodyelse', userid=9)
+    before = (workdir / 'config.json').read_bytes()
+    fail = (
+        'from moodle_dl.core import login\n'
+        'def fail(*_): raise PermissionError(13, "Permission denied", "Cookies.txt")\n'
+        'login.remove_cookies_of = fail\n'
+    )
+
+    result = run_cli('--path', str(workdir), '--new-token', *options, prepare=fail)
+
+    assert result.returncode == 1
+    shown = result.stdout + result.stderr
+    assert 'The new login has not been saved, because the cookies of the login before could not be deleted: ' in shown
+    assert 'Close other programs that use this folder, then log in again.' in shown
+    assert TOKEN not in shown
+    assert (workdir / 'config.json').read_bytes() == before
 
 
 def test_without_a_terminal_a_typed_http_is_accepted(monkeypatch, log_in):

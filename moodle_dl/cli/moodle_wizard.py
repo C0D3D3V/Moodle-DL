@@ -4,7 +4,7 @@ from typing import NoReturn
 
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.login import RefusedTokenError, log_in_with_password, log_out, save_login
+from moodle_dl.core.login import OldCookiesError, RefusedTokenError, log_in_with_password, log_out, save_login
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, check_site
 from moodle_dl.core.web_login import WebAnswerError, WebLogin, log_in_with_web_answer, start_web_login
@@ -12,6 +12,9 @@ from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.request_helper import RequestRejectedError, UnencryptedMoodleError
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import Log
+
+# Where no address can be typed
+_DECIDE_IN_A_TERMINAL = 'To decide that, run moodle-dl --new-token once in a terminal.'
 
 
 def _is_terminal() -> bool:
@@ -66,7 +69,7 @@ class MoodleWizard:
     def _check_saved_address(self) -> SiteCheck:
         saved = self.config.get_moodle_URL()
         try:
-            return self._check_address(saved.url_base, allow_http=saved.use_http)
+            return self._check_address(saved.url_base, allow_http=saved.use_http, is_saved=True)
         except SiteCheckError as error:
             _end_with_error(describe_error(error))
 
@@ -78,23 +81,23 @@ class MoodleWizard:
             try:
                 return self._check_address(address, allow_http)
             except SiteCheckError as error:
+                if not _is_terminal():
+                    _end_with_error(describe_error(error))
                 Log.error(describe_error(error))
 
-    def _check_address(self, address: str, allow_http: bool) -> SiteCheck:
+    def _check_address(self, address: str, allow_http: bool, is_saved: bool = False) -> SiteCheck:
         "Asks the user about everything that he has to decide. A No ends the program."
         while True:
             try:
                 return check_site(self.session, address, allow_http=allow_http)
             except SiteCheckError as error:
                 if error.kind is SiteCheckKind.ONLY_HTTP:
-                    _ask_to_go_on(
-                        error,
-                        'Continue without encryption?',
-                        'To accept that, begin the address with http://.',
-                    )
+                    way_on = 'To accept that, begin the address with http://.'
+                    _ask_to_go_on(error, 'Continue without encryption?', _DECIDE_IN_A_TERMINAL if is_saved else way_on)
                     allow_http = True
                 elif error.kind is SiteCheckKind.OTHER_ADDRESS:
-                    _ask_to_go_on(error, 'Continue?', 'If you know it, use this address.')
+                    way_on = 'If you know it, use this address.'
+                    _ask_to_go_on(error, 'Continue?', _DECIDE_IN_A_TERMINAL if is_saved else way_on)
                     # The first answer was not about this address.
                     address, allow_http = error.address, False
                 else:
@@ -116,6 +119,8 @@ class MoodleWizard:
             try:
                 log_in_with_password(self.session, site_check.site, username, password)
                 return
+            except OldCookiesError as error:
+                _end_with_error(describe_error(error))
             except RequestRejectedError as error:
                 Log.error(f'Login Failed! ({describe_error(error)}) Please try again.')
             except (UnencryptedMoodleError, RefusedTokenError, ConnectionError) as error:
@@ -130,7 +135,7 @@ class MoodleWizard:
     def _save_given_token(self, site_check: SiteCheck) -> None:
         try:
             save_login(self.session, site_check.site, self.opts.token)
-        except (RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
+        except (OldCookiesError, RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
             _end_with_error(describe_error(error))
 
     def _interactively_log_in_on_a_web_page(self, site_check: SiteCheck) -> None:
@@ -139,6 +144,8 @@ class MoodleWizard:
             self._explain_web_login(web_login)
             answer = getpass('Paste the address of the link here [no output]:   ')
             log_in_with_web_answer(self.session, web_login, answer)
+        except OldCookiesError as error:
+            _end_with_error(describe_error(error))
         except WebAnswerError as error:
             _end_with_error(
                 f'{describe_error(error)} Nothing was saved. Start again and copy the link with a right click.'

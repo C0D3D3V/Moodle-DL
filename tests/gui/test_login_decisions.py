@@ -17,7 +17,7 @@ from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN  # noqa: E402
 from tests.fake_web_login import PUBLIC_CONFIG  # noqa: E402
 from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
-from tests.gui.helpers import WAIT_MS, let_qt_finish, pieces_in, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, accept_http, answer_for, let_qt_finish, pieces_in, shot  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -28,7 +28,7 @@ ONLY_HTTP = (
     ' Nothing has been sent yet.'
 )
 OTHER_ADDRESS = (
-    'This Moodle has another address than the one you entered: 127.0.0.1. Go on only if you know it.'
+    'This Moodle has another address than the one you entered: {}. Go on only if you know it.'
     ' Nothing has been sent yet.'
 )
 ASK_FOR_THE_SETTINGS = f'GET {PUBLIC_CONFIG}'
@@ -119,7 +119,7 @@ def test_another_address_is_used_only_after_its_button(page, qtbot, fake_moodle,
     page.accept_http_btn.click()
     qtbot.waitUntil(lambda: WAYS[way][3](page) and not page._workers.is_running, timeout=WAIT_MS)
 
-    assert (question, address, could_accept_http) == (OTHER_ADDRESS, typed, False)
+    assert (question, address, could_accept_http) == (OTHER_ADDRESS.format(fake_moodle.domain), typed, False)
     assert (second_question, real_address) == (ONLY_HTTP, fake_moodle.base_url)
     assert set(before) == {ASK_FOR_THE_SETTINGS}
 
@@ -158,14 +158,97 @@ def test_the_consent_counts_only_for_its_address(page, qtbot, fake_moodle):
     assert fake_moodle.requests.count(ASK_FOR_A_TOKEN) == 2
 
 
-def test_a_question_about_an_address_that_was_changed_meanwhile_is_not_asked(page, qtbot):
+def test_after_a_logout_the_page_asks_again(page, qtbot, fake_moodle):
     press(page, 'password')
-    page.url_input.setText('http://other.invalid')
-    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
-    let_qt_finish()
+    wait_for_question(page, qtbot)
+    with qtbot.waitSignal(page.login_successful, timeout=WAIT_MS):
+        page.accept_http_btn.click()
+    page.show_logged_out()
+    page.password_input.setText(PASSWORD)
+    fake_moodle.requests.clear()
 
-    assert page._answers.isHidden()
-    assert page.login_btn.isEnabled()
+    page.login_btn.click()
+    wait_for_question(page, qtbot)
+
+    assert names_of(fake_moodle.requests) == [ASK_FOR_THE_SETTINGS]
+
+
+@pytest.mark.parametrize('way', WAYS)
+def test_the_address_can_not_be_changed_during_the_check(page, qtbot, way):
+    press(page, way)
+    could_change = not page.url_input.isReadOnly()
+    wait_for_question(page, qtbot)
+
+    assert not could_change
+    assert not page.url_input.isReadOnly()
+
+
+# --- Cookies of another account that can not be deleted ---
+
+
+def enter_answer(page, qtbot) -> None:
+    press(page, 'login page')
+    qtbot.waitUntil(lambda: is_browser_open(page), timeout=WAIT_MS)
+    page.built_in_browser.web_view.answer_received.emit(answer_for(page.built_in_browser.web_view.web_login))
+
+
+LOGINS = {
+    'password': lambda page, _qtbot: press(page, 'password'),
+    'token': lambda page, _qtbot: press(page, 'token'),
+    'login page': enter_answer,
+}
+
+
+@pytest.fixture
+def page_of_somebody_else(page, workdir, fake_moodle):
+    write_config(workdir, fake_moodle, token='tokenofsomebodyelse', userid=9)
+    page.config.load()
+    accept_http(page)
+    return page
+
+
+@pytest.mark.parametrize('log_in', LOGINS.values(), ids=LOGINS)
+@pytest.mark.parametrize('tries_again', [True, False])
+def test_a_login_waits_for_the_cookies_of_somebody_else(
+    page_of_somebody_else, qtbot, workdir, fake_moodle, monkeypatch, log_in, tries_again
+):
+    page = page_of_somebody_else
+    before = (workdir / 'config.json').read_bytes()
+    successes, shown = [], []
+    page.login_successful.connect(lambda: successes.append(True))
+
+    def fail(*_):
+        raise PermissionError(13, 'Permission denied', 'Cookies.txt')
+
+    def answer(dialog):
+        shown.append((dialog.accessibleName(), dialog.details.toPlainText()))
+        shot(dialog, 'login-old-cookies')
+        fake_moodle.requests.clear()
+        if len(shown) == 2:
+            failure.undo()
+        return QDialog.DialogCode.Accepted if tries_again else QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(QDialog, 'exec', answer)
+    with pytest.MonkeyPatch.context() as failure:
+        failure.setattr('moodle_dl.core.login.remove_cookies_of', fail)
+        log_in(page, qtbot)
+        qtbot.waitUntil(lambda: bool(shown) and not page._workers.is_running, timeout=WAIT_MS)
+        let_qt_finish()
+
+    assert [title for title, _ in shown] == ['You are not logged in yet'] * (2 if tries_again else 1)
+    assert all('Cookies.txt' in details and not pieces_in(details, TOKEN) for _, details in shown)
+    assert successes == [True] * tries_again
+    # Nobody has to type or to open the browser once more.
+    assert fake_moodle.requests == []
+    assert page._views.currentIndex() == 0
+    if tries_again:
+        assert page.config.get_token() == TOKEN
+    else:
+        assert (workdir / 'config.json').read_bytes() == before
+        assert page.login_btn.isEnabled()
+        assert page.token_login_btn.isEnabled()
+        assert page.sso_open_btn.isEnabled()
+        assert (page.username_input.text(), page.password_input.text()) == ('student', PASSWORD)
 
 
 def test_the_next_tab_leads_to_the_button(page, qtbot):
@@ -214,7 +297,7 @@ def logged_in(window, workdir, fake_moodle, monkeypatch, qtbot):
 
 
 PLACES = {
-    'cookies': ('pathlib.Path.unlink', 'Cookies.txt'),
+    'cookies': ('moodle_dl.moodle.cookie_file.replace_private_file', 'Cookies.txt'),
     'config': ('moodle_dl.config.replace_private_file', 'config.json'),
 }
 
@@ -252,7 +335,7 @@ def test_a_logout_that_fails_can_be_tried_again(logged_in, workdir, monkeypatch,
     assert logged_in.act_settings.isEnabled() is not tries_again
     if tries_again:
         assert not {'token', 'privatetoken', 'userid', 'version'} & set(saved)
-        assert not (workdir / 'Cookies.txt').exists()
+        assert 'MoodleSession' not in (workdir / 'Cookies.txt').read_text(encoding='utf-8')
         assert logged_in.login_page.logged_out_message.text() == 'You are logged out.'
     else:
         assert saved == before

@@ -1114,6 +1114,22 @@
         <translation>Dieses Moodle hat eine andere Adresse als die eingegebene: {}. Mach nur weiter, wenn du sie kennst. Es wurde noch nichts gesendet.</translation>
     </message>
     <message>
+        <source>You are not logged in yet</source>
+        <translation>Du bist noch nicht angemeldet</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not delete the cookies of the login before. With them, files could be loaded with the old account, so the new login has not been saved. Maybe another program is using the files, or you may not change anything in this folder.</source>
+        <translation>Moodle-DL konnte die Cookies der Anmeldung davor nicht löschen. Mit ihnen könnten Dateien mit dem alten Konto geladen werden, deshalb wurde die neue Anmeldung nicht gespeichert. Vielleicht benutzt ein anderes Programm die Dateien gerade, oder du darfst in diesem Ordner nichts ändern.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Noch einmal versuchen</translation>
+    </message>
+    <message>
         <source>The answer belongs to another login. Open the login page again.</source>
         <translation>Die Antwort gehört zu einer anderen Anmeldung. Öffne die Anmeldeseite noch einmal.</translation>
     </message>

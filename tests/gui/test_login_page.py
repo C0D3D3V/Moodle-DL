@@ -206,6 +206,24 @@ def test_going_on_without_encryption_counts_for_this_login_only(page, browser, q
     assert not window.accept_http_btn.isVisible()
 
 
+def test_the_next_login_asks_about_the_encryption_again(page, browser, qtbot, https_moodle):
+    page.opts.skip_cert_verify = True
+    page.built_in_browser.back_btn.click()
+    page.url_input.setText(https_moodle.base_url)
+    page.sso_open_btn.click()
+    qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
+    page.built_in_browser.web_view.unencrypted_page_refused.emit()
+    page.built_in_browser.accept_http_btn.click()
+    was_allowed = page.built_in_browser.web_view.web_login.may_be_unencrypted
+    page.built_in_browser.back_btn.click()
+
+    page.sso_open_btn.click()
+    qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
+
+    assert was_allowed
+    assert not page.built_in_browser.web_view.web_login.may_be_unencrypted
+
+
 def test_the_focus_never_goes_to_the_button_that_gives_up_the_encryption(page, browser):
     page.built_in_browser.normal_browser_btn.setFocus()
 

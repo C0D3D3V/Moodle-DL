@@ -17,16 +17,16 @@ class CoreHandler:
         # oldest supported Moodle version
         self.version = 2011120500
 
-    def fetch_userid_and_version(self) -> str:
+    def fetch_userid_and_version(self) -> tuple[int, int]:
         """
         Ask the Moodle system for the user id.
-        @return: the userid
+        @return: the userid and the version of the Moodle
         """
         result = self.client.post('core_webservice_get_site_info')
 
-        if 'userid' not in result:
+        userid = result.get('userid') if isinstance(result, dict) else None
+        if type(userid) is not int or userid < 1:
             raise RuntimeError('Error could not receive your user ID!')
-        userid = result.get('userid', '')
 
         version = result.get('version', '2011120500')
 

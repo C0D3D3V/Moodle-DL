@@ -8,7 +8,15 @@ An entry in `config.json` may look like the following:
     "version": 2021051701,
 ```
 
-Each login fetches both from Moodle and writes them into the configuration, and a logout removes them. If the call fails, a login at the same Moodle keeps what you have entered. After a logout, enter both again.
+Each login and each run asks your Moodle for both. What stands in the configuration is used only if the Moodle fails at exactly this call. Then the log says so.
+
+The order matters, because a login already needs both:
+
+1. Your `config.json` needs `moodle_domain` and `moodle_path` of your Moodle, for example from an earlier login. A logout keeps them, but removes the user id and the version.
+2. Enter the user id and the version as shown above.
+3. Log in with `moodle-dl --new-token` or in the window. `moodle-dl --init` does not read the old file, so it does not help here.
+
+If you change to another account, change the user id first. Moodle-DL can not notice it by itself on such a Moodle.
 
 **Find the user id:**
 You can find your user id on the profile page of Moodle. For example, `49408` is the user id if the URL of your profile looks like this: `https://good.moodle.it/user/profile.php?id=49408`.

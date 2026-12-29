@@ -3,7 +3,7 @@
 import pytest
 
 from tests.conftest import write_config
-from tests.fake_moodle import section
+from tests.fake_moodle import moodle_error, section
 
 NAMES_ONLY = {
     'options[0][name]': 'excludemodules',
@@ -40,13 +40,12 @@ def test_sections_are_asked_for_without_their_content(way, workdir, two_courses)
     assert len(two_courses.calls_of('core_webservice_get_site_info')) == 1
 
 
-def test_user_and_version_in_the_config_are_used(way, workdir, two_courses):
-    two_courses.site_version = '2014111000'
+def test_user_and_version_in_the_config_help_if_the_moodle_can_not_tell_them(way, workdir, two_courses):
+    two_courses.ws['core_webservice_get_site_info'] = moodle_error('codingerror', 'Broken')
     write_config(workdir, two_courses, userid=99, version='2024100700')
 
     assert way.names_of_sections(101, 1) == ['Week 1', 'Week 2']
 
     [call] = two_courses.calls_of('core_course_get_contents')
     assert NAMES_ONLY.items() <= call.items()
-    assert two_courses.calls_of('core_webservice_get_site_info') == []
     assert {call['userid'] for call in two_courses.calls_of('core_enrol_get_users_courses')} <= {'99'}

@@ -225,6 +225,7 @@ def test_cli_asks_again_for_an_address_that_is_none_and_does_not_repeat_it(confi
     monkeypatch.setattr(
         moodle_wizard, 'check_site', lambda _session, address, **_: SiteCheck(parse_address(address), '', 'Moodle')
     )
+    monkeypatch.setattr(moodle_wizard, '_is_terminal', lambda: True)
     monkeypatch.setattr(moodle_wizard, 'save_login', lambda _session, address, _token: logins.append(address))
     config, opts = configured
     opts.token = SECRET

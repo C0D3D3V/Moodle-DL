@@ -9,15 +9,15 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import requests
+from werkzeug import Response
 
 from moodle_dl.core import site_check
+from moodle_dl.core.public_settings import IdentityProvider, TypeOfLogin
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import (
     MOST_REQUESTS,
-    IdentityProvider,
     SiteCheckError,
     SiteCheckKind,
-    TypeOfLogin,
     check_site,
     parse_address,
 )
@@ -25,6 +25,7 @@ from moodle_dl.utils import SslHelper
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN
 from tests.fake_web_login import PUBLIC_CONFIG, make_answer
 
+JSON_NULL = object()
 WEB_SERVICE = '/webservice/rest/server.php'
 MISSING_TOKEN = {'exception': 'moodle_exception', 'errorcode': 'invalidtoken', 'message': 'Invalid token'}
 LAUNCH_PAGE = 'admin/tool/mobile/launch.php'
@@ -83,7 +84,11 @@ class Internet(requests.adapters.BaseAdapter):
         response.status_code = 302 if isinstance(answer, str) else answer if isinstance(answer, int) else 200
         if isinstance(answer, str):
             response.headers['Location'] = answer
-        response._content = b'<html>Welcome</html>' if isinstance(answer, (int, str)) else json.dumps(answer).encode()
+        response._content = (
+            b'<html>Welcome</html>'
+            if isinstance(answer, (int, str))
+            else json.dumps(None if answer is JSON_NULL else answer).encode()
+        )
         response._content_consumed = True
         return response
 
@@ -171,6 +176,22 @@ def test_a_page_with_an_unknown_name_deep_below_the_moodle_leads_to_it(internet,
     assert check('https://moodle.example/a/b/c/d').site.url_base == 'https://moodle.example/'
 
 
+@pytest.mark.parametrize('folder', ['course', 'my/moodle', 'local/moodle', 'blog', 'portfolio'])
+@pytest.mark.parametrize('page', ['', '/', '/course/view.php?id=3'])
+def test_the_folder_of_a_moodle_can_be_named_like_one_of_its_own(internet, check, folder, page):
+    internet.add_moodle(f'https://uni.example/{folder}')
+
+    assert check(f'uni.example/{folder}{page}').site.url_base == f'https://uni.example/{folder}/'
+
+
+def test_the_saved_address_is_asked_before_a_moodle_above_it(internet, session):
+    internet.add_moodle('https://uni.example')
+    internet.add_moodle('https://uni.example/course')
+    session.config.save_login(parse_address('https://uni.example/course'), TOKEN, None, 7, 2024100700)
+
+    assert check_site(session, 'https://uni.example/course/').site.path == '/course/'
+
+
 def test_the_page_of_a_course_needs_one_request(internet, check):
     internet.add_moodle('https://uni.example/moodle')
 
@@ -188,6 +209,7 @@ def test_www_is_added_or_removed_without_a_question(internet, check, typed, real
 
 ANSWER_OF_A_LOGIN = make_answer('https://uni.example', 'x', TOKEN, PRIVATE_TOKEN)
 NO_ADDRESSES = [
+    'a' * 64 + '.example',
     TOKEN,
     PRIVATE_TOKEN,
     ANSWER_OF_A_LOGIN,
@@ -260,6 +282,43 @@ def test_other_redirects_do_not_name_the_moodle(internet, refusal, target):
     assert refusal(address).kind is SiteCheckKind.SERVER_PROBLEM
 
 
+@pytest.mark.parametrize(
+    ('failure', 'kind'),
+    [('dead', SiteCheckKind.NOT_REACHABLE), ('certificate', SiteCheckKind.CERTIFICATE)],
+)
+@pytest.mark.parametrize('leads', ['every page', 'the home page'])
+def test_a_university_whose_moodle_does_not_answer_is_no_website_without_a_moodle(
+    internet, refusal, failure, kind, leads
+):
+    if leads == 'every page':
+        internet.hosts['https://uni.example'] = 'https://moodle.uni.example/'
+    else:
+        internet.hosts['https://uni.example'] = 404
+        internet.pages['https://uni.example/'] = 'https://moodle.uni.example/'
+    if failure == 'certificate':
+        internet.hosts['https://moodle.uni.example'] = refused_certificate
+
+    assert refusal('uni.example').kind is kind
+    assert failure == 'dead' or all(address.startswith('https://') for address in internet.addresses)
+
+
+def test_a_redirect_into_nothing_counts_as_a_request(internet, refusal):
+    for number in range(9):
+        internet.hosts[f'https://a{number}.example'] = f'https://a{number + 1}.example/'
+    internet.hosts['https://a5.example'] = unknown_host
+
+    refusal('a0.example')
+
+    assert len(internet.requests) <= MOST_REQUESTS
+
+
+def test_a_short_address_with_a_password_for_the_web_server_leads_to_the_moodle(internet, check):
+    internet.add_moodle('https://uni.example/moodle')
+    internet.pages['https://uni.example/'] = '/moodle/'
+
+    assert check('https://u:geheim@uni.example').site.url_base == 'https://u:geheim@uni.example/moodle/'
+
+
 def test_redirects_in_a_circle_end(internet, refusal):
     internet.hosts['https://uni.example'] = '/again'
 
@@ -292,6 +351,68 @@ def test_before_the_answer_only_one_question_without_a_secret_goes_over_http(int
     assert [request.url.partition('?')[0] for request in over_http] == ['http://uni.example' + PUBLIC_CONFIG]
     assert not {'Authorization', 'Cookie'} & set(over_http[0].headers)
     assert over_http[0].body is None
+
+
+ANSWERS_THAT_LEAD_AWAY = {
+    'a moodle with another name': {'error': 'Moved', 'errorcode': 'redirecterrordetected'},
+    'a redirect': 'http://uni.example/moodle/',
+}
+
+
+@pytest.mark.parametrize('answer', ANSWERS_THAT_LEAD_AWAY.values(), ids=ANSWERS_THAT_LEAD_AWAY)
+def test_before_the_answer_nothing_follows_the_question_over_http(internet, refusal, answer):
+    internet.add_moodle('http://uni.example/moodle')
+    internet.pages['http://uni.example' + PUBLIC_CONFIG] = answer
+    internet.pages['http://uni.example/login/index.php'] = 'http://other.example/login/index.php'
+
+    assert refusal('uni.example').kind is SiteCheckKind.ONLY_HTTP
+
+    over_http = [address for address in internet.addresses if address.startswith('http://')]
+    assert over_http == ['http://uni.example' + PUBLIC_CONFIG]
+
+
+def test_a_redirect_over_http_to_another_host_is_a_question_about_that_address(internet, refusal):
+    internet.hosts['http://uni.example'] = 'http://other.example/moodle/'
+    internet.add_moodle('http://other.example/moodle')
+
+    question = refusal('uni.example')
+
+    assert (question.kind, question.address) == (SiteCheckKind.OTHER_ADDRESS, 'http://other.example/moodle/')
+    assert not any('other.example' in address for address in internet.addresses)
+
+
+def test_a_bad_certificate_with_www_also_ends_the_search(internet, refusal):
+    internet.hosts['https://www.uni.example'] = refused_certificate
+    internet.add_moodle('http://uni.example')
+
+    assert refusal('uni.example').kind is SiteCheckKind.CERTIFICATE
+    assert all(address.startswith('https://') for address in internet.addresses)
+
+
+@pytest.mark.parametrize(
+    ('typed', 'host'), [('uni.example', 'uni.example:8443'), ('uni.example:8080', 'uni.example:8443')]
+)
+def test_another_port_is_another_address(internet, refusal, typed, host):
+    for address in ('https://uni.example', 'https://uni.example:8080'):
+        internet.add_moodle(address, httpswwwroot='https://uni.example:8443')
+
+    question = refusal(typed)
+
+    assert (question.kind, question.host) == (SiteCheckKind.OTHER_ADDRESS, host)
+
+
+@pytest.mark.parametrize('typed', ['uni.example:8080', 'http://uni.example:8080'])
+def test_from_a_special_port_to_the_normal_one_there_is_no_question(internet, check, typed):
+    internet.add_moodle('https://uni.example:8080', httpswwwroot='https://uni.example')
+
+    assert check(typed).site.url_base == 'https://uni.example/'
+
+
+@pytest.mark.parametrize('address', ['127.0.0.1', '[::1]', 'localhost', 'moodle:8080'])
+def test_a_number_or_a_local_name_has_no_www(internet, refusal, address):
+    refusal(address)
+
+    assert not any('www.' in asked for asked in internet.addresses)
 
 
 def test_a_moodle_that_was_typed_with_http_and_has_https_uses_that_without_a_question(internet, check):
@@ -352,6 +473,15 @@ def test_letters_that_look_alike_can_be_told_apart(internet, refusal):
     assert refusal('uni.example').host == 'xn--pple-43d.example'
 
 
+def test_the_host_in_the_question_is_the_one_that_would_be_asked(internet, refusal):
+    "An older rule for such names turns the sharp s into ss."
+    internet.add_moodle('https://uni.example', httpswwwroot='https://pa\u00dfbank.example')
+    internet.add_moodle('https://xn--strae-oqa.example', httpswwwroot='https://strasse.example')
+
+    assert refusal('uni.example').host == 'xn--pabank-cta.example'
+    assert refusal('stra\u00dfe.example').kind is SiteCheckKind.OTHER_ADDRESS
+
+
 # --- What is no way in ---
 
 
@@ -393,6 +523,13 @@ FAILURES = {
     'data of another type': ([{'error': False, 'data': 'x'}], SiteCheckKind.NO_MOODLE),
     'an address that is none': (settings_of('javascript:alert(1)'), SiteCheckKind.NO_MOODLE),
     'an address that hides its host': (settings_of('https://uni.example@evil.example'), SiteCheckKind.NO_MOODLE),
+    'the word null': (JSON_NULL, SiteCheckKind.NO_MOODLE),
+    'an error without a code': ({'error': 'nope'}, SiteCheckKind.NO_MOODLE),
+    'a code of another type': ({'error': 'x', 'errorcode': ['x']}, SiteCheckKind.NO_MOODLE),
+    'an exception with a code of another type': (
+        [{'error': True, 'exception': {'errorcode': {'a': 1}}}],
+        SiteCheckKind.NO_MOODLE,
+    ),
     'an address of another type': ([{'error': False, 'data': {'wwwroot': 7}}], SiteCheckKind.NO_MOODLE),
 }
 
@@ -462,6 +599,8 @@ def test_providers_are_those_that_the_app_offers(internet, check):
             provider('Microsoft &amp; <b>friends</b>', oauth.format(1)),
             provider('Switched off', oauth.format(3)),
             provider('Without a number', oauth.format('x')),
+            provider('Broken', 'https://uni.example/auth/oauth2/[://x'),
+            provider('Broken host', '//[://uni.example/auth/oauth2/login.php'),
             provider('Somebody else', 'https://evil.example/auth/oauth2/login.php?id=4'),
             provider(None, oauth.format(5)),
             {'name': 'No address'},
@@ -586,6 +725,28 @@ def test_the_check_asks_like_the_app_and_logs_no_view(session, fake_moodle):
     assert (method, urlsplit(address).path) == ('GET', PUBLIC_CONFIG)
     assert json.loads(parse_qs(urlsplit(address).query)['args'][0])[0]['methodname'] == 'tool_mobile_get_public_config'
     assert fake_moodle.requests_that_log_a_view == []
+
+
+def test_an_endless_answer_is_not_read_to_its_end(session, httpserver):
+    sent = []
+
+    def send_much(_request):
+        def parts():
+            for _ in range(1000):
+                sent.append(1)
+                yield b' ' * 100_000
+
+        return Response(parts(), content_type='application/json')
+
+    # In place of the fake Moodle
+    httpserver.clear()
+    httpserver.expect_request(re.compile('.*')).respond_with_handler(send_much)
+
+    with pytest.raises(SiteCheckError) as error:
+        check_site(session, httpserver.url_for('/'), allow_http=True)
+
+    assert error.value.kind is SiteCheckKind.NO_MOODLE
+    assert len(sent) < 1000
 
 
 def test_a_real_certificate_that_nobody_signed_is_refused(session, https_moodle):

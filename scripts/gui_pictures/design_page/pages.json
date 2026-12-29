@@ -82,6 +82,7 @@
    {"id": "no-course-is-ticked", "title": "No course is ticked", "shows": "The hint that at least one course must be ticked."},
    {"id": "delete-channel", "title": "Delete a channel?", "shows": "The question before the data of a channel are deleted."},
    {"id": "log-out", "title": "Log out?", "shows": "The question before the log out."},
+   {"id": "login-old-cookies", "title": "Old cookies can not be deleted", "shows": "A warning that the new login is not saved, because files could be loaded with the account of the person before, with the technical reason and the way to try again."},
    {"id": "log-out-failed", "title": "The log out failed", "shows": "A warning that the login is still on this computer, with the technical reason and the way to try again."},
    {"id": "unreadable-settings", "title": "Settings not readable", "shows": "The hint that config.json is damaged, with the reason."}]}
 ]

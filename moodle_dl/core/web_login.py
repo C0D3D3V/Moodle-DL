@@ -15,8 +15,9 @@ from urllib.parse import unquote, urlencode
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.core.login import save_login
+from moodle_dl.core.public_settings import TypeOfLogin
 from moodle_dl.core.session import Session
-from moodle_dl.core.site_check import LOGIN_PAGE, SiteCheck, TypeOfLogin
+from moodle_dl.core.site_check import LOGIN_PAGE, SiteCheck
 from moodle_dl.moodle.request_helper import NoWebServiceError
 
 # Where Moodle leads to after a login that has lost its target. The second ones are shown only after a login.

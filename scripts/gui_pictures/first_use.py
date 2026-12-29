@@ -12,9 +12,11 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
 from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
+from moodle_dl.core.login import CheckedLogin, OldCookiesError
+from moodle_dl.core.public_settings import TypeOfLogin
 from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
-from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, TypeOfLogin, parse_address
+from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, parse_address
 from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_lock import LeftoverFile
@@ -150,6 +152,7 @@ class _FirstUse:
         if self.camera.wants('focus-dialog'):
             self.camera.take_dialog(self.window.act_logout.trigger, 'focus-dialog', has_focus=True)
         self.fail_to_log_out()
+        self.fail_to_delete_old_cookies()
         self.look_at_unreadable_settings()
 
     def log_in(self) -> None:
@@ -163,7 +166,6 @@ class _FirstUse:
             ('login-other-address', SiteCheckError(SiteCheckKind.OTHER_ADDRESS, host='moodle.suedhaven.example')),
         ):
             if self.camera.wants(name):
-                login._read_address()
                 login._ask_about_the_address(question, lambda: None)
                 self.camera.take(self.window, name)
                 login._forget_question()
@@ -538,6 +540,16 @@ class _FirstUse:
             unittest.mock.patch('moodle_dl.gui.main_window.log_out', side_effect=error),
         ):
             self.camera.take_dialog(self.window.act_logout.trigger, 'log-out-failed')
+
+    def fail_to_delete_old_cookies(self) -> None:
+        if not self.camera.wants('login-old-cookies'):
+            return
+        page = self.window.login_page
+        login = CheckedLogin(parse_address(SHOWN_ADDRESS), '', None, 1, 1, True)
+        error = OldCookiesError(login, PermissionError(13, 'Permission denied', '/home/robin/Moodle/Cookies.txt'))
+        self.camera.take_dialog(
+            lambda: page._on_old_cookies_left(error, page.show, print, page.show), 'login-old-cookies'
+        )
 
     def look_at_unreadable_settings(self) -> None:
         if not self.camera.wants('unreadable-settings'):

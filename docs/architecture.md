@@ -66,7 +66,8 @@ moodle_dl/
                               news.py says what happened, message_builder.py has all words and makes a Message,
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
-  core/                   L3  what the front ends call: Session (session.py), which Moodle is behind an address (site_check.py),
+  core/                   L3  what the front ends call: Session (session.py), which Moodle is behind an address (site_check.py,
+                              and public_settings.py reads what it offers),
                               each way to log in and the logout (login.py, and web_login.py for a login in a browser),
                               courses and sections (courses.py), a sync (sync.py), how to watch
                               and stop it (run_control.py), and one run at a time (run_lock.py)
@@ -275,9 +276,14 @@ mode). Ticket T-025.
 How it works today: `check_site()` finds the Moodle and what it offers, with at most 6 requests and nothing secret. It
 raises a `SiteCheckError` for the two decisions of the user, a Moodle without encryption and one with another address, so
 a front end can not forget to ask. Every way to log in ends in `save_login()`, which asks the Moodle whose token it is and
-then saves address, token, user and version in one write. After a login of another account, and after `log_out()`, the
-cookies that a browser would send to this Moodle are gone. Cookies of other sites in `Cookies.txt` stay. If nobody knows
-whose the old login was, it counts as another account.
+then saves address, token, user and version in one write. A run asks for user and version again, and the saved ones only
+help if exactly this function of the Moodle fails.
+
+A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle
+(`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. If nobody knows whose the old login was, it counts as another
+account. The order is: cookies, config, cookies once more. A run in another thread or program writes its cookies first and
+then looks at the config on the disk. If its login is no longer there, it removes them. So whoever is last finds them, and
+nobody has to wait. If the cookies can not be removed, the config stays as it was.
 
 ### 2.5 Platforms
 

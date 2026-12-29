@@ -29,8 +29,9 @@ need a token from the Moodle app for it.
 | No link, but your courses | Moodle 4.1 and 4.2 can not come back to this page with their default settings. Try your user name and password (without `--sso`), or ask the administrators to set the type of login of the Moodle app to "via a browser window". |
 | The error comes again after you logged in | This Moodle asks for a second factor, for example a code, and then this way does not work. Use your user name and password (without `--sso`), or ask the administrators to set the type of login of the Moodle app to "via a browser window". |
 | "Moodle-DL stopped this login, because it would go on without encryption." | The login goes on at an address without https, and others in the same network could read your password. In the window, a button above the page goes on anyway. |
-| "This Moodle does not encrypt the connection." | Your Moodle offers no https. If you accept that others in the same network can read your password, answer with Yes. Without a terminal, for example in Docker, begin the address with `http://`. |
-| "This Moodle has another address than the one you entered" | Go on only if you know the address that is named. Without a terminal, use this address. |
+| "This Moodle does not encrypt the connection." | Your Moodle offers no https. If you accept that others in the same network can read your password, answer with Yes. Without a terminal, for example in a script, begin the address with `http://`. For `--new-token`, run it once in a terminal. |
+| "This Moodle has another address than the one you entered" | Go on only if you know the address that is named. Without a terminal, use this address. For `--new-token`, run it once in a terminal. |
+| "The new login has not been saved, because the cookies of the login before could not be deleted" | With these cookies, files could be loaded with the old account. Close other programs that use the folder, check that you may change its files, and log in again. |
 | "... it is not a Moodle that allows apps", "This Moodle does not let apps in" or "The Moodle Mobile API does not appear to be available" | The address is wrong, or your university has switched off the access for apps. The Moodle app does not work then either. |
 
 If you already have a token, you can save it with `moodle-dl --new-token --token YOUR_TOKEN`. The history of your terminal then holds it. Moodle-DL asks your Moodle first whether the token is valid.
@@ -38,4 +39,4 @@ If you already have a token, you can save it with `moodle-dl --new-token --token
 ## Log out
 
 `moodle-dl --logout` removes the login and the cookies of your Moodle from this computer. Your files and settings stay. The token itself stays valid, because the Moodle app on
-your phone uses the same one. If you log in as somebody else without a logout, Moodle-DL also removes the cookies of the login before.
+your phone uses the same one. If you log in as somebody else without a logout, Moodle-DL removes the cookies of the login before first.
