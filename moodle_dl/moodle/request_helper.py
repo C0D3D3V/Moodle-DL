@@ -10,7 +10,9 @@ from typing import Any
 
 import aiohttp
 import requests
-from requests.exceptions import InvalidURL, RequestException
+from requests.exceptions import InvalidURL, RequestException, TooManyRedirects
+from requests.utils import urldefragauth
+from urllib3.exceptions import LocationValueError
 
 from moodle_dl.censoring import censor, censor_fields
 from moodle_dl.config import ConfigHelper
@@ -39,6 +41,10 @@ def replace_lone_surrogates(value: Any) -> Any:
 
 # Time limit of a web service call.
 CALL_TIMEOUT_SECONDS = 60
+# To connect, and between two parts of the answer. A login asks several addresses, and most of them can be wrong.
+_TIMEOUTS_WITHOUT_LOGIN = (15, 60)
+# The public settings have some kilobytes.
+_MOST_BYTES_WITHOUT_LOGIN = 1_000_000
 
 # The key of the autologin. In answers, `key` is also the name of harmless fields.
 _SECRET_FIELDS_OF_REQUESTS = frozenset({'key'})
@@ -67,6 +73,13 @@ class RequestHelper:
         self.opts = opts
 
         self.url_base = moodle_url.url_base
+        # Whether a login may be led from https to http
+        self.may_be_unencrypted = moodle_url.use_http
+        # Whether post() refuses to be led from https to http too
+        self.keeps_encryption = False
+        # Of the last question without a login: how many requests it took, and where the last redirect led to
+        self.sent_requests = 0
+        self.last_target = ''
 
         # Must be open during async requests. The blocking ones do not use them.
         self.connections = HttpConnections(opts.max_parallel_api_calls, opts)
@@ -251,10 +264,11 @@ class RequestHelper:
         session = SslHelper.custom_requests_session(
             self.opts.skip_cert_verify, self.opts.allow_insecure_ssl, self.opts.use_all_ciphers
         )
+        hooks = {'response': self._refuse_to_give_up_encryption} if self.keeps_encryption else None
         error_ctr = 0
         while error_ctr <= self.MAX_RETRIES:
             try:
-                response = session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=timeout)
+                response = session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=timeout, hooks=hooks)
                 json_result = self._initial_parse(response, url, data)
                 break
             except RetryableRequestError as req_err:
@@ -345,13 +359,13 @@ class RequestHelper:
 
         return self._initial_parse(response, f'{self.url_base}login/token.php', data)
 
-    def fetch_public_config(self) -> dict[str, Any]:
+    def fetch_public_config(self, most_redirects: int = requests.models.DEFAULT_REDIRECT_LIMIT) -> dict[str, Any]:
         "What Moodle tells everybody about its login. It needs no token."
         function = 'tool_mobile_get_public_config'
         # Moodle takes the arguments of a GET too. Unlike a POST, it arrives unchanged after a redirect.
         query = {'info': function, 'args': json.dumps([{'index': 0, 'methodname': function, 'args': {}}])}
         url = f'{self.url_base}lib/ajax/service-nologin.php'
-        response = self._get_without_login(f'{url}?{urllib.parse.urlencode(query)}', allow_redirects=True)
+        response = self._get_without_login(f'{url}?{urllib.parse.urlencode(query)}', most_redirects)
         answers = self._initial_parse(response, url, {})
         answer = answers[0] if isinstance(answers, list) and answers else None
         if not isinstance(answer, dict):
@@ -362,36 +376,83 @@ class RequestHelper:
             raise NoWebServiceError()
         return answer['data']
 
-    def fetch_redirect(self, page: str) -> tuple[int, str]:
-        "@return: The status of the page and where it leads to, without going there"
-        response = self._get_without_login(self.url_base + page, allow_redirects=False)
-        return response.status_code, response.headers.get('Location', '')
+    def fetch_target(self, page: str) -> str:
+        "@return: Where the page leads to, without going there. Empty if it leads nowhere"
+        self._get_without_login(self.url_base + page, needs_content=False)
+        return self.last_target
 
-    def _get_without_login(self, url: str, allow_redirects: bool) -> requests.Response:
+    def has_web_service(self) -> bool:
+        "Whether a Moodle answers there. It complains about the missing token."
+        try:
+            answer = self._get_without_login(
+                f'{self.url_base}webservice/rest/server.php?moodlewsrestformat=json'
+            ).json()
+        except (ConnectionError, ValueError, RecursionError):
+            return False
+        return isinstance(answer, dict) and isinstance(answer.get('errorcode'), str) and answer['errorcode'] != ''
+
+    def _get_without_login(self, url: str, most_redirects: int = 0, needs_content: bool = True) -> requests.Response:
+        "Any server can be asked, so its answer is read only up to a limit."
+        self.sent_requests, self.last_target = 1, ''
         session = SslHelper.custom_requests_session(
             self.opts.skip_cert_verify, self.opts.allow_insecure_ssl, self.opts.use_all_ciphers
         )
+        # requests also counts a redirect that it does not follow.
+        session.max_redirects = max(1, most_redirects)
         try:
-            return session.get(
+            with session.get(
                 url,
                 headers=self.RQ_HEADER,
-                timeout=60,
-                allow_redirects=allow_redirects,
-                hooks={'response': self._refuse_to_give_up_encryption},
-            )
+                timeout=_TIMEOUTS_WITHOUT_LOGIN,
+                allow_redirects=most_redirects > 0,
+                hooks={'response': [self._note_redirect, self._refuse_to_give_up_encryption]},
+                stream=True,
+            ) as response:
+                # The rest of the program takes the content from the response.
+                response._content = self._read_with_limit(response) if needs_content else b''
+                response._content_consumed = True
+                return response
+        except TooManyRedirects:
+            raise NoWebServiceError() from None
+        except LocationValueError:
+            # Its text repeats the address.
+            raise ConnectionError('Connection error: The address is not valid') from None
         except RequestException as error:
             raise ConnectionError(f"Connection error: {describe_error(error)}") from None
+        finally:
+            self.sent_requests = min(self.sent_requests, most_redirects + 1)
+
+    @staticmethod
+    def _read_with_limit(response: requests.Response) -> bytes:
+        content = b''
+        for chunk in response.iter_content(_MOST_BYTES_WITHOUT_LOGIN // 10):
+            content += chunk
+            if len(content) > _MOST_BYTES_WITHOUT_LOGIN:
+                raise NoWebServiceError()
+        return content
+
+    def _note_redirect(self, response: requests.Response, **_) -> None:
+        if not response.is_redirect:
+            return
+        # Otherwise requests reads its content to the end.
+        response.close()
+        address = urldefragauth(response.url)
+        try:
+            self.last_target = urllib.parse.urljoin(address, response.headers['Location'])
+        except ValueError:
+            raise InvalidURL() from None
+        self.sent_requests += 1
 
     def _refuse_to_give_up_encryption(self, response: requests.Response, **_) -> None:
-        "Runs before a redirect is followed. Somebody who asked for http gets it."
-        if self.moodle_url.use_http or not response.is_redirect:
+        "Runs before a redirect is followed."
+        if self.may_be_unencrypted or not response.is_redirect:
             return
         try:
             target = urllib.parse.urlsplit(urllib.parse.urljoin(response.url, response.headers['Location']))
         except ValueError:
             raise InvalidURL() from None
         if response.url.startswith('https://') and target.scheme == 'http':
-            raise UnencryptedMoodleError()
+            raise UnencryptedMoodleError(target.geturl())
 
     @staticmethod
     def _check_response_code(response):
@@ -431,11 +492,13 @@ class RequestHelper:
             censor_fields(data, _SECRET_FIELDS_OF_REQUESTS),
         )
 
-    def check_json_for_moodle_error(self, resp_json: dict, url: str, data: dict):
-        # Check for known errors
+    def check_json_for_moodle_error(self, resp_json: Any, url: str, data: dict):
+        if not isinstance(resp_json, dict):
+            return
+        error_code = resp_json.get('errorcode')
+        error_code = error_code if isinstance(error_code, str) else ''
         if 'error' in resp_json:
             self.log_failed_request(url, data)
-            error_code = resp_json.get('errorcode', '')
             error_msg = (
                 'The Moodle System rejected the Request.'
                 + f" Details: {resp_json.get('error', '')} (Error code: {error_code})"
@@ -446,8 +509,6 @@ class RequestHelper:
 
         if 'exception' in resp_json:
             self.log_failed_request(url, data)
-            error_code = resp_json.get('errorcode', '')
-
             if error_code == 'invalidtoken':
                 raise RequestRejectedError(
                     'Your Moodle token has expired.'
@@ -512,13 +573,15 @@ class NoWebServiceError(ConnectionError):
 
 
 class UnencryptedMoodleError(ValueError):
-    "The user asked for https, and the server leads to http."
+    "A server leads from https to http, and the user has not accepted that."
 
-    def __init__(self) -> None:
+    def __init__(self, address: str) -> None:
+        "@param address: Where the server leads to. It is not in the text."
         super().__init__(
             'Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could'
-            ' read your password. If you accept that, begin the address with http:// instead of https://.'
+            ' read your password.'
         )
+        self.address = address
 
 
 class BusyMoodleError(ConnectionError):

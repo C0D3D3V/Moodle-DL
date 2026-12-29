@@ -203,6 +203,17 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     return kinds.NOT_WRITABLE if _is_not_writable(error) else kinds.UNEXPECTED
 
 
+def is_fault_of_one_function(error: BaseException) -> bool:
+    """
+    Whether the Moodle answers, but can not do this one thing. False if every other function would fail too, or if the
+    user has to do something first.
+    """
+    kinds = RunFailureKind
+    return isinstance(error, (RequestRejectedError, NoWebServiceError, BadStatusError)) and classify_failed_run(
+        error
+    ) not in (kinds.LOGIN, kinds.BROWSER, kinds.MAINTENANCE)
+
+
 def classify_failed_login(error: BaseException) -> LoginFailureKind:
     kinds = LoginFailureKind
     if isinstance(error, RequestRejectedError):

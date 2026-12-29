@@ -3,6 +3,7 @@
 import asyncio
 import gc
 import threading
+import weakref
 
 import pytest
 from werkzeug import Response
@@ -10,7 +11,7 @@ from werkzeug import Response
 pytest.importorskip('PySide6')
 
 import shiboken6  # noqa: E402
-from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtCore import QObject, Qt  # noqa: E402
 
 from moodle_dl.gui.worker_slot import WorkerSlot  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
@@ -87,6 +88,55 @@ def test_a_worker_whose_owner_is_gone_runs_to_its_end(qtbot):
 
     qtbot.waitUntil(has_ended.is_set, timeout=WAIT_MS)
     qtbot.waitUntil(lambda: not AsyncWorker._running, timeout=WAIT_MS)
+
+
+def test_only_the_window_thread_deletes_a_worker_that_an_exception_still_holds(qtbot):
+    class Worker(AsyncWorker):
+        async def do_work(self):
+            try:
+                raise ValueError
+            except ValueError as error:
+                # Its traceback has this frame, so only the garbage collector ends the circle.
+                self.error = error
+
+    worker = Worker()
+    of_the_worker = weakref.ref(worker)
+    is_there_before_the_window_deletes_it = []
+
+    def collect_in_another_thread():
+        collector = threading.Thread(target=gc.collect)
+        collector.start()
+        collector.join()
+        is_there_before_the_window_deletes_it.append(of_the_worker() is not None)
+
+    worker.finished.connect(collect_in_another_thread, Qt.ConnectionType.QueuedConnection)
+    worker.start()
+    del worker
+
+    qtbot.waitUntil(lambda: bool(is_there_before_the_window_deletes_it), timeout=WAIT_MS)
+
+    assert is_there_before_the_window_deletes_it == [True]
+    qtbot.waitUntil(lambda: is_gone(of_the_worker), timeout=WAIT_MS)
+
+
+def is_gone(reference: weakref.ref) -> bool:
+    gc.collect()
+    return reference() is None
+
+
+def test_a_worker_of_a_closed_window_does_not_stay(qtbot):
+    class Worker(AsyncWorker):
+        async def do_work(self):
+            pass
+
+    worker = Worker()
+    of_the_worker = weakref.ref(worker)
+    worker.start()
+    AsyncWorker.silence_running()
+    assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
+    del worker
+
+    qtbot.waitUntil(lambda: is_gone(of_the_worker), timeout=WAIT_MS)
 
 
 @pytest.mark.parametrize(

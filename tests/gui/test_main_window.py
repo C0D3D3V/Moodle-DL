@@ -31,7 +31,15 @@ from tests.conftest import changed_files, load_configured, make_opts, write_conf
 from tests.fake_moodle import TOKEN, section  # noqa: E402
 from tests.fake_web_login import make_answer  # noqa: E402
 from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
-from tests.gui.helpers import PDF, WAIT_MS, add_course, let_qt_finish, shot, wait_for_the_end_of_the_download  # noqa: E402
+from tests.gui.helpers import (  # noqa: E402
+    PDF,
+    WAIT_MS,
+    accept_http,
+    add_course,
+    let_qt_finish,
+    shot,
+    wait_for_the_end_of_the_download,
+)
 
 pytestmark = pytest.mark.gui
 
@@ -52,6 +60,7 @@ def test_password_login_saves_the_token_and_lists_courses(window, qtbot, fake_mo
 
     page.login_methods['normal'].radio.click()
     page.url_input.setText(fake_moodle.base_url)
+    accept_http(page)
     page.username_input.setText(fake_moodle.username)
     page.password_input.setText(fake_moodle.password)
     qtbot.mouseClick(page.login_btn, Qt.MouseButton.LeftButton)
@@ -255,6 +264,7 @@ def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):
     page = main_window.login_page
     page.login_methods['normal'].radio.click()
     page.url_input.setText(fake_moodle.base_url)
+    accept_http(page)
     page.username_input.setText(fake_moodle.username)
     page.password_input.setText('wrong')
 
@@ -285,6 +295,7 @@ def test_logout_leaves_nothing_of_the_old_login(window_with_courses, monkeypatch
 def open_the_browser(page, qtbot, fake_moodle, monkeypatch):
     monkeypatch.setattr('moodle_dl.gui.pages.login_in_built_in_browser.WebLoginView', FakeWebLoginView)
     page.url_input.setText(fake_moodle.base_url)
+    accept_http(page)
     page.login_methods['sso'].radio.click()
     page.sso_open_btn.click()
     qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
@@ -374,6 +385,7 @@ def test_search_without_a_match_says_so(window_with_courses, qtbot):
 def test_address_that_can_not_be_reached_is_not_called_a_wrong_password(window, qtbot):
     page = window().login_page
     page.url_input.setText('http://127.0.0.1:9/')
+    accept_http(page)
     page.username_input.setText('student')
     page.password_input.setText('secret')
 
@@ -401,6 +413,7 @@ def test_a_server_that_answers_the_login_with_an_error_is_not_called_unreachable
     fake_moodle._handle_login = lambda _request: answer
     page = window().login_page
     page.url_input.setText(fake_moodle.base_url)
+    accept_http(page)
     page.username_input.setText('student')
     page.password_input.setText('secret')
 
@@ -478,6 +491,7 @@ def test_other_ways_to_log_in_wait_for_a_running_login(window, qtbot, fake_moodl
     monkeypatch.setattr(LoginWorker, 'do_work', reject)
     page = window().login_page
     page.url_input.setText(fake_moodle.base_url)
+    accept_http(page)
     page.username_input.setText('student')
     page.password_input.setText('wrong')
     page.login_btn.click()

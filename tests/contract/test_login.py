@@ -12,8 +12,10 @@ from tests.fake_web_login import PUBLIC_CONFIG, make_answer
 OLD_LOGIN = {'token': 'tokenoftheoldlogin0123', 'privatetoken': 'privateoftheoldlogin0123'}
 PASSWORD = 'correct horse'
 WRONG_PASSWORD = 'geheim-7-wrong'
+REFUSED_TOKEN = 'refusedtoken0123456789abcdef0123'
 ASK_FOR_A_TOKEN = 'POST /login/token.php'
 ASK_FOR_THE_WAY_TO_LOG_IN = f'GET {PUBLIC_CONFIG}'
+ASK_WHOSE_TOKEN_IT_IS = 'POST /webservice/rest/server.php'
 ANSWER_WITHOUT_PARTS = 'https://moodle.invalid/?token=TmV2ZXI='
 
 
@@ -42,7 +44,7 @@ def names_of(requests: list[str]) -> list[str]:
 LOGINS = {
     'password': (lambda way, site: way.log_in_with_password(site, 'student', PASSWORD), PRIVATE_TOKEN),
     'web page': (lambda way, site: way.log_in_on_a_web_page(site, answer_of(site)), PRIVATE_TOKEN),
-    'token': (lambda way, site: way.log_in_with_token(site, TOKEN), OLD_LOGIN['privatetoken']),
+    'token': (lambda way, site: way.log_in_with_token(site, TOKEN), None),
 }
 
 
@@ -53,14 +55,22 @@ def test_a_login_is_saved_in_one_write_and_shows_no_secret(way, config_path, fak
     login = log_in(way, fake_moodle.base_url)
 
     assert login.is_successful, login.shown
-    new_login = {'token': TOKEN, 'privatetoken': private_token}
+    new_login = {'token': TOKEN, 'userid': 7, 'version': 2024100700}
+    if private_token is None:
+        del before['privatetoken']
+    else:
+        new_login['privatetoken'] = private_token
     new_site = {'moodle_domain': fake_moodle.domain, 'moodle_path': '/', 'use_http': True}
     assert saved(config_path) == before | new_login | new_site
     assert login.shown.count(WRITES_THE_CONFIG) == 1
     answer = answer_of(fake_moodle.base_url).partition('=')[2]
     secrets = (TOKEN, PRIVATE_TOKEN, PASSWORD, answer, *OLD_LOGIN.values())
     assert [secret for secret in secrets if secret in login.shown] == []
-    assert set(names_of(fake_moodle.requests)) <= {ASK_FOR_A_TOKEN, ASK_FOR_THE_WAY_TO_LOG_IN}
+    asked = names_of(fake_moodle.requests)
+    assert asked[0] == ASK_FOR_THE_WAY_TO_LOG_IN
+    assert asked[-1] == ASK_WHOSE_TOKEN_IT_IS
+    assert set(asked[1:-1]) <= {ASK_FOR_A_TOKEN}
+    assert [call['wsfunction'] for call in fake_moodle.calls] == ['core_webservice_get_site_info']
 
 
 NOT_COMPLETE = {
@@ -80,7 +90,7 @@ OTHER_LOGIN = {
 FAILED_LOGINS = {
     'wrong password': (
         lambda way, site: way.log_in_with_password(site, 'student', WRONG_PASSWORD),
-        [ASK_FOR_A_TOKEN],
+        [ASK_FOR_THE_WAY_TO_LOG_IN, ASK_FOR_A_TOKEN],
         {
             'core': 'Error code: invalidlogin',
             'command line': 'Login Failed!',
@@ -102,6 +112,11 @@ FAILED_LOGINS = {
         [ASK_FOR_THE_WAY_TO_LOG_IN],
         NO_ANSWER,
     ),
+    'token that the Moodle refuses': (
+        lambda way, site: way.log_in_with_token(site, REFUSED_TOKEN),
+        [ASK_FOR_THE_WAY_TO_LOG_IN, ASK_WHOSE_TOKEN_IT_IS],
+        dict.fromkeys(('core', 'command line', 'gui'), 'Moodle does not accept this token.'),
+    ),
 }
 
 
@@ -116,7 +131,7 @@ def test_a_failed_login_says_why_and_keeps_the_old_one(way, config_path, fake_mo
     assert names_of(fake_moodle.requests) == requests
     assert config_path.read_bytes() == before
     assert WRITES_THE_CONFIG not in login.shown
-    secrets = (WRONG_PASSWORD, 'TmV2ZXI=', TOKEN, answer_of(fake_moodle.base_url).partition('=')[2][:-4])
+    secrets = (WRONG_PASSWORD, REFUSED_TOKEN, 'TmV2ZXI=', TOKEN, answer_of(fake_moodle.base_url).partition('=')[2][:-4])
     assert [secret for secret in secrets if secret in login.shown] == []
 
 

@@ -36,7 +36,7 @@ class Session:
 
     def connect(self) -> tuple[CoreHandler, int]:
         """
-        Asks Moodle for the user and its version only if config.json does not name them, and only once for each login.
+        Asks Moodle for the user and its version only once for each login.
         @return: The client of the saved login, which knows the version of the Moodle, and the id of the user
         @raise ValueError: Nobody is logged in
         """
