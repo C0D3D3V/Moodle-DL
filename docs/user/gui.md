@@ -57,8 +57,9 @@ The page shows you each step. In short: open the login page with the button, log
 
 - **The link is a key to your account.** Show it to nobody. After the login, Moodle-DL removes it from the clipboard, if nothing else was copied since. A program
   that keeps a history of the clipboard can still have it.
-- **No link at the end?** Then your Moodle probably asks for a second code after the password, or it is an old version, and no browser helps. Use user name and password. If you
-  have no password for Moodle itself, ask the support of your university. When Moodle-DL notices this in its own window, **Copy a text for the support** gives you the words for it.
+- **No link at the end?** Then your Moodle probably asks for a second code after the password, or it is an old version, and no browser helps. The end of the page
+  then helps: **Log in with user name and password** leads you to that way. If you have no password for Moodle itself, only the support of your university can help, and
+  **Copy a text for the support** gives you the words for it.
 
 More about the link and its errors is in [the guide for the command line](token-from-moodle-app.md#if-it-does-not-work).
 

@@ -13,6 +13,7 @@ from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
 from moodle_dl.core.web_login import TypeOfLogin, WebAnswerProblem, WebLogin
 from moodle_dl.gui import gui_settings
+from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.i18n import install_translators, size_text
 from moodle_dl.gui.main_window import MainWindow
 from moodle_dl.gui.pages import login_in_built_in_browser
@@ -182,16 +183,16 @@ class _FirstUse:
             ('login-only-password', 'only_password_can_help'),
         ):
             if self.camera.wants(name):
-                page._show_web_login(by_default, wants_built_in_browser=True, does_browser_start=True)
+                page._show_web_login(by_default, wants_built_in_browser=True, fault=None)
                 getattr(page.built_in_browser.web_view, signal).emit()
                 self.camera.take(self.window, name)
                 page.built_in_browser.back_btn.click()
         if self.camera.wants('login-normal-browser'):
-            page._show_web_login(by_default, wants_built_in_browser=False, does_browser_start=True)
+            page._show_web_login(by_default, wants_built_in_browser=False, fault=None)
             self.camera.take(self.window, 'login-normal-browser')
             page.normal_browser.back_btn.click()
         if self.camera.wants('login-instead-of-built-in-browser'):
-            page._show_web_login(in_a_browser, wants_built_in_browser=True, does_browser_start=False)
+            page._show_web_login(in_a_browser, wants_built_in_browser=True, fault=BrowserFault.DOES_NOT_START)
             self.camera.take(self.window, 'login-instead-of-built-in-browser')
             page.normal_browser.link_input.setText(SHOWN_ADDRESS)
             page.normal_browser.show_refused_link(WebAnswerProblem.NO_ANSWER)

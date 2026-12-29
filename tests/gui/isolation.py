@@ -28,11 +28,11 @@ def forbid_other_programs(monkeypatch) -> None:
     def open_url(url):
         raise AssertionError(f'A test would have opened {url.toString()}')
 
-    async def starts():
-        return True
+    async def works():
+        return None
 
     monkeypatch.setattr(open_link.QDesktopServices, 'openUrl', open_url)
-    monkeypatch.setattr(workers, 'does_browser_start', starts)
+    monkeypatch.setattr(workers, 'find_browser_fault', works)
 
 
 @contextlib.contextmanager

@@ -54,14 +54,6 @@
         <source>This Moodle does not let Moodle-DL in after this login, and your normal browser would not change that. Log in with user name and password. If you have no password for Moodle itself, only the support of your university can help.</source>
         <translation>Dieses Moodle lässt Moodle-DL nach dieser Anmeldung nicht hinein, und dein normaler Browser würde daran nichts ändern. Melde dich mit Benutzername und Passwort an. Wenn du kein eigenes Passwort für Moodle hast, kann nur der Support deiner Hochschule helfen.</translation>
     </message>
-    <message>
-        <source>Hello, I would like to use our Moodle ({}) with an app, but the login in the browser does not come back to the app. Could you set &quot;Type of login&quot; to &quot;Via a browser window&quot;? In Moodle it is in the site administration under &quot;Mobile app&quot;, &quot;Mobile authentication&quot;. Then it also works with a second factor. Thank you.</source>
-        <translation>Hallo, ich möchte unser Moodle ({}) mit einer App nutzen, aber die Anmeldung im Browser führt nicht zur App zurück. Könnten Sie die Einstellung &quot;Anmeldung&quot; auf &quot;Im Browser (für SSO)&quot; stellen? In Moodle steht sie in der Website-Administration unter &quot;Mobile App&quot;, &quot;Mobile Authentifizierung&quot;. Dann klappt es auch mit einem zweiten Faktor. Vielen Dank.</translation>
-    </message>
-    <message>
-        <source>Copied. Send it to the support of your university.</source>
-        <translation>Kopiert. Schicke ihn an den Support deiner Hochschule.</translation>
-    </message>
 </context>
 <context>
     <name>ChannelList</name>
@@ -927,6 +919,14 @@
         <source>Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read your password. If you accept that, begin the address with http:// instead of https://.</source>
         <translation>Moodle-DL hat diese Anmeldung gestoppt, weil sie ohne Verschlüsselung weitergehen würde. Andere im selben Netz könnten dein Passwort lesen. Wenn du das in Kauf nimmst, beginne die Adresse mit http:// statt https://.</translation>
     </message>
+    <message>
+        <source>Hello, I would like to use our Moodle ({}) with an app, but the login in the browser does not come back to the app. Could you set &quot;Type of login&quot; to &quot;Via a browser window&quot;? In Moodle it is in the site administration under &quot;Mobile app&quot;, &quot;Mobile authentication&quot;. Then it also works with a second factor. Thank you.</source>
+        <translation>Hallo, ich möchte unser Moodle ({}) mit einer App nutzen, aber die Anmeldung im Browser führt nicht zur App zurück. Könnten Sie die Einstellung &quot;Anmeldung&quot; auf &quot;Im Browser (für SSO)&quot; stellen? In Moodle steht sie in der Website-Administration unter &quot;Mobile App&quot;, &quot;Mobile Authentifizierung&quot;. Dann klappt es auch mit einem zweiten Faktor. Vielen Dank.</translation>
+    </message>
+    <message>
+        <source>Copied. Send it to the support of your university.</source>
+        <translation>Kopiert. Schicke ihn an den Support deiner Hochschule.</translation>
+    </message>
 </context>
 <context>
     <name>LoginPage</name>
@@ -1258,6 +1258,10 @@ auf deinem Computer</translation>
         <translation>Der eingebaute Browser wurde beendet. Mit deinem normalen Browser geht es auch.</translation>
     </message>
     <message>
+        <source>The login page can not open in this window, because the built-in browser takes too long to start at the moment. Your normal browser works too.</source>
+        <translation>Die Anmeldeseite lässt sich nicht in diesem Fenster öffnen, weil der eingebaute Browser gerade zu lange zum Starten braucht. Mit deinem normalen Browser geht es auch.</translation>
+    </message>
+    <message>
         <source>The login page can not open in this window, because PySide6-WebEngine is not installed. Your normal browser works too.</source>
         <translation>Die Anmeldeseite lässt sich nicht in diesem Fenster öffnen, weil PySide6-WebEngine nicht installiert ist. Mit deinem normalen Browser geht es auch.</translation>
     </message>
@@ -1302,8 +1306,12 @@ auf deinem Computer</translation>
         <translation>In manchen Browsern heißt der Eintrag &quot;Adresse des Links kopieren&quot;. Mit der Tastatur: Gehe mit Tab zum Link und drücke die Menütaste oder Umschalt+F10. Auf dem Mac: Halte Control und klicke. Auf der Seite kann auch stehen, dass die Registrierung bestätigt wurde. Das hat hier nichts zu bedeuten.</translation>
     </message>
     <message>
-        <source>You have 15 minutes from step 1 on. The link does not appear if your Moodle asks for a second code after the password, or if it is an old version. If you have no password for Moodle itself, only the support of your university can help: in Moodle, the setting &quot;Type of login&quot; of the mobile app has to be &quot;Via a browser window&quot;.</source>
-        <translation>Ab Schritt 1 hast du 15 Minuten Zeit. Der Link erscheint nicht, wenn dein Moodle nach dem Passwort einen zweiten Code verlangt oder eine alte Version ist. Wenn du kein eigenes Passwort für Moodle hast, kann nur der Support deiner Hochschule helfen: In Moodle muss die Einstellung &quot;Anmeldung&quot; der mobilen App auf &quot;Im Browser&quot; stehen.</translation>
+        <source>You have 15 minutes from step 1 on. The link does not appear if your Moodle asks for a second code after the password, or if it is an old version. What you can do then stands at the end of this page.</source>
+        <translation>Ab Schritt 1 hast du 15 Minuten Zeit. Der Link erscheint nicht, wenn dein Moodle nach dem Passwort einen zweiten Code verlangt oder eine alte Version ist. Was du dann tun kannst, steht am Ende dieser Seite.</translation>
+    </message>
+    <message>
+        <source>No link appears? Then read on at the end of this page.</source>
+        <translation>Erscheint kein Link? Dann lies am Ende dieser Seite weiter.</translation>
     </message>
     <message>
         <source>If no link appears, log out in Moodle and begin again at 1, within 15 minutes. If it still does not appear, your Moodle does not offer this way.</source>
@@ -1316,10 +1324,6 @@ auf deinem Computer</translation>
     <message>
         <source>Then a page with the link &quot;Click here if the app does not open automatically&quot; appears. Click it with the right mouse button and choose &quot;Copy link&quot;. If the browser wants to open an app, cancel that.</source>
         <translation>Danach erscheint eine Seite mit dem Link &quot;Tippen Sie hier, falls sich die mobile App nicht automatisch öffnet&quot;. Klicke ihn mit der rechten Maustaste an und wähle &quot;Link kopieren&quot;. Wenn der Browser eine App öffnen will, brich das ab.</translation>
-    </message>
-    <message>
-        <source>No link? Then log out in Moodle and try once more from 1. If it does not appear then either, this way does not work with your Moodle: go back and choose user name and password.</source>
-        <translation>Kein Link? Dann melde dich in Moodle ab und versuche es noch einmal ab 1. Erscheint er auch dann nicht, geht dieser Weg mit deinem Moodle nicht: Geh zurück und wähle Benutzername und Passwort.</translation>
     </message>
     <message>
         <source>Paste</source>
@@ -1336,6 +1340,22 @@ auf deinem Computer</translation>
     <message>
         <source>Log in</source>
         <translation>Anmelden</translation>
+    </message>
+    <message>
+        <source>Log out in Moodle and try once more from 1. If the link does not appear then either, this way does not work with your Moodle. Then log in with user name and password. If you have no password for Moodle itself, only the support of your university can help.</source>
+        <translation>Melde dich in Moodle ab und versuche es noch einmal ab 1. Erscheint der Link auch dann nicht, geht dieser Weg mit deinem Moodle nicht. Melde dich dann mit Benutzername und Passwort an. Wenn du kein eigenes Passwort für Moodle hast, kann nur der Support deiner Hochschule helfen.</translation>
+    </message>
+    <message>
+        <source>No link?</source>
+        <translation>Kein Link?</translation>
+    </message>
+    <message>
+        <source>Log in with user name and password</source>
+        <translation>Mit Benutzername und Passwort anmelden</translation>
+    </message>
+    <message>
+        <source>Copy a text for the support</source>
+        <translation>Text für den Support kopieren</translation>
     </message>
     <message>
         <source>Your browser did not open. Press &quot;Copy address&quot; and open the address yourself.</source>

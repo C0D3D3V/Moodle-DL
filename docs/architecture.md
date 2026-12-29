@@ -162,8 +162,9 @@ then sees every event of the web view of the SSO login, and the process crashes.
 Moodle-DL itself with the hidden option `--check-built-in-browser`, which `main()` handles before all others: a package calls its own program, because
 it has no Python to call, and otherwise Python runs `main()` with `-P`, so that no file of the current folder is taken for a module. It keeps the
 environment of the program, because the browser needs the libraries of the package (the browser of the system gets the clean one, see
-`packaged_program.py`). It shows a page in a window that stays invisible, and its exit status is the answer. After 10 seconds without one it is stopped and
-counts as failed. The answer is remembered until the program ends, and the reason of a failure stands in the log. The login then goes on in the normal browser.
+`packaged_program.py`). It shows a page in a window that stays invisible, and its exit status is the answer. After 10 seconds without one it is stopped, and
+the next login tries again. Every other answer is remembered until the program ends. The log says why it failed, also if a library of the system is missing. The login then
+goes on in the normal browser.
 
 ### 1.3 Data model
 

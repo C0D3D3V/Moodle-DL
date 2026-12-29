@@ -23,7 +23,7 @@ from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
 from moodle_dl.error_text import describe_error
 from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.icon_loader import set_label_icon
-from moodle_dl.gui.pages import login_in_built_in_browser
+from moodle_dl.gui.pages.login_in_built_in_browser import BuiltInBrowserLogin
 from moodle_dl.gui.pages.login_in_normal_browser import NormalBrowserLogin
 from moodle_dl.gui.theme import (
     ICON_IN_A_CARD,
@@ -69,7 +69,7 @@ class LoginPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self._views = QStackedWidget()
         self._views.addWidget(self._build_form_view())
-        self.built_in_browser = login_in_built_in_browser.BuiltInBrowserLogin()
+        self.built_in_browser = BuiltInBrowserLogin()
         self.built_in_browser.left.connect(self._leave_browser)
         self.built_in_browser.answer_received.connect(self._on_answer_received)
         self.built_in_browser.normal_browser_wanted.connect(self._change_to_normal_browser)
@@ -447,12 +447,11 @@ class LoginPage(QWidget):
 
         self.sso_status.clear()
         self._show_opening_browser(self.sso_open_btn if wants_built_in_browser else self.normal_browser_btn)
-        can_check_browser = login_in_built_in_browser.WebLoginView is not None
         self._workers.start(
-            StartWebLoginWorker(self.config, self.opts, moodle_url, wants_built_in_browser and can_check_browser),
+            StartWebLoginWorker(self.config, self.opts, moodle_url, wants_built_in_browser),
             {
-                'web_login_started': lambda web_login, does_browser_start: self._show_web_login(
-                    web_login, wants_built_in_browser, does_browser_start
+                'web_login_started': lambda web_login, fault: self._show_web_login(
+                    web_login, wants_built_in_browser, fault
                 ),
                 'connection_failed': lambda error: self._end_failed_opening(self._text_of_failed_connection(error)),
                 'apps_refused': lambda error: self._end_failed_opening(self._text_of_refused_apps(error)),
@@ -484,17 +483,13 @@ class LoginPage(QWidget):
         self._show_error(self.sso_status, text, self.url_input)
         self.login_failed.emit(text)
 
-    def _show_web_login(self, web_login: WebLogin, wants_built_in_browser: bool, does_browser_start: bool) -> None:
+    def _show_web_login(self, web_login: WebLogin, wants_built_in_browser: bool, fault: BrowserFault | None) -> None:
         self._show_opening_browser(None)
-        if not wants_built_in_browser:
-            self._open_normal_browser(web_login)
-        elif not login_in_built_in_browser.IS_INSTALLED:
-            self._open_normal_browser(web_login, BrowserFault.NOT_INSTALLED)
-        elif login_in_built_in_browser.WebLoginView is None or not does_browser_start:
-            self._open_normal_browser(web_login, BrowserFault.DOES_NOT_START)
-        else:
+        if wants_built_in_browser and fault is None:
             self._views.setCurrentWidget(self.built_in_browser)
             self.built_in_browser.open(web_login, self.opts.skip_cert_verify)
+        else:
+            self._open_normal_browser(web_login, fault)
 
     def _on_answer_received(self, answer: str) -> None:
         self._save_answer(
@@ -546,6 +541,7 @@ class LoginPage(QWidget):
         view = NormalBrowserLogin(web_login, fault)
         view.left.connect(self._leave_browser)
         view.link_entered.connect(self._on_link_entered)
+        view.password_wanted.connect(self._change_to_password)
         self.normal_browser = view
         self._views.addWidget(view)
         self._views.setCurrentWidget(view)
@@ -569,6 +565,8 @@ class LoginPage(QWidget):
 
     def cleanup(self) -> None:
         """Public cleanup method. Call before the application exits."""
+        # Otherwise the program waits for a check of the built-in browser that hangs.
+        self._workers.cancel()
         self._close_browsers()
 
     def _close_browsers(self) -> None:

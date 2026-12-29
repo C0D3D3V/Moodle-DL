@@ -8,7 +8,7 @@
    {"id": "login-built-in-browser", "title": "Page of the university in the window", "shows": "The bar above the web page: back, the way to the normal browser, and a message that says what to do. The web page itself is left out."},
    {"id": "login-page-not-loaded", "title": "The page did not load", "shows": "The bar above the web page with a warning that names the address and the normal browser as next steps."},
    {"id": "login-only-password", "title": "Moodle does not let the login through", "shows": "The bar above the web page with a warning, a button for user name and password, and one that copies a text for the support."},
-   {"id": "login-normal-browser", "title": "Normal browser, four steps", "shows": "The steps for a Moodle with the settings of a new installation: open Moodle, log in, copy the link, paste it."},
+   {"id": "login-normal-browser", "title": "Normal browser, four steps", "shows": "The steps for a Moodle with the settings of a new installation: open Moodle, log in, copy the link, paste it. At the end stands what to do if no link appears, with a button for each way."},
    {"id": "login-instead-of-built-in-browser", "title": "Normal browser, because the built-in one does not start", "shows": "The three steps for a Moodle that leads to a browser, with a message on top that says why they are shown."},
    {"id": "login-wrong-link", "title": "Wrong link", "shows": "The same steps with the address of a page in the field, and a message that says which link is needed."},
    {"id": "login-token", "title": "Token", "shows": "The login page with fields for a token and a private token."}]},

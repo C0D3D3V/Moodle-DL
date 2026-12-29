@@ -1,6 +1,6 @@
 """
-Finds out whether the built-in browser starts on this computer. Chromium ends its whole process if it can not, for
-example without a sandbox, so a second process of Moodle-DL tries it.
+Finds out whether the built-in browser can be used on this computer. Chromium ends its whole process if it can not
+start, for example without a sandbox, so a second process of Moodle-DL tries it.
 """
 
 import asyncio
@@ -15,10 +15,19 @@ from pathlib import Path
 from typing import NoReturn
 
 import moodle_dl
-from moodle_dl.packaged_program import is_packaged
+from moodle_dl.error_text import describe_error
+from moodle_dl.packaged_program import CHECK_BROWSER_OPTION, is_packaged
 
-CHECK_OPTION = '--check-built-in-browser'
+_import_error: ImportError | None = None
+try:
+    from moodle_dl.gui.web_login_view import WebLoginView
+except ImportError as error:
+    WebLoginView = None
+    _import_error = error
+
 LIMIT_SECONDS = 10
+# The second process ends by itself only if Moodle-DL is gone and can not stop it.
+SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF = 120
 _POLL_SECONDS = 0.05
 _LONGEST_REASON = 2000
 # The folder of Moodle-DL comes last, and with -P the current folder is left out: a file of a course could have the name
@@ -29,30 +38,41 @@ _START_MAIN = 'import sys; sys.path.append(sys.argv.pop(1)); from moodle_dl.main
 class BrowserFault(Enum):
     NOT_INSTALLED = auto()
     DOES_NOT_START = auto()
+    # Now. It can work the next time.
+    TOO_SLOW = auto()
     # It worked at first.
     STOPPED = auto()
 
 
-# None until somebody wants to use the browser.
-_does_start: bool | None = None
+# The answer of a check counts until the program ends, except TOO_SLOW, which proves nothing.
+_is_checked = False
+_fault_of_the_check: BrowserFault | None = None
 
 
-async def does_browser_start() -> bool:
-    "The first answer counts until the program ends."
-    global _does_start
-    if _does_start is None:
-        _does_start = await _try_browser(_check_command())
-    return _does_start
+async def find_browser_fault() -> BrowserFault | None:
+    "@return: None if the built-in browser works. The log says more about a fault."
+    global _is_checked, _fault_of_the_check
+    if _import_error is not None:
+        logging.warning('The built-in browser can not be loaded: %s', describe_error(_import_error))
+        # Otherwise PySide6-WebEngine is there, but lacks a library of the system.
+        is_missing = isinstance(_import_error, ModuleNotFoundError)
+        return BrowserFault.NOT_INSTALLED if is_missing else BrowserFault.DOES_NOT_START
+    if not _is_checked:
+        fault = await _try_browser(_check_command())
+        if fault is BrowserFault.TOO_SLOW:
+            return fault
+        _is_checked, _fault_of_the_check = True, fault
+    return _fault_of_the_check
 
 
 def _check_command() -> list[str]:
     if is_packaged():
-        return [sys.executable, CHECK_OPTION]
+        return [sys.executable, CHECK_BROWSER_OPTION]
     folder = str(Path(moodle_dl.__file__).resolve().parent.parent)
-    return [sys.executable, '-P', '-c', _START_MAIN, folder, CHECK_OPTION]
+    return [sys.executable, '-P', '-c', _START_MAIN, folder, CHECK_BROWSER_OPTION]
 
 
-async def _try_browser(command: list[str]) -> bool:
+async def _try_browser(command: list[str]) -> BrowserFault | None:
     # Not a pipe: a process of the browser that still runs would keep it open.
     with tempfile.TemporaryFile() as output:
         try:
@@ -66,7 +86,7 @@ async def _try_browser(command: list[str]) -> bool:
             )
         except OSError as error:
             logging.warning('The check of the built-in browser could not start: %s', error)
-            return False
+            return BrowserFault.DOES_NOT_START
         try:
             # Not with asyncio.subprocess, which the event loop of Moodle-DL does not have on Windows.
             deadline = time.monotonic() + LIMIT_SECONDS
@@ -79,12 +99,14 @@ async def _try_browser(command: list[str]) -> bool:
             process.wait()
         if status == 0:
             logging.debug('The built-in browser starts')
-            return True
+            return None
         output.seek(0)
         reason = output.read().decode(errors='replace').strip()[-_LONGEST_REASON:]
-    what_happened = f'did not answer within {LIMIT_SECONDS} s' if status is None else f'ended with status {status}'
-    logging.warning('The built-in browser does not start, its check %s: %s', what_happened, reason)
-    return False
+    if status is None:
+        logging.warning('The built-in browser did not start within %s s: %s', LIMIT_SECONDS, reason)
+        return BrowserFault.TOO_SLOW
+    logging.warning('The built-in browser does not start, its check ended with status %s: %s', status, reason)
+    return BrowserFault.DOES_NOT_START
 
 
 def run_browser_check() -> NoReturn:
@@ -103,8 +125,7 @@ def run_browser_check() -> NoReturn:
     view.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     page.loadFinished.connect(lambda is_loaded: app.exit(0 if is_loaded else 1))
     page.renderProcessTerminated.connect(lambda *_: app.exit(1))
-    # Not forever if Moodle-DL itself is gone.
-    QTimer.singleShot(LIMIT_SECONDS * 1000, lambda: app.exit(1))
+    QTimer.singleShot(SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF * 1000, lambda: app.exit(1))
     view.show()
     page.setHtml('<p>Moodle-DL</p>')
     # Without the end of Qt: a crash there would say nothing about the start.

@@ -1,25 +1,15 @@
-import logging
-
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from moodle_dl.core.web_login import WebLogin
+from moodle_dl.gui.browser_check import WebLoginView
+from moodle_dl.gui.pages.text_for_support import copy_text_for_support
 from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import button, set_button_look
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.workers import explain_missing_encryption
-
-try:
-    from moodle_dl.gui.web_login_view import WebLoginView
-
-    IS_INSTALLED = True
-except ImportError as error:
-    # Otherwise a library of the system is missing, and the browser does not start.
-    IS_INSTALLED = not isinstance(error, ModuleNotFoundError)
-    logging.debug('The built-in browser can not be loaded: %s', error)
-    WebLoginView = None
 
 
 class BuiltInBrowserLogin(QWidget):
@@ -142,12 +132,4 @@ class BuiltInBrowserLogin(QWidget):
             self.password_btn.setFocus()
 
     def _copy_text_for_support(self) -> None:
-        QGuiApplication.clipboard().setText(
-            self.tr(
-                'Hello, I would like to use our Moodle ({}) with an app, but the login in the browser does not come'
-                ' back to the app. Could you set "Type of login" to "Via a browser window"? In Moodle it is in the site'
-                ' administration under "Mobile app", "Mobile authentication". Then it also works with a second factor.'
-                ' Thank you.'
-            ).format(self.web_view.web_login.site.url_for_links)
-        )
-        self.message.show_text(self.tr('Copied. Send it to the support of your university.'), 'info')
+        self.message.show_text(copy_text_for_support(self.web_view.web_login), 'info')

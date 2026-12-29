@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
 from moodle_dl.gui import workers  # noqa: E402
+from moodle_dl.gui.browser_check import BrowserFault  # noqa: E402
 from moodle_dl.gui.pages import login_in_built_in_browser, login_in_normal_browser  # noqa: E402
 from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
 from moodle_dl.gui.widgets.info import InfoButton  # noqa: E402
@@ -92,14 +93,50 @@ def test_only_a_moodle_that_can_fail_says_what_to_do_without_a_link(open_steps, 
         fake_moodle.web_login.type_of_login = type_of_login
         steps = open_steps()
         steps.findChild(InfoButton).click()
-        seen[type_of_login] = ' '.join(label.text() for label in steps.findChildren(QLabel))
+        texts = [label.text() for label in steps.findChildren(QLabel)]
+        texts += [button.text() for button in steps.findChildren(QPushButton)]
+        seen[type_of_login] = ' '.join(texts)
         steps.back_btn.click()
 
-    assert 'No link? Then log out' in seen[1]
-    assert 'a second code after the password' in seen[1]
-    assert 'No link?' not in seen[2]
-    assert 'a second code' not in seen[2]
+    only_there = (
+        'No link appears? Then read on',
+        'a second code after the password',
+        'No link?',
+        'Log in with user name and password',
+        'Copy a text for the support',
+    )
+    assert [text for text in only_there if text not in seen[1]] == []
+    assert [text for text in only_there if text in seen[2]] == []
     assert 'your Moodle does not offer this way' in seen[2]
+
+
+def test_without_a_link_the_window_leads_to_user_name_and_password(page, open_steps):
+    steps = open_steps()
+
+    steps.password_btn.click()
+
+    assert page.normal_browser is None
+    assert page.login_methods['normal'].radio.isChecked()
+    assert page.window().focusWidget() is page.username_input
+
+
+@pytest.mark.parametrize('font', ['normal', 'large'])
+def test_without_a_link_the_window_has_a_text_for_the_support(
+    request, german, messages_are_followed_long, qtbot, fake_moodle, font
+):
+    if font == 'large':
+        request.getfixturevalue('large_font')
+    page, steps = request.getfixturevalue('page'), request.getfixturevalue('open_steps')()
+    support_btn = steps.findChild(QPushButton, 'copy_text_for_support')
+    support_btn.setFocus()
+
+    support_btn.click()
+
+    assert f'unser Moodle ({fake_moodle.base_url})' in QGuiApplication.clipboard().text()
+    assert steps._support_message.text().startswith('Kopiert. Schicke ihn an den Support')
+    assert page.window().focusWidget() is support_btn
+    qtbot.waitUntil(lambda: is_in_sight(steps._support_message), timeout=WAIT_MS)
+    shot(page, f'normal-browser-no-link-{font}')
 
 
 @pytest.mark.parametrize('disguise', ['{}', '  {}\n', '{}/', '{}#', 'broken'])
@@ -194,13 +231,16 @@ def test_enter_twice_is_one_login(page, open_steps, qtbot, monkeypatch):
     with qtbot.waitSignal(page.login_successful, timeout=WAIT_MS):
         qtbot.keyClick(steps.link_input, Qt.Key.Key_Return)
         can_change = [
-            *(control.isEnabled() for control in (steps.back_btn, steps.paste_btn, steps.login_btn)),
+            *(
+                control.isEnabled()
+                for control in (steps.back_btn, steps.paste_btn, steps.login_btn, steps.password_btn)
+            ),
             not steps.link_input.isReadOnly(),
         ]
         qtbot.keyClick(steps.link_input, Qt.Key.Key_Return)
         qtbot.keyClick(steps.link_input, Qt.Key.Key_Escape)
 
-    assert can_change == [False] * 4
+    assert can_change == [False] * 5
     assert saved == [1]
 
 
@@ -232,12 +272,15 @@ def test_an_empty_clipboard_is_explained(page, open_steps):
 def test_a_browser_that_does_not_open_leads_to_the_address(page, open_steps, monkeypatch):
     monkeypatch.setattr(login_in_normal_browser, 'open_link', lambda _address: False)
     steps = open_steps()
+    QGuiApplication.clipboard().setText('a password')
 
     steps._open_buttons[1].click()
+    copied = QGuiApplication.clipboard().text()
     message, focused = steps.status.text(), page.window().focusWidget()
     focused.click()
 
     assert message.startswith('Your browser did not open.')
+    assert copied == 'a password'
     assert focused.accessibleName() == 'Copy address: Open the login page and log in'
     assert QGuiApplication.clipboard().text() == steps.web_login.login_address
     assert steps.status.text() == 'Copied. Open the address in your browser.'
@@ -260,22 +303,18 @@ def test_escape_closes_the_explanation_before_it_leaves(page, open_steps, qtbot)
 
 
 FAULTS = {
-    'does not start': 'the built-in browser does not start on this computer',
-    'library missing': 'the built-in browser does not start on this computer',
-    'not installed': 'PySide6-WebEngine is not installed',
+    BrowserFault.DOES_NOT_START: 'the built-in browser does not start on this computer',
+    BrowserFault.TOO_SLOW: 'the built-in browser takes too long to start at the moment',
+    BrowserFault.NOT_INSTALLED: 'PySide6-WebEngine is not installed',
 }
 
 
-@pytest.mark.parametrize(('fault', 'message'), FAULTS.items(), ids=FAULTS)
+@pytest.mark.parametrize(('fault', 'message'), FAULTS.items(), ids=str)
 def test_without_the_built_in_browser_the_click_leads_to_the_normal_one(page, open_steps, monkeypatch, fault, message):
-    async def fails():
-        return False
+    async def find_fault():
+        return fault
 
-    if fault == 'does not start':
-        monkeypatch.setattr(workers, 'does_browser_start', fails)
-    else:
-        monkeypatch.setattr(login_in_built_in_browser, 'WebLoginView', None)
-        monkeypatch.setattr(login_in_built_in_browser, 'IS_INSTALLED', fault == 'library missing')
+    monkeypatch.setattr(workers, 'find_browser_fault', find_fault)
 
     steps = open_steps(page.sso_open_btn)
 
@@ -288,7 +327,7 @@ def test_the_normal_browser_needs_no_check_of_the_built_in_one(page, open_steps,
     async def must_not_run():
         raise AssertionError
 
-    monkeypatch.setattr(workers, 'does_browser_start', must_not_run)
+    monkeypatch.setattr(workers, 'find_browser_fault', must_not_run)
 
     assert not open_steps().reason.isVisible()
 
@@ -325,10 +364,10 @@ def test_german_steps_fit_into_a_small_window(
         request.getfixturevalue('large_font')
     page, open_steps = request.getfixturevalue('page'), request.getfixturevalue('open_steps')
 
-    async def fails():
-        return False
+    async def find_fault():
+        return BrowserFault.DOES_NOT_START
 
-    monkeypatch.setattr(workers, 'does_browser_start', fails)
+    monkeypatch.setattr(workers, 'find_browser_fault', find_fault)
     fake_moodle.web_login.type_of_login = type_of_login
     name = f'normal-browser-{type_of_login}-{font}'
     steps = open_steps(page.sso_open_btn)

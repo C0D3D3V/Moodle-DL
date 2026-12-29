@@ -22,7 +22,7 @@ from moodle_dl.core.web_login import (
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
-from moodle_dl.gui.browser_check import does_browser_start
+from moodle_dl.gui.browser_check import find_browser_fault
 from moodle_dl.moodle.request_helper import RequestRejectedError, UnencryptedMoodleError
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 
@@ -67,10 +67,13 @@ class AsyncWorker(QThread):
 
     @classmethod
     def cancel_running(cls) -> None:
-        "Has no effect on a worker that waits in blocking code."
         for worker in list(cls._running):
-            if worker._cancel_work is not None:
-                worker._cancel_work()
+            worker.cancel()
+
+    def cancel(self) -> None:
+        "Has no effect while the worker waits in blocking code."
+        if self._cancel_work is not None:
+            self._cancel_work()
 
     async def _do_cancellable_work(self) -> None:
         loop = asyncio.get_running_loop()
@@ -161,8 +164,8 @@ class LoginWorker(_WorkerOfALogin):
 class StartWebLoginWorker(_WorkerOfALogin):
     "Prepares the login on a web page, and finds out whether the built-in browser can show it, if it is wanted."
 
-    # With the WebLogin, and with False if the built-in browser is wanted and does not start
-    web_login_started = Signal(object, bool)
+    # With the WebLogin, and with the BrowserFault or None
+    web_login_started = Signal(object, object)
 
     def __init__(
         self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url: MoodleURL, wants_built_in_browser: bool
@@ -176,8 +179,8 @@ class StartWebLoginWorker(_WorkerOfALogin):
     async def do_work(self) -> None:
         try:
             web_login = start_web_login(Session(self.opts, self.config), self.moodle_url)
-            can_go_on = not self.wants_built_in_browser or await does_browser_start()
-            self.web_login_started.emit(web_login, can_go_on)
+            fault = await find_browser_fault() if self.wants_built_in_browser else None
+            self.web_login_started.emit(web_login, fault)
         except Exception as e:
             self._report(e)
 
