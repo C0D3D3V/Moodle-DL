@@ -24,11 +24,11 @@ class DeletionResult(NamedTuple):
 
 def load_missing_files(session: Session) -> list[Course]:
     """
-    The current files that are not on the disk, without those that no scan would find again because of the settings:
-    courses and kinds that are switched off, and what the filters for file types, sizes and cookies leave out.
+    The current files that are not on the disk, without those of courses and kinds that are switched off, and
+    without what the filters for file types, sizes and cookies leave out.
     """
     courses = session.open_database().get_stored_files()
-    # First, because filter_courses() keeps only one of several texts with the same link.
+    # First, because filter_courses() keeps a link that several texts share only for the oldest activity.
     for course in courses:
         course.files = [file for file in course.files if not belongs_to_a_switched_off_option(session.config, file)]
     courses = MoodleService.filter_courses(courses, session.config)

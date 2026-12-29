@@ -215,8 +215,8 @@ goes on in the normal browser.
   then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one.
 - **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
   `add_unread_part()`. Its files stay as they are until Moodle sends them again.
-- **Missing files** (`core/archive.py`) are offered only if the next scan can bring them: not those of a course that is not chosen, nor those of
-  a kind that is switched off, nor what the filters for file types, sizes and cookies leave out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
+- **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course is not chosen,
+  the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An
   older entry in `always_skip_files` has no type, and a description and a file can share it, so restoring removes it only if the file has no entry of its own.
 - **Forums** (`mods/forum.py`): a normal sync reads the list of discussions until one that lacks nothing was at its place before the last saved post.
