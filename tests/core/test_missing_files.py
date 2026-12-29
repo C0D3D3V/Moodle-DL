@@ -28,8 +28,7 @@ OPTIONS = (
 ALL_OPTIONS = dict.fromkeys(OPTIONS, True)
 
 
-@pytest.fixture
-def site(fake_moodle):
+def add_every_activity(fake_moodle):
     "Each activity that has an option, with an intro and with something that only the option brings"
     Forum(fake_moodle, 1)
     ws = fake_moodle.ws
@@ -82,6 +81,11 @@ def site(fake_moodle):
     ws['core_calendar_get_calendar_events'] = {
         'events': [{'name': 'Exam', 'courseid': 101, 'timestart': CREATED, 'timemodified': 1}]
     }
+
+
+@pytest.fixture
+def site(fake_moodle):
+    add_every_activity(fake_moodle)
     return fake_moodle
 
 

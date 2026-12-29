@@ -789,6 +789,23 @@ def test_files_behind_a_link_that_replaced_the_folder_are_not_moved(
     assert 'replaced its working folder with a link' in warning.getMessage()
 
 
+@pytest.mark.skipif(
+    not sys.platform.startswith('linux'), reason='Only Linux allows this name in the folder of the test'
+)
+@pytest.mark.parametrize(('restricted', 'ellipsis'), [(False, '\u2026'), (True, '...')])
+def test_long_name_that_is_no_valid_unicode_is_cut_like_all_names(
+    workdir, fake_moodle, program, recording_url, restricted, ellipsis
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    code = program(r"save('v' * 248 + '\udcfc\udcfc.mp4')")
+    config, opts = configure(workdir, fake_moodle, code, restricted_filenames=restricted)
+
+    sync(config, opts)
+
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert stored.saved_to.endswith(f'v{ellipsis}.mp4')
+
+
 @pytest.mark.skipif(sys.platform == 'darwin', reason='macOS refuses such names')
 @pytest.mark.parametrize(
     ('path', 'saved_as'),
