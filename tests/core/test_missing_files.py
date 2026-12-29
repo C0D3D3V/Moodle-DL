@@ -11,6 +11,7 @@ from moodle_dl.types import Course, File
 from tests.conftest import changed_files, load_configured, sync
 from tests.core.test_sync import add_assignment_with_feedback_and_lesson
 from tests.fake_forum import CREATED, Forum
+from tests.fake_moodle import resource_module, section
 
 INTRO = '<p>Read <a href="https://example.com/{}">this</a> first</p>'
 OPTIONS = (
@@ -118,6 +119,39 @@ def test_only_what_a_sync_would_bring_is_offered(site, workdir, tmp_path, option
 
     assert offered == places(brought)
     assert offered < known
+
+
+@pytest.mark.parametrize('has_new_name', [False, True])
+def test_files_of_a_switched_off_section_are_not_offered(site, workdir, tmp_path, has_new_name):
+    slides = site.add_file('80/mod_resource/content/1/slides.pdf', b'%PDF')
+    module = resource_module(801, 'Slides', slides, 'slides.pdf', 4, 1)
+    site.course_contents[101].append(section(12, 'Week 2', [module]))
+    options = {'options_of_courses': {'101': {'excluded_sections': [12]}}}
+    session = archive_without_files(workdir, site, **options)
+    if has_new_name:
+        site.course_contents[101][1]['name'] = 'Limits'
+        sync(session.config, session.opts)
+    other_folder = tmp_path / 'other'
+    other_folder.mkdir()
+    brought, _ = sync(*load_configured(other_folder, site, **ALL_OPTIONS | options))
+    known = places(session.open_database().get_stored_files())
+
+    offered = places(load_missing_files(session))
+
+    assert offered == places(brought)
+    assert known - offered == {('resource', '/', 'slides.pdf')}
+
+
+def test_a_file_whose_section_is_not_known_is_offered(workdir, fake_moodle):
+    config, opts = load_configured(
+        workdir, fake_moodle, options_of_courses={'101': {'excluded_sections': [11, 12, -3]}}
+    )
+    session = Session(opts, config)
+    # Older versions did not save the section, and the database has 0 for it.
+    file = File(501, 'Week 1', 0, 'Slides', '/', 'slides.pdf', 'https://example.com', 4, 1, 'resource', 'file', False)
+    session.open_database().new_file(file, 101, 'Linear Algebra')
+
+    assert len(changed_files(load_missing_files(session))) == 1
 
 
 @pytest.mark.parametrize('is_on', [True, False])
