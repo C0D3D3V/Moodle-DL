@@ -1,11 +1,12 @@
 import pytest
 
 from tests.contract.ways import CommandLine, Core, Gui
-from tests.gui.isolation import nothing_outlives_the_test, own_qt_settings
+from tests.gui.isolation import forbid_other_programs, nothing_outlives_the_test, own_qt_settings
 
 
 @pytest.fixture
 def isolated_gui(tmp_path, monkeypatch, qapp):
+    forbid_other_programs(monkeypatch)
     with own_qt_settings(tmp_path, monkeypatch), nothing_outlives_the_test():
         yield
 

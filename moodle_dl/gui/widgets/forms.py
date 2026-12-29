@@ -67,11 +67,15 @@ def button(name: str, text: str, icon: str = '', kind: str = '', is_large: bool 
     push_button.setAutoDefault(False)
     if is_large:
         push_button.setProperty('scale', 'large')
-    if kind:
+    set_button_look(push_button, icon, kind)
+    return push_button
+
+
+def set_button_look(push_button: QPushButton, icon: str, kind: str) -> None:
+    if kind or push_button.property('kind'):
         set_kind(push_button, kind)
     if icon:
         set_icon(push_button, icon, {'primary': 'on_accent', 'danger': 'error', 'flat': 'accent'}.get(kind, 'ink'))
-    return push_button
 
 
 def separator() -> QFrame:

@@ -283,12 +283,12 @@ def test_logout_leaves_nothing_of_the_old_login(window_with_courses, monkeypatch
 
 
 def open_the_browser(page, qtbot, fake_moodle, monkeypatch):
-    monkeypatch.setattr('moodle_dl.gui.pages.login_page.WebLoginView', FakeWebLoginView)
+    monkeypatch.setattr('moodle_dl.gui.pages.login_in_built_in_browser.WebLoginView', FakeWebLoginView)
     page.url_input.setText(fake_moodle.base_url)
     page.login_methods['sso'].radio.click()
     page.sso_open_btn.click()
-    qtbot.waitUntil(lambda: page._web_view is not None, timeout=WAIT_MS)
-    return page._web_view
+    qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
+    return page.built_in_browser.web_view
 
 
 def test_sso_login_goes_on_to_the_courses_after_the_answer_of_the_browser(
@@ -434,15 +434,15 @@ def test_empty_login_field_gets_the_focus(window, address, username, message, fo
 def test_no_way_back_after_the_answer_of_the_browser(window, qtbot, fake_moodle, monkeypatch):
     page = window().login_page
     browser = open_the_browser(page, qtbot, fake_moodle, monkeypatch)
-    could_go_back = page.sso_back_btn.isEnabled()
+    could_go_back = page.built_in_browser.back_btn.isEnabled()
 
     browser.answer_received.emit('moodlemobile://token=made-up')
-    can_go_back = page.sso_back_btn.isEnabled()
+    can_go_back = page.built_in_browser.back_btn.isEnabled()
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
 
     assert could_go_back
     assert not can_go_back
-    assert page.sso_back_btn.isEnabled()
+    assert page.built_in_browser.back_btn.isEnabled()
     assert page.sso_status.text().startswith('The login did not work: ')
 
 

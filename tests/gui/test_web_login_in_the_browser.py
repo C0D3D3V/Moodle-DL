@@ -25,7 +25,7 @@ pytestmark = pytest.mark.gui
 LIMIT_SECONDS = 180
 
 
-def run_login(site, folder, *options: str, visits: tuple[str, ...] = ()) -> tuple[dict, str]:
+def run_login(site, folder, *options: str, visits: tuple[str, ...] = (), **environment: str) -> tuple[dict, str]:
     "@return: What the helper reports, and everything that the program has written"
     program = [sys.executable, '-m', 'tests.gui.log_in_on_a_web_page', str(folder), site.web_login.wwwroot]
     output = folder.parent / 'output.txt'
@@ -35,7 +35,7 @@ def run_login(site, folder, *options: str, visits: tuple[str, ...] = ()) -> tupl
             [*program, site.username, site.password, *options],
             stdout=output_file,
             stderr=subprocess.STDOUT,
-            env=os.environ | {'VISITS': json.dumps(visits), 'PYTHONIOENCODING': 'utf-8'},
+            env=os.environ | environment | {'VISITS': json.dumps(visits), 'PYTHONIOENCODING': 'utf-8'},
             timeout=LIMIT_SECONDS,
             check=False,
         )
@@ -85,8 +85,18 @@ def test_a_moodle_that_never_comes_back_is_reported(fake_moodle, workdir):
 
     said, shown = log_in(fake_moodle, workdir)
 
-    assert said == 'not offered', shown
+    assert said == 'only password', shown
     assert saved_tokens(workdir) is None
+
+
+def test_with_another_type_of_login_the_normal_browser_is_left(fake_moodle, workdir):
+    "Here the Moodle leads to the home page also after the second try."
+    fake_moodle.web_login.type_of_login = 2
+    fake_moodle.web_login.redirects[LAUNCH_PAGE] = '/my/'
+
+    said, shown = log_in(fake_moodle, workdir)
+
+    assert said == 'not offered', shown
 
 
 def test_the_link_of_another_page_is_no_answer(fake_moodle, workdir):
@@ -123,7 +133,7 @@ def test_a_link_that_opens_no_page_is_no_failure(fake_moodle, workdir):
     assert said == 'logged in', shown
 
 
-NOT_OFFERED = 'The page did not load, or this Moodle does not offer this way.'
+ONLY_PASSWORD = 'This Moodle does not let Moodle-DL in after this login,'
 UNENCRYPTED = 'Moodle-DL stopped this login, because it would go on without encryption.'
 GO_ON = 'Log in on the page of your university.'
 
@@ -164,16 +174,42 @@ def test_a_click_that_leads_to_a_page_without_encryption_is_explained(https_mood
 
 
 def test_a_second_factor_that_this_type_of_login_can_not_pass_is_reported(fake_moodle, workdir):
-    "The message names user name and password, which work there."
+    "User name and password work there. The normal browser would fail too."
     fake_moodle.web_login.knows_that_somebody_just_logged_in = False
 
     report, shown = run_login(fake_moodle, workdir)
 
-    assert report['result'] == 'not offered', shown
-    assert report['message'].startswith(NOT_OFFERED)
-    assert 'user name and password' in report['message']
+    assert report['result'] == 'only password', shown
+    assert report['message'].startswith(ONLY_PASSWORD)
     # The user may go on, but it will not work, so the warning stays.
     assert report['message_at_the_end'] == report['message']
+
+
+def test_the_warning_comes_back_after_a_page_without_encryption_was_refused(https_moodle, fake_moodle, workdir):
+    https_moodle.web_login.knows_that_somebody_just_logged_in = False
+    https_moodle.web_login.more_of_the_login_page = f'<a id="university" href="{fake_moodle.base_url}">Login</a>'
+
+    report, shown = run_login(https_moodle, workdir, '--skip-cert-verify', AFTER_THE_WARNING='#university')
+
+    assert report['events'][-3:] == ['only password', 'unencrypted', 'only password'], shown
+    assert report['message_at_the_end'].startswith(ONLY_PASSWORD)
+
+
+def test_a_browser_that_stops_leads_to_the_normal_one(fake_moodle, workdir):
+    report, shown = run_login(fake_moodle, workdir, END_THE_BROWSER='1')
+
+    assert report['result'] == 'stopped', shown
+    assert report['message'] == 'The built-in browser has stopped. Your normal browser works too.'
+
+
+def test_the_login_page_of_google_gets_an_advice_as_long_as_it_is_there(fake_moodle, workdir):
+    page_of_google = fake_moodle.base_url.replace('127.0.0.1', 'localhost') + 'login/index.php'
+
+    report, shown = run_login(fake_moodle, workdir, visits=(page_of_google,), HOST_OF_GOOGLE='localhost')
+
+    assert report['events'][:2] == ['shown', 'google'], shown
+    assert report['message'].startswith('Google often refuses the login in this window.')
+    assert report['message_at_the_end'].startswith(GO_ON)
 
 
 def test_a_login_that_ends_on_the_home_page_goes_on(fake_moodle, workdir):

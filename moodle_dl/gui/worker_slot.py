@@ -48,6 +48,10 @@ class WorkerSlot(QObject):
         self._current = None
         self._handlers = {}
 
+    def cancel(self) -> None:
+        for worker in self._running:
+            worker.cancel()
+
     def shut_down(self) -> None:
         "The window closes: no result arrives and no worker starts any more."
         self._is_shut_down = True

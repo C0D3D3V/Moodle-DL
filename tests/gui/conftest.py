@@ -10,7 +10,7 @@ import pytest
 from tests.conftest import make_opts, write_config
 from tests.fake_moodle import resource_module, section
 from tests.gui.helpers import WAIT_MS
-from tests.gui.isolation import nothing_outlives_the_test, own_qt_settings
+from tests.gui.isolation import forbid_other_programs, nothing_outlives_the_test, own_qt_settings
 
 if sys.platform == 'win32':
     # The offscreen platform finds no fonts on Windows by itself and draws boxes in place of letters.
@@ -21,6 +21,11 @@ if sys.platform == 'win32':
 def isolated_qt_settings(tmp_path, monkeypatch):
     with own_qt_settings(tmp_path, monkeypatch):
         yield
+
+
+@pytest.fixture(autouse=True)
+def nothing_starts_outside(monkeypatch):
+    forbid_other_programs(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
