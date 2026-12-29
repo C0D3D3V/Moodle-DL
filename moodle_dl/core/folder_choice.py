@@ -26,6 +26,7 @@ from moodle_dl.core.moved_folder import (
     read_only_address,
 )
 from moodle_dl.packaged_program import folder_of_program
+from moodle_dl.path_identity import is_same_folder, normal_path
 
 FOLDER_NAME = 'Moodle-DL'
 
@@ -180,15 +181,6 @@ def _is_empty(folder: Path) -> bool:
         return all(name.lower() in _MADE_BY_THE_SYSTEM for name in os.listdir(folder))
     except OSError:
         return False
-
-
-def is_same_folder(folder: Path, other: Path) -> bool:
-    return normal_path(folder) == normal_path(other)
-
-
-def normal_path(folder: Path) -> str:
-    "The same for each spelling of a folder, also if it does not exist"
-    return os.path.normcase(os.path.realpath(folder))
 
 
 def find_cloud(folder: Path) -> str | None:

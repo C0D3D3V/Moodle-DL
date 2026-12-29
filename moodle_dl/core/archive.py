@@ -40,12 +40,24 @@ def load_missing_files(session: Session) -> list[Course]:
     return [course for course in courses if course.files]
 
 
+def _are_paths_settled(session: Session) -> bool:
+    "Otherwise the paths, or even the database, can belong to another folder. See moved_folder.py"
+    move = find_move(session)
+    if move is None or move.can_wait:
+        return True
+    logging.warning('Nothing was changed, because the paths can lead to files of another folder. Scan first.')
+    return False
+
+
 def forget_files(session: Session, files: Iterable[File]) -> None:
     """
     Removes their entries, and nothing from the disk. The next scan finds them like new files. Only a full sync brings
     back a single attachment of a forum post or an old calendar event, because a normal one asks only for new ones.
+    In a folder that was moved or copied nothing happens before the paths are corrected.
     """
-    session.open_database().batch_delete_files_from_db(_check_entries(files))
+    files = _check_entries(files)
+    if _are_paths_settled(session):
+        session.open_database().batch_delete_files_from_db(files)
 
 
 def load_old_files(session: Session) -> list[Course]:
@@ -60,8 +72,7 @@ def delete_old_files(session: Session, files: Iterable[File]) -> DeletionResult:
     @param files: From load_old_files()
     """
     files = _check_entries(files)
-    if find_move(session) is not None:
-        logging.warning('Nothing was deleted, because the paths can lead to files of another folder. Scan first.')
+    if not _are_paths_settled(session):
         return DeletionResult(0, 0, len(files))
     database = session.open_database()
     # A sync can have changed the entries since the files were listed.

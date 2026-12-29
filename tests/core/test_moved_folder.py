@@ -10,10 +10,12 @@ from pathlib import Path, PureWindowsPath
 
 import pytest
 
+from moodle_dl import path_identity
 from moodle_dl.cli import moved_folder as cli_moved_folder
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.archive import delete_old_files, load_missing_files, load_old_files
+from moodle_dl.core.archive import delete_old_files, forget_files, load_missing_files, load_old_files
 from moodle_dl.core.folder_choice import FolderKind, choose_folder
+from moodle_dl.core.login import log_out
 from moodle_dl.core.moved_folder import MoveKind, _address_of, find_move, follow
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
@@ -486,6 +488,83 @@ def test_after_the_answer_the_rest_is_missing_and_not_asked_again(archive, tmp_p
 
     assert find_move(session) is None
     assert len(changed_files(load_missing_files(session))) == 3
+
+
+def test_nothing_is_forgotten_in_the_database_of_the_first_folder(archive, tmp_path):
+    change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    (archive / COURSE / 'Week 1' / 'sheet1.pdf').unlink()
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    session = open_session(copy)
+    [missing_file] = changed_files(load_missing_files(session))
+    before = content_of(archive)
+
+    forget_files(session, [missing_file])
+
+    assert content_of(archive) == before
+
+
+def test_old_files_can_be_deleted_if_the_user_does_not_want_to_decide_about_few_files(
+    archive, tmp_path, fake_moodle, contents
+):
+    contents['sheet1.pdf'] = b'a new version of the sheet'
+    set_course(fake_moodle, contents)
+    sync(*load_configured(archive, fake_moodle))
+    new = archive.rename(tmp_path / 'new')
+    for name in ('sheet2.pdf', 'sheet3.pdf', 'sheet4.pdf'):
+        (new / COURSE / 'Week 1' / name).unlink()
+    old_path = str(new / COURSE / 'Week 1' / 'sheet1_old.pdf')
+    execute(new, 'UPDATE files SET saved_to = ? WHERE modified = 1', old_path)
+    session = open_session(new)
+    assert find_move(session).can_wait
+
+    assert delete_old_files(session, changed_files(load_old_files(session))) == (1, 1, 0)
+
+
+@pytest.mark.parametrize('has_whole_paths_in_settings', [False, True])
+def test_copy_on_a_drive_without_file_ids_is_in_two_places(archive, tmp_path, monkeypatch, has_whole_paths_in_settings):
+    if has_whole_paths_in_settings:
+        change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    monkeypatch.setattr(path_identity, 'find_file_id', lambda _path: None)
+    assert find_move(open_session(archive)) is None
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    session = open_session(copy)
+
+    move = find_move(session)
+    follow(session, move)
+
+    assert move.kind is MoveKind.TWO_PLACES
+    assert saved_paths(copy) == files_below(copy)
+    assert find_move(session) is None
+
+
+def test_downloads_in_a_folder_inside_are_followed_again_and_again(archive, tmp_path):
+    (archive / 'courses').mkdir()
+    (archive / COURSE).rename(archive / 'courses' / COURSE)
+    change_config(archive, download_path=str(archive / 'courses'), misc_files_path=str(archive))
+    follow_clear_move(archive)
+    folder = archive
+    for name in ('second', 'third'):
+        folder = folder.rename(tmp_path / name)
+        follow_clear_move(folder)
+        assert saved_paths(folder) == files_below(folder / 'courses')
+    copy = Path(shutil.copytree(folder, tmp_path / 'copy'))
+
+    assert find_move(open_session(copy)).kind is MoveKind.TWO_PLACES
+
+
+def test_logout_in_a_copy_leaves_the_cookies_of_the_first_folder(archive, tmp_path):
+    change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    domain = json.loads((archive / 'config.json').read_text(encoding='utf-8'))['moodle_domain'].split(':')[0]
+    line = f'{domain}\tFALSE\t/\tFALSE\t4102444800\tMoodleSession\tabc\n'
+    (archive / 'Cookies.txt').write_text(f'# Netscape HTTP Cookie File\n{line}', encoding='utf-8')
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    before = content_of(archive)
+
+    assert log_out(open_session(copy))
+
+    assert content_of(archive) == before
+    cookies = copy / 'Cookies.txt'
+    assert not cookies.exists() or 'MoodleSession' not in cookies.read_text(encoding='utf-8')
 
 
 # --- Safety ---

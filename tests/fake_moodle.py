@@ -94,6 +94,8 @@ class FakeMoodle:
     # Files that Moodle answers with file_error(), by the path below webservice/pluginfile.php. '' stands for all files.
     file_errors: dict[str, Response] = field(default_factory=dict)
     web_login: FakeWebLogin = field(init=False)
+    # Of web services. A test can add the token of somebody else and change `user_id`.
+    accepted_tokens: set[str] = field(default_factory=lambda: {TOKEN})
 
     def __post_init__(self):
         self.ws.update(EMPTY_MOD_LISTINGS)
@@ -192,7 +194,7 @@ class FakeMoodle:
         form = request.form.to_dict()
         form.setdefault('wsfunction', request.args.get('wsfunction', ''))
         self.calls.append(form)
-        if form.get('wstoken') != TOKEN:
+        if form.get('wstoken') not in self.accepted_tokens:
             return self._json(moodle_error('invalidtoken', 'Invalid token - token not found'))
         function = form['wsfunction']
         if function not in self.ws:

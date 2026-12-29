@@ -1,14 +1,38 @@
 import sys
 from getpass import getpass
+from typing import NoReturn
 
+from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import RequestRejectedError, UnencryptedMoodleError
-from moodle_dl.core.login import log_in_with_password, parse_moodle_address, save_login
+from moodle_dl.core.login import OldCookiesError, RefusedTokenError, log_in_with_password, log_out, save_login
 from moodle_dl.core.session import Session
+from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, check_site
 from moodle_dl.core.web_login import WebAnswerError, WebLogin, log_in_with_web_answer, start_web_login
 from moodle_dl.error_text import describe_error
-from moodle_dl.types import MoodleDlOpts, MoodleURL
+from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import Log
+
+# Where no address can be typed
+_DECIDE_IN_A_TERMINAL = 'To decide that, run moodle-dl --new-token once in a terminal.'
+
+
+def _is_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _end_with_error(text: str) -> NoReturn:
+    Log.error(text)
+    sys.exit(1)
+
+
+def _ask_to_go_on(warning: SiteCheckError, question: str, way_without_a_terminal: str) -> None:
+    text = describe_error(warning)
+    if not _is_terminal():
+        _end_with_error(f'{text} {way_without_a_terminal}')
+    Log.warning(text)
+    if not Cutie.prompt_yes_or_no(question):
+        _end_with_error('Nothing was changed.')
 
 
 class MoodleWizard:
@@ -18,113 +42,116 @@ class MoodleWizard:
         self.session = Session(opts, config)
 
     def interactively_acquire_token(self, use_stored_url: bool = False) -> None:
-        if self.opts.sso or self.opts.token is not None:
-            self.interactively_acquire_sso_token(use_stored_url=use_stored_url)
+        site_check = self._check_saved_address() if use_stored_url else self._interactively_find_moodle()
+        host = site_check.host
+        Log.info(f'Found: {site_check.name}, {host}' if site_check.name != host else f'Found: {host}')
+
+        if self.opts.token is not None:
+            self._save_given_token(site_check)
+        elif self.opts.sso:
+            self._interactively_log_in_on_a_web_page(site_check)
         else:
-            self.interactively_acquire_normal_token(use_stored_url=use_stored_url)
+            self._interactively_log_in_with_password(site_check)
+        Log.success('Token successfully saved!')
 
-    def interactively_get_moodle_url(self, use_stored_url: bool) -> MoodleURL:
-        if use_stored_url:
-            return self.config.get_moodle_URL()
+    def log_out(self) -> None:
+        try:
+            was_logged_in = log_out(self.session)
+        except OSError as error:
+            _end_with_error(
+                'You are still logged in. The login could not be removed from this computer: ' + describe_error(error)
+            )
+        if was_logged_in:
+            Log.success('You are logged out. Your files and settings stay on this computer.')
+        else:
+            Log.info('You were not logged in.')
 
+    def _check_saved_address(self) -> SiteCheck:
+        saved = self.config.get_moodle_URL()
+        try:
+            return self._check_address(saved.url_base, allow_http=saved.use_http, is_saved=True)
+        except SiteCheckError as error:
+            _end_with_error(describe_error(error))
+
+    def _interactively_find_moodle(self) -> SiteCheck:
         while True:
-            moodle_url = input('URL of Moodle:   ')
-
-            if moodle_url.startswith('http://'):
-                Log.warning(
-                    'Warning: You have entered an insecure URL! Are you sure that the Moodle is'
-                    + ' not accessible via `https://`? All your data will be transferred'
-                    + ' insecurely! If your Moodle is accessible via `https://`, then run'
-                    + ' the process again using `https://` to protect your data.'
-                )
-            elif not moodle_url.startswith('https://'):
-                Log.error('The url of your moodle must start with `https://`')
-                continue
-
+            address = input('URL of Moodle:   ')
+            # Without a terminal nobody can be asked, and http:// was typed on purpose.
+            allow_http = not _is_terminal() and address.strip().lower().startswith('http://')
             try:
-                return parse_moodle_address(moodle_url)
-            except ValueError as error:
-                Log.error(str(error))
+                return self._check_address(address, allow_http)
+            except SiteCheckError as error:
+                if not _is_terminal():
+                    _end_with_error(describe_error(error))
+                Log.error(describe_error(error))
 
-    def interactively_acquire_normal_token(self, use_stored_url: bool = False) -> None:
-        """
-        Walks the user through executing a login into the Moodle-System to get
-        the Token and saves it.
-        """
+    def _check_address(self, address: str, allow_http: bool, is_saved: bool = False) -> SiteCheck:
+        "Asks the user about everything that he has to decide. A No ends the program."
+        while True:
+            try:
+                return check_site(self.session, address, allow_http=allow_http)
+            except SiteCheckError as error:
+                if error.kind is SiteCheckKind.ONLY_HTTP:
+                    way_on = 'To accept that, begin the address with http://.'
+                    _ask_to_go_on(error, 'Continue without encryption?', _DECIDE_IN_A_TERMINAL if is_saved else way_on)
+                    allow_http = True
+                elif error.kind is SiteCheckKind.OTHER_ADDRESS:
+                    way_on = 'If you know it, use this address.'
+                    _ask_to_go_on(error, 'Continue?', _DECIDE_IN_A_TERMINAL if is_saved else way_on)
+                    # The first answer was not about this address.
+                    address, allow_http = error.address, False
+                else:
+                    raise
 
-        automated = False
-        automatic_run_once = False
-        if self.opts.username is not None and self.opts.password is not None:
-            automated = True
-
-        if not automated:
+    def _interactively_log_in_with_password(self, site_check: SiteCheck) -> None:
+        is_automated = self.opts.username is not None and self.opts.password is not None
+        if not is_automated:
             print('[The following Credentials are not saved, it is only used temporarily to generate a login token.]')
 
-        is_logged_in = False
-        while not is_logged_in and not automatic_run_once:
-            moodle_url = self.interactively_get_moodle_url(use_stored_url)
-
-            if automated:
-                automatic_run_once = True
-
-            if self.opts.username is not None:
-                moodle_username = self.opts.username
-            else:
-                moodle_username = input('Username for Moodle:   ')
-
-            if self.opts.password is not None:
-                moodle_password = self.opts.password
-            else:
-                moodle_password = getpass('Password for Moodle [no output]:   ')
+        while True:
+            username = self.opts.username
+            if username is None:
+                username = input('Username for Moodle:   ')
+            password = self.opts.password
+            if password is None:
+                password = getpass('Password for Moodle [no output]:   ')
 
             try:
-                log_in_with_password(self.session, moodle_url, moodle_username, moodle_password)
-                is_logged_in = True
-
+                log_in_with_password(self.session, site_check.site, username, password)
+                return
+            except OldCookiesError as error:
+                _end_with_error(describe_error(error))
             except RequestRejectedError as error:
                 Log.error(f'Login Failed! ({describe_error(error)}) Please try again.')
-            except UnencryptedMoodleError as error:
+            except (UnencryptedMoodleError, RefusedTokenError, ConnectionError) as error:
                 Log.error(describe_error(error))
             except (ValueError, RuntimeError) as error:
                 Log.error(
                     f'Error while communicating with the Moodle System! ({describe_error(error)}) Please try again.'
                 )
-            except ConnectionError as error:
-                Log.error(describe_error(error))
-
-        if not is_logged_in:
-            sys.exit(1)
-
-        Log.success('Token successfully saved!')
-
-    def interactively_acquire_sso_token(self, use_stored_url: bool = False) -> None:
-        """
-        Walks the user through the receiving of a SSO token and saves it.
-        """
-
-        moodle_url = self.interactively_get_moodle_url(use_stored_url)
-
-        if self.opts.token is not None:
-            save_login(self.session, moodle_url, self.opts.token)
-        else:
-            try:
-                web_login = start_web_login(self.session, moodle_url)
-                self._explain_web_login(web_login)
-                answer = getpass('Paste the address of the link here [no output]:   ')
-                log_in_with_web_answer(self.session, web_login, answer)
-            except WebAnswerError as error:
-                Log.error(
-                    f'{describe_error(error)} Nothing was saved. Start again and copy the link with a right click.'
-                )
-                sys.exit(1)
-            except UnencryptedMoodleError as error:
-                Log.error(describe_error(error))
-                sys.exit(1)
-            except (RequestRejectedError, ValueError, ConnectionError) as error:
-                Log.error(f'The login is not possible. ({describe_error(error)})')
+            if is_automated:
                 sys.exit(1)
 
-        Log.success('Token successfully saved!')
+    def _save_given_token(self, site_check: SiteCheck) -> None:
+        try:
+            save_login(self.session, site_check.site, self.opts.token)
+        except (OldCookiesError, RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
+            _end_with_error(describe_error(error))
+
+    def _interactively_log_in_on_a_web_page(self, site_check: SiteCheck) -> None:
+        try:
+            web_login = start_web_login(site_check)
+            self._explain_web_login(web_login)
+            answer = getpass('Paste the address of the link here [no output]:   ')
+            log_in_with_web_answer(self.session, web_login, answer)
+        except OldCookiesError as error:
+            _end_with_error(describe_error(error))
+        except WebAnswerError as error:
+            _end_with_error(
+                f'{describe_error(error)} Nothing was saved. Start again and copy the link with a right click.'
+            )
+        except (RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
+            _end_with_error(f'The login is not possible. ({describe_error(error)})')
 
     @staticmethod
     def _explain_web_login(web_login: WebLogin) -> None:

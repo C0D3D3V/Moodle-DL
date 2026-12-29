@@ -296,7 +296,7 @@ def test_a_damaged_file_that_the_user_deleted_does_not_stop_a_login(workdir):
         config.load()
     path.unlink()
 
-    config.save_login(MoodleURL(False, 'moodle.example', '/'), 'a-token', None)
+    config.save_login(MoodleURL(False, 'moodle.example', '/'), 'a-token', None, 7, 2024100700)
 
     assert json.loads(path.read_text(encoding='utf-8'))['token'] == 'a-token'
     assert files_in(workdir) == {'config.json'}

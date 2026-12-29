@@ -4,6 +4,7 @@ import os
 import posixpath
 import unicodedata
 from collections.abc import Iterable
+from pathlib import Path
 from typing import NamedTuple
 
 from moodle_dl.utils import PathTools as PT
@@ -17,6 +18,21 @@ def find_file_id(path: str) -> tuple[int, int] | None:
         return None
     # Some network drives on Windows have no file ids and report 0 for everything.
     return (found.st_dev, found.st_ino) if found.st_ino else None
+
+
+def is_same_file(path: str, other: str) -> bool:
+    "@return: Also False if a network drive has no ids that tell it"
+    file_id = find_file_id(path)
+    return os.path.normpath(path) == os.path.normpath(other) or file_id is not None and file_id == find_file_id(other)
+
+
+def is_same_folder(folder: Path, other: Path) -> bool:
+    return normal_path(folder) == normal_path(other)
+
+
+def normal_path(folder: Path) -> str:
+    "The same for each spelling of a folder, also if it does not exist"
+    return os.path.normcase(os.path.realpath(folder))
 
 
 class PathsInUse:

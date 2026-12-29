@@ -6,7 +6,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.folder_choice import is_same_folder
+from moodle_dl.core.moved_folder import save_places
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns
@@ -355,15 +355,11 @@ class SettingsPage(QWidget):
     def _remember_shown_paths(self) -> None:
         self._shown_paths = self.download_path_input.text(), self.misc_path_input.text()
 
-    def _save_path(self, key: str, path: str, shown_path: str) -> None:
-        if path == shown_path.strip():
-            # A scan can have corrected it after the page was opened.
-            path = str(self.config.get_property_or(key, ''))
-        if path and is_same_folder(Path(path), Path(self.opts.path)):
-            # A whole path would be wrong as soon as the folder is moved.
-            self.config.remove_property(key)
-        elif path:
-            self.config.set_property(key, path)
+    def _read_path(self, key: str, path: str, shown_path: str) -> str:
+        if path and path != shown_path.strip():
+            return path
+        # A scan can have corrected it after the page was opened.
+        return str(self.config.get_property_or(key, ''))
 
     def _save_all(self) -> set[str]:
         "@return: The names of the run options that changed"
@@ -371,8 +367,14 @@ class SettingsPage(QWidget):
 
         # Save paths
         shown_download_path, shown_misc_path = self._shown_paths
-        self._save_path('download_path', self.download_path_input.text().strip(), shown_download_path)
-        self._save_path('misc_files_path', self.misc_path_input.text().strip(), shown_misc_path)
+        save_places(
+            self.config,
+            Path(self.opts.path),
+            misc_files_path=self._read_path('misc_files_path', self.misc_path_input.text().strip(), shown_misc_path),
+            download_path=self._read_path(
+                'download_path', self.download_path_input.text().strip(), shown_download_path
+            ),
+        )
 
         changed_run_options = save_run_options(
             self.config,

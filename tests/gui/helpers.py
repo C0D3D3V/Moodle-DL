@@ -18,6 +18,11 @@ ENVIRONMENT_OF_THE_BROWSER = {
 LENGTH_OF_A_PIECE = 8
 
 
+def accept_http(login_page) -> None:
+    "As if the user had already pressed the button for a login without encryption, for the address in the field."
+    login_page._address_with_accepted_http = login_page.url_input.text()
+
+
 def answer_for(web_login) -> str:
     passport = re.search('passport=([0-9a-f]+)', web_login.start_address)[1]
     return make_answer(web_login.site.url_base.rstrip('/'), passport, TOKEN, PRIVATE_TOKEN)

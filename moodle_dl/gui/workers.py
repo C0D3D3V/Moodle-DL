@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import functools
 import logging
 import sqlite3
 import threading
@@ -12,11 +13,19 @@ from PySide6.QtCore import QCoreApplication, QThread, Signal
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.errors import RequestRejectedError, UnencryptedMoodleError
-from moodle_dl.core.login import log_in_with_password
+from moodle_dl.core.login import (
+    CheckedLogin,
+    OldCookiesError,
+    RefusedTokenError,
+    log_in_with_password,
+    save_checked_login,
+    save_login,
+)
 from moodle_dl.core.moved_folder import MoveKind, find_move, follow
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
+from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, check_site
 from moodle_dl.core.sync import OutdatedPlanError, SyncPlan, download, plan_sync, send_news
 from moodle_dl.core.web_login import (
     WebAnswerError,
@@ -27,7 +36,7 @@ from moodle_dl.core.web_login import (
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
 from moodle_dl.gui.browser_check import find_browser_fault
-from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
+from moodle_dl.types import Course, MoodleDlOpts
 
 
 class AsyncWorker(QThread):
@@ -37,6 +46,9 @@ class AsyncWorker(QThread):
 
     # Qt aborts the process when a QThread is destroyed while it runs, so its owner must not hold the only reference.
     _running: ClassVar[set['AsyncWorker']] = set()
+    # Until Qt has deleted the object. A caught exception keeps its frames and with them the worker, so the garbage
+    # collector could otherwise destroy it in any thread, while the window thread deletes it too.
+    _not_deleted: ClassVar[dict[int, 'AsyncWorker']] = {}
 
     def __init__(self) -> None:
         super().__init__()
@@ -45,7 +57,9 @@ class AsyncWorker(QThread):
 
     def start(self) -> None:
         self._running.add(self)
-        # Otherwise the garbage collector destroys the object, perhaps in another thread, which can crash the process.
+        self._not_deleted[id(self)] = self
+        # The slot must not hold the worker itself, otherwise it would never go away.
+        self.destroyed.connect(functools.partial(self._not_deleted.pop, id(self), None))
         # Not in __init__(): Qt calls in the order of the connections, and WorkerSlot must hear of the end before.
         self.finished.connect(self.deleteLater)
         super().start()
@@ -60,6 +74,9 @@ class AsyncWorker(QThread):
         for worker in list(cls._running):
             if worker.wait(max(0, int((deadline - time.monotonic()) * 1000))):
                 cls._running.discard(worker)
+                if worker.signalsBlocked():
+                    # Its end was not heard, see start().
+                    worker.deleteLater()
         return not cls._running
 
     @classmethod
@@ -114,19 +131,75 @@ def explain_missing_encryption() -> str:
     return QCoreApplication.translate(
         'Login',
         'Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read'
-        ' your password. If you accept that, begin the address with http:// instead of https://.',
+        ' your password.',
     )
+
+
+def explain_refused_token() -> str:
+    return QCoreApplication.translate(
+        'Login', 'Moodle does not accept this token. It may have expired. Log in another way to get a new one.'
+    )
+
+
+def explain_failed_login(error: Exception) -> str:
+    if isinstance(error, UnencryptedMoodleError):
+        return explain_missing_encryption()
+    if isinstance(error, RefusedTokenError):
+        return explain_refused_token()
+    if isinstance(error, (RequestRejectedError, RuntimeError, ValueError)):
+        return describe_error(error)
+    return describe_error_with_type(error)
+
+
+_SIGNALS_OF_A_FAILED_CHECK = {
+    SiteCheckKind.NOT_REACHABLE: 'connection_failed',
+    SiteCheckKind.CERTIFICATE: 'connection_failed',
+    SiteCheckKind.NO_MOODLE: 'apps_refused',
+    SiteCheckKind.APPS_OFF: 'apps_refused',
+    SiteCheckKind.MAINTENANCE: 'moodle_has_problem',
+    SiteCheckKind.SERVER_PROBLEM: 'moodle_has_problem',
+}
 
 
 class _WorkerOfALogin(AsyncWorker):
     "Asks an address that is perhaps no Moodle, and tells the kinds of failures apart."
 
+    # The user has to decide about the address first. With the SiteCheckError
+    decision_needed = Signal(object)
+    # Nothing was saved. With the OldCookiesError
+    old_cookies_left = Signal(object)
     login_rejected = Signal()
     connection_failed = Signal(str)
     apps_refused = Signal(str)
     moodle_has_problem = Signal(str)
     encryption_missing = Signal()
     login_failed = Signal(str)
+
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, address: str, allow_http: bool) -> None:
+        "The last two as check_site() takes them"
+        super().__init__()
+        self.config = config
+        self.opts = opts
+        self.address = address
+        self.allow_http = allow_http
+
+    async def do_work(self) -> None:
+        try:
+            session = Session(self.opts, self.config)
+            await self._log_in(session, check_site(session, self.address, allow_http=self.allow_http))
+        except SiteCheckError as e:
+            if e.kind in _SIGNALS_OF_A_FAILED_CHECK:
+                logging.info('No login at this address: %s', e.kind.name)
+                getattr(self, _SIGNALS_OF_A_FAILED_CHECK[e.kind]).emit(e.details)
+            else:
+                self.decision_needed.emit(e)
+        except OldCookiesError as e:
+            self.old_cookies_left.emit(e)
+        except Exception as e:
+            self._report(e)
+
+    async def _log_in(self, session: Session, site_check: SiteCheck) -> None:
+        raise NotImplementedError
 
     def _report(self, error: Exception) -> None:
         kind = classify_failed_login(error)
@@ -140,10 +213,8 @@ class _WorkerOfALogin(AsyncWorker):
             self.moodle_has_problem.emit(describe_error(error))
         elif isinstance(error, UnencryptedMoodleError):
             self.encryption_missing.emit()
-        elif isinstance(error, (RequestRejectedError, RuntimeError, ValueError)):
-            self.login_failed.emit(describe_error(error))
         else:
-            self.login_failed.emit(describe_error_with_type(error))
+            self.login_failed.emit(explain_failed_login(error))
 
 
 class LoginWorker(_WorkerOfALogin):
@@ -151,20 +222,37 @@ class LoginWorker(_WorkerOfALogin):
 
     login_successful = Signal()
 
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url, username: str, password: str) -> None:
-        super().__init__()
-        self.config = config
-        self.opts = opts
-        self.moodle_url = moodle_url
+    def __init__(
+        self, config: ConfigHelper, opts: MoodleDlOpts, address: str, allow_http: bool, username: str, password: str
+    ) -> None:
+        super().__init__(config, opts, address, allow_http)
         self.username = username
         self.password = password
 
-    async def do_work(self) -> None:
-        try:
-            log_in_with_password(Session(self.opts, self.config), self.moodle_url, self.username, self.password)
-            self.login_successful.emit()
-        except Exception as e:
-            self._report(e)
+    async def _log_in(self, session: Session, site_check: SiteCheck) -> None:
+        log_in_with_password(session, site_check.site, self.username, self.password)
+        self.login_successful.emit()
+
+
+class TokenLoginWorker(_WorkerOfALogin):
+    login_successful = Signal()
+
+    def __init__(
+        self,
+        config: ConfigHelper,
+        opts: MoodleDlOpts,
+        address: str,
+        allow_http: bool,
+        token: str,
+        private_token: str | None,
+    ) -> None:
+        super().__init__(config, opts, address, allow_http)
+        self.token = token
+        self.private_token = private_token
+
+    async def _log_in(self, session: Session, site_check: SiteCheck) -> None:
+        save_login(session, site_check.site, self.token, self.private_token)
+        self.login_successful.emit()
 
 
 class StartWebLoginWorker(_WorkerOfALogin):
@@ -174,21 +262,15 @@ class StartWebLoginWorker(_WorkerOfALogin):
     web_login_started = Signal(object, object)
 
     def __init__(
-        self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url: MoodleURL, wants_built_in_browser: bool
+        self, config: ConfigHelper, opts: MoodleDlOpts, address: str, allow_http: bool, wants_built_in_browser: bool
     ) -> None:
-        super().__init__()
+        super().__init__(config, opts, address, allow_http)
         self.wants_built_in_browser = wants_built_in_browser
-        self.config = config
-        self.opts = opts
-        self.moodle_url = moodle_url
 
-    async def do_work(self) -> None:
-        try:
-            web_login = start_web_login(Session(self.opts, self.config), self.moodle_url)
-            fault = await find_browser_fault() if self.wants_built_in_browser else None
-            self.web_login_started.emit(web_login, fault)
-        except Exception as e:
-            self._report(e)
+    async def _log_in(self, _session: Session, site_check: SiteCheck) -> None:
+        web_login = start_web_login(site_check)
+        fault = await find_browser_fault() if self.wants_built_in_browser else None
+        self.web_login_started.emit(web_login, fault)
 
 
 class SSOTokenWorker(AsyncWorker):
@@ -197,6 +279,8 @@ class SSOTokenWorker(AsyncWorker):
     login_successful = Signal()
     # With the WebAnswerProblem. Nothing was saved.
     answer_refused = Signal(object)
+    # Nothing was saved. With the OldCookiesError
+    old_cookies_left = Signal(object)
     login_failed = Signal(str)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, web_login: WebLogin, answer: str) -> None:
@@ -212,10 +296,34 @@ class SSOTokenWorker(AsyncWorker):
             self.login_successful.emit()
         except WebAnswerError as e:
             self.answer_refused.emit(e.problem)
-        except (RuntimeError, ValueError) as e:
-            self.login_failed.emit(describe_error(e))
+        except OldCookiesError as e:
+            self.old_cookies_left.emit(e)
         except Exception as e:
-            self.login_failed.emit(describe_error_with_type(e))
+            self.login_failed.emit(explain_failed_login(e))
+
+
+class SaveLoginWorker(AsyncWorker):
+    "Tries once more to save a login that has already worked."
+
+    login_successful = Signal()
+    # With the OldCookiesError
+    old_cookies_left = Signal(object)
+    login_failed = Signal(str)
+
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, login: CheckedLogin) -> None:
+        super().__init__()
+        self.config = config
+        self.opts = opts
+        self.login = login
+
+    async def do_work(self) -> None:
+        try:
+            save_checked_login(Session(self.opts, self.config), self.login)
+            self.login_successful.emit()
+        except OldCookiesError as e:
+            self.old_cookies_left.emit(e)
+        except Exception as e:
+            self.login_failed.emit(explain_failed_login(e))
 
 
 class FetchCoursesWorker(AsyncWorker):

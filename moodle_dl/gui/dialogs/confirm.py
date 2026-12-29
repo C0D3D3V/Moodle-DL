@@ -95,6 +95,14 @@ def choose(parent: QWidget, title: str, text: str, keep: str, actions: dict[str,
     return pressed[0] if run_dialog(dialog) and pressed else None
 
 
+def offer_to_try_again(parent: QWidget, title: str, text: str, details: str, keep: str, action: str, icon: str) -> bool:
+    "After a failure. `keep` is the default, also for Escape."
+    dialog = _MessageDialog(parent, title, text, details, 'triangle-alert', 'warning')
+    dialog.add_button('keep', keep, '', True, dialog.reject)
+    dialog.add_button('do_it', action, 'primary', False, dialog.accept, icon)
+    return run_dialog(dialog)
+
+
 def tell(parent: QWidget, title: str, text: str, details: str = '', is_warning: bool = True) -> None:
     "For what the user has to see before going on. Everything else is a message on the page."
     dialog = _MessageDialog(

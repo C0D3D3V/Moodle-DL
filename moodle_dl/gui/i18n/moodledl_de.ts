@@ -23,6 +23,10 @@
         <translation>Mit Benutzername und Passwort anmelden</translation>
     </message>
     <message>
+        <source>Continue without encryption</source>
+        <translation>Ohne Verschlüsselung weiter</translation>
+    </message>
+    <message>
         <source>Log in with my normal browser</source>
         <translation>Mit meinem normalen Browser anmelden</translation>
     </message>
@@ -1167,16 +1171,20 @@
 <context>
     <name>Login</name>
     <message>
-        <source>Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read your password. If you accept that, begin the address with http:// instead of https://.</source>
-        <translation>Moodle-DL hat diese Anmeldung gestoppt, weil sie ohne Verschlüsselung weitergehen würde. Andere im selben Netz könnten dein Passwort lesen. Wenn du das in Kauf nimmst, beginne die Adresse mit http:// statt https://.</translation>
-    </message>
-    <message>
         <source>Hello, I would like to use our Moodle ({}) with an app, but the login in the browser does not come back to the app. Could you set &quot;Type of login&quot; to &quot;Via a browser window&quot;? In Moodle it is in the site administration under &quot;Mobile app&quot;, &quot;Mobile authentication&quot;. Then it also works with a second factor. Thank you.</source>
         <translation>Hallo, ich möchte unser Moodle ({}) mit einer App nutzen, aber die Anmeldung im Browser führt nicht zur App zurück. Könnten Sie die Einstellung &quot;Anmeldung&quot; auf &quot;Im Browser (für SSO)&quot; stellen? In Moodle steht sie in der Website-Administration unter &quot;Mobile App&quot;, &quot;Mobile Authentifizierung&quot;. Dann klappt es auch mit einem zweiten Faktor. Vielen Dank.</translation>
     </message>
     <message>
         <source>Copied. Send it to the support of your university.</source>
         <translation>Kopiert. Schicke ihn an den Support deiner Hochschule.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read your password.</source>
+        <translation>Moodle-DL hat diese Anmeldung gestoppt, weil sie ohne Verschlüsselung weitergehen würde. Andere im selben Netz könnten dein Passwort lesen.</translation>
+    </message>
+    <message>
+        <source>Moodle does not accept this token. It may have expired. Log in another way to get a new one.</source>
+        <translation>Moodle nimmt dieses Token nicht an. Vielleicht ist es abgelaufen. Melde dich auf einem anderen Weg an, dann bekommst du ein neues.</translation>
     </message>
 </context>
 <context>
@@ -1222,6 +1230,14 @@
         <translation>Für Erfahrene, die schon ein Moodle-Token haben.</translation>
     </message>
     <message>
+        <source>Continue without encryption</source>
+        <translation>Ohne Verschlüsselung weiter</translation>
+    </message>
+    <message>
+        <source>Use this address</source>
+        <translation>Diese Adresse verwenden</translation>
+    </message>
+    <message>
         <source>User name</source>
         <translation>Benutzername</translation>
     </message>
@@ -1252,6 +1268,30 @@
     <message>
         <source>Save token</source>
         <translation>Token speichern</translation>
+    </message>
+    <message>
+        <source>This Moodle does not encrypt the connection. Others in the same network could read your password. Nothing has been sent yet.</source>
+        <translation>Dieses Moodle verschlüsselt die Verbindung nicht. Andere im selben Netz könnten dein Passwort lesen. Es wurde noch nichts gesendet.</translation>
+    </message>
+    <message>
+        <source>This Moodle has another address than the one you entered: {}. Go on only if you know it. Nothing has been sent yet.</source>
+        <translation>Dieses Moodle hat eine andere Adresse als die eingegebene: {}. Mach nur weiter, wenn du sie kennst. Es wurde noch nichts gesendet.</translation>
+    </message>
+    <message>
+        <source>You are not logged in yet</source>
+        <translation>Du bist noch nicht angemeldet</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not delete the cookies of the login before. With them, files could be loaded with the old account, so the new login has not been saved. Maybe another program is using the files, or you may not change anything in this folder.</source>
+        <translation>Moodle-DL konnte die Cookies der Anmeldung davor nicht löschen. Mit ihnen könnten Dateien mit dem alten Konto geladen werden, deshalb wurde die neue Anmeldung nicht gespeichert. Vielleicht benutzt ein anderes Programm die Dateien gerade, oder du darfst in diesem Ordner nichts ändern.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Noch einmal versuchen</translation>
     </message>
     <message>
         <source>The answer belongs to another login. Open the login page again.</source>
@@ -1463,6 +1503,18 @@
     <message>
         <source>Stay logged in</source>
         <translation>Angemeldet bleiben</translation>
+    </message>
+    <message>
+        <source>You are still logged in</source>
+        <translation>Du bist noch angemeldet</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not remove the login from this computer. Whoever can use your folder still gets into your Moodle account. Maybe the disk is full, another program is using the files, or you may not change anything in this folder.</source>
+        <translation>Moodle-DL konnte die Anmeldung nicht von diesem Computer entfernen. Wer an deinen Ordner kommt, kommt noch in dein Moodle-Konto. Vielleicht ist die Festplatte voll, ein anderes Programm benutzt die Dateien gerade, oder du darfst in diesem Ordner nichts ändern.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Noch einmal versuchen</translation>
     </message>
 </context>
 <context>

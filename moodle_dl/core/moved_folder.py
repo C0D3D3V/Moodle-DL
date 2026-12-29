@@ -25,8 +25,9 @@ from enum import Enum, auto
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from moodle_dl.config import ConfigHelper
 from moodle_dl.core.session import Session
-from moodle_dl.path_identity import find_file_id
+from moodle_dl.path_identity import is_same_file, is_same_folder
 from moodle_dl.utils import PathTools as PT
 
 DATABASE_NAME = 'moodle_state.db'
@@ -146,8 +147,8 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
         new_path = new.joinpath(*_parts_below(file.path, old))
         is_here = os.path.isfile(new_path) and comparable_path(new_path) not in taken_paths
         if is_here and os.path.isfile(file.saved_to):
-            if find_file_id(file.saved_to) == find_file_id(str(new_path)):
-                # Another way to the same folder, or nobody can know.
+            if is_same_file(file.saved_to, str(new_path)):
+                # Another way to the same folder
                 missing_files[file.saved_to] = new_path
                 continue
             is_in_two_places = True
@@ -201,20 +202,33 @@ def follow(session: Session, move: Move) -> None:
     config, folder = session.config, Path(os.path.abspath(session.opts.path))
     if move.has_old_settings:
         # First, because the settings tell where the database is.
+        has_download_path = config.get_property_or('download_path') is not None
         with config.in_one_write():
-            for key, place in (('misc_files_path', move.misc_files_path), ('download_path', move.download_path)):
-                if config.get_property_or(key) is None:
-                    continue
-                if comparable_path(place) == comparable_path(folder):
-                    config.remove_property(key)
-                else:
-                    config.set_property(key, str(place))
+            save_places(config, folder, str(move.misc_files_path), str(move.download_path) if has_download_path else '')
     new_paths = move.new_paths
     if move.kind is MoveKind.TWO_PLACES:
         # Otherwise a later run would rename or replace files of the other folder.
         new_paths = {**move.paths_of_missing_files, **new_paths}
     session.open_database().correct_paths(new_paths, move.relocate)
     logging.debug('%d paths now lead to %r instead of %r', len(new_paths), move.new_folder, move.old_folder)
+
+
+def save_places(config: ConfigHelper, folder: Path, misc_files_path: str, download_path: str) -> None:
+    """
+    Leaves settings that find_move() understands after the folder was moved or copied.
+    @param folder: The one with config.json. A setting that leads there, or is empty, is not necessary.
+    """
+    if not misc_files_path or is_same_folder(Path(misc_files_path), folder):
+        # If the downloads are in a folder in here, only a whole path of the database tells where the old folder was.
+        parents = Path(download_path).parents if os.path.isabs(download_path) else ()
+        misc_files_path = next((str(parent) for parent in parents if is_same_folder(parent, folder)), '')
+    if download_path and is_same_folder(Path(download_path), folder):
+        download_path = ''
+    for key, path in (('misc_files_path', misc_files_path), ('download_path', download_path)):
+        if path:
+            config.set_property(key, path)
+        else:
+            config.remove_property(key)
 
 
 def find_misc_files_folder(session: Session) -> Path:
@@ -261,7 +275,7 @@ def _find_misc_files_folder(folder: Path, setting: Any, is_read_only: bool = Fal
         if not os.path.isfile(new_place / DATABASE_NAME):
             continue
         if has_database and (
-            find_file_id(place / DATABASE_NAME) == find_file_id(new_place / DATABASE_NAME)
+            is_same_file(str(place / DATABASE_NAME), str(new_place / DATABASE_NAME))
             # Only the first folder of a copy has it. Otherwise the user keeps nothing but the database there.
             or not os.path.isfile(old_folder / 'config.json')
         ):

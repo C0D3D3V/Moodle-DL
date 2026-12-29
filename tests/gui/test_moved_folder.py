@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
-from moodle_dl.core.moved_folder import find_move  # noqa: E402
+from moodle_dl.core.moved_folder import MoveKind, find_move  # noqa: E402
 from moodle_dl.core.run_lock import run_lock  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
 from moodle_dl.gui import main_window  # noqa: E402
@@ -296,6 +296,32 @@ def test_saved_settings_name_only_other_folders(archive, tmp_path, open_window, 
     assert not {'download_path', 'misc_files_path'} & saved.keys()
     assert saved_with_another['download_path'] == str(tmp_path / 'cloud')
     assert 'misc_files_path' not in saved_with_another
+
+
+@pytest.mark.parametrize('is_copy', [False, True])
+def test_downloads_in_a_folder_inside_are_still_recognised_after_saving(archive, tmp_path, open_window, qtbot, is_copy):
+    downloads = archive / 'downloads'
+    downloads.mkdir()
+    [course] = {path.parents[1] for path in archive.rglob('*.pdf')}
+    course.rename(downloads / course.name)
+    config = archive / 'config.json'
+    values = json.loads(config.read_text(encoding='utf-8'))
+    values.update(download_path=str(downloads), misc_files_path=str(archive))
+    config.write_text(json.dumps(values), encoding='utf-8')
+    window = open_window(archive)
+    wait_for_the_scan(qtbot, window.download_page)
+    window.act_settings.trigger()
+
+    window.settings_page.save_btn.click()
+
+    new = Path(shutil.copytree(archive, tmp_path / 'new'))
+    if not is_copy:
+        shutil.rmtree(downloads)
+        (archive / 'config.json').unlink()
+        (archive / 'moodle_state.db').unlink()
+    move = find_move(open_session(new))
+    assert move.kind is (MoveKind.TWO_PLACES if is_copy else MoveKind.CLEAR)
+    assert move.download_path == new / 'downloads'
 
 
 def test_card_of_a_moved_folder_names_the_old_place(archive, tmp_path, qtbot):
