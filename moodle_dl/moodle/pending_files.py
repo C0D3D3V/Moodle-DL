@@ -76,7 +76,7 @@ def add_pending_files(
         file.may_be_gone = True
         if pending.course_id not in change_of:
             course = course_of[pending.course_id]
-            change_of[course.id] = Course(course.id, course.fullname)
+            change_of[course.id] = Course(course.id, course.fullname, naming=course.naming)
             changes.append(change_of[course.id])
         change_of[pending.course_id].files.append(file)
 

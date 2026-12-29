@@ -5,6 +5,7 @@ from abc import ABCMeta, abstractmethod
 from collections.abc import Callable
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.saved_posts import SavedPosts
@@ -36,6 +37,7 @@ class MoodleMod(metaclass=ABCMeta):
         config: ConfigHelper,
         remembered_answers: RememberedAnswers,
         saved_posts: SavedPosts,
+        naming: FileNaming,
         is_full_sync: bool = False,
     ):
         """
@@ -53,6 +55,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.config = config
         self.remembered_answers = remembered_answers
         self.saved_posts = saved_posts
+        self.naming = naming
         self.is_full_sync = is_full_sync
 
     def is_switched_on(self) -> bool:

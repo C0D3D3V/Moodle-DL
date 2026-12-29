@@ -462,7 +462,7 @@ def test_file_that_only_moves_does_not_hide_a_missing_database(workdir, fake_moo
     changes[0].files = [file for pair in zip(new, moved, strict=False) for file in pair] + new[5:]
     fake_moodle.requests.clear()
 
-    DownloadService(changes, config, opts, database).run()
+    asyncio.run(DownloadService(changes, config, opts, database).run())
 
     assert len({request for request in fake_moodle.requests if 'pluginfile.php' in request}) == 3
 

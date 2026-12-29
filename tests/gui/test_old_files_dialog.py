@@ -9,6 +9,7 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import Qt  # noqa: E402
 
 from moodle_dl.database import StateRecorder  # noqa: E402
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.conftest import load_configured, sync  # noqa: E402
@@ -67,7 +68,7 @@ def dialog_with_many_files(qtbot, fake_moodle, workdir):
     qtbot.addWidget(dialog)
     dialog.show()
     qtbot.waitUntil(dialog.refresh_btn.isEnabled, timeout=WAIT_MS)
-    course = Course(1, 'Recordings')
+    course = Course(1, 'Recordings', naming=FileNaming(restricted=False))
     for number in range(500):
         file = File(1, 'S', 1, 'M', '/', f'{number}.mp4', '', 10, 1, 'resource', 'file', False)
         file.saved_to = f'/studies/Recordings/Week 1/{number}.mp4'
@@ -136,7 +137,7 @@ def test_column_keeps_the_width_that_the_user_gave_it(dialog_with_many_files, qt
 
 def test_name_is_the_one_on_the_disk(dialog_with_many_files):
     dialog = dialog_with_many_files
-    course = Course(1, 'Algebra')
+    course = Course(1, 'Algebra', naming=FileNaming(restricted=False))
     for saved_to in ('/studies/Algebra/Sheet_old.pdf', ''):
         file = File(1, 'S', 1, 'M', '/', 'Sheet.pdf', '', 10, 1, 'resource', 'file', False)
         file.saved_to = saved_to

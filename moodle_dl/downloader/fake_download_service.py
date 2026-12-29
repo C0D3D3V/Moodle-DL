@@ -8,7 +8,6 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DownloadStatus, MoodleDlOpts
-from moodle_dl.utils import PathTools as PT
 
 
 class FakeDownloadService:
@@ -36,10 +35,7 @@ class FakeDownloadService:
     def request_stop(self) -> None:
         "Changes nothing: it only writes to the database, which is over in a moment."
 
-    def run(self):
-        asyncio.run(self.real_run())
-
-    async def real_run(self):
+    async def run(self):
         # delete files, that should be deleted
         self.database.batch_delete_files(self.courses)
 
@@ -59,7 +55,7 @@ class FakeDownloadService:
 
             elif file.deleted is False:
                 save_destination = Task.gen_path(self.config.get_download_path(), course, file)
-                filename = PT.to_valid_name(file.content_filename, is_file=True)
+                filename = course.naming.to_valid_name(file.content_filename, is_file=True)
 
                 if file.view_logging_mod is not None:
                     # yt-dlp would choose the name, and another file can already have the one Moodle knows.

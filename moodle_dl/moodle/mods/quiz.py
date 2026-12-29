@@ -5,7 +5,6 @@ from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File
-from moodle_dl.utils import PathTools as PT
 
 
 class QuizMod(MoodleMod):
@@ -97,7 +96,7 @@ class QuizMod(MoodleMod):
         attempt_state = attempt.get('state', 'unknown')
         quiz_name = attempt.get('_quiz_name', '')
 
-        attempt_filename = PT.to_valid_name(
+        attempt_filename = self.naming.to_valid_name(
             quiz_name + ' (attempt ' + str(attempt_id) + ' ' + attempt_state + ')', is_file=False
         )
 

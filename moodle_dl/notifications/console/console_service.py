@@ -3,7 +3,6 @@ from moodle_dl.error_text import describe_error, describe_traceback
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.types import Course
 from moodle_dl.utils import Log
-from moodle_dl.utils import PathTools as PT
 
 
 class ConsoleService(NotificationService):
@@ -63,7 +62,7 @@ class ConsoleService(NotificationService):
             print('')
 
         for task in failed_downloads:
-            Log.cyan(PT.to_valid_name(task.file.content_filename, is_file=True))
+            Log.cyan(task.filename)
             Log.error(f'\t{task.status.get_error_text()}')
 
         print('')

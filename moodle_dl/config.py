@@ -11,6 +11,7 @@ from typing import Any
 
 from moodle_dl.censoring import register_secret, register_webhook
 from moodle_dl.config_migrations import move_flat_notification_keys
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.language import (
     DEFAULT_LANGUAGE,
     SYSTEM_LANGUAGE,
@@ -588,7 +589,6 @@ class ConfigHelper:
             yt_dlp_options=self.get_yt_dlp_options(),
             video_passwords=self.get_video_passwords(),
             external_file_downloaders=self.get_external_file_downloaders(),
-            restricted_filenames=self.get_restricted_filenames(),
             write_links=self.get_write_links(),
             download_path=self.get_download_path(),
             global_opts=opts,
@@ -598,6 +598,9 @@ class ConfigHelper:
     def get_restricted_filenames(self) -> dict:
         # return the filenames should be restricted
         return self.get_property_or('restricted_filenames', False)
+
+    def get_file_naming(self) -> FileNaming:
+        return FileNaming(self.get_restricted_filenames())
 
     def get_use_http(self) -> bool:
         # return a stored boolean if http should be used instead of https

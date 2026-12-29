@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from moodle_dl.cli import database_manager
-from moodle_dl.core.archive import DeletionResult, delete_old_files
+from moodle_dl.core.archive import DeletionResult, delete_old_files, load_old_files
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
 from tests.conftest import changed_files, sync
@@ -19,13 +19,13 @@ def folder(workdir):
     return workdir / 'Linear Algebra' / 'Week 1'
 
 
-def save_versions(site, configured, count):
+def save_versions(site, configured, count, course='Linear Algebra'):
     for number in range(count):
         content = b'x' * (number + 1)
         url = site.add_file('42/mod_resource/content/1/notes.pdf', content)
         site.ws['core_enrol_get_users_courses'] = []
         module = resource_module(501, 'Notes', url, 'notes.pdf', len(content), number)
-        site.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
+        site.add_course(101, course, [section(11, 'Week 1', [module])])
         sync(*configured)
     return StateRecorder(*configured)
 
@@ -37,6 +37,17 @@ def delete(configured, files) -> DeletionResult:
 
 def offered(database):
     return {Path(file.saved_to).name: file for file in changed_files(database.get_old_files())}
+
+
+def test_courses_keep_their_letters_in_the_list(fake_moodle, configured):
+    config, opts = configured
+    database = save_versions(fake_moodle, configured, 2, course='\u00dcbungen')
+    config.set_property('restricted_filenames', True)
+
+    [course] = load_old_files(Session(opts, config))
+
+    assert course.fullname == '\u00dcbungen'
+    assert set(offered(database)) == {'notes_old.pdf'}
 
 
 @pytest.mark.parametrize('deleted', ['notes_old.pdf', 'notes_old_01.pdf', 'notes_old_02.pdf'])

@@ -14,6 +14,7 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import Qt  # noqa: E402
 
 from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.i18n import key_text  # noqa: E402
@@ -871,7 +872,7 @@ def test_no_full_scan_without_forums_and_calendars(window_with_courses, extents,
 @pytest.fixture
 def page_with_many_files(window_with_courses, qtbot):
     page = window_with_courses.download_page
-    course = Course(1, 'Recordings')
+    course = Course(1, 'Recordings', naming=FileNaming(restricted=False))
     for number in range(40):
         course.files.append(File(1, 'S', 1, 'M', '/', f'{number:02}.mp4', '', 10, 1, 'resource', 'file', False))
     page._on_fetch_finished([course], page._plan)
@@ -939,7 +940,7 @@ def test_cancel_after_the_last_file_promises_nothing_more(running_download):
 
 def test_problems_stand_first_once_the_run_is_over(qtbot):
     states = [TaskState.FINISHED, TaskState.FINISHED, TaskState.FAILED, TaskState.NOT_AVAILABLE]
-    course = Course(1, 'Algebra')
+    course = Course(1, 'Algebra', naming=FileNaming(restricted=False))
     tasks = [
         SimpleNamespace(
             task_id=number,

@@ -88,3 +88,17 @@ def test_nothing_is_offered_that_is_switched_off(way, workdir, fake_moodle):
     }
     assert way.missing_files() == {'Analysis': ['sheet.pdf']}
     assert names_of_entries(workdir) == entries_before
+
+
+def test_courses_keep_their_letters_in_the_list(way, workdir, fake_moodle):
+    url = fake_moodle.add_file('701/mod_resource/content/1/sheet.pdf', b'%PDF')
+    module = resource_module(701, 'Sheet', url, 'sheet.pdf', 4, 1)
+    fake_moodle.add_course(202, '\u00dcbungen', [section(21, 'Week 1', [module])])
+    write_config(workdir, fake_moodle, language='en')
+    way.sync()
+    for path in saved_files(workdir):
+        (workdir / path).unlink()
+
+    write_config(workdir, fake_moodle, language='en', restricted_filenames=True)
+
+    assert way.missing_files() == {'\u00dcbungen': ['sheet.pdf']}

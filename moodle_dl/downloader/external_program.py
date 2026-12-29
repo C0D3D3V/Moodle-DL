@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.packaged_program import environment_for_other_programs
 from moodle_dl.types import DownloadSkippedError
 from moodle_dl.utils import PathTools as PT
@@ -90,7 +91,7 @@ def find_command(commands: Any, host: str) -> Any:
 
 
 class ExternalProgram:
-    def __init__(self, command: str, url: str, log: logging.Logger | logging.LoggerAdapter):
+    def __init__(self, command: str, url: str, naming: FileNaming, log: logging.Logger | logging.LoggerAdapter):
         """
         @param command: As in config.json. It is split like in a shell, but no shell runs it.
         @param url: Replaces %U. It comes from a course, so it is never split and has to be a web address.
@@ -104,6 +105,7 @@ class ExternalProgram:
         if not re.match('https?://', url, re.IGNORECASE):
             raise ExternalProgramError('Only http and https addresses are given to external programs')
         self.name = os.path.basename(program)
+        self._naming = naming
         self._log = log
         self._arguments = [
             _find_program(program),
@@ -168,7 +170,7 @@ class ExternalProgram:
         "The program succeeded, so its result is not given up because the folder can not be read for a moment."
         for tries_left in reversed(range(5)):
             try:
-                return _find_result(folder, self._log)
+                return _find_result(folder, self._naming, self._log)
             except (OSError, ValueError) as err:
                 if tries_left == 0:
                     self._log.warning('The result stays in %r, because it can not be read: %s', folder, err)
@@ -288,7 +290,7 @@ async def _wait_for_thread(future: asyncio.Future, cancel: Callable[[], None]) -
         raise
 
 
-def _find_result(folder: str, log: logging.Logger | logging.LoggerAdapter) -> ProgramResult:
+def _find_result(folder: str, naming: FileNaming, log: logging.Logger | logging.LoggerAdapter) -> ProgramResult:
     try:
         status = os.lstat(folder)
     except FileNotFoundError:
@@ -304,7 +306,7 @@ def _find_result(folder: str, log: logging.Logger | logging.LoggerAdapter) -> Pr
         # Without the right to write, a folder can not be moved, and nothing in it can be renamed or deleted.
         _make_folder_writable(path)
         entries.append((path, status))
-    _make_names_storable(entries, log)
+    _make_names_storable(entries, naming, log)
 
     parts = {name: ProgramPart([], []) for name in sorted(os.listdir(folder))}
     largest_file, largest_size = None, -1
@@ -323,14 +325,14 @@ def _find_result(folder: str, log: logging.Logger | logging.LoggerAdapter) -> Pr
 
 
 def _make_names_storable(
-    entries: list[tuple[str, os.stat_result]], log: logging.Logger | logging.LoggerAdapter
+    entries: list[tuple[str, os.stat_result]], naming: FileNaming, log: logging.Logger | logging.LoggerAdapter
 ) -> None:
     "The database refuses names that are no valid Unicode, for example those of old servers and archives."
     # The content of a folder comes first, because the path changes with the name of the folder.
     for path, status in reversed(entries):
         parent, name = os.path.split(path)
         if _INVALID_CHARACTER.search(name):
-            valid_name = PT.truncate_filename(_INVALID_CHARACTER.sub(_read_as_western, name), is_file=True)
+            valid_name = naming.truncate(_INVALID_CHARACTER.sub(_read_as_western, name), is_file=True)
             new_path = PT.get_unused_path_without_added_dot(
                 os.path.join(parent, valid_name), is_folder=_is_real_folder(status)
             )
