@@ -2,6 +2,7 @@
 
 import contextlib
 import tempfile
+import unittest.mock
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -77,12 +78,23 @@ def nothing_outlives_the_test() -> Iterator[None]:
     """
     Neither a thread nor a widget. pytest-qt only asks Qt to delete the widgets later. That would happen in a later
     test, beside its threads, and crash the process if one of them collects garbage at that moment.
+    And it only holds them weakly. The garbage collector would delete a window at any time after the test function,
+    also while Qt gives it the focus.
     """
     from PySide6.QtCore import QCoreApplication, QEvent
+    from pytestqt.qtbot import QtBot
 
     from moodle_dl.gui.workers import AsyncWorker
 
-    yield
+    held_widgets = []
+    add_widget = QtBot.addWidget
+
+    def add_and_hold(qtbot, widget, **options) -> None:
+        held_widgets.append(widget)
+        add_widget(qtbot, widget, **options)
+
+    with unittest.mock.patch.object(QtBot, 'addWidget', add_and_hold):
+        yield
     assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
     # Not let_qt_finish(): it would first deliver the last result, and a page can start its next worker then.
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

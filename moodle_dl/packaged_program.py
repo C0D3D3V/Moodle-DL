@@ -4,8 +4,12 @@ import os
 import sys
 
 # Not in the help: Moodle-DL starts itself with it, because a package has no Python to call.
+# The test of the packages adds the address of a Moodle, whose login page is opened then.
 CHECK_BROWSER_OPTION = '--check-built-in-browser'
 
+# The setup program for Windows looks for them (AppMutex in setup.iss). The task planner can run Moodle-DL in another
+# session of the user, which shares only global names with this one.
+_NAMES_WHILE_MOODLE_DL_RUNS = ('Moodle-DL-is-running', r'Global\Moodle-DL-is-running')
 _LIBRARY_PATHS = ('LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH')
 _SET_BY_QT_IN_A_PACKAGE = ('QT_PLUGIN_PATH', 'QML2_IMPORT_PATH')
 # Windows only asks whether the variable exists. The value tells it apart from one that the user has set.
@@ -72,6 +76,18 @@ def environment_for_other_programs() -> dict[str, str]:
     # Another program made with PyInstaller would otherwise take itself for a part of this one.
     environment['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
     return environment
+
+
+def tell_setup_that_moodle_dl_runs() -> None:
+    """
+    It neither updates nor removes Moodle-DL as long as the names exist. Windows deletes them when the program ends,
+    also after a crash.
+    """
+    if sys.platform == 'win32' and is_packaged():
+        import ctypes
+
+        for name in _NAMES_WHILE_MOODLE_DL_RUNS:
+            ctypes.windll.kernel32.CreateMutexW(None, False, name)
 
 
 def ignore_programs_in_current_folder() -> None:

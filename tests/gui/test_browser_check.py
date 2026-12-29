@@ -173,6 +173,33 @@ def test_a_check_whose_window_hangs_ends_without_moodle_dl():
     assert ended.returncode == 1
 
 
+def test_the_check_opens_the_login_page_of_a_moodle(https_moodle):
+    https_moodle.web_login.type_of_login = 3
+
+    ended = subprocess.run(
+        [*browser_check._check_command(), https_moodle.base_url],
+        env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
+        capture_output=True,
+        timeout=browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF + WAIT_MS / 1000,
+        check=False,
+    )
+
+    assert ended.returncode == 0, ended.stderr
+    assert 'GET /login/index.php' in https_moodle.requests
+
+
+def test_the_check_fails_if_no_moodle_answers():
+    ended = subprocess.run(
+        [*browser_check._check_command(), 'https://127.0.0.1:1/'],
+        env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
+        capture_output=True,
+        timeout=browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF + WAIT_MS / 1000,
+        check=False,
+    )
+
+    assert ended.returncode == 1
+
+
 def test_a_package_calls_its_own_program(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, 'frozen', True, raising=False)
     monkeypatch.setattr(sys, '_MEIPASS', str(tmp_path), raising=False)
