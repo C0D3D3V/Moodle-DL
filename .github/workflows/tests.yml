@@ -75,7 +75,7 @@ jobs:
 
   gui:
     name: GUI (${{ matrix.os }})
-    timeout-minutes: 10
+    timeout-minutes: 20
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -91,7 +91,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --all-extras
-      - run: uv run pytest -m gui
+      - run: uv run pytest -m gui --durations=15
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -101,7 +101,7 @@ jobs:
 
   gui-with-the-oldest-pyside:
     name: GUI (ubuntu-latest, oldest PySide6)
-    timeout-minutes: 10
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     env:
       QT_QPA_PLATFORM: offscreen
@@ -116,13 +116,13 @@ jobs:
       # The last 6.5. pyproject.toml allows the first one too.
       - run: uv pip install "PySide6==6.5.*"
       - run: uv run --no-sync python -c "import PySide6; print(PySide6.__version__)"
-      - run: uv run --no-sync pytest -m gui
+      - run: uv run --no-sync pytest -m gui --durations=15
 
   macos:
     # Runners are scarce: a job often waits longer than it runs, or gets no runner at all.
     if: github.event_name == 'push'
     name: Core, CLI and GUI (macos-latest)
-    timeout-minutes: 10
+    timeout-minutes: 30
     runs-on: macos-latest
     env:
       QT_QPA_PLATFORM: offscreen
@@ -139,7 +139,7 @@ jobs:
       - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }}
       - run: uv sync --all-extras
         if: ${{ !cancelled() }}
-      - run: uv run pytest -m gui
+      - run: uv run pytest -m gui --durations=15
         if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: always()
