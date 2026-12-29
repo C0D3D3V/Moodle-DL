@@ -105,6 +105,16 @@ def test_only_what_a_sync_would_bring_is_offered(site, workdir, tmp_path, option
     assert offered < known
 
 
+@pytest.mark.parametrize('is_on', [True, False])
+def test_an_activity_that_logs_a_view_is_offered_only_with_its_option(workdir, fake_moodle, is_on):
+    config, opts = load_configured(workdir, fake_moodle, download_lti_and_log_view=is_on)
+    session = Session(opts, config)
+    video = File(501, 'Week 1', 11, 'Video', '/', 'Video', '', 0, 0, 'cookie_mod-lti', 'cookie_mod', True)
+    session.open_database().start_logged_view(video, 101, 'Linear Algebra')
+
+    assert len(changed_files(load_missing_files(session))) == is_on
+
+
 def test_files_of_courses_that_are_not_chosen_are_not_offered(site, workdir):
     session = archive_without_files(workdir, site, course_filter_mode='whitelist', download_course_ids=[5])
 

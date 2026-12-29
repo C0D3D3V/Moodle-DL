@@ -430,6 +430,21 @@ def test_a_logout_during_a_download_leaves_the_notifications_to_the_next_run(pag
     assert [file.content_filename for course in database.changes_to_notify() for file in course.files] == ['intro.pdf']
 
 
+def test_a_logout_stops_the_scan_although_moodle_has_not_answered(page, qtbot, fake_moodle, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
+    is_asked, may_answer = threading.Event(), threading.Event()
+    fake_moodle.ws['mod_page_get_pages_by_courses'] = lambda _form: (is_asked.set(), may_answer.wait(), {})[-1]
+
+    try:
+        page.scan_btn.click()
+        qtbot.waitUntil(is_asked.is_set, timeout=WAIT_MS)
+        page.window().act_logout.trigger()
+
+        qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+    finally:
+        may_answer.set()
+
+
 def test_after_a_logout_a_new_scan_waits_for_the_old_download(page, qtbot, stalled_files, monkeypatch):
     monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
     # The old download ignores the wish to stop until the test allows it.

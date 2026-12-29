@@ -11,8 +11,9 @@ from tests.contract.test_sync import names_of_entries
 from tests.fake_forum import Forum
 from tests.fake_moodle import resource_module, section
 
-FIRST_POST = {'1.pdf', '1.png', '[1] Unknown'}
-SECOND_POST = {'2.pdf', '2.png', '[2] Unknown'}
+ALL_FILES = {'1.pdf', '1.png', '[1] Unknown', '2.pdf', '2.png', '[2] Unknown'}
+# An attachment whose post arrives, and a post whose attachment arrives
+SKIPPED = {'1.pdf', '[2] Unknown'}
 
 
 @pytest.fixture
@@ -29,30 +30,30 @@ def entries_in_the_config(config_path) -> list[str]:
     return json.loads(config_path.read_text(encoding='utf-8')).get('always_skip_files', [])
 
 
-def test_a_post_that_was_skipped_this_time_arrives_with_the_next_sync(way_to_skip, config_path, workdir):
-    way_to_skip.sync_without(FIRST_POST, always=False)
+def test_files_of_posts_that_were_skipped_this_time_arrive_with_the_next_sync(way_to_skip, config_path, workdir):
+    way_to_skip.sync_without(SKIPPED, always=False)
     while_skipped = set(names_of_entries(workdir))
     way_to_skip.sync()
 
-    assert while_skipped == SECOND_POST
-    assert set(names_of_entries(workdir)) == FIRST_POST | SECOND_POST
+    assert while_skipped == ALL_FILES - SKIPPED
+    assert set(names_of_entries(workdir)) == ALL_FILES
     assert entries_in_the_config(config_path) == []
 
 
-def test_a_post_that_is_always_skipped_arrives_only_after_it_was_restored(way_to_skip, config_path, workdir):
-    way_to_skip.sync_without(FIRST_POST, always=True)
+def test_files_of_posts_that_are_always_skipped_arrive_only_after_they_were_restored(way_to_skip, config_path, workdir):
+    way_to_skip.sync_without(SKIPPED, always=True)
     entries = entries_in_the_config(config_path)
     way_to_skip.sync()
     of_the_command_line = run_cli('--path', str(workdir))
     while_skipped = set(names_of_entries(workdir))
 
-    way_to_skip.stop_skipping(FIRST_POST)
+    way_to_skip.stop_skipping(SKIPPED)
     way_to_skip.sync()
 
-    assert len(set(entries)) == 3
+    assert len(set(entries)) == 2
     assert of_the_command_line.returncode == 0
-    assert while_skipped == SECOND_POST
-    assert set(names_of_entries(workdir)) == FIRST_POST | SECOND_POST
+    assert while_skipped == ALL_FILES - SKIPPED
+    assert set(names_of_entries(workdir)) == ALL_FILES
     assert entries_in_the_config(config_path) == []
 
 
