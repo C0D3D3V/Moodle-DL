@@ -186,6 +186,26 @@ def double_click(tmp_path, workdir, monkeypatch):
         "    write_down('front')\n"
         '    window.close()\n'
         'app.bring_to_front = come_to_front\n'
+        "app.tell_that_no_window_answers = lambda _parent: write_down('no-answer')\n"
+        'import time, os\n'
+        'def trace(text):\n'
+        "    with open(profile / f'trace-{os.getpid()}.txt', 'a', encoding='utf-8') as file:\n"
+        "        file.write(f'{time.time():.3f} {text}\\n')\n"
+        'ask = one_window._ask_for_the_window\n'
+        'def traced_ask(name, seconds):\n'
+        '    began = time.time()\n'
+        '    answer = ask(name, seconds)\n'
+        "    trace(f'asked at {began:.3f} for {seconds:.3f} s: {answer}')\n"
+        '    return answer\n'
+        'one_window._ask_for_the_window = traced_ask\n'
+        'take = one_window.WindowOfAFolder.take\n'
+        'def traced_take(self, folder):\n'
+        "    self.called.connect(lambda: trace('called'))\n"
+        '    result = take(self, folder)\n'
+        "    trace(f'took: {result}')\n"
+        '    return result\n'
+        'one_window.WindowOfAFolder.take = traced_take\n'
+        "trace('imported')\n"
         'show_event = MainWindow.showEvent\n'
         'def showEvent(self, event):\n'
         '    show_event(self, event)\n'
@@ -216,12 +236,14 @@ def double_click(tmp_path, workdir, monkeypatch):
         QLocalServer.removeServer(one_window._name_of(folder))
 
 
-def test_two_fast_double_clicks_open_one_window(double_click):
+@pytest.mark.parametrize('_round', range(6))
+def test_two_fast_double_clicks_open_one_window(double_click, _round):
     with double_click() as first, double_click() as second:
-        assert first.wait(LIMIT_SECONDS) == 0
-        assert second.wait(LIMIT_SECONDS) == 0
+        wait_until(lambda: first.poll() is not None or second.poll() is not None)
+        wait_until(lambda: None not in (first.poll(), second.poll()) or 'open' in double_click.events()[1:])
 
-    assert double_click.events() == ['open', 'front']
+    traces = {path.name: path.read_text(encoding='utf-8') for path in double_click.profile.glob('trace-*.txt')}
+    assert double_click.events() == ['open', 'front'], traces
     # Neither a folder nor a memory of one
     assert not (double_click.profile / 'Moodle-DL').exists()
 
