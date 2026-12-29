@@ -20,14 +20,11 @@ All courses, files and names in the pictures are invented.
 
 ## Install and start
 
-1. Install [Python](https://www.python.org/) 3.11 or newer. For videos you also need [ffmpeg](ffmpeg.md).
-2. Open a terminal and run `pip install "moodle-dl[gui]"`.
-3. Create a folder for your course files, for example `Moodle` in your home folder.
-4. Start the program with this folder: `moodle-dl --path ~/Moodle --gui`. In PowerShell on Windows, write
-   `moodle-dl --path "$HOME\Moodle" --gui`. Without `--path`, Moodle-DL uses the folder in which the terminal is open.
-   If a Linux system without a desktop reports that `libgssapi_krb5.so.2` is missing, install its package, on Ubuntu `libgssapi-krb5-2`.
+1. Get the file for Windows, Mac or Linux and open it. [Install Moodle-DL](install.md) leads you through it, also through the warning that Windows and macOS
+   show before the first start. There you also read how to update and remove the program.
+2. Open **Moodle-DL** with a double click.
 
-Use the same folder every time.
+If you installed Moodle-DL with pip, start it in a terminal with your folder: `moodle-dl --path ~/Moodle --gui`. [More about pip](install.md#with-pip).
 
 ## Your folder
 
