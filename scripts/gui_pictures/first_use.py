@@ -15,12 +15,14 @@ from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
-from moodle_dl.core.public_settings import TypeOfLogin
+from moodle_dl.core.login_ways import LoginWay
+from moodle_dl.core.public_settings import IdentityProvider, TypeOfLogin
 from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
-from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, parse_address
-from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
+from moodle_dl.core.site_check import FoundMoodle, SiteCheck, SiteCheckError, SiteCheckKind, parse_address
+from moodle_dl.core.web_login import WebAnswerProblem, start_web_login
 from moodle_dl.database import StateRecorder
+from moodle_dl.failures import LoginFailureKind
 from moodle_dl.file_lock import LeftoverFile
 from moodle_dl.gui import desktop_window, gui_settings
 from moodle_dl.gui.browser_check import BrowserFault
@@ -32,6 +34,7 @@ from moodle_dl.gui.main_window import MainWindow
 from moodle_dl.gui.one_window import Window, WindowOfAFolder
 from moodle_dl.gui.pages import download_page, folder_page, login_in_built_in_browser
 from moodle_dl.gui.pages.download_page import Phase
+from moodle_dl.gui.pages.login_ways import SavedMoodleStep
 from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
 from moodle_dl.gui.widgets import ffmpeg_hint
 from moodle_dl.gui.widgets.info import InfoButton
@@ -40,7 +43,6 @@ from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import MoodleDlOpts
 from tests.conftest import make_opts
 from tests.gui.fake_browser import FakeWebLoginView
-from tests.gui.helpers import accept_http
 
 FONT, FONT_SIZE = 'Noto Sans', 10
 WINDOW_SIZE = 960, 640
@@ -166,48 +168,109 @@ class _FirstUse:
         self.start_with_a_double_click()
 
     def log_in(self) -> None:
-        login = self.window.login_page
-        login.url_input.setText(SHOWN_ADDRESS)
-        for method, name in (('sso', 'login-sso'), ('token', 'login-token')):
-            login.login_methods[method].radio.setChecked(True)
-            self.camera.take(self.window, name)
-        for name, question in (
-            ('login-only-http', SiteCheckError(SiteCheckKind.ONLY_HTTP)),
-            ('login-other-address', SiteCheckError(SiteCheckKind.OTHER_ADDRESS, host='moodle.suedhaven.example')),
-        ):
-            if self.camera.wants(name):
-                login._ask_about_the_address(question, lambda: None)
-                self.camera.take(self.window, name)
-                login._forget_question()
+        self.look_at_the_check_of_the_address()
+        self.look_at_the_ways_to_log_in()
         self.look_at_the_logins_in_a_browser()
-        login.login_methods['normal'].radio.setChecked(True)
-        login.username_input.setText(self.site.username)
+        self.look_at_a_new_login()
+        self.show_ways()
+        step = self.window.login_page.ways_step
+        step.username_input.setText(self.site.username)
         if self.camera.wants('login-failed'):
-            login.password_input.setText('wrong')
-            login.url_input.setText(self.site.base_url)
-            accept_http(login)
-            login.login_btn.click()
-            self.camera.wait_until(login.login_btn.isEnabled, 'the answer to a wrong password')
-            login.url_input.setText(SHOWN_ADDRESS)
+            step.password_input.setText('wrong')
+            step.show_failed_password(LoginFailureKind.WRONG_PASSWORD, '')
             self.camera.take(self.window, 'login-failed')
-            login.normal_status.clear()
-        login.password_input.setText(self.site.password)
+            step.clear_messages()
+        step.password_input.setText(self.site.password)
         self.camera.take(self.window, 'login')
-        login.url_input.setText(self.site.base_url)
-        accept_http(login)
+        self.enter_the_password_at_the_demo_site()
         if self.camera.wants('courses-failed'):
             self.see_courses_that_can_not_be_loaded()
         else:
-            login.login_btn.click()
+            self.window.login_page.ways_step.login_btn.click()
+
+    def show_ways(self, is_at_another_address: bool = False, **settings) -> None:
+        "@param settings: Fields of the SiteCheck"
+        site_check = SiteCheck(parse_address(SHOWN_ADDRESS), SHOWN_ADDRESS, 'Nordhaven University')
+        found = FoundMoodle(dataclasses.replace(site_check, **settings), is_at_another_address)
+        self.window.login_page._show_ways(found)
+
+    def enter_the_password_at_the_demo_site(self) -> None:
+        page = self.window.login_page
+        page.ways_step.other_address_btn.click()
+        page.address_step.url_input.setText(self.site.base_url)
+        page.address_step.accept_http_btn.click()
+        self.camera.wait_until(lambda: page.ways_step is not None, 'the ways to log in')
+        page.ways_step.username_input.setText(self.site.username)
+        page.ways_step.password_input.setText(self.site.password)
+
+    def look_at_the_check_of_the_address(self) -> None:
+        step = self.window.login_page.address_step
+        self.camera.take(self.window, 'login-address')
+        step.url_input.setText(SHOWN_ADDRESS)
+        if self.camera.wants('login-checking'):
+            step.show_checking(True)
+            self.camera.take(self.window, 'login-checking')
+            step.show_checking(False)
+        for name, kind, details in (
+            ('login-no-address', SiteCheckKind.NOT_AN_ADDRESS, ''),
+            ('login-key-as-address', SiteCheckKind.KEY_TO_AN_ACCOUNT, ''),
+            ('login-not-reachable', SiteCheckKind.NOT_REACHABLE, 'Connection refused'),
+            ('login-certificate', SiteCheckKind.CERTIFICATE, ''),
+            ('login-no-moodle', SiteCheckKind.NO_MOODLE, ''),
+            ('login-apps-off', SiteCheckKind.APPS_OFF, ''),
+            ('login-maintenance', SiteCheckKind.MAINTENANCE, ''),
+            ('login-server-problem', SiteCheckKind.SERVER_PROBLEM, 'HTTP status 503'),
+            ('login-only-http', SiteCheckKind.ONLY_HTTP, ''),
+        ):
+            if self.camera.wants(name):
+                step.show_failure(SiteCheckError(kind, details))
+                self.camera.take(self.window, name)
+        step.show_address(SHOWN_ADDRESS)
+
+    def look_at_the_ways_to_log_in(self) -> None:
+        page = self.window.login_page
+        providers = IdentityProvider('Microsoft', 1), IdentityProvider('Nordhaven Account', 2)
+        for name, settings in (
+            ('login-page', {'type_of_login': TypeOfLogin.BROWSER}),
+            ('login-provider', {'providers': providers[:1], 'shows_password_form': False}),
+            ('login-providers', {'providers': providers, 'shows_password_form': False}),
+            ('login-providers-and-form', {'providers': providers}),
+            ('login-page-and-form', {'has_login_of_the_university': True}),
+            ('login-unknown-ways', {'are_ways_known': False}),
+            ('login-other-address', {'is_at_another_address': True}),
+        ):
+            if self.camera.wants(name):
+                self.show_ways(**settings)
+                self.camera.take(self.window, name)
+        if self.camera.wants('login-other-ways'):
+            self.show_ways()
+            page.ways_step.others_btn.click()
+            others = page.ways_step.form.verticalScrollBar()
+            self.camera.take(self.window, 'login-other-ways', lambda: others.setValue(others.maximum()))
+            page.ways_step.button_of(LoginWay.TOKEN).click()
+            self.camera.take(self.window, 'login-token')
+            page.token_login.back_btn.click()
+
+    def look_at_a_new_login(self) -> None:
+        page = self.window.login_page
+        if self.camera.wants('login-again'):
+            page._begin_anew(is_login_again=True)
+            page.saved_moodle_step = SavedMoodleStep('moodle.nordhaven.example', is_encrypted=True)
+            page._show_new_view(page.saved_moodle_step)
+            self.camera.take(self.window, 'login-again-checking')
+            self.show_ways()
+            self.camera.take(self.window, 'login-again')
+            page._begin_anew(is_login_again=False)
+        if self.camera.wants('login-another-account'):
+            self.show_ways()
+            login = CheckedLogin(parse_address(SHOWN_ADDRESS), '', None, 1, 1, True, 'Robin Example')
+            self.camera.take_dialog(
+                lambda: page._ask_about_another_account(login, print, print), 'login-another-account'
+            )
 
     def look_at_the_logins_in_a_browser(self) -> None:
         "Without web pages, which would not be drawn here."
         page = self.window.login_page
-        site = parse_address(SHOWN_ADDRESS)
-        by_default, in_a_browser = (
-            WebLogin(SiteCheck(site, SHOWN_ADDRESS, 'Nordhaven', type_of_login=type_of_login))
-            for type_of_login in (TypeOfLogin.APP, TypeOfLogin.BROWSER)
-        )
         login_in_built_in_browser.WebLoginView = FakeWebLoginView
         for name, signal in (
             ('login-built-in-browser', 'page_shown'),
@@ -216,26 +279,34 @@ class _FirstUse:
             ('login-page-unencrypted', 'unencrypted_page_refused'),
         ):
             if self.camera.wants(name):
-                page._show_web_login(by_default, wants_built_in_browser=True, fault=None)
+                self._open_login_page(TypeOfLogin.APP, None)
                 getattr(page.built_in_browser.web_view, signal).emit()
                 self.camera.take(self.window, name)
                 page.built_in_browser.back_btn.click()
         if self.camera.wants('login-normal-browser'):
-            page._show_web_login(by_default, wants_built_in_browser=False, fault=None)
+            self.show_ways()
+            page.ways_step.button_of(LoginWay.NORMAL_BROWSER).click()
             self.camera.take(self.window, 'login-normal-browser')
             page.normal_browser.back_btn.click()
         if self.camera.wants('login-instead-of-built-in-browser'):
-            page._show_web_login(in_a_browser, wants_built_in_browser=True, fault=BrowserFault.DOES_NOT_START)
+            self._open_login_page(TypeOfLogin.BROWSER, BrowserFault.DOES_NOT_START)
             self.camera.take(self.window, 'login-instead-of-built-in-browser')
             page.normal_browser.link_input.setText(SHOWN_ADDRESS)
             page.normal_browser.show_refused_link(WebAnswerProblem.NO_ANSWER)
             self.camera.take(self.window, 'login-wrong-link')
             page.normal_browser.back_btn.click()
 
+    def _open_login_page(self, type_of_login: TypeOfLogin, fault: BrowserFault | None) -> None:
+        "@param fault: Of the built-in browser, which is not tried here"
+        page = self.window.login_page
+        self.show_ways(type_of_login=type_of_login)
+        page._opener = page.ways_step.button_of(LoginWay.LOGIN_PAGE)
+        page._on_built_in_browser_checked(start_web_login(page.ways_step.found.site_check), fault)
+
     def see_courses_that_can_not_be_loaded(self) -> None:
         page = self.window.config_page
         with self.site.refusing():
-            self.window.login_page.login_btn.click()
+            self.window.login_page.ways_step.login_btn.click()
             self.camera.wait_until(page.fetch_again_btn.isVisible, 'the refused courses')
             self.camera.take(self.window, 'courses-failed')
         with self.site.waiting():
@@ -645,7 +716,7 @@ class _FirstUse:
             window._folder_page.show_open_elsewhere()
             self.camera.take(window, 'folder-open-elsewhere')
             window._folder_page.continue_btn.click()
-            login = window.login_page._form.verticalScrollBar()
+            login = window.login_page.address_step.form.verticalScrollBar()
             self.camera.take(window, 'login-of-a-double-click', lambda: login.setValue(login.maximum()))
             self.camera.take_dialog(lambda: tell_that_no_window_answers(window), 'window-does-not-answer')
 

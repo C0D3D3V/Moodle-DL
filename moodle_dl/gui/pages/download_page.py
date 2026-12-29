@@ -28,6 +28,7 @@ from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kin
 from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import button, text_label
+from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
@@ -127,6 +128,8 @@ class DownloadPage(QWidget):
         for run_button in self._run_buttons:
             self.panel.add_button(run_button)
         layout.addWidget(self.panel)
+        self.login_message = Message()
+        layout.addWidget(self.login_message)
 
         self.skip_bar = SkipBar()
         self.skip_bar.skip_this_time.connect(lambda: self._skip_entries(self._preview_model.selected_rows()))
@@ -432,12 +435,18 @@ class DownloadPage(QWidget):
         if self._is_outdated and self._phase in (Phase.PREVIEW, Phase.DONE):
             self._scan_for_the_user(self._is_full_scan)
 
+    def scan_after_login(self) -> None:
+        "The login had expired, and the same user has logged in again."
+        self._scan_for_the_user(self._is_full_scan)
+        self.login_message.show_text(self.tr('You are logged in again.'), 'success')
+
     def _on_full_scan(self) -> None:
         if ask_for_full_scan(self, self.config):
             self._scan_for_the_user(is_full=True)
 
     def _scan_for_the_user(self, is_full: bool) -> None:
         "Files that he skipped only this time are found again."
+        self.login_message.clear()
         self._skipped_this_time.clear()
         self._is_list_replaced = False
         self._scan(is_full)

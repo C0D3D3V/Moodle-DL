@@ -3,6 +3,7 @@ import re
 import time
 from pathlib import Path
 
+from moodle_dl.core.login_ways import LoginWay
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, resource_module, section
 from tests.fake_web_login import make_answer
 
@@ -18,9 +19,48 @@ ENVIRONMENT_OF_THE_BROWSER = {
 LENGTH_OF_A_PIECE = 8
 
 
-def accept_http(login_page) -> None:
-    "As if the user had already pressed the button for a login without encryption, for the address in the field."
-    login_page._address_with_accepted_http = login_page.url_input.text()
+def open_ways(login_page, qtbot, address: str, accepts_http: bool = True) -> None:
+    "Goes through the first step of the login. The fake Moodle without a certificate needs the consent."
+    step = login_page.address_step
+    step.show_address(address)
+    if accepts_http:
+        step._address_with_accepted_http = address
+    before = login_page.ways_step
+    step.continue_btn.click()
+    qtbot.waitUntil(
+        lambda: login_page.ways_step not in (None, before) and not login_page._workers.is_running, timeout=WAIT_MS
+    )
+
+
+def enter_password(login_page, username: str, password: str) -> None:
+    step = login_page.ways_step
+    step.username_input.setText(username)
+    step.password_input.setText(password)
+    step.login_btn.click()
+
+
+def choose_way(login_page, way: LoginWay) -> None:
+    "Also one of the other ways, which are closed at first."
+    step = login_page.ways_step
+    if not step.button_of(way).isVisible():
+        step.others_btn.click()
+    assert step.button_of(way).isVisible()
+    step.button_of(way).click()
+
+
+def open_built_in_browser(login_page, qtbot):
+    "@return: Its web view, for example the one of tests/gui/fake_browser.py"
+    choose_way(login_page, LoginWay.LOGIN_PAGE)
+    qtbot.waitUntil(
+        lambda: login_page.built_in_browser.web_view is not None and not login_page._workers.is_running,
+        timeout=WAIT_MS,
+    )
+    return login_page.built_in_browser.web_view
+
+
+def wait_for_the_login(login_page, qtbot) -> None:
+    "Until its worker has ended and the page shows the result."
+    qtbot.waitUntil(lambda: not login_page._workers.is_running, timeout=WAIT_MS)
 
 
 def answer_for(web_login) -> str:

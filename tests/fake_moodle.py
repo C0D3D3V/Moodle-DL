@@ -104,6 +104,7 @@ class FakeMoodle:
             'sitename': 'Fake Moodle',
             'username': self.username,
             'userid': self.user_id,
+            'fullname': 'Robin Example',
             'version': self.site_version,
             'release': '4.5 (Build: 20241007)',
             'functions': [],

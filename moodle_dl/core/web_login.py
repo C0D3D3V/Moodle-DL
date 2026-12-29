@@ -14,12 +14,12 @@ from enum import Enum, auto
 from urllib.parse import unquote, urlencode
 
 from moodle_dl.censoring import register_secret
-from moodle_dl.core.login import save_login
-from moodle_dl.core.public_settings import TypeOfLogin
+from moodle_dl.core.login import TOKEN, CheckedLogin, check_token, save_checked_login
+from moodle_dl.core.public_settings import IdentityProvider, TypeOfLogin
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import LOGIN_PAGE, SiteCheck
-from moodle_dl.moodle.request_helper import NoWebServiceError
 
+LOGOUT_PAGE = 'login/logout.php'
 # Where Moodle leads to after a login that has lost its target. The second ones are shown only after a login.
 _HOME_PAGES = frozenset({'', 'index.php'})
 _HOME_PAGES_OF_USERS = frozenset({'my/', 'my/index.php', 'my/courses.php'})
@@ -27,7 +27,7 @@ _HOME_PAGES_OF_USERS = frozenset({'my/', 'my/index.php', 'my/courses.php'})
 _MOST_STEPS = 8
 _PASSPORT_BYTES = 16
 _ANSWER = re.compile(r'[a-z][a-z0-9+.-]*://token=(?P<coded>[a-z0-9+/]+={0,2})/?(#.*)?', re.IGNORECASE)
-_TOKEN = re.compile(r'[A-Za-z0-9]{32}')
+_BEGINNING_OF_AN_ANSWER = re.compile(r'[a-z][a-z0-9+.-]*://token=[a-z0-9+/=\s]*(#.*)?', re.IGNORECASE)
 _PRIVATE_TOKEN = re.compile(r'[A-Za-z0-9]{64}')
 
 
@@ -66,14 +66,17 @@ class WebLogin:
     several times.
     """
 
-    def __init__(self, site_check: SiteCheck):
+    def __init__(self, site_check: SiteCheck, provider: IdentityProvider | None = None):
         self._site_check = site_check
+        self._provider = provider
         site = site_check.site
         self.site = site
         self.type_of_login = site_check.type_of_login
         self.launch_page = site_check.launch_page
         self.may_be_unencrypted = site_check.may_be_unencrypted
         self.login_address = site.url_base + LOGIN_PAGE
+        # Moodle asks there once more.
+        self.logout_address = site.url_base + LOGOUT_PAGE
         self._passport = secrets.token_hex(_PASSPORT_BYTES)
         register_secret(self._passport)
         # Without `confirmed`, Moodle redirects to the answer, and a browser does not show where to.
@@ -83,6 +86,8 @@ class WebLogin:
             'urlscheme': 'moodlemobile',
             'confirmed': 1,
         }
+        if provider is not None:
+            query['oauthsso'] = provider.oauth_id
         self.start_address = f'{site.url_base}{self.launch_page}?{urlencode(query)}'
         self._signatures = {
             hashlib.md5((scheme + site_check.wwwroot.partition('://')[2] + self._passport).encode()).hexdigest()
@@ -95,7 +100,7 @@ class WebLogin:
     @property
     def shows_an_error_first(self) -> bool:
         "launch.php does so to everybody who is not logged in, unless the site offers OAuth2."
-        return self.type_of_login not in (TypeOfLogin.BROWSER, TypeOfLogin.EMBEDDED_BROWSER)
+        return self._provider is None and self.type_of_login not in (TypeOfLogin.BROWSER, TypeOfLogin.EMBEDDED_BROWSER)
 
     def start_again(self, may_be_unencrypted: bool | None = None) -> 'WebLogin':
         """
@@ -104,8 +109,8 @@ class WebLogin:
         """
         self.end()
         if may_be_unencrypted is None:
-            return WebLogin(self._site_check)
-        return WebLogin(replace(self._site_check, may_be_unencrypted=may_be_unencrypted))
+            return WebLogin(self._site_check, self._provider)
+        return WebLogin(replace(self._site_check, may_be_unencrypted=may_be_unencrypted), self._provider)
 
     def end(self) -> None:
         "After a success, or if the user gives up. No answer fits any more."
@@ -166,21 +171,26 @@ class WebLogin:
         if not is_signed or self._has_ended:
             raise WebAnswerError(WebAnswerProblem.OTHER_LOGIN)
         # A shortened answer can still be valid base64.
-        if not _TOKEN.fullmatch(token) or (private_token is not None and not _PRIVATE_TOKEN.fullmatch(private_token)):
+        if not TOKEN.fullmatch(token) or (private_token is not None and not _PRIVATE_TOKEN.fullmatch(private_token)):
             raise WebAnswerError(WebAnswerProblem.INCOMPLETE)
         return token, private_token
 
 
-def start_web_login(site_check: SiteCheck) -> WebLogin:
+def looks_like_an_answer(text: str) -> bool:
+    "Also if it is not complete. A text with something else around it is none."
+    return _BEGINNING_OF_AN_ANSWER.fullmatch(unquote(text.strip())) is not None
+
+
+def start_web_login(site_check: SiteCheck, provider: IdentityProvider | None = None) -> WebLogin:
     """
-    Asks nobody, check_site() has done that.
-    @raise NoWebServiceError: The Moodle hides its settings, so nobody knows how it logs in.
+    Asks nobody, check_site() has done that. If the Moodle hides its settings, the login can still work.
+    @param provider: Its page opens in place of the login page. One of `site_check.providers`
     """
     if not isinstance(site_check, SiteCheck):
         raise ValueError('site_check must be a SiteCheck')
-    if not site_check.are_ways_known:
-        raise NoWebServiceError()
-    return WebLogin(site_check)
+    if provider is not None and provider not in site_check.providers:
+        raise ValueError('provider must be one of the Moodle')
+    return WebLogin(site_check, provider)
 
 
 def log_in_with_web_answer(session: Session, web_login: WebLogin, answer: str) -> None:
@@ -188,10 +198,15 @@ def log_in_with_web_answer(session: Session, web_login: WebLogin, answer: str) -
     @param answer: The address of the link on the last page, for example moodlemobile://token=...
     @raise WebAnswerError: Nothing is saved.
     """
+    save_checked_login(session, check_web_answer(session, web_login, answer))
+    web_login.end()
+
+
+def check_web_answer(session: Session, web_login: WebLogin, answer: str) -> CheckedLogin:
+    "Saves nothing, and the same answer can be checked again until the caller ends the login."
     if not isinstance(web_login, WebLogin):
         raise ValueError('web_login must be a WebLogin')
     if not isinstance(answer, str):
         raise ValueError('answer must be a text')
     token, private_token = web_login.read_answer(answer)
-    save_login(session, web_login.site, token, private_token)
-    web_login.end()
+    return check_token(session, web_login.site, token, private_token)

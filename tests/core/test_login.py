@@ -10,6 +10,8 @@ import requests
 from moodle_dl.core.login import (
     OldCookiesError,
     RefusedTokenError,
+    check_token,
+    is_of_another_account,
     log_in_with_password,
     log_out,
     save_checked_login,
@@ -18,7 +20,7 @@ from moodle_dl.core.login import (
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import parse_address
 from moodle_dl.moodle.cookie_handler import CookieHandler
-from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.moodle.core_handler import Account, CoreHandler
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from tests.conftest import load_configured, make_opts, write_config
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, moodle_error
@@ -238,7 +240,7 @@ def test_another_spelling_of_the_address_is_the_same_account(session, fake_moodl
     session.config.save_login(site, TOKEN, None, 7, VERSION)
     content = HEADER + cookie('uni.example') + cookie('www.uni.example')
     cookies.write_text(content, encoding='utf-8')
-    monkeypatch.setattr(CoreHandler, 'fetch_userid_and_version', lambda _: (7, VERSION))
+    monkeypatch.setattr(CoreHandler, 'fetch_account', lambda _: Account(7, VERSION))
 
     save_login(session, parse_address('https://uni.example/'), OTHER_TOKEN)
 
@@ -533,3 +535,27 @@ def test_a_password_login_saves_the_account(session, workdir):
     log_in_with_password(session, session.config.get_moodle_URL(), 'student', 'correct horse')
 
     assert (saved(workdir)['userid'], saved(workdir)['version']) == (7, VERSION)
+
+
+ACCOUNTS = {
+    'the same': ({'userid': 7}, False),
+    'somebody else': ({'userid': 9}, True),
+    'another moodle': ({'userid': 7, 'moodle_domain': 'other.example'}, True),
+    'not known': ({}, False),
+}
+
+
+@pytest.mark.parametrize(('saved', 'is_another'), ACCOUNTS.values(), ids=ACCOUNTS)
+def test_another_account_is_recognised_before_anything_is_saved(session, fake_moodle, saved, is_another):
+    site = session.config.get_moodle_URL()
+    session.config.remove_property('userid')
+    for key, value in saved.items():
+        session.config.set_property(key, value)
+
+    session.config.set_property('token', OTHER_TOKEN)
+
+    login = check_token(session, site, TOKEN)
+
+    assert is_of_another_account(session, login) is is_another
+    assert login.full_name == 'Robin Example'
+    assert session.config.get_token() == OTHER_TOKEN

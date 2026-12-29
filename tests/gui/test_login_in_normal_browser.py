@@ -1,7 +1,5 @@
 """The login with the browser of the system: its steps in the window, and what happens to the link that is pasted."""
 
-import logging
-
 import pytest
 
 pytest.importorskip('PySide6')
@@ -10,16 +8,22 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QLabel, QPushButton  # noqa: E402
 
-from moodle_dl.config import ConfigHelper  # noqa: E402
-from moodle_dl.gui import workers  # noqa: E402
+from moodle_dl.core.login_ways import LoginWay  # noqa: E402
+from moodle_dl.gui import login_workers  # noqa: E402
 from moodle_dl.gui.browser_check import BrowserFault  # noqa: E402
-from moodle_dl.gui.pages import login_in_built_in_browser, login_in_normal_browser  # noqa: E402
-from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
+from moodle_dl.gui.pages import login_in_normal_browser  # noqa: E402
 from moodle_dl.gui.widgets.info import InfoButton  # noqa: E402
-from tests.conftest import make_opts  # noqa: E402
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN  # noqa: E402
-from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
-from tests.gui.helpers import WAIT_MS, accept_http, answer_for, pieces_in, shot  # noqa: E402
+from tests.gui.helpers import (  # noqa: E402
+    WAIT_MS,
+    answer_for,
+    choose_way,
+    open_built_in_browser,
+    open_ways,
+    pieces_in,
+    shot,
+    wait_for_the_login,
+)
 from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -36,27 +40,16 @@ def opened_addresses(monkeypatch):
 
 
 @pytest.fixture
-def page(qtbot, workdir, fake_moodle, caplog, monkeypatch, opened_addresses):
-    # caplog shows the lines before the registered secrets are replaced.
-    caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(login_in_built_in_browser, 'WebLoginView', FakeWebLoginView)
-    opts = make_opts(workdir)
-    new_page = LoginPage(ConfigHelper(opts), opts)
-    qtbot.addWidget(new_page)
-    new_page.resize(800, 600)
-    new_page.show()
-    new_page.activateWindow()
-    new_page.url_input.setText(fake_moodle.base_url)
-    accept_http(new_page)
-    new_page.login_methods['sso'].radio.click()
-    yield new_page
+def page(login_page, opened_addresses):
+    yield login_page
     QGuiApplication.clipboard().clear()
 
 
 @pytest.fixture
-def open_steps(page, qtbot):
-    def open_them(button=None):
-        (button or page.normal_browser_btn).click()
+def open_steps(page, qtbot, fake_moodle):
+    def open_them(way=LoginWay.NORMAL_BROWSER):
+        open_ways(page, qtbot, fake_moodle.base_url)
+        choose_way(page, way)
         qtbot.waitUntil(lambda: page.normal_browser is not None and not page._workers.is_running, timeout=WAIT_MS)
         return page.normal_browser
 
@@ -70,7 +63,7 @@ def titles_of_steps(steps) -> list[str]:
 def enter(steps, page, qtbot, link: str) -> None:
     steps.link_input.setText(link)
     steps.login_btn.click()
-    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+    wait_for_the_login(page, qtbot)
 
 
 @pytest.mark.parametrize('type_of_login', TYPES)
@@ -117,8 +110,7 @@ def test_without_a_link_the_window_leads_to_user_name_and_password(page, open_st
     steps.password_btn.click()
 
     assert page.normal_browser is None
-    assert page.login_methods['normal'].radio.isChecked()
-    assert page.window().focusWidget() is page.username_input
+    assert page.window().focusWidget() is page.ways_step.username_input
 
 
 @pytest.mark.parametrize('font', ['normal', 'large'])
@@ -247,7 +239,7 @@ def test_opening_the_page_twice_does_not_make_the_first_link_worthless(page, ope
 
 def test_enter_twice_is_one_login(page, open_steps, qtbot, monkeypatch):
     saved = []
-    monkeypatch.setattr('moodle_dl.core.web_login.save_login', lambda *_: saved.append(1))
+    monkeypatch.setattr('moodle_dl.gui.login_workers.save_checked_login', lambda *_: saved.append(1))
     steps = open_steps()
     steps.link_input.setText(answer_for(steps.web_login))
 
@@ -271,13 +263,13 @@ def test_a_failed_save_keeps_the_link(page, open_steps, qtbot, monkeypatch):
     def fail(*_):
         raise OSError('disk full')
 
-    monkeypatch.setattr('moodle_dl.core.web_login.save_login', fail)
+    monkeypatch.setattr('moodle_dl.gui.login_workers.save_checked_login', fail)
     steps = open_steps()
     link = answer_for(steps.web_login)
 
     enter(steps, page, qtbot, link)
 
-    assert steps.status.text().startswith('The login did not work: ')
+    assert steps.status.text().startswith('This could not be saved.')
     assert steps.link_input.text() == link
     assert page.window().focusWidget() is steps.login_btn
 
@@ -321,8 +313,7 @@ def test_escape_closes_the_explanation_before_it_leaves(page, open_steps, qtbot)
 
     assert after_the_first == (False, True)
     assert page.normal_browser is None
-    assert page.url_input.text() != ''
-    assert page.window().focusWidget() is page.normal_browser_btn
+    assert page.window().focusWidget() is page.ways_step.button_of(LoginWay.NORMAL_BROWSER)
 
 
 FAULTS = {
@@ -337,9 +328,9 @@ def test_without_the_built_in_browser_the_click_leads_to_the_normal_one(page, op
     async def find_fault():
         return fault
 
-    monkeypatch.setattr(workers, 'find_browser_fault', find_fault)
+    monkeypatch.setattr(login_workers, 'find_browser_fault', find_fault)
 
-    steps = open_steps(page.sso_open_btn)
+    steps = open_steps(LoginWay.LOGIN_PAGE)
 
     assert message in steps.reason.text()
     assert steps.reason.isVisible()
@@ -350,16 +341,15 @@ def test_the_normal_browser_needs_no_check_of_the_built_in_one(page, open_steps,
     async def must_not_run():
         raise AssertionError
 
-    monkeypatch.setattr(workers, 'find_browser_fault', must_not_run)
+    monkeypatch.setattr(login_workers, 'find_browser_fault', must_not_run)
 
     assert not open_steps().reason.isVisible()
 
 
 @pytest.mark.parametrize('has_stopped', [False, True])
-def test_the_built_in_browser_leads_to_the_normal_one(page, open_steps, qtbot, fake_moodle, has_stopped):
-    page.sso_open_btn.click()
-    qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
-    view = page.built_in_browser.web_view
+def test_the_built_in_browser_leads_to_the_normal_one(page, qtbot, fake_moodle, has_stopped):
+    open_ways(page, qtbot, fake_moodle.base_url)
+    view = open_built_in_browser(page, qtbot)
     requests_before = len(fake_moodle.requests)
 
     if has_stopped:
@@ -373,7 +363,6 @@ def test_the_built_in_browser_leads_to_the_normal_one(page, open_steps, qtbot, f
     assert steps.reason.isVisible() is has_stopped
     assert steps.web_login.start_address != view.web_login.start_address
     assert len(fake_moodle.requests) == requests_before
-    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
     with qtbot.waitSignal(page.login_successful, timeout=WAIT_MS):
         enter(steps, page, qtbot, answer_for(steps.web_login))
 
@@ -390,10 +379,10 @@ def test_german_steps_fit_into_a_small_window(
     async def find_fault():
         return BrowserFault.TOO_SLOW if type_of_login == 1 else BrowserFault.DOES_NOT_START
 
-    monkeypatch.setattr(workers, 'find_browser_fault', find_fault)
+    monkeypatch.setattr(login_workers, 'find_browser_fault', find_fault)
     fake_moodle.web_login.type_of_login = type_of_login
     name = f'normal-browser-{type_of_login}-{font}'
-    steps = open_steps(page.sso_open_btn)
+    steps = open_steps(LoginWay.LOGIN_PAGE)
     shot(page, name)
     problems = cut_off_texts(steps) + pages_that_scroll_sideways(steps)
     steps.findChild(InfoButton).click()
@@ -410,14 +399,13 @@ def test_german_steps_fit_into_a_small_window(
 
 @pytest.mark.parametrize('font', ['normal', 'large'])
 @pytest.mark.parametrize('signal', ['page_shown', 'google_shown', 'login_not_offered', 'only_password_can_help'])
-def test_german_buttons_and_messages_above_the_built_in_browser_fit(request, german, qtbot, font, signal):
+def test_german_buttons_and_messages_above_the_built_in_browser_fit(request, german, qtbot, fake_moodle, font, signal):
     if font == 'large':
         request.getfixturevalue('large_font')
     page = request.getfixturevalue('page')
-    page.sso_open_btn.click()
-    qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
+    open_ways(page, qtbot, fake_moodle.base_url)
 
-    getattr(page.built_in_browser.web_view, signal).emit()
+    getattr(open_built_in_browser(page, qtbot), signal).emit()
 
     shot(page, f'built-in-browser-{signal}-{font}')
     assert cut_off_texts(page.built_in_browser) == []
@@ -426,3 +414,88 @@ def test_german_buttons_and_messages_above_the_built_in_browser_fit(request, ger
         for button in page.built_in_browser.findChildren(QPushButton)
         if button.isVisible()
     )
+
+
+# --- The link is taken from the clipboard ---
+
+
+def test_the_button_takes_the_link_from_the_clipboard_and_logs_in_once(page, open_steps, qtbot):
+    steps = open_steps()
+    link = answer_for(steps.web_login)
+    entered = []
+    steps.link_entered.connect(entered.append)
+    steps.link_input.setText('  ')
+    QGuiApplication.clipboard().setText(f' {link}\n')
+
+    with qtbot.waitSignal(page.login_successful, timeout=WAIT_MS):
+        qtbot.keyClick(steps.link_input, Qt.Key.Key_Return)
+        shown = steps.link_input.text()
+        qtbot.keyClick(steps.link_input, Qt.Key.Key_Return)
+
+    assert shown == link
+    assert entered == [link]
+    assert page.config.get_token() == TOKEN
+
+
+@pytest.mark.parametrize(
+    'copied', [PRIVATE_TOKEN, 'my secret password', 'https://moodle.invalid/my/', f'Look: moodlemobile://token={TOKEN}']
+)
+def test_nothing_else_is_taken_from_the_clipboard(open_steps, caplog, copied):
+    steps = open_steps()
+    QGuiApplication.clipboard().setText(copied)
+
+    steps.login_btn.click()
+
+    assert steps.status.text() == 'Paste the copied link first.'
+    assert steps.link_input.text() == ''
+    assert QGuiApplication.clipboard().text() == copied
+    assert copied not in caplog.text
+
+
+def test_a_filled_field_wins_over_the_clipboard(page, open_steps, qtbot):
+    steps = open_steps()
+    QGuiApplication.clipboard().setText(answer_for(steps.web_login))
+
+    enter(steps, page, qtbot, NO_LINK[0])
+
+    assert steps.link_input.text() == NO_LINK[0]
+    assert steps.status.text().startswith(NO_LINK[1])
+
+
+# --- The page to log out ---
+
+
+LOGOUT_BUTTONS = {'open_logout_page': 'status', 'open_logout_page_without_a_link': '_support_message'}
+
+
+@pytest.mark.parametrize('folder', ['', '/moodle'])
+@pytest.mark.parametrize(('type_of_login', 'places'), [(1, 2), (2, 0)])
+def test_only_a_moodle_that_shows_an_error_first_offers_its_page_to_log_out(
+    open_steps, fake_moodle, opened_addresses, type_of_login, places, folder
+):
+    fake_moodle.web_login.type_of_login = type_of_login
+    fake_moodle.web_login.folder = folder
+    steps = open_steps()
+
+    for name in LOGOUT_BUTTONS:
+        for logout_btn in steps.findChildren(QPushButton, name):
+            logout_btn.click()
+
+    assert opened_addresses == [f'{fake_moodle.web_login.wwwroot}/login/logout.php'] * places
+
+
+@pytest.mark.parametrize(('name', 'message'), LOGOUT_BUTTONS.items())
+def test_without_a_browser_the_user_is_told_to_log_out(
+    messages_are_followed_long, page, open_steps, qtbot, monkeypatch, name, message
+):
+    monkeypatch.setattr(login_in_normal_browser, 'open_link', lambda _address: False)
+    steps = open_steps()
+    logout_btn = steps.findChild(QPushButton, name)
+
+    logout_btn.click()
+
+    shown = getattr(steps, message)
+    assert shown.text().startswith('Your browser did not open. Open your Moodle there yourself, log out')
+    assert shown.level == 'error'
+    assert page.window().focusWidget() is logout_btn
+    qtbot.waitUntil(lambda: is_in_sight(shown), timeout=WAIT_MS)

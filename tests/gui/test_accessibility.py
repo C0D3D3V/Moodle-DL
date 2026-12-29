@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
+from moodle_dl.core.login_ways import LoginWay  # noqa: E402
+from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind  # noqa: E402
 from moodle_dl.gui.accessibility import show_full_text  # noqa: E402
 from moodle_dl.gui.dialogs.confirm import tell  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
@@ -33,7 +35,16 @@ from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
 from moodle_dl.gui.theme import SPACE_SMALL, icon_size, scaled_font  # noqa: E402
 from moodle_dl.gui.widgets.file_table import _MARGIN  # noqa: E402
 from moodle_dl.gui.widgets.row_keys import RowKeys  # noqa: E402
-from tests.gui.helpers import WAIT_MS, accept_http, let_qt_finish, open_every_page, shot  # noqa: E402
+from tests.gui.helpers import (  # noqa: E402
+    WAIT_MS,
+    choose_way,
+    enter_password,
+    let_qt_finish,
+    open_every_page,
+    open_ways,
+    shot,
+    wait_for_the_login,
+)
 from tests.gui.layout_checks import cut_off_texts, description, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -194,30 +205,62 @@ def problems_of(top: QWidget) -> list[str]:
     return controls_without_a_name(top) + too_small_targets(top) + without_object_name
 
 
-@pytest.mark.parametrize(
-    ('method', 'fields'),
-    [
-        ('normal', ['username', 'password', 'log_in']),
-        ('sso', ['open_login_page', 'open_normal_browser']),
-        ('token', ['token', 'private_token', 'save_token']),
-    ],
-)
-def test_login_works_with_keyboard_and_screen_reader(window, qtbot, method, fields):
-    main_window = window()
-    page = main_window.login_page
-    page.login_methods[method].radio.click()
+def ask_about_http(page, _qtbot, _site):
+    page.address_step.show_failure(SiteCheckError(SiteCheckKind.ONLY_HTTP))
+    return page.address_step.url_input
 
-    assert problems_of(page) == []
-    expected = ['moodle_address', f'login_method_{method}', *fields]
-    assert tab_order(main_window, page.url_input, qtbot) == expected
-    assert backwards(main_window, page.url_input, qtbot) == expected
-    assert page.login_methods[method].radio.accessibleDescription().startswith('How do you log in to Moodle?')
+
+def show_all_ways(page, qtbot, site):
+    open_ways(page, qtbot, site.base_url)
+    page.ways_step.others_btn.click()
+    return page.ways_step.other_address_btn
+
+
+def open_token_login(page, qtbot, site):
+    open_ways(page, qtbot, site.base_url)
+    choose_way(page, LoginWay.TOKEN)
+    return page.token_login.back_btn
+
+
+@pytest.mark.parametrize(
+    ('open_step', 'expected'),
+    [
+        (ask_about_http, ['moodle_address', 'continue', 'continue_without_encryption', 'info_moodle_address']),
+        (
+            show_all_ways,
+            [
+                'other_address',
+                'username',
+                'password',
+                'log_in',
+                'other_ways',
+                'other_way_login_page',
+                'other_way_normal_browser',
+                'other_way_token',
+            ],
+        ),
+        (open_token_login, ['back', 'token', 'private_token', 'log_in_with_token']),
+    ],
+    ids=['address', 'ways', 'token'],
+)
+def test_login_works_with_keyboard_and_screen_reader(window, qtbot, fake_moodle, open_step, expected):
+    main_window = window()
+
+    first = open_step(main_window.login_page, qtbot, fake_moodle)
+
+    assert problems_of(main_window.login_page) == []
+    assert tab_order(main_window, first, qtbot) == expected
+    assert backwards(main_window, first, qtbot) == expected
 
 
 @pytest.mark.parametrize(
     ('type_of_login', 'first_step', 'without_a_link'),
     [
-        (1, ['open_moodle', 'copy_address_of_moodle'], ['use_password', 'copy_text_for_support']),
+        (
+            1,
+            ['open_moodle', 'copy_address_of_moodle'],
+            ['open_logout_page_without_a_link', 'use_password', 'copy_text_for_support'],
+        ),
         (2, [], []),
     ],
 )
@@ -227,11 +270,8 @@ def test_the_steps_of_the_normal_browser_work_with_keyboard_and_screen_reader(
     fake_moodle.web_login.type_of_login = type_of_login
     main_window = window()
     page = main_window.login_page
-    page.url_input.setText(fake_moodle.base_url)
-    accept_http(page)
-    page.login_methods['sso'].radio.click()
-    page.normal_browser_btn.click()
-    qtbot.waitUntil(lambda: page.normal_browser is not None, timeout=WAIT_MS)
+    open_ways(page, qtbot, fake_moodle.base_url)
+    choose_way(page, LoginWay.NORMAL_BROWSER)
     steps = page.normal_browser
 
     assert problems_of(steps) == []
@@ -240,6 +280,7 @@ def test_the_steps_of_the_normal_browser_work_with_keyboard_and_screen_reader(
         *first_step,
         'open_login_page_outside',
         'copy_address_of_login_page',
+        *(['open_logout_page'] if type_of_login == 1 else []),
         'info_copied_link_help',
         'copied_link',
         'paste_link',
@@ -409,7 +450,7 @@ def test_announcement_reaches_qt(window, monkeypatch):
     monkeypatch.setattr(QAccessible, 'isActive', lambda: True)
     monkeypatch.setattr(QAccessible, 'updateAccessibility', events.append)
 
-    main_window.login_page.login_btn.click()
+    main_window.login_page.address_step.continue_btn.click()
 
     (event,) = events
     if event.type() == QAccessible.Event.Alert:
@@ -421,21 +462,23 @@ def test_announcement_reaches_qt(window, monkeypatch):
 
 @pytest.mark.parametrize('size', [(640, 460), (800, 600)], ids=str)
 def test_after_a_failed_login_the_field_the_button_and_the_reason_are_in_sight(
-    german, messages_are_followed_long, window, qtbot, size
+    german, messages_are_followed_long, window, qtbot, fake_moodle, size
 ):
     main_window = window()
     main_window.resize(*size)
     page = main_window.login_page
-    page.login_methods['normal'].radio.click()
+    open_ways(page, qtbot, fake_moodle.base_url)
+    step = page.ways_step
 
-    page._on_login_rejected()
+    enter_password(page, 'student', 'wrong')
+    wait_for_the_login(page, qtbot)
 
     def is_whole(widget):
         return widget.visibleRegion().boundingRect().size() == widget.size()
 
-    qtbot.waitUntil(lambda: is_whole(page.password_input), timeout=WAIT_MS)
-    qtbot.waitUntil(lambda: is_whole(page.login_btn), timeout=WAIT_MS)
-    qtbot.waitUntil(lambda: is_whole(page.normal_status), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: is_whole(step.password_input), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: is_whole(step.login_btn), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: is_whole(step.password_message), timeout=WAIT_MS)
     shot(main_window, f'login-error-german-{size[0]}')
 
 

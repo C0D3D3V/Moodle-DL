@@ -132,6 +132,7 @@ class MainWindow(QMainWindow):
 
         # Wire signals
         self.login_page.login_successful.connect(self._on_login_success)
+        self.login_page.back_to_files_wanted.connect(self._on_back_to_files)
         self.login_page.login_failed.connect(lambda error: logging.error('Login failed: %s', error))
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
@@ -209,8 +210,30 @@ class MainWindow(QMainWindow):
             self.config.load()
         except ConfigHelper.NoConfigError:
             pass
+        if self.login_page.is_login_again and not self.login_page.has_account_changed:
+            self._set_logged_in(True)
+            self._show_page(self.PAGE_DOWNLOAD)
+            self.download_page.scan_after_login()
+            return
+        if self.login_page.is_login_again:
+            self._forget_account()
         self._set_logged_in(True)
         self._navigate(self.PAGE_CONFIG)
+
+    def _forget_account(self) -> None:
+        self.download_page.log_out()
+        self.config_page.forget_courses()
+
+    def ask_for_new_login(self) -> None:
+        "The saved login has expired. It stays until the new one is saved, and the pages keep what they show."
+        self._set_logged_in(False)
+        self._navigate(self.PAGE_LOGIN)
+        self.login_page.log_in_again()
+
+    def _on_back_to_files(self) -> None:
+        "Without a scan, which would only fail again and replace the list."
+        self._set_logged_in(True)
+        self._show_page(self.PAGE_DOWNLOAD)
 
     def _set_logged_in(self, is_logged_in: bool) -> None:
         "Without a login there is only the login page."
@@ -225,10 +248,12 @@ class MainWindow(QMainWindow):
     def _are_actions_usable(self) -> bool:
         return self._logged_in
 
-    def _navigate(self, page_index: int) -> None:
+    def _show_page(self, page_index: int) -> None:
         self.stack.setCurrentIndex(page_index)
         self.navigation.show_current(self._page_actions.get(page_index))
 
+    def _navigate(self, page_index: int) -> None:
+        self._show_page(page_index)
         if page_index == self.PAGE_CONFIG:
             self.config_page.on_show()
         elif page_index == self.PAGE_DOWNLOAD:

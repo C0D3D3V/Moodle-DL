@@ -165,7 +165,12 @@ def test_kind_of_a_failed_run(error, kind):
     ('error', 'kind'),
     [
         (RequestRejectedError('any text', 'invalidlogin'), LoginFailureKind.WRONG_PASSWORD),
-        (RequestRejectedError('any text', 'enablewsdescription'), LoginFailureKind.OTHER),
+        (RequestRejectedError('any text', 'usernotconfirmed'), LoginFailureKind.NOT_CONFIRMED),
+        (RequestRejectedError('any text', 'passwordisexpired'), LoginFailureKind.PASSWORD_TO_CHANGE),
+        (RequestRejectedError('any text', 'cannotcreatetoken'), LoginFailureKind.ACCOUNT_REFUSED),
+        (RequestRejectedError('any text', 'enablewsdescription'), LoginFailureKind.APP_ACCESS),
+        (RequestRejectedError('any text', 'sitemaintenance'), LoginFailureKind.MOODLE_PROBLEM),
+        (RequestRejectedError('any text', ['x']), LoginFailureKind.OTHER),
         (BadStatusError(403, 'http://moodle.invalid'), LoginFailureKind.APP_ACCESS),
         (NoWebServiceError(), LoginFailureKind.APP_ACCESS),
         (BadStatusError(429, 'http://moodle.invalid'), LoginFailureKind.MOODLE_PROBLEM),
@@ -173,7 +178,7 @@ def test_kind_of_a_failed_run(error, kind):
         (BadStatusError(503, 'http://moodle.invalid'), LoginFailureKind.MOODLE_PROBLEM),
         (ConnectionError('any text'), LoginFailureKind.CONNECTION),
         (RuntimeError('any text'), LoginFailureKind.OTHER),
-        (PermissionError(errno.EACCES, 'any text'), LoginFailureKind.OTHER),
+        (PermissionError(errno.EACCES, 'any text'), LoginFailureKind.NOT_SAVED),
     ],
 )
 def test_kind_of_a_failed_login(error, kind):

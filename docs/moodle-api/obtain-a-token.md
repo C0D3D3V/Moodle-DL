@@ -32,7 +32,7 @@ the typed host once over http, without following what it answers. If the typed h
 
 - **Real address:** `httpswwwroot`. A Moodle that is called by another name answers `redirecterrordetected`, and only its web pages lead to the real one.
 - **Apps are switched off:** `enablewebservices` or `enablemobilewebservice` is 0. **Maintenance:** `maintenanceenabled`, or the status 503 for every page if it was started on the server.
-- **Blocked settings:** `webservice/rest/server.php` without a token answers `invalidtoken`, if the web service is there. Then user name and password and a token still work.
+- **Blocked settings:** `webservice/rest/server.php` without a token answers `invalidtoken`, if the web service is there. Then nobody knows the ways of this Moodle, and Moodle-DL lets the user try user name and password, the login page and a token.
 - **Whose token:** `core_webservice_get_site_info` gives `userid` and `version`. It logs no view.
 
 ### Get a token on a web page (SSO)

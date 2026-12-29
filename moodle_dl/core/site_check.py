@@ -4,7 +4,9 @@ sent is a password for the web server itself, if the address has one, and only t
 Ported from the Moodle app 5.3.0: src/core/services/sites.ts, checkSite() and checkSiteWithProtocol().
 """
 
+import base64
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Any
@@ -50,6 +52,9 @@ _SCHEME = re.compile(r'[a-z][a-z0-9+.-]*://', re.IGNORECASE)
 # Redirects count too.
 MOST_REQUESTS = 6
 _MOST_FOLDERS = 3
+# Of a Moodle that names another one, which names another one and so on
+_MOST_ADDRESSES = 3
+_TOKEN_ALONE = re.compile('[A-Za-z0-9]{32}|[A-Za-z0-9]{64}')
 # Pages of a Moodle that a student can see are in one of these folders, or in a script beside them.
 _FOLDERS_OF_MOODLE = frozenset(
     'admin auth availability badges blocks blog cache calendar cohort comment competency contentbank course enrol'
@@ -86,6 +91,8 @@ class SiteCheck:
 
 class SiteCheckKind(Enum):
     NOT_AN_ADDRESS = auto()
+    # A token, or an address with one
+    KEY_TO_AN_ACCOUNT = auto()
     NOT_REACHABLE = auto()
     CERTIFICATE = auto()
     NO_MOODLE = auto()
@@ -100,6 +107,10 @@ class SiteCheckKind(Enum):
 class SiteCheckError(Exception):
     _TEXTS = {
         SiteCheckKind.NOT_AN_ADDRESS: 'This is not an address of a Moodle. Copy it from your browser.',
+        SiteCheckKind.KEY_TO_AN_ACCOUNT: (
+            'This is a key to your account and not an address. Show it to nobody. Enter the address of your Moodle'
+            ' here.'
+        ),
         SiteCheckKind.NOT_REACHABLE: 'Nothing answers at this address. Check the address and your internet connection.',
         SiteCheckKind.CERTIFICATE: 'The connection to this Moodle is not safe: its certificate is not valid.',
         SiteCheckKind.NO_MOODLE: 'A website answers at this address, but it is not a Moodle that allows apps.',
@@ -130,10 +141,12 @@ class SiteCheckError(Exception):
 
 
 def parse_address(address: str) -> MoodleURL:
-    "@raise SiteCheckError: NOT_AN_ADDRESS. The error does not repeat it, because it can be a token."
+    "@raise SiteCheckError: NOT_AN_ADDRESS or KEY_TO_AN_ACCOUNT. Without the text, which can be a token."
     if not isinstance(address, str):
         raise ValueError('address must be a text')
     address = address.strip()
+    if _opens_an_account(address):
+        raise SiteCheckError(SiteCheckKind.KEY_TO_AN_ACCOUNT)
     try:
         site = MoodleService.parse_moodle_url(address if _SCHEME.match(address) else f'https://{address}')
     except ValueError:
@@ -143,17 +156,65 @@ def parse_address(address: str) -> MoodleURL:
     return site
 
 
-def check_site(session: Session, address: str, *, allow_http: bool = False) -> SiteCheck:
+def name_host(address: str) -> str:
+    "In ASCII, so that letters that only look alike can be seen, and with a special port. Raises like parse_address()."
+    return host_and_port(parse_address(address))
+
+
+def _opens_an_account(text: str) -> bool:
+    if 'token=' in text.lower() or _TOKEN_ALONE.fullmatch(text):
+        return True
+    try:
+        # The answer of a login without its beginning
+        return b':::' in base64.b64decode(text, validate=True)
+    except ValueError:
+        return False
+
+
+class CheckStoppedError(Exception):
+    "The user does not wait for the result any more."
+
+
+@dataclass(frozen=True)
+class FoundMoodle:
+    site_check: SiteCheck
+    # The user typed the address of another host, and has to see the real one before anything secret is sent.
+    is_at_another_address: bool
+
+
+def find_moodle(
+    session: Session, address: str, *, allow_http: bool = False, has_to_stop: Callable[[], bool] = lambda: False
+) -> FoundMoodle:
+    """
+    Like check_site(), and also asks the other address that a Moodle names. `allow_http` counts for both.
+    @raise SiteCheckError: Never OTHER_ADDRESS
+    @raise CheckStoppedError: At the next request after `has_to_stop` has become true
+    """
+    is_at_another_address = False
+    for _ in range(_MOST_ADDRESSES):
+        try:
+            site_check = check_site(session, address, allow_http=allow_http, has_to_stop=has_to_stop)
+            return FoundMoodle(site_check, is_at_another_address)
+        except SiteCheckError as error:
+            if error.kind is not SiteCheckKind.OTHER_ADDRESS:
+                raise
+            address, is_at_another_address = error.address, True
+    raise SiteCheckError(SiteCheckKind.NO_MOODLE)
+
+
+def check_site(
+    session: Session, address: str, *, allow_http: bool = False, has_to_stop: Callable[[], bool] = lambda: False
+) -> SiteCheck:
     """
     Sends at most MOST_REQUESTS requests. Without `allow_http`, only one of them has no encryption. It asks the typed
     host for the public settings, after https did not lead to a Moodle, and never after a bad certificate.
     @param address: As the user typed it: also without a scheme, and of any page of the Moodle
     @param allow_http: The user accepts a connection without encryption to this address.
     @raise SiteCheckError: See SiteCheckKind
+    @raise CheckStoppedError: At the next request after `has_to_stop` has become true
     """
     typed = parse_address(address)
-    search = _Search(session, typed, allow_http)
-    return _read_answer(search.find(), typed, allow_http)
+    return _read_answer(_Search(session, typed, allow_http, has_to_stop).find(), typed, allow_http)
 
 
 @dataclass(frozen=True)
@@ -187,8 +248,9 @@ class _Result:
 
 
 class _Search:
-    def __init__(self, session: Session, typed: MoodleURL, allow_http: bool):
+    def __init__(self, session: Session, typed: MoodleURL, allow_http: bool, has_to_stop: Callable[[], bool]):
         self._session = session
+        self._has_to_stop = has_to_stop
         self._typed = typed
         self._allow_http = allow_http
         self._requests_left = MOST_REQUESTS
@@ -361,6 +423,8 @@ class _Search:
         return None
 
     def _new_client(self, site: MoodleURL) -> RequestHelper:
+        if self._has_to_stop():
+            raise CheckStoppedError
         client = RequestHelper(self._session.config, self._session.opts, site, None)
         client.may_be_unencrypted = self._allow_http
         return client

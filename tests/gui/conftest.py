@@ -61,6 +61,27 @@ def window(qtbot, workdir):
 
 
 @pytest.fixture
+def login_page(qtbot, workdir, monkeypatch, caplog):
+    "Without a login before, in a small window, and with a browser that shows nothing."
+    from moodle_dl.config import ConfigHelper
+    from moodle_dl.gui.pages import login_in_built_in_browser
+    from moodle_dl.gui.pages.login_page import LoginPage
+    from tests.gui.fake_browser import FakeWebLoginView
+
+    # caplog shows the lines before the registered secrets are replaced.
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(login_in_built_in_browser, 'WebLoginView', FakeWebLoginView)
+    opts = make_opts(workdir)
+    page = LoginPage(ConfigHelper(opts), opts)
+    qtbot.addWidget(page)
+    page.resize(800, 600)
+    page.show()
+    with qtbot.waitActive(page, timeout=WAIT_MS):
+        page.activateWindow()
+    return page
+
+
+@pytest.fixture
 def root_log_level():
     "Returns a function that reads the level, and restores what saving the settings changes."
     loggers = [logging.getLogger(name) for name in (None, 'requests', 'urllib3', 'asyncio')]

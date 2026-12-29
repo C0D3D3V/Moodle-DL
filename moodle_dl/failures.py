@@ -37,6 +37,7 @@ from moodle_dl.moodle.request_helper import (
     RequestHelper,
     RequestRejectedError,
     RetryableRequestError,
+    UnencryptedMoodleError,
 )
 from moodle_dl.version import __version__
 
@@ -79,12 +80,41 @@ class DownloadFailureKind(Enum):
 class LoginFailureKind(Enum):
     # The user name or the password is wrong.
     WRONG_PASSWORD = auto()
+    # The user has not opened the link in the first mail of the Moodle yet.
+    NOT_CONFIRMED = auto()
+    # The Moodle wants a new password first, which only its web pages can take.
+    PASSWORD_TO_CHANGE = auto()
+    # The Moodle lets apps in, but not this account.
+    ACCOUNT_REFUSED = auto()
     CONNECTION = auto()
     # A server answered, but not as a Moodle that lets apps in.
     APP_ACCESS = auto()
     # It passes by itself.
     MOODLE_PROBLEM = auto()
+    REFUSED_TOKEN = auto()
+    # It would have gone on without encryption.
+    UNENCRYPTED = auto()
+    # The Moodle let the user in, but the files of the program can not be changed.
+    NOT_SAVED = auto()
     OTHER = auto()
+
+
+# Those of login/token.php and of the check for a new token in Moodle 4.5 and 5.3
+_KINDS_OF_REFUSED_LOGINS = {
+    'invalidlogin': LoginFailureKind.WRONG_PASSWORD,
+    'usernotconfirmed': LoginFailureKind.NOT_CONFIRMED,
+    'forcepasswordchangenotice': LoginFailureKind.PASSWORD_TO_CHANGE,
+    'passwordisexpired': LoginFailureKind.PASSWORD_TO_CHANGE,
+    'restoredaccountresetpassword': LoginFailureKind.PASSWORD_TO_CHANGE,
+    'cannotcreatetoken': LoginFailureKind.ACCOUNT_REFUSED,
+    'invalidiptoken': LoginFailureKind.ACCOUNT_REFUSED,
+    'missingrequiredcapability': LoginFailureKind.ACCOUNT_REFUSED,
+    'nocapabilitytousethisservice': LoginFailureKind.ACCOUNT_REFUSED,
+    'noguest': LoginFailureKind.ACCOUNT_REFUSED,
+    'usernotallowed': LoginFailureKind.ACCOUNT_REFUSED,
+    'enablewsdescription': LoginFailureKind.APP_ACCESS,
+    'servicenotavailable': LoginFailureKind.APP_ACCESS,
+}
 
 
 class RunFailureKind(Enum):
@@ -214,14 +244,26 @@ def is_fault_of_one_function(error: BaseException) -> bool:
     ) not in (kinds.LOGIN, kinds.BROWSER, kinds.MAINTENANCE)
 
 
+class RefusedTokenError(ValueError):
+    def __init__(self) -> None:
+        super().__init__('Moodle does not accept this token. It may have expired. Log in another way to get a new one.')
+
+
 def classify_failed_login(error: BaseException) -> LoginFailureKind:
     kinds = LoginFailureKind
+    if isinstance(error, RefusedTokenError):
+        return kinds.REFUSED_TOKEN
+    if isinstance(error, UnencryptedMoodleError):
+        return kinds.UNENCRYPTED
+    passes = classify_failed_run(error) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
     if isinstance(error, RequestRejectedError):
-        return kinds.WRONG_PASSWORD if error.error_code == 'invalidlogin' else kinds.OTHER
+        # It comes from the answer of a server, so it can have any type.
+        return kinds.MOODLE_PROBLEM if passes else _KINDS_OF_REFUSED_LOGINS.get(str(error.error_code), kinds.OTHER)
     if isinstance(error, (BadStatusError, NoWebServiceError)):
-        passes = classify_failed_run(error) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
         return kinds.MOODLE_PROBLEM if passes else kinds.APP_ACCESS
-    return kinds.CONNECTION if isinstance(error, ConnectionError) else kinds.OTHER
+    if isinstance(error, ConnectionError):
+        return kinds.CONNECTION
+    return kinds.NOT_SAVED if isinstance(error, OSError) else kinds.OTHER
 
 
 def _kind_of_run_with_status(status: int) -> RunFailureKind:
