@@ -29,6 +29,9 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | External programs | `tests/core/test_external_program.py` | the address stays one argument, the files end up in the target folder and overwrite nothing, a program always ends with its children |
 | Tools for videos | `tests/core/test_bundled_tools.py` | which ffmpeg and which JavaScript runtime wins, that none comes from the current folder, and that yt-dlp really uses them |
 | Running from a package | `tests/core/test_packaged_program.py` | other programs get no libraries of the package, the path of an AppImage |
+| Folder of the window | `tests/core/test_folder_choice.py`, `tests/gui/test_desktop_window.py` | what happens with each kind of chosen folder, nothing on the disk before "Continue", a lost folder is never created again, nothing of the first folder after switching |
+| One window for each folder | `tests/gui/test_one_window.py` | a second double click, also a fast one, calls the open window; a crash or a window that hangs; no run is held up |
+| Hint about ffmpeg | `tests/gui/test_ffmpeg_hint.py` | when it is shown, and that a wrong place can be forgotten without losing other options |
 | No console | `tests/cli/test_without_console.py`, `tests/gui/test_start_error.py` | a run without `sys.stdout` works and logs to its file, a failed start is logged and shown without secrets |
 | Shared connections | `tests/core/test_http_connections.py`, `tests/core/test_shared_connections.py` | a sync opens at most one connection for each slot and host, a dead kept connection costs no request, tokens and cookies stay with their site, all connections are closed after an error, a stop and two syncs at once |
 | Read only page requests | `tests/core/test_page_guard.py`, `tests/core/test_view_logging.py` | no request of a sync opens a Moodle page that logs a view, also not through a redirect; the opt in opens a page once |
@@ -169,7 +172,7 @@ the first one: cookies know hosts, but not ports.
 ## 4. GUI tests
 
 Use `qtbot` from pytest-qt. Create the window through the `window` fixture. Every GUI test has its own
-`QSettings` file (`tests/gui/conftest.py`); GUI code opens the settings only with `open_gui_settings()`. In the test,
+`QSettings` file, home folder and folder for locks (`tests/gui/isolation.py`); GUI code opens the settings only with `open_gui_settings()`. In the test,
 interact with real widgets (`qtbot.mouseClick`, `setText`), wait for workers with `qtbot.waitUntil`,
 and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>')` for each state; with
 `MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.

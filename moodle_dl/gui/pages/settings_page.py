@@ -8,7 +8,9 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns
+from moodle_dl.gui.widgets.folder_card import FolderCard
 from moodle_dl.gui.widgets.forms import (
+    LabelWithInfo,
     Section,
     WheelScrollsThePage,
     add_sections,
@@ -35,9 +37,11 @@ from moodle_dl.run_options import (
 
 class SettingsPage(QWidget):
     config_saved = Signal()
+    switch_folder_wanted = Signal()
 
-    def __init__(self, config: ConfigHelper, opts) -> None:
+    def __init__(self, config: ConfigHelper, opts, can_switch_folder: bool = False) -> None:
         super().__init__()
+        self._can_switch_folder = can_switch_folder
         self.config = config
         self.opts = opts
         self._loaded_max_file_size_mb = 0
@@ -99,6 +103,8 @@ class SettingsPage(QWidget):
 
     def _build_folders(self) -> Section:
         section = Section(self.tr('Folders'), 'folder')
+        if self._can_switch_folder:
+            section.content.addLayout(self._build_folder_of_moodle_dl())
         self.download_path_input = QLineEdit()
         self.download_path_input.setReadOnly(True)
         self.browse_dl_btn = button('browse_download_path', self.tr('Browse...'))
@@ -133,6 +139,24 @@ class SettingsPage(QWidget):
             option(self.cb_restricted_filenames, self.tr('Letters like umlauts are replaced by plain ones.'))
         )
         return section
+
+    def _build_folder_of_moodle_dl(self) -> QVBoxLayout:
+        layout = LabelWithInfo(
+            self.tr('Folder of Moodle-DL'),
+            'label',
+            'folder_of_moodle_dl',
+            self.tr(
+                'Each folder has its own login, courses and files. So a second folder is right for a second account.'
+                ' Switching moves nothing: your files stay where they are, and you can switch back at any time.'
+            ),
+        )
+        card = FolderCard()
+        card.show_folder(self.opts.path, self.tr('It opens at every start. Your settings and your login are here too.'))
+        self.switch_folder_btn = button('switch_folder', self.tr('Switch folder...'))
+        self.switch_folder_btn.clicked.connect(self.switch_folder_wanted)
+        card.add_button(self.switch_folder_btn)
+        layout.addWidget(card)
+        return layout
 
     def _build_speed(self) -> Section:
         section = Section(self.tr('Speed'), 'gauge')

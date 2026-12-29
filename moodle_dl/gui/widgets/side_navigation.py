@@ -67,6 +67,11 @@ class SideNavigation(QScrollArea):
             set_kind(entry, 'current' if is_current else '')
             entry.setAccessibleDescription(self.tr('This page is open') if is_current else '')
 
+    def focus_current(self) -> None:
+        for entry in self._entries.values():
+            if entry.property('kind') == 'current':
+                entry.setFocus()
+
     def show_names(self, are_shown: bool, width_of_the_window: int) -> None:
         "Without the names, the pages get more room. Tooltips and screen readers still have them."
         letters_width = _LETTERS_OF_A_WIDE_NAVIGATION * self.fontMetrics().averageCharWidth()
