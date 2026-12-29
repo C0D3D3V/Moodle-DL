@@ -70,7 +70,7 @@
   "states": [
    {"id": "course-options", "title": "Options of a course", "shows": "Folder name and sections of one course, one section is left out."},
    {"id": "missing-files", "title": "Missing files", "shows": "Files that are no longer in the folder, by course, one is ticked."},
-   {"id": "no-missing-files", "title": "No file is missing", "shows": "The same dialog without a missing file."},
+   {"id": "no-missing-files", "title": "Nothing to download again", "shows": "The same dialog without a file."},
    {"id": "download-again", "title": "Download again?", "shows": "The question before missing files are downloaded again."},
    {"id": "outdated-copies", "title": "Outdated copies", "shows": "Old versions of files, by course, one is ticked."},
    {"id": "delete-copies", "title": "Delete copies?", "shows": "The question before outdated copies are deleted."},

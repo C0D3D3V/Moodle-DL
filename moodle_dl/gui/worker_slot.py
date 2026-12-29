@@ -38,6 +38,11 @@ class WorkerSlot(QObject):
         worker.finished.connect(self._end, Qt.ConnectionType.QueuedConnection)
         worker.start()
 
+    def leave(self) -> None:
+        "Ends the work as soon as possible, without waiting for it, see AsyncWorker.leave()."
+        for worker in self._running:
+            worker.leave()
+
     def drop(self) -> None:
         "The worker goes on, but nobody waits for its result."
         self._current = None

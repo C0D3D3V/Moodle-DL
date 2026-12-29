@@ -4,11 +4,16 @@ import sys
 from moodle_dl.bundled_tools import find_ffmpeg
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper, exclude_sections, view_logging_option
-from moodle_dl.core.courses import fetch_all_visible_courses, fetch_courses, fetch_sections
+from moodle_dl.core.courses import (
+    fetch_all_visible_courses,
+    fetch_courses,
+    fetch_sections,
+    is_course_chosen,
+    is_section_chosen,
+)
+from moodle_dl.core.errors import RequestRejectedError
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
-from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
 from moodle_dl.utils import Log
 
@@ -140,9 +145,7 @@ class ConfigWizard:
         Asks the user for the courses that should be downloaded.
         @param courses: All available courses
         """
-        download_course_ids = self.config.get_download_course_ids()
-        dont_download_course_ids = self.config.get_dont_download_course_ids()
-        course_filter_mode = self.config.get_course_filter_mode()
+        use_whitelist = self.config.get_course_filter_mode() == 'whitelist'
 
         print('')
         Log.info(
@@ -157,8 +160,6 @@ class ConfigWizard:
         )
         print('')
 
-        use_whitelist = course_filter_mode == 'whitelist'
-
         use_whitelist = Cutie.prompt_yes_or_no(
             Log.blue_str('Do you want to create a whitelist or blacklist for your courses?'),
             default_is_yes=use_whitelist,
@@ -171,9 +172,7 @@ class ConfigWizard:
         for i, course in enumerate(courses):
             choices.append(f'{int(course.id):5}\t{course.fullname}')
 
-            should_download = MoodleService.should_download_course(
-                course.id, download_course_ids, dont_download_course_ids, course_filter_mode
-            )
+            should_download = is_course_chosen(self.session, course.id)
             if should_download and use_whitelist:
                 defaults.append(i)
             elif not should_download and not use_whitelist:
@@ -217,7 +216,7 @@ class ConfigWizard:
             section_id = section.get("id")
             choices.append(f"{int(section_id):5}\t{section.get('name')}")
 
-            if MoodleService.should_download_section(section_id, excluded):
+            if is_section_chosen(section_id, excluded):
                 defaults.append(i)
 
         Log.blue('Which of the sections should be downloaded?')
@@ -232,10 +231,6 @@ class ConfigWizard:
         """
         Let the user set special options for every single course
         """
-        download_course_ids = self.config.get_download_course_ids()
-        dont_download_course_ids = self.config.get_dont_download_course_ids()
-        course_filter_mode = self.config.get_course_filter_mode()
-
         self.section_seperator()
         Log.info(
             'You can set special settings for every single course.\n'
@@ -256,9 +251,7 @@ class ConfigWizard:
             choices.append('None, continue with the settings for all courses')
 
             for course in courses:
-                if MoodleService.should_download_course(
-                    course.id, download_course_ids, dont_download_course_ids, course_filter_mode
-                ):
+                if is_course_chosen(self.session, course.id):
                     current_course_settings = options_of_courses.get(str(course.id), None)
 
                     # create default settings

@@ -195,7 +195,7 @@ class _Search:
     def find(self) -> _Answer:
         folders = _possible_folders(self._typed.path, self._is_typed_address_saved())
         home = MoodleURL(False, self._typed.domain, folders[0])
-        answer = self._look_over_http(home) if self._allow_http else None
+        answer = self._look_over_http(folders) if self._allow_http else None
         for folder in folders:
             answer = answer or self._look_at(MoodleURL(False, self._typed.domain, folder))
             if answer is None and not self._has_https_website:
@@ -248,13 +248,16 @@ class _Search:
             self._has_https_website = True
         return self._look_at(self._find_home(result.target))
 
-    def _look_over_http(self, home: MoodleURL) -> _Answer | None:
-        site = MoodleURL(True, home.domain, home.path)
-        answer = self._look_at(site)
+    def _look_over_http(self, folders: list[str]) -> _Answer | None:
+        sites = [MoodleURL(True, self._typed.domain, folder) for folder in folders]
+        for site in sites:
+            answer = self._look_at(site)
+            if answer is None and not self._has_http_website:
+                break
+            if answer is not None:
+                return answer
         self._first_error = None
-        if answer is None and self._has_http_website:
-            return self._look_for_web_service(site)
-        return answer
+        return self._look_for_web_service(sites[0]) if self._has_http_website else None
 
     def _ask_once_over_http(self, home: MoodleURL) -> _Answer | None:
         "Before the user agrees, nothing that this answer names is asked over http."

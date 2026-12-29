@@ -184,6 +184,18 @@ def test_the_folder_of_a_moodle_can_be_named_like_one_of_its_own(internet, check
     assert check(f'uni.example/{folder}{page}').site.url_base == f'https://uni.example/{folder}/'
 
 
+@pytest.mark.parametrize('typed', ['', '/course/view.php?id=3', '/unknown.html'])
+@pytest.mark.parametrize('folder', ['', '/moodle', '/course'])
+def test_with_the_consent_every_page_leads_to_the_moodle_over_http_too(internet, session, folder, typed):
+    internet.add_moodle(f'http://uni.example{folder}')
+    # Older versions saved the address as it was typed.
+    session.config.save_login(parse_address(f'http://uni.example{folder}{typed}'), TOKEN, None, 7, 2024100700)
+
+    found = check_site(session, f'http://uni.example{folder}{typed}', allow_http=True)
+
+    assert found.site.url_base == f'http://uni.example{folder}/'
+
+
 def test_the_saved_address_is_asked_before_a_moodle_above_it(internet, session):
     internet.add_moodle('https://uni.example')
     internet.add_moodle('https://uni.example/course')

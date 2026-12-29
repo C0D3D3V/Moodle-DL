@@ -1,14 +1,16 @@
 from moodle_dl.config import ConfigHelper
-from moodle_dl.database import StateRecorder
+from moodle_dl.core.archive import forget_files, load_missing_files
+from moodle_dl.core.session import Session
 from moodle_dl.gui.dialogs.confirm import confirm
 from moodle_dl.gui.dialogs.stored_files_dialog import StoredFilesDialog
 from moodle_dl.gui.widgets.forms import button
-from moodle_dl.gui.workers import FetchStoredFilesWorker
 from moodle_dl.types import File
 
 
 class MissingFilesDialog(StoredFilesDialog):
     """Files that are missing on the disk. Without their entry in the database, the next scan finds them again."""
+
+    load_files = staticmethod(load_missing_files)
 
     def __init__(self, config: ConfigHelper, opts, parent=None) -> None:
         super().__init__(
@@ -17,18 +19,15 @@ class MissingFilesDialog(StoredFilesDialog):
             parent,
             self.tr('Missing files'),
             self.tr(
-                'Moodle-DL downloaded these files before, but they are no longer in your folder. Tick files to'
-                ' download them again with the next scan.'
+                'These files of your ticked courses and options are no longer in your folder. Tick what the next scan'
+                ' should bring back.'
             ),
             button('download_again', '', 'download', 'primary'),
         )
 
-    def fetch_worker(self) -> FetchStoredFilesWorker:
-        return FetchStoredFilesWorker(self.config, self.opts)
-
     def show_number_of_files(self, number: int) -> None:
         if number == 0:
-            self.status_label.show_text(self.tr('No file is missing.'), 'success')
+            self.status_label.show_text(self.tr('There is nothing to download again.'), 'info')
         else:
             self.status_label.show_text(self.tr('Missing files: {}').format(number), 'info')
 
@@ -45,5 +44,5 @@ class MissingFilesDialog(StoredFilesDialog):
             icon='download',
         )
 
-    def do_action(self, files: list[File]) -> None:
-        StateRecorder(self.config, self.opts).batch_delete_files_from_db(files)
+    def do_action(self, session: Session, files: list[File]) -> None:
+        forget_files(session, files)

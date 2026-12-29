@@ -44,7 +44,7 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     """
     with control.scan():
         logging.debug('Checking for changes for the configured Moodle-Account....')
-        database = StateRecorder(session.config, session.opts)
+        database = session.open_database()
         core_handler, user_id = session.connect()
         moodle = MoodleService(session.config, session.opts)
         courses = await moodle.fetch_state(database, keep_always_skipped, (core_handler, user_id))
