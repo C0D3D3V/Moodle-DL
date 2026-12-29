@@ -9,13 +9,18 @@ from tests.gui.helpers import WAIT_MS
 
 @contextlib.contextmanager
 def own_qt_settings(folder: Path, monkeypatch) -> Iterator[None]:
-    "Keep QSettings (for example the window geometry) out of the real profile and out of other tests that run now."
+    """
+    Keep QSettings (for example the window geometry and the last folder), the locks of the windows and the proposed
+    folder out of the real profile and out of other tests that run now.
+    """
     from PySide6.QtCore import QSettings, QStandardPaths
 
     def settings_of_this_test(*_):
         return QSettings(str(folder / 'qt-settings.ini'), QSettings.Format.IniFormat)
 
     monkeypatch.setattr('moodle_dl.gui.gui_settings.QSettings', settings_of_this_test)
+    monkeypatch.setattr('moodle_dl.gui.one_window.folder_of_the_locks', lambda: folder / 'locks')
+    monkeypatch.setattr('moodle_dl.gui.pages.folder_page._home', lambda: folder / 'home')
     QStandardPaths.setTestModeEnabled(True)
     yield
     QStandardPaths.setTestModeEnabled(False)

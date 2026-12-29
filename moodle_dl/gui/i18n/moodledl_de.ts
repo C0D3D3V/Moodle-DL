@@ -449,6 +449,45 @@
     </message>
 </context>
 <context>
+    <name>DesktopWindow</name>
+    <message>
+        <source>Switch the folder?</source>
+        <translation>Ordner wechseln?</translation>
+    </message>
+    <message>
+        <source>Running downloads are cancelled. The next scan in this folder finds the missing files again.</source>
+        <translation>Laufende Downloads werden abgebrochen. Der nächste Scan in diesem Ordner findet die fehlenden Dateien wieder.</translation>
+    </message>
+    <message>
+        <source>Switch folder</source>
+        <translation>Ordner wechseln</translation>
+    </message>
+    <message>
+        <source>Stay here</source>
+        <translation>Hier bleiben</translation>
+    </message>
+    <message>
+        <source>the task manager</source>
+        <translation>im Task-Manager</translation>
+    </message>
+    <message>
+        <source>the Activity Monitor</source>
+        <translation>in der Aktivitätsanzeige</translation>
+    </message>
+    <message>
+        <source>the system monitor</source>
+        <translation>im Systemmonitor</translation>
+    </message>
+    <message>
+        <source>Moodle-DL is already open, but does not answer</source>
+        <translation>Moodle-DL ist schon offen, antwortet aber nicht</translation>
+    </message>
+    <message>
+        <source>Wait a moment and try again. If that does not help, end Moodle-DL in {} or restart the computer. Your files are safe.</source>
+        <translation>Warte einen Moment und versuche es noch einmal. Wenn das nicht hilft, beende Moodle-DL {}, oder starte den Computer neu. Deine Dateien sind sicher.</translation>
+    </message>
+</context>
+<context>
     <name>DiscordPanel</name>
     <message>
         <source>Webhook addresses</source>
@@ -650,6 +689,10 @@
         <translation>Weiter warten</translation>
     </message>
     <message>
+        <source>ffmpeg is missing, so videos can have a lower quality. More under Courses, What to download.</source>
+        <translation>ffmpeg fehlt, deshalb können Videos schlechtere Qualität haben. Mehr unter Kurse, Welche Inhalte.</translation>
+    </message>
+    <message>
         <source>1 file could not be downloaded</source>
         <translation>1 Datei konnte nicht heruntergeladen werden</translation>
     </message>
@@ -763,6 +806,29 @@
     </message>
 </context>
 <context>
+    <name>FfmpegHint</name>
+    <message>
+        <source>How to install ffmpeg</source>
+        <translation>So installierst du ffmpeg</translation>
+    </message>
+    <message>
+        <source>Forget this place</source>
+        <translation>Diesen Ort vergessen</translation>
+    </message>
+    <message>
+        <source>In config.json stands a place for ffmpeg, but nothing is there: {}.</source>
+        <translation>In config.json steht ein Ort für ffmpeg, aber dort ist nichts: {}.</translation>
+    </message>
+    <message>
+        <source>Videos are often saved in a lower quality, because the program ffmpeg is missing on this computer. Install it, then start Moodle-DL again.</source>
+        <translation>Videos werden oft in schlechterer Qualität gespeichert, weil auf diesem Computer das Programm ffmpeg fehlt. Installiere es und starte Moodle-DL danach neu.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL has found ffmpeg: {}</source>
+        <translation>Moodle-DL hat ffmpeg gefunden: {}</translation>
+    </message>
+</context>
+<context>
     <name>FileTableModel</name>
     <message>
         <source>Skip?</source>
@@ -799,6 +865,116 @@
     <message>
         <source>Skip {}</source>
         <translation>{} überspringen</translation>
+    </message>
+</context>
+<context>
+    <name>FolderCard</name>
+    <message>
+        <source>Folder: {}. {}</source>
+        <translation>Ordner: {}. {}</translation>
+    </message>
+</context>
+<context>
+    <name>FolderPage</name>
+    <message>
+        <source>Choose the folder for Moodle-DL</source>
+        <translation>Ordner für Moodle-DL wählen</translation>
+    </message>
+    <message>
+        <source>Which folder should Moodle-DL open?</source>
+        <translation>Welchen Ordner soll Moodle-DL öffnen?</translation>
+    </message>
+    <message>
+        <source>The files in the folder of now stay where they are.</source>
+        <translation>Die Dateien im jetzigen Ordner bleiben, wo sie sind.</translation>
+    </message>
+    <message>
+        <source>Where should your course files go?</source>
+        <translation>Wohin sollen deine Kursdateien?</translation>
+    </message>
+    <message>
+        <source>Moodle-DL saves everything in one folder: your files, your settings and your login. So do not share this folder with anyone.</source>
+        <translation>Moodle-DL speichert alles in einem Ordner: deine Dateien, deine Einstellungen und deine Anmeldung. Teile diesen Ordner deshalb mit niemandem.</translation>
+    </message>
+    <message>
+        <source>Other folder...</source>
+        <translation>Anderer Ordner...</translation>
+    </message>
+    <message>
+        <source>Folders you have used</source>
+        <translation>Ordner, die du schon benutzt hast</translation>
+    </message>
+    <message>
+        <source>Have you used Moodle-DL before? Then choose your folder from then.</source>
+        <translation>Hast du Moodle-DL schon einmal benutzt? Dann wähle deinen Ordner von damals.</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Zurück</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Öffnen</translation>
+    </message>
+    <message>
+        <source>Begin anew</source>
+        <translation>Neu anfangen</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Weiter</translation>
+    </message>
+    <message>
+        <source>This folder is open now.</source>
+        <translation>Dieser Ordner ist jetzt offen.</translation>
+    </message>
+    <message>
+        <source>This folder will be created.</source>
+        <translation>Dieser Ordner wird neu angelegt.</translation>
+    </message>
+    <message>
+        <source>This folder is empty.</source>
+        <translation>Dieser Ordner ist leer.</translation>
+    </message>
+    <message>
+        <source>Files of Moodle-DL are already here. It goes on with them.</source>
+        <translation>Hier liegen schon Dateien von Moodle-DL. Damit geht es weiter.</translation>
+    </message>
+    <message>
+        <source>This is the folder of Moodle-DL around &quot;{}&quot;. It goes on with it.</source>
+        <translation>Das ist der Ordner von Moodle-DL, in dem &quot;{}&quot; liegt. Damit geht es weiter.</translation>
+    </message>
+    <message>
+        <source>This folder will be created, because there are already other files in &quot;{}&quot;.</source>
+        <translation>Dieser Ordner wird neu angelegt, weil in &quot;{}&quot; schon andere Dateien liegen.</translation>
+    </message>
+    <message>
+        <source>There is nothing of Moodle-DL in this folder. It would begin anew here: log in again and download everything again.</source>
+        <translation>In diesem Ordner liegt nichts von Moodle-DL. Es würde hier neu anfangen: noch einmal anmelden und alles noch einmal herunterladen.</translation>
+    </message>
+    <message>
+        <source>This folder seems to be synced with {}. Then your login lies in the cloud too, and the syncing can disturb Moodle-DL. A folder that is only on this computer is better.</source>
+        <translation>Dieser Ordner wird anscheinend mit {} abgeglichen. Dann liegt auch deine Anmeldung in der Cloud, und der Abgleich kann Moodle-DL stören. Besser ist ein Ordner, der nur auf diesem Computer liegt.</translation>
+    </message>
+    <message>
+        <source>a cloud</source>
+        <translation>einer Cloud</translation>
+    </message>
+    <message>
+        <source>This folder belongs to the program and is deleted when you update or remove it. Choose another one.</source>
+        <translation>Dieser Ordner gehört zum Programm und wird gelöscht, wenn du es aktualisierst oder entfernst. Wähle einen anderen.</translation>
+    </message>
+    <message>
+        <source>There is no space left on this drive. Free up space, or choose another folder.</source>
+        <translation>Auf diesem Laufwerk ist kein Platz mehr. Schaffe Platz, oder wähle einen anderen Ordner.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL may not save anything in this folder. Choose another one.</source>
+        <translation>Moodle-DL darf in diesem Ordner nichts speichern. Wähle einen anderen.</translation>
+    </message>
+    <message>
+        <source>This folder is already open in another window.</source>
+        <translation>Dieser Ordner ist schon in einem anderen Fenster offen.</translation>
     </message>
 </context>
 <context>
@@ -979,30 +1155,6 @@
         <translation>Für Erfahrene, die schon ein Moodle-Token haben.</translation>
     </message>
     <message>
-        <source>Log in once</source>
-        <translation>Einmal anmelden</translation>
-    </message>
-    <message>
-        <source>Your password is not saved.</source>
-        <translation>Dein Passwort wird nicht gespeichert.</translation>
-    </message>
-    <message>
-        <source>Choose your courses</source>
-        <translation>Kurse auswählen</translation>
-    </message>
-    <message>
-        <source>And what to download from them.</source>
-        <translation>Und was daraus heruntergeladen wird.</translation>
-    </message>
-    <message>
-        <source>Download</source>
-        <translation>Download</translation>
-    </message>
-    <message>
-        <source>Later only what is new or changed.</source>
-        <translation>Später nur Neues und Geändertes.</translation>
-    </message>
-    <message>
         <source>User name</source>
         <translation>Benutzername</translation>
     </message>
@@ -1097,6 +1249,14 @@
         <translation>Melde dich auf der Seite deiner Hochschule an. Moodle-DL macht dann von selbst weiter.</translation>
     </message>
     <message>
+        <source>Folder: {}</source>
+        <translation>Ordner: {}</translation>
+    </message>
+    <message>
+        <source>Switch folder...</source>
+        <translation>Ordner wechseln...</translation>
+    </message>
+    <message>
         <source>Opening...</source>
         <translation>Wird geöffnet...</translation>
     </message>
@@ -1121,14 +1281,47 @@
         <translation>Die Anmeldung hat nicht geklappt: {}</translation>
     </message>
     <message>
-        <source>Your course files,
-on your computer</source>
-        <translation>Deine Kursdateien,
-auf deinem Computer</translation>
-    </message>
-    <message>
         <source>Optional</source>
         <translation>Optional</translation>
+    </message>
+</context>
+<context>
+    <name>LostFolderPage</name>
+    <message>
+        <source>You used this folder last.</source>
+        <translation>Diesen Ordner hast du zuletzt benutzt.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Noch einmal versuchen</translation>
+    </message>
+    <message>
+        <source>Other folder...</source>
+        <translation>Anderer Ordner...</translation>
+    </message>
+    <message>
+        <source>Moodle-DL may not write to your folder</source>
+        <translation>Moodle-DL darf nicht in deinen Ordner schreiben</translation>
+    </message>
+    <message>
+        <source>Check the rights of the folder, or whether the drive is write protected. Moodle-DL has changed nothing.</source>
+        <translation>Prüfe die Rechte des Ordners, oder ob das Laufwerk schreibgeschützt ist. Moodle-DL hat nichts geändert.</translation>
+    </message>
+    <message>
+        <source>Your folder is not there</source>
+        <translation>Dein Ordner ist nicht da</translation>
+    </message>
+    <message>
+        <source>Is it on a USB drive or an external disk? Then connect it and try again. If you have moved or renamed it, please undo that: Moodle-DL finds your files only in the old place. Moodle-DL has deleted nothing.</source>
+        <translation>Liegt er auf einem USB-Stick oder einer externen Festplatte? Dann schließe sie an und versuche es noch einmal. Wenn du ihn verschoben oder umbenannt hast, mache das bitte rückgängig: Moodle-DL findet deine Dateien nur am alten Ort. Moodle-DL hat nichts gelöscht.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL may still not write to this folder.</source>
+        <translation>Moodle-DL darf immer noch nicht in diesen Ordner schreiben.</translation>
+    </message>
+    <message>
+        <source>The folder is still not there.</source>
+        <translation>Der Ordner ist immer noch nicht da.</translation>
     </message>
 </context>
 <context>
@@ -1462,6 +1655,22 @@ auf deinem Computer</translation>
     <message>
         <source>Downloads at a time</source>
         <translation>Gleichzeitige Downloads</translation>
+    </message>
+    <message>
+        <source>Folder of Moodle-DL</source>
+        <translation>Ordner von Moodle-DL</translation>
+    </message>
+    <message>
+        <source>Each folder has its own login, courses and files. So a second folder is right for a second account. Switching moves nothing: your files stay where they are, and you can switch back at any time.</source>
+        <translation>Jeder Ordner hat seine eigene Anmeldung, eigene Kurse und eigene Dateien. Für ein zweites Konto ist deshalb ein zweiter Ordner richtig. Beim Wechseln wird nichts verschoben: Deine Dateien bleiben, wo sie sind, und du kannst jederzeit zurückwechseln.</translation>
+    </message>
+    <message>
+        <source>It opens at every start. Your settings and your login are here too.</source>
+        <translation>Er öffnet sich bei jedem Start. Hier liegen auch deine Einstellungen und deine Anmeldung.</translation>
+    </message>
+    <message>
+        <source>Switch folder...</source>
+        <translation>Ordner wechseln...</translation>
     </message>
     <message>
         <source>Videos at a time (yt-dlp)</source>
@@ -1832,6 +2041,39 @@ auf deinem Computer</translation>
     <message>
         <source>Write to your bot once, then ask @userinfobot for your ID.</source>
         <translation>Schreibe deinem Bot einmal, dann frage @userinfobot nach deiner ID.</translation>
+    </message>
+</context>
+<context>
+    <name>WelcomeFrame</name>
+    <message>
+        <source>Your course files,
+on your computer</source>
+        <translation>Deine Kursdateien,
+auf deinem Computer</translation>
+    </message>
+    <message>
+        <source>Log in once</source>
+        <translation>Einmal anmelden</translation>
+    </message>
+    <message>
+        <source>Your password is not saved.</source>
+        <translation>Dein Passwort wird nicht gespeichert.</translation>
+    </message>
+    <message>
+        <source>Choose your courses</source>
+        <translation>Kurse auswählen</translation>
+    </message>
+    <message>
+        <source>And what to download from them.</source>
+        <translation>Und was daraus heruntergeladen wird.</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <source>Later only what is new or changed.</source>
+        <translation>Später nur Neues und Geändertes.</translation>
     </message>
 </context>
 <context>

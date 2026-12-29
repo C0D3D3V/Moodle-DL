@@ -68,7 +68,8 @@ moodle_dl/
                               short, and patient_request.py waits for a chat that is too busy
   core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py, and web_login.py for
                               a login in a browser), courses and sections (courses.py), a sync (sync.py), how to watch
-                              and stop it (run_control.py), and one run at a time (run_lock.py)
+                              and stop it (run_control.py), one run at a time (run_lock.py), and what a folder is that
+                              the user chooses in the window (folder_choice.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
   gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n
@@ -152,6 +153,16 @@ scan, and refuses an outdated plan (`OutdatedPlanError`), so that no file arrive
 - Locks reach only as far as the drive passes them on. A container in Docker Desktop and the system around it, or WSL and Windows,
   do not always see the locks of each other. Containers on the same Linux system do.
 - An older version of Moodle-DL refuses to run beside a newer one, but not the other way round, because it only creates the file.
+
+**Start with a double click.** The program of a package for the double click calls `start_window_program()` in `main.py`. Without `--path` its options
+have no folder (`opts.path` is None). Only then `gui/desktop_window.py` takes the place of the `MainWindow`: it asks once for the folder, remembers it
+in the settings of the GUI (`gui/folder_memory.py`, not in `config.json`) and can switch to another one. With `--path`, and for `moodle-dl --gui`, nothing is
+asked or remembered. The log of such a start lies in the log folder of the user, because the course folder can be missing or switched. `MainWindow` builds
+all pages anew for each folder, so nothing of the last one can stay.
+
+**One window for each folder** (`gui/one_window.py`). Each window locks a file in the data folder of the user, named by a hash of the course folder, and
+listens on a `QLocalServer` with the same name. A second double click finds the lock taken, calls the open window to the front and ends. This lock says nothing
+about work in the folder, so an open window never holds up cron. A start from the terminal always opens its own window.
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.

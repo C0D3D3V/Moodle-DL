@@ -53,6 +53,18 @@ def find_ffmpeg(yt_dlp_options: dict[str, Any]) -> FfmpegChoice:
     return FfmpegChoice(None, _folder_without_programs())
 
 
+def find_wrong_ffmpeg_location(yt_dlp_options: dict[str, Any]) -> str | None:
+    "@return: The configured place, if there is no ffmpeg"
+    configured = yt_dlp_options.get('ffmpeg_location')
+    if configured is None or os.path.isfile(configured):
+        return None
+    return None if os.path.isdir(configured) and _program_in(configured, 'ffmpeg') else configured
+
+
+def is_ffmpeg_missing(yt_dlp_options: dict[str, Any]) -> bool:
+    return find_ffmpeg(yt_dlp_options).program is None or find_wrong_ffmpeg_location(yt_dlp_options) is not None
+
+
 def warn_about_ffmpeg_in_current_folder(choice: FfmpegChoice) -> None:
     "Only Windows ever started programs from there."
     if not _ON_WINDOWS:

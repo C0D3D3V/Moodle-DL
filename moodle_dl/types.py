@@ -366,6 +366,7 @@ class MoodleDlOpts:
     username: str
     password: str
     token: str
+    # None only until the window has asked for a folder, see start_window_program() in main.py
     path: str
     max_parallel_api_calls: int
     max_parallel_downloads: int

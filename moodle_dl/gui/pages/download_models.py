@@ -279,6 +279,10 @@ class TaskTableModel(FileTableModel):
     def count_outcomes(self) -> Counter:
         return Counter(self.outcome(task) for task in self._tasks)
 
+    def has_videos_of_other_websites(self) -> bool:
+        "Whether yt-dlp has saved something"
+        return any(task.status.yt_dlp_current_file and self.outcome(task) == Outcome.DONE for task in self._tasks)
+
     def describe_result(self, is_cancelled: bool, is_without_download: bool) -> tuple[str, str, str, str]:
         "@return: The icon, its colour, the headline and the details of a run that is over."
         counts = self.count_outcomes()
