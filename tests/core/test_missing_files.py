@@ -36,6 +36,10 @@ def site(fake_moodle):
     ws['mod_forum_get_forums_by_courses'][0]['intro'] = INTRO.format('forum')
     add_assignment_with_feedback_and_lesson(fake_moodle)
     ws['mod_assign_get_assignments']['courses'][0]['assignments'][0]['intro'] = INTRO.format('assign')
+    rules = fake_moodle.add_file('72/mod_assign/introattachment/0/submissions/rules.pdf', b'%PDF')
+    ws['mod_assign_get_assignments']['courses'][0]['assignments'][0]['introattachments'] = [
+        {'filename': 'rules.pdf', 'filepath': '/submissions/', 'fileurl': rules}
+    ]
     ws['mod_lesson_get_lessons_by_courses']['lessons'][0]['intro'] = INTRO.format('lesson')
 
     toc = json.dumps([{'title': 'Chapter', 'href': '1/index.html', 'level': 0, 'subitems': []}])
@@ -62,7 +66,14 @@ def site(fake_moodle):
     ws['mod_workshop_get_submissions'] = lambda _form: {
         'submissions': [{'id': 9, 'title': 'My text', 'content': INTRO.format('submission'), 'timemodified': 1}]
     }
-    ws['mod_workshop_get_reviewer_assessments'] = {'assessments': []}
+    review = {
+        'filename': 'review.pdf',
+        'fileurl': fake_moodle.add_file('71/mod_workshop/feedback/1/review.pdf', b'%PDF'),
+    }
+    ws['mod_workshop_get_reviewer_assessments'] = lambda _form: {
+        'assessments': [{'submissionid': 10, 'feedbackauthor': 'Good', 'feedbackattachmentfiles': [dict(review)]}]
+    }
+    ws['mod_workshop_get_submission'] = {'submission': {'id': 10, 'title': 'Their text', 'content': 'Text'}}
     ws['mod_workshop_get_grades'] = {'assessmentlongstrgrade': '20 / 20', 'submissionlongstrgrade': '80 / 80'}
     ws['mod_data_get_databases_by_courses'] = lambda _form: {'databases': one(703, 'Database')}
     ws['mod_data_get_data_access_information'] = {'timeavailable': True}
@@ -113,6 +124,20 @@ def test_an_activity_that_logs_a_view_is_offered_only_with_its_option(workdir, f
     session.open_database().start_logged_view(video, 101, 'Linear Algebra')
 
     assert len(changed_files(load_missing_files(session))) == is_on
+
+
+def test_a_link_is_offered_although_a_switched_off_forum_had_it_first(workdir, fake_moodle):
+    config, opts = load_configured(workdir, fake_moodle, download_forums=False, download_links_in_descriptions=True)
+    session = Session(opts, config)
+    address = 'https://example.com/slides'
+    for module_id, modname, folder in ((5, 'forum', '23-11-14 Task 1'), (6, 'label', '/')):
+        place = (module_id, 'Week 1', 11, modname, folder, address, address)
+        link = File(*place, 0, 0, f'url-description-{modname}', 'description-url', True)
+        session.open_database().new_file(link, 101, 'Linear Algebra')
+
+    offered = changed_files(load_missing_files(session))
+
+    assert [file.module_modname for file in offered] == ['url-description-label']
 
 
 def test_files_of_courses_that_are_not_chosen_are_not_offered(site, workdir):

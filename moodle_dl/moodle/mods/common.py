@@ -77,7 +77,7 @@ class MoodleMod(metaclass=ABCMeta):
     def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
         """
         Whether a sync no longer lists this file of the archive, because the option for this part of the activity is
-        off. A link whose text is not known counts as listed.
+        off. A link or a picture whose text is not known counts as listed.
         """
         return not cls.download_condition(config, stored_file)
 

@@ -45,7 +45,8 @@ class AssignMod(MoodleMod):
 
     @classmethod
     def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
-        is_from_submission = any(
+        # A file of the intro can lie in a folder with the same name.
+        is_from_submission = stored_file.content_type != 'assign_file' and any(
             _is_in_folder(folder, stored_file) for folder in ('/submissions/', '/all_submissions/')
         )
         return not config.get_download_submissions() and cls._is_from_this_activity(stored_file) and is_from_submission

@@ -19,11 +19,9 @@ class DatabaseManager:
             + ' that these files can be downloaded again.'
         )
 
-        Log.warning(
-            'Only files that are missing locally but stored in the local'
-            + ' database are displayed in this tool. If a file is not missing'
-            + ' from a course, it will not be listed here at all.  Also, only'
-            + ' courses that are selected for download are displayed.'
+        print(
+            'This tool lists files that Moodle-DL downloaded before, but that are no longer in your folder. Files of'
+            + ' courses and options that are switched off are not listed, because a sync does not look for them.'
         )
 
         Log.magenta(
@@ -32,7 +30,7 @@ class DatabaseManager:
         )
 
         if not courses:
-            print('No files are missing locally but stored in the local database. Nothing to do.')
+            print('There is nothing to download again.')
             return
 
         files = self._select_files(

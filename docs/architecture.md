@@ -50,7 +50,6 @@ moodle_dl/
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login with a password, fetch_state(), course and file filters
-  old_files.py            L2  deletes replaced versions, never a file that a current entry names
   file_lock.py            L0  a lock on a file that the system ends with the process
   path_identity.py        L0  whether two spellings of a path lead to the same file
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
@@ -217,7 +216,7 @@ goes on in the normal browser.
 - **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
   `add_unread_part()`. Its files stay as they are until Moodle sends them again.
 - **Missing files** (`core/archive.py`) are offered only if the next scan can bring them: not those of a course that is not chosen, nor those of
-  a kind that is switched off. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
+  a kind that is switched off, nor what the filters for file types, sizes and cookies leave out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An
   older entry in `always_skip_files` has no type, and a description and a file can share it, so restoring removes it only if the file has no entry of its own.
 - **Forums** (`mods/forum.py`): a normal sync reads the list of discussions until one that lacks nothing was at its place before the last saved post.

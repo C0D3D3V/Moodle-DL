@@ -3,29 +3,37 @@ What the database knows about files that were downloaded earlier. Who deletes fi
 the run, see run_lock.py.
 """
 
+import logging
 import os
 from collections.abc import Iterable
+from typing import NamedTuple
 
-from moodle_dl import old_files
 from moodle_dl.core.session import Session
 from moodle_dl.moodle.mods import belongs_to_a_switched_off_option
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.old_files import DeletionResult
+from moodle_dl.path_identity import PathsInUse
 from moodle_dl.types import Course, File
+
+
+class DeletionResult(NamedTuple):
+    deleted_files: int
+    deleted_entries: int
+    # The log has the reason for each of them.
+    kept_files: int
 
 
 def load_missing_files(session: Session) -> list[Course]:
     """
-    The current files that are not on the disk, without those of courses and kinds that are switched off, because no
-    scan would find them again.
+    The current files that are not on the disk, without those that no scan would find again because of the settings:
+    courses and kinds that are switched off, and what the filters for file types, sizes and cookies leave out.
     """
-    courses = MoodleService.filter_courses(session.open_database().get_stored_files(), session.config)
+    courses = session.open_database().get_stored_files()
+    # First, because filter_courses() keeps only one of several texts with the same link.
     for course in courses:
-        course.files = [
-            file
-            for file in course.files
-            if not os.path.exists(file.saved_to) and not belongs_to_a_switched_off_option(session.config, file)
-        ]
+        course.files = [file for file in course.files if not belongs_to_a_switched_off_option(session.config, file)]
+    courses = MoodleService.filter_courses(courses, session.config)
+    for course in courses:
+        course.files = [file for file in course.files if not os.path.exists(file.saved_to)]
     return [course for course in courses if course.files]
 
 
@@ -44,10 +52,33 @@ def load_old_files(session: Session) -> list[Course]:
 
 def delete_old_files(session: Session, files: Iterable[File]) -> DeletionResult:
     """
-    Deletes them from the disk, and their entries. A file that is current by now stays.
+    Deletes the files and their entries. A file that a current entry names stays, and so does the entry of each file
+    that was not deleted.
     @param files: From load_old_files()
     """
-    return old_files.delete_old_files(session.open_database(), _check_entries(files))
+    files = _check_entries(files)
+    database = session.open_database()
+    # A sync can have changed the entries since the files were listed.
+    paths_in_use = PathsInUse(entry.saved_to for entry in database.get_current_entries())
+    deleted_files = 0
+    settled_files = []
+    for file in files:
+        if paths_in_use.contain(file.saved_to):
+            logging.warning('%r was not deleted, because it can be the current version of a file', file.saved_to)
+            continue
+        if os.path.exists(file.saved_to):
+            try:
+                os.remove(file.saved_to)
+            except OSError as err:
+                logging.warning('Failed to delete %r: %s', file.saved_to, err)
+                continue
+            deleted_files += 1
+        elif file.saved_to != '' and not os.path.isdir(os.path.dirname(file.saved_to)):
+            logging.warning('%r was not deleted, because its folder is not there', file.saved_to)
+            continue
+        settled_files.append(file)
+    database.batch_delete_files_from_db(settled_files)
+    return DeletionResult(deleted_files, len(settled_files), len(files) - len(settled_files))
 
 
 def _check_entries(files: Iterable[File]) -> list[File]:

@@ -19,15 +19,15 @@ class MissingFilesDialog(StoredFilesDialog):
             parent,
             self.tr('Missing files'),
             self.tr(
-                'Moodle-DL downloaded these files before, but they are no longer in your folder. Tick files to'
-                ' download them again with the next scan.'
+                'These files of your ticked courses and options are no longer in your folder. Tick what the next scan'
+                ' should bring back.'
             ),
             button('download_again', '', 'download', 'primary'),
         )
 
     def show_number_of_files(self, number: int) -> None:
         if number == 0:
-            self.status_label.show_text(self.tr('No file is missing.'), 'success')
+            self.status_label.show_text(self.tr('There is nothing to download again.'), 'info')
         else:
             self.status_label.show_text(self.tr('Missing files: {}').format(number), 'info')
 

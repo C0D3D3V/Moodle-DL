@@ -37,6 +37,7 @@ def always_skip(session: Session, plan: SyncPlan, files: Collection[ListedFile])
     """
     No sync downloads them until stop_skipping(). The caller leaves them out of the plan that download() gets.
     @raise sqlite3.Error: They could not be noted, and nothing was changed
+    @raise OSError: config.json could not be written, so they are not skipped
     """
     _note_for_later_scans(plan, files)
     entries = set(session.config.get_always_skip_files())
@@ -45,6 +46,7 @@ def always_skip(session: Session, plan: SyncPlan, files: Collection[ListedFile])
 
 
 def stop_skipping(session: Session, files: Collection[ListedFile]) -> None:
+    "@raise OSError: config.json could not be written, so they are still skipped"
     _check(files)
     entries = set(session.config.get_always_skip_files())
     for course, file in files:

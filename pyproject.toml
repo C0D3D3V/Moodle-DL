@@ -143,7 +143,6 @@ source_modules = [
     "moodle_dl.lost_output",
     "moodle_dl.moodle",
     "moodle_dl.notifications",
-    "moodle_dl.old_files",
     "moodle_dl.packaged_program",
     "moodle_dl.path_identity",
     "moodle_dl.private_file",
@@ -183,7 +182,6 @@ layers = [
     lost_output :
     moodle :
     notifications :
-    old_files :
     packaged_program :
     path_identity :
     private_file :
