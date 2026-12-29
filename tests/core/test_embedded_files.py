@@ -691,7 +691,7 @@ def test_file_that_is_not_available_does_not_count_as_downloaded(config_and_opts
     changes = asyncio.run(MoodleService(*config_and_opts).fetch_state(database))
     downloader = DownloadService(changes, *config_and_opts, database)
 
-    downloader.run()
+    asyncio.run(downloader.run())
 
     assert (downloader.status.files_downloaded, downloader.status.files_not_available) == (0, 1)
     assert [task.status.state for task in downloader.all_tasks] == [TaskState.NOT_AVAILABLE]

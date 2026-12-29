@@ -6,13 +6,14 @@ import pytest
 
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.file_comparison import files_have_same_path
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.types import File
-from moodle_dl.utils import PathTools as PT
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
 
 needs_byte_limit = pytest.mark.skipif(not sys.platform.startswith('linux'), reason='only Linux limits names in bytes')
 
+NAMING = FileNaming(restricted=False)
 LONG_NAMES = [
     pytest.param('x' * 250, id='1 byte'),
     pytest.param('ü' * 250, id='2 bytes'),
@@ -37,7 +38,7 @@ def cut_like_older_versions(name, max_length):
 
 def sync_with_older_version(monkeypatch, config, opts):
     with monkeypatch.context() as patch:
-        patch.setattr(PT, '_cut_with_ellipsis', staticmethod(cut_like_older_versions))
+        patch.setattr(FileNaming, '_cut_with_ellipsis', lambda _naming, *args: cut_like_older_versions(*args))
         _, failed = sync(config, opts)
     assert failed == []
 
@@ -168,8 +169,8 @@ def submission_file(folder_name):
 def test_stored_path_with_a_name_cut_longer_matches_only_the_same_name(name):
     stored = submission_file(cut_like_older_versions(name, 200))
 
-    assert files_have_same_path(submission_file(PT.truncate_filename(name, is_file=False)), stored)
-    other_name = PT.truncate_filename('Another ' + name, is_file=False)
+    assert files_have_same_path(submission_file(NAMING.truncate(name, is_file=False)), stored)
+    other_name = NAMING.truncate('Another ' + name, is_file=False)
     assert not files_have_same_path(submission_file(other_name), stored)
 
 
@@ -194,7 +195,7 @@ def test_only_a_folder_with_the_same_cut_name_is_reused(tmp_path, existing, want
     for name in existing:
         (tmp_path / name).mkdir()
 
-    path = reuse_folders_cut_longer(str(tmp_path), str(tmp_path / wanted / 'files'), cleaned_twice)
+    path = reuse_folders_cut_longer(str(tmp_path), str(tmp_path / wanted / 'files'), NAMING, cleaned_twice)
 
     assert path == str(tmp_path / expected / 'files')
 
@@ -202,7 +203,7 @@ def test_only_a_folder_with_the_same_cut_name_is_reused(tmp_path, existing, want
 def test_path_outside_the_storage_folder_is_left_alone(tmp_path):
     outside = str(tmp_path / 'other')
 
-    assert reuse_folders_cut_longer(str(tmp_path / 'storage'), outside) == outside
+    assert reuse_folders_cut_longer(str(tmp_path / 'storage'), outside, NAMING) == outside
 
 
 def test_unreadable_folder_is_treated_as_empty(tmp_path, monkeypatch):
@@ -210,9 +211,9 @@ def test_unreadable_folder_is_treated_as_empty(tmp_path, monkeypatch):
         raise PermissionError
 
     monkeypatch.setattr('moodle_dl.downloader.existing_folders.os.scandir', deny)
-    path = str(tmp_path / PT.truncate_filename('x' * 250, is_file=False))
+    path = str(tmp_path / NAMING.truncate('x' * 250, is_file=False))
 
-    assert reuse_folders_cut_longer(str(tmp_path), path) == path
+    assert reuse_folders_cut_longer(str(tmp_path), path, NAMING) == path
 
 
 @needs_byte_limit
@@ -233,10 +234,10 @@ def test_sections_whose_long_names_differ_only_at_the_end_keep_their_own_folders
 def test_windows_name_that_was_not_cut_before_still_matches(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, 'platform', 'win32')
     old_name = 'x' * 193 + '📚' * 5
-    new_name = PT.truncate_filename(old_name, is_file=False)
+    new_name = NAMING.truncate(old_name, is_file=False)
     # Creating the folder would exceed the path limit of a real Windows
     monkeypatch.setattr('moodle_dl.downloader.existing_folders._folder_names', lambda _parent: [old_name])
 
     assert new_name != old_name
     assert files_have_same_path(submission_file(new_name), submission_file(old_name))
-    assert reuse_folders_cut_longer(str(tmp_path), str(tmp_path / new_name)) == str(tmp_path / old_name)
+    assert reuse_folders_cut_longer(str(tmp_path), str(tmp_path / new_name), NAMING) == str(tmp_path / old_name)

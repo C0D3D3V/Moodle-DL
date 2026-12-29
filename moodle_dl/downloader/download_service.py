@@ -40,8 +40,6 @@ class DownloadService:
         self.all_tasks = self.gen_all_tasks()
 
     def gen_all_tasks(self) -> list:
-        # Set custom chunk size
-        Task.CHUNK_SIZE = self.opts.download_chunk_size
         dl_options = self.config.get_download_options(self.opts)
         thread_pool = ThreadPoolExecutor(max_workers=self.opts.max_parallel_yt_dlp)
         stored_paths = StoredPaths(self.database)
@@ -142,10 +140,7 @@ class DownloadService:
             if task.status.state in (TaskState.INIT, TaskState.STARTED):
                 task.status.skip_requested = True
 
-    def run(self):
-        asyncio.run(self.real_run())
-
-    async def real_run(self):
+    async def run(self):
         "Starts all tasks and issues status messages at regular intervals"
 
         # delete files, that should be deleted

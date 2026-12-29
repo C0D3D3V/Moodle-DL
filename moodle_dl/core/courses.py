@@ -1,6 +1,7 @@
 "What Moodle offers to the user who is logged in, and what of it he has chosen."
 
 from moodle_dl.core.session import Session
+from moodle_dl.file_naming import NAMING_IN_LISTS
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import Course
 from moodle_dl.utils import PathTools as PT
@@ -9,7 +10,7 @@ from moodle_dl.utils import PathTools as PT
 def fetch_courses(session: Session) -> list[Course]:
     "The courses in which the user is enrolled"
     core_handler, user_id = session.connect()
-    return core_handler.fetch_courses(user_id)
+    return core_handler.fetch_courses(user_id, NAMING_IN_LISTS)
 
 
 def fetch_all_visible_courses(session: Session) -> list[Course]:
@@ -19,7 +20,7 @@ def fetch_all_visible_courses(session: Session) -> list[Course]:
     """
     core_handler, _ = session.connect()
     return core_handler.fetch_all_visible_courses(
-        PT.make_path(session.config.get_misc_files_path(), 'all_courses.json')
+        NAMING_IN_LISTS, PT.make_path(session.config.get_misc_files_path(), 'all_courses.json')
     )
 
 

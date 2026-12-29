@@ -6,6 +6,7 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtWidgets import QLabel  # noqa: E402
 
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.conftest import load_configured, sync  # noqa: E402
@@ -52,7 +53,7 @@ def test_a_missing_file_of_an_unticked_course_is_not_called_present(open_dialog,
 
 def test_the_explanation_leaves_room_for_a_course_and_a_file(german, large_font, open_dialog, workdir, fake_moodle):
     dialog = open_dialog(*load_configured(workdir, fake_moodle))
-    course = Course(1, 'Lineare Algebra')
+    course = Course(1, 'Lineare Algebra', naming=FileNaming(restricted=False))
     for number in range(20):
         file = File(1, 'Woche 1', 1, 'M', '/', f'Blatt {number}.pdf', '', 10, 1, 'resource', 'file', False)
         file.saved_to = f'/studium/Lineare Algebra/Woche 1/Blatt {number}.pdf'

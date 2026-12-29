@@ -366,7 +366,7 @@ def test_a_cancelled_run_closes_all_connections(workdir, fake_moodle, leaks, mon
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
         services.append(DownloadService(changes, config, opts, database))
-        await services[0].real_run()
+        await services[0].run()
 
     async def cancel():
         work = asyncio.create_task(run())
@@ -404,7 +404,7 @@ def test_a_cancelled_run_also_ends_downloads_that_use_no_connection_at_that_mome
     async def cancel():
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
-        work = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
+        work = asyncio.create_task(DownloadService(changes, config, opts, database).run())
         await wait_until_async(lambda: len(started) == 2)
         work.cancel()
         await asyncio.wait({work})

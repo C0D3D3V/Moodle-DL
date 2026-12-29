@@ -86,7 +86,6 @@ def convert_description_to_markdown(text: str) -> str:
 class Task:
     "Task is responsible to download or create a file"
 
-    CHUNK_SIZE = 102400  # default: 1024 * 100 = 100kb; will be overwritten with download_chunk_size
     MAX_DL_RETRIES = 3
     # After an error of Moodle that can pass, before the second and the third try
     SECONDS_BEFORE_RETRIES = (2, 8)
@@ -129,7 +128,7 @@ class Task:
         self._is_moodle_overloaded = is_moodle_overloaded
 
         self.destination = self.gen_path(options.download_path, course, file)
-        self.filename = PT.to_valid_name(self.file.content_filename, is_file=True)
+        self.filename = course.naming.to_valid_name(self.file.content_filename, is_file=True)
         self.status = TaskStatus()
 
         # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
@@ -185,16 +184,17 @@ class Task:
 
         return reuse_folders_cut_longer(
             storage_path,
-            cls._gen_path_from_names(storage_path, course_name, course.create_directory_structure, file),
+            cls._gen_path_from_names(storage_path, course_name, course, file),
+            course.naming,
             names_cleaned_twice=[course_name, *file.content_filepath.split('/')],
         )
 
     @staticmethod
-    def _gen_path_from_names(storage_path: str, course_name: str, create_directory_structure: bool, file: File) -> str:
+    def _gen_path_from_names(storage_path: str, course_name: str, course: Course, file: File) -> str:
         # TODO: Move this out of the downloader
         # if a flat path is requested
-        if not create_directory_structure:
-            return PT.flat_path_of_file(storage_path, course_name, file.content_filepath)
+        if not course.create_directory_structure:
+            return course.naming.flat_path_of_file(storage_path, course_name, file.content_filepath)
 
         # TODO: Get mod names automated; all mods should be in a sub-folder
         # If the file is located in a folder or in an assignment,
@@ -202,10 +202,10 @@ class Task:
         if file.module_modname.endswith(
             ('assign', 'book', 'data', 'folder', 'forum', 'lesson', 'page', 'quiz', 'workshop')
         ):
-            return PT.path_of_file_in_module(
+            return course.naming.path_of_file_in_module(
                 storage_path, course_name, file.section_name, file.module_name, file.content_filepath
             )
-        return PT.path_of_file(storage_path, course_name, file.section_name, file.content_filepath)
+        return course.naming.path_of_file(storage_path, course_name, file.section_name, file.content_filepath)
 
     def add_token_to_url(self, url: str) -> str:
         """
@@ -543,7 +543,8 @@ class Task:
             filename_template = '%(title).180B (%(id).32B).%(ext)s'
         else:
             filename_template = (
-                PT.truncate_filename(self.filename, is_file=True, max_length=90) + ' - %(title).90B (%(id).32B).%(ext)s'
+                self.course.naming.truncate(self.filename, is_file=True, max_length=90)
+                + ' - %(title).90B (%(id).32B).%(ext)s'
             )
         output_template = str(Path(self.destination) / filename_template)
 
@@ -627,7 +628,9 @@ class Task:
 
     async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str):
         logging.debug('[%d] Using an external program for %s', self.task_id, dl_url)
-        program = ExternalProgram(external_dl_cmd, dl_url, _TaskLog(logging.getLogger(), {'task_id': self.task_id}))
+        program = ExternalProgram(
+            external_dl_cmd, dl_url, self.course.naming, _TaskLog(logging.getLogger(), {'task_id': self.task_id})
+        )
         async with program.run_in_new_folder(
             self.destination, self.thread_pool, lambda: self.status.skip_requested
         ) as result:
@@ -768,7 +771,7 @@ class Task:
         return old_name
 
     def _old_name_on_moodle(self) -> str:
-        return PT.to_valid_name(self.file.old_file.content_filename, is_file=True)
+        return self.course.naming.to_valid_name(self.file.old_file.content_filename, is_file=True)
 
     def _move_shortcuts_beside(self, old_path: str):
         "A link can have several shortcuts and a downloaded file. The database knows only one of them."
@@ -1258,7 +1261,7 @@ class Task:
 
                             if file_obj is None:
                                 file_obj = await open_files.enter_async_context(aiofiles.open(dest_path, "wb"))
-                            async for chunk in resp.content.iter_chunked(self.CHUNK_SIZE):
+                            async for chunk in resp.content.iter_chunked(self.opts.global_opts.download_chunk_size):
                                 if self.status.skip_requested:
                                     logging.info('[%d] Download skipped by user', self.task_id)
                                     self.report_received_bytes(-total_bytes_received)

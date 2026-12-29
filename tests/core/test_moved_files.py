@@ -452,7 +452,7 @@ def test_marking_as_downloaded_keeps_the_path_of_a_moved_file(configured, fake_m
     pending_notifications(config, opts)
     set_course(fake_moodle, Introduction=[slides])
 
-    FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run()
+    asyncio.run(FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run())
 
     assert stored_paths(config, opts) == ['Week 1/slides.pdf']
     assert_next_syncs_do_nothing(config, opts, fake_moodle)
@@ -653,7 +653,7 @@ def test_entry_marked_as_downloaded_does_not_take_the_file_of_a_deleted_one(conf
     sync(config, opts)
     new = resource(fake_moodle, 502, b'newer')
     set_course(fake_moodle, Week_1=[new])
-    FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run()
+    asyncio.run(FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run())
     set_course(fake_moodle, Week_2=[new])
 
     sync(config, opts)
@@ -667,7 +667,7 @@ def test_changed_file_whose_path_two_entries_share_is_not_renamed(configured, fa
     set_course(fake_moodle, Week_1=[first])
     sync(config, opts)
     set_course(fake_moodle, Week_1=[first, second])
-    FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run()
+    asyncio.run(FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run())
     set_course(fake_moodle, Week_1=[first, resource(fake_moodle, 502, b'dark green', timemodified=MODIFIED + 9)])
 
     sync(config, opts)

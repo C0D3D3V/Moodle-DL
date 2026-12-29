@@ -5,6 +5,7 @@ from urllib.parse import unquote, urlparse, urlsplit
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
@@ -29,7 +30,6 @@ from moodle_dl.moodle.view_logging import (
     remove_files_that_would_log_a_view,
 )
 from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, MoodleDlOpts, MoodleURL, is_off_course_page_excluded
-from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import determine_ext
 
 # A label can have letters of any script, but no space and no ASCII sign except hyphen and underscore.
@@ -58,13 +58,13 @@ class MoodleService:
 
         return token, private_token if isinstance(private_token, str) else None
 
-    def get_courses_list(self, core_handler: CoreHandler, user_id: int) -> list[Course]:
+    def get_courses_list(self, core_handler: CoreHandler, user_id: int, naming: FileNaming) -> list[Course]:
         download_course_ids = self.config.get_download_course_ids()
         download_public_course_ids = self.config.get_download_public_course_ids()
         dont_download_course_ids = self.config.get_dont_download_course_ids()
         course_filter_mode = self.config.get_course_filter_mode()
 
-        courses_list = core_handler.fetch_courses(user_id)
+        courses_list = core_handler.fetch_courses(user_id, naming)
         courses = []
         # Filter unselected courses
         for course in courses_list:
@@ -73,7 +73,7 @@ class MoodleService:
             ):
                 courses.append(course)
 
-        public_courses_list = core_handler.fetch_courses_info(download_public_course_ids)
+        public_courses_list = core_handler.fetch_courses_info(download_public_course_ids, naming)
         courses.extend(public_courses_list)
         return courses
 
@@ -107,13 +107,12 @@ class MoodleService:
         It does not download the files. The known state changes only for activities that a teacher hid and shows
         again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, and of
         always skipped files, see pending_files.py.
-        It applies restricted_filenames to all file names built from now on, also those of the later download.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @param connection: What connect() has returned, if it was already called
         @return: List with detected changes between the new and old state
         """
         logging.debug('Fetching current Moodle state...')
-        PT.restricted_filenames = self.config.get_restricted_filenames()
+        naming = self.config.get_file_naming()
         privatetoken = self.config.get_privatetoken()
         core_handler, user_id = connection or self.connect()
         version = core_handler.version
@@ -133,7 +132,7 @@ class MoodleService:
                     ' one every 6 minutes.'
                 )
 
-        courses = self.get_courses_list(core_handler, user_id)
+        courses = self.get_courses_list(core_handler, user_id, naming)
 
         async with request_helper.connections:
             core_contents = await core_handler.async_load_core_contents(courses)
@@ -150,6 +149,7 @@ class MoodleService:
                 SavedPosts(
                     database.get_all_saved_texts_of_forums(), [pending.file for pending in database.get_pending_files()]
                 ),
+                naming,
                 self.opts.full_sync,
             )
             if self.opts.full_sync:

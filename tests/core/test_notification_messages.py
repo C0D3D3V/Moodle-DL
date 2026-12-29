@@ -15,6 +15,7 @@ import pytest
 
 from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError, PartlyDownloadedActivityError
 from moodle_dl.failures import DownloadFailureKind, RunFailureKind
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.main import get_parser
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.request_helper import BadStatusError, RequestRejectedError
@@ -83,7 +84,7 @@ def make_file(name='notes.pdf', section='Week 1', content_type='file', **changes
 
 
 def make_course(name='Linear Algebra', files=(), course_id=101) -> Course:
-    course = Course(course_id, name, list(files))
+    course = Course(course_id, name, list(files), naming=FileNaming(restricted=False))
     # Also a name that was not cleaned must do no harm.
     course.fullname = name
     return course

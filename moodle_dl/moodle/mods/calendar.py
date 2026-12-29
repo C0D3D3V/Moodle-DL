@@ -8,7 +8,6 @@ from moodle_dl.moodle.moodle_constants import (
     moodle_event_header,
 )
 from moodle_dl.types import SECTION_ID_OF_EVENTS, Course, File
-from moodle_dl.utils import PathTools as PT
 
 # TODO: should we use locale.setlocale(locale.LC_TIME, "") to set localized version of Date format
 # or should we use https://babel.pocoo.org/en/latest/dates.html
@@ -64,7 +63,7 @@ class CalendarMod(MoodleMod):
                 event_timestart = event.get('timestart', 0)
                 event_timeduration = event.get('timeduration', 0)
 
-                event_filename = PT.to_valid_name(
+                event_filename = self.naming.to_valid_name(
                     f'{datetime.fromtimestamp(event_timestart).strftime("%Y.%m.%d %H:%M")} {event_name}', is_file=False
                 )
                 event_content = moodle_event_header

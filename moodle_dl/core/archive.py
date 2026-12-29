@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from typing import NamedTuple
 
 from moodle_dl.core.session import Session
+from moodle_dl.file_naming import NAMING_IN_LISTS
 from moodle_dl.moodle.mods import belongs_to_a_switched_off_option
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.path_identity import PathsInUse
@@ -27,7 +28,7 @@ def load_missing_files(session: Session) -> list[Course]:
     The current files that are not on the disk, without those of courses and kinds that are switched off, and
     without what the filters for file types, sizes and cookies leave out.
     """
-    courses = session.open_database().get_stored_files()
+    courses = session.open_database().get_stored_files(NAMING_IN_LISTS)
     # First, because filter_courses() keeps a link that several texts share only for the oldest activity.
     for course in courses:
         course.files = [file for file in course.files if not belongs_to_a_switched_off_option(session.config, file)]

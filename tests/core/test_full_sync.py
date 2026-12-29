@@ -14,7 +14,6 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper
-from moodle_dl.utils import PathTools as PT
 from tests.conftest import changed_files, load_configured, run_cli, store_link, sync
 from tests.fake_forum import CREATED, KILL, PDF, Forum, complete, names
 from tests.fake_moodle import moodle_error, section
@@ -136,11 +135,7 @@ def test_file_that_the_student_deleted_does_not_come_back(workdir, fake_moodle, 
 
 
 @pytest.mark.parametrize('restricted', [False, True])
-def test_new_names_of_author_discussion_forum_and_section_give_no_second_copy(
-    workdir, fake_moodle, monkeypatch, restricted
-):
-    # A sync sets it for the whole process.
-    monkeypatch.setattr(PT, 'restricted_filenames', False)
+def test_new_names_of_author_discussion_forum_and_section_give_no_second_copy(workdir, fake_moodle, restricted):
     configured = load_configured(workdir, fake_moodle, download_forums=True, restricted_filenames=restricted)
     forum = Forum(fake_moodle, 1)
     # Without Latin letters, a restricted name is only the number.
@@ -685,7 +680,7 @@ def test_full_sync_without_downloads_marks_the_files_as_known(workdir, fake_mood
     opts = replace(opts, full_sync=True, without_downloading_files=True)
     database = StateRecorder(config, opts)
     changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
-    FakeDownloadService(changes, config, opts, database).run()
+    asyncio.run(FakeDownloadService(changes, config, opts, database).run())
 
     changes, _ = full_sync(*configured)
 

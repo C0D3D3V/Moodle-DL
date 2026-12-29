@@ -1,0 +1,163 @@
+"""How names on Moodle become names of files and folders."""
+
+import html
+import os
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+
+from moodle_dl.utils import PathTools as PT
+
+
+@dataclass(frozen=True)
+class FileNaming:
+    """
+    The rule of one config, see ConfigHelper.get_file_naming(). A file that is named after another rule is moved or
+    downloaded again, so the rule is always passed on and has no default.
+    """
+
+    # Only some ASCII characters, the option restricted_filenames
+    restricted: bool
+
+    def to_valid_name(self, name: str, is_file: bool, max_length: int = PT.MAX_NAME_LENGTH) -> str:
+        """
+        Filtering invalid characters in filenames and paths.
+
+        @param name: The string that will go through the filtering
+        @param is_file: If true, it is tried to keep the extension of the file name
+        @param max_length: In the units of length_in_file_system
+        @return: The filtered string, that can be used as a filename.
+        """
+
+        if name is None:
+            return None
+
+        # Moodle saves the title of a section in HTML-Format,
+        # so we need to unescape the string
+        name = html.unescape(name)
+
+        # Moodle and other websites often use full width characters and other weird UTF-8 codes, we normalize this
+        name = unicodedata.normalize('NFKC', name)
+
+        name = name.replace('\n', ' ')
+        name = name.replace('\r', ' ')
+        name = name.replace('\t', ' ')
+        name = name.replace('\xad', '')
+        while '  ' in name:
+            name = name.replace('  ', ' ')
+        name = PT.sanitize_filename(name, self.restricted)
+        name = name.strip('. ')
+        name = name.strip()
+        name = self.truncate(name, is_file, max_length)
+
+        return name
+
+    def truncate(self, name: str, is_file: bool, max_length: int = PT.MAX_NAME_LENGTH) -> str:
+        """
+        @param is_file: If true, the extension is kept
+        @param max_length: In the units of length_in_file_system
+        @return: The name, shortened with an ellipsis if it is longer than max_length.
+        """
+        if PT.length_in_file_system(name) <= max_length:
+            return name
+
+        stem, ext = PT.get_file_stem_and_ext(name) if is_file else (name, None)
+        ext_length = PT.length_in_file_system(ext or '')
+        # Extensions longer than 20 are probably no extensions
+        if 0 < ext_length <= 20:
+            return f'{self._cut_with_ellipsis(stem, max_length - ext_length - 1)}.{ext}'
+        return self._cut_with_ellipsis(name, max_length)
+
+    def _cut_with_ellipsis(self, name: str, max_length: int) -> str:
+        ellipsis = '...' if self.restricted else PT.ELLIPSIS
+        kept_length = max_length - PT.length_in_file_system(ellipsis)
+        if kept_length < 1:
+            raise ValueError('max_length must leave room for one unit of the name, the ellipsis and the extension')
+        return PT.cut_to_length(name, kept_length) + ellipsis
+
+    def sanitize_path(self, path: str):
+        """
+        @param path: A path to sanitize.
+        @return: A path where every part was sanitized using to_valid_name.
+        """
+        drive_or_unc, _ = os.path.splitdrive(path)
+        norm_path = os.path.normpath(PT.remove_start(path, drive_or_unc)).split(os.path.sep)
+        if drive_or_unc:
+            norm_path.pop(0)
+
+        sanitized_path = [
+            path_part if path_part in ['.', '..'] else self.to_valid_name(path_part, is_file=False)
+            for path_part in norm_path
+        ]
+
+        if drive_or_unc:
+            sanitized_path.insert(0, drive_or_unc + os.path.sep)
+        return os.path.join(*sanitized_path)
+
+    def path_of_file_in_module(
+        self, storage_path: str, course_fullname: str, file_section_name: str, file_module_name: str, file_path: str
+    ):
+        """
+        @param storage_path: The path where all files should be stored.
+        @param course_fullname: The name of the course where the file is
+                                located.
+        @param file_section_name: The name of the section where the file
+                                  is located.
+        @param file_module_name: The name of the module where the file
+                                 is located.
+        @param file_path: The additional path of a file (subdirectory).
+        @return: A path where the file should be saved.
+        """
+        path = str(
+            Path(storage_path)
+            / self.to_valid_name(course_fullname, is_file=False)
+            / self.to_valid_name(file_section_name, is_file=False)
+            / self.to_valid_name(file_module_name, is_file=False)
+            / self.sanitize_path(file_path).strip('/')
+        )
+        return path
+
+    def path_of_file(self, storage_path: str, course_fullname: str, file_section_name: str, file_path: str):
+        """
+        @param storage_path: The path where all files should be stored.
+        @param course_fullname: The name of the course where the file is
+                                located.
+        @param file_section_name: The name of the section where the file
+                                  is located.
+        @param file_path: The additional path of a file (subdirectory).
+        @return: A path where the file should be saved.
+        """
+        path = str(
+            Path(storage_path)
+            / self.to_valid_name(course_fullname, is_file=False)
+            / self.to_valid_name(file_section_name, is_file=False)
+            / self.sanitize_path(file_path).strip('/')
+        )
+        return path
+
+    def flat_path_of_file(self, storage_path: str, course_fullname: str, file_path: str):
+        """
+        @param storage_path: The path where all files should be stored.
+        @param course_fullname: The name of the course where the file is
+                                located.
+        @param file_path: The additional path of a file (subdirectory).
+        @return: A path where the file should be saved.
+        """
+        path = str(
+            Path(storage_path)
+            / self.to_valid_name(course_fullname, is_file=False)
+            / self.sanitize_path(file_path).strip('/')
+        )
+        return path
+
+
+# For names of courses that the user only reads and that become no folder: letters like umlauts stay.
+NAMING_IN_LISTS = FileNaming(restricted=False)
+
+
+def is_longer_cut_of(archive_name: str, name: str) -> bool:
+    """
+    Archives of older versions hold names above MAX_NAME_LENGTH, cut a little later or not at all.
+    Cutting such a name again gives the name that is generated today. Restricted names always had the same cut.
+    """
+    return archive_name != name and NAMING_IN_LISTS.truncate(archive_name, is_file=False) == name
