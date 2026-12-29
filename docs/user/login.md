@@ -124,8 +124,9 @@ Moodle app to "via a browser window". The window has a text for them: **Copy a t
 
 A login can expire after some weeks. That is normal, and your files and settings stay. The files that are still missing come after the new login.
 
-- **In the window**, the page **Download** says it. Press **Log in again**. The address is filled in already, and then the scan continues.
-- **In a terminal**, `moodle-dl` asks **Log in again now?** and goes on with the run after the login.
+- **In the window**, the page **Download** or **Courses** says it. Press **Log in again**. The address is filled in already, and then the scan continues.
+- **In a terminal**, `moodle-dl` asks **Log in again now?** and goes on with the run after the login. If nobody presses a key for two minutes, the run
+  ends like one without a terminal.
 - **Without a terminal**, for example with cron, nobody is asked. The run ends with an error, and your notifications tell you if you turned messages about
   errors on. Then run `moodle-dl --new-token` once.
 

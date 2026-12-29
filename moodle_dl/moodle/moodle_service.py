@@ -1,5 +1,8 @@
 import logging
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
 from urllib.parse import unquote, urlparse, urlsplit
 
 from moodle_dl.answer_store import AnswerStore
@@ -12,7 +15,7 @@ from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_alway
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler, NoAccountError
 from moodle_dl.moodle.embedded_files import settle_embedded_files
-from moodle_dl.moodle.error_answers import UNKNOWN_TOKEN
+from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
 from moodle_dl.moodle.mods import (
     ALL_MODS,
     fetch_mods_files,
@@ -114,13 +117,28 @@ class MoodleService:
             core_handler.version = version
         return user_id, version
 
+    @contextmanager
+    def recognising_expired_login(self) -> Iterator[None]:
+        """
+        Around requests to the Moodle.
+        @raise ExpiredLoginError: Instead of the refusal, if the saved login is the reason
+        """
+        try:
+            yield
+        except RequestRejectedError as error:
+            if error.error_code in (UNKNOWN_TOKEN, REFUSED_ACCESS):
+                self.check_that_login_is_valid()
+            raise
+
     def check_that_login_is_valid(self) -> None:
         """
         Asks the Moodle after it refused something. It deletes an expired token with the first refusal, so it does not
         know it now. If it only refuses again, somebody has closed a function or the access of apps.
         @raise ExpiredLoginError: The user has to log in again.
         """
-        client = RequestHelper(self.config, self.opts, self.config.get_moodle_URL(), self.config.get_token())
+        # Each client with this option starts responses.log anew, and the one of the run writes to it.
+        opts = replace(self.opts, log_responses=False)
+        client = RequestHelper(self.config, opts, self.config.get_moodle_URL(), self.config.get_token())
         try:
             CoreHandler(client).fetch_account()
         except (RequestRejectedError, NoWebServiceError, BadStatusError, NoAccountError) as error:

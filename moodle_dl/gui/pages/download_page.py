@@ -3,7 +3,7 @@ import sqlite3
 from dataclasses import replace
 from enum import Enum, auto
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
@@ -26,6 +26,7 @@ from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
 from moodle_dl.gui.widgets.empty_state import EmptyState
+from moodle_dl.gui.widgets.expired_login import ExpiredLoginMessage
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.message import Message
@@ -63,8 +64,6 @@ START_KEY = 'Ctrl+D'
 
 
 class DownloadPage(QWidget):
-    new_login_wanted = Signal()
-
     def __init__(self, config: ConfigHelper, opts) -> None:
         super().__init__()
         self.config = config
@@ -132,10 +131,7 @@ class DownloadPage(QWidget):
         layout.addWidget(self.panel)
         self.login_message = Message()
         layout.addWidget(self.login_message)
-        self.expired_login_message = Message()
-        self.new_login_btn = button('log_in_again', self.tr('Log in again'), 'log-in', 'primary')
-        self.new_login_btn.clicked.connect(self.new_login_wanted)
-        self.expired_login_message.add_button(self.new_login_btn)
+        self.expired_login_message = ExpiredLoginMessage()
         layout.addWidget(self.expired_login_message)
 
         self.skip_bar = SkipBar()
@@ -463,8 +459,14 @@ class DownloadPage(QWidget):
         The login had expired, and the same user has logged in again. A full scan starts again as one, and files that he
         skipped only this time stay skipped.
         """
-        self._is_list_replaced = False
-        self._scan(self._is_full_scan)
+        # What already waits or downloads goes on with the new login.
+        if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD, Phase.DOWNLOADING):
+            self.expired_login_message.clear()
+        else:
+            if self._phase == Phase.SCANNING:
+                self._workers.leave()
+            self._is_list_replaced = False
+            self._scan(self._is_full_scan)
         self.login_message.show_text(self.tr('You are logged in again.'), 'success')
 
     def _on_full_scan(self) -> None:
@@ -487,6 +489,8 @@ class DownloadPage(QWidget):
         self._preview_model.set_data([], [])
         self._task_model.set_tasks([])
         if self._workers.is_running:
+            # A result that still arrives would end the wait, and no scan would follow.
+            self._workers.drop()
             self._phase = Phase.WAITING_FOR_THE_LAST_RUN
             self._show_waiting_for_the_last_run()
             return
@@ -553,18 +557,18 @@ class DownloadPage(QWidget):
         self._is_full_scan = False
 
     def _on_login_expired(self) -> None:
-        "Of a scan, or of a download that has just ended"
+        "Of a scan, or of a download whose result is shown next"
         had_focus = any(widget.hasFocus() for widget in (self.panel, *self._run_buttons))
+        self.login_message.clear()
         if self._phase == Phase.SCANNING:
             self.unsetCursor()
             self._phase = Phase.IDLE
             self._show_scan_without_login()
-        self.login_message.clear()
-        self.expired_login_message.show_text(
-            self.tr('Your login has expired. Log in again, then the scan continues.'), 'error'
-        )
+            self.expired_login_message.show_before_a_scan()
+        else:
+            self.expired_login_message.show_after_a_download()
         if had_focus:
-            self.new_login_btn.setFocus()
+            self.expired_login_message.new_login_btn.setFocus()
 
     def _skip_again(self) -> None:
         "The user did not ask for a scan because of another run, so it does not undo what he has skipped."
@@ -705,7 +709,9 @@ class DownloadPage(QWidget):
 
     def _show_result(self) -> None:
         icon, color_role, headline, details = self._task_model.describe_result(
-            self._is_cancelled, self.opts.without_downloading_files
+            self._is_cancelled,
+            self.opts.without_downloading_files,
+            can_scan_help=self.expired_login_message.isHidden(),
         )
         if self._task_model.has_videos_of_other_websites() and is_ffmpeg_missing(
             self.config.get_valid_yt_dlp_options()
@@ -724,14 +730,19 @@ class DownloadPage(QWidget):
             self._report_state(details)
 
     def _show_failed_files(self, failed: list[str]) -> None:
+        advice = ''
+        if self.expired_login_message.isHidden():
+            advice = self._count(
+                len(failed),
+                self.tr('Scan again to try it once more.'),
+                self.tr('Scan again to try them once more.'),
+            )
         tell(
             self,
             self._count(
                 len(failed), self.tr('1 file could not be downloaded'), self.tr('{} files could not be downloaded')
             ),
-            self.tr('Scan again to try it once more.')
-            if len(failed) == 1
-            else self.tr('Scan again to try them once more.'),
+            advice,
             details='\n\n'.join(failed),
         )
 

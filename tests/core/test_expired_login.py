@@ -6,6 +6,7 @@ from contextlib import closing
 import pytest
 from werkzeug import Response
 
+from moodle_dl.core.courses import fetch_courses
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync
@@ -121,6 +122,26 @@ def test_a_closed_function_does_not_end_the_run(run, workdir, site):
     run()
 
     assert {'done.pdf', 'stalled.pdf'} <= {name for name, *_ in entries(workdir)}
+
+
+def test_the_check_of_the_login_keeps_the_recorded_answers(workdir, site):
+    config, opts = load_configured(workdir, site, userid=7, version=2024100700, download_quizzes=True)
+    opts.log_responses = True
+    site.ws['mod_quiz_get_attempt_review'] = moodle_error('accessexception', 'Access control exception')
+
+    sync(Session(opts, config), RunControl(), [])
+
+    assert 'Function: core_course_get_contents' in (workdir / 'responses.log').read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('function', ['core_webservice_get_site_info', 'core_enrol_get_users_courses'])
+def test_the_list_of_courses_tells_an_expired_login_apart(workdir, site, function):
+    config, opts = load_configured(workdir, site, userid=7, version=2024100700)
+    session = Session(opts, config)
+    site.expires_before = function
+
+    with pytest.raises(ExpiredLoginError):
+        fetch_courses(session)
 
 
 def test_downloads_that_are_switched_off_are_failed_files_and_no_expired_login(run, site):

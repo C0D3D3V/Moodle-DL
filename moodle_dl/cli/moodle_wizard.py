@@ -1,7 +1,7 @@
 import sys
 from collections.abc import Callable
 from getpass import getpass
-from typing import NoReturn
+from typing import NoReturn, TextIO
 
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
@@ -28,12 +28,30 @@ from moodle_dl.utils import Log
 # Where no address can be typed
 _DECIDE_IN_A_TERMINAL = 'To decide that, run moodle-dl --new-token once in a terminal.'
 
+# Nobody may see the question, for example in a console of the task planner of Windows, and the run holds the
+# lock of the folder while it asks.
+_MINUTES_TO_ANSWER = 2
+
 _FAILURES_OF_A_LOGIN = (RequestRejectedError, ValueError, RuntimeError, ConnectionError)
 
 
 def _is_terminal() -> bool:
     # A program without an input has None here.
-    return sys.stdin is not None and sys.stdin.isatty() and sys.stdout.isatty()
+    return all(stream is not None and stream.isatty() and _is_console(stream) for stream in (sys.stdin, sys.stdout))
+
+
+def _is_console(stream: TextIO) -> bool:
+    "On Windows, isatty() is true for every device, also for NUL."
+    if sys.platform != 'win32':
+        return True
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    get_console_mode = ctypes.WinDLL('kernel32').GetConsoleMode
+    get_console_mode.argtypes = [wintypes.HANDLE, wintypes.LPDWORD]
+    mode = wintypes.DWORD()
+    return bool(get_console_mode(msvcrt.get_osfhandle(stream.fileno()), ctypes.byref(mode)))
 
 
 def _end_with_error(text: str) -> NoReturn:
@@ -74,12 +92,13 @@ class MoodleWizard:
     def log_in_again(self) -> bool:
         """
         After the login has expired during a run. A No to a question of the login itself ends the program.
-        @return: Whether the run can go on. Without a terminal, nobody is asked.
+        @return: Whether the run can go on. Without a terminal, nobody is asked. No answer is a No.
         """
         if not _is_terminal():
             return False
         Log.warning('Your login has expired. That is normal after some weeks. Your files and settings stay.')
-        if not Cutie.prompt_yes_or_no('Log in again now?', default_is_yes=True):
+        question = f'Log in again now? This question waits {_MINUTES_TO_ANSWER} minutes.'
+        if not Cutie.prompt_yes_or_no(question, default_is_yes=True, seconds_to_answer=_MINUTES_TO_ANSWER * 60):
             return False
         self.interactively_acquire_token(use_stored_url=True)
         return True

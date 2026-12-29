@@ -120,6 +120,7 @@ class FetchCoursesWorker(AsyncWorker):
     """Fetches the list of courses available to the user."""
 
     courses_fetched = Signal(list)
+    login_expired = Signal()
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
         super().__init__()
@@ -130,6 +131,9 @@ class FetchCoursesWorker(AsyncWorker):
         try:
             courses = fetch_courses(Session(self.opts, self.config))
             self.courses_fetched.emit([{'id': course.id, 'fullname': course.fullname} for course in courses])
+        except ExpiredLoginError as e:
+            logging.error('%s', describe_error(e))
+            self.login_expired.emit()
         except (ConnectionError, ValueError, RuntimeError) as e:
             self.error_occurred.emit(describe_error(e))
         except Exception as e:
@@ -179,7 +183,7 @@ class DownloadWorker(AsyncWorker):
 
     download_started = Signal(object)  # emits the DownloadService instance
     download_finished = Signal(list)  # emits list of failed task descriptions
-    # After download_finished, whose list then has only the failures with another reason
+    # Before download_finished, whose list then has only the failures with another reason
     login_expired = Signal()
     # Also if they could not be sent
     notify_finished = Signal()
@@ -202,12 +206,12 @@ class DownloadWorker(AsyncWorker):
                 expired_login, failed_tasks = find_expired_login(
                     session, await download(session, self.plan, self.control)
                 )
-                self.download_finished.emit(
-                    [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
-                )
                 if expired_login is not None:
                     logging.error('%s', describe_error(expired_login))
                     self.login_expired.emit()
+                self.download_finished.emit(
+                    [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
+                )
                 if not self._was_left:
                     self._send_news(failed_tasks, expired_login)
         except RunLockedError as e:

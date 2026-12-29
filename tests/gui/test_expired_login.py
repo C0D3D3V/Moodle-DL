@@ -1,6 +1,7 @@
 """A login that expires while the window works: the page Download says it, and after a new login it goes on."""
 
 import json
+import threading
 
 import pytest
 
@@ -13,6 +14,7 @@ from moodle_dl.core.site_check import SiteCheckKind  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages import download_page as download_page_module  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
+from moodle_dl.gui.workers import DownloadWorker  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import TOKEN, add_course_with_two_files, moodle_error  # noqa: E402
 from tests.gui.helpers import WAIT_MS, enter_password, let_qt_finish, shot, wait_for_the_login  # noqa: E402
@@ -22,6 +24,7 @@ from tests.gui.test_login_ways import fail_check, fill_the_disk  # noqa: E402
 pytestmark = pytest.mark.gui
 
 EXPIRED = 'Your login has expired. Log in again, then the scan continues.'
+EXPIRED_IN_A_DOWNLOAD = 'Your login has expired. Log in again, then a new scan finds the files that failed.'
 
 
 @pytest.fixture
@@ -58,7 +61,7 @@ def wait_for_the_end(window, qtbot) -> None:
 
 
 def log_in_again(window, qtbot, site) -> None:
-    window.download_page.new_login_btn.click()
+    window.download_page.expired_login_message.new_login_btn.click()
     wait_for_the_login(window.login_page, qtbot)
     enter_password(window.login_page, site.username, site.password)
 
@@ -71,9 +74,13 @@ def test_a_scan_with_an_expired_login_leads_to_a_new_one_and_goes_on(open_window
     site.expire_login()
     window = open_window()
     page = window.download_page
-    shown = page.expired_login_message.text(), page.expired_login_message.level, page.new_login_btn.isVisible()
+    shown = (
+        page.expired_login_message.text(),
+        page.expired_login_message.level,
+        page.expired_login_message.new_login_btn.isVisible(),
+    )
     headline = page.panel.headline.text()
-    kinds = page.new_login_btn.property('kind'), page.scan_btn.property('kind')
+    kinds = page.expired_login_message.new_login_btn.property('kind'), page.scan_btn.property('kind')
 
     log_in_again(window, qtbot, site)
     qtbot.waitUntil(lambda: page._phase == Phase.PREVIEW and not page._workers.is_running, timeout=WAIT_MS)
@@ -99,7 +106,7 @@ def test_the_button_gets_the_focus_only_from_the_run(open_window, qtbot, site, w
     page.scan_btn.click()
     wait_for_the_end(window, qtbot)
 
-    assert window.focusWidget() is (page.new_login_btn if was_focused else entry)
+    assert window.focusWidget() is (page.expired_login_message.new_login_btn if was_focused else entry)
     assert before is (page.scan_btn if was_focused else entry)
 
 
@@ -128,19 +135,95 @@ def test_a_download_with_an_expired_login_keeps_what_arrived_and_goes_on(open_wi
     page.start_btn.click()
     wait_for_the_end(window, qtbot)
     first_files, rows = saved_files(workdir), page._task_model.rowCount()
-    is_shown, kind = page.expired_login_message.isVisible(), page.scan_btn.property('kind')
+    message, kind = page.expired_login_message.text(), page.scan_btn.property('kind')
+    details = page.panel.details.text()
     log_in_again(window, qtbot, site)
     qtbot.waitUntil(lambda: page._phase == Phase.PREVIEW and not page._workers.is_running, timeout=WAIT_MS)
     found = [file.content_filename for _, file in page._preview_model.entries()]
     page.start_btn.click()
     wait_for_the_end(window, qtbot)
 
-    assert (is_shown, kind, rows) == (True, '', 2)
+    assert (message, kind, rows) == (EXPIRED_IN_A_DOWNLOAD, '', 2)
+    assert details == '1 downloaded. 1 failed.'
     assert first_files == {'done.pdf'}
     # The page says it already.
     assert window.told == []
     assert found == ['stalled.pdf']
     assert saved_files(workdir) == {'done.pdf', 'stalled.pdf'}
+
+
+def test_a_login_while_the_news_are_sent_starts_the_scan(open_window, qtbot, site, monkeypatch):
+    window = open_window()
+    page = window.download_page
+    is_sending, may_end = threading.Event(), threading.Event()
+
+    def send_slowly(*_) -> None:
+        is_sending.set()
+        may_end.wait(WAIT_MS / 1000)
+
+    monkeypatch.setattr(DownloadWorker, '_send_news', send_slowly)
+    site.expires_before = 'stalled.pdf'
+    page.start_btn.click()
+    try:
+        qtbot.waitUntil(lambda: is_sending.is_set() and page.expired_login_message.isVisible(), timeout=WAIT_MS)
+        log_in_again(window, qtbot, site)
+        qtbot.waitUntil(lambda: page.login_message.isVisible(), timeout=WAIT_MS)
+    finally:
+        may_end.set()
+    qtbot.waitUntil(lambda: page._phase in (Phase.PREVIEW, Phase.DONE), timeout=WAIT_MS)
+
+    assert page._phase == Phase.PREVIEW
+    assert [file.content_filename for _, file in page._preview_model.entries()] == ['stalled.pdf']
+
+
+@pytest.mark.parametrize('are_courses_shown', [True, False])
+def test_the_page_courses_leads_to_the_new_login_too(open_window, qtbot, site, are_courses_shown):
+    window = open_window()
+    courses, download = window.config_page, window.download_page
+    if are_courses_shown:
+        window.act_config.trigger()
+        qtbot.waitUntil(lambda: courses._courses_loaded, timeout=WAIT_MS)
+        site.expire_login()
+        courses.fetch_btn.click()
+    else:
+        site.expire_login()
+        window.act_config.trigger()
+    message = courses.expired_login_message
+    qtbot.waitUntil(message.isVisible, timeout=WAIT_MS)
+    text, rows = message.text(), len(courses._course_rows)
+    main_buttons = [
+        button
+        for button in courses.findChildren(QAbstractButton)
+        if button.isVisible() and button.property('kind') == 'primary' and button is not courses.save_btn
+    ]
+    shot(window, f'courses-login-expired-{are_courses_shown}')
+    problems = cut_off_texts(window) + pages_that_scroll_sideways(window)
+
+    message.new_login_btn.click()
+    wait_for_the_login(window.login_page, qtbot)
+    enter_password(window.login_page, site.username, site.password)
+    qtbot.waitUntil(download.login_message.isVisible, timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: download._phase == Phase.PREVIEW and not download._workers.is_running, timeout=WAIT_MS)
+
+    assert text == EXPIRED
+    assert (rows > 0) is are_courses_shown
+    assert main_buttons == [message.new_login_btn]
+    assert problems == []
+    assert window.stack.currentIndex() == MainWindow.PAGE_DOWNLOAD
+    assert download.login_message.text() == 'You are logged in again.'
+    assert message.isHidden()
+
+
+def test_a_login_from_the_courses_does_not_disturb_a_download(open_window, qtbot, site, monkeypatch):
+    window = open_window()
+    page = window.download_page
+    monkeypatch.setattr(page, '_phase', Phase.DOWNLOADING)
+    monkeypatch.setattr(page, '_scan', lambda _is_full: pytest.fail('The list of the download is gone'))
+
+    page.scan_after_login()
+
+    assert page._phase == Phase.DOWNLOADING
+    assert page.login_message.text() == 'You are logged in again.'
 
 
 @pytest.mark.parametrize('code', ['sitemaintenance', 'sitepolicynotagreed', 'accessexception'])
@@ -152,7 +235,7 @@ def test_another_problem_offers_no_new_login(open_window, site, code):
 
     assert page.panel.headline.text() == 'The scan did not work'
     assert page.expired_login_message.isHidden()
-    assert not page.new_login_btn.isVisible()
+    assert not page.expired_login_message.new_login_btn.isVisible()
 
 
 def test_back_from_the_login_during_a_check_leaves_everything_usable(open_window, qtbot, site, monkeypatch, workdir):
@@ -162,7 +245,7 @@ def test_back_from_the_login_during_a_check_leaves_everything_usable(open_window
     login = window.login_page
     with monkeypatch.context() as patch:
         fail_check(patch, SiteCheckKind.NOT_REACHABLE)
-        window.download_page.new_login_btn.click()
+        window.download_page.expired_login_message.new_login_btn.click()
         wait_for_the_login(login, qtbot)
     login.address_step.continue_btn.click()
     qtbot.keyClick(window.focusWidget(), Qt.Key.Key_Escape)

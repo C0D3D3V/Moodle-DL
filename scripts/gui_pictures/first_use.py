@@ -309,6 +309,10 @@ class _FirstUse:
             self.window.login_page.ways_step.login_btn.click()
             self.camera.wait_until(page.fetch_again_btn.isVisible, 'the refused courses')
             self.camera.take(self.window, 'courses-failed')
+        if self.camera.wants('courses-login-expired'):
+            page._on_login_expired()
+            self.camera.take(self.window, 'courses-login-expired')
+            page._on_fetch_error('')
         with self.site.waiting():
             page.fetch_again_btn.click()
             self.camera.take(self.window, 'courses-loading')

@@ -37,7 +37,8 @@ _UNWANTED_CHARACTERS = re.compile(
 
 _COMMAND_FOR_A_NEW_LOGIN = 'moodle-dl --new-token'
 _LOGIN_IS_REFUSED = N_('Moodle no longer accepts your login, so Moodle-DL finds no new files.')
-_LOG_IN_AGAIN = N_('Log out and in again in the program, or run {command}.')
+_LOG_IN_AGAIN = N_('Open Moodle-DL and choose "Log in again", or run {command}.')
+_LOG_OUT_AND_IN = N_('Log out and in again in the program, or run {command}.')
 _MOODLE_WANTS_SOMETHING = N_('Moodle wants something from you first, for example a new password.')
 _OPEN_MOODLE = N_('Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again.')
 _OPEN_THE_FILE = N_('Try to open the file on Moodle in your browser. If that does not work either, ask your teacher.')
@@ -86,7 +87,7 @@ _ADVICE = {
         N_('If it never works, run {command} once. Then Moodle-DL stops trying.'),
         'moodle-dl --ignore-ytdl-errors',
     ),
-    DownloadFailureKind.NEEDS_BROWSER_LOGIN: (_LOG_IN_AGAIN, _COMMAND_FOR_A_NEW_LOGIN),
+    DownloadFailureKind.NEEDS_BROWSER_LOGIN: (_LOG_OUT_AND_IN, _COMMAND_FOR_A_NEW_LOGIN),
     DownloadFailureKind.ONCE_ONLY: (
         N_('To try again, choose it in the program under Missing files or run {command}.'),
         'moodle-dl --manage-database',

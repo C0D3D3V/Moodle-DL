@@ -146,7 +146,8 @@ with `accessexception` and then with `invalidtoken`, but `accessexception` also 
 off. So `MoodleService.check_that_login_is_valid()` asks once more, and only `invalidtoken` counts as expired. A scan asks also if a module
 took such a refusal for a missing right, because its files would count as deleted otherwise. After a download, `find_expired_login()`
 separates the files that failed because of it, and the news about the others are still sent. In a terminal, `main.py` offers a new
-login once and runs again. The page Download offers it with a button. Without a terminal, nobody is asked.
+login once and runs again. The question ends after two minutes without a key, because a console can be one that nobody sees and the run holds
+the lock. The pages Download and Courses offer the login with a button. Without a terminal, nobody is asked.
 
 The GUI calls the same functions, because the user chooses the files between scan and download. Each worker in
 `gui/workers.py` (`FetchWorker` for the scan, `DownloadWorker` for the download and the news) is a `QThread` with its own

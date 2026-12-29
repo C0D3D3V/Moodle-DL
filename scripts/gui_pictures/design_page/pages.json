@@ -78,6 +78,7 @@
    {"id": "courses-no-match", "title": "Search without a result", "shows": "The search field with letters that no course has."},
    {"id": "courses-loading", "title": "Courses are loading", "shows": "The page while the courses are loaded for the first time."},
    {"id": "courses-failed", "title": "Courses not loaded", "shows": "The reason why the courses could not be loaded, with a button to try again."},
+   {"id": "courses-login-expired", "title": "Login expired, courses", "shows": "The same message as on the page Download, and the new login is the main button."},
    {"id": "what-to-download", "title": "What to download", "shows": "The options for course material and activities, each with one sentence."},
    {"id": "seen-by-teachers", "title": "Seen by teachers", "shows": "The coloured box with everything that teachers can see."},
    {"id": "explanation", "title": "Explanation open", "shows": "The info icon behind an option was pressed, and its explanation stands below the option."},

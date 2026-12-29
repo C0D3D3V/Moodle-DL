@@ -1,8 +1,10 @@
 """After a login has expired, a run asks once in a terminal, and never without one."""
 
 import json
+import os
 import subprocess
 import sys
+from contextlib import closing
 
 import pytest
 
@@ -12,7 +14,7 @@ from moodle_dl.failures import ExpiredLoginError
 from tests.conftest import load_configured, make_opts, run_cli, write_config
 from tests.fake_moodle import TOKEN, add_course_with_two_files
 
-QUESTION = 'Log in again now?'
+QUESTION = 'Log in again now? This question waits 2 minutes.'
 
 
 @pytest.fixture
@@ -108,7 +110,7 @@ def test_without_a_terminal_the_run_ends_with_the_way_to_log_in(workdir, fake_mo
     output = result.stdout + result.stderr
     assert result.returncode == 1
     assert 'Your login has expired. Log in again with `moodle-dl --new-token`.' in output
-    assert QUESTION not in output
+    assert 'Log in again now?' not in output
     assert TOKEN not in output
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token'] == TOKEN
 
@@ -135,5 +137,63 @@ def test_an_input_that_is_no_terminal_is_never_asked(workdir, fake_moodle, stdin
     )
 
     assert result.returncode == 1
-    assert QUESTION not in result.stdout + result.stderr
+    assert 'Log in again now?' not in result.stdout + result.stderr
     assert 'Your login has expired.' in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Only on Windows, isatty() is true for NUL')
+@pytest.mark.parametrize('name', ['stdin', 'stdout'])
+def test_the_device_nul_is_no_terminal(monkeypatch, name):
+    with open('CONIN$', encoding='utf-8') as keys, open('CONOUT$', 'w', encoding='utf-8') as screen:
+        monkeypatch.setattr(sys, 'stdin', keys)
+        monkeypatch.setattr(sys, 'stdout', screen)
+        is_console_a_terminal = moodle_wizard._is_terminal()
+        with open(os.devnull, 'r+', encoding='utf-8') as nul:
+            monkeypatch.setattr(sys, name, nul)
+            is_nul_a_terminal = nul.isatty(), moodle_wizard._is_terminal()
+        monkeypatch.undo()
+
+    assert is_console_a_terminal
+    assert is_nul_a_terminal == (True, False)
+
+
+PROGRAM_IN_A_CONSOLE_THAT_NOBODY_SEES = """
+import sys
+from pathlib import Path
+if sys.platform == 'win32':
+    sys.stdin, sys.stdout = open('CONIN$'), open('CONOUT$', 'w', encoding='utf-8')
+else:
+    sys.stdout.isatty = lambda: True
+from moodle_dl.cli import moodle_wizard
+from moodle_dl.main import main
+
+ask = moodle_wizard.Cutie.prompt_yes_or_no
+
+def ask_and_note_the_answer(*args, **options):
+    answer = ask(*args, **options)
+    Path(sys.argv[-1], 'answer').write_text(repr(answer))
+    return answer
+
+moodle_wizard.Cutie.prompt_yes_or_no = ask_and_note_the_answer
+moodle_wizard._MINUTES_TO_ANSWER = 0.001
+main()
+"""
+
+
+def test_a_question_that_nobody_sees_ends_like_a_run_without_a_terminal(workdir, fake_moodle, messenger):
+    write_config(
+        workdir, fake_moodle, language='en', ntfy={'topic': 'x', 'server': messenger.url, 'send_error_msg': True}
+    )
+    fake_moodle.expire_login()
+    command = [sys.executable, '-c', PROGRAM_IN_A_CONSOLE_THAT_NOBODY_SEES, '--path', str(workdir)]
+
+    if sys.platform == 'win32':
+        result = subprocess.run(command, creationflags=subprocess.CREATE_NO_WINDOW, timeout=120, check=False)
+    else:
+        keyboard, terminal = os.openpty()
+        with closing(os.fdopen(keyboard, 'wb')), closing(os.fdopen(terminal, 'rb')) as stdin:
+            result = subprocess.run(command, stdin=stdin, stdout=subprocess.DEVNULL, timeout=120, check=False)
+
+    assert (workdir / 'answer').read_text() == 'None'
+    assert result.returncode == 1
+    assert 'log in again' in str(messenger.received)

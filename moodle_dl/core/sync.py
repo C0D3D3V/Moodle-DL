@@ -51,12 +51,8 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
         logging.debug('Checking for changes for the configured Moodle-Account....')
         database = session.open_database()
         moodle = MoodleService(session.config, session.opts)
-        try:
+        with moodle.recognising_expired_login():
             courses = await moodle.fetch_state(database, keep_always_skipped, session.connect())
-        except RequestRejectedError as error:
-            if error.error_code in (UNKNOWN_TOKEN, REFUSED_ACCESS):
-                moodle.check_that_login_is_valid()
-            raise
     return SyncPlan(courses, database, database.get_state_of_current_files())
 
 

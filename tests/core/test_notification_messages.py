@@ -326,6 +326,24 @@ def test_a_failed_file_without_a_name_does_not_stop_the_report(send, channel, mo
     assert f'Download failed: {shown}' in send(channel, 'failed_downloads', [task]).title
 
 
+@pytest.mark.parametrize(
+    ('language', 'button', 'other_way'),
+    [('en', '"Log in again"', 'Log out'), ('de', '"Neu anmelden"', 'ab und wieder an')],
+)
+def test_only_an_expired_login_names_the_button_for_it(send, language, button, other_way):
+    expired = RequestRejectedError('x', 'invalidtoken')
+    texts = [
+        send('mail', 'error', expired, language=language).text,
+        send(
+            'mail', 'failed_downloads', [failed_task('a', MoodleErrorAnswer('x', 'invalidtoken'))], language=language
+        ).text,
+        send('mail', 'failed_downloads', [failed_task('a', MissingCookiesError('x'))], language=language).text,
+    ]
+
+    assert [button in text for text in texts] == [True, True, False]
+    assert [other_way in text for text in texts] == [False, False, True]
+
+
 def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send):
     assert set(_REASONS) == set(DownloadFailureKind)
     assert set(_RUN_FAILURES) == set(RunFailureKind)
