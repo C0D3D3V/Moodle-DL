@@ -472,7 +472,6 @@ class DownloadOptions:
     yt_dlp_options: dict
     video_passwords: dict
     external_file_downloaders: Any
-    restricted_filenames: bool
     write_links: dict
     download_path: str
     global_opts: MoodleDlOpts

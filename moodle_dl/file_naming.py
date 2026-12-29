@@ -158,6 +158,7 @@ NAMING_IN_LISTS = FileNaming(restricted=False)
 def is_longer_cut_of(archive_name: str, name: str) -> bool:
     """
     Archives of older versions hold names above MAX_NAME_LENGTH, cut a little later or not at all.
-    Cutting such a name again gives the name that is generated today. Restricted names always had the same cut.
+    Cutting such a name again gives the name that is generated today. The cut here ends in the ellipsis character,
+    so this is no answer for restricted names.
     """
     return archive_name != name and NAMING_IN_LISTS.truncate(archive_name, is_file=False) == name

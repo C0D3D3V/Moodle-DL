@@ -582,7 +582,6 @@ class ConfigHelper:
             yt_dlp_options=self.get_yt_dlp_options(),
             video_passwords=self.get_video_passwords(),
             external_file_downloaders=self.get_external_file_downloaders(),
-            restricted_filenames=self.get_restricted_filenames(),
             write_links=self.get_write_links(),
             download_path=self.get_download_path(),
             global_opts=opts,

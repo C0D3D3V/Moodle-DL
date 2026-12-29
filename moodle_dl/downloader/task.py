@@ -558,7 +558,7 @@ class Task:
             'fragment_retries': 10,
             'ignoreerrors': True,
             'addmetadata': True,
-            'restrictfilenames': self.opts.restricted_filenames,
+            'restrictfilenames': self.course.naming.restricted,
         }
 
         ydl_opts.update(self.opts.yt_dlp_options)

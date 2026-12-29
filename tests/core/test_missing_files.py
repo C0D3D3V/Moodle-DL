@@ -154,6 +154,14 @@ def test_a_file_whose_section_is_not_known_is_offered(workdir, fake_moodle):
     assert len(changed_files(load_missing_files(session))) == 1
 
 
+def test_excluded_sections_of_a_wrong_type_exclude_nothing(workdir, fake_moodle):
+    options = {'options_of_courses': {'101': {'excluded_sections': None}}}
+    session = archive_without_files(workdir, fake_moodle, **options)
+    known = places(session.open_database().get_stored_files())
+
+    assert places(load_missing_files(session)) == known
+
+
 @pytest.mark.parametrize('is_on', [True, False])
 def test_an_activity_that_logs_a_view_is_offered_only_with_its_option(workdir, fake_moodle, is_on):
     config, opts = load_configured(workdir, fake_moodle, download_lti_and_log_view=is_on)
