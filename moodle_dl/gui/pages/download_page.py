@@ -79,6 +79,7 @@ class DownloadPage(QWidget):
         self._download_worker = None
         self._download_service = None
         self._is_cancelled = False
+        self._is_scan_wanted_after_download = False
         self._has_skipped_files = False
         # The keys of the files that the user skipped only this time
         self._skipped_this_time: set[str] = set()
@@ -459,9 +460,12 @@ class DownloadPage(QWidget):
         The login had expired, and the same user has logged in again. A full scan starts again as one, and files that he
         skipped only this time stay skipped.
         """
-        # What already waits or downloads goes on with the new login.
-        if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD, Phase.DOWNLOADING):
+        if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD):
+            # It begins with the new login.
             self.expired_login_message.clear()
+        elif self._phase == Phase.DOWNLOADING:
+            # It goes on with the old login, so only the file that has begun can still arrive.
+            self._is_scan_wanted_after_download = True
         else:
             if self._phase == Phase.SCANNING:
                 self._workers.leave()
@@ -656,6 +660,7 @@ class DownloadPage(QWidget):
 
         self._phase = Phase.DOWNLOADING
         self._is_cancelled = False
+        self._is_scan_wanted_after_download = False
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self._task_model.set_tasks([])
         self.panel.show_state('download', 'accent', self.tr('The download starts...'), '')
@@ -697,10 +702,13 @@ class DownloadPage(QWidget):
         self._poll_timer.stop()
         self._show_end_of_the_run_in_the_list()
         self._phase = Phase.NOTIFYING
-        self._show_result()
+        if not self._is_scan_wanted_after_download:
+            self._show_result()
         self._download_service = None
         if failed:
             self._show_failed_files(failed)
+        if self._is_scan_wanted_after_download:
+            self._scan(is_full=False)
 
     def _show_end_of_the_run_in_the_list(self) -> None:
         self._task_model.end_run()
@@ -731,7 +739,7 @@ class DownloadPage(QWidget):
 
     def _show_failed_files(self, failed: list[str]) -> None:
         advice = ''
-        if self.expired_login_message.isHidden():
+        if self.expired_login_message.isHidden() and not self._is_scan_wanted_after_download:
             advice = self._count(
                 len(failed),
                 self.tr('Scan again to try it once more.'),

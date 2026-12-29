@@ -16,7 +16,7 @@ from moodle_dl.gui.pages import download_page as download_page_module  # noqa: E
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.workers import DownloadWorker  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
-from tests.fake_moodle import TOKEN, add_course_with_two_files, moodle_error  # noqa: E402
+from tests.fake_moodle import add_course_with_two_files, moodle_error  # noqa: E402
 from tests.gui.helpers import WAIT_MS, enter_password, let_qt_finish, shot, wait_for_the_login  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, pages_that_scroll_sideways  # noqa: E402
 from tests.gui.test_login_ways import fail_check, fill_the_disk  # noqa: E402
@@ -214,16 +214,46 @@ def test_the_page_courses_leads_to_the_new_login_too(open_window, qtbot, site, a
     assert message.isHidden()
 
 
-def test_a_login_from_the_courses_does_not_disturb_a_download(open_window, qtbot, site, monkeypatch):
+def test_a_login_from_the_courses_during_a_download_leads_to_a_scan(open_window, qtbot, site, workdir, monkeypatch):
     window = open_window()
-    page = window.download_page
-    monkeypatch.setattr(page, '_phase', Phase.DOWNLOADING)
-    monkeypatch.setattr(page, '_scan', lambda _is_full: pytest.fail('The list of the download is gone'))
+    courses, download = window.config_page, window.download_page
+    has_begun, may_go_on = threading.Event(), threading.Event()
+    handle_file = site._handle_file
 
-    page.scan_after_login()
+    def hold_first_file(request):
+        answer = handle_file(request)
+        if not has_begun.is_set():
+            has_begun.set()
+            may_go_on.wait(WAIT_MS / 1000)
+        return answer
 
-    assert page._phase == Phase.DOWNLOADING
-    assert page.login_message.text() == 'You are logged in again.'
+    monkeypatch.setattr(site, '_handle_file', hold_first_file)
+    reported = []
+    monkeypatch.setattr(DownloadWorker, '_send_news', lambda _worker, *news: reported.append(news))
+    download.start_btn.click()
+    try:
+        qtbot.waitUntil(has_begun.is_set, timeout=WAIT_MS)
+        site.expire_login()
+        window.act_config.trigger()
+        qtbot.waitUntil(courses.expired_login_message.isVisible, timeout=WAIT_MS)
+        courses.expired_login_message.new_login_btn.click()
+        wait_for_the_login(window.login_page, qtbot)
+        enter_password(window.login_page, site.username, site.password)
+        qtbot.waitUntil(download.login_message.isVisible, timeout=WAIT_MS)
+        phase = download._phase
+    finally:
+        may_go_on.set()
+    qtbot.waitUntil(lambda: download._phase in (Phase.PREVIEW, Phase.DONE), timeout=WAIT_MS)
+
+    assert phase == Phase.DOWNLOADING
+    assert download._phase == Phase.PREVIEW
+    # What had begun before the end of the login still arrives.
+    assert len(saved_files(workdir)) == 1
+    assert download._preview_model.rowCount() == 1
+    assert window.told == []
+    assert reported == [([], None)]
+    assert download.login_message.text() == 'You are logged in again.'
+    assert download.expired_login_message.isHidden()
 
 
 @pytest.mark.parametrize('code', ['sitemaintenance', 'sitepolicynotagreed', 'accessexception'])
@@ -286,7 +316,7 @@ def test_another_account_leads_to_the_courses_and_forgets_the_list(
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     is_same_account = is_first_save_broken
-    assert (saved['token'], saved['userid']) == (TOKEN, site.user_id)
+    assert (saved['token'], saved['userid']) == (site.token, site.user_id)
     expected = MainWindow.PAGE_DOWNLOAD if is_same_account else MainWindow.PAGE_CONFIG
     assert window.stack.currentIndex() == expected
     assert page._task_model.rowCount() == 0

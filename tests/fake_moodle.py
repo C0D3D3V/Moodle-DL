@@ -97,6 +97,8 @@ class FakeMoodle:
     web_login: FakeWebLogin = field(init=False)
     # Of web services. A test can add the token of somebody else and change `user_id`.
     accepted_tokens: set[str] = field(default_factory=lambda: {TOKEN})
+    # What a login gives. After an expiry it is another one, like in Moodle.
+    token: str = TOKEN
     # The token expires right before this function or this file (the end of its path) is answered.
     expires_before: str = ''
     _expired_tokens: set[str] = field(default_factory=set)
@@ -193,6 +195,8 @@ class FakeMoodle:
         "Like Moodle 4.5 and 5.3, the site says so once, and then it does not know the token any more."
         self._expired_tokens |= self.accepted_tokens
         self.accepted_tokens.clear()
+        self.token += 'n'
+        self.web_login.token = self.token
 
     def _refuse(self, token: str | None, request: str, error: Callable[[str, str], Any]) -> Any:
         if self.expires_before and request.endswith(self.expires_before):
@@ -208,8 +212,8 @@ class FakeMoodle:
     def _handle_login(self, request: Request) -> Response:
         form = request.form.to_dict()
         if form.get('username') == self.username and form.get('password') == self.password:
-            self.accepted_tokens.add(TOKEN)
-            return self._json({'token': TOKEN, 'privatetoken': PRIVATE_TOKEN})
+            self.accepted_tokens.add(self.token)
+            return self._json({'token': self.token, 'privatetoken': PRIVATE_TOKEN})
         return self._json({'error': 'Invalid login, please try again', 'errorcode': 'invalidlogin'})
 
     def _handle_ws(self, request: Request) -> Response:

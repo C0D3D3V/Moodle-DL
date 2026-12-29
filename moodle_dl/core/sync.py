@@ -76,7 +76,7 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
 def find_expired_login(session: Session, failed_downloads: list[Task]) -> tuple[ExpiredLoginError | None, list[Task]]:
     """
     Call it after a download, because the files that come after the end of a login only fail.
-    @return: The error for report_failed_run(), and the failed downloads that it does not explain
+    @return: The error for report_failed_run(), and the failed downloads that the end of the login does not explain
     """
     refused = [
         task
@@ -87,10 +87,14 @@ def find_expired_login(session: Session, failed_downloads: list[Task]) -> tuple[
     ]
     if not refused:
         return None, failed_downloads
+    others = [task for task in failed_downloads if task not in refused]
+    if refused[0].opts.token != session.config.get_token():
+        # The user has logged in again during the download, and it went on with the old token.
+        return None, others
     try:
         MoodleService(session.config, session.opts).check_that_login_is_valid()
     except ExpiredLoginError as error:
-        return error, [task for task in failed_downloads if task not in refused]
+        return error, others
     except (RequestRejectedError, ConnectionError) as error:
         logging.debug('Moodle does not say whether the login is still valid: %s', describe_error(error))
     return None, failed_downloads
