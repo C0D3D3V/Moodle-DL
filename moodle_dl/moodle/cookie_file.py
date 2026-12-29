@@ -10,7 +10,7 @@ from moodle_dl.utils import PathTools as PT
 
 
 def remove_cookies_of(moodle_url: MoodleURL, misc_files_path: str) -> None:
-    "Removes every cookie that a browser would send to a page of this Moodle."
+    "Removes every cookie that a browser would send to a page of this Moodle, with and without `www.`"
     path = Path(PT.get_cookies_path(misc_files_path))
     if not path.is_file():
         return
@@ -33,8 +33,10 @@ def _is_cookie_for(moodle_url: MoodleURL, line: str) -> bool:
 
 
 def _fits_host(moodle_url: MoodleURL, domain: str, includes_subdomains: bool) -> bool:
-    host = ascii_host(moodle_url)
-    names = {host, f'[{host}]'} if ':' in host else {host}
+    host = ascii_host(moodle_url).removeprefix('www.')
+    if not host:
+        return False
+    names = {f'[{host}]', host} if ':' in host else {host, f'www.{host}'}
     # Python writes a host without a dot in this way.
     names |= {f'{name}.local' for name in names if '.' not in name}
     domain = domain.lstrip('.').lower()

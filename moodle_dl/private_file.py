@@ -5,6 +5,7 @@ import errno
 import logging
 import os
 import shutil
+import threading
 from pathlib import Path
 
 _FOLDER_IS_READ_ONLY = (errno.EACCES, errno.EPERM, errno.EROFS)
@@ -36,7 +37,7 @@ def replace_private_file(path: Path, content: bytes) -> None:
         with open(path, 'r+b') as file:
             old_content = file.read()
 
-    beside = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+    beside = path.with_name(f'{path.name}.{os.getpid()}.{threading.get_ident()}.tmp')
     is_replaced = False
     try:
         beside.unlink(missing_ok=True)

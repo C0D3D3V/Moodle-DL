@@ -4,7 +4,7 @@ from http.cookiejar import LoadError
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.cookie_file import remove_cookies_of
-from moodle_dl.moodle.hosts import is_same_moodle
+from moodle_dl.moodle.hosts import is_same_account
 from moodle_dl.moodle.page_guard import LOGIN_CHECK_PAGE, MoodlePageRefusedError
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
@@ -85,9 +85,12 @@ class CookieHandler:
         if saved is None:
             return False
         site, token, saved_userid = saved
-        return token != self.client.token and not (
-            token and saved_userid == userid and is_same_moodle(site, self.client.moodle_url)
+        if token == self.client.token:
+            return False
+        is_logged_in_again = (
+            token and site is not None and is_same_account(site, saved_userid, self.client.moodle_url, userid)
         )
+        return not is_logged_in_again
 
     def _remove_own_cookies(self) -> None:
         logging.info('The login of this run has ended, so its Moodle cookies are removed.')
@@ -127,6 +130,10 @@ class CookieHandler:
 
         post_data = {'key': autologin_key.get('key', ''), 'userid': userid}
         self.client.post_URL(autologin_key['autologinurl'], post_data, self.cookies_path)
+        # Before the slow test, because nobody removes the cookie if the program ends during it.
+        if self._has_login_ended(userid):
+            self._remove_own_cookies()
+            return False
 
         if self.test_cookies():
             return True

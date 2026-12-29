@@ -283,11 +283,12 @@ a front end can not forget to ask. Every way to log in ends in `save_login()`, w
 then saves address, token, user and version in one write. A run asks for user and version again, and the saved ones only
 help if exactly this function of the Moodle fails.
 
-A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle
+A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle, with and without `www.`
 (`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. If nobody knows whose the old login was, it counts as another
 account. The order is: cookies, config, cookies once more. A run in another thread or program writes its cookies first and
 then looks at the config on the disk. If its login is no longer there, it removes them. So whoever is last finds them, and
-nobody has to wait. If the cookies can not be removed, the config stays as it was.
+nobody has to wait. If the cookies can not be removed, the config stays as it was. If only the second removal fails, the log
+says so, and another `log_out()` tries it again, also if nobody is logged in any more.
 
 ### 2.5 Platforms
 

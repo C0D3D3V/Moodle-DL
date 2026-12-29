@@ -207,7 +207,7 @@ def test_logout_twice(workdir, fake_moodle):
 
     assert (first.returncode, second.returncode) == (0, 0)
     assert 'You are logged out. Your files and settings stay on this computer.' in first.stdout
-    assert 'You were not logged in. Nothing was changed.' in second.stdout
+    assert 'You were not logged in.' in second.stdout
     assert 'token' not in json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert fake_moodle.requests == []
 

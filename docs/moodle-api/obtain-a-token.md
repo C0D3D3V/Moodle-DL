@@ -27,8 +27,8 @@ As an answer you get the token as JSON or an error message also as JSON:
 Read in Moodle 4.5 and the app 5.3.0 (`src/core/services/sites.ts`, `checkSite()`), tried with 4.5. Our code: `moodle_dl/core/site_check.py`.
 
 `tool_mobile_get_public_config` (`lib/ajax/service-nologin.php`) answers only below the address of the Moodle, so the check cuts the copied address back to it: at the
-first folder that belongs to Moodle (`course`, `mod`, `login` ...), then at the last one, because the folder of a Moodle can have such a name too. Then it looks at `www.`, at redirects, and at last asks
-the typed host once over http, without following what it answers. The app does the same, but goes to http without a question, and does not cut the address.
+first folder that belongs to Moodle (`course`, `mod`, `login` ...), then at the last one, because the folder of a Moodle can have such a name too. Then it looks at `www.` if nobody answers, at redirects, and asks
+the typed host once over http, without following what it answers. If the typed host has only a website, `www.` comes last. The app does the same, but goes to http without a question, and does not cut the address.
 
 - **Real address:** `httpswwwroot`. A Moodle that is called by another name answers `redirecterrordetected`, and only its web pages lead to the real one.
 - **Apps are switched off:** `enablewebservices` or `enablemobilewebservice` is 0. **Maintenance:** `maintenanceenabled`, or the status 503 for every page if it was started on the server.

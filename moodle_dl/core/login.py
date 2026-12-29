@@ -12,7 +12,7 @@ from moodle_dl.error_text import describe_error
 from moodle_dl.failures import RunFailureKind, classify_failed_run, is_fault_of_one_function
 from moodle_dl.moodle.cookie_file import remove_cookies_of
 from moodle_dl.moodle.core_handler import CoreHandler
-from moodle_dl.moodle.hosts import is_same_moodle
+from moodle_dl.moodle.hosts import is_same_account, is_same_moodle
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
@@ -102,9 +102,9 @@ def _find_moodles_of_another_account(session: Session, login: CheckedLogin) -> t
     except ValueError:
         return (login.site,)
     saved_user_id = session.config.get_property_or('userid')
-    is_same_user = login.is_account_confirmed and str(saved_user_id) == str(login.user_id)
+    is_same_user = login.is_account_confirmed and is_same_account(saved_site, saved_user_id, login.site, login.user_id)
     is_same_token = session.config.get_property_or('token') == login.token
-    if is_same_token or (is_same_user and is_same_moodle(saved_site, login.site)):
+    if is_same_token or is_same_user:
         return ()
     return saved_site, login.site
 
@@ -152,15 +152,16 @@ def log_out(session: Session) -> bool:
     """
     Removes the login and the cookies of the Moodle from this computer. The address, the settings and all files stay.
     The token stays valid at the Moodle, because the app on the phone uses the same one.
-    @return: False if nobody was logged in. Then nothing is changed.
+    @return: False if nobody was logged in. Cookies that a run left behind when it was killed are removed also then.
     @raise OSError: The login is still complete.
     """
-    if not session.config.get_property_or('token'):
-        return False
     try:
         moodles = (session.config.get_moodle_URL(),)
     except ValueError:
         moodles = ()
+    if not session.config.get_property_or('token'):
+        _remove_late_cookies(session, moodles)
+        return False
     _remove_cookies(session, moodles)
     session.config.remove_login()
     _remove_late_cookies(session, moodles)

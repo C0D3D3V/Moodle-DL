@@ -24,6 +24,8 @@ from aiohttp.cookiejar import CookieJar
 from requests.utils import DEFAULT_CA_BUNDLE_PATH, extract_zipped_paths
 from yarl import URL
 
+from moodle_dl.private_file import replace_private_file
+
 
 def check_debug() -> bool:
     """Return if the debugger is currently active"""
@@ -271,13 +273,11 @@ class MoodleDLCookieJar(http.cookiejar.MozillaCookieJar):
         return 'TRUE' if cndn else 'FALSE'
 
     @contextlib.contextmanager
-    def open(self, file, *, write=False):
+    def open(self, file):
         if is_path_like(file):
-            with open(file, 'w' if write else 'r', encoding='utf-8' if write else 'utf-8-sig') as f:
+            with open(file, encoding='utf-8-sig') as f:
                 yield f
         else:
-            if write:
-                file.truncate(0)
             yield file
 
     @classmethod
@@ -357,7 +357,7 @@ class MoodleDLCookieJar(http.cookiejar.MozillaCookieJar):
 
     def save(self, filename=None, *args, **kwargs):
         """
-        Save cookies to a file.
+        Save cookies to a file, in one step, so that nobody reads or keeps half of it.
         Code is taken from CPython 3.6
         https://github.com/python/cpython/blob/8d999cbf4adea053be6dbb612b9844635c4dfb8e/Lib/http/cookiejar.py#L2091-L2117
         """
@@ -373,9 +373,10 @@ class MoodleDLCookieJar(http.cookiejar.MozillaCookieJar):
             if cookie.expires is None:
                 cookie.expires = 0
 
-        with self.open(filename, write=True) as f:
-            f.write(self._HEADER)
-            self._really_save(f, *args, **kwargs)
+        content = io.StringIO()
+        content.write(self._HEADER)
+        self._really_save(content, *args, **kwargs)
+        replace_private_file(Path(filename), content.getvalue().encode('utf-8'))
 
     def load(self, filename=None, ignore_discard=False, ignore_expires=False):
         """Load cookies from a file."""

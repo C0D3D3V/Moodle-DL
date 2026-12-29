@@ -9,7 +9,7 @@ from moodle_dl.error_text import describe_error
 from moodle_dl.failures import is_fault_of_one_function
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
-from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.moodle.core_handler import CoreHandler, NoAccountError
 from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.mods import (
     ALL_MODS,
@@ -102,9 +102,9 @@ class MoodleService:
         try:
             user_id, version = core_handler.fetch_userid_and_version()
             logging.debug('Detected moodle version: %d', version)
-        except (RequestRejectedError, NoWebServiceError, BadStatusError) as error:
+        except (RequestRejectedError, NoWebServiceError, BadStatusError, NoAccountError) as error:
             user_id, version = self.config.get_userid_and_version()
-            if user_id is None or not is_fault_of_one_function(error):
+            if user_id is None or not self._can_saved_account_help(error):
                 raise
             logging.warning(
                 'The Moodle does not tell its version, so the user id and the version in config.json are used: %s',
@@ -112,6 +112,14 @@ class MoodleService:
             )
             core_handler.version = version
         return user_id, version
+
+    @staticmethod
+    def _can_saved_account_help(error: Exception) -> bool:
+        if isinstance(error, NoAccountError) or is_fault_of_one_function(error):
+            return True
+        # Moodle also says so if only this function is missing in the service of the token. If the token itself is
+        # refused, the next request ends the run with the same error.
+        return isinstance(error, RequestRejectedError) and error.error_code == 'accessexception'
 
     async def fetch_state(
         self,

@@ -1,5 +1,6 @@
 """What a login and a logout change on this computer: the login in config.json and the cookies of the Moodle."""
 
+import contextlib
 import json
 import logging
 
@@ -244,6 +245,25 @@ def test_another_spelling_of_the_address_is_the_same_account(session, fake_moodl
     assert cookies.read_text(encoding='utf-8') == content
 
 
+def test_a_logout_after_a_login_with_another_spelling_removes_the_cookies_of_both(session, cookies):
+    session.config.save_login(parse_address('https://uni.example/'), TOKEN, None, 7, VERSION)
+    cookies.write_text(HEADER + cookie('www.uni.example') + cookie('uni.example') + OTHER_COOKIES, encoding='utf-8')
+
+    log_out(session)
+
+    assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
+
+
+def test_a_damaged_saved_port_does_not_stop_a_login(session, workdir, fake_moodle):
+    site = session.config.get_moodle_URL()
+    session.config.set_property('moodle_domain', 'uni.example:abc')
+    fake_moodle.accepted_tokens.add(OTHER_TOKEN)
+
+    save_login(session, site, OTHER_TOKEN)
+
+    assert saved(workdir)['moodle_domain'] == site.domain
+
+
 def test_a_new_login_of_the_same_account_keeps_all_cookies(session, cookies, fake_moodle):
     before = cookies.read_bytes()
     fake_moodle.accepted_tokens = {OTHER_TOKEN}
@@ -384,6 +404,45 @@ def test_a_run_keeps_the_cookies_after_a_new_login_of_the_same_account(session, 
     assert has_cookies_of_the_moodle(workdir)
 
 
+@pytest.mark.parametrize('end', ENDS_OF_THE_LOGIN.values(), ids=ENDS_OF_THE_LOGIN)
+def test_a_program_that_ends_while_it_tests_its_cookie_leaves_none(
+    session, workdir, run, log_in_as_somebody_else, monkeypatch, end
+):
+    def end_the_program(_):
+        raise SystemExit
+
+    monkeypatch.setattr(CookieHandler, 'test_cookies', end_the_program)
+    end(session, log_in_as_somebody_else)
+
+    with contextlib.suppress(SystemExit):
+        run()
+
+    assert not has_cookies_of_the_moodle(workdir)
+
+
+def test_a_run_notices_the_logout_also_without_a_saved_address(session, workdir, run):
+    log_out(session)
+    session.config.remove_property('moodle_domain')
+
+    assert not run()
+
+    assert not has_cookies_of_the_moodle(workdir)
+
+
+def test_a_user_id_in_quotes_is_the_same_account_for_a_login_and_for_a_run(session, workdir, run, fake_moodle):
+    session.config.set_property('userid', '7')
+    fake_moodle.accepted_tokens.add(OTHER_TOKEN)
+    assert run()
+    before = (workdir / 'Cookies.txt').read_bytes()
+
+    save_login(session, session.config.get_moodle_URL(), OTHER_TOKEN)
+    after_the_login = (workdir / 'Cookies.txt').read_bytes()
+    session.config.set_property('userid', '7')
+
+    assert run()
+    assert after_the_login == before
+
+
 # --- Logout ---
 
 
@@ -422,6 +481,15 @@ def test_a_second_logout_changes_nothing(session, workdir):
 
     assert not log_out(session)
     assert (workdir / 'config.json').read_bytes() == before
+
+
+def test_a_second_logout_removes_a_cookie_that_was_left_behind(session, cookies):
+    log_out(session)
+    cookies.write_text(HEADER + COOKIES_OF_THE_MOODLE + OTHER_COOKIES, encoding='utf-8')
+
+    assert not log_out(session)
+
+    assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
 
 
 def test_the_moodle_does_not_hear_of_a_logout(session, fake_moodle):

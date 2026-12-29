@@ -207,7 +207,11 @@ class _Search:
         if not self._allow_http:
             answer = answer or self._ask_once_over_http(home)
         if answer is None:
-            raise self._explain_failure()
+            # What happens at the other name does not explain why nothing was found at the typed one.
+            failure = self._explain_failure()
+            answer = self._look_at(_with_or_without_www(home))
+            if answer is None:
+                raise failure
         return answer
 
     def _is_typed_address_saved(self) -> bool:

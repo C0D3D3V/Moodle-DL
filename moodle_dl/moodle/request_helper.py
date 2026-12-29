@@ -387,7 +387,7 @@ class RequestHelper:
             answer = self._get_without_login(
                 f'{self.url_base}webservice/rest/server.php?moodlewsrestformat=json'
             ).json()
-        except (ConnectionError, ValueError):
+        except (ConnectionError, ValueError, RecursionError):
             return False
         return isinstance(answer, dict) and isinstance(answer.get('errorcode'), str) and answer['errorcode'] != ''
 

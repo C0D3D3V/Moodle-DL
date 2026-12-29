@@ -88,17 +88,21 @@ class ConfigHelper:
                     f'Configuration could not be loaded from {self.config_path}\n{err_load!s}'
                 ) from err_load
 
-    def load_login_from_disk(self) -> tuple[MoodleURL, Any, Any] | None:
+    def load_login_from_disk(self) -> tuple[MoodleURL | None, Any, Any] | None:
         """
         Another program or thread can have changed it. The options of this object stay as they are.
         @return: The address, the token and the user id, each None if it is missing. None if the file can not be read
         """
         try:
             saved = json.loads(Path(self.config_path).read_text(encoding='utf-8'))
-            site = MoodleURL(saved.get('use_http') is True, saved.get('moodle_domain'), saved.get('moodle_path'))
-            return site, saved.get('token'), saved.get('userid')
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, RecursionError):
             return None
+        if not isinstance(saved, dict):
+            return None
+        domain, path = saved.get('moodle_domain'), saved.get('moodle_path')
+        is_address = isinstance(domain, str) and isinstance(path, str)
+        site = MoodleURL(saved.get('use_http') is True, domain, path) if is_address else None
+        return site, saved.get('token'), saved.get('userid')
 
     @contextlib.contextmanager
     def in_one_write(self) -> Iterator[None]:

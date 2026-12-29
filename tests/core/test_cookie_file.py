@@ -1,6 +1,8 @@
 """Cookies.txt is edited by hand: what can not be read costs as little as possible."""
 
 import json
+import os
+from http.cookiejar import Cookie
 
 import pytest
 
@@ -69,3 +71,32 @@ def test_values_of_the_cookie_file_are_censored_in_logs(workdir, fake_moodle):
     load_configured(workdir, fake_moodle)[0].load_cookies_text()
 
     assert censor('Request with fake-session-value') == 'Request with [censored]'
+
+
+def jar_with(path, value: str) -> MoodleDLCookieJar:
+    jar = MoodleDLCookieJar(path)
+    jar.set_cookie(
+        Cookie(
+            0, 'Session', value, None, False, 'example.org', False, False, '/', True, False, 0, False, None, None, {}
+        )
+    )
+    return jar
+
+
+def test_cookies_that_can_not_be_saved_leave_the_old_file(tmp_path):
+    path = tmp_path / 'Cookies.txt'
+    path.write_text(HEADER + COOKIE, encoding='utf-8')
+
+    with pytest.raises(UnicodeEncodeError):
+        jar_with(path, '\ud800').save(ignore_discard=True, ignore_expires=True)
+
+    assert path.read_text(encoding='utf-8') == HEADER + COOKIE
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows has other rights')
+def test_nobody_else_can_read_a_new_cookie_file(tmp_path):
+    path = tmp_path / 'Cookies.txt'
+
+    jar_with(path, 'x').save(ignore_discard=True, ignore_expires=True)
+
+    assert path.stat().st_mode & 0o777 == 0o600

@@ -106,6 +106,11 @@ FAULTS_OF_ONE_FUNCTION = {
     'an error of its own': moodle_error('invalidresponse', 'Invalid response value detected'),
     'a server error': lambda _form: Response('Error', 500),
     'a web page': lambda _form: Response('<html>Blocked</html>'),
+    'an answer without an account': {},
+    'an answer of another type': [],
+    'a function that the service of the token does not have': moodle_error(
+        'accessexception', 'Access control exception'
+    ),
 }
 
 
@@ -122,7 +127,6 @@ def test_the_saved_account_helps_if_only_this_function_fails(session, fake_moodl
 
 ENDS_OF_A_RUN = {
     'expired token': moodle_error('invalidtoken', 'Invalid token - token expired'),
-    'refused token': moodle_error('accessexception', 'Access control exception'),
     'maintenance': moodle_error('sitemaintenance', 'Later'),
     'maintenance of the server': lambda _form: Response('Later', 503),
     'needs the browser': moodle_error('sitepolicynotagreed', 'Agree first'),

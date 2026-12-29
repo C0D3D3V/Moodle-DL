@@ -87,6 +87,8 @@ class Internet(requests.adapters.BaseAdapter):
         response._content = (
             b'<html>Welcome</html>'
             if isinstance(answer, (int, str))
+            else answer
+            if isinstance(answer, bytes)
             else json.dumps(None if answer is JSON_NULL else answer).encode()
         )
         response._content_consumed = True
@@ -219,9 +221,24 @@ def test_www_is_added_or_removed_without_a_question(internet, check, typed, real
     assert check(typed).site.url_base == f'https://{real}/'
 
 
+def test_a_website_without_www_does_not_hide_the_moodle(internet, check):
+    internet.hosts['https://uni.example'] = 404
+    internet.add_moodle('https://www.uni.example')
+
+    assert check('uni.example').site.url_base == 'https://www.uni.example/'
+
+
+def test_a_fault_of_the_name_with_www_is_not_the_one_of_the_typed_address(internet, refusal):
+    internet.hosts['https://uni.example'] = 404
+    internet.hosts['https://www.uni.example'] = refused_certificate
+
+    assert refusal('uni.example').kind is SiteCheckKind.NO_MOODLE
+
+
 ANSWER_OF_A_LOGIN = make_answer('https://uni.example', 'x', TOKEN, PRIVATE_TOKEN)
 NO_ADDRESSES = [
     'a' * 64 + '.example',
+    'a.' * 200 + 'example',
     TOKEN,
     PRIVATE_TOKEN,
     ANSWER_OF_A_LOGIN,
@@ -575,6 +592,13 @@ def test_blocked_settings_leave_the_old_way_over_http_too(internet, check):
     found = check('http://uni.example', allow_http=True)
 
     assert (found.site.url_base, found.are_ways_known) == ('http://uni.example/', False)
+
+
+def test_an_odd_answer_of_the_web_service_is_no_moodle(internet, refusal):
+    internet.hosts['https://uni.example'] = 404
+    internet.pages['https://uni.example' + WEB_SERVICE] = b'[' * 100_000
+
+    assert refusal('uni.example').kind is SiteCheckKind.NO_MOODLE
 
 
 @pytest.mark.parametrize('allow_http', [True, False])

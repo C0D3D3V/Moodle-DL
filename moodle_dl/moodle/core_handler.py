@@ -7,6 +7,10 @@ from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
 
 
+class NoAccountError(RuntimeError):
+    "The Moodle answers, but does not tell the user id or its version."
+
+
 class CoreHandler:
     """
     Fetches and parses the various endpoints in Moodle.
@@ -26,14 +30,14 @@ class CoreHandler:
 
         userid = result.get('userid') if isinstance(result, dict) else None
         if type(userid) is not int or userid < 1:
-            raise RuntimeError('Error could not receive your user ID!')
+            raise NoAccountError('Error could not receive your user ID!')
 
         version = result.get('version', '2011120500')
 
         try:
             version = int(version.split('.')[0])
         except Exception as e:
-            raise RuntimeError(f'Error could not parse version string: "{version}" Error: {e}') from e
+            raise NoAccountError(f'Error could not parse version string: "{version}" Error: {e}') from e
 
         self.version = version
         return userid, version

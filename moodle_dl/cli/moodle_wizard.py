@@ -64,7 +64,7 @@ class MoodleWizard:
         if was_logged_in:
             Log.success('You are logged out. Your files and settings stay on this computer.')
         else:
-            Log.info('You were not logged in. Nothing was changed.')
+            Log.info('You were not logged in.')
 
     def _check_saved_address(self) -> SiteCheck:
         saved = self.config.get_moodle_URL()

@@ -1,5 +1,6 @@
 "Which server an address belongs to, however it is written."
 
+from typing import Any
 from urllib.parse import urlsplit
 
 import requests
@@ -7,6 +8,7 @@ import requests
 from moodle_dl.types import MoodleURL
 
 _LONGEST_LABEL = 63
+_LONGEST_NAME = 253
 
 
 def ascii_host(moodle_url: MoodleURL) -> str:
@@ -19,7 +21,8 @@ def ascii_host(moodle_url: MoodleURL) -> str:
         host = urlsplit(address).hostname or ''
     except (requests.RequestException, ValueError):
         return ''
-    return '' if any(len(label) > _LONGEST_LABEL for label in host.split('.')) else host
+    is_too_long = len(host) > _LONGEST_NAME or any(len(label) > _LONGEST_LABEL for label in host.split('.'))
+    return '' if is_too_long else host
 
 
 def port_of(moodle_url: MoodleURL) -> int | None:
@@ -36,8 +39,16 @@ def host_and_port(moodle_url: MoodleURL) -> str:
 
 
 def is_same_moodle(one: MoodleURL, other: MoodleURL) -> bool:
-    "Neither the scheme nor `www.` makes it another one."
-    return _name_of(one) == _name_of(other)
+    "Neither the scheme nor `www.` makes it another one. An address with a port that is no number is never the same."
+    try:
+        return _name_of(one) == _name_of(other)
+    except ValueError:
+        return False
+
+
+def is_same_account(one: MoodleURL, user_id: Any, other: MoodleURL, other_user_id: Any) -> bool:
+    "A user id that was written into the config by hand can be a text."
+    return user_id is not None and str(user_id) == str(other_user_id) and is_same_moodle(one, other)
 
 
 def _name_of(moodle_url: MoodleURL) -> tuple[str, int | None, str]:
