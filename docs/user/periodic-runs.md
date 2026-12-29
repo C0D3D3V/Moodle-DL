@@ -16,6 +16,8 @@
 - Moodle-DL works in a folder only once at a time. If another run or the window is busy in that moment, the new run ends with "A downloader is already
   running", and the next one works again. After a crash there is nothing to do, except on network drives that know no locks: there, open the window and
   press **Go on anyway...**. If you only use the command line, make sure that no Moodle-DL works in the folder any more, and delete `running.lock`.
+  If another user of the system has started the run, for example root through cron, the folder can stay locked after a crash until this user runs
+  Moodle-DL again.
 
 
 

@@ -178,9 +178,26 @@ def test_a_file_that_is_always_just_being_deleted_is_no_leftover(path, monkeypat
     assert not lock.is_of_another_user
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Another call locks there')
+def test_an_error_of_the_drive_beside_a_live_run_is_no_leftover(path, live_run, monkeypatch):
+    def fail(*_):
+        raise OSError(errno.EIO, 'Input/output error')
+
+    monkeypatch.setattr(file_lock.fcntl, 'flock', fail)
+    lock = FileLock(path)
+
+    with pytest.raises(OSError, match='Input/output error'):
+        lock.try_acquire()
+
+    assert live_run.is_running
+    assert lock.leftover is None
+
+
 @pytest.fixture
 def leftover(path, drive_without_locks):
     path.touch()
+    # A new file can get the number of a deleted one, and in the same moment also its time.
+    os.utime(path, (1, 1))
     lock = FileLock(path)
     assert not lock.try_acquire()
     return lock.leftover
@@ -219,6 +236,7 @@ def refused_deletions(monkeypatch):
         unlink(path, missing_ok)
 
     monkeypatch.setattr(type(file_lock.Path()), 'unlink', refuse_or_delete)
+    monkeypatch.setattr(file_lock, '_MAX_DELETIONS', 10)
     monkeypatch.setattr(file_lock, '_SECONDS_BETWEEN_DELETIONS', 0)
     return refusals
 

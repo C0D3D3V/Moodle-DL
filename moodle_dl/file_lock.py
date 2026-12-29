@@ -16,8 +16,10 @@ else:
     import fcntl
 
 _TAKEN = (errno.EACCES, errno.EAGAIN, errno.EDEADLK)
+_NOT_SUPPORTED = (errno.ENOLCK, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL)
 _MAX_TRIES = 10
-_MAX_DELETIONS = 10
+# Elsewhere, a refused deletion is about rights, and trying again does not help.
+_MAX_DELETIONS = 10 if _ON_WINDOWS else 1
 _SECONDS_BETWEEN_DELETIONS = 0.05
 
 # Windows does not delete an open file, so no thread of this process looks at one while another one changes it.
@@ -92,7 +94,8 @@ def _repeat_while_refused(delete: Callable[[], _T]) -> _T:
 class FileLock:
     """
     Belongs to one holder, also within a process. The system ends it with the process, so a file that a crash leaves
-    behind blocks nobody. If the drive knows no locks, the file itself is the lock and has to be deleted after a crash.
+    behind blocks nobody, except if it belongs to another user and can not be opened. If the drive knows no locks, the
+    file itself is the lock and has to be deleted after a crash.
     """
 
     _paths_held_here: ClassVar[set[Path]] = set()
@@ -106,7 +109,7 @@ class FileLock:
         self.is_of_another_user = False
 
     def try_acquire(self) -> bool:
-        "@raise OSError: The file can not be created, for example because the folder is write protected"
+        "@raise OSError: The file can not be created or locked, for example because the folder is write protected"
         if self._descriptor is not None:
             raise RuntimeError('This lock is already held')
         with _one_change_at_a_time:
@@ -131,16 +134,19 @@ class FileLock:
                     continue
                 except PermissionError:
                     return _Result.OF_ANOTHER_USER
-            result = _try_to_lock(descriptor)
+            try:
+                result = _try_to_lock(descriptor)
+            except OSError:
+                os.close(descriptor)
+                raise
             if result is _Result.NOT_SUPPORTED and not is_new:
                 if is_writable:
                     self.leftover = LeftoverFile(self.path, _identity_of(descriptor))
                 else:
-                    # Network drives refuse to lock such a file, also if they know locks.
                     result = _Result.OF_ANOTHER_USER
                 os.close(descriptor)
                 return result
-            if result is _Result.TAKEN:
+            if result in (_Result.TAKEN, _Result.OF_ANOTHER_USER):
                 os.close(descriptor)
                 return result
             # The last holder can have deleted the file after it was opened here. A lock on it stops nobody.
@@ -198,6 +204,7 @@ class FileLock:
 
 
 def _try_to_lock(descriptor: int) -> _Result:
+    "@raise OSError: Any other error, because the file can still be the lock of a run that works"
     try:
         if _ON_WINDOWS:
             msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
@@ -205,5 +212,12 @@ def _try_to_lock(descriptor: int) -> _Result:
             # Not lockf(): its locks do not stop another thread, and end when the process closes the file anywhere.
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as error:
-        return _Result.TAKEN if error.errno in _TAKEN else _Result.NOT_SUPPORTED
+        if error.errno in _TAKEN:
+            return _Result.TAKEN
+        if error.errno in _NOT_SUPPORTED:
+            return _Result.NOT_SUPPORTED
+        if error.errno == errno.EBADF:
+            # Network drives that know locks answer this for a file that is open only for reading.
+            return _Result.OF_ANOTHER_USER
+        raise
     return _Result.ACQUIRED

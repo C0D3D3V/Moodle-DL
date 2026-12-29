@@ -364,9 +364,11 @@ def answer(monkeypatch):
 
     def ask(_parent, _title, _text, action, keep, withdrawn_by=None, **_):
         questions.append((action, keep))
-        return ask.while_it_is_open()
+        ask.while_it_is_open()
+        return ask.is_sure
 
-    ask.while_it_is_open = lambda: True
+    ask.while_it_is_open = lambda: None
+    ask.is_sure = True
     ask.questions = questions
     monkeypatch.setattr('moodle_dl.gui.dialogs.go_on_anyway.confirm', ask)
     return ask
@@ -402,7 +404,7 @@ def test_after_a_crash_on_a_drive_without_locks_the_user_can_go_on(page, qtbot, 
 
 
 def test_the_window_waits_on_if_the_user_is_not_sure(page, leftover, answer):
-    answer.while_it_is_open = lambda: False
+    answer.is_sure = False
     start_and_wait(page, 'scan')
 
     page.go_on_btn.click()
@@ -414,7 +416,7 @@ def test_the_window_waits_on_if_the_user_is_not_sure(page, leftover, answer):
 
 
 def test_a_mark_that_another_run_made_during_the_question_stays(page, leftover, answer):
-    answer.while_it_is_open = lambda: put_a_new_mark_there(leftover) is None
+    answer.while_it_is_open = lambda: put_a_new_mark_there(leftover)
     start_and_wait(page, 'scan')
 
     page.go_on_btn.click()
@@ -435,7 +437,6 @@ def test_a_wait_that_ends_during_the_question_starts_the_work_once(page, qtbot, 
     def the_other_run_ends():
         change_the_mark(leftover.unlink)
         wait_for(qtbot, page, '2 files to download')
-        return True
 
     answer.while_it_is_open = the_other_run_ends
     start_and_wait(page, 'scan')
@@ -500,6 +501,8 @@ def test_the_user_can_try_again_if_the_mark_can_not_be_removed(page, qtbot, work
 
 @pytest.fixture
 def run_of_another_user(leftover):
+    if os.name != 'nt' and os.geteuid() == 0:
+        pytest.skip('Root can write to every file')
     leftover.chmod(0o444)
 
 
@@ -618,7 +621,7 @@ def test_a_deletion_works_again_after_the_other_run(dialog, page, qtbot, other_r
 def test_a_dialog_can_go_on_after_a_crash_and_still_asks_its_question(
     dialog, page, qtbot, workdir, leftover, answer, monkeypatch, is_sure
 ):
-    answer.while_it_is_open = lambda: is_sure
+    answer.is_sure = is_sure
     questions = []
     monkeypatch.setattr(f'{type(dialog).__module__}.confirm', lambda *_, **__: bool(questions.append(True)))
     before = files(workdir), entries(page)
@@ -651,7 +654,7 @@ def test_a_dialog_without_a_tick_forgets_the_message_after_going_on(dialog, left
 
 
 def test_a_dialog_says_that_another_run_began_during_the_question(dialog, leftover, answer):
-    answer.while_it_is_open = lambda: put_a_new_mark_there(leftover) is None
+    answer.while_it_is_open = lambda: put_a_new_mark_there(leftover)
     dialog.action_btn.click()
     dialog.go_on_btn.setFocus()
 
