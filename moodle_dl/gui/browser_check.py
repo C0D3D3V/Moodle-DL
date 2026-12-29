@@ -11,9 +11,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from enum import Enum, auto
 from pathlib import Path
 from typing import NoReturn
+from urllib.parse import urlsplit
 
 import moodle_dl
 from moodle_dl.error_text import describe_error
@@ -110,8 +112,11 @@ async def _try_browser(command: list[str]) -> BrowserFault | None:
     return BrowserFault.DOES_NOT_START
 
 
-def run_browser_check() -> NoReturn:
-    "Runs in the second process, which ends with status 0 if the browser has shown a page."
+def run_browser_check(address: str | None = None) -> NoReturn:
+    """
+    Runs in the second process, which ends with status 0 if the browser has shown a page.
+    @param address: Of a Moodle whose login page is shown, with any certificate. Otherwise the page needs no network.
+    """
     # Not a timer of Qt, which would hang too.
     faulthandler.dump_traceback_later(SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF, exit=True, file=open(os.devnull, 'w'))
 
@@ -121,6 +126,10 @@ def run_browser_check() -> NoReturn:
     from PySide6.QtWidgets import QApplication
 
     app = QApplication(['moodle-dl'])
+    if address is not None:
+        login = _open_login_page(address, app.exit)
+        login.show()
+        os._exit(app.exec())
     profile = QWebEngineProfile()
     page = QWebEnginePage(profile)
     view = QWebEngineView()
@@ -133,3 +142,21 @@ def run_browser_check() -> NoReturn:
     page.setHtml('<p>Moodle-DL</p>')
     # Without the end of Qt: a crash there would say nothing about the start.
     os._exit(app.exec())
+
+
+def _open_login_page(address: str, end: Callable[[int], None]) -> 'WebLoginView':
+    from PySide6.QtCore import Qt
+
+    from moodle_dl.core.web_login import TypeOfLogin, WebLogin
+    from moodle_dl.types import MoodleURL
+
+    parts = urlsplit(address)
+    site = MoodleURL(parts.scheme == 'http', parts.netloc, parts.path)
+    login = WebLogin(site, address, 'admin/tool/mobile/launch.php', TypeOfLogin.EMBEDDED_BROWSER)
+    view = WebLoginView(login, accept_any_certificate=True)
+    view.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    view.page_shown.connect(lambda: end(0))
+    for failure in (view.login_not_offered, view.unencrypted_page_refused, view.browser_stopped):
+        failure.connect(lambda: end(1))
+    view.open()
+    return view

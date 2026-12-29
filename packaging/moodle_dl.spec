@@ -16,8 +16,8 @@ NAME_OF_WINDOW_PROGRAM = 'Moodle-DL-GUI'
 NAME_OF_COMMAND_LINE_PROGRAM = 'moodle-dl'
 
 NOT_NEEDED = re.compile(
-    # The first would bring GTK with it, and Qt has a look of its own.
-    r'platformthemes/libqgtk3|virtualkeyboard|qtwebengine_devtools_resources',
+    # The first would bring GTK with it, and Qt has a look of its own. The last debugs QML and needs Qt Quick 3D.
+    r'platformthemes/libqgtk3|virtualkeyboard|qtwebengine_devtools_resources|qmltooling|Quick3D',
     re.IGNORECASE,
 )
 # Every desktop has them, and its graphics driver needs its own versions, not older ones from here. The list of the
@@ -89,11 +89,11 @@ analysis.datas = [entry for entry in analysis.datas if is_needed(entry)]
 folder_of_licences = BUILD_FOLDER / 'licences'
 collect_licences(
     folder_of_licences,
-    modules=[name for name, _path, _type in analysis.pure],
-    system_libraries=[
+    [
         Path(path)
-        for _name, path, _type in analysis.binaries
-        if SYSTEM == 'linux' and path.startswith(('/usr/lib/', '/lib/'))
+        for _name, path, kind in [*analysis.pure, *analysis.scripts, *analysis.binaries, *analysis.datas]
+        # A folder of modules can be without a file of its own.
+        if kind != 'SYMLINK' and path not in ('-', None)
     ],
 )
 licences = [

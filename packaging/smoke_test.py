@@ -1,6 +1,7 @@
 """
-Tries a finished package as a student uses it: it opens the window, starts the built-in browser and syncs a course
-of the fake Moodle with a file and a lecture, whose picture and sound the included ffmpeg has to join.
+Tries a finished package as a student uses it: it opens the window, shows the login page of the fake Moodle in the
+built-in browser and syncs a course over https with a file and a lecture, whose picture and sound the included ffmpeg
+has to join.
 
     uv run --no-dev --group packaging python packaging/smoke_test.py dist/<package>
 
@@ -14,12 +15,13 @@ import logging
 import os
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +35,8 @@ from moodle_dl.version import __version__  # noqa: E402
 from tests.fake_moodle import TOKEN, FakeMoodle, resource_module, section  # noqa: E402
 
 VIDEO_FOLDER = Path(__file__).resolve().parent / 'video'
+# Valid for 127.0.0.1, but nobody has signed it.
+CERTIFICATE = ROOT / 'tests' / 'fixtures' / 'self_signed_localhost.pem'
 PDF = b'%PDF-1.4 exercise sheet\n'
 # A slow computer is no failure.
 LIMIT_SECONDS = 180
@@ -43,6 +47,9 @@ class Programs:
     # What a double click starts
     window: list[str]
     command_line: list[str]
+    # Only on Windows. They have to refuse their work while Moodle-DL runs.
+    update: list[str] | None = None
+    removal: list[str] | None = None
 
 
 def main(package: Path) -> None:
@@ -55,6 +62,8 @@ def main(package: Path) -> None:
             try_built_in_browser(programs, environment)
             try_window(programs, environment)
             try_sync(programs, environment, Path(folder) / 'courses')
+            if programs.update:
+                try_setup_while_moodle_dl_runs(programs, environment, Path(folder) / 'waiting run')
 
 
 @contextlib.contextmanager
@@ -99,9 +108,10 @@ def install_with_setup(package: Path, folder: Path) -> Iterator[Programs]:
     check(not file_of_older_version.exists(), 'an update removes the files of the older version')
     check(path_of_user().split(';').count(str(installed)) == 1, 'the terminal knows the folder, also after an update')
 
-    yield Programs([str(installed / 'Moodle-DL-GUI.exe')], [str(installed / 'moodle-dl.exe')])
+    remove = [str(installed / 'unins000.exe'), *silent]
+    yield Programs([str(installed / 'Moodle-DL-GUI.exe')], [str(installed / 'moodle-dl.exe')], install, remove)
 
-    run([str(installed / 'unins000.exe'), *silent])
+    run(remove)
     wait_until(lambda: not (installed / '_internal').exists() and not (installed / 'unins000.exe').exists())
     left = [path.name for path in installed.rglob('*') if path.is_file()]
     check(left == [file_of_user.name], f'removing Moodle-DL leaves exactly the files of the user: {left}')
@@ -140,36 +150,55 @@ def try_command_line(programs: Programs, environment: dict[str, str]) -> None:
 
 
 def try_built_in_browser(programs: Programs, environment: dict[str, str]) -> None:
-    run([*programs.command_line, '--check-built-in-browser'], environment)
-    check(True, 'the built-in browser shows a page')
+    check_browser = [*programs.command_line, '--check-built-in-browser']
+    run(check_browser, environment)
+    with serve_fake_moodle() as site:
+        # Then the start page leads to the login page, as with a login of the university.
+        site.web_login.type_of_login = 3
+        run([*check_browser, site.base_url], environment)
+    check('GET /login/index.php' in site.requests, 'the built-in browser shows the login page of a Moodle over https')
 
 
 def try_window(programs: Programs, environment: dict[str, str]) -> None:
+    with open_window(programs, environment):
+        pass
+
+
+@contextlib.contextmanager
+def open_window(programs: Programs, environment: dict[str, str]) -> Iterator[subprocess.Popen]:
     """
     Of two double clicks, one opens the window, and the other ends after this window has answered it. So the window is
     there and handles events.
     """
     with tempfile.TemporaryFile() as output:
-        double_clicks = [
-            subprocess.Popen(
-                programs.window, env=environment, stdout=output, stderr=subprocess.STDOUT, start_new_session=True
-            )
-            for _ in range(2)
-        ]
+        double_clicks = [start(programs.window, environment, output) for _ in range(2)]
         try:
-            wait_until(lambda: any(program.poll() is not None for program in double_clicks))
-            statuses = [program.poll() for program in double_clicks]
-            if sorted(statuses, key=str) != [0, None]:
+            statuses = []
+
+            def has_one_ended() -> bool:
+                statuses[:] = [program.poll() for program in double_clicks]
+                return statuses != [None, None]
+
+            try:
+                wait_until(has_one_ended)
+                check(sorted(statuses, key=str) == [0, None], f'one window answers a second start: {statuses}')
+            except SystemExit:
                 output.seek(0)
                 print(output.read().decode(errors='replace'))
-            check(sorted(statuses, key=str) == [0, None], f'one window opens and answers a second start: {statuses}')
+                raise
+            yield next(program for program in double_clicks if program.poll() is None)
         finally:
             for program in double_clicks:
-                if program.poll() is None:
-                    stop(program)
+                stop(program)
+
+
+def start(command: list[str], environment: dict[str, str], output) -> subprocess.Popen:
+    return subprocess.Popen(command, env=environment, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
 
 
 def stop(program: subprocess.Popen) -> None:
+    if program.poll() is not None:
+        return
     if SYSTEM == 'windows':
         program.kill()
     else:
@@ -178,7 +207,6 @@ def stop(program: subprocess.Popen) -> None:
 
 
 def try_sync(programs: Programs, environment: dict[str, str], folder: Path) -> None:
-    folder.mkdir()
     with serve(answer_with_video) as video_site, serve_fake_moodle() as site:
         lecture = resource_module(2, 'Lecture', f'http://{video_site}/lecture', 'Lecture', 0, 1)
         lecture['modname'] = 'url'
@@ -186,18 +214,18 @@ def try_sync(programs: Programs, environment: dict[str, str], folder: Path) -> N
         address = site.add_file('1/mod_resource/content/1/sheet.pdf', PDF)
         sheet = resource_module(1, 'Sheet', address, 'sheet.pdf', len(PDF), 1)
         site.add_course(1, 'Analysis', [section(1, 'Week 1', [sheet, lecture])])
-        config = {
-            'token': TOKEN,
-            'moodle_domain': site.domain,
-            'moodle_path': '/',
-            'use_http': True,
-            'download_linked_files': True,
-        }
-        (folder / 'config.json').write_text(json.dumps(config), encoding='utf-8')
-        output = run([*programs.command_line, '--path', str(folder), '--verbose'], environment)
+        write_config(folder, site.domain, download_linked_files=True)
+        sync = [*programs.command_line, '--path', str(folder), '--verbose']
+
+        refusal = run(sync, environment, expected_status=1)
+        check('CERTIFICATE_VERIFY_FAILED' in refusal and not site.requests, 'an unsigned certificate is refused')
+        # Moodle-DL says so if it does not find its own list of authorities, and uses that of the system.
+        check('Certifi could not find' not in refusal, 'the included list of authorities is used')
+
+        output = run(sync, environment | {'SSL_CERT_FILE': str(CERTIFICATE)})
     files = [file for file in folder.rglob('*') if file.is_file()]
     try:
-        check([file.read_bytes() for file in files if file.suffix == '.pdf'] == [PDF], 'a sync downloads a file')
+        check([file.read_bytes() for file in files if file.suffix == '.pdf'] == [PDF], 'a sync over https gets a file')
         videos = [file.read_bytes() for file in files if file.suffix == '.mp4']
         # The names of the formats that a joined file has in its table of contents
         is_joined = len(videos) == 1 and b'avc1' in videos[0] and b'mp4a' in videos[0]
@@ -205,6 +233,56 @@ def try_sync(programs: Programs, environment: dict[str, str], folder: Path) -> N
     except SystemExit:
         print(output, *files, sep='\n')
         raise
+
+
+def write_config(folder: Path, domain: str, **options) -> None:
+    folder.mkdir()
+    config = {'token': TOKEN, 'moodle_domain': domain, 'moodle_path': '/', **options}
+    (folder / 'config.json').write_text(json.dumps(config), encoding='utf-8')
+
+
+def try_setup_while_moodle_dl_runs(programs: Programs, environment: dict[str, str], folder: Path) -> None:
+    installed = Path(programs.window[0]).parent
+    running = {
+        'the window is open': open_window(programs, environment),
+        'a run of the task planner works': run_that_waits(programs, environment, folder),
+    }
+    for situation, moodle_dl in running.items():
+        with moodle_dl as program:
+            before = state_of_files(installed)
+            run(programs.update, expected_status=1)
+            run(programs.removal, expected_status=1)
+            check(state_of_files(installed) == before, f'no update and no removal changes a file while {situation}')
+            check(program.poll() is None, 'Moodle-DL still runs')
+
+
+@contextlib.contextmanager
+def run_that_waits(programs: Programs, environment: dict[str, str], folder: Path) -> Iterator[subprocess.Popen]:
+    "A run whose Moodle does not answer"
+    is_asked, may_answer = threading.Event(), threading.Event()
+
+    def answer(_request: Request) -> Response:
+        is_asked.set()
+        may_answer.wait(LIMIT_SECONDS)
+        return Response(status=503)
+
+    with serve(answer) as host, tempfile.TemporaryFile() as output:
+        write_config(folder, host, use_http=True)
+        program = start([*programs.command_line, '--path', str(folder)], environment, output)
+        try:
+            wait_until(lambda: is_asked.is_set() or program.poll() is not None)
+            if not is_asked.is_set():
+                output.seek(0)
+                raise SystemExit(f'The run ended too early: {output.read().decode(errors="replace")}')
+            yield program
+        finally:
+            stop(program)
+            may_answer.set()
+
+
+def state_of_files(folder: Path) -> dict[str, tuple[int, int]]:
+    files = {file: file.stat() for file in folder.rglob('*') if file.is_file()}
+    return {str(file): (state.st_size, state.st_mtime_ns) for file, state in files.items()}
 
 
 def answer_with_video(request: Request) -> Response:
@@ -220,16 +298,19 @@ def answer_with_video(request: Request) -> Response:
 
 @contextlib.contextmanager
 def serve_fake_moodle() -> Iterator[FakeMoodle]:
+    "Over https"
     site = None
-    with serve(lambda request: site.handle(request)) as host:
-        site = FakeMoodle(f'http://{host}')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(CERTIFICATE)
+    with serve(lambda request: site.handle(request), context) as host:
+        site = FakeMoodle(f'https://{host}/')
         yield site
 
 
 @contextlib.contextmanager
-def serve(answer) -> Iterator[str]:
+def serve(answer: Callable[[Request], Response], https: ssl.SSLContext | None = None) -> Iterator[str]:
     "@return: Host and port of the server"
-    server = make_server('127.0.0.1', 0, Request.application(answer), threaded=True)
+    server = make_server('127.0.0.1', 0, Request.application(answer), threaded=True, ssl_context=https)
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
     try:
@@ -240,7 +321,7 @@ def serve(answer) -> Iterator[str]:
         server.server_close()
 
 
-def run(command: list[str], environment: dict[str, str] | None = None) -> str:
+def run(command: list[str], environment: dict[str, str] | None = None, expected_status: int = 0) -> str:
     # A file, because a process that a program leaves behind would keep a pipe open.
     with tempfile.TemporaryFile() as output:
         started = time.monotonic()
@@ -253,7 +334,7 @@ def run(command: list[str], environment: dict[str, str] | None = None) -> str:
         output.seek(0)
         text = output.read().decode(errors='replace')
     print(f'{time.monotonic() - started:5.1f} s  {" ".join(command)}', flush=True)
-    if status != 0:
+    if status != expected_status:
         raise SystemExit(f'{text}\nStatus: {status}')
     return text
 

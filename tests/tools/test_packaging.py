@@ -1,9 +1,15 @@
 """What the packages need from other files. The packages themselves are tried by packaging/smoke_test.py."""
 
+import hashlib
+import importlib.metadata
+import lzma
+import re
 import sys
 from pathlib import Path
 
 import pytest
+
+from moodle_dl import packaged_program
 
 PACKAGING = Path(__file__).resolve().parents[2] / 'packaging'
 
@@ -23,6 +29,80 @@ def test_a_download_with_another_content_is_refused(httpserver, monkeypatch, tmp
         sources.fetch(sources.Source(httpserver.url_for('/tool'), '0' * 64))
 
     assert not any(tmp_path.iterdir())
+
+
+def test_a_damaged_download_is_loaded_again(httpserver, monkeypatch, tmp_path):
+    import sources
+
+    monkeypatch.setattr(sources, 'BUILD_FOLDER', tmp_path)
+    httpserver.expect_request('/tool').respond_with_data(b'the tool')
+    source = sources.Source(httpserver.url_for('/tool'), hashlib.sha256(b'the tool').hexdigest())
+    sources.fetch(source).write_bytes(b'the t')
+
+    assert sources.fetch(source).read_bytes() == b'the tool'
+
+
+def _installed_file(tmp_path, monkeypatch, name: str) -> Path:
+    "A file of an installed Python package"
+    import licences
+
+    class Distribution(importlib.metadata.Distribution):
+        files = [name]
+        metadata = {'Name': 'some-package'}
+
+        def read_text(self, _name):
+            return None
+
+        def locate_file(self, path):
+            return tmp_path / path
+
+    class PyInstaller(Distribution):
+        files = []
+        metadata = {'Name': 'pyinstaller'}
+
+    monkeypatch.setattr(licences.importlib.metadata, 'distributions', lambda: [Distribution(), PyInstaller()])
+    monkeypatch.setattr(licences, '_package_of_the_system', lambda _library: None)
+    return tmp_path / name
+
+
+def test_the_package_of_a_file_is_found(tmp_path, monkeypatch):
+    import licences
+
+    file = _installed_file(tmp_path, monkeypatch, 'some_package/module.py')
+
+    assert set(licences._find_owners([file]).python_packages) == {'some-package', 'pyinstaller'}
+
+
+@pytest.mark.parametrize('name', ['some_package.libs/libother-1a2b.so.3', 'some_package/.dylibs/libother.dylib'])
+def test_a_library_inside_of_another_package_stops_the_build(tmp_path, monkeypatch, name):
+    import licences
+
+    file = _installed_file(tmp_path, monkeypatch, name)
+
+    with pytest.raises(ValueError, match='libother'):
+        licences._find_owners([file])
+
+
+def test_a_file_of_nobody_stops_the_build(tmp_path, monkeypatch):
+    import licences
+
+    _installed_file(tmp_path, monkeypatch, 'some_package/module.py')
+
+    with pytest.raises(ValueError, match='unknown.so'):
+        licences._find_owners([tmp_path / 'unknown.so'])
+
+
+def test_the_licences_of_qt_are_those_of_the_locked_version():
+    import sources
+
+    version = re.search(r'name = "pyside6"\nversion = "(.+)"', (PACKAGING.parent / 'uv.lock').read_text())[1]
+    assert lzma.decompress(sources.LICENCES_OF_QT.read_bytes()).startswith(f'Qt {version}\n'.encode())
+
+
+def test_the_setup_program_knows_that_moodle_dl_runs():
+    names = ','.join(packaged_program._NAMES_WHILE_MOODLE_DL_RUNS)
+
+    assert f'AppMutex={names}\n' in (PACKAGING / 'windows' / 'setup.iss').read_text()
 
 
 @pytest.mark.gui

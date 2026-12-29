@@ -9,6 +9,8 @@ on:
       - pyproject.toml
       - uv.lock
       - moodle_dl/bundled_tools.py
+      - moodle_dl/gui/browser_check.py
+      - moodle_dl/main.py
       - moodle_dl/packaged_program.py
 
 permissions:
@@ -20,6 +22,8 @@ concurrency:
 
 env:
   UV_VERSION: "0.14.0"
+  # The runners have a Python of their own, with other libraries than packaging/sources.py names.
+  UV_PYTHON_PREFERENCE: only-managed
   RUN: uv run --frozen --python 3.13 --no-dev --all-extras --group packaging python
   DAYS_THAT_A_PACKAGE_STAYS: 14
 
@@ -54,7 +58,8 @@ jobs:
     name: AppImage for Linux
     needs: ffmpeg
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    # Its rules for the sandbox of the browser are those of most students.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

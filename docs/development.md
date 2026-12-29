@@ -213,8 +213,13 @@ workflow for the commands. A package can only be built on its own system, except
 - **The Linux package** is built on Ubuntu 22.04, so it needs glibc 2.35 or later. Libraries that belong to the
   graphics of a desktop stay outside, because the driver needs its own versions (`FROM_THE_DESKTOP` in
   `moodle_dl.spec`). If Qt needs a new library, the build names it, and it goes into `linux/package.Dockerfile`.
-- **Licence texts** are collected from what is really in the package (`packaging/licences.py`). A Python package
-  without a licence text stops the build.
+- **Licence texts** are collected from what is really in the package (`packaging/licences.py`). A file that belongs to
+  nothing with a known licence stops the build, and the message names it. Code inside of a finished file, such as
+  OpenSSL in the Python, can not be found that way: it stands in `packaging/sources.py`.
+- **After an update of PySide6**, run `uv run python packaging/collect_licences_of_qt.py`. After an update of uv, which
+  brings another Python, change `RELEASE_OF_PYTHON` and `PARTS_OF_PYTHON`. The build stops until both fit.
+- **Update and removal on Windows** wait until Moodle-DL has ended, also a run of the task planner. The programs create
+  two named mutexes for this, and `setup.iss` names them in `AppMutex`.
 - **No signature:** Windows and macOS warn before the first start. On a Mac the app has the free ad hoc signature, so
   nothing in it may change after the build.
 

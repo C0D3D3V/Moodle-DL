@@ -47,7 +47,12 @@ from moodle_dl.lost_output import (
     replace_missing_output,
 )
 from moodle_dl.notifications import get_all_notify_services
-from moodle_dl.packaged_program import CHECK_BROWSER_OPTION, ignore_programs_in_current_folder, is_packaged
+from moodle_dl.packaged_program import (
+    CHECK_BROWSER_OPTION,
+    ignore_programs_in_current_folder,
+    is_packaged,
+    tell_setup_that_moodle_dl_runs,
+)
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
@@ -551,12 +556,14 @@ def start_window_program():
 
 def main(args=None, asks_for_folder: bool = False):
     replace_missing_output()
-    if CHECK_BROWSER_OPTION in (sys.argv[1:] if args is None else args):
+    tell_setup_that_moodle_dl_runs()
+    arguments = sys.argv[1:] if args is None else args
+    if CHECK_BROWSER_OPTION in arguments:
         from moodle_dl.gui.browser_check import run_browser_check
 
-        run_browser_check()
+        run_browser_check(*arguments[arguments.index(CHECK_BROWSER_OPTION) + 1 :][:1])
     ignore_programs_in_current_folder()
-    is_gui = '--gui' in (sys.argv[1:] if args is None else args)
+    is_gui = '--gui' in arguments
     try:
         _run_program(args, asks_for_folder)
     except SystemExit as exit_request:

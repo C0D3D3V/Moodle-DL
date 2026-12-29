@@ -22,6 +22,9 @@ MinVersion=10.0.17763
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ChangesEnvironment=yes
+; Moodle-DL creates both while it runs, also when the task planner has started it. Setup and the
+; uninstaller then ask to close it, and without message boxes they end.
+AppMutex=Moodle-DL-is-running,Global\Moodle-DL-is-running
 CloseApplications=yes
 RestartApplications=no
 Compression=lzma2/max
