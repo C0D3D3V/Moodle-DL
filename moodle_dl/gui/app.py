@@ -14,10 +14,11 @@ from moodle_dl.language import SYSTEM_LANGUAGE
 from moodle_dl.version import __version__
 
 
-def create_app(opts) -> QApplication | None:
+def create_app(opts) -> tuple[QApplication, MainWindow] | None:
     """
     Create the QApplication and show the main window. Without a folder in `opts` the window finds it by itself.
-    @return: None if there is nothing to do, because the window of the folder is already open
+    @return: The caller must hold the window until the end, because Python deletes an open window that nobody holds.
+        None if there is nothing to do, because the window of the folder is already open.
     """
     app = QApplication(sys.argv)
     install_translators(app, SYSTEM_LANGUAGE if opts.path is None else load_language_choice(opts))
@@ -46,4 +47,4 @@ def create_app(opts) -> QApplication | None:
     window.closing.connect(place.leave)
     window.show()
 
-    return app
+    return app, window

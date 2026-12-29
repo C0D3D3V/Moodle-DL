@@ -274,6 +274,39 @@ def double_click(tmp_path, monkeypatch):
     return start
 
 
+def test_the_garbage_collector_does_not_delete_the_open_window(tmp_path):
+    program = (
+        with_an_own_profile(tmp_path)
+        + '''
+import gc
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
+from moodle_dl.gui.main_window import MainWindow
+from moodle_dl.main import start_window_program
+
+show_event = MainWindow.showEvent
+
+def collect() -> None:
+    gc.collect()
+    is_open = any(isinstance(window, MainWindow) and window.isVisible() for window in QApplication.topLevelWidgets())
+    print('open' if is_open else 'deleted', flush=True)
+    QApplication.exit()
+
+def show_event_and_collect(self, event) -> None:
+    show_event(self, event)
+    QTimer.singleShot(0, collect)
+
+MainWindow.showEvent = show_event_and_collect
+start_window_program()
+'''
+    )
+
+    ended = subprocess.run([sys.executable, '-c', program], capture_output=True, text=True, timeout=60, check=False)
+
+    assert ended.stdout.split() == ['open'], ended.stderr
+    assert ended.returncode == 0, ended.stderr
+
+
 def test_two_fast_double_clicks_open_one_window(double_click):
     with double_click() as one, double_click() as other:
         wait_until(lambda: one.poll() is not None or other.poll() is not None)

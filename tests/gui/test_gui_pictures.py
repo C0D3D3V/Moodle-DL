@@ -39,6 +39,61 @@ def test_script_makes_exactly_the_uploaded_pictures(tmp_path):
     assert not [path.name for path in tmp_path.iterdir() if QImage(str(path)).isNull()]
 
 
+COLLECT_GARBAGE_WHILE_THE_STYLE_CHANGES = """
+import gc
+import sys
+from pathlib import Path
+
+sys.path[:0] = sys.argv[1:3]
+from make_gui_pictures import leave_the_profile_of_the_user
+
+home = Path(sys.argv[3])
+leave_the_profile_of_the_user(home)
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QWidget
+
+from gui_pictures.first_use import _demo
+from moodle_dl.gui.theme import DARK, install_theme
+
+
+class Collector(QWidget):
+    has_collected = False
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.StyleChange:
+            gc.collect()
+            Collector.has_collected = True
+        super().changeEvent(event)
+
+
+gc.disable()
+with _demo(home, 'en', 1, any_font=True) as (app, _folder, first_use_with):
+    theme = install_theme(app)
+    first_use = first_use_with(None)
+    with first_use._double_click():
+        app.processEvents()
+    # Qt goes through the widgets in no fixed order, so that one of many comes before those of the window.
+    collectors = [Collector() for _ in range(50)]
+    for collector in collectors:
+        collector.ensurePolished()
+    Collector.has_collected = False
+    theme.use(DARK)
+    assert Collector.has_collected
+"""
+
+
+def test_a_closed_window_of_the_double_click_does_not_wait_for_the_garbage_collector(tmp_path):
+    result = subprocess.run(
+        [sys.executable, '-c', COLLECT_GARBAGE_WHILE_THE_STYLE_CHANGES, str(ROOT), str(SCRIPTS), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_script_names_the_pictures_that_differ_from_the_uploaded_ones(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(SCRIPTS))
     from make_gui_pictures import compare_with_uploads
