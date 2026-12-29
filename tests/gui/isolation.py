@@ -26,6 +26,24 @@ def own_qt_settings(folder: Path, monkeypatch) -> Iterator[None]:
     QStandardPaths.setTestModeEnabled(False)
 
 
+def with_an_own_profile(profile: Path) -> str:
+    """
+    The same for a test that starts the program with a window: Python code that runs before it. Environment variables
+    are not enough, because on Windows and macOS the settings do not follow them.
+    """
+    return f"""
+from pathlib import Path
+from PySide6.QtCore import QSettings, QStandardPaths
+from moodle_dl.gui import gui_settings, one_window
+from moodle_dl.gui.pages import folder_page
+profile = Path({str(profile)!r})
+gui_settings.QSettings = lambda *_: QSettings(str(profile / 'qt-settings.ini'), QSettings.Format.IniFormat)
+one_window.folder_of_the_locks = lambda: profile / 'locks'
+folder_page._home = lambda: profile
+QStandardPaths.setTestModeEnabled(True)
+"""
+
+
 def forbid_other_programs(monkeypatch) -> None:
     "Neither the browser of the system nor the second process that tries the built-in one."
     from moodle_dl.gui import open_link, workers

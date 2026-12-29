@@ -16,6 +16,7 @@ from moodle_dl.gui.start_error import StartErrorDialog  # noqa: E402
 from moodle_dl.version import __version__  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
 from tests.gui.helpers import let_qt_finish, shot  # noqa: E402
+from tests.gui.isolation import with_an_own_profile  # noqa: E402
 from tests.waiting import wait_until  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -45,7 +46,7 @@ def open_dialog(qtbot):
 @pytest.fixture
 def start_gui(tmp_path, monkeypatch):
     "Starts the GUI as another program, in a profile of its own. Returns the result and the text of the window."
-    for name in ('HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'LOCALAPPDATA', 'APPDATA'):
+    for name in ('HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'LOCALAPPDATA', 'APPDATA'):
         monkeypatch.setenv(name, str(tmp_path / 'profile'))
     monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
 
@@ -144,7 +145,7 @@ def test_a_browser_that_can_not_start_is_noticed(qapp, tmp_path, monkeypatch):
     assert open_link('https://example.org') is False
 
 
-def test_gui_starts_without_a_console(start_gui, fake_moodle, workdir):
+def test_gui_starts_without_a_console(start_gui, fake_moodle, workdir, tmp_path):
     write_config(workdir, fake_moodle)
     started = """
 import logging
@@ -155,7 +156,9 @@ def log_windows():
 QApplication.exec = staticmethod(log_windows)
 """
 
-    result, window = start_gui('--path', str(workdir), prepare=started + NOBODY_SEES_THE_OUTPUT)
+    result, window = start_gui(
+        '--path', str(workdir), prepare=with_an_own_profile(tmp_path) + started + NOBODY_SEES_THE_OUTPUT
+    )
 
     assert result.returncode == 0
     assert window is None

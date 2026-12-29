@@ -20,21 +20,10 @@ from moodle_dl.gui.one_window import Window, WindowOfAFolder, bring_to_front  # 
 from moodle_dl.packaged_program import CHECK_BROWSER_OPTION  # noqa: E402
 from tests.conftest import load_configured  # noqa: E402
 from tests.gui.helpers import WAIT_MS  # noqa: E402
+from tests.gui.isolation import with_an_own_profile  # noqa: E402
 from tests.waiting import LIMIT_SECONDS, wait_until  # noqa: E402
 
 pytestmark = pytest.mark.gui
-
-# In place of the profile of the user, which only environment variables do not move on Windows and macOS.
-IN_THE_PROFILE_OF_THE_TEST = """
-from pathlib import Path
-from PySide6.QtCore import QSettings
-from moodle_dl.gui import gui_settings, one_window
-from moodle_dl.gui.pages import folder_page
-profile = Path({profile!r})
-gui_settings.QSettings = lambda *_: QSettings(str(profile / 'qt.ini'), QSettings.Format.IniFormat)
-one_window.folder_of_the_locks = lambda: profile / 'locks'
-folder_page._home = lambda: profile
-"""
 
 
 @pytest.fixture
@@ -54,7 +43,7 @@ def new_place():
 def take_in_another_program(profile, folder) -> subprocess.Popen:
     "It prints whose window it is, and ends like a crash."
     chosen = f'Path({str(folder)!r})' if folder else None
-    program = IN_THE_PROFILE_OF_THE_TEST.format(profile=str(profile)) + (
+    program = with_an_own_profile(profile) + (
         'import os\n'
         'from PySide6.QtCore import QCoreApplication\n'
         'app = QCoreApplication([])\n'
@@ -187,7 +176,7 @@ def double_click(tmp_path, workdir, monkeypatch):
     for name in (*of_the_user, 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME'):
         monkeypatch.setenv(name, str(profile))
     monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
-    program = IN_THE_PROFILE_OF_THE_TEST.format(profile=str(profile)) + (
+    program = with_an_own_profile(profile) + (
         'from moodle_dl.gui import app\n'
         'from moodle_dl.gui.main_window import MainWindow\n'
         'def write_down(word):\n'
@@ -242,7 +231,7 @@ def test_with_a_path_the_program_opens_exactly_this_folder(double_click, workdir
         wait_until(lambda: double_click.events() == ['open'])
         assert process.poll() is None
 
-    settings = double_click.profile / 'qt.ini'
+    settings = double_click.profile / 'qt-settings.ini'
     assert not settings.exists() or 'folders' not in settings.read_text(encoding='utf-8')
 
 

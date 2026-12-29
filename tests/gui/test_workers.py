@@ -17,16 +17,11 @@ from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
 from tests.fake_moodle import FakeMoodle  # noqa: E402
 from tests.gui.helpers import WAIT_MS, add_course  # noqa: E402
+from tests.gui.isolation import with_an_own_profile  # noqa: E402
 from tests.waiting import LIMIT_SECONDS, wait_until  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
-ISOLATE_QT_SETTINGS = """
-from PySide6.QtCore import QSettings, QStandardPaths
-import moodle_dl.gui.gui_settings
-moodle_dl.gui.gui_settings.QSettings = lambda *_: QSettings({settings_file!r}, QSettings.Format.IniFormat)
-QStandardPaths.setTestModeEnabled(True)
-"""
 
 CLOSE_WHILE_COURSES_ARE_FETCHED = """
 from pathlib import Path
@@ -74,8 +69,7 @@ MainWindow.show = show_and_close_during_the_download
 
 
 def run_gui(workdir, prepare: str):
-    isolate_settings = ISOLATE_QT_SETTINGS.format(settings_file=str(workdir.parent / 'qt-settings.ini'))
-    return run_cli('--path', str(workdir), '--gui', prepare=isolate_settings + prepare)
+    return run_cli('--path', str(workdir), '--gui', prepare=with_an_own_profile(workdir.parent) + prepare)
 
 
 def test_a_worker_whose_owner_is_gone_runs_to_its_end(qtbot):
