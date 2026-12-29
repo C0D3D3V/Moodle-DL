@@ -2,8 +2,6 @@
 
 import subprocess
 import sys
-import time
-import warnings
 from contextlib import contextmanager
 
 import pytest
@@ -269,7 +267,7 @@ def test_two_fast_double_clicks_open_one_window(double_click):
         assert open_one.poll() is None, errors
         assert 'Traceback' not in errors
     # Neither a folder nor a memory of one
-    assert not (double_click.profile / 'Moodle-DL').exists()
+    assert not (double_click.profile / 'home').exists()
 
 
 def test_with_a_path_the_program_opens_exactly_this_folder(double_click, workdir):
@@ -301,36 +299,3 @@ def test_check_of_the_built_in_browser_asks_for_no_folder(monkeypatch):
         main.start_window_program()
 
     assert raised.value.code == 0
-
-
-@pytest.mark.parametrize('is_closing', [False, True])
-@pytest.mark.parametrize('is_caller_waited_for', [False, True])
-def test_trace_of_an_answer(tmp_path, workdir, is_caller_waited_for, is_closing):
-    program = with_an_own_profile(tmp_path) + (
-        'from PySide6.QtCore import QCoreApplication, QTimer\n'
-        'app = QCoreApplication([])\n'
-        'place = one_window.WindowOfAFolder()\n'
-        'def answer_and_disconnect():\n'
-        '    caller = place._server.nextPendingConnection()\n'
-        "    caller.write(b'here')\n"
-        '    caller.flush()\n'
-        '    caller.disconnectFromServer()\n'
-        '    place.called.emit()\n'
-        + ('' if is_caller_waited_for else 'place._answer = answer_and_disconnect\n')
-        + ('place.called.connect(app.quit)\n' if is_closing else '')
-        + f'place.take(Path({str(workdir)!r}))\n'
-        "QTimer.singleShot(100, lambda: print('ready', flush=True))\n"
-        'app.exec()\n'
-        'place.leave()\n'
-    )
-    process = subprocess.Popen([sys.executable, '-c', program], stdout=subprocess.PIPE, text=True)
-    process.stdout.readline()
-    answers = []
-    for _ in range(1 if is_closing else 5):
-        began = time.monotonic()
-        answers.append(
-            f'{one_window._ask_for_the_window(one_window._name_of(workdir)).name} {time.monotonic() - began:.3f}'
-        )
-    process.kill()
-    process.communicate()
-    warnings.warn(f'TRACE waited_for={is_caller_waited_for} closing={is_closing}: {answers}', stacklevel=1)

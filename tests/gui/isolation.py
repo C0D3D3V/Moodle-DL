@@ -53,7 +53,7 @@ from moodle_dl.gui.pages import folder_page
 profile = Path({str(profile)!r})
 gui_settings.QSettings = lambda *_: QSettings(str(profile / 'qt-settings.ini'), QSettings.Format.IniFormat)
 one_window.folder_of_the_windows = lambda: Path({str(folder_of_the_windows())!r})
-folder_page._home = lambda: profile
+folder_page._home = lambda: profile / 'home'
 QStandardPaths.setTestModeEnabled(True)
 """
 
