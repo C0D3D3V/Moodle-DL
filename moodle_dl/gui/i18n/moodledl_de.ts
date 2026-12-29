@@ -348,10 +348,6 @@
         <translation>Die Seite wird pro Aktivität einmal geöffnet</translation>
     </message>
     <message>
-        <source>Videos of external tools (LTI, Opencast)</source>
-        <translation>Videos externer Tools (LTI, Opencast)</translation>
-    </message>
-    <message>
         <source>Moodle lists no course for you</source>
         <translation>Moodle nennt keine Kurse für dich</translation>
     </message>
@@ -396,12 +392,20 @@
         <translation>Die Lektionsseiten, die du erreicht hast.</translation>
     </message>
     <message>
+        <source>Videos of external tools</source>
+        <translation>Videos externer Tools</translation>
+    </message>
+    <message>
         <source>Kaltura videos</source>
         <translation>Kaltura-Videos</translation>
     </message>
     <message>
         <source>Helix Media videos</source>
         <translation>Helix-Media-Videos</translation>
+    </message>
+    <message>
+        <source>For example Opencast (LTI).</source>
+        <translation>Zum Beispiel Opencast (LTI).</translation>
     </message>
     <message>
         <source>Your courses are loading...</source>
@@ -1355,7 +1359,7 @@
         <translation>Liegt er auf einem USB-Stick oder einer externen Festplatte? Dann schließe sie an und versuche es noch einmal. Wenn du ihn verschoben oder umbenannt hast, mache das bitte rückgängig: Moodle-DL findet deine Dateien nur am alten Ort. Moodle-DL hat nichts gelöscht.</translation>
     </message>
     <message>
-        <source>Moodle-DL may still not write to this folder.</source>
+        <source>Moodle-DL still can not write to this folder.</source>
         <translation>Moodle-DL darf immer noch nicht in diesen Ordner schreiben.</translation>
     </message>
     <message>

@@ -12,7 +12,7 @@ from werkzeug import Response
 from tests.conftest import make_opts, write_config
 from tests.fake_moodle import FakeMoodle, resource_module, section
 from tests.gui.helpers import WAIT_MS
-from tests.gui.isolation import forbid_other_programs, nothing_outlives_the_test, own_qt_settings
+from tests.gui.isolation import forbid_other_programs, nothing_outlives_the_test, own_qt_settings, remove_translators
 
 if sys.platform == 'win32':
     # The offscreen platform finds no fonts on Windows by itself and draws boxes in place of letters.
@@ -72,18 +72,21 @@ def root_log_level():
 
 
 @pytest.fixture
-def german(qapp, isolated_qt_settings):
+def language_of_the_test(qapp, isolated_qt_settings):
+    "The test can load another one."
     from PySide6.QtCore import QLocale
 
+    locale_before = QLocale()
+    yield
+    remove_translators(qapp)
+    QLocale.setDefault(locale_before)
+
+
+@pytest.fixture
+def german(qapp, language_of_the_test):
     from moodle_dl.gui import i18n
 
-    locale_before = QLocale()
     i18n.install_translators(qapp, 'de')
-    yield
-    for translator in i18n._translators:
-        qapp.removeTranslator(translator)
-    i18n._translators.clear()
-    QLocale.setDefault(locale_before)
 
 
 @pytest.fixture

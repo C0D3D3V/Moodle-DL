@@ -449,7 +449,8 @@ def get_parser():
         help=(
             'Make all paths absolute in order to workaround the max_path limitation on Windows.'
             + ' To use relative paths on Windows you should disable the max_path limitation see:'
-            + ' https://docs.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation'
+            + ' https://docs.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation.'
+            + ' A window that asks for its folder uses this only together with --path.'
         ),
     )
 
@@ -605,7 +606,6 @@ def _run_program(args, asks_for_folder: bool):
         log_to_file_instead(opts)
     setup_logger(opts)
     if opts.path is None:
-        log_environment({})
         _open_window(opts)
 
     config = ConfigHelper(opts)

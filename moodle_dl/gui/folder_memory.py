@@ -7,7 +7,8 @@ from moodle_dl.core.folder_choice import is_same_folder
 from moodle_dl.gui.gui_settings import open_gui_settings
 
 _KEY = 'folders'
-_MAX_FOLDERS = 6
+# Beside the current one
+_MAX_OTHER_FOLDERS = 5
 
 
 @dataclass(frozen=True)
@@ -29,7 +30,8 @@ class FolderMemory:
     def others_to_switch_to(self, current: Path) -> list[Path]:
         "Without those that are not there now"
         paths = [Path(folder.path) for folder in self._load()]
-        return [path for path in paths if os.path.isdir(path) and not is_same_folder(path, current)]
+        others = [path for path in paths if os.path.isdir(path) and not is_same_folder(path, current)]
+        return others[:_MAX_OTHER_FOLDERS]
 
     def remember(self, path: Path, is_in_use: bool) -> None:
         folder = UsedFolder(str(path), is_in_use)
@@ -39,7 +41,8 @@ class FolderMemory:
                 folder = replace(folder, was_in_use=is_in_use or known.was_in_use)
             else:
                 others.append(known)
-        self._settings.setValue(_KEY, json.dumps([asdict(entry) for entry in (folder, *others)][:_MAX_FOLDERS]))
+        entries = [asdict(entry) for entry in (folder, *others[:_MAX_OTHER_FOLDERS])]
+        self._settings.setValue(_KEY, json.dumps(entries))
         # The next start can come before Qt writes it by itself.
         self._settings.sync()
 

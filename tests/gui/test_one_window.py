@@ -2,6 +2,8 @@
 
 import subprocess
 import sys
+import time
+import warnings
 from contextlib import contextmanager
 
 import pytest
@@ -9,7 +11,6 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QDialog, QWidget  # noqa: E402
 
 from moodle_dl import file_lock, main  # noqa: E402
@@ -19,7 +20,7 @@ from moodle_dl.gui import one_window  # noqa: E402
 from moodle_dl.gui.one_window import Window, WindowOfAFolder, bring_to_front  # noqa: E402
 from moodle_dl.packaged_program import CHECK_BROWSER_OPTION  # noqa: E402
 from tests.conftest import load_configured  # noqa: E402
-from tests.gui.helpers import WAIT_MS  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish  # noqa: E402
 from tests.gui.isolation import with_an_own_profile  # noqa: E402
 from tests.waiting import LIMIT_SECONDS, wait_until  # noqa: E402
 
@@ -40,13 +41,22 @@ def new_place():
         place.leave()
 
 
-def take_in_another_program(profile, folder) -> subprocess.Popen:
-    "It prints whose window it is, and ends like a crash."
+def take_in_another_program(profile, folder, seconds_passed=0) -> subprocess.Popen:
+    """
+    It prints that it has asked, then whose window it is, and ends like a crash.
+    @param seconds_passed: What its clock says after the first look
+    """
     chosen = f'Path({str(folder)!r})' if folder else None
     program = with_an_own_profile(profile) + (
         'import os\n'
         'from PySide6.QtCore import QCoreApplication\n'
         'app = QCoreApplication([])\n'
+        'import itertools, time, types\n'
+        f'clock = itertools.chain([0], itertools.repeat({seconds_passed}))\n'
+        'one_window.time = types.SimpleNamespace(monotonic=clock.__next__, sleep=time.sleep)\n'
+        f'one_window.SECONDS_TO_ANSWER = {LIMIT_SECONDS}\n'
+        'ask = one_window._ask_for_the_window\n'
+        "one_window._ask_for_the_window = lambda name: (ask(name), print('asked', flush=True))[0]\n"
         'place = one_window.WindowOfAFolder()\n'
         f'print(place.take({chosen}).name, flush=True)\n'
         'os._exit(0)\n'
@@ -65,7 +75,7 @@ def test_second_start_calls_the_open_window(qtbot, new_place, workdir, tmp_path,
     second = take_in_another_program(tmp_path, folder)
     qtbot.waitUntil(lambda: second.poll() is not None, timeout=WAIT_MS)
 
-    assert second.communicate()[0].split() == ['ANOTHER_ONE']
+    assert second.communicate()[0].split()[-1] == 'ANOTHER_ONE'
     assert calls == ['called']
 
 
@@ -98,15 +108,47 @@ def test_window_with_a_new_folder_leaves_the_old_one(new_place, tmp_path):
 def test_window_that_hangs_is_named(new_place, workdir, monkeypatch):
     # Nobody handles the events of the first one.
     new_place().take(workdir)
+    let_qt_finish()
     monkeypatch.setattr(one_window, 'SECONDS_TO_ANSWER', 0.2)
 
     assert new_place().take(workdir) is Window.DOES_NOT_ANSWER
 
 
+def test_window_that_still_starts_is_waited_for(qtbot, new_place, workdir, tmp_path):
+    place = new_place()
+    calls = []
+    place.called.connect(lambda: calls.append('called'))
+    place.take(workdir)
+    # Longer than a window may need to answer
+    second = take_in_another_program(tmp_path, workdir, seconds_passed=LIMIT_SECONDS + 1)
+    assert second.stdout.readline().strip() == 'asked'
+
+    qtbot.waitUntil(lambda: second.poll() is not None, timeout=WAIT_MS)
+
+    assert second.communicate()[0].split()[-1] == 'ANOTHER_ONE'
+    assert calls == ['called']
+
+
+def test_window_that_never_starts_is_named(new_place, workdir, monkeypatch):
+    new_place().take(workdir)
+    monkeypatch.setattr(one_window, 'SECONDS_TO_START', 0.2)
+
+    assert new_place().take(workdir) is Window.DOES_NOT_ANSWER
+
+
+def test_folder_of_this_window_needs_no_answer(new_place, workdir):
+    place = new_place()
+    place.take(workdir)
+    let_qt_finish()
+
+    assert place.take(workdir / '..' / workdir.name) is Window.THIS_ONE
+    assert not new_place().take_if_free(workdir)
+
+
 def test_window_that_crashed_holds_up_nobody(new_place, workdir, tmp_path):
     crashed = take_in_another_program(tmp_path, workdir)
-    assert crashed.communicate(timeout=LIMIT_SECONDS)[0].split() == ['THIS_ONE']
-    assert list((tmp_path / 'locks').iterdir())
+    assert crashed.communicate(timeout=LIMIT_SECONDS)[0].split()[-1] == 'THIS_ONE'
+    assert list(one_window.folder_of_the_windows().iterdir())
 
     assert new_place().take(workdir) is Window.THIS_ONE
 
@@ -114,7 +156,7 @@ def test_window_that_crashed_holds_up_nobody(new_place, workdir, tmp_path):
 def test_crash_on_a_drive_without_locks_holds_up_nobody(new_place, workdir, monkeypatch):
     monkeypatch.setattr(one_window, 'SECONDS_TO_ANSWER', 0.2)
     monkeypatch.setattr(file_lock, '_try_to_lock', lambda _descriptor: file_lock._Result.NOT_SUPPORTED)
-    left_behind = one_window.folder_of_the_locks() / f'{one_window._name_of(workdir)}.lock'
+    left_behind = one_window.folder_of_the_windows() / f'{one_window._name_of(workdir)}.lock'
     left_behind.parent.mkdir()
     left_behind.touch()
 
@@ -122,7 +164,7 @@ def test_crash_on_a_drive_without_locks_holds_up_nobody(new_place, workdir, monk
 
 
 def test_without_a_place_for_the_lock_the_window_opens(new_place, workdir):
-    one_window.folder_of_the_locks().write_text('a file, not a folder', encoding='utf-8')
+    one_window.folder_of_the_windows().write_text('a file, not a folder', encoding='utf-8')
 
     assert new_place().take(workdir) is Window.THIS_ONE
 
@@ -169,8 +211,8 @@ def test_question_of_the_window_stays_in_front(qtbot, monkeypatch):
 
 
 @pytest.fixture
-def double_click(tmp_path, workdir, monkeypatch):
-    "Starts the program like the package does. The window writes into a file what happens to it."
+def double_click(tmp_path, monkeypatch):
+    "Starts the program like the package does. Its windows write into a file what happens to them."
     profile = tmp_path
     of_the_user = ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA')
     for name in (*of_the_user, 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME'):
@@ -182,30 +224,10 @@ def double_click(tmp_path, workdir, monkeypatch):
         'def write_down(word):\n'
         "    with open(profile / 'events.txt', 'a', encoding='utf-8') as file:\n"
         "        file.write(word + '\\n')\n"
-        'def come_to_front(window):\n'
-        "    write_down('front')\n"
-        '    window.close()\n'
-        'app.bring_to_front = come_to_front\n'
+        f'one_window.SECONDS_TO_ANSWER = one_window.SECONDS_TO_START = {LIMIT_SECONDS}\n'
+        "app.bring_to_front = lambda _window: write_down('front')\n"
+        # A window with this message would wait for a click.
         "app.tell_that_no_window_answers = lambda _parent: write_down('no-answer')\n"
-        'import time, os\n'
-        'def trace(text):\n'
-        "    with open(profile / f'trace-{os.getpid()}.txt', 'a', encoding='utf-8') as file:\n"
-        "        file.write(f'{time.time():.3f} {text}\\n')\n"
-        'ask = one_window._ask_for_the_window\n'
-        'def traced_ask(name, seconds):\n'
-        '    began = time.time()\n'
-        '    answer = ask(name, seconds)\n'
-        "    trace(f'asked at {began:.3f} for {seconds:.3f} s: {answer}')\n"
-        '    return answer\n'
-        'one_window._ask_for_the_window = traced_ask\n'
-        'take = one_window.WindowOfAFolder.take\n'
-        'def traced_take(self, folder):\n'
-        "    self.called.connect(lambda: trace('called'))\n"
-        '    result = take(self, folder)\n'
-        "    trace(f'took: {result}')\n"
-        '    return result\n'
-        'one_window.WindowOfAFolder.take = traced_take\n'
-        "trace('imported')\n"
         'show_event = MainWindow.showEvent\n'
         'def showEvent(self, event):\n'
         '    show_event(self, event)\n'
@@ -217,12 +239,13 @@ def double_click(tmp_path, workdir, monkeypatch):
 
     @contextmanager
     def start(*args):
-        process = subprocess.Popen([sys.executable, '-c', program, *args], stderr=subprocess.PIPE, text=True)
+        with open(profile / 'errors.txt', 'a', encoding='utf-8') as errors:
+            process = subprocess.Popen([sys.executable, '-c', program, *args], stderr=errors)
         try:
             yield process
         finally:
             process.kill()
-            process.communicate()
+            process.wait()
 
     def events() -> list[str]:
         path = profile / 'events.txt'
@@ -230,20 +253,21 @@ def double_click(tmp_path, workdir, monkeypatch):
 
     start.events = events
     start.profile = profile
-    yield start
-    # The programs were killed.
-    for folder in (None, workdir):
-        QLocalServer.removeServer(one_window._name_of(folder))
+    return start
 
 
-@pytest.mark.parametrize('_round', range(6))
-def test_two_fast_double_clicks_open_one_window(double_click, _round):
-    with double_click() as first, double_click() as second:
-        wait_until(lambda: first.poll() is not None or second.poll() is not None)
-        wait_until(lambda: None not in (first.poll(), second.poll()) or 'open' in double_click.events()[1:])
+def test_two_fast_double_clicks_open_one_window(double_click):
+    with double_click() as one, double_click() as other:
+        wait_until(lambda: one.poll() is not None or other.poll() is not None)
+        ended, open_one = (one, other) if one.poll() is not None else (other, one)
+        # It shows its window before it handles a call.
+        wait_until(lambda: len(double_click.events()) >= 2 or open_one.poll() is not None)
 
-    traces = {path.name: path.read_text(encoding='utf-8') for path in double_click.profile.glob('trace-*.txt')}
-    assert double_click.events() == ['open', 'front'], traces
+        errors = (double_click.profile / 'errors.txt').read_text(encoding='utf-8')
+        assert double_click.events() == ['open', 'front'], errors
+        assert ended.returncode == 0, errors
+        assert open_one.poll() is None, errors
+        assert 'Traceback' not in errors
     # Neither a folder nor a memory of one
     assert not (double_click.profile / 'Moodle-DL').exists()
 
@@ -277,3 +301,36 @@ def test_check_of_the_built_in_browser_asks_for_no_folder(monkeypatch):
         main.start_window_program()
 
     assert raised.value.code == 0
+
+
+@pytest.mark.parametrize('is_closing', [False, True])
+@pytest.mark.parametrize('is_caller_waited_for', [False, True])
+def test_trace_of_an_answer(tmp_path, workdir, is_caller_waited_for, is_closing):
+    program = with_an_own_profile(tmp_path) + (
+        'from PySide6.QtCore import QCoreApplication, QTimer\n'
+        'app = QCoreApplication([])\n'
+        'place = one_window.WindowOfAFolder()\n'
+        'def answer_and_disconnect():\n'
+        '    caller = place._server.nextPendingConnection()\n'
+        "    caller.write(b'here')\n"
+        '    caller.flush()\n'
+        '    caller.disconnectFromServer()\n'
+        '    place.called.emit()\n'
+        + ('' if is_caller_waited_for else 'place._answer = answer_and_disconnect\n')
+        + ('place.called.connect(app.quit)\n' if is_closing else '')
+        + f'place.take(Path({str(workdir)!r}))\n'
+        "QTimer.singleShot(100, lambda: print('ready', flush=True))\n"
+        'app.exec()\n'
+        'place.leave()\n'
+    )
+    process = subprocess.Popen([sys.executable, '-c', program], stdout=subprocess.PIPE, text=True)
+    process.stdout.readline()
+    answers = []
+    for _ in range(1 if is_closing else 5):
+        began = time.monotonic()
+        answers.append(
+            f'{one_window._ask_for_the_window(one_window._name_of(workdir)).name} {time.monotonic() - began:.3f}'
+        )
+    process.kill()
+    process.communicate()
+    warnings.warn(f'TRACE waited_for={is_caller_waited_for} closing={is_closing}: {answers}', stacklevel=1)

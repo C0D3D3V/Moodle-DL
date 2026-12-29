@@ -9,15 +9,20 @@ import itertools
 import json
 import os
 import re
+import sqlite3
+import unicodedata
 import uuid
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
+from typing import Any
 
 from moodle_dl.packaged_program import folder_of_program
+from moodle_dl.utils import PathTools as PT
 
 FOLDER_NAME = 'Moodle-DL'
+_DATABASE_NAME = 'moodle_state.db'
 
 _MADE_BY_THE_SYSTEM = {'.ds_store', 'desktop.ini', 'thumbs.db', 'lost+found', 'system volume information'}
 _CLOUD_FOLDERS = {
@@ -36,7 +41,7 @@ class FolderKind(Enum):
     EMPTY = auto()
     # Moodle-DL has already worked there.
     IN_USE = auto()
-    # The user chose a folder inside of one in use, for example a course.
+    # The user chose a folder with files that Moodle-DL has saved, for example a course.
     IN_USE_AROUND_THE_CHOSEN = auto()
     # A new folder, because the chosen one has other files.
     NEW_INSIDE_THE_CHOSEN = auto()
@@ -74,7 +79,7 @@ def choose_folder(chosen: Path, shared_folders: Collection[Path] = ()) -> Folder
     if not os.path.lexists(chosen):
         return FolderChoice(chosen, FolderKind.NEW, name)
     for parent in chosen.parents:
-        if is_in_use(parent):
+        if is_in_use(parent) and _has_saved_files_in(parent, chosen):
             return FolderChoice(parent, FolderKind.IN_USE_AROUND_THE_CHOSEN, name)
     is_shared = os.path.ismount(chosen) or any(is_same_folder(chosen, folder) for folder in shared_folders)
     if not is_shared and _is_empty(chosen):
@@ -107,14 +112,42 @@ def _possible_folders_in(parent: Path) -> Iterator[Path]:
 
 def is_in_use(folder: Path) -> bool:
     "Whether Moodle-DL has already worked there"
-    if os.path.isfile(folder / 'moodle_state.db'):
+    if os.path.isfile(folder / _DATABASE_NAME):
         return True
+    # Many programs have a file with this name.
+    return not _read_config(folder).keys().isdisjoint({'moodle_domain', 'token'})
+
+
+def _read_config(folder: Path) -> dict[str, Any]:
+    "Empty if there is none, or if it is not one of Moodle-DL"
     try:
         config = json.loads((folder / 'config.json').read_text(encoding='utf-8'))
     except (OSError, ValueError, RecursionError):
+        return {}
+    return config if isinstance(config, dict) else {}
+
+
+def _has_saved_files_in(archive: Path, folder: Path) -> bool:
+    "@return: False if the database can not be read"
+    misc_files_path = _read_config(archive).get('misc_files_path')
+    database = archive / (misc_files_path if isinstance(misc_files_path, str) else '') / _DATABASE_NAME
+    # A run that was started with a relative path has saved such paths.
+    beginnings = {_comparable(str(folder.relative_to(base))) for base in (archive, *archive.parents)}
+    beginnings.add(_comparable(str(folder)))
+    try:
+        # Opened like this, SQLite neither creates nor changes a file.
+        with contextlib.closing(sqlite3.connect(f'{database.as_uri()}?mode=ro', uri=True, timeout=1)) as connection:
+            saved_paths = connection.execute("SELECT saved_to FROM files WHERE saved_to != ''")
+            return any(_comparable(str(path)).startswith(tuple(beginnings)) for (path,) in saved_paths)
+    except (sqlite3.Error, ValueError):
         return False
-    # Many programs have a file with this name.
-    return isinstance(config, dict) and not config.keys().isdisjoint({'moodle_domain', 'token'})
+
+
+def _comparable(path: str) -> str:
+    "With a separator at the end, so that only whole parts of a path are compared"
+    path = path.removeprefix(PT.LONG_PATH_PREFIX)
+    # macOS can spell an umlaut in two ways.
+    return os.path.join(os.path.normcase(os.path.normpath(unicodedata.normalize('NFC', path))), '')
 
 
 def _is_empty(folder: Path) -> bool:
@@ -175,9 +208,11 @@ def look_at_last_folder(folder: Path, was_in_use: bool) -> FolderState:
     "@param was_in_use: Without a login the last time, it is normal that the folder is still empty."
     if not os.path.isdir(folder):
         return FolderState.GONE
+    can_look_inside = os.access(folder, os.R_OK | os.X_OK)
     # An empty folder is what Linux shows in place of a drive that is not connected. A damaged config.json is reported
     # when it is read.
-    if was_in_use and not is_in_use(folder) and not os.path.isfile(folder / 'config.json'):
+    is_nothing_there = not is_in_use(folder) and not os.path.isfile(folder / 'config.json')
+    if was_in_use and can_look_inside and is_nothing_there:
         return FolderState.GONE
     try:
         _try_to_write(folder)

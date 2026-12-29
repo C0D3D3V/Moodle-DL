@@ -17,8 +17,11 @@ from PySide6.QtWidgets import QApplication, QWidget
 from moodle_dl.core.folder_choice import normal_path
 from moodle_dl.error_text import describe_error
 from moodle_dl.file_lock import FileLock, LeftoverFile
+from moodle_dl.gui.later import call_later
 
 SECONDS_TO_ANSWER = 5
+# While it starts, a window does not answer yet. A computer can be busy then.
+SECONDS_TO_START = 60
 _SECONDS_BETWEEN_TRIES = 0.05
 
 
@@ -33,7 +36,8 @@ class Window(Enum):
 
 class _Answer(Enum):
     GIVEN = auto()
-    NOBODY_THERE = auto()
+    # It still starts, or it has just closed.
+    NOBODY_LISTENS = auto()
     NONE = auto()
 
 
@@ -45,6 +49,7 @@ class WindowOfAFolder(QObject):
 
     def __init__(self) -> None:
         super().__init__()
+        self._name: str | None = None
         self._lock: FileLock | None = None
         self._server: QLocalServer | None = None
         self._leftover: LeftoverFile | None = None
@@ -54,24 +59,27 @@ class WindowOfAFolder(QObject):
         Afterwards this window is no longer the one of its last folder, if the new one was free. Can take some seconds.
         @param folder: None for the window that still asks for the first folder
         """
-        deadline = time.monotonic() + SECONDS_TO_ANSWER
-        while True:
-            if self.take_if_free(folder):
-                return Window.THIS_ONE
-            seconds_left = max(0.0, deadline - time.monotonic())
-            answer = _ask_for_the_window(_name_of(folder), seconds_left)
+        began = time.monotonic()
+        while not self.take_if_free(folder):
+            answer = _ask_for_the_window(_name_of(folder))
             if answer is _Answer.GIVEN:
                 return Window.ANOTHER_ONE
-            if time.monotonic() >= deadline:
-                if answer is _Answer.NOBODY_THERE and self._forget_a_crash(folder):
-                    return Window.THIS_ONE
+            if answer is _Answer.NONE:
                 return Window.DOES_NOT_ANSWER
-            # The other window is just opening or closing.
+            seconds = time.monotonic() - began
+            if seconds >= SECONDS_TO_ANSWER and self._forget_a_crash(folder):
+                return Window.THIS_ONE
+            if seconds >= SECONDS_TO_START:
+                return Window.DOES_NOT_ANSWER
             time.sleep(_SECONDS_BETWEEN_TRIES)
+        return Window.THIS_ONE
 
     def take_if_free(self, folder: Path | None) -> bool:
-        "Also if nobody can know it, because the lock can not be created."
-        lock = FileLock(folder_of_the_locks() / f'{_name_of(folder)}.lock')
+        "@return: True also if this window already has the folder, or if the lock can not be created"
+        name = _name_of(folder)
+        if name == self._name:
+            return True
+        lock = FileLock(folder_of_the_windows() / f'{name}.lock')
         try:
             lock.path.parent.mkdir(parents=True, exist_ok=True)
             if not lock.try_acquire():
@@ -80,8 +88,9 @@ class WindowOfAFolder(QObject):
         except OSError as error:
             logging.warning('Two windows can open for the same folder: %s', describe_error(error))
         self.leave()
-        self._lock = lock
-        self._listen(_name_of(folder))
+        self._name, self._lock = name, lock
+        # Only when the window handles its events, so that a caller can tell a slow start from a window that hangs.
+        call_later(self, lambda: self._listen(name))
         return True
 
     def _forget_a_crash(self, folder: Path | None) -> bool:
@@ -92,24 +101,26 @@ class WindowOfAFolder(QObject):
             return False
 
     def _listen(self, name: str) -> None:
+        if name != self._name:
+            return
         self._server = QLocalServer(self)
         self._server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         self._server.newConnection.connect(self._answer)
         # What a crash has left behind. The lock says that nobody uses it.
-        QLocalServer.removeServer(name)
-        if not self._server.listen(name):
+        QLocalServer.removeServer(_address_of(name))
+        if not self._server.listen(_address_of(name)):
             logging.warning('A second start can not find this window: %s', self._server.errorString())
 
     def _answer(self) -> None:
-        while caller := self._server.nextPendingConnection():
-            caller.disconnected.connect(caller.deleteLater)
-            caller.write(b'here')
-            # At once, because the window can close before it handles its next events.
-            caller.flush()
-            caller.disconnectFromServer()
-            self.called.emit()
+        caller = self._server.nextPendingConnection()
+        # Only the caller ends the connection: Windows throws away what the other side has not read yet.
+        caller.disconnected.connect(caller.deleteLater)
+        caller.write(b'here')
+        caller.flush()
+        self.called.emit()
 
     def leave(self) -> None:
+        self._name = None
         if self._server is not None:
             self._server.close()
             self._server.deleteLater()
@@ -119,30 +130,43 @@ class WindowOfAFolder(QObject):
             self._lock = None
 
 
-def folder_of_the_locks() -> Path:
-    "On a drive of this computer, where locks work. The folder of the user can be anywhere, or not exist yet."
-    return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
+def folder_of_the_windows() -> Path:
+    "Not the folder of the courses: it can lie on a drive without locks, or not exist yet."
+    places = QStandardPaths.StandardLocation
+    of_the_user = QStandardPaths.writableLocation(places.AppLocalDataLocation)
+    if sys.platform.startswith('linux'):
+        # On this computer also if the home folder is on a network drive, and closed to other users.
+        return Path(QStandardPaths.writableLocation(places.RuntimeLocation) or of_the_user) / 'moodle-dl'
+    return Path(of_the_user)
 
 
 def _name_of(folder: Path | None) -> str:
     # Windows has one list of these names for all users.
-    place = f'{folder_of_the_locks()}\n{normal_path(folder) if folder else ""}'
+    place = f'{folder_of_the_windows()}\n{normal_path(folder) if folder else ""}'
     return f'moodle-dl-window-{hashlib.sha256(place.encode("utf-8", "surrogatepass")).hexdigest()[:16]}'
 
 
-def _ask_for_the_window(name: str, seconds: float) -> _Answer:
+def _address_of(name: str) -> str:
+    # Elsewhere Qt chooses a place that belongs to the user.
+    return str(folder_of_the_windows() / name) if sys.platform.startswith('linux') else name
+
+
+def _ask_for_the_window(name: str) -> _Answer:
     if sys.platform == 'win32':
         import ctypes
 
         # Otherwise only this new program may bring a window to the front.
         any_process = -1
         ctypes.windll.user32.AllowSetForegroundWindow(any_process)
-    milliseconds = max(1, round(seconds * 1000))
+    milliseconds = round(SECONDS_TO_ANSWER * 1000)
     socket = QLocalSocket()
-    socket.connectToServer(name)
+    socket.connectToServer(_address_of(name))
     if not socket.waitForConnected(milliseconds):
-        return _Answer.NOBODY_THERE
-    return _Answer.GIVEN if socket.waitForReadyRead(milliseconds) else _Answer.NONE
+        return _Answer.NOBODY_LISTENS
+    if socket.waitForReadyRead(milliseconds):
+        return _Answer.GIVEN
+    is_closed = socket.state() == QLocalSocket.LocalSocketState.UnconnectedState
+    return _Answer.NOBODY_LISTENS if is_closed else _Answer.NONE
 
 
 def bring_to_front(window: QWidget) -> None:

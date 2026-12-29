@@ -1,10 +1,19 @@
 """What every test with widgets needs, whatever folder it is in. Imports Qt only when it runs."""
 
 import contextlib
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 from tests.gui.helpers import WAIT_MS
+
+
+def remove_translators(app) -> None:
+    from moodle_dl.gui import i18n
+
+    for translator in i18n._translators:
+        app.removeTranslator(translator)
+    i18n._translators.clear()
 
 
 @contextlib.contextmanager
@@ -19,18 +28,23 @@ def own_qt_settings(folder: Path, monkeypatch) -> Iterator[None]:
         return QSettings(str(folder / 'qt-settings.ini'), QSettings.Format.IniFormat)
 
     monkeypatch.setattr('moodle_dl.gui.gui_settings.QSettings', settings_of_this_test)
-    monkeypatch.setattr('moodle_dl.gui.one_window.folder_of_the_locks', lambda: folder / 'locks')
     monkeypatch.setattr('moodle_dl.gui.pages.folder_page._home', lambda: folder / 'home')
     QStandardPaths.setTestModeEnabled(True)
-    yield
+    # The path of a socket can only have about 100 letters, and the one of a test has more.
+    with tempfile.TemporaryDirectory(prefix='mdl-', ignore_cleanup_errors=True) as short_folder:
+        monkeypatch.setattr('moodle_dl.gui.one_window.folder_of_the_windows', lambda: Path(short_folder) / 'windows')
+        yield
     QStandardPaths.setTestModeEnabled(False)
 
 
 def with_an_own_profile(profile: Path) -> str:
     """
     The same for a test that starts the program with a window: Python code that runs before it. Environment variables
-    are not enough, because on Windows and macOS the settings do not follow them.
+    are not enough, because on Windows and macOS the settings do not follow them. Its windows and those of the test find
+    each other.
     """
+    from moodle_dl.gui.one_window import folder_of_the_windows
+
     return f"""
 from pathlib import Path
 from PySide6.QtCore import QSettings, QStandardPaths
@@ -38,7 +52,7 @@ from moodle_dl.gui import gui_settings, one_window
 from moodle_dl.gui.pages import folder_page
 profile = Path({str(profile)!r})
 gui_settings.QSettings = lambda *_: QSettings(str(profile / 'qt-settings.ini'), QSettings.Format.IniFormat)
-one_window.folder_of_the_locks = lambda: profile / 'locks'
+one_window.folder_of_the_windows = lambda: Path({str(folder_of_the_windows())!r})
 folder_page._home = lambda: profile
 QStandardPaths.setTestModeEnabled(True)
 """

@@ -212,9 +212,15 @@ class MainWindow(QMainWindow):
     def _set_logged_in(self, is_logged_in: bool) -> None:
         "Without a login there is only the login page."
         self._logged_in = is_logged_in
-        for action in self.actions():
-            action.setEnabled(is_logged_in)
         self.navigation.setVisible(is_logged_in)
+        self._enable_actions()
+
+    def _enable_actions(self) -> None:
+        for action in self.actions():
+            action.setEnabled(self._are_actions_usable())
+
+    def _are_actions_usable(self) -> bool:
+        return self._logged_in
 
     def _navigate(self, page_index: int) -> None:
         self.stack.setCurrentIndex(page_index)

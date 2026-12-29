@@ -25,6 +25,7 @@ All courses, files and names in the pictures are invented.
 3. Create a folder for your course files, for example `Moodle` in your home folder.
 4. Start the program with this folder: `moodle-dl --path ~/Moodle --gui`. In PowerShell on Windows, write
    `moodle-dl --path "$HOME\Moodle" --gui`. Without `--path`, Moodle-DL uses the folder in which the terminal is open.
+   If a Linux system without a desktop reports that `libgssapi_krb5.so.2` is missing, install its package, on Ubuntu `libgssapi-krb5-2`.
 
 Use the same folder every time.
 

@@ -9,6 +9,7 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
     QPushButton,
+    QSizePolicy,
     QStyle,
     QStyleOptionButton,
     QStylePainter,
@@ -38,7 +39,6 @@ from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.welcome_frame import WelcomeFrame
 
-_MAX_USED_FOLDERS = 5
 _MIN_LETTERS_OF_A_PATH = 20
 
 
@@ -125,7 +125,7 @@ class FolderPage(_PageAboutAFolder):
         self.other_btn.clicked.connect(self._on_other_folder)
         self.card.add_button(self.other_btn)
         layout.addWidget(self.card)
-        self.used_folder_btns = [self._used_folder_button(path) for path in used_folders[:_MAX_USED_FOLDERS]]
+        self.used_folder_btns = [self._used_folder_button(path) for path in used_folders]
         if self.used_folder_btns:
             layout.addWidget(text_label(self.tr('Folders you have used'), 'label'))
             used = QVBoxLayout()
@@ -302,7 +302,7 @@ class LostFolderPage(_PageAboutAFolder):
         self._state = state
         self._describe()
         if state is FolderState.WRITE_PROTECTED:
-            text = self.tr('Moodle-DL may still not write to this folder.')
+            text = self.tr('Moodle-DL still can not write to this folder.')
         else:
             text = self.tr('The folder is still not there.')
         self._show_message(text, 'error', self.try_again_btn)
@@ -315,6 +315,8 @@ class _PathButton(QPushButton):
         # Qt takes a single & for the mark of a key.
         super().__init__(path.replace('&', '&&'))
         self.setObjectName('used_folder')
+        # Otherwise a button is never narrower than its whole text.
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setAutoDefault(False)
         self.setToolTip(path)
         self.setAccessibleName(path)

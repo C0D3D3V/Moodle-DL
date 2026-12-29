@@ -592,13 +592,18 @@ class _FirstUse:
             self.camera.take(window, 'folder-write-protected')
 
         FolderMemory().remember(cloud, is_in_use=False)
+        long_folder = (
+            home / 'Studium' / 'Einfuehrung_in_die_Programmierung_und_Softwaretechnik' / 'Wintersemester' / 'Moodle-DL'
+        )
+        long_folder.mkdir(parents=True)
+        FolderMemory().remember(long_folder, is_in_use=False)
         FolderMemory().remember(archive, is_in_use=True)
         with self._double_click() as window:
             window.act_settings.trigger()
             self.camera.take(window, 'settings-of-a-double-click')
             window.settings_page.switch_folder_btn.click()
             self.camera.take(window, 'switch-folder')
-            window._folder_page.used_folder_btns[0].click()
+            window._folder_page.used_folder_btns[1].click()
             with unittest.mock.patch.object(type(window.download_page), 'is_downloading', True):
                 self.camera.take_dialog(window._folder_page.continue_btn.click, 'switch-while-downloading')
             window._folder_page.show_open_elsewhere()

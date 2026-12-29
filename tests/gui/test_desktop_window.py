@@ -9,11 +9,11 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QLabel, QWidget  # noqa: E402
+from PySide6.QtWidgets import QLabel, QPushButton, QWidget  # noqa: E402
 
 from moodle_dl.core import folder_choice  # noqa: E402
 from moodle_dl.core.folder_choice import FolderState  # noqa: E402
-from moodle_dl.gui import desktop_window, i18n  # noqa: E402
+from moodle_dl.gui import desktop_window  # noqa: E402
 from moodle_dl.gui.desktop_window import DesktopWindow  # noqa: E402
 from moodle_dl.gui.folder_memory import FolderMemory  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
@@ -39,14 +39,6 @@ def home(tmp_path, isolated_qt_settings) -> Path:
     return path
 
 
-@pytest.fixture(autouse=True)
-def language_of_the_test(qapp):
-    yield
-    for translator in i18n._translators:
-        qapp.removeTranslator(translator)
-    i18n._translators.clear()
-
-
 def options_without_a_folder() -> MoodleDlOpts:
     parser = get_parser()
     parser.set_defaults(path=None)
@@ -54,7 +46,7 @@ def options_without_a_folder() -> MoodleDlOpts:
 
 
 @pytest.fixture
-def start(qtbot):
+def start(qtbot, language_of_the_test, root_log_level):
     "Each call is one double click."
 
     def start_window() -> DesktopWindow:
@@ -277,7 +269,7 @@ def test_write_protected_folder_is_explained(start, last_folder, monkeypatch):
 
     assert 'may not write' in page_of(window).headline.text()
     page_of(window).try_again_btn.click()
-    assert 'still not write' in page_of(window).message.text()
+    assert 'still can not write' in page_of(window).message.text()
     shot(window, 'folder-write-protected')
 
 
@@ -303,6 +295,26 @@ def test_beginning_anew_needs_a_clear_answer(start, last_folder, home, choose_in
     page_of(window).continue_btn.click()
     assert is_program_open(window)
     assert FolderMemory().last().path == str(home / 'unplugged')
+
+
+@pytest.mark.parametrize('is_empty', [False, True])
+def test_lost_folder_can_be_chosen_by_hand(
+    start, last_folder, home, choose_in_the_system_window, monkeypatch, is_empty
+):
+    monkeypatch.setattr(desktop_window, 'tell', lambda _parent, title, _text: pytest.fail(title))
+    last_folder.rename(home / 'unplugged')
+    window = start()
+    if is_empty:
+        last_folder.mkdir()
+    else:
+        (home / 'unplugged').rename(last_folder)
+    choose_in_the_system_window(last_folder)
+
+    page_of(window).other_btn.click()
+    page_of(window).continue_btn.click()
+
+    assert is_program_open(window)
+    assert window.opts.path == str(last_folder)
 
 
 # --- Another folder ---
@@ -377,6 +389,54 @@ def test_escape_leads_back_to_the_settings(start, qtbot, last_folder):
     assert window.stack.currentIndex() == MainWindow.PAGE_SETTINGS
     assert window.focusWidget() is window.settings_page.switch_folder_btn
     assert window.act_download.isEnabled()
+
+
+def test_login_that_ends_behind_the_page_wakes_no_key(start, qtbot, fake_moodle, home):
+    window = start()
+    page_of(window).continue_btn.click()
+    window.login_page.switch_folder_btn.click()
+    write_config(home / 'Moodle-DL', fake_moodle)
+
+    window.login_page.login_successful.emit()
+
+    assert not any(action.isEnabled() for action in window.actions())
+    page_of(window).back_btn.click()
+    assert all(action.isEnabled() for action in window.actions())
+    assert window.stack.currentIndex() == MainWindow.PAGE_CONFIG
+    assert window.focusWidget().isVisible()
+    assert window.focusWidget().objectName() == 'go_to_courses'
+
+
+def test_back_gives_the_focus_to_the_button_also_if_nothing_had_it(start, last_folder):
+    window = start()
+    window.act_settings.trigger()
+    if window.focusWidget() is not None:
+        window.focusWidget().clearFocus()
+    window.settings_page.switch_folder_btn.click()
+
+    page_of(window).back_btn.click()
+
+    assert window.focusWidget() is window.settings_page.switch_folder_btn
+
+
+def test_folder_without_settings_has_the_language_of_the_system(start, last_folder, fake_moodle, home, monkeypatch):
+    write_config(last_folder, fake_moodle, language='de')
+    languages = []
+    monkeypatch.setattr(desktop_window, 'install_translators', lambda _app, language: languages.append(language))
+    window = start()
+    window.settings_page.switch_folder_btn.click()
+
+    page_of(window).folder_wanted.emit(home / 'New')
+
+    assert languages == ['de', 'system']
+
+
+def test_log_names_the_ffmpeg_of_the_folder(start, last_folder, fake_moodle, caplog):
+    write_config(last_folder, fake_moodle, verbose=True, yt_dlp_options={'ffmpeg_location': '/opt/own/ffmpeg'})
+
+    start()
+
+    assert 'ffmpeg: /opt/own/ffmpeg (from yt_dlp_options)' in caplog.text
 
 
 @pytest.mark.parametrize('is_confirmed', [False, True])
@@ -468,13 +528,25 @@ def test_window_of_the_terminal_offers_no_other_folder(window, workdir, fake_moo
     assert FolderMemory().last() is None
 
 
-def test_damaged_memory_asks_again(start):
+def test_damaged_memory_asks_again(start, home):
     from moodle_dl.gui.gui_settings import open_gui_settings
 
     for value in ('{broken', '[1]', '{"path": "x"}', '[{"path": "x"}]'):
         open_gui_settings().setValue('folders', value)
 
-        assert FolderMemory().last() is None
+        window = start()
+
+        assert page_of(window).card.path.text() == str(home / 'Moodle-DL')
+        window.close()
+
+
+def test_only_the_last_folders_are_offered(home):
+    memory = FolderMemory()
+    for number in range(8):
+        (home / str(number)).mkdir()
+        memory.remember(home / str(number), is_in_use=True)
+
+    assert [path.name for path in memory.others_to_switch_to(home / '7')] == ['6', '5', '4', '3', '2']
 
 
 # --- Everybody can use it ---
@@ -498,11 +570,24 @@ def folder_pages(window, home, choose_in_the_system_window):
     (long_folder / 'Moodle-DL').unlink()
     page.continue_btn.click()
     yield window.login_page, None
+    used = home / 'Used' / LONG_NAME / LONG_NAME
+    used.mkdir(parents=True)
+    FolderMemory().remember(used, is_in_use=True)
+    FolderMemory().remember(long_folder / 'Moodle-DL', is_in_use=True)
     window.login_page.switch_folder_btn.click()
     yield page_of(window), None
     choose_in_the_system_window(home / LONG_NAME)
     page_of(window).other_btn.click()
     yield page_of(window), None
+
+
+def outside_of(window: DesktopWindow, page: QWidget) -> list[str]:
+    "The buttons that end beside the window"
+    return [
+        push_button.objectName()
+        for push_button in page.findChildren(QPushButton)
+        if push_button.isVisible() and push_button.mapTo(window, push_button.rect().topRight()).x() >= window.width()
+    ]
 
 
 @pytest.mark.parametrize('font', ['normal', 'large'])
@@ -519,6 +604,7 @@ def test_german_pages_fit_into_a_small_window(
         assert cut_off_texts(page) == []
         assert pages_that_scroll_sideways(page) == []
         assert problems_of(page) == []
+        assert outside_of(window, page) == []
         if message is not None:
             assert is_in_sight(message)
             assert not window.focusWidget().visibleRegion().isEmpty()

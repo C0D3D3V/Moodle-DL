@@ -1,7 +1,10 @@
 """What happens with the folder that the user chooses in the window."""
 
+import contextlib
 import errno
 import json
+import os
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -96,17 +99,71 @@ def test_root_of_a_drive_counts_as_full(tmp_path):
     assert choice.name_of_the_chosen == str(root)
 
 
-@pytest.mark.parametrize('file_in_use', ['config.json', 'moodle_state.db'])
-def test_course_folder_leads_to_the_folder_around_it(tmp_path, file_in_use):
+def save_file(archive: Path, saved_to: Path | str, database: Path | None = None) -> None:
+    "Only the part of the table that the choice reads"
+    with contextlib.closing(sqlite3.connect((database or archive) / 'moodle_state.db')) as connection:
+        connection.execute('CREATE TABLE IF NOT EXISTS files (saved_to text)')
+        connection.execute('INSERT INTO files VALUES (?)', (str(saved_to),))
+        connection.commit()
+
+
+def test_course_folder_leads_to_the_folder_around_it(tmp_path):
     archive = use_with_moodle_dl(tmp_path / 'Moodle')
-    if file_in_use == 'moodle_state.db':
-        (archive / 'config.json').rename(archive / file_in_use)
-    course = fill(archive / 'Algebra' / 'Week 1')
+    week = fill(archive / 'Algebra' / 'Week 1')
+    save_file(archive, week / 'Sheets' / 'sheet.pdf')
+    files_before = files_in(archive)
 
-    choice = choose_folder(course)
+    for chosen in (week, week.parent):
+        choice = choose_folder(chosen)
 
-    assert (choice.path, choice.kind) == (archive, FolderKind.IN_USE_AROUND_THE_CHOSEN)
-    assert choice.name_of_the_chosen == 'Week 1'
+        assert (choice.path, choice.kind) == (archive, FolderKind.IN_USE_AROUND_THE_CHOSEN)
+        assert choice.name_of_the_chosen == chosen.name
+    assert files_in(archive) == files_before
+
+
+@pytest.mark.parametrize('saved_to', ['./Algebra/sheet.pdf', 'Moodle/Algebra/sheet.pdf'])
+def test_files_of_a_run_with_a_relative_path_count_too(tmp_path, saved_to):
+    archive = use_with_moodle_dl(tmp_path / 'Moodle')
+    save_file(archive, saved_to)
+
+    assert choose_folder(fill(archive / 'Algebra')).path == archive
+
+
+def test_database_in_another_folder_is_found(tmp_path):
+    archive = use_with_moodle_dl(tmp_path / 'Moodle')
+    (tmp_path / 'state').mkdir()
+    (archive / 'config.json').write_text(
+        json.dumps({'token': 'x', 'misc_files_path': str(tmp_path / 'state')}), encoding='utf-8'
+    )
+    save_file(archive, archive / 'Algebra' / 'sheet.pdf', tmp_path / 'state')
+
+    assert choose_folder(fill(archive / 'Algebra')).path == archive
+
+
+def test_other_folder_inside_of_an_archive_counts_as_any_other(tmp_path):
+    home = use_with_moodle_dl(tmp_path)
+    save_file(home, home / 'Course 2' / 'sheet.pdf')
+    (home / 'Second account').mkdir()
+    fill(home / 'Course')
+
+    empty, full = choose_folder(home / 'Second account'), choose_folder(home / 'Course')
+
+    assert (empty.path, empty.kind) == (home / 'Second account', FolderKind.EMPTY)
+    assert (full.path, full.kind) == (home / 'Course' / 'Moodle-DL', FolderKind.NEW_INSIDE_THE_CHOSEN)
+
+
+@pytest.mark.parametrize('database', [None, b'', b'no database at all'])
+def test_database_that_can_not_be_read_is_left_alone(tmp_path, database):
+    archive = use_with_moodle_dl(tmp_path / 'Moodle')
+    (archive / 'New').mkdir()
+    if database is not None:
+        (archive / 'moodle_state.db').write_bytes(database)
+    files_before = files_in(archive)
+
+    assert choose_folder(archive / 'New').kind is FolderKind.EMPTY
+    assert files_in(archive) == files_before
+    if database is not None:
+        assert (archive / 'moodle_state.db').read_bytes() == database
 
 
 @pytest.mark.parametrize('content', ['{"compilerOptions": {}}', '["token"]', '{broken', '\udcff', '[' * 100_000])
@@ -201,6 +258,18 @@ def test_last_folder_with_damaged_settings_is_there(tmp_path):
     (tmp_path / 'config.json').write_text('{broken', encoding='utf-8')
 
     assert look_at_last_folder(tmp_path, was_in_use=True) is FolderState.USABLE
+
+
+@pytest.mark.skipif(not hasattr(os, 'geteuid') or os.geteuid() == 0, reason='Needs rights that count for this user')
+def test_folder_without_any_rights_is_not_called_missing(tmp_path):
+    use_with_moodle_dl(tmp_path / 'Moodle-DL')
+    (tmp_path / 'Moodle-DL').chmod(0)
+    try:
+        state = look_at_last_folder(tmp_path / 'Moodle-DL', was_in_use=True)
+    finally:
+        (tmp_path / 'Moodle-DL').chmod(0o700)
+
+    assert state is FolderState.WRITE_PROTECTED
 
 
 @pytest.mark.parametrize(

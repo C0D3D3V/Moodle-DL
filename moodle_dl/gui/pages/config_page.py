@@ -272,13 +272,16 @@ class ConfigPage(QWidget):
             )
         )
         self.opt_view_logging_mods = {
-            'lti': QCheckBox(self.tr('Videos of external tools (LTI, Opencast)')),
+            'lti': QCheckBox(self.tr('Videos of external tools')),
             'kalvidres': QCheckBox(self.tr('Kaltura videos')),
             'helixmedia': QCheckBox(self.tr('Helix Media videos')),
         }
         for mod, checkbox in self.opt_view_logging_mods.items():
             checkbox.setObjectName(view_logging_option(mod))
-            section.content.addWidget(checkbox)
+            if mod == 'lti':
+                section.content.addLayout(option(checkbox, self.tr('For example Opencast (LTI).')))
+            else:
+                section.content.addWidget(checkbox)
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""

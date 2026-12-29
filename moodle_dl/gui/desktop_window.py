@@ -3,8 +3,8 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.folder_choice import (
@@ -22,7 +22,7 @@ from moodle_dl.gui.main_window import MainWindow
 from moodle_dl.gui.one_window import Window, WindowOfAFolder
 from moodle_dl.gui.pages.folder_page import FolderPage, LostFolderPage, Purpose, ask_for_folder
 from moodle_dl.language import SYSTEM_LANGUAGE
-from moodle_dl.logging_setup import set_log_verbosity
+from moodle_dl.logging_setup import log_environment, set_log_verbosity
 
 
 class DesktopWindow(MainWindow):
@@ -44,7 +44,7 @@ class DesktopWindow(MainWindow):
         self._place = place
         self._language = SYSTEM_LANGUAGE
         self._folder_page: QWidget | None = None
-        self._widget_that_led_away: QWidget | None = None
+        self._pressed_button: QPushButton | None = None
         self._open_last_folder()
 
     def _open_last_folder(self) -> None:
@@ -84,22 +84,26 @@ class DesktopWindow(MainWindow):
         page.left.connect(self._open_last_folder)
         self._show_folder_page(page)
 
-    def _ask_for_another_folder(self) -> None:
-        self._widget_that_led_away = self.focusWidget()
+    def _ask_for_another_folder(self, pressed: QPushButton) -> None:
+        self._pressed_button = pressed
         open_folder = Path(self.opts.path)
         page = FolderPage(Purpose.SWITCH, open_folder, self._memory.others_to_switch_to(open_folder))
         page.folder_wanted.connect(self._switch_folder)
         page.left.connect(self._go_back_to_the_open_folder)
-        # Their keys would work behind the page.
-        for action in self.actions():
-            action.setEnabled(False)
         self._show_folder_page(page)
 
     def _go_back_to_the_open_folder(self) -> None:
         self._close_folder_page()
         self._views.setCurrentWidget(self._view_of_folder)
-        self._set_logged_in(self._logged_in)
-        self._widget_that_led_away.setFocus()
+        if self._pressed_button.isVisible():
+            self._pressed_button.setFocus()
+        else:
+            # A login has ended in the meantime, and leads to another page.
+            self.navigation.focus_current()
+
+    def _are_actions_usable(self) -> bool:
+        "Their keys would work behind the page that asks for a folder."
+        return super()._are_actions_usable() and self._folder_page is None
 
     def _switch_folder(self, folder: Path) -> None:
         if not self.download_page.is_downloading or confirm(
@@ -119,7 +123,11 @@ class DesktopWindow(MainWindow):
             logging.error('%s can not be used: %s', folder, error)
             self._folder_page.show_error(error)
             return
-        window = self._place.take(folder)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            window = self._place.take(folder)
+        finally:
+            QApplication.restoreOverrideCursor()
         if window is Window.THIS_ONE:
             self._open_folder(folder)
         elif window is Window.ANOTHER_ONE:
@@ -140,13 +148,14 @@ class DesktopWindow(MainWindow):
         except ConfigHelper.NoConfigError:
             # The window reports a damaged one.
             logging.debug('No settings in %s yet', folder)
-        else:
-            self._use_language(config.get_language_choice())
+        # Without settings, it is the language of the system.
+        self._use_language(config.get_language_choice())
         set_log_verbosity(opts)
+        log_environment(config.get_valid_yt_dlp_options())
         self._show_folder(opts)
         self._close_folder_page()
-        self.login_page.switch_folder_wanted.connect(self._ask_for_another_folder)
-        self.settings_page.switch_folder_wanted.connect(self._ask_for_another_folder)
+        for page in (self.login_page, self.settings_page):
+            page.switch_folder_wanted.connect(lambda page=page: self._ask_for_another_folder(page.switch_folder_btn))
 
     def _use_language(self, language: str) -> None:
         if language != self._language:
@@ -166,12 +175,14 @@ class DesktopWindow(MainWindow):
         self._views.addWidget(page)
         self._views.setCurrentWidget(page)
         first_button.setFocus()
+        self._enable_actions()
 
     def _close_folder_page(self) -> None:
         if self._folder_page is not None:
             self._views.removeWidget(self._folder_page)
             self._folder_page.deleteLater()
             self._folder_page = None
+            self._enable_actions()
 
 
 def tell_that_no_window_answers(parent: QWidget | None) -> None:

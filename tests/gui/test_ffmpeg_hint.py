@@ -7,13 +7,15 @@ import pytest
 
 pytest.importorskip('PySide6')
 
+from PySide6.QtCore import QPoint  # noqa: E402
+
 from moodle_dl import bundled_tools  # noqa: E402
 from moodle_dl.gui.pages import download_page  # noqa: E402
 from moodle_dl.gui.widgets import ffmpeg_hint  # noqa: E402
 from moodle_dl.types import TaskState, TaskStatus  # noqa: E402
 from tests.conftest import write_config  # noqa: E402
 from tests.gui.helpers import let_qt_finish, shot  # noqa: E402
-from tests.gui.layout_checks import cut_off_texts, pages_that_scroll_sideways  # noqa: E402
+from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 from tests.gui.test_accessibility import problems_of  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -145,8 +147,11 @@ def test_german_hint_fits_into_a_small_window(german, open_options, path_folder,
     page = open_options(download_linked_files=True, yt_dlp_options={'ffmpeg_location': place})
 
     for state in ('wrong-place', 'missing'):
-        page.options_scroll.follow(page.ffmpeg_hint)
         let_qt_finish()
+        page.options_scroll.verticalScrollBar().setValue(
+            page.ffmpeg_hint.mapTo(page.options_scroll.widget(), QPoint()).y()
+        )
+        assert is_in_sight(page.ffmpeg_hint)
         shot(page.window(), f'ffmpeg-german-{font}-{state}')
         assert cut_off_texts(page) == []
         assert pages_that_scroll_sideways(page) == []
