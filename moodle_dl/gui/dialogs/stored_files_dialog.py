@@ -1,4 +1,5 @@
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -24,8 +25,8 @@ from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY
 from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import AsyncWorker
-from moodle_dl.types import File
+from moodle_dl.gui.workers import LoadStoredFilesWorker
+from moodle_dl.types import Course, File
 
 # How the width is shared by the name, the section and the folder.
 _SHARES_OF_THE_COLUMNS = (9, 4, 7)
@@ -49,6 +50,9 @@ class StoredFilesDialog(QDialog):
 
     # The next scan has another result.
     files_changed = Signal()
+
+    # A function of core/archive.py. No method, because a worker must not hold a reference to the dialog.
+    load_files: Callable[[Session], list[Course]]
 
     def __init__(
         self, config: ConfigHelper, opts, parent, title: str, explanation: str, action_btn: QPushButton
@@ -118,10 +122,6 @@ class StoredFilesDialog(QDialog):
         self._load_files()
         self.tree.setFocus()
 
-    def fetch_worker(self) -> AsyncWorker:
-        "A worker with the signal files_fetched."
-        raise NotImplementedError
-
     def show_number_of_files(self, number: int) -> None:
         raise NotImplementedError
 
@@ -131,7 +131,7 @@ class StoredFilesDialog(QDialog):
     def confirm_action(self, number_of_files: int) -> bool:
         raise NotImplementedError
 
-    def do_action(self, files: list[File]) -> None:
+    def do_action(self, session: Session, files: list[File]) -> None:
         "Is called while no other run uses the folder."
         raise NotImplementedError
 
@@ -162,7 +162,8 @@ class StoredFilesDialog(QDialog):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self.status_label.show_text(self.tr('The files are loading...'), 'info')
         self._workers.start(
-            self.fetch_worker(), {'files_fetched': self._on_files_fetched, 'error_occurred': self._on_error}
+            LoadStoredFilesWorker(Session(self.opts, self.config), self.load_files),
+            {'files_fetched': self._on_files_fetched, 'error_occurred': self._on_error},
         )
 
     def _on_files_fetched(self, courses: list) -> None:
@@ -241,7 +242,7 @@ class StoredFilesDialog(QDialog):
             if not self.confirm_action(len(files)):
                 return
             with run_lock(session):
-                self.do_action(files)
+                self.do_action(session, files)
         except RunLockedError as error:
             self._show_that_another_run_works(doubt_about_the_other_run(error), can_go_on=error.leftover is not None)
             return

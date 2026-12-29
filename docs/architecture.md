@@ -50,7 +50,6 @@ moodle_dl/
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login with a password, fetch_state(), course and file filters
-  old_files.py            L2  deletes replaced versions, never a file that a current entry names
   file_lock.py            L0  a lock on a file that the system ends with the process
   path_identity.py        L0  whether two spellings of a path lead to the same file
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
@@ -68,8 +67,10 @@ moodle_dl/
                               short, and patient_request.py waits for a chat that is too busy
   core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py, and web_login.py for
                               a login in a browser), courses and sections (courses.py), a sync (sync.py), how to watch
-                              and stop it (run_control.py), one run at a time (run_lock.py), and what a folder is that
-                              the user chooses in the window (folder_choice.py)
+                              and stop it (run_control.py), one run at a time (run_lock.py), skipping files of a scan
+                              (skipping.py), missing files and outdated copies (archive.py), the errors of Moodle that a
+                              front end tells apart (errors.py), and what a folder is that the user chooses in the
+                              window (folder_choice.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
   gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n
@@ -77,7 +78,8 @@ moodle_dl/
 ```
 
 `lint-imports` enforces that L0 to L3 never import `cli`, `gui`, `main` or Qt, that L0 to L2 never import `core`,
-and that `cli` and `gui` never import each other. The core never imports `readchar` either: only `cli/prompts.py` needs it.
+and that `cli` and `gui` never import each other. `cli`, `gui` and `main` import nothing from `moodle`, `downloader` and
+`database`: they reach them only through `core`. The core never imports `readchar` either: only `cli/prompts.py` needs it.
 A new module below the front ends has to be put into two lists in `pyproject.toml`: the layers, and the modules without Qt and prompts.
 
 **Running from a package.** `packaged_program.py` is the only place that knows whether PyInstaller has built the
@@ -214,7 +216,6 @@ goes on in the normal browser.
 
 | Debt | Effect | Ticket |
 |---|---|---|
-| Stored files and skipping have rules in the GUI and in `cli/` | fixes land in one front end only | T-001 |
 | Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
@@ -227,6 +228,10 @@ goes on in the normal browser.
   then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one.
 - **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
   `add_unread_part()`. Its files stay as they are until Moodle sends them again.
+- **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course is not chosen,
+  the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
+- **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An
+  older entry in `always_skip_files` has no type, and a description and a file can share it, so restoring removes it only if the file has no entry of its own.
 - **Forums** (`mods/forum.py`): a normal sync reads the list of discussions until one that lacks nothing was at its place before the last saved post.
   A note in `remembered_answers` keeps which posts a discussion had, because Moodle also raises its time for posts that the student can not see. A
   full sync leaves out posts that were written after Moodle sent the list, and the next sync brings them.
@@ -259,7 +264,7 @@ end has its own sentence for a kind. A bad HTTP status is a `ConnectionError`; a
 CLI maps options to these functions, the GUI calls them from workers, and an MCP tool is a small function with a
 description that calls one. A new capability is a new function plus thin front end code.
 
-Login, courses, sections and syncs work this way today; stored files and skipping follow.
+Login, courses, sections, syncs, stored files and skipping work this way today.
 
 ### 2.3 Content providers
 

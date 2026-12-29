@@ -1471,12 +1471,12 @@
         <translation>Fehlende Dateien</translation>
     </message>
     <message>
-        <source>Moodle-DL downloaded these files before, but they are no longer in your folder. Tick files to download them again with the next scan.</source>
-        <translation>Moodle-DL hat diese Dateien schon einmal heruntergeladen, sie liegen aber nicht mehr in deinem Ordner. Kreuze Dateien an, um sie beim nächsten Scan erneut herunterzuladen.</translation>
+        <source>These files of your ticked courses and options are no longer in your folder. Tick what the next scan should bring back.</source>
+        <translation>Diese Dateien aus deinen angekreuzten Kursen und Optionen liegen nicht mehr in deinem Ordner. Kreuze an, was der nächste Scan wiederbringen soll.</translation>
     </message>
     <message>
-        <source>No file is missing.</source>
-        <translation>Es fehlt keine Datei.</translation>
+        <source>There is nothing to download again.</source>
+        <translation>Es gibt nichts, was du erneut herunterladen kannst.</translation>
     </message>
     <message>
         <source>Missing files: {}</source>

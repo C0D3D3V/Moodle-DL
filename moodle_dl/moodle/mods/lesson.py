@@ -55,6 +55,11 @@ class LessonMod(MoodleMod):
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
         return config.get_download_lessons() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
 
+    @classmethod
+    def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
+        is_of_a_lesson = cls._is_from_this_activity(stored_file)
+        return not config.get_download_lessons() and is_of_a_lesson and _is_from_attempt(stored_file)
+
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:

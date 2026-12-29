@@ -16,7 +16,7 @@ from moodle_dl.moodle.mods.workshop import WorkshopMod
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.saved_posts import SavedPosts
-from moodle_dl.types import Course
+from moodle_dl.types import Course, File
 
 ALL_MODS = [
     AssignMod,
@@ -85,6 +85,13 @@ async def fetch_mods_files(
     for idx, mod in enumerate(mods_to_fetch):
         result[mod.MOD_NAME] = mods_results[idx]
     return result
+
+
+def belongs_to_a_switched_off_option(config: ConfigHelper, stored_file: File) -> bool:
+    "Whether a sync no longer lists this file of the archive, see MoodleMod.is_switched_off()"
+    if stored_file.view_logging_mod is not None:
+        return stored_file.view_logging_mod not in config.get_view_logging_mods()
+    return any(mod.is_switched_off(config, stored_file) for mod in ALL_MODS)
 
 
 def get_mod_plurals():

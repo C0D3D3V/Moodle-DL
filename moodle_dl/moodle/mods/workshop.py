@@ -11,9 +11,26 @@ class WorkshopMod(MoodleMod):
     MOD_PLURAL_NAME = 'workshops'
     MOD_MIN_VERSION = 2017111300  # 3.4
 
+    ASSESSMENT_GRADE = 'Assessment grade'
+    SUBMISSION_GRADE = 'Submission grade'
+    FEEDBACK_FOR_AUTHOR = 'Feedback for the author'
+    FEEDBACK_FOR_REVIEWER = 'Feedback for the reviewer'
+    GRADES_AND_FEEDBACK = (ASSESSMENT_GRADE, SUBMISSION_GRADE, FEEDBACK_FOR_AUTHOR, FEEDBACK_FOR_REVIEWER)
+
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
         return config.get_download_workshops() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
+
+    @classmethod
+    def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
+        is_from_submission = (
+            # The files of an assessment have no type. They must not get one, because it is part of the keys in
+            # always_skip_files.
+            stored_file.content_type in ('workshop_file', '')
+            or stored_file.content_filepath.startswith('/submissions ')
+            or stored_file.content_filename in cls.GRADES_AND_FEEDBACK
+        )
+        return not config.get_download_workshops() and cls._is_from_this_activity(stored_file) and is_from_submission
 
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
@@ -146,7 +163,7 @@ class WorkshopMod(MoodleMod):
         if feedback_author != '':
             assessment_files.append(
                 {
-                    'filename': 'Feedback for the author',
+                    'filename': self.FEEDBACK_FOR_AUTHOR,
                     'filepath': '/',
                     'description': feedback_author,
                     'type': 'description',
@@ -157,7 +174,7 @@ class WorkshopMod(MoodleMod):
         if feedback_reviewer != '':
             assessment_files.append(
                 {
-                    'filename': 'Feedback for the reviewer',
+                    'filename': self.FEEDBACK_FOR_REVIEWER,
                     'filepath': '/',
                     'description': feedback_reviewer,
                     'type': 'description',
@@ -182,7 +199,7 @@ class WorkshopMod(MoodleMod):
         if assessment_long_str_grade != '':
             result.append(
                 {
-                    'filename': 'Assessment grade',
+                    'filename': self.ASSESSMENT_GRADE,
                     'filepath': '/',
                     'description': assessment_long_str_grade,
                     'type': 'description',
@@ -193,7 +210,7 @@ class WorkshopMod(MoodleMod):
         if submission_long_str_grade != '':
             result.append(
                 {
-                    'filename': 'Submission grade',
+                    'filename': self.SUBMISSION_GRADE,
                     'filepath': '/',
                     'description': submission_long_str_grade,
                     'type': 'description',

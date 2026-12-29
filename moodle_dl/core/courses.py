@@ -1,6 +1,7 @@
-"What Moodle offers to the user who is logged in."
+"What Moodle offers to the user who is logged in, and what of it he has chosen."
 
 from moodle_dl.core.session import Session
+from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import Course
 from moodle_dl.utils import PathTools as PT
 
@@ -28,3 +29,18 @@ def fetch_sections(session: Session, course_id: int) -> list[dict]:
         raise ValueError('course_id must be a whole number above 0')
     core_handler, _ = session.connect()
     return core_handler.fetch_sections(course_id)
+
+
+def is_course_chosen(session: Session, course_id: int) -> bool:
+    "Of the courses in which the user is enrolled. Public courses have a list of their own."
+    config = session.config
+    return MoodleService.should_download_course(
+        course_id,
+        config.get_download_course_ids(),
+        config.get_dont_download_course_ids(),
+        config.get_course_filter_mode(),
+    )
+
+
+def is_section_chosen(section_id: int, excluded_section_ids: list[int]) -> bool:
+    return MoodleService.should_download_section(section_id, excluded_section_ids)

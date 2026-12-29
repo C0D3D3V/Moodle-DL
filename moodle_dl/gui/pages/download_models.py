@@ -3,8 +3,8 @@ from enum import Enum, auto
 
 from PySide6.QtCore import QModelIndex, Qt
 
+from moodle_dl.core.skipping import find_always_skipped_files
 from moodle_dl.gui.widgets.file_table import FileRow, FileTableModel
-from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.types import Course, File, TaskState
 
 _LARGEST_SIZE = 2**63 - 1

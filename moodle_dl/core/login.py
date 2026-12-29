@@ -8,6 +8,14 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
 
 
+def parse_moodle_address(address: str) -> MoodleURL:
+    """
+    @param address: Typed by the user, with http:// or https://
+    @raise ValueError: Moodle can not have this address. The message does not repeat it, because it can hold a secret.
+    """
+    return MoodleService.parse_moodle_url(address)
+
+
 def log_in_with_password(session: Session, site: MoodleURL, username: str, password: str) -> None:
     "Raises the errors of the request, see classify_failed_login(). Moodle answers an empty name like a wrong one."
     _check_site(site)

@@ -73,6 +73,19 @@ class MoodleMod(metaclass=ABCMeta):
         # TODO: Make module download conditions more granular and more generally
         # (do not only filter "deleted" mod files but all?)
 
+    @classmethod
+    def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
+        """
+        Whether a sync no longer lists this file of the archive, because the option for this part of the activity is
+        off. A link or a picture whose text is not known counts as listed.
+        """
+        return not cls.download_condition(config, stored_file)
+
+    @classmethod
+    def _is_from_this_activity(cls, stored_file: File) -> bool:
+        "Also a link or a picture in a text of the activity, whose modname has a prefix"
+        return f'-{stored_file.module_modname}'.endswith(f'-{cls.MOD_NAME}')
+
     async def fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:

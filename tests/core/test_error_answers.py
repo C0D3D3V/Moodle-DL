@@ -14,6 +14,8 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Response
 from werkzeug.utils import redirect
 
+from moodle_dl.core.archive import delete_old_files
+from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.task import Task
@@ -21,7 +23,6 @@ from moodle_dl.failures import classify_failed_download
 from moodle_dl.moodle.error_answers import parse_error_answer
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications import MailService, TelegramService, XmppService
-from moodle_dl.old_files import delete_old_files
 from tests.conftest import changed_files, load_configured, run_cli, sync
 from tests.fake_moodle import TOKEN, FakeFile, FakeMoodle, file_error, resource_module, section, unreadable_file_error
 from tests.waiting import LIMIT_SECONDS
@@ -884,7 +885,8 @@ def test_old_entry_with_the_path_of_the_new_file_is_never_deleted(
     database = StateRecorder(*configured)
 
     old_files = changed_files(database.get_old_files())
-    delete_old_files(database, old_files)
+    config, opts = configured
+    delete_old_files(Session(opts, config), old_files)
 
     assert [Path(file.saved_to).name for file in old_files] == ['notes_old.pdf']
     assert saved(workdir) == {name: content for name, content in files.items() if name != 'notes_old.pdf'}

@@ -44,7 +44,7 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     """
     with control.scan():
         logging.debug('Checking for changes for the configured Moodle-Account....')
-        database = StateRecorder(session.config, session.opts)
+        database = session.open_database()
         if None in session.config.get_userid_and_version():
             logging.info('Downloading account information')
         core_handler, user_id = session.connect()

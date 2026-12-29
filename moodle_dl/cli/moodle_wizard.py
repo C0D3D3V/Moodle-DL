@@ -2,12 +2,11 @@ import sys
 from getpass import getpass
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.login import log_in_with_password, save_login
+from moodle_dl.core.errors import RequestRejectedError, UnencryptedMoodleError
+from moodle_dl.core.login import log_in_with_password, parse_moodle_address, save_login
 from moodle_dl.core.session import Session
 from moodle_dl.core.web_login import WebAnswerError, WebLogin, log_in_with_web_answer, start_web_login
 from moodle_dl.error_text import describe_error
-from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moodle.request_helper import RequestRejectedError, UnencryptedMoodleError
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import Log
 
@@ -43,7 +42,7 @@ class MoodleWizard:
                 continue
 
             try:
-                return MoodleService.parse_moodle_url(moodle_url)
+                return parse_moodle_address(moodle_url)
             except ValueError as error:
                 Log.error(str(error))
 

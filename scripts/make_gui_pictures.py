@@ -41,10 +41,13 @@ def leave_the_profile_of_the_user(home: Path) -> None:
         XDG_DATA_HOME=str(home / 'data'),
         XDG_CACHE_HOME=str(home / 'cache'),
         XDG_STATE_HOME=str(home / 'state'),
+        XDG_RUNTIME_DIR=str(home / 'run'),
         QT_QPA_PLATFORM='offscreen',
         QT_SCALE_FACTOR=str(PIXELS_PER_POINT),
         QT_FONT_DPI='96',
     )
+    # Qt refuses one that others can open.
+    (home / 'run').mkdir(mode=0o700, exist_ok=True)
     if sys.platform == 'win32':
         # The offscreen platform finds no fonts on Windows by itself.
         os.environ['QT_QPA_FONTDIR'] = os.path.join(os.environ['WINDIR'], 'Fonts')
