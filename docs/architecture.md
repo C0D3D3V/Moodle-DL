@@ -163,7 +163,7 @@ asked or remembered. The log of such a start lies in the log folder of the user,
 all pages anew for each folder, so nothing of the last one can stay.
 
 **One window for each folder** (`gui/one_window.py`). Each window locks a file with the hash of the course folder as its name, on Linux in the
-runtime folder of the session, elsewhere in the data folder of the user. It listens on a `QLocalServer` with the same name as soon as it handles events. A second
+runtime folder of the session, elsewhere in the data folder of the user. It listens on a `QLocalServer` with the same name as soon as it can come to the front and handles events. A second
 double click finds the lock taken, calls the open window to the front and ends. If nobody listens yet, the window still starts, and the second start waits up to a
 minute. A window that listens but does not answer within 5 seconds hangs. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
 about work in the folder, so an open window never holds up cron. A start from the terminal always opens its own window.

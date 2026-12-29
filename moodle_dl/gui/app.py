@@ -41,8 +41,8 @@ def create_app(opts) -> QApplication | None:
         window = MainWindow(opts)
         # A start from the terminal always opens a window, also if there is one.
         place.take_if_free(Path(opts.path))
+        place.answer_calls(lambda: bring_to_front(window))
     place.setParent(window)
-    place.called.connect(lambda: bring_to_front(window))
     window.closing.connect(place.leave)
     window.show()
 

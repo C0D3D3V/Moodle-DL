@@ -19,7 +19,7 @@ from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.folder_memory import FolderMemory
 from moodle_dl.gui.i18n import install_translators
 from moodle_dl.gui.main_window import MainWindow
-from moodle_dl.gui.one_window import Window, WindowOfAFolder
+from moodle_dl.gui.one_window import Window, WindowOfAFolder, bring_to_front
 from moodle_dl.gui.pages.folder_page import FolderPage, LostFolderPage, Purpose, ask_for_folder
 from moodle_dl.language import SYSTEM_LANGUAGE
 from moodle_dl.logging_setup import log_environment, set_log_verbosity
@@ -45,6 +45,8 @@ class DesktopWindow(MainWindow):
         self._language = SYSTEM_LANGUAGE
         self._folder_page: QWidget | None = None
         self._pressed_button: QPushButton | None = None
+        # Before anything else, because a message about damaged settings can already open here.
+        place.answer_calls(lambda: bring_to_front(self))
         self._open_last_folder()
 
     def _open_last_folder(self) -> None:

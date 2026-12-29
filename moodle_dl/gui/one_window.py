@@ -7,10 +7,11 @@ import hashlib
 import logging
 import sys
 import time
+from collections.abc import Callable
 from enum import Enum, auto
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, Signal
+from PySide6.QtCore import QObject, QStandardPaths, Qt
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -44,15 +45,13 @@ class _Answer(Enum):
 class WindowOfAFolder(QObject):
     "The place of this window. It ends with the process, so a crash holds up nobody."
 
-    # Another start wants to see this window.
-    called = Signal()
-
     def __init__(self) -> None:
         super().__init__()
         self._name: str | None = None
         self._lock: FileLock | None = None
         self._server: QLocalServer | None = None
         self._leftover: LeftoverFile | None = None
+        self._come_to_front: Callable[[], None] | None = None
 
     def take(self, folder: Path | None) -> Window:
         """
@@ -89,9 +88,19 @@ class WindowOfAFolder(QObject):
             logging.warning('Two windows can open for the same folder: %s', describe_error(error))
         self.leave()
         self._name, self._lock = name, lock
-        # Only when the window handles its events, so that a caller can tell a slow start from a window that hangs.
-        call_later(self, lambda: self._listen(name))
+        self._listen_soon()
         return True
+
+    def answer_calls(self, come_to_front: Callable[[], None]) -> None:
+        "Before that, another start waits, because the window can not be shown yet."
+        self._come_to_front = come_to_front
+        self._listen_soon()
+
+    def _listen_soon(self) -> None:
+        "Only when the window handles its events, so that a caller can tell a slow start from a window that hangs."
+        name = self._name
+        if name is not None and self._come_to_front is not None:
+            call_later(self, lambda: self._listen(name))
 
     def _forget_a_crash(self, folder: Path | None) -> bool:
         "Only on a drive without locks, where the file stays. No program answers for it any more."
@@ -101,7 +110,7 @@ class WindowOfAFolder(QObject):
             return False
 
     def _listen(self, name: str) -> None:
-        if name != self._name:
+        if name != self._name or self._server is not None:
             return
         self._server = QLocalServer(self)
         self._server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
@@ -117,7 +126,7 @@ class WindowOfAFolder(QObject):
         caller.disconnected.connect(caller.deleteLater)
         caller.write(b'here')
         caller.flush()
-        self.called.emit()
+        self._come_to_front()
 
     def leave(self) -> None:
         self._name = None

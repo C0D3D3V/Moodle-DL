@@ -2,7 +2,6 @@
 
 import subprocess
 import sys
-import warnings
 from contextlib import contextmanager
 
 import pytest
@@ -68,7 +67,7 @@ def test_second_start_calls_the_open_window(qtbot, new_place, workdir, tmp_path,
     folder = workdir if is_folder_chosen else None
     place = new_place()
     calls = []
-    place.called.connect(lambda: calls.append('called'))
+    place.answer_calls(lambda: calls.append('called'))
     assert place.take(folder) is Window.THIS_ONE
 
     second = take_in_another_program(tmp_path, folder)
@@ -106,7 +105,9 @@ def test_window_with_a_new_folder_leaves_the_old_one(new_place, tmp_path):
 
 def test_window_that_hangs_is_named(new_place, workdir, monkeypatch):
     # Nobody handles the events of the first one.
-    new_place().take(workdir)
+    hanging = new_place()
+    hanging.answer_calls(lambda: None)
+    hanging.take(workdir)
     let_qt_finish()
     monkeypatch.setattr(one_window, 'SECONDS_TO_ANSWER', 0.2)
 
@@ -115,13 +116,15 @@ def test_window_that_hangs_is_named(new_place, workdir, monkeypatch):
 
 def test_window_that_still_starts_is_waited_for(qtbot, new_place, workdir, tmp_path):
     place = new_place()
-    calls = []
-    place.called.connect(lambda: calls.append('called'))
     place.take(workdir)
+    # Building a window can already handle events.
+    let_qt_finish()
     # Longer than a window may need to answer
     second = take_in_another_program(tmp_path, workdir, seconds_passed=LIMIT_SECONDS + 1)
     assert second.stdout.readline().strip() == 'asked'
 
+    calls = []
+    place.answer_calls(lambda: calls.append('called'))
     qtbot.waitUntil(lambda: second.poll() is not None, timeout=WAIT_MS)
 
     assert second.communicate()[0].split()[-1] == 'ANOTHER_ONE'
@@ -224,7 +227,8 @@ def double_click(tmp_path, monkeypatch):
         "    with open(profile / 'events.txt', 'a', encoding='utf-8') as file:\n"
         "        file.write(word + '\\n')\n"
         f'one_window.SECONDS_TO_ANSWER = one_window.SECONDS_TO_START = {LIMIT_SECONDS}\n'
-        "app.bring_to_front = lambda _window: write_down('front')\n"
+        'from moodle_dl.gui import desktop_window\n'
+        "desktop_window.bring_to_front = lambda _window: write_down('front')\n"
         # A window with this message would wait for a click.
         "app.tell_that_no_window_answers = lambda _parent: write_down('no-answer')\n"
         'show_event = MainWindow.showEvent\n'
@@ -259,11 +263,10 @@ def test_two_fast_double_clicks_open_one_window(double_click):
     with double_click() as one, double_click() as other:
         wait_until(lambda: one.poll() is not None or other.poll() is not None)
         ended, open_one = (one, other) if one.poll() is not None else (other, one)
-        # It shows its window before it handles a call.
         wait_until(lambda: len(double_click.events()) >= 2 or open_one.poll() is not None)
 
         errors = (double_click.profile / 'errors.txt').read_text(encoding='utf-8')
-        assert double_click.events() == ['open', 'front'], errors
+        assert sorted(double_click.events()) == ['front', 'open'], errors
         assert ended.returncode == 0, errors
         assert open_one.poll() is None, errors
         assert 'Traceback' not in errors
@@ -300,50 +303,3 @@ def test_check_of_the_built_in_browser_asks_for_no_folder(monkeypatch):
         main.start_window_program()
 
     assert raised.value.code == 0
-
-
-@pytest.mark.parametrize('number', range(5))
-def test_trace_of_the_old_program(tmp_path, monkeypatch, number):
-    of_the_user = ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA')
-    for name in (*of_the_user, 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME'):
-        monkeypatch.setenv(name, str(tmp_path))
-    program = with_an_own_profile(tmp_path) + (
-        'import faulthandler, os, sys, time, moodle_dl.gui\n'
-        'from tests.gui import old_one_window as old\n'
-        "sys.modules['moodle_dl.gui.one_window'] = moodle_dl.gui.one_window = old\n"
-        "old.folder_of_the_locks = lambda: profile / 'locks'\n"
-        "file = open(profile / f'trace-{os.getpid()}.txt', 'a', encoding='utf-8')\n"
-        'def trace(text):\n'
-        "    file.write(f'{time.time() % 1000:.3f} {text}; ')\n"
-        '    file.flush()\n'
-        'ask = old._ask_for_the_window\n'
-        'def traced_ask(name, seconds):\n'
-        '    began = time.time()\n'
-        '    answer = ask(name, seconds)\n'
-        "    trace(f'asked {time.time() - began:.3f} s: {answer.name}')\n"
-        '    return answer\n'
-        'old._ask_for_the_window = traced_ask\n'
-        'take = old.WindowOfAFolder.take\n'
-        'def traced_take(self, folder):\n'
-        '    result = take(self, folder)\n'
-        "    trace(f'took {result.name}')\n"
-        '    return result\n'
-        'old.WindowOfAFolder.take = traced_take\n'
-        'from moodle_dl.gui import app\n'
-        "app.tell_that_no_window_answers = lambda _parent: trace('no answer')\n"
-        'def come_to_front(window):\n'
-        "    trace('front')\n"
-        '    window.close()\n'
-        "    trace('closed')\n"
-        'app.bring_to_front = come_to_front\n'
-        'faulthandler.dump_traceback_later(12, file=file, exit=True)\n'
-        "trace('imported')\n"
-        'import atexit\n'
-        "atexit.register(lambda: trace('ends'))\n"
-        'from moodle_dl.main import start_window_program\n'
-        'start_window_program()\n'
-    )
-    processes = [subprocess.Popen([sys.executable, '-c', program], stderr=subprocess.PIPE, text=True) for _ in range(2)]
-    results = [(process.communicate()[1][-600:], process.returncode) for process in processes]
-    traces = [path.read_text(encoding='utf-8')[:2500] for path in tmp_path.glob('trace-*.txt')]
-    warnings.warn(f'TRACE {number} {results} {traces}', stacklevel=1)

@@ -52,7 +52,7 @@ def start_gui(tmp_path, monkeypatch):
 
     def start(*args, prepare=''):
         path = tmp_path / 'window.txt'
-        prepare = WRITE_DOWN_THE_WINDOW.format(path=str(path)) + prepare
+        prepare = WRITE_DOWN_THE_WINDOW.format(path=str(path)) + with_an_own_profile(tmp_path) + prepare
         result = run_cli('--gui', *args, prepare=prepare)
         return result, path.read_text(encoding='utf-8') if path.exists() else None
 
@@ -145,7 +145,7 @@ def test_a_browser_that_can_not_start_is_noticed(qapp, tmp_path, monkeypatch):
     assert open_link('https://example.org') is False
 
 
-def test_gui_starts_without_a_console(start_gui, fake_moodle, workdir, tmp_path):
+def test_gui_starts_without_a_console(start_gui, fake_moodle, workdir):
     write_config(workdir, fake_moodle)
     started = """
 import logging
@@ -156,9 +156,7 @@ def log_windows():
 QApplication.exec = staticmethod(log_windows)
 """
 
-    result, window = start_gui(
-        '--path', str(workdir), prepare=with_an_own_profile(tmp_path) + started + NOBODY_SEES_THE_OUTPUT
-    )
+    result, window = start_gui('--path', str(workdir), prepare=started + NOBODY_SEES_THE_OUTPUT)
 
     assert result.returncode == 0
     assert window is None
