@@ -18,6 +18,9 @@
   press **Go on anyway...**. If you only use the command line, make sure that no Moodle-DL works in the folder any more, and delete `running.lock`.
   If another user of the system has started the run, for example root through cron, the folder can stay locked after a crash until this user runs
   Moodle-DL again.
+- A login expires after some weeks. A run without a terminal never asks for a new one: it ends with the exit code 1 and "Your login has expired", also in the
+  middle of a download. Run `moodle-dl --new-token` once in a terminal, and the next run finds the files that are missing. If a
+  notification has [`send_error_msg`](configuration.md), you hear about it.
 
 
 

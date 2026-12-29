@@ -134,6 +134,7 @@ class MainWindow(QMainWindow):
         self.login_page.login_successful.connect(self._on_login_success)
         self.login_page.back_to_files_wanted.connect(self._on_back_to_files)
         self.login_page.login_failed.connect(lambda error: logging.error('Login failed: %s', error))
+        self.download_page.new_login_wanted.connect(self.ask_for_new_login)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
 

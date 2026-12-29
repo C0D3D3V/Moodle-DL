@@ -141,7 +141,14 @@ and after that `gui/start_error.py` shows it.
    as soon as one remote channel worked, so that a broken channel never makes the others repeat a message. A retry per channel needs the state
    per channel in the database.
 
-The GUI calls the same three functions, because the user chooses the files between scan and download. Each worker in
+**A login that expires** ends a run with an `ExpiredLoginError`, before or in the middle of it. Moodle answers an expired token once
+with `accessexception` and then with `invalidtoken`, but `accessexception` also stands for a closed function or for apps that are switched
+off. So `MoodleService.check_that_login_is_valid()` asks once more, and only `invalidtoken` counts as expired. A scan asks also if a module
+took such a refusal for a missing right, because its files would count as deleted otherwise. After a download, `find_expired_login()`
+separates the files that failed because of it, and the news about the others are still sent. In a terminal, `main.py` offers a new
+login once and runs again. The page Download offers it with a button. Without a terminal, nobody is asked.
+
+The GUI calls the same functions, because the user chooses the files between scan and download. Each worker in
 `gui/workers.py` (`FetchWorker` for the scan, `DownloadWorker` for the download and the news) is a `QThread` with its own
 event loop that hands the results to the page as signals.
 

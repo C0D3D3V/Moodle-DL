@@ -20,6 +20,7 @@ from moodle_dl.downloader.errors import (
 )
 from moodle_dl.failures import (
     DownloadFailureKind,
+    ExpiredLoginError,
     LoginFailureKind,
     RunFailureKind,
     classify_failed_download,
@@ -99,6 +100,7 @@ def not_connected() -> aiohttp.ClientConnectorError:
         (file_in_use(), 'FILE_IN_USE', ''),
         (MoodleErrorAnswer('a page'), 'WEB_PAGE', ''),
         (MoodleErrorAnswer('x', 'invalidtoken'), 'LOGIN', 'invalidtoken'),
+        (MoodleErrorAnswer('x', 'accessexception'), 'REFUSED', 'accessexception'),
         (MoodleErrorAnswer('x', 'sitepolicynotagreed'), 'BROWSER', 'sitepolicynotagreed'),
         (MoodleErrorAnswer('x', 'sitemaintenance', 503), 'MAINTENANCE', 'sitemaintenance'),
         (MoodleErrorAnswer('x', 'nopermissions'), 'REFUSED', 'nopermissions'),
@@ -137,7 +139,9 @@ def test_the_text_of_an_error_is_only_kept_if_its_kind_says_nothing(error, text)
 @pytest.mark.parametrize(
     ('error', 'kind'),
     [
+        (ExpiredLoginError(), 'LOGIN'),
         (RequestRejectedError('x', 'invalidtoken'), 'LOGIN'),
+        (RequestRejectedError('x', 'accessexception'), 'APP_ACCESS'),
         (RequestRejectedError('x', 'passwordisexpired'), 'BROWSER'),
         (RequestRejectedError('x', 'upgraderunning'), 'MAINTENANCE'),
         (RequestRejectedError('x', ['a', 'list']), 'UNEXPECTED'),

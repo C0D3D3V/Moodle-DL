@@ -11,9 +11,10 @@ from moodle_dl.censoring import register_secret
 from moodle_dl.core.public_settings import LONGEST_NAME, plain_text
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
-from moodle_dl.failures import RefusedTokenError, RunFailureKind, classify_failed_run, is_fault_of_one_function
+from moodle_dl.failures import RefusedTokenError, is_fault_of_one_function
 from moodle_dl.moodle.cookie_file import remove_cookies_of
 from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
 from moodle_dl.moodle.hosts import is_same_account, is_same_moodle
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import (
@@ -160,7 +161,7 @@ def _check_login(session: Session, site: MoodleURL, token: str, private_token: s
             full_name=plain_text(account.full_name, LONGEST_NAME),
         )
     except (RequestRejectedError, NoWebServiceError, BadStatusError) as error:
-        if classify_failed_run(error) is RunFailureKind.LOGIN:
+        if isinstance(error, RequestRejectedError) and error.error_code in (UNKNOWN_TOKEN, REFUSED_ACCESS):
             raise RefusedTokenError from None
         user_id, version = _get_account_of(session, site)
         if user_id is None or not is_fault_of_one_function(error):

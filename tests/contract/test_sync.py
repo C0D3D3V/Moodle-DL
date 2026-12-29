@@ -9,7 +9,7 @@ import pytest
 
 from tests.conftest import write_config
 from tests.fake_forum import CREATED, Forum
-from tests.fake_moodle import file_error, resource_module, section
+from tests.fake_moodle import TOKEN, file_error, resource_module, section
 
 PDF = b'%PDF-1.4 sheet\n'
 SHEET = 'Analysis/Week 1/sheet.pdf'
@@ -208,3 +208,26 @@ def test_a_paused_channel_gets_nothing_and_counts_as_no_failure(way, config_path
     assert SHEET in saved_files(workdir)
     assert messenger.received == []
     assert not_notified(workdir) == []
+
+
+def test_a_login_that_expires_during_a_download_is_told_once_and_the_next_run_goes_on(
+    way, config_path, workdir, site, messenger
+):
+    site.expires_before = 'notes.pdf'
+
+    way.sync('--max-parallel-downloads', '1')
+
+    arrived, first_texts = saved_files(workdir), texts(messenger)
+    assert SHEET in arrived
+    assert NOTES not in arrived
+    assert len([text for text in first_texts if 'Moodle-DL needs you to log in again' in text]) == 1
+    assert not any('notes.pdf' in text for text in first_texts)
+    assert any('sheet.pdf' in text for text in first_texts)
+
+    forget(site, messenger)
+    site.accepted_tokens.add(TOKEN)
+    way.sync()
+
+    assert saved_files(workdir) == arrived | {NOTES: PDF}
+    assert len(names_of_entries(workdir)) == len(set(names_of_entries(workdir)))
+    assert not any('sheet.pdf' in text for text in texts(messenger))

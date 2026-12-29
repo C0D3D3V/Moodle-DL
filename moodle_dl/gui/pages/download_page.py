@@ -3,7 +3,7 @@ import sqlite3
 from dataclasses import replace
 from enum import Enum, auto
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
@@ -63,6 +63,8 @@ START_KEY = 'Ctrl+D'
 
 
 class DownloadPage(QWidget):
+    new_login_wanted = Signal()
+
     def __init__(self, config: ConfigHelper, opts) -> None:
         super().__init__()
         self.config = config
@@ -130,6 +132,11 @@ class DownloadPage(QWidget):
         layout.addWidget(self.panel)
         self.login_message = Message()
         layout.addWidget(self.login_message)
+        self.expired_login_message = Message()
+        self.new_login_btn = button('log_in_again', self.tr('Log in again'), 'log-in', 'primary')
+        self.new_login_btn.clicked.connect(self.new_login_wanted)
+        self.expired_login_message.add_button(self.new_login_btn)
+        layout.addWidget(self.expired_login_message)
 
         self.skip_bar = SkipBar()
         self.skip_bar.skip_this_time.connect(lambda: self._skip_entries(self._preview_model.selected_rows()))
@@ -311,6 +318,22 @@ class DownloadPage(QWidget):
         self._show_buttons(self.scan_btn)
         self._report_state(error_msg)
 
+    def _show_scan_without_login(self) -> None:
+        self.panel.show_state(
+            'circle-alert',
+            'error',
+            self.tr('The full scan did not work') if self._is_full_scan else self.tr('The scan did not work'),
+            '',
+        )
+        self.empty_state.show_reason(
+            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), ''
+        )
+        self._show_list(False)
+        self.progress_bar.hide()
+        self._offer_scan(is_first=False, is_next_step=False)
+        self._show_buttons(self.scan_btn)
+        self._report_state()
+
     @property
     def is_downloading(self) -> bool:
         return self._phase == Phase.DOWNLOADING
@@ -436,8 +459,12 @@ class DownloadPage(QWidget):
             self._scan_for_the_user(self._is_full_scan)
 
     def scan_after_login(self) -> None:
-        "The login had expired, and the same user has logged in again."
-        self._scan_for_the_user(self._is_full_scan)
+        """
+        The login had expired, and the same user has logged in again. A full scan starts again as one, and files that he
+        skipped only this time stay skipped.
+        """
+        self._is_list_replaced = False
+        self._scan(self._is_full_scan)
         self.login_message.show_text(self.tr('You are logged in again.'), 'success')
 
     def _on_full_scan(self) -> None:
@@ -454,6 +481,7 @@ class DownloadPage(QWidget):
     def _scan(self, is_full: bool) -> None:
         "`is_full` is the full sync of the core, for this one scan."
         self._is_outdated = False
+        self.expired_login_message.clear()
         self._is_full_scan = is_full
         self._has_skipped_files = False
         self._preview_model.set_data([], [])
@@ -479,6 +507,7 @@ class DownloadPage(QWidget):
             {
                 'fetch_finished': self._on_fetch_finished,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
+                'login_expired': self._on_login_expired,
                 'error_occurred': self._on_fetch_error,
             },
         )
@@ -522,6 +551,20 @@ class DownloadPage(QWidget):
         self._phase = Phase.IDLE
         self._show_scan_error(error_msg, self._is_full_scan)
         self._is_full_scan = False
+
+    def _on_login_expired(self) -> None:
+        "Of a scan, or of a download that has just ended"
+        had_focus = any(widget.hasFocus() for widget in (self.panel, *self._run_buttons))
+        if self._phase == Phase.SCANNING:
+            self.unsetCursor()
+            self._phase = Phase.IDLE
+            self._show_scan_without_login()
+        self.login_message.clear()
+        self.expired_login_message.show_text(
+            self.tr('Your login has expired. Log in again, then the scan continues.'), 'error'
+        )
+        if had_focus:
+            self.new_login_btn.setFocus()
 
     def _skip_again(self) -> None:
         "The user did not ask for a scan because of another run, so it does not undo what he has skipped."
@@ -624,6 +667,7 @@ class DownloadPage(QWidget):
             {
                 'download_started': self._on_download_started,
                 'download_finished': self._on_download_finished,
+                'login_expired': self._on_login_expired,
                 'notify_finished': self._on_notify_done,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_DOWNLOAD, error),
                 'plan_outdated': self._on_plan_outdated,
@@ -696,7 +740,8 @@ class DownloadPage(QWidget):
         self._phase = Phase.DONE
         self.unsetCursor()
         self._show_result()
-        self._offer_scan(is_first=False, is_next_step=self.panel.progress_bar.property('kind') != 'success')
+        has_failures = self.panel.progress_bar.property('kind') != 'success'
+        self._offer_scan(is_first=False, is_next_step=has_failures and self.expired_login_message.isHidden())
         self._show_buttons(self.scan_btn)
 
     def _on_download_error(self, error_msg: str) -> None:
@@ -901,4 +946,6 @@ class DownloadPage(QWidget):
         self._skipped_this_time.clear()
         self._is_list_replaced = False
         self._preview_model.set_data([], [])
+        self.login_message.clear()
+        self.expired_login_message.clear()
         self._show_idle()

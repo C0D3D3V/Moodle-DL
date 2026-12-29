@@ -731,6 +731,10 @@
         <translation>Nicht mehr warten</translation>
     </message>
     <message>
+        <source>Log in again</source>
+        <translation>Neu anmelden</translation>
+    </message>
+    <message>
         <source>Moodle-DL has also run somewhere else in the meantime, so your list was no longer right. Your download has not started yet.</source>
         <translation>Moodle-DL ist inzwischen auch woanders gelaufen, deshalb stimmte deine Liste nicht mehr. Dein Download hat noch nicht begonnen.</translation>
     </message>
@@ -805,6 +809,10 @@
     <message>
         <source>You are logged in again.</source>
         <translation>Du bist wieder angemeldet.</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then the scan continues.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann geht der Scan weiter.</translation>
     </message>
     <message>
         <source>Keep waiting</source>

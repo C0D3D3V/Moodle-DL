@@ -6,12 +6,13 @@ from moodle_dl.answer_store import AnswerStore
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error
-from moodle_dl.failures import is_fault_of_one_function
+from moodle_dl.failures import ExpiredLoginError, is_fault_of_one_function
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler, NoAccountError
 from moodle_dl.moodle.embedded_files import settle_embedded_files
+from moodle_dl.moodle.error_answers import UNKNOWN_TOKEN
 from moodle_dl.moodle.mods import (
     ALL_MODS,
     fetch_mods_files,
@@ -113,13 +114,25 @@ class MoodleService:
             core_handler.version = version
         return user_id, version
 
+    def check_that_login_is_valid(self) -> None:
+        """
+        Asks the Moodle after it refused something. It deletes an expired token with the first refusal, so it does not
+        know it now. If it only refuses again, somebody has closed a function or the access of apps.
+        @raise ExpiredLoginError: The user has to log in again.
+        """
+        client = RequestHelper(self.config, self.opts, self.config.get_moodle_URL(), self.config.get_token())
+        try:
+            CoreHandler(client).fetch_account()
+        except (RequestRejectedError, NoWebServiceError, BadStatusError, NoAccountError) as error:
+            if isinstance(error, RequestRejectedError) and error.error_code == UNKNOWN_TOKEN:
+                raise ExpiredLoginError from None
+            if not self._can_saved_account_help(error):
+                raise
+
     @staticmethod
     def _can_saved_account_help(error: Exception) -> bool:
-        if isinstance(error, NoAccountError) or is_fault_of_one_function(error):
-            return True
-        # Moodle also says so if only this function is missing in the service of the token. If the token itself is
-        # refused, the next request ends the run with the same error.
-        return isinstance(error, RequestRejectedError) and error.error_code == 'accessexception'
+        # An expired token can look like a fault of one function here. Then the next request ends the run.
+        return isinstance(error, NoAccountError) or is_fault_of_one_function(error)
 
     async def fetch_state(
         self,
@@ -180,6 +193,9 @@ class MoodleService:
             if self.opts.full_sync:
                 log_extent_of_full_sync(mods)
             fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
+            if request_helper.has_doubt_about_token:
+                # Otherwise the files behind the refused calls would count as deleted.
+                self.check_that_login_is_valid()
             await remembered_answers.finish_sync()
 
         logging.debug('Combine API results...')

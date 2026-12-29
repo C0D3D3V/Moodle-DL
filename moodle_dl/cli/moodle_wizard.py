@@ -32,7 +32,8 @@ _FAILURES_OF_A_LOGIN = (RequestRejectedError, ValueError, RuntimeError, Connecti
 
 
 def _is_terminal() -> bool:
-    return sys.stdin.isatty() and sys.stdout.isatty()
+    # A program without an input has None here.
+    return sys.stdin is not None and sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def _end_with_error(text: str) -> NoReturn:
@@ -69,6 +70,19 @@ class MoodleWizard:
         else:
             self._interactively_choose_a_way(site_check)
         Log.success('Token successfully saved!')
+
+    def log_in_again(self) -> bool:
+        """
+        After the login has expired during a run. A No to a question of the login itself ends the program.
+        @return: Whether the run can go on. Without a terminal, nobody is asked.
+        """
+        if not _is_terminal():
+            return False
+        Log.warning('Your login has expired. That is normal after some weeks. Your files and settings stay.')
+        if not Cutie.prompt_yes_or_no('Log in again now?', default_is_yes=True):
+            return False
+        self.interactively_acquire_token(use_stored_url=True)
+        return True
 
     def log_out(self) -> None:
         try:

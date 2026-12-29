@@ -65,8 +65,11 @@ _CODES_WITHOUT_VALID_TOKEN = frozenset({'invalidtoken', 'missingparam'})
 
 _NEW_TOKEN_ADVICE = 'If this error stays, get a new token with `moodle-dl --new-token`.'
 _BROWSER_ADVICE = 'Log in to Moodle in the browser once and do what it asks for.'
-# The user has to get a new token.
-CODES_OF_A_REFUSED_LOGIN = frozenset({'accessexception', 'invalidtoken'})
+# Moodle does not know the token (any more), so the user has to log in again.
+UNKNOWN_TOKEN = 'invalidtoken'
+# Whatever the token may not do: one function, or everything if the service for apps is switched off. Also the first
+# answer to an expired token, which Moodle deletes with it.
+REFUSED_ACCESS = 'accessexception'
 # Moodle wants something from the user first.
 CODES_FOR_THE_BROWSER = frozenset(
     {
@@ -80,7 +83,7 @@ CODES_FOR_THE_BROWSER = frozenset(
 )
 CODES_OF_MAINTENANCE = frozenset({'cannotexecduringupgrade', 'sitemaintenance', 'upgraderunning'})
 _ADVICE = {
-    **dict.fromkeys(CODES_OF_A_REFUSED_LOGIN, _NEW_TOKEN_ADVICE),
+    UNKNOWN_TOKEN: _NEW_TOKEN_ADVICE,
     **dict.fromkeys(CODES_FOR_THE_BROWSER, _BROWSER_ADVICE),
 }
 

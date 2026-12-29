@@ -63,6 +63,8 @@
    {"id": "all-skipped", "title": "All files skipped", "shows": "The page after all found files were skipped."},
    {"id": "no-chosen-course", "title": "No course ticked", "shows": "A scan without a ticked course, with the way to the page Courses."},
    {"id": "scan-failed", "title": "Scan failed", "shows": "A scan that Moodle refused, with the reason and what to do."},
+   {"id": "scan-login-expired", "title": "Login expired, scan", "shows": "Moodle does not accept the login any more. A message says it and leads to a new login, which is the main button now."},
+   {"id": "download-login-expired", "title": "Login expired, download", "shows": "The login expired during a download. What arrived stays, and the scan continues after the new login."},
    {"id": "waiting-to-scan", "title": "Scan waits", "shows": "Moodle-DL also works in this folder somewhere else, for example started by cron. The scan starts by itself after that."},
    {"id": "waiting-without-locks", "title": "Scan waits, perhaps for nobody", "shows": "Only on drives that know no locks: after a crash it can look as if Moodle-DL was still running, so the user can go on."},
    {"id": "waiting-for-another-user", "title": "Scan waits for another user", "shows": "Another user of the system has started Moodle-DL, for example cron as root. The window can not see whether it still works, so it offers no button."},

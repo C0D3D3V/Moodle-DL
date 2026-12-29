@@ -122,8 +122,12 @@ Moodle app to "via a browser window". The window has a text for them: **Copy a t
 
 ## Log in again and log out
 
-A login can expire after some weeks. To log in again, run `moodle-dl --new-token`, or press **Log out** in the window and log in once more. Your files and
-settings stay.
+A login can expire after some weeks. That is normal, and your files and settings stay. The files that are still missing come after the new login.
+
+- **In the window**, the page **Download** says it. Press **Log in again**. The address is filled in already, and then the scan continues.
+- **In a terminal**, `moodle-dl` asks **Log in again now?** and goes on with the run after the login.
+- **Without a terminal**, for example with cron, nobody is asked. The run ends with an error, and your notifications tell you if you turned messages about
+  errors on. Then run `moodle-dl --new-token` once.
 
 **Log out** at the bottom left of the window, or `moodle-dl --logout`, removes the login and the cookies of your Moodle from this computer. The token itself stays
 valid, because the Moodle app on your phone uses the same one. If you log in as somebody else without a logout, Moodle-DL removes the cookies of the login
