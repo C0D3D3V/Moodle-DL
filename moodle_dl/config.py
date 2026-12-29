@@ -387,6 +387,13 @@ class ConfigHelper:
             return {}
         return options
 
+    def forget_ffmpeg_location(self):
+        # keeps all other options of yt-dlp
+        options = self.get_valid_yt_dlp_options()
+        self.set_property(
+            'yt_dlp_options', {name: value for name, value in options.items() if name != 'ffmpeg_location'}
+        )
+
     def get_video_passwords(self) -> dict:
         # return dict with passwords that get passed to yt-dlp
         return self.get_property_or('video_passwords', {})

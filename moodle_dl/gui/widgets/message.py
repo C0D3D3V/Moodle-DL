@@ -1,11 +1,11 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.theme import SPACE, SPACE_MEDIUM, set_kind
-from moodle_dl.gui.widgets.adaptive import TextLabel
+from moodle_dl.gui.widgets.adaptive import FlowRow, TextLabel
 
 _ICONS = {'info': 'info', 'success': 'circle-check', 'warning': 'triangle-alert', 'error': 'circle-alert'}
 
@@ -26,8 +26,19 @@ class Message(QFrame):
         layout.addWidget(self._icon, 0, Qt.AlignmentFlag.AlignTop)
         self._label = TextLabel()
         self._label.make_selectable()
-        layout.addWidget(self._label, 1)
+        self._column = QVBoxLayout()
+        self._column.setSpacing(SPACE_MEDIUM)
+        self._column.addWidget(self._label)
+        layout.addLayout(self._column, 1)
+        self._buttons: FlowRow | None = None
         self.hide()
+
+    def add_button(self, button: QPushButton) -> None:
+        "It stands below the text."
+        if self._buttons is None:
+            self._buttons = FlowRow()
+            self._column.addWidget(self._buttons)
+        self._buttons.add(button)
 
     def text(self) -> str:
         return self._label.text()

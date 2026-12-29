@@ -3,14 +3,16 @@
 import logging
 import os
 import sys
+import threading
 import warnings
 
 import pytest
+from werkzeug import Response
 
 from tests.conftest import make_opts, write_config
-from tests.fake_moodle import resource_module, section
+from tests.fake_moodle import FakeMoodle, resource_module, section
 from tests.gui.helpers import WAIT_MS
-from tests.gui.isolation import forbid_other_programs, nothing_outlives_the_test, own_qt_settings
+from tests.gui.isolation import forbid_other_programs, nothing_outlives_the_test, own_qt_settings, remove_translators
 
 if sys.platform == 'win32':
     # The offscreen platform finds no fonts on Windows by itself and draws boxes in place of letters.
@@ -70,18 +72,21 @@ def root_log_level():
 
 
 @pytest.fixture
-def german(qapp, isolated_qt_settings):
+def language_of_the_test(qapp, isolated_qt_settings):
+    "The test can load another one."
     from PySide6.QtCore import QLocale
 
+    locale_before = QLocale()
+    yield
+    remove_translators(qapp)
+    QLocale.setDefault(locale_before)
+
+
+@pytest.fixture
+def german(qapp, language_of_the_test):
     from moodle_dl.gui import i18n
 
-    locale_before = QLocale()
     i18n.install_translators(qapp, 'de')
-    yield
-    for translator in i18n._translators:
-        qapp.removeTranslator(translator)
-    i18n._translators.clear()
-    QLocale.setDefault(locale_before)
 
 
 @pytest.fixture
@@ -121,3 +126,27 @@ def window_with_courses(qtbot, fake_moodle, workdir):
     # The files are shown a moment before the scan has ended, and a new scan waits for that.
     qtbot.waitUntil(lambda: page.start_btn.isEnabled() and not page._workers.is_running, timeout=WAIT_MS)
     return main_window
+
+
+@pytest.fixture
+def stalled_files(fake_moodle, monkeypatch):
+    "Names of files that Moodle starts to send, but does not finish before the test ends."
+    names = set()
+    may_end = threading.Event()
+    send_file = FakeMoodle._handle_file
+
+    def send(site, request):
+        if request.path.rpartition('/')[2] not in names:
+            return send_file(site, request)
+
+        def chunks():
+            for _ in range(int(20 * WAIT_MS / 1000)):
+                yield b'x' * 70_000
+                if may_end.wait(0.05):
+                    return
+
+        return Response(chunks(), content_type='application/pdf', headers={'Content-Length': str(10**9)})
+
+    monkeypatch.setattr(FakeMoodle, '_handle_file', send)
+    yield names
+    may_end.set()

@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
+from moodle_dl.bundled_tools import is_ffmpeg_missing
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
@@ -306,6 +307,10 @@ class DownloadPage(QWidget):
         self._offer_scan(is_first=False, is_next_step=True)
         self._show_buttons(self.scan_btn)
         self._report_state(error_msg)
+
+    @property
+    def is_downloading(self) -> bool:
+        return self._phase == Phase.DOWNLOADING
 
     @property
     def _shows_preview(self) -> bool:
@@ -649,6 +654,12 @@ class DownloadPage(QWidget):
         icon, color_role, headline, details = self._task_model.describe_result(
             self._is_cancelled, self.opts.without_downloading_files
         )
+        if self._task_model.has_videos_of_other_websites() and is_ffmpeg_missing(
+            self.config.get_valid_yt_dlp_options()
+        ):
+            details += ' ' + self.tr(
+                'ffmpeg is missing, so videos can have a lower quality. More under Courses, What to download.'
+            )
         if self._phase == Phase.NOTIFYING:
             details += ' ' + self.tr('The notifications are sent...')
         self.panel.show_state(icon, color_role, headline, details)

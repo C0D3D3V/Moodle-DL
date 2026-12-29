@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QPlainTextEdit,
+    QPushButton,
     QTextEdit,
     QTreeView,
     QTreeWidget,
@@ -28,11 +29,13 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.gui.theme import DARK, LIGHT, Colors, Theme
+from moodle_dl.gui.widgets.adaptive import TextLabel
 
 SECONDS_FOR_A_STEP = 30
 NUMBER_OF_COLORS = 128
 # Shown in place of the temporary folder.
-SHOWN_FOLDER = '/home/robin/Moodle'
+SHOWN_HOME = '/home/robin'
+SHOWN_FOLDER = f'{SHOWN_HOME}/Moodle'
 PICTURES_OF_THE_GUIDE = {
     'login',
     'courses',
@@ -195,6 +198,9 @@ class Camera:
                     if self._is_real(item.text(column)):
                         item.setText(column, self._shown_path(item.text(column)))
                 items += 1
+        for shown in (*widget.findChildren(TextLabel), *widget.findChildren(QPushButton, 'used_folder')):
+            if self._is_real(shown.text()):
+                shown.setText(self._shown_path(shown.text()))
         if any(self._is_real(text) for text in _shown_texts(widget)):
             raise ValueError(f'The picture would show {self._real_folder}')
 
@@ -203,8 +209,9 @@ class Camera:
 
     def _shown_path(self, text: str) -> str:
         # As the system writes it, as an error quotes it on Windows, and with "/".
-        for spelling in (str(self._real_folder), repr(str(self._real_folder))[1:-1], self._real_folder.as_posix()):
-            text = text.replace(spelling, SHOWN_FOLDER)
+        for folder, shown in ((self._real_folder, SHOWN_FOLDER), (self._real_folder.parent, SHOWN_HOME)):
+            for spelling in (str(folder), repr(str(folder))[1:-1], folder.as_posix()):
+                text = text.replace(spelling, shown)
         return re.sub(r'\\+', '/', text)
 
 

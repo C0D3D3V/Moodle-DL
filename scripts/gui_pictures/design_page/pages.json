@@ -1,5 +1,5 @@
 [
- {"id": "login", "title": "Login", "text": "The first page, and the only one without the navigation. The left side says what happens after the login, the right side asks for the address and for one of three ways.",
+ {"id": "login", "title": "Login", "text": "The first page, and like the pages about the folder without the navigation. The left side says what happens after the login, the right side asks for the address and for one of three ways.",
   "rules": ["User name and password come first, because the login page of a university does not work on every site.", "Each way has one sentence that helps to choose. The message about a wrong password leads back to these sentences, so they stay visible.", "An error stands below the button, and the focus goes to the field that has to be corrected.", "The one main button is larger than elsewhere. In a narrow window only the form is shown.", "If the built-in browser can not start, the steps for the normal browser open at once, with the reason on top. No click ends without a next step.", "The buttons above the web page follow the message. The normal browser is not offered where it would fail too."],
   "states": [
    {"id": "login", "title": "User name and password", "shows": "The login page with the address, three ways to log in and the fields for user name and password."},
@@ -12,6 +12,20 @@
    {"id": "login-instead-of-built-in-browser", "title": "Normal browser, because the built-in one does not start", "shows": "The three steps for a Moodle that leads to a browser, with a message on top that says why they are shown."},
    {"id": "login-wrong-link", "title": "Wrong link", "shows": "The same steps with the address of a page in the field, and a message that says which link is needed."},
    {"id": "login-token", "title": "Token", "shows": "The login page with fields for a token and a private token."}]},
+ {"id": "folder", "title": "Folder", "text": "Only in a program that starts with a double click. It asks once for its folder, before the login, because the login is saved there. Whoever starts it from a terminal names the folder and never sees these pages.",
+  "rules": ["An answer is already filled in, so one press is enough. Nothing is created before it.", "The whole path is shown, with one sentence that says what happens with the folder.", "Moodle-DL never spreads its files between other files. In a folder that has some, it creates its own.", "A folder that is gone is never created again without a question, because the drive may only be unplugged.", "Another folder means another account or another archive. Switching moves nothing.", "There is one window for each folder. A second double click brings it to the front, without a message.", "The page looks like the login page. After a choice the focus is on the button that goes on, after an error on the one for another folder."],
+  "states": [
+   {"id": "folder-first-start", "title": "First start", "shows": "The page that asks where the course files go, with a folder in the home folder as proposal."},
+   {"id": "folder-in-use", "title": "Folder in use", "shows": "The chosen folder already has files of Moodle-DL, so it goes on with them."},
+   {"id": "folder-of-a-cloud", "title": "Folder of a cloud", "shows": "A warning that the login would lie in the cloud too. The student can still go on."},
+   {"id": "folder-refused", "title": "Folder not usable", "shows": "The error after Continue, if nothing can be saved in the folder."},
+   {"id": "folder-gone", "title": "Folder is gone", "shows": "The last folder is not there, for example because a USB drive is not connected."},
+   {"id": "folder-write-protected", "title": "Folder is write protected", "shows": "The last folder is there, but nothing can be saved in it."},
+   {"id": "folder-begin-anew", "title": "Begin anew", "shows": "In place of the lost folder an empty one was chosen, so the button says what that means."},
+   {"id": "switch-folder", "title": "Switch folder", "shows": "The page that opens from the settings or the login, with the folders that were used before."},
+   {"id": "folder-open-elsewhere", "title": "Open in another window", "shows": "The chosen folder has a window of its own, which came to the front."},
+   {"id": "login-of-a-double-click", "title": "Login with its folder", "shows": "The end of the login page names the folder and offers to switch it. This is also the way to a second account."},
+   {"id": "settings-of-a-double-click", "title": "Settings with the folder", "shows": "The first entry of Folders names the folder that opens at every start."}]},
  {"id": "download", "title": "Download", "text": "The daily page. The panel at the top says in one line what is going on and offers the next step. Below it stand the files.",
   "rules": ["The panel has one main button at most. If nothing went wrong there is nothing to do, so \"Scan again\" is a normal button.", "A tick means \"skip this file\", so the sentence above the list says what a tick does and stays there. Without a tick the buttons are shown but can not be pressed, so nothing jumps.", "The word of a state is never shortened. The course gives way first, then the name. Long names lose their middle, because their end tells them apart.", "In a narrow window course and size move below the name, with a large font the state too.", "Problems stand first after a download. Every state has an icon and a word, never only a colour.", "While the page waits for another run, it goes on by itself afterwards, but downloads only a list that the user has seen. \"Stop waiting\" stops only the wait.",
    "\"Full scan...\" is rare, so it stands small in the line of the title and asks before it starts."],
@@ -21,6 +35,7 @@
    {"id": "downloading", "title": "Downloading", "shows": "A running download with the progress of all files and of each running one."},
    {"id": "failed-file", "title": "A file failed", "shows": "The end of a download in which one file failed. It stands first in the list."},
    {"id": "downloaded", "title": "All downloaded", "shows": "The end of a download without problems."},
+   {"id": "downloaded-without-ffmpeg", "title": "Videos without ffmpeg", "shows": "The end of a download with videos of other websites, on a computer without ffmpeg."},
    {"id": "no-new-files", "title": "No new files", "shows": "A scan that found nothing new."},
    {"id": "scanning", "title": "Scan is running", "shows": "The page while Moodle is asked for new files."},
    {"id": "full-scan-running", "title": "Full scan is running", "shows": "The page during a full scan, which can take some minutes."},
@@ -43,7 +58,9 @@
    {"id": "what-to-download", "title": "What to download", "shows": "The options for course material and activities, each with one sentence."},
    {"id": "seen-by-teachers", "title": "Seen by teachers", "shows": "The coloured box with everything that teachers can see."},
    {"id": "explanation", "title": "Explanation open", "shows": "The info icon behind an option was pressed, and its explanation stands below the option."},
-   {"id": "options-saved", "title": "Saved", "shows": "The message Your choice is saved beside the button."}]},
+   {"id": "options-saved", "title": "Saved", "shows": "The message Your choice is saved beside the button."},
+   {"id": "ffmpeg-missing", "title": "ffmpeg is missing", "shows": "The hint below Linked files, as long as videos are ticked and ffmpeg is missing."},
+   {"id": "ffmpeg-wrong-place", "title": "Wrong place of ffmpeg", "shows": "The place in config.json leads to nothing, and a button forgets it."}]},
  {"id": "settings", "title": "Settings", "text": "One page to scroll, with groups in the order in which students need them.",
   "rules": ["Order: often used first, technical last. Language, folders, filters, websites, speed, connection and log.", "A short sentence stays visible if the choice depends on it. The size of a download step is explained behind the info icon.", "\"Dangerous\" stands at the option itself and never behind an icon.", "What a flag on the command line sets for this session is named at the top and is not saved."],
   "states": [
@@ -79,5 +96,7 @@
    {"id": "no-course-is-ticked", "title": "No course is ticked", "shows": "The hint that at least one course must be ticked."},
    {"id": "delete-channel", "title": "Delete a channel?", "shows": "The question before the data of a channel are deleted."},
    {"id": "log-out", "title": "Log out?", "shows": "The question before the log out."},
-   {"id": "unreadable-settings", "title": "Settings not readable", "shows": "The hint that config.json is damaged, with the reason."}]}
+   {"id": "unreadable-settings", "title": "Settings not readable", "shows": "The hint that config.json is damaged, with the reason."},
+   {"id": "switch-while-downloading", "title": "Switch the folder?", "shows": "The question before running downloads are cancelled for another folder."},
+   {"id": "window-does-not-answer", "title": "Open, but no answer", "shows": "After a second double click, if the open window hangs."}]}
 ]
