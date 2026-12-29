@@ -932,39 +932,6 @@ class SslHelper:
         return session
 
 
-class ProcessLock:
-    """
-    A very simple lock mechanism to prevent multiple downloader being started for the same Moodle.
-
-    The functions are not resistant to high frequency calls.
-    Raise conditions will occur!
-    """
-
-    class LockError(Exception):
-        """An Exception which gets thrown if a Downloader is already running."""
-
-    @staticmethod
-    def lock(dir_path: str):
-        """
-        Test if a lock is already set in a directory, if not it creates the lock.
-        """
-        path = Path(dir_path) / 'running.lock'
-        if Path(path).exists():
-            raise ProcessLock.LockError(
-                f'A downloader is already running. Delete {str(path)} if you think this is wrong.'
-            )
-        Path(path).touch()
-
-    @staticmethod
-    def unlock(dir_path: str):
-        """Remove a lock in a directory."""
-        path = Path(dir_path) / 'running.lock'
-        try:
-            Path(path).unlink()
-        except OSError:
-            pass
-
-
 RESET_SEQ = '\033[0m'
 COLOR_SEQ = '\033[1;%dm'
 

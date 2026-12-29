@@ -43,17 +43,17 @@ class OldFilesDialog(StoredFilesDialog):
     def action_text(self, ticked_files: int) -> str:
         return self.tr('Delete ({})').format(ticked_files)
 
-    def confirm_and_do_action(self, files: list[File]) -> bool:
-        if not confirm(
+    def confirm_action(self, number_of_files: int) -> bool:
+        return confirm(
             self,
             self.tr('Delete these outdated copies?'),
-            self.tr('Ticked files: {}. They are deleted from your disk. You cannot undo this.').format(len(files)),
+            self.tr('Ticked files: {}. They are deleted from your disk. You cannot undo this.').format(number_of_files),
             action=self.tr('Delete files'),
             keep=self.tr('Cancel'),
             icon='trash-2',
             is_dangerous=True,
-        ):
-            return False
+        )
+
+    def do_action(self, files: list[File]) -> None:
         result = delete_old_files(StateRecorder(self.config, self.opts), files)
         self._kept_files = result.kept_files
-        return True

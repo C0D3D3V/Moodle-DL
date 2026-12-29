@@ -65,7 +65,8 @@ class ConfigHelper:
         # Tests if a configuration file exists
         return os.path.isfile(self.config_path)
 
-    def load(self):
+    def load(self) -> bool:
+        "@return: Whether the options are others than before"
         # TODO: Load config into dataclass, so we can access that class instead of using getters
         # Opens the configuration file and parse it to a JSON object
         with self._lock:
@@ -76,9 +77,11 @@ class ConfigHelper:
                     if not isinstance(whole_config, dict):
                         raise ValueError('The file must contain a JSON object.')
                     move_flat_notification_keys(whole_config)
+                    has_changed = whole_config != self._whole_config
                     self._whole_config = whole_config
                     self._is_file_unreadable = False
                     self._register_secrets(whole_config)
+                    return has_changed
             except (OSError, ValueError) as err_load:
                 self._is_file_unreadable = self.is_present()
                 raise ConfigHelper.NoConfigError(

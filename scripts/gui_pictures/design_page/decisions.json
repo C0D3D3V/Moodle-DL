@@ -8,5 +8,6 @@
  {"date": "2026-12-28", "title": "Passwords and topics get a warning at their field", "reason": "The password stands as plain text in config.json, and everybody who knows a topic of ntfy can read along. Both was said only in the guide or not at all."},
  {"date": "2026-12-28", "title": "The full scan stands small and asks first", "reason": "It is needed about once after an update. As a row of its own it took the room of the file list."},
  {"date": "2026-12-28", "title": "Ribbon as program icon and in the mails", "reason": "A light teal ribbon belongs to the colours of the program and can not be confused with the logo of Moodle. Mails have their header as text and one small picture, so they can be read with blocked pictures."},
- {"date": "2026-12-28", "title": "A designer is asked before each change", "reason": "Implementer and designer agree first, then it is built. Rejected variants are not kept here."}
+ {"date": "2026-12-28", "title": "A designer is asked before each change", "reason": "Implementer and designer agree first, then it is built. Rejected variants are not kept here."},
+ {"date": "2026-12-28", "title": "The window waits for another run", "reason": "Two runs at the same time saved files twice. The window locks the folder only while it works, not while it shows the list, so a run of cron is not held up by an open window. The texts say \"somewhere else\" and not \"sync\", because it can also be a forgotten wizard in a terminal."}
 ]

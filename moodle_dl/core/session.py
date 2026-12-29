@@ -17,15 +17,17 @@ class Session:
         self._login: tuple[MoodleURL, str] | None = None
         self._connected: tuple[CoreHandler, int] | None = None
 
-    def load_config(self) -> None:
+    def load_config(self) -> bool:
         """
         Reads config.json anew, and the run options that no flag of the command line sets.
+        @return: Whether another program or somebody by hand has changed config.json
         @raise ConfigHelper.NoConfigError: There is none, or it is damaged. Then the old settings stay.
         """
-        self.config.load()
+        has_changed = self.config.load()
         use_saved_run_options(self.opts, self.config)
         # The client was built with the old options.
         self._connected = None
+        return has_changed
 
     def connect(self) -> tuple[CoreHandler, int]:
         """

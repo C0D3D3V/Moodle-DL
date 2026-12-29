@@ -35,15 +35,15 @@ class MissingFilesDialog(StoredFilesDialog):
     def action_text(self, ticked_files: int) -> str:
         return self.tr('Download again ({})').format(ticked_files)
 
-    def confirm_and_do_action(self, files: list[File]) -> bool:
-        if not confirm(
+    def confirm_action(self, number_of_files: int) -> bool:
+        return confirm(
             self,
             self.tr('Download these files again?'),
-            self.tr('Ticked files: {}. The next scan finds them again.').format(len(files)),
+            self.tr('Ticked files: {}. The next scan finds them again.').format(number_of_files),
             action=self.tr('Download again'),
             keep=self.tr('Cancel'),
             icon='download',
-        ):
-            return False
+        )
+
+    def do_action(self, files: list[File]) -> None:
         StateRecorder(self.config, self.opts).batch_delete_files_from_db(files)
-        return True

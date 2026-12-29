@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import unittest.mock
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -11,9 +12,14 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
 from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
+from moodle_dl.core.run_lock import RunLockedError, run_lock
+from moodle_dl.core.session import Session
 from moodle_dl.core.web_login import TypeOfLogin, WebAnswerProblem, WebLogin
+from moodle_dl.database import StateRecorder
+from moodle_dl.file_lock import LeftoverFile
 from moodle_dl.gui import gui_settings
 from moodle_dl.gui.browser_check import BrowserFault
+from moodle_dl.gui.dialogs import go_on_anyway
 from moodle_dl.gui.i18n import install_translators, size_text
 from moodle_dl.gui.main_window import MainWindow
 from moodle_dl.gui.pages import login_in_built_in_browser
@@ -22,6 +28,7 @@ from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import MoodleDlOpts
 from tests.conftest import make_opts
 from tests.gui.fake_browser import FakeWebLoginView
@@ -325,7 +332,7 @@ class _FirstUse:
         self.site.hold(demo_site.SUPPLY, bytes_of_slides)
         self.site.refuse(demo_site.ASSIGNMENT)
         # Both files that stand still take the two places, so all files behind them wait.
-        self.opts.max_parallel_downloads = 2
+        self.opts.command_line_options['max_parallel_downloads'] = 2
         self.page.start_btn.click()
 
         done = (demo_site.SOLUTIONS.changed(), demo_site.LECTURE_12, demo_site.EXERCISES)
@@ -339,6 +346,7 @@ class _FirstUse:
 
         self.camera.take_dialog(self.site.go_on, 'failed-files')
         self._wait_for_the_end_of_the_run()
+        del self.opts.command_line_options['max_parallel_downloads']
         self.camera.take(self.window, 'failed-file')
 
     def look_at_states_without_files(self) -> None:
@@ -349,6 +357,22 @@ class _FirstUse:
             self.page.scan_btn.click()
             self._wait_for_the_end_of_the_run()
             self.camera.take(self.window, 'scan-failed')
+        with self._another_run():
+            self._wait_until_no_scan_runs()
+            self.page.scan_btn.click()
+            self.camera.take(self.window, 'waiting-to-scan')
+            # As if the drive knew no locks
+            leftover = LeftoverFile(Path(self.opts.path) / 'running.lock', (0, 0))
+            busy = RunLockedError(leftover.path, leftover)
+            self.page._show_waiting(go_on_anyway.doubt_about_the_other_run(busy), can_go_on=True)
+            self.camera.take(self.window, 'waiting-without-locks')
+            with unittest.mock.patch.object(go_on_anyway, 'check_that_no_run_is_going_on', side_effect=busy):
+                self.camera.take_dialog(self.page.go_on_btn.click, 'go-on-anyway')
+            busy = RunLockedError(leftover.path, None, is_of_another_user=True)
+            self.page._show_waiting(go_on_anyway.doubt_about_the_other_run(busy), can_go_on=False)
+            self.camera.take(self.window, 'waiting-for-another-user')
+        # The file that Moodle refuses, and the one that is always skipped
+        self._wait_for_found_files(2)
         config = self.window.config
         config.set_property('course_filter_mode', 'whitelist')
         self._scan_again(0)
@@ -358,8 +382,28 @@ class _FirstUse:
             self._wait_until_no_scan_runs()
             self.camera.close_dialog(self.page.full_scan_btn.click, is_accepted=True)
             self.camera.take(self.window, 'full-scan-running')
-        # The file that Moodle refuses, and the one that is always skipped
         self._wait_for_found_files(2)
+        self._wait_until_no_scan_runs()
+
+    @contextlib.contextmanager
+    def _another_run(self) -> Iterator[None]:
+        "As if a second Moodle-DL worked in the folder"
+        with run_lock(Session(self.opts, self.window.config)):
+            yield
+
+    def look_at_a_list_that_another_run_made_outdated(self, number_of_files: int) -> None:
+        with self._another_run():
+            self.page.start_btn.click()
+            self.camera.take(self.window, 'waiting-to-download')
+            self.page.stop_waiting_btn.click()
+        self._wait_until_no_scan_runs()
+        with transaction(StateRecorder(self.window.config, self.opts).db_file) as cursor:
+            cursor.execute('UPDATE files SET time_stamp = time_stamp + 1')
+        old_plan = self.page._plan
+        self.page.start_btn.click()
+        self.camera.wait_until(lambda: self.page._plan is not old_plan, 'the new list')
+        self._wait_for_found_files(number_of_files)
+        self.camera.take(self.window, 'list-replaced')
         self._wait_until_no_scan_runs()
 
     def ask_for_a_full_scan(self) -> None:
@@ -433,6 +477,7 @@ class _FirstUse:
         self.window.act_download.trigger()
         self._wait_for_found_files(3)
         self._wait_until_no_scan_runs()
+        self.look_at_a_list_that_another_run_made_outdated(3)
         self.page.start_btn.click()
         self.camera.wait_until(lambda: self.page.progress_bar.value() > 0, 'the start of the download')
         self.camera.close_dialog(self.page.cancel_btn.click, is_accepted=True)

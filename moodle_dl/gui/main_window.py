@@ -251,7 +251,7 @@ class MainWindow(QMainWindow):
         for slot in self.findChildren(WorkerSlot):
             slot.shut_down()
         AsyncWorker.silence_running()
-        self.download_page.cancel_all()
+        self.download_page.stop_work()
         # Clean up SSO WebEngine resources to avoid profile/page teardown warning
         self.login_page.cleanup()
         super().closeEvent(event)
