@@ -27,7 +27,14 @@ from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import RunFailureKind, classify_failed_run
 from moodle_dl.moodle.error_answers import CODES_OF_MAINTENANCE
-from moodle_dl.moodle.hosts import ascii_host, host_and_port, is_same_moodle, port_of
+from moodle_dl.moodle.hosts import (
+    ascii_host,
+    host_and_port,
+    is_same_moodle,
+    port_of,
+    with_or_without_www,
+    without_password,
+)
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
@@ -203,15 +210,24 @@ class _Search:
         if self._has_https_website:
             answer = answer or self._look_for_web_service(home) or self._look_where_it_leads(home)
         else:
-            answer = answer or self._look_at(_with_or_without_www(home))
+            answer = answer or self._look_at(with_or_without_www(home))
         if not self._allow_http:
             answer = answer or self._ask_once_over_http(home)
         if answer is None:
-            # What happens at the other name does not explain why nothing was found at the typed one.
-            failure = self._explain_failure()
-            answer = self._look_at(_with_or_without_www(home))
-            if answer is None:
-                raise failure
+            answer = self._look_at_other_name(home)
+        return answer
+
+    def _look_at_other_name(self, home: MoodleURL) -> _Answer:
+        "A fault there does not explain why nothing was found at the typed name."
+        failure = self._explain_failure()
+        try:
+            answer = self._look_at(with_or_without_www(home))
+        except SiteCheckError as error:
+            if error.kind in (SiteCheckKind.ONLY_HTTP, SiteCheckKind.OTHER_ADDRESS):
+                raise
+            raise failure from None
+        if answer is None:
+            raise failure
         return answer
 
     def _is_typed_address_saved(self) -> bool:
@@ -268,7 +284,7 @@ class _Search:
         # Whoever fakes a certificate would also answer over http.
         if self._is_certificate_refused or self._requests_left < 1:
             return None
-        site = MoodleURL(True, _without_password(home.domain), home.path)
+        site = MoodleURL(True, without_password(home.domain), home.path)
         result = self._ask(site, most_redirects=0)
         if result.reaction is _Reaction.MOODLE:
             return _Answer(site, result.config)
@@ -437,20 +453,6 @@ def _parse_address_of_a_server(address: str) -> MoodleURL | None:
     except ValueError:
         return None
     return None if '@' in site.domain or not ascii_host(site) else site
-
-
-def _with_or_without_www(site: MoodleURL) -> MoodleURL | None:
-    "None if the host is a number or a name of the local network"
-    host = ascii_host(site)
-    if ':' in host or '.' not in host or host.replace('.', '').isdigit():
-        return None
-    domain = _without_password(site.domain)
-    other = domain[4:] if domain.lower().startswith('www.') else f'www.{domain}'
-    return MoodleURL(site.use_http, other, site.path)
-
-
-def _without_password(domain: str) -> str:
-    return domain.rpartition('@')[2]
 
 
 def _keep_password_of_the_web_server(typed: MoodleURL, real: MoodleURL) -> MoodleURL:

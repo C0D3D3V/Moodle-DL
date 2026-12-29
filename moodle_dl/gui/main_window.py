@@ -1,6 +1,6 @@
 import logging
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
@@ -29,17 +29,19 @@ _LETTERS_WITH_NAMES = 85
 
 
 class MainWindow(QMainWindow):
+    # From now on this window is no longer there for others.
+    closing = Signal()
+
     PAGE_LOGIN = 0
     PAGE_CONFIG = 1
     PAGE_DOWNLOAD = 2
     PAGE_SETTINGS = 3
     PAGE_NOTIFICATIONS = 4
 
+    can_switch_folder = False
+
     def __init__(self, opts) -> None:
         super().__init__()
-        self.opts = opts
-        self.config = ConfigHelper(opts)
-        self._logged_in = False
 
         self.setWindowTitle(f'Moodle-DL v{__version__}')
         # A screen of 1920 x 1080 at 200 % has room for 960 x 540.
@@ -52,22 +54,34 @@ class MainWindow(QMainWindow):
         if geometry is not None:
             self.restoreGeometry(geometry)
 
-        self._setup_ui()
+        # Everything that belongs to the open folder. DesktopWindow has pages for the time without a folder.
+        self._view_of_folder: QWidget | None = None
+        self._views = QStackedWidget()
+        self.setCentralWidget(self._views)
         QApplication.instance().focusChanged.connect(self._show_focused_widget)
+        if opts.path is not None:
+            self._show_folder(opts)
+
+    def _show_folder(self, opts) -> None:
+        "All pages are new, so nothing of the last folder stays."
+        self._leave_folder()
+        self.opts = opts
+        self.config = ConfigHelper(opts)
+        self._logged_in = False
+        self._setup_ui()
         self._try_auto_login()
 
     def _setup_ui(self) -> None:
-        central = QWidget()
-        self.setCentralWidget(central)
-        layout = QHBoxLayout(central)
+        self._view_of_folder = QWidget()
+        layout = QHBoxLayout(self._view_of_folder)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self.stack = QStackedWidget()
 
-        self.login_page = LoginPage(self.config, self.opts)
+        self.login_page = LoginPage(self.config, self.opts, self.can_switch_folder)
         self.config_page = ConfigPage(self.config, self.opts)
         self.download_page = DownloadPage(self.config, self.opts)
-        self.settings_page = SettingsPage(self.config, self.opts)
+        self.settings_page = SettingsPage(self.config, self.opts, self.can_switch_folder)
         self.notifications_page = NotificationsPage(self.config, self.opts)
 
         # In the order of PAGE_LOGIN and the other indexes
@@ -111,6 +125,9 @@ class MainWindow(QMainWindow):
         self.navigation.add_entry(self.act_logout, 'log-out')
         layout.addWidget(self.navigation)
         layout.addWidget(self.stack, 1)
+        self._views.addWidget(self._view_of_folder)
+        self._views.setCurrentWidget(self._view_of_folder)
+        self._fit_navigation()
         self._set_logged_in(False)
 
         # Wire signals
@@ -121,6 +138,10 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        if self._view_of_folder is not None:
+            self._fit_navigation()
+
+    def _fit_navigation(self) -> None:
         are_names_shown = self.width() > _LETTERS_WITH_NAMES * self.fontMetrics().averageCharWidth()
         self.navigation.show_names(are_names_shown, self.width())
 
@@ -194,9 +215,15 @@ class MainWindow(QMainWindow):
     def _set_logged_in(self, is_logged_in: bool) -> None:
         "Without a login there is only the login page."
         self._logged_in = is_logged_in
-        for action in (*self._page_actions.values(), self.act_missing_files, self.act_old_files, self.act_logout):
-            action.setEnabled(is_logged_in)
         self.navigation.setVisible(is_logged_in)
+        self._enable_actions()
+
+    def _enable_actions(self) -> None:
+        for action in self.actions():
+            action.setEnabled(self._are_actions_usable())
+
+    def _are_actions_usable(self) -> bool:
+        return self._logged_in
 
     def _navigate(self, page_index: int) -> None:
         self.stack.setCurrentIndex(page_index)
@@ -268,12 +295,30 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Save geometry, stop downloads, and clean up WebEngine on close."""
+        self.closing.emit()
         self._settings.setValue('window/geometry', self.saveGeometry())
+        if self._view_of_folder is not None:
+            self._stop_work()
+        # Only at the end of the program: a silent worker does not tell that it has ended, and is never deleted.
+        AsyncWorker.silence_running()
+        super().closeEvent(event)
+
+    def _stop_work(self) -> None:
+        "Everything ends as soon as possible, without waiting for it."
         # A download that has just ended sends its notifications in the next run.
         for slot in self.findChildren(WorkerSlot):
             slot.shut_down()
-        AsyncWorker.silence_running()
         self.download_page.stop_work()
         # Clean up SSO WebEngine resources to avoid profile/page teardown warning
         self.login_page.cleanup()
-        super().closeEvent(event)
+
+    def _leave_folder(self) -> None:
+        if self._view_of_folder is None:
+            return
+        self._stop_work()
+        for action in self.actions():
+            self.removeAction(action)
+            action.deleteLater()
+        self._views.removeWidget(self._view_of_folder)
+        self._view_of_folder.deleteLater()
+        self._view_of_folder = None

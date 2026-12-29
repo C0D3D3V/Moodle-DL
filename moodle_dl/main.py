@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import sys
+from typing import NoReturn
 
 import requests  # noqa: F401 pylint: disable=unused-import
 import sentry_sdk
@@ -458,7 +459,8 @@ def get_parser():
         help=(
             'Make all paths absolute in order to workaround the max_path limitation on Windows.'
             + ' To use relative paths on Windows you should disable the max_path limitation see:'
-            + ' https://docs.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation'
+            + ' https://docs.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation.'
+            + ' A start with a double click uses this only together with --path.'
         ),
     )
 
@@ -541,7 +543,7 @@ def post_process_opts(opts: MoodleDlOpts):
     if opts.log_file_path is None:
         opts.log_file_path = opts.path
 
-    if opts.max_path_length_workaround:
+    if opts.max_path_length_workaround and opts.path is not None:
         opts.path = PT.win_max_path_length_workaround(opts.path)
 
     use_command_line_run_options(opts)
@@ -549,7 +551,15 @@ def post_process_opts(opts: MoodleDlOpts):
 
 
 # --- called at the program invocation: -------------------------------------
-def main(args=None):
+def start_window_program():
+    """
+    For the program of a package that a double click starts. Without --path the window asks once for its folder and
+    remembers it. Everything else is the same as `moodle-dl --gui`.
+    """
+    main(['--gui', *sys.argv[1:]], asks_for_folder=True)
+
+
+def main(args=None, asks_for_folder: bool = False):
     replace_missing_output()
     if CHECK_BROWSER_OPTION in (sys.argv[1:] if args is None else args):
         from moodle_dl.gui.browser_check import run_browser_check
@@ -558,7 +568,7 @@ def main(args=None):
     ignore_programs_in_current_folder()
     is_gui = '--gui' in (sys.argv[1:] if args is None else args)
     try:
-        _run_program(args)
+        _run_program(args, asks_for_folder)
     except SystemExit as exit_request:
         if isinstance(exit_request.__cause__, _UsageError) and is_output_lost(is_gui):
             usage_error = str(exit_request.__cause__)
@@ -593,14 +603,20 @@ def _show_failed_start(reason: str) -> None:
             ctypes.windll.user32.MessageBoxW(None, reason, 'Moodle-DL could not start', error_icon)
 
 
-def _run_program(args=None):
+def _run_program(args, asks_for_folder: bool):
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     just_fix_windows_console()
-    opts = post_process_opts(MoodleDlOpts(**vars(get_parser().parse_args(args))))
-    if is_output_lost(opts.gui):
+    parser = get_parser()
+    if asks_for_folder:
+        parser.set_defaults(path=None)
+    opts = post_process_opts(MoodleDlOpts(**vars(parser.parse_args(args))))
+    # The folder of the user can be missing, new or switched later, so its log never lies there.
+    if is_output_lost(opts.gui) or opts.path is None:
         log_to_file_instead(opts)
     setup_logger(opts)
+    if opts.path is None:
+        _open_window(opts)
 
     config = ConfigHelper(opts)
     config_error = None
@@ -615,18 +631,7 @@ def _run_program(args=None):
     if opts.gui:
         if config_error is not None and config.is_present():
             logging.error('Error: %s', config_error)
-
-        try:
-            from moodle_dl.gui import gui_main
-
-            gui_main(opts)
-        except ImportError as err:
-            is_pyside_missing = isinstance(err, ModuleNotFoundError) and (err.name or '').startswith('PySide6')
-            if is_packaged() or not is_pyside_missing:
-                raise
-            logging.error('PySide6 is required for the GUI. Install it with: pip install moodle-dl[gui]')
-            sys.exit(1)
-        sys.exit(0)
+        _open_window(opts)
 
     if opts.init:
         init_config(config, opts)
@@ -650,3 +655,17 @@ def _run_program(args=None):
         logging.debug('Exception-Handling completed. Exiting...')
 
         sys.exit(1)
+
+
+def _open_window(opts: MoodleDlOpts) -> NoReturn:
+    try:
+        from moodle_dl.gui import gui_main
+
+        gui_main(opts)
+    except ImportError as err:
+        is_pyside_missing = isinstance(err, ModuleNotFoundError) and (err.name or '').startswith('PySide6')
+        if is_packaged() or not is_pyside_missing:
+            raise
+        logging.error('PySide6 is required for the GUI. Install it with: pip install moodle-dl[gui]')
+        sys.exit(1)
+    sys.exit(0)

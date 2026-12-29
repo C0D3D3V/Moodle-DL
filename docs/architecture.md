@@ -69,8 +69,9 @@ moodle_dl/
                               and public_settings.py reads what it offers), each way to log in and the logout (login.py,
                               and web_login.py for a login in a browser), courses and sections (courses.py), a sync
                               (sync.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
-                              skipping files of a scan (skipping.py), missing files and outdated copies (archive.py), and
-                              the errors of Moodle that a front end tells apart (errors.py)
+                              skipping files of a scan (skipping.py), missing files and outdated copies (archive.py), the
+                              errors of Moodle that a front end tells apart (errors.py), and what a folder is that the
+                              user chooses in the window (folder_choice.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
   gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n
@@ -155,6 +156,18 @@ scan, and refuses an outdated plan (`OutdatedPlanError`), so that no file arrive
 - Locks reach only as far as the drive passes them on. A container in Docker Desktop and the system around it, or WSL and Windows,
   do not always see the locks of each other. Containers on the same Linux system do.
 - An older version of Moodle-DL refuses to run beside a newer one, but not the other way round, because it only creates the file.
+
+**Start with a double click.** The program of a package for the double click calls `start_window_program()` in `main.py`. Without `--path` its options
+have no folder (`opts.path` is None). Only then `gui/desktop_window.py` takes the place of the `MainWindow`: it asks once for the folder, remembers it
+in the settings of the GUI (`gui/folder_memory.py`, not in `config.json`) and can switch to another one. With `--path`, and for `moodle-dl --gui`, nothing is
+asked or remembered. The log of such a start lies in the log folder of the user, because the course folder can be missing or switched. `MainWindow` builds
+all pages anew for each folder, so nothing of the last one can stay.
+
+**One window for each folder** (`gui/one_window.py`). Each window locks a file with the hash of the course folder as its name, on Linux in the
+runtime folder of the session, elsewhere in the data folder of the user. It listens on a `QLocalServer` with the same name as soon as it can come to the front and handles events. A second
+double click finds the lock taken, calls the open window to the front and ends. If nobody listens yet, the window still starts, and the second start waits up to a
+minute. An open window that switches its folder waits only 5 seconds, because it does not react meanwhile. A window that can not listen gives its lock back. A window that listens but does not answer within 5 seconds hangs. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
+about work in the folder, so an open window never holds up cron. A start from the terminal always opens its own window.
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
@@ -283,8 +296,9 @@ a front end can not forget to ask. Every way to log in ends in `save_login()`, w
 then saves address, token, user and version in one write. A run asks for user and version again, and the saved ones only
 help if exactly this function of the Moodle fails.
 
-A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle, with and without `www.`
-(`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. If nobody knows whose the old login was, it counts as another
+A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle
+(`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. At the same name with or without `www.` only the cookies that
+Moodle itself sets go, because another website can be there. If nobody knows whose the old login was, it counts as another
 account. The order is: cookies, config, cookies once more. A run in another thread or program writes its cookies first and
 then looks at the config on the disk. If its login is no longer there, it removes them. So whoever is last finds them, and
 nobody has to wait. If the cookies can not be removed, the config stays as it was. If only the second removal fails, the log

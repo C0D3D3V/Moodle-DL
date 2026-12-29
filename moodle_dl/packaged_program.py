@@ -22,6 +22,15 @@ def included_tools_folder() -> str | None:
     return os.path.join(sys._MEIPASS, 'tools') if is_packaged() else None
 
 
+def folder_of_program() -> str | None:
+    "What an update or the removal of the package deletes. None outside of a package."
+    if not is_packaged():
+        return None
+    folder = os.path.dirname(sys.executable)
+    app, is_app, _inside = folder.partition('.app/Contents/')
+    return f'{app}.app' if is_app else folder
+
+
 def path_of_program() -> str:
     "The file that starts Moodle-DL. It stays valid after this run, for example for cron."
     if not is_packaged():

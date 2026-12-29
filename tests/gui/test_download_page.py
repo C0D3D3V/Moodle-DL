@@ -12,7 +12,6 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from werkzeug import Response  # noqa: E402
 
 from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
@@ -28,7 +27,7 @@ from moodle_dl.moodle.mods.forum import DISCUSSIONS_PER_PAGE  # noqa: E402
 from moodle_dl.types import Course, DownloadStatus, File, TaskState, TaskStatus  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_forum import Forum  # noqa: E402
-from tests.fake_moodle import TOKEN, FakeMoodle, file_error, resource_module, section  # noqa: E402
+from tests.fake_moodle import TOKEN, file_error, resource_module, section  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -115,30 +114,6 @@ def test_skipping_all_files_for_this_time_leaves_only_a_new_scan(page, qtbot):
 
     assert page.panel.headline.text() == 'Nothing to download'
     assert usable_buttons(page) == {'Scan again'}
-
-
-@pytest.fixture
-def stalled_files(fake_moodle, monkeypatch):
-    "Names of files that Moodle starts to send, but does not finish before the test ends."
-    names = set()
-    may_end = threading.Event()
-    send_file = FakeMoodle._handle_file
-
-    def send(site, request):
-        if request.path.rpartition('/')[2] not in names:
-            return send_file(site, request)
-
-        def chunks():
-            for _ in range(int(20 * WAIT_MS / 1000)):
-                yield b'x' * 70_000
-                if may_end.wait(0.05):
-                    return
-
-        return Response(chunks(), content_type='application/pdf', headers={'Content-Length': str(10**9)})
-
-    monkeypatch.setattr(FakeMoodle, '_handle_file', send)
-    yield names
-    may_end.set()
 
 
 @pytest.fixture

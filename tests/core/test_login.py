@@ -245,13 +245,17 @@ def test_another_spelling_of_the_address_is_the_same_account(session, fake_moodl
     assert cookies.read_text(encoding='utf-8') == content
 
 
-def test_a_logout_after_a_login_with_another_spelling_removes_the_cookies_of_both(session, cookies):
-    session.config.save_login(parse_address('https://uni.example/'), TOKEN, None, 7, VERSION)
-    cookies.write_text(HEADER + cookie('www.uni.example') + cookie('uni.example') + OTHER_COOKIES, encoding='utf-8')
+@pytest.mark.parametrize(('saved', 'other'), [('uni.example', 'www.uni.example'), ('www.uni.example', 'uni.example')])
+def test_at_the_other_spelling_only_the_cookies_of_moodle_go(session, cookies, saved, other):
+    session.config.save_login(parse_address(f'https://{saved}/'), TOKEN, None, 7, VERSION)
+    remembered_name = cookie(other).replace('MoodleSession', 'MOODLEID1_')
+    of_the_website = cookie(other).replace('MoodleSession', 'login')
+    content = HEADER + cookie(saved) + cookie(other) + remembered_name + OTHER_COOKIES + of_the_website
+    cookies.write_text(content, encoding='utf-8')
 
     log_out(session)
 
-    assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
+    assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES + of_the_website
 
 
 def test_a_damaged_saved_port_does_not_stop_a_login(session, workdir, fake_moodle):

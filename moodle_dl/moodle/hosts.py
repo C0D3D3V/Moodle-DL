@@ -53,3 +53,17 @@ def is_same_account(one: MoodleURL, user_id: Any, other: MoodleURL, other_user_i
 
 def _name_of(moodle_url: MoodleURL) -> tuple[str, int | None, str]:
     return ascii_host(moodle_url).removeprefix('www.'), port_of(moodle_url), moodle_url.path
+
+
+def with_or_without_www(site: MoodleURL) -> MoodleURL | None:
+    "None if the host is a number or a name of the local network"
+    host = ascii_host(site)
+    if ':' in host or '.' not in host or host.replace('.', '').isdigit():
+        return None
+    domain = without_password(site.domain)
+    other = domain[4:] if domain.lower().startswith('www.') else f'www.{domain}'
+    return MoodleURL(site.use_http, other, site.path)
+
+
+def without_password(domain: str) -> str:
+    return domain.rpartition('@')[2]

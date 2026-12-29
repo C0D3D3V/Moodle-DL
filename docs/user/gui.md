@@ -4,16 +4,17 @@ This page leads you through the program in the order of a first use. You do not 
 and every button.
 
 1. [Install and start](#install-and-start)
-2. [Log in](#log-in)
-3. [Choose your courses](#choose-your-courses)
-4. [Choose what to download](#choose-what-to-download)
-5. [Scan and download](#scan-and-download)
-6. [Leave files out](#leave-files-out)
-7. [Clean up](#clean-up)
-8. [Settings](#settings)
-9. [Notifications](#notifications)
-10. [Keyboard, dark mode and large fonts](#keyboard-dark-mode-and-large-fonts)
-11. [What is not there](#what-is-not-there)
+2. [Your folder](#your-folder)
+3. [Log in](#log-in)
+4. [Choose your courses](#choose-your-courses)
+5. [Choose what to download](#choose-what-to-download)
+6. [Scan and download](#scan-and-download)
+7. [Leave files out](#leave-files-out)
+8. [Clean up](#clean-up)
+9. [Settings](#settings)
+10. [Notifications](#notifications)
+11. [Keyboard, dark mode and large fonts](#keyboard-dark-mode-and-large-fonts)
+12. [What is not there](#what-is-not-there)
 
 All courses, files and names in the pictures are invented.
 
@@ -24,9 +25,39 @@ All courses, files and names in the pictures are invented.
 3. Create a folder for your course files, for example `Moodle` in your home folder.
 4. Start the program with this folder: `moodle-dl --path ~/Moodle --gui`. In PowerShell on Windows, write
    `moodle-dl --path "$HOME\Moodle" --gui`. Without `--path`, Moodle-DL uses the folder in which the terminal is open.
+   If a Linux system without a desktop reports that `libgssapi_krb5.so.2` is missing, install its package, on Ubuntu `libgssapi-krb5-2`.
 
-Use the same folder every time. It holds your files and also `config.json` with your login and your settings. Do not share `config.json`: with it,
-others can get into your Moodle account.
+Use the same folder every time.
+
+## Your folder
+
+Moodle-DL keeps everything in one folder: your files, your settings and your login. Do not share this folder with anyone: with the file `config.json`
+in it, others can get into your Moodle account.
+
+If you start Moodle-DL with a double click, it asks once: **Where should your course files go?** A folder is already filled in, `Moodle-DL` in your home folder.
+Press **Continue**, or choose another one with **Other folder...**. Below the path you read what will happen with the folder.
+
+- **You have used Moodle-DL before:** choose your folder from then. Nothing is downloaded twice, and you do not have to log in again.
+- **The folder has other files:** Moodle-DL creates its own folder `Moodle-DL` in it, so that your files do not get mixed up.
+- **The folder is synced with a cloud,** for example OneDrive: better choose one that is only on your computer. Otherwise your login lies in the cloud too, and the syncing can
+  disturb Moodle-DL. If you want only the course files in the cloud, choose a folder there as **Downloads** in the [settings](#settings). Your login stays on your computer.
+
+From then on this folder opens at every start. If you double click once more while Moodle-DL is open, you see the open window again.
+
+### A second account, or another folder
+
+Each folder has its own login, courses and files, so a second account needs a second folder. Press **Switch folder...**, in the settings under **Folders** or at the end of
+the login page. The files in the first folder stay where they are. You can switch back at any time: the page lists the folders you have used.
+
+If you start with `--path`, or with `moodle-dl --gui` in a terminal, that folder counts. Then the program does not ask, and there is no **Switch folder...**.
+
+### Your folder is not there
+
+Moodle-DL says so if it can not find your folder at the start. It has deleted nothing.
+
+- **It is on a USB drive or an external disk:** connect it and press **Try again**.
+- **You have moved or renamed it:** undo that for now, because Moodle-DL finds your files only in the old place.
+- **You do not know where your files are:** the page names the folder you used last. While the program is open, you find it in the settings under **Folders**.
 
 ## Log in
 
@@ -101,14 +132,14 @@ The second tab of the page **Courses** is **What to download**. It applies to al
 
 The files, folders and text pages that your teachers put into a course are always downloaded. Here you choose what you want in addition. At the beginning nothing is ticked.
 **Descriptions** and **Forums** are a good start. **Linked files** can be large, because videos on other websites belong to it too
-([more about linked files](linked-files.md)). Do not forget to press **Save**.
+([more about linked files](linked-files.md)). If the page says that ffmpeg is missing, [install it](ffmpeg.md) for videos in full quality. Do not forget to press **Save**.
 
 ### What "Teachers see a view" means
 
 Moodle keeps a log of who opened what. Teachers can read it. Moodle-DL downloads almost everything without a trace in this log. For some things that is not
 possible. They stand in the coloured box with an eye, further down on the same tab.
 
-<img src="https://github.com/user-attachments/assets/86b96925-82d9-4941-862b-e8b4d5cc6f2e" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages you have not reached yet, and videos of external tools.">
+<img src="https://github.com/user-attachments/assets/86b96925-82d9-4941-862b-e8b4d5cc6f2e" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages not reached yet, and videos of external tools.">
 
 An **i** in a circle behind an option opens a longer explanation below it. Press it once more to close it.
 
@@ -226,7 +257,7 @@ Tick the ones you do not need any more and press **Delete**. Moodle-DL asks once
 Most students need only the first three groups.
 
 - **Language:** English, German, or the language of your system. The program changes after a restart, notifications at once.
-- **Folders:** where your files are saved, and where Moodle-DL remembers what it has downloaded. Files that you already have do not move with a change
+- **Folders:** the [folder of Moodle-DL](#your-folder) if you start with a double click, where your files are saved, and where Moodle-DL remembers what it has downloaded. Files that you already have do not move with a change
   ([more about the folders](download-folder.md)). **Only simple characters in file names** helps if a program or a device can not read umlauts.
 - **File filters:** leave out file types, for example `exe, iso`, or files above a size.
 - **Websites:** for linked files. You can allow only some websites, or forbid some.
@@ -281,7 +312,7 @@ You can do everything without a mouse. On a Mac, press Cmd in place of Ctrl, and
 | Ctrl+D | start the download, on the page **Download** |
 | Ctrl+S | save, on the pages **Courses**, **Settings** and **Notifications** |
 | Alt+1, Alt+2, Alt+3, Alt+4 | open **Download**, **Courses**, **Settings**, **Notifications** |
-| Escape | close a window without doing anything, or leave the login in a browser |
+| Escape | close a window without doing anything, go back from **Switch folder...**, or leave the login in a browser |
 
 In the list of found files, Shift+Tab leads from the list to **Skip this time** and **Always skip**.
 

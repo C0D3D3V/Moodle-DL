@@ -15,10 +15,11 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import tell
-from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM, set_kind
+from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_SMALL, WIDEST_FORM, set_kind
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.course_row import CourseRow
 from moodle_dl.gui.widgets.empty_state import EmptyState
+from moodle_dl.gui.widgets.ffmpeg_hint import FfmpegHint
 from moodle_dl.gui.widgets.forms import (
     ChoiceGroup,
     LabelWithInfo,
@@ -193,6 +194,9 @@ class ConfigPage(QWidget):
             (self.opt_workshops, self.tr('Submissions and assessments.')),
         ]
 
+        self.ffmpeg_hint = FfmpegHint(self.config)
+        self.ffmpeg_hint.forget_btn.clicked.connect(self._on_forget_ffmpeg_location)
+
         self.options_scroll = PageScroll()
         self.options_scroll.setObjectName('download_options')
         self.options_scroll.widget().setMaximumWidth(WIDEST_FORM)
@@ -200,11 +204,30 @@ class ConfigPage(QWidget):
         content.addWidget(text_label(self.tr('This applies to all courses.'), 'help'))
         sections = [Section(self.tr('Course material')), Section(self.tr('Activities'))]
         for section, options in zip(sections, (material, activities), strict=True):
-            section.content.addWidget(Columns([option(checkbox, text) for checkbox, text in options]))
+            layouts = {checkbox: option(checkbox, text) for checkbox, text in options}
+            if self.opt_linked_files in layouts:
+                layouts[self.opt_linked_files].addSpacing(SPACE_SMALL)
+                layouts[self.opt_linked_files].addWidget(self.ffmpeg_hint)
+            section.content.addWidget(Columns(list(layouts.values())))
         add_sections(content, *sections, self._build_view_logging_options())
         content.addStretch()
         layout.addWidget(self.options_scroll)
+        for checkbox in self._options_with_videos():
+            # Not toggled(): the page also sets the ticks when it opens, and then nothing is read out loud.
+            checkbox.clicked.connect(self._show_ffmpeg_hint)
         return tab
+
+    def _options_with_videos(self) -> list[QCheckBox]:
+        return [self.opt_linked_files, *self.opt_view_logging_mods.values()]
+
+    def _show_ffmpeg_hint(self, is_announced: bool) -> None:
+        if any(checkbox.isChecked() for checkbox in self._options_with_videos()):
+            self.ffmpeg_hint.show_problem(is_announced)
+        else:
+            self.ffmpeg_hint.clear()
+
+    def _on_forget_ffmpeg_location(self) -> None:
+        (self.ffmpeg_hint.forget_location() or self.opt_linked_files).setFocus()
 
     def _build_view_logging_options(self) -> Section:
         section = Section(
@@ -219,7 +242,7 @@ class ConfigPage(QWidget):
         section.content.addWidget(text_label(self.tr('Logged again only after the activity changed'), 'label'))
         self.opt_submissions = _option('download_submissions', self.tr('Submissions'))
         self.opt_lessons = _option('download_lessons', self.tr('Lessons'))
-        self.opt_all_lesson_pages = _option('download_all_lesson_pages', self.tr('Also pages you have not reached yet'))
+        self.opt_all_lesson_pages = _option('download_all_lesson_pages', self.tr('Also pages not reached yet'))
         self.opt_all_lesson_pages.setEnabled(False)
         self.opt_lessons.toggled.connect(self.opt_all_lesson_pages.setEnabled)
         all_pages = option(
@@ -249,13 +272,16 @@ class ConfigPage(QWidget):
             )
         )
         self.opt_view_logging_mods = {
-            'lti': QCheckBox(self.tr('Videos of external tools (LTI, Opencast)')),
+            'lti': QCheckBox(self.tr('Videos of external tools')),
             'kalvidres': QCheckBox(self.tr('Kaltura videos')),
             'helixmedia': QCheckBox(self.tr('Helix Media videos')),
         }
         for mod, checkbox in self.opt_view_logging_mods.items():
             checkbox.setObjectName(view_logging_option(mod))
-            section.content.addWidget(checkbox)
+            if mod == 'lti':
+                section.content.addLayout(option(checkbox, self.tr('For example Opencast (LTI).')))
+            else:
+                section.content.addWidget(checkbox)
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""
@@ -267,6 +293,7 @@ class ConfigPage(QWidget):
         self.save_bar.message.clear()
         close_explanations(self)
         self._load_current_options()
+        self._show_ffmpeg_hint(is_announced=False)
         if not self._courses_loaded:
             self._on_fetch_courses()
 

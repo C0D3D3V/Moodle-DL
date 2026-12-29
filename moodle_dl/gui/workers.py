@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import functools
 import logging
 import threading
 import time
@@ -43,6 +44,9 @@ class AsyncWorker(QThread):
 
     # Qt aborts the process when a QThread is destroyed while it runs, so its owner must not hold the only reference.
     _running: ClassVar[set['AsyncWorker']] = set()
+    # Until Qt has deleted the object. A caught exception keeps its frames and with them the worker, so the garbage
+    # collector could otherwise destroy it in any thread, while the window thread deletes it too.
+    _not_deleted: ClassVar[dict[int, 'AsyncWorker']] = {}
 
     def __init__(self) -> None:
         super().__init__()
@@ -51,7 +55,9 @@ class AsyncWorker(QThread):
 
     def start(self) -> None:
         self._running.add(self)
-        # Otherwise the garbage collector destroys the object, perhaps in another thread, which can crash the process.
+        self._not_deleted[id(self)] = self
+        # The slot must not hold the worker itself, otherwise it would never go away.
+        self.destroyed.connect(functools.partial(self._not_deleted.pop, id(self), None))
         # Not in __init__(): Qt calls in the order of the connections, and WorkerSlot must hear of the end before.
         self.finished.connect(self.deleteLater)
         super().start()

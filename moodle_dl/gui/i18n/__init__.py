@@ -57,9 +57,13 @@ def key_text(key: str) -> str:
 def install_translators(app, language_choice: str) -> None:
     """Load and install the Qt and application translation catalogs on *app*.
 
-    Must be called after the :class:`QApplication` exists but before any widgets
-    are created, so that ``tr()`` calls during UI setup are translated.
+    Must be called after the :class:`QApplication` exists. Only widgets that are
+    created afterwards get the new language.
     """
+    for translator in _translators:
+        app.removeTranslator(translator)
+    _translators.clear()
+
     is_system = language_choice == SYSTEM_LANGUAGE
     # Numbers are written as in the region of the user, for example Austria.
     QLocale.setDefault(QLocale.system() if is_system else QLocale(language_choice))

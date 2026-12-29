@@ -7,6 +7,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtGui import QColor, QIcon, QImage  # noqa: E402
+from PySide6.QtWidgets import QMainWindow  # noqa: E402
 
 from moodle_dl.gui import app as gui_app  # noqa: E402
 from moodle_dl.gui.app_icon import DESKTOP_FILE_NAME, install_app_icon  # noqa: E402
@@ -32,13 +33,16 @@ def test_the_program_starts_with_its_icon_and_the_chosen_language(qapp, workdir,
     # A process can have only one.
     monkeypatch.setattr(gui_app, 'QApplication', lambda _arguments: qapp)
     monkeypatch.setattr(gui_app, 'install_translators', lambda _app, language: languages.append(language))
-    monkeypatch.setattr(gui_app, 'MainWindow', lambda _opts: SimpleNamespace(show=lambda: None))
+    window = QMainWindow()
+    window.closing = SimpleNamespace(connect=lambda _slot: None)
+    monkeypatch.setattr(gui_app, 'MainWindow', lambda _opts: window)
     qapp.setWindowIcon(QIcon())
 
     gui_app.create_app(make_opts(workdir))
 
     assert not qapp.windowIcon().isNull()
     assert languages == ['de']
+    window.close()
 
 
 def test_the_pictures_are_made_from_the_drawings(qapp):

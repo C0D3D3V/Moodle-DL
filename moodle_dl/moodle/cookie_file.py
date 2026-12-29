@@ -2,15 +2,20 @@
 
 from pathlib import Path
 
-from moodle_dl.moodle.hosts import ascii_host
+from moodle_dl.moodle.hosts import ascii_host, with_or_without_www
 from moodle_dl.private_file import replace_private_file
 from moodle_dl.types import MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
 
+_NAMES_OF_MOODLE = ('MoodleSession', 'MOODLEID')
+
 
 def remove_cookies_of(moodle_url: MoodleURL, misc_files_path: str) -> None:
-    "Removes every cookie that a browser would send to a page of this Moodle, with and without `www.`"
+    """
+    Removes every cookie that a browser would send to a page of this Moodle. At the same name with or without
+    `www.`, where another website can be, only the cookies that Moodle itself sets.
+    """
     path = Path(PT.get_cookies_path(misc_files_path))
     if not path.is_file():
         return
@@ -26,6 +31,11 @@ def _is_cookie_for(moodle_url: MoodleURL, line: str) -> bool:
     fields = line.rstrip('\r\n').removeprefix(MoodleDLCookieJar.HTTPONLY_PREFIX).split('\t')
     if len(fields) != MoodleDLCookieJar.ENTRY_LEN:
         return False
+    other_spelling = with_or_without_www(moodle_url) if fields[5].startswith(_NAMES_OF_MOODLE) else None
+    return _is_sent_to(moodle_url, fields) or (other_spelling is not None and _is_sent_to(other_spelling, fields))
+
+
+def _is_sent_to(moodle_url: MoodleURL, fields: list[str]) -> bool:
     domain, includes_subdomains, path, is_secure = (field.strip() for field in fields[:4])
     if is_secure.upper() == 'TRUE' and moodle_url.use_http:
         return False
@@ -33,10 +43,10 @@ def _is_cookie_for(moodle_url: MoodleURL, line: str) -> bool:
 
 
 def _fits_host(moodle_url: MoodleURL, domain: str, includes_subdomains: bool) -> bool:
-    host = ascii_host(moodle_url).removeprefix('www.')
+    host = ascii_host(moodle_url)
     if not host:
         return False
-    names = {f'[{host}]', host} if ':' in host else {host, f'www.{host}'}
+    names = {f'[{host}]', host} if ':' in host else {host}
     # Python writes a host without a dot in this way.
     names |= {f'{name}.local' for name in names if '.' not in name}
     domain = domain.lstrip('.').lower()

@@ -440,19 +440,22 @@ def test_after_a_failed_login_the_field_the_button_and_the_reason_are_in_sight(
 
 
 @pytest.mark.parametrize('font', ['normal font', 'large font'])
-def test_german_texts_are_not_cut_off_at_800_x_600(request, german, font, qtbot):
+@pytest.mark.parametrize(('language', 'name_of_the_courses'), [('german', 'Kurse'), ('english', 'Courses')])
+def test_texts_are_not_cut_off_at_800_x_600(request, language, name_of_the_courses, font, qtbot):
+    if language == 'german':
+        request.getfixturevalue('german')
     if font == 'large font':
         request.getfixturevalue('large_font')
     main_window = request.getfixturevalue('window_with_courses')
     problems = {}
     for name in open_every_page(main_window, qtbot):
         let_qt_finish()
-        shot(main_window, f'{name}-german-{font.replace(" ", "-")}')
+        shot(main_window, f'{name}-{language}-{font.replace(" ", "-")}')
         found = cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
         if found:
             problems[name] = found
 
-    assert main_window.act_config.text() == 'Kurse'
+    assert main_window.act_config.text() == name_of_the_courses
     assert problems == {}
 
 

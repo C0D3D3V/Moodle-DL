@@ -1,6 +1,7 @@
 """The way of a student through the program, with a picture of each state. Import it after the environment is ready."""
 
 import contextlib
+import dataclasses
 import io
 import unittest.mock
 from collections.abc import Callable, Iterator
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
 from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
+from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.public_settings import TypeOfLogin
 from moodle_dl.core.run_lock import RunLockedError, run_lock
@@ -20,14 +22,18 @@ from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, 
 from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_lock import LeftoverFile
-from moodle_dl.gui import gui_settings
+from moodle_dl.gui import desktop_window, gui_settings
 from moodle_dl.gui.browser_check import BrowserFault
+from moodle_dl.gui.desktop_window import DesktopWindow, tell_that_no_window_answers
 from moodle_dl.gui.dialogs import go_on_anyway
+from moodle_dl.gui.folder_memory import FolderMemory
 from moodle_dl.gui.i18n import install_translators, size_text
 from moodle_dl.gui.main_window import MainWindow
-from moodle_dl.gui.pages import login_in_built_in_browser
+from moodle_dl.gui.one_window import Window, WindowOfAFolder
+from moodle_dl.gui.pages import download_page, folder_page, login_in_built_in_browser
 from moodle_dl.gui.pages.download_page import Phase
 from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
+from moodle_dl.gui.widgets import ffmpeg_hint
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.sqlite_transaction import transaction
@@ -99,6 +105,9 @@ def _demo(
     workdir = home / 'Moodle'
     workdir.mkdir()
     windows = []
+    # The pictures shall not depend on the programs of this computer.
+    for module in (ffmpeg_hint, download_page):
+        module.is_ffmpeg_missing = lambda _options: False
     with demo_site.running_demo_site(language) as site:
 
         def first_use_with(camera: Camera) -> _FirstUse:
@@ -154,6 +163,7 @@ class _FirstUse:
         self.fail_to_log_out()
         self.fail_to_delete_old_cookies()
         self.look_at_unreadable_settings()
+        self.start_with_a_double_click()
 
     def log_in(self) -> None:
         login = self.window.login_page
@@ -273,6 +283,8 @@ class _FirstUse:
             page.options_scroll.verticalScrollBar().setValue(top_of_section)
 
         self.camera.take(self.window, 'seen-by-teachers', scroll_to_the_section)
+        if self.camera.wants('ffmpeg-missing'):
+            self.look_at_the_hint_about_ffmpeg()
         if self.camera.wants('explanation'):
             info = page.findChild(InfoButton, 'info_download_all_lesson_pages')
             info.click()
@@ -280,6 +292,21 @@ class _FirstUse:
             info.click()
         page.save_btn.click()
         self.camera.take(self.window, 'options-saved', lambda: page.options_scroll.verticalScrollBar().setValue(0))
+
+    def look_at_the_hint_about_ffmpeg(self) -> None:
+        page = self.window.config_page
+
+        def scroll_to_the_hint() -> None:
+            top_of_the_option = page.opt_linked_files.mapTo(page.options_scroll.widget(), QPoint(0, 0)).y()
+            page.options_scroll.verticalScrollBar().setValue(top_of_the_option)
+
+        with unittest.mock.patch.object(ffmpeg_hint, 'is_ffmpeg_missing', return_value=True):
+            page._show_ffmpeg_hint(is_announced=False)
+            self.camera.take(self.window, 'ffmpeg-missing', scroll_to_the_hint)
+        with unittest.mock.patch.object(ffmpeg_hint, 'find_wrong_ffmpeg_location', return_value='/opt/ffmpeg/bin'):
+            page._show_ffmpeg_hint(is_announced=False)
+            self.camera.take(self.window, 'ffmpeg-wrong-place', scroll_to_the_hint)
+        page._show_ffmpeg_hint(is_announced=False)
 
     def _wait_for_found_files(self, number: int) -> None:
         model = self.page._preview_model
@@ -311,6 +338,13 @@ class _FirstUse:
         self._wait_for_the_end_of_the_run()
         if self.camera.wants('downloaded'):
             self.camera.take(self.window, 'downloaded')
+            with (
+                unittest.mock.patch.object(download_page, 'is_ffmpeg_missing', return_value=True),
+                unittest.mock.patch.object(self.page._task_model, 'has_videos_of_other_websites', return_value=True),
+            ):
+                self.page._on_notify_done()
+                self.camera.take(self.window, 'downloaded-without-ffmpeg')
+            self.page._on_notify_done()
             self._scan_again(0)
             self.camera.take(self.window, 'no-new-files')
 
@@ -560,3 +594,71 @@ class _FirstUse:
         windows = []
         self.camera.take_dialog(lambda: windows.append(MainWindow(make_opts(folder))), 'unreadable-settings')
         windows[0].close()
+
+    def start_with_a_double_click(self) -> None:
+        "The same folder and its files, opened by the program of a package."
+        if not self.camera.wants('folder-first-start'):
+            return
+        archive = Path(self.opts.path)
+        home = archive.parent
+        with self._double_click() as window:
+            page = window._folder_page
+            self.camera.take(window, 'folder-first-start')
+            page.show_error(PermissionError(13, 'Permission denied', str(home / 'Moodle-DL')))
+            self.camera.take(window, 'folder-refused')
+            cloud = home / 'Nextcloud' / 'Uni'
+            cloud.mkdir(parents=True)
+            (cloud / 'thesis.odt').touch()
+            page.choose(cloud)
+            self.camera.take(window, 'folder-of-a-cloud')
+            page.choose(archive)
+            self.camera.take(window, 'folder-in-use')
+
+        FolderMemory().remember(home / 'Moodle-DL', is_in_use=True)
+        with self._double_click() as window:
+            self.camera.take(window, 'folder-gone')
+            with unittest.mock.patch.object(folder_page.QFileDialog, 'getExistingDirectory', return_value=str(cloud)):
+                (cloud / 'thesis.odt').unlink()
+                window._folder_page.other_btn.click()
+            self.camera.take(window, 'folder-begin-anew')
+        write_protected = unittest.mock.patch.object(
+            desktop_window, 'look_at_last_folder', return_value=FolderState.WRITE_PROTECTED
+        )
+        with write_protected, self._double_click() as window:
+            self.camera.take(window, 'folder-write-protected')
+
+        FolderMemory().remember(cloud, is_in_use=False)
+        long_folder = (
+            home / 'Studium' / 'Einfuehrung_in_die_Programmierung_und_Softwaretechnik' / 'Wintersemester' / 'Moodle-DL'
+        )
+        long_folder.mkdir(parents=True)
+        FolderMemory().remember(long_folder, is_in_use=False)
+        FolderMemory().remember(archive, is_in_use=True)
+        with self._double_click() as window:
+            window.act_settings.trigger()
+            self.camera.take(window, 'settings-of-a-double-click')
+            window.settings_page.switch_folder_btn.click()
+            self.camera.take(window, 'switch-folder')
+            window._folder_page.used_folder_btns[1].click()
+            with unittest.mock.patch.object(type(window.download_page), 'is_downloading', True):
+                self.camera.take_dialog(window._folder_page.continue_btn.click, 'switch-while-downloading')
+            window._folder_page.show_open_elsewhere()
+            self.camera.take(window, 'folder-open-elsewhere')
+            window._folder_page.continue_btn.click()
+            login = window.login_page._form.verticalScrollBar()
+            self.camera.take(window, 'login-of-a-double-click', lambda: login.setValue(login.maximum()))
+            self.camera.take_dialog(lambda: tell_that_no_window_answers(window), 'window-does-not-answer')
+
+    @contextlib.contextmanager
+    def _double_click(self) -> Iterator[DesktopWindow]:
+        memory, place = FolderMemory(), WindowOfAFolder()
+        last = memory.last()
+        if place.take(Path(last.path) if last else None) is not Window.THIS_ONE:
+            raise RuntimeError('Another window has this folder')
+        window = DesktopWindow(dataclasses.replace(self.opts, path=None), memory, place)
+        window.closing.connect(place.leave)
+        window.show()
+        try:
+            yield window
+        finally:
+            window.close()

@@ -16,6 +16,7 @@ from moodle_dl.gui.start_error import StartErrorDialog  # noqa: E402
 from moodle_dl.version import __version__  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
 from tests.gui.helpers import let_qt_finish, shot  # noqa: E402
+from tests.gui.isolation import with_an_own_profile  # noqa: E402
 from tests.waiting import wait_until  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -45,13 +46,13 @@ def open_dialog(qtbot):
 @pytest.fixture
 def start_gui(tmp_path, monkeypatch):
     "Starts the GUI as another program, in a profile of its own. Returns the result and the text of the window."
-    for name in ('HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'LOCALAPPDATA', 'APPDATA'):
+    for name in ('HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'LOCALAPPDATA', 'APPDATA'):
         monkeypatch.setenv(name, str(tmp_path / 'profile'))
     monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
 
     def start(*args, prepare=''):
         path = tmp_path / 'window.txt'
-        prepare = WRITE_DOWN_THE_WINDOW.format(path=str(path)) + prepare
+        prepare = WRITE_DOWN_THE_WINDOW.format(path=str(path)) + with_an_own_profile(tmp_path) + prepare
         result = run_cli('--gui', *args, prepare=prepare)
         return result, path.read_text(encoding='utf-8') if path.exists() else None
 

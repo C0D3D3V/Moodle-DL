@@ -9,7 +9,7 @@ Install both programs, `ffmpeg` and `ffprobe`. These packages contain both:
 - **macOS:** `brew install ffmpeg` with [Homebrew](https://brew.sh).
 - **Windows:** `winget install Gyan.FFmpeg` in PowerShell. Then open a new PowerShell window, so that it knows the program.
 
-`moodle-dl --verbose` writes at the start which ffmpeg it has found.
+The window says under **Courses**, **What to download** if ffmpeg is missing. `moodle-dl --verbose` writes at the start which ffmpeg it has found.
 
 ## Where Moodle-DL looks
 
@@ -20,6 +20,8 @@ Install both programs, `ffmpeg` and `ffprobe`. These packages contain both:
        "ffmpeg_location": "C:\\Tools\\ffmpeg\\bin"
    }
    ```
+
+   If nothing is there any more, the window offers **Forget this place**. Your other options stay.
 
 2. The folders in the variable `PATH` of your system, where the packages above put it. The first ffmpeg wins.
    ffprobe can be in another of these folders. It is then only found if `PATH` has no relative entry, and on Linux and macOS no empty one.

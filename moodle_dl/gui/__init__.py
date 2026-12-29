@@ -19,6 +19,8 @@ def gui_main(opts):
 
     qInstallMessageHandler(_log_qt_message)
     app = create_app(opts)
+    if app is None:
+        return
     exit_status = app.exec()
     if not AsyncWorker.wait_for_running(SECONDS_FOR_WORKERS_AT_EXIT):
         logging.warning('A background task did not end in time and is stopped')

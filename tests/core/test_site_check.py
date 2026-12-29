@@ -228,9 +228,10 @@ def test_a_website_without_www_does_not_hide_the_moodle(internet, check):
     assert check('uni.example').site.url_base == 'https://www.uni.example/'
 
 
-def test_a_fault_of_the_name_with_www_is_not_the_one_of_the_typed_address(internet, refusal):
+@pytest.mark.parametrize('fault', [refused_certificate, 429, 500, 503], ids=str)
+def test_a_fault_of_the_name_with_www_is_not_the_one_of_the_typed_address(internet, refusal, fault):
     internet.hosts['https://uni.example'] = 404
-    internet.hosts['https://www.uni.example'] = refused_certificate
+    internet.hosts['https://www.uni.example'] = fault
 
     assert refusal('uni.example').kind is SiteCheckKind.NO_MOODLE
 

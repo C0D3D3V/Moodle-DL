@@ -5,9 +5,6 @@ from collections.abc import Callable
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QLabel,
     QLineEdit,
     QPushButton,
     QStackedWidget,
@@ -21,21 +18,13 @@ from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind, parse_addre
 from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
 from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.dialogs.confirm import offer_to_try_again
-from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.pages.login_in_built_in_browser import BuiltInBrowserLogin
 from moodle_dl.gui.pages.login_in_normal_browser import NormalBrowserLogin
-from moodle_dl.gui.theme import (
-    ICON_IN_A_CARD,
-    SPACE,
-    SPACE_BESIDE_A_PAGE,
-    SPACE_BESIDE_THE_LOGIN,
-    SPACE_LARGE,
-    icon_size,
-)
+from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import ChoiceCard, ChoiceGroup, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.widgets.page_scroll import PageScroll
+from moodle_dl.gui.widgets.welcome_frame import WelcomeFrame
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import (
     LoginWorker,
@@ -46,16 +35,15 @@ from moodle_dl.gui.workers import (
     explain_missing_encryption,
 )
 
-_LETTERS_WITH_WELCOME = 90
-_LETTERS_WITH_MUCH_ROOM = 125
-
 
 class LoginPage(QWidget):
     login_successful = Signal()
     login_failed = Signal(str)
+    switch_folder_wanted = Signal()
 
-    def __init__(self, config: ConfigHelper, opts) -> None:
+    def __init__(self, config: ConfigHelper, opts, can_switch_folder: bool = False) -> None:
         super().__init__()
+        self._can_switch_folder = can_switch_folder
         self.config = config
         self.opts = opts
         self._workers = WorkerSlot(self)
@@ -84,14 +72,8 @@ class LoginPage(QWidget):
         self._prefill_url()
 
     def _build_form_view(self) -> QWidget:
-        view = QWidget()
-        columns = QHBoxLayout(view)
-        columns.setContentsMargins(0, 0, 0, 0)
-        columns.setSpacing(0)
-        self._welcome = self._build_welcome()
-        columns.addWidget(self._welcome, 1)
-
-        self._form = PageScroll()
+        view = WelcomeFrame()
+        self._form = view.form
         form = self._form.content
         form.addStretch()
         form.addWidget(text_label(self.tr('Log in to Moodle'), 'headline'))
@@ -147,8 +129,9 @@ class LoginPage(QWidget):
         }
         for fields in self._fields.values():
             form.addWidget(fields)
+        if self._can_switch_folder:
+            self._add_folder(form)
         form.addStretch()
-        columns.addWidget(self._form, 2)
         return view
 
     def _build_answers(self) -> FlowRow:
@@ -166,33 +149,11 @@ class LoginPage(QWidget):
         self.url_input.textChanged.connect(self._forget_question)
         return answers
 
-    def _build_welcome(self) -> QFrame:
-        welcome = QFrame()
-        welcome.setObjectName('welcome')
-        layout = QVBoxLayout(welcome)
-        layout.setContentsMargins(SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
-        layout.setSpacing(SPACE_LARGE)
-        layout.addStretch()
-        layout.addWidget(text_label(self.tr('Your course files,\non your computer'), 'welcome title'))
-        layout.addSpacing(SPACE)
-        for icon, step, explanation in (
-            ('log-in', self.tr('Log in once'), self.tr('Your password is not saved.')),
-            ('list-checks', self.tr('Choose your courses'), self.tr('And what to download from them.')),
-            ('download', self.tr('Download'), self.tr('Later only what is new or changed.')),
-        ):
-            row = QHBoxLayout()
-            row.setSpacing(SPACE)
-            icon_label = QLabel()
-            set_label_icon(icon_label, icon, 'on_welcome', icon_size(ICON_IN_A_CARD))
-            row.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
-            texts = QVBoxLayout()
-            texts.setSpacing(0)
-            texts.addWidget(text_label(step, 'heading'))
-            texts.addWidget(text_label(explanation))
-            row.addLayout(texts, 1)
-            layout.addLayout(row)
-        layout.addStretch()
-        return welcome
+    def _add_folder(self, form: QVBoxLayout) -> None:
+        form.addWidget(text_label(self.tr('Folder: {}').format(self.opts.path), 'help'))
+        self.switch_folder_btn = button('switch_folder', self.tr('Switch folder...'), 'folder', 'flat')
+        self.switch_folder_btn.clicked.connect(self.switch_folder_wanted)
+        form.addWidget(self.switch_folder_btn, 0, Qt.AlignmentFlag.AlignLeft)
 
     def _build_password_fields(self) -> QWidget:
         fields, layout = self._new_fields()
@@ -279,14 +240,6 @@ class LoginPage(QWidget):
         for message in (self.address_status, self.normal_status, self.sso_status, self.token_status):
             message.clear()
         self.logged_out_message.show_text(self.tr('You are logged out.'))
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        # The form needs the width more than the welcome does, also with a large font.
-        letters = self.width() // self.fontMetrics().averageCharWidth()
-        self._welcome.setVisible(letters > _LETTERS_WITH_WELCOME)
-        beside = SPACE_BESIDE_THE_LOGIN if letters > _LETTERS_WITH_MUCH_ROOM else SPACE_BESIDE_A_PAGE
-        self._form.content.setContentsMargins(beside, SPACE_LARGE, beside, SPACE_LARGE)
 
     def _prefill_url(self) -> None:
         """Pre-fill Moodle URL fields from existing config."""
