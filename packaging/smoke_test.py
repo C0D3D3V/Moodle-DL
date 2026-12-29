@@ -127,9 +127,6 @@ def environment_without_other_programs(folder: Path) -> dict[str, str]:
     home, programs = folder / 'home', folder / 'no programs'
     home.mkdir()
     programs.mkdir()
-    if SYSTEM == 'linux' and (mounter := shutil.which('fusermount3')):
-        # Every desktop has it, and an AppImage needs it.
-        (programs / 'fusermount3').symlink_to(mounter)
     return {
         **{name: value for name, value in environment.items() if not name.startswith('XDG_')},
         'PATH': str(programs),

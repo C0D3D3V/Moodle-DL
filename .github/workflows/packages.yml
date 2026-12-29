@@ -64,6 +64,7 @@ jobs:
           name: ffmpeg
       - run: mkdir -p build/packages && tar --extract --file ffmpeg.tar --directory build/packages
       - run: packaging/linux/build.sh
+        id: build
       - run: packaging/linux/smoke_test.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Also a package that fails the test, so that somebody can look at it.
@@ -73,9 +74,18 @@ jobs:
           archive: false
           if-no-files-found: ignore
           retention-days: ${{ env.DAYS_THAT_A_PACKAGE_STAYS }}
+      - name: The AppImage mounts itself, as on the computer of a student
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          command -v fusermount3 || { sudo apt-get update && sudo apt-get install --yes fuse3; }
+          dist/Moodle-DL-Linux-x86_64.AppImage --version
       - name: Built-in browser with its sandbox on this Ubuntu (only for information)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         continue-on-error: true
         run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libasound2-dev libegl1 libgbm1 libgl1 libwayland-server0 \
+            libx11-xcb1 libxcb-dri3-0
           sysctl kernel.apparmor_restrict_unprivileged_userns || true
           QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 \
             dist/Moodle-DL-Linux-x86_64.AppImage --check-built-in-browser
