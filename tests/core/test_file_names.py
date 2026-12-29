@@ -244,5 +244,10 @@ def test_a_repaired_file_has_the_same_name(site, workdir, kind, restricted):
 def test_messages_after_the_option_was_switched_on_have_the_new_names_of_courses(site, workdir, kind):
     run(make_session(workdir, site, kind, False), workdir, site)
     database = make_session(workdir, site, kind, True).open_database()
+    with database._transaction() as cursor:
+        cursor.execute('UPDATE files SET notified = 0')
 
-    assert all(course.fullname.isascii() for course in database.changes_to_notify())
+    names = [course.fullname for course in database.changes_to_notify()]
+
+    assert len(names) == 3
+    assert all(name.isascii() for name in names)
