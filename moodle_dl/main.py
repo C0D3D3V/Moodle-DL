@@ -27,6 +27,7 @@ from moodle_dl.cli import (
     NotificationsWizard,
     init_config,
 )
+from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.run_lock import run_lock
@@ -633,7 +634,13 @@ def _run_program(args, asks_for_folder: bool):
         sys.exit(-1)
 
     try:
-        with run_lock(Session(opts, config)):
+        session = Session(opts, config)
+        with run_lock(session):
+            try:
+                follow_moved_folder(session)
+            except UnclearFolderError as error:
+                report_failed_run(get_all_notify_services(config), error)
+                raise
             choose_task(config, opts)
             logging.info('All done. Exiting..')
     except BaseException as base_err:  # pylint: disable=broad-except

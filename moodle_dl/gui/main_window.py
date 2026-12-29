@@ -257,6 +257,8 @@ class MainWindow(QMainWindow):
         self.login_page.show_logged_out()
 
     def _on_missing_files(self) -> None:
+        if self._asks_about_the_moved_folder():
+            return
         from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog
 
         dialog = MissingFilesDialog(self.config, self.opts, self)
@@ -266,7 +268,16 @@ class MainWindow(QMainWindow):
         if self.stack.currentIndex() == self.PAGE_DOWNLOAD:
             self.download_page.scan_if_outdated()
 
+    def _asks_about_the_moved_folder(self) -> bool:
+        "Until the user has decided, the paths can lead to files of the other folder."
+        if self.download_page.has_unclear_folder:
+            self._navigate(self.PAGE_DOWNLOAD)
+            return True
+        return False
+
     def _on_old_files(self) -> None:
+        if self._asks_about_the_moved_folder():
+            return
         from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog
 
         run_dialog(OldFilesDialog(self.config, self.opts, self))

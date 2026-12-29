@@ -724,6 +724,10 @@
         <translation>Die Liste ist neu, weil Moodle-DL inzwischen auch woanders gelaufen ist.</translation>
     </message>
     <message>
+        <source>Your folder is in another place now. Moodle-DL has adjusted to that, your files are unchanged.</source>
+        <translation>Dein Ordner liegt jetzt an einem anderen Ort. Moodle-DL hat sich darauf eingestellt, deine Dateien sind unverändert.</translation>
+    </message>
+    <message>
         <source>No course is ticked</source>
         <translation>Kein Kurs ist angekreuzt</translation>
     </message>
@@ -978,6 +982,10 @@
     <message>
         <source>This folder is open now.</source>
         <translation>Dieser Ordner ist jetzt offen.</translation>
+    </message>
+    <message>
+        <source>Files of Moodle-DL from {} are here. It goes on with them.</source>
+        <translation>Hier liegen die Dateien von Moodle-DL aus {}. Damit geht es weiter.</translation>
     </message>
     <message>
         <source>This folder will be created.</source>
@@ -1355,8 +1363,8 @@
         <translation>Dein Ordner ist nicht da</translation>
     </message>
     <message>
-        <source>Is it on a USB drive or an external disk? Then connect it and try again. If you have moved or renamed it, please undo that: Moodle-DL finds your files only in the old place. Moodle-DL has deleted nothing.</source>
-        <translation>Liegt er auf einem USB-Stick oder einer externen Festplatte? Dann schließe sie an und versuche es noch einmal. Wenn du ihn verschoben oder umbenannt hast, mache das bitte rückgängig: Moodle-DL findet deine Dateien nur am alten Ort. Moodle-DL hat nichts gelöscht.</translation>
+        <source>Is it on a USB drive or an external disk? Then connect it and try again. If you have moved or renamed it, show Moodle-DL the new place. Moodle-DL has deleted nothing.</source>
+        <translation>Liegt er auf einem USB-Stick oder einer externen Festplatte? Dann schließe sie an und versuche es noch einmal. Wenn du ihn verschoben oder umbenannt hast, zeige Moodle-DL den neuen Ort. Moodle-DL hat nichts gelöscht.</translation>
     </message>
     <message>
         <source>Moodle-DL still can not write to this folder.</source>
@@ -1501,6 +1509,41 @@
     <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
+    <name>MovedFolder</name>
+    <message>
+        <source>Your files are in two places</source>
+        <translation>Deine Dateien liegen an zwei Orten</translation>
+    </message>
+    <message>
+        <source>In {} and in this folder, {}. Nothing has been changed yet. Should Moodle-DL go on with the files in this folder? Those in the other one stay as they are.</source>
+        <translation>In {} und in diesem Ordner, {}. Es wurde noch nichts geändert. Soll Moodle-DL mit den Dateien in diesem Ordner weitermachen? Die im anderen bleiben, wie sie sind.</translation>
+    </message>
+    <message>
+        <source>Use this folder</source>
+        <translation>Diesen Ordner verwenden</translation>
+    </message>
+    <message>
+        <source>Many files are not in this folder</source>
+        <translation>Viele Dateien fehlen in diesem Ordner</translation>
+    </message>
+    <message>
+        <source>Moodle-DL finds {} of {} files here. Nothing has been changed yet. If you have moved the folder only in part, move the rest too and check again. Otherwise go on with the files that are here. The others then stand under &quot;Missing files&quot;.</source>
+        <translation>Moodle-DL findet hier {} von {} Dateien. Es wurde noch nichts geändert. Wenn du den Ordner nur zum Teil verschoben hast, verschiebe auch den Rest und prüfe noch einmal. Sonst mach mit den Dateien weiter, die hier sind. Die anderen stehen dann unter &quot;Fehlende Dateien&quot;.</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>Noch einmal prüfen</translation>
+    </message>
+    <message>
+        <source>Go on with these</source>
+        <translation>Mit diesen weitermachen</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>Jetzt nicht</translation>
     </message>
 </context>
 <context>
@@ -1824,6 +1867,10 @@
         <translation>Hier merkt sich Moodle-DL, was es heruntergeladen hat.</translation>
     </message>
     <message>
+        <source>Each folder has its own login, courses and files. So a second folder is right for a second account. Switching moves nothing: your files stay where they are, and you can switch back at any time. If you want to move this folder, close Moodle-DL, move it, and choose it at the next start.</source>
+        <translation>Jeder Ordner hat seine eigene Anmeldung, eigene Kurse und eigene Dateien. Für ein zweites Konto ist deshalb ein zweiter Ordner richtig. Beim Wechseln wird nichts verschoben: Deine Dateien bleiben, wo sie sind, und du kannst jederzeit zurückwechseln. Wenn du diesen Ordner verschieben willst, schließe Moodle-DL, verschiebe ihn, und wähle ihn beim nächsten Start aus.</translation>
+    </message>
+    <message>
         <source>Speed</source>
         <translation>Geschwindigkeit</translation>
     </message>
@@ -1838,10 +1885,6 @@
     <message>
         <source>Folder of Moodle-DL</source>
         <translation>Ordner von Moodle-DL</translation>
-    </message>
-    <message>
-        <source>Each folder has its own login, courses and files. So a second folder is right for a second account. Switching moves nothing: your files stay where they are, and you can switch back at any time.</source>
-        <translation>Jeder Ordner hat seine eigene Anmeldung, eigene Kurse und eigene Dateien. Für ein zweites Konto ist deshalb ein zweiter Ordner richtig. Beim Wechseln wird nichts verschoben: Deine Dateien bleiben, wo sie sind, und du kannst jederzeit zurückwechseln.</translation>
     </message>
     <message>
         <source>It opens at every start. Your settings and your login are here too.</source>

@@ -1,10 +1,12 @@
 import math
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.folder_choice import is_same_folder
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.widgets.adaptive import Columns
@@ -148,6 +150,7 @@ class SettingsPage(QWidget):
             self.tr(
                 'Each folder has its own login, courses and files. So a second folder is right for a second account.'
                 ' Switching moves nothing: your files stay where they are, and you can switch back at any time.'
+                ' If you want to move this folder, close Moodle-DL, move it, and choose it at the next start.'
             ),
         )
         card = FolderCard()
@@ -346,18 +349,20 @@ class SettingsPage(QWidget):
         self.save_bar.message.show_text(text, 'success')
         self.config_saved.emit()
 
+    def _save_path(self, key: str, path: str) -> None:
+        if path and is_same_folder(Path(path), Path(self.opts.path)):
+            # A whole path would be wrong as soon as the folder is moved.
+            self.config.remove_property(key)
+        elif path:
+            self.config.set_property(key, path)
+
     def _save_all(self) -> set[str]:
         "@return: The names of the run options that changed"
         self.config.set_property('language', self.lang_combo.currentData())
 
         # Save paths
-        dl_path = self.download_path_input.text().strip()
-        if dl_path:
-            self.config.set_property('download_path', dl_path)
-
-        misc_path = self.misc_path_input.text().strip()
-        if misc_path:
-            self.config.set_property('misc_files_path', misc_path)
+        self._save_path('download_path', self.download_path_input.text().strip())
+        self._save_path('misc_files_path', self.misc_path_input.text().strip())
 
         changed_run_options = save_run_options(
             self.config,

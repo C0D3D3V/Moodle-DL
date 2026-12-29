@@ -1,0 +1,254 @@
+"""The window after the folder of Moodle-DL was moved or copied."""
+
+import json
+import shutil
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip('PySide6')
+
+from moodle_dl.core.moved_folder import find_move  # noqa: E402
+from moodle_dl.core.session import Session  # noqa: E402
+from moodle_dl.gui.dialogs import confirm  # noqa: E402
+from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
+from moodle_dl.gui.pages.folder_page import FolderPage, Purpose  # noqa: E402
+from tests.conftest import load_configured, make_opts, sync  # noqa: E402
+from tests.gui.helpers import WAIT_MS, add_course, let_qt_finish, shot  # noqa: E402
+from tests.gui.layout_checks import cut_off_texts, pages_that_scroll_sideways  # noqa: E402
+
+pytestmark = pytest.mark.gui
+
+FOLLOWED = 'Your folder is in another place now. Moodle-DL has adjusted to that, your files are unchanged.'
+NAMES = ['intro.pdf', 'sheet.pdf', 'notes.pdf']
+
+
+@pytest.fixture
+def archive(workdir, fake_moodle) -> Path:
+    "With three files, two of them in the course that Moodle does not list any more"
+    add_course(fake_moodle)
+    sync(*load_configured(workdir, fake_moodle))
+    [first] = workdir.rglob('*.pdf')
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
+        columns = [name for (_, name, *_) in connection.execute('PRAGMA table_info(files)')]
+        kept = ', '.join(name for name in columns if name not in ('file_id', 'saved_to', 'content_filename'))
+        for name in NAMES[1:]:
+            path = first.with_name(name)
+            path.write_bytes(name.encode())
+            connection.execute(
+                f'INSERT INTO files (saved_to, content_filename, {kept}) SELECT ?, ?, {kept} FROM files LIMIT 1',
+                (str(path), name),
+            )
+    return workdir
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    "The names of the buttons that the user presses, one for each question. Collects the texts of the questions."
+    pending, questions = [], []
+
+    def press(dialog):
+        dialog.show()
+        let_qt_finish()
+        questions.append((dialog.accessibleName(), dialog.accessibleDescription()))
+        assert dialog.focusWidget().objectName() == 'keep'
+        assert cut_off_texts(dialog) == []
+        shot(dialog, f'moved-folder-question-{len(questions)}')
+        answer = pending.pop(0)
+        if callable(answer):
+            answer = answer()
+        dialog.findChild(confirm.QWidget, answer).click()
+        return dialog.result()
+
+    monkeypatch.setattr(confirm._MessageDialog, 'exec', press)
+    pending_and_questions = pending, questions
+    yield pending_and_questions
+    assert pending == []
+
+
+@pytest.fixture
+def open_window(qtbot):
+    def open_folder(folder):
+        window = MainWindow(make_opts(folder))
+        qtbot.addWidget(window)
+        window.resize(800, 600)
+        window.show()
+        return window
+
+    return open_folder
+
+
+def wait_for_the_scan(qtbot, page):
+    qtbot.waitUntil(lambda: page._phase is Phase.PREVIEW and not page._workers.is_running, timeout=WAIT_MS)
+
+
+def saved_paths(folder) -> set[str]:
+    with closing(sqlite3.connect(folder / 'moodle_state.db')) as connection:
+        return {path for (path,) in connection.execute('SELECT saved_to FROM files')}
+
+
+def files_in(folder) -> set[str]:
+    return {str(path) for path in folder.rglob('*.pdf')}
+
+
+def has_open_move(folder) -> bool:
+    from moodle_dl.config import ConfigHelper
+
+    opts = make_opts(folder)
+    session = Session(opts, ConfigHelper(opts))
+    session.load_config()
+    return find_move(session) is not None
+
+
+def test_clear_move_is_said_once(archive, tmp_path, open_window, qtbot):
+    new = archive.rename(tmp_path / 'new')
+    window = open_window(new)
+    page = window.download_page
+
+    wait_for_the_scan(qtbot, page)
+
+    assert page.panel.details.text().endswith(FOLLOWED)
+    assert saved_paths(new) == files_in(new)
+    shot(window, 'download-folder-followed')
+
+    page.scan_btn.click()
+    wait_for_the_scan(qtbot, page)
+
+    assert FOLLOWED not in page.panel.details.text()
+
+
+def test_move_is_still_said_after_a_scan_that_failed(archive, tmp_path, open_window, qtbot, fake_moodle):
+    new = archive.rename(tmp_path / 'new')
+    answer = fake_moodle.ws['core_webservice_get_site_info']
+    fake_moodle.ws['core_webservice_get_site_info'] = {'exception': 'x', 'errorcode': 'x', 'message': 'down'}
+    fake_moodle.ws['core_enrol_get_users_courses'], courses = (
+        {'exception': 'x', 'errorcode': 'x', 'message': 'down'},
+        fake_moodle.ws['core_enrol_get_users_courses'],
+    )
+    page = open_window(new).download_page
+    qtbot.waitUntil(
+        lambda: page.panel.headline.text() == 'The scan did not work' and not page._workers.is_running, timeout=WAIT_MS
+    )
+
+    fake_moodle.ws['core_webservice_get_site_info'] = answer
+    fake_moodle.ws['core_enrol_get_users_courses'] = courses
+    page.scan_btn.click()
+    wait_for_the_scan(qtbot, page)
+
+    assert page.panel.details.text().endswith(FOLLOWED)
+
+
+def test_copy_is_not_scanned_before_the_answer(archive, tmp_path, open_window, qtbot, answers):
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    paths = saved_paths(copy)
+    pending, questions = answers
+    pending.append('keep')
+    window = open_window(copy)
+    page = window.download_page
+
+    qtbot.waitUntil(lambda: len(questions) == 1 and not page._workers.is_running, timeout=WAIT_MS)
+
+    assert questions[0][0] == 'Your files are in two places'
+    assert f'In {archive} and in this folder, {copy}.' in questions[0][1]
+    assert page.panel.headline.text() == 'Ready to look for new files'
+    assert saved_paths(copy) == paths
+
+    # The entries could still lead to files of the other folder.
+    pending.append('use_files_here')
+    window.act_old_files.trigger()
+    wait_for_the_scan(qtbot, page)
+
+    assert len(questions) == 2
+    assert page.panel.details.text().endswith(FOLLOWED)
+    assert saved_paths(copy) == files_in(copy)
+    assert saved_paths(archive) == files_in(archive) == paths
+
+
+def test_rest_of_the_folder_can_follow_while_the_window_asks(archive, tmp_path, open_window, qtbot, answers):
+    new = archive.rename(tmp_path / 'new')
+    [folder] = {path.parent for path in new.rglob('*.pdf')}
+    for name in NAMES[1:]:
+        (folder / name).rename(tmp_path / name)
+    pending, questions = answers
+
+    def move_the_rest() -> str:
+        for name in NAMES[1:]:
+            (tmp_path / name).rename(folder / name)
+        return 'check_again'
+
+    pending += ['check_again', move_the_rest]
+    page = open_window(new).download_page
+
+    wait_for_the_scan(qtbot, page)
+
+    assert [title for title, _ in questions] == ['Many files are not in this folder'] * 2
+    assert 'Moodle-DL finds 1 of 3 files here.' in questions[0][1]
+    assert page.panel.details.text().endswith(FOLLOWED)
+    assert saved_paths(new) == files_in(new)
+
+
+@pytest.mark.parametrize('answer', ['keep', 'use_files_here'])
+def test_few_files_do_not_hold_up_the_scan(archive, tmp_path, open_window, qtbot, answers, answer):
+    new = archive.rename(tmp_path / 'new')
+    for name in NAMES[1:]:
+        next(new.rglob(name)).unlink()
+    pending, questions = answers
+    pending.append(answer)
+    page = open_window(new).download_page
+    wait_for_the_scan(qtbot, page)
+
+    page.scan_btn.click()
+    wait_for_the_scan(qtbot, page)
+
+    # Not asked again before the next start
+    assert len(questions) == 1
+    assert has_open_move(new) == (answer == 'keep')
+
+
+def test_questions_fit_with_a_large_font(german, large_font, archive, tmp_path, open_window, qtbot, answers):
+    long_place = tmp_path / 'Ein sehr langer Name' / 'Universität' / 'Wintersemester'
+    long_place.mkdir(parents=True)
+    copy = Path(shutil.copytree(archive, long_place / 'copy'))
+    pending, questions = answers
+    pending.append('use_files_here')
+    window = open_window(copy)
+
+    wait_for_the_scan(qtbot, window.download_page)
+
+    assert questions[0][0] == 'Deine Dateien liegen an zwei Orten'
+    assert cut_off_texts(window) + pages_that_scroll_sideways(window) == []
+
+
+def test_saved_settings_name_only_other_folders(archive, tmp_path, open_window, qtbot):
+    config = archive / 'config.json'
+    values = json.loads(config.read_text(encoding='utf-8'))
+    values.update(download_path=str(archive), misc_files_path=str(archive))
+    config.write_text(json.dumps(values), encoding='utf-8')
+    window = open_window(archive)
+    wait_for_the_scan(qtbot, window.download_page)
+    window.act_settings.trigger()
+    page = window.settings_page
+
+    page.save_btn.click()
+    saved = json.loads(config.read_text(encoding='utf-8'))
+    page.download_path_input.setText(str(tmp_path / 'cloud'))
+    page.save_btn.click()
+    saved_with_another = json.loads(config.read_text(encoding='utf-8'))
+
+    assert not {'download_path', 'misc_files_path'} & saved.keys()
+    assert saved_with_another['download_path'] == str(tmp_path / 'cloud')
+    assert 'misc_files_path' not in saved_with_another
+
+
+def test_card_of_a_moved_folder_names_the_old_place(archive, tmp_path, qtbot):
+    new = archive.rename(tmp_path / 'new')
+    page = FolderPage(Purpose.REPLACE_THE_LAST_FOLDER)
+    qtbot.addWidget(page)
+
+    page.choose(new)
+
+    assert f'Files of Moodle-DL from {archive} are here. It goes on with them.' in page.card.text()
+    assert page.continue_btn.text() == 'Continue'

@@ -10,7 +10,6 @@ import json
 import os
 import re
 import sqlite3
-import unicodedata
 import uuid
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
@@ -18,11 +17,17 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import Any
 
+from moodle_dl.core.moved_folder import (
+    DATABASE_NAME,
+    Move,
+    MoveKind,
+    comparable_path,
+    find_move_of,
+    read_only_address,
+)
 from moodle_dl.packaged_program import folder_of_program
-from moodle_dl.utils import PathTools as PT
 
 FOLDER_NAME = 'Moodle-DL'
-_DATABASE_NAME = 'moodle_state.db'
 
 _MADE_BY_THE_SYSTEM = {'.ds_store', 'desktop.ini', 'thumbs.db', 'lost+found', 'system volume information'}
 _CLOUD_FOLDERS = {
@@ -53,6 +58,8 @@ class FolderChoice:
     path: Path
     kind: FolderKind
     name_of_the_chosen: str
+    # Where the files of Moodle-DL were before they were moved to `path`
+    old_place: str | None = None
 
     @property
     def is_in_use(self) -> bool:
@@ -75,7 +82,7 @@ def choose_folder(chosen: Path, shared_folders: Collection[Path] = ()) -> Folder
         raise ValueError(f'chosen must be a whole path, not {chosen}')
     name = chosen.name or str(chosen)
     if is_in_use(chosen):
-        return FolderChoice(chosen, FolderKind.IN_USE, name)
+        return FolderChoice(chosen, FolderKind.IN_USE, name, _find_old_place(chosen))
     if not os.path.lexists(chosen):
         return FolderChoice(chosen, FolderKind.NEW, name)
     for parent in chosen.parents:
@@ -112,7 +119,7 @@ def _possible_folders_in(parent: Path) -> Iterator[Path]:
 
 def is_in_use(folder: Path) -> bool:
     "Whether Moodle-DL has already worked there"
-    if os.path.isfile(folder / _DATABASE_NAME):
+    if os.path.isfile(folder / DATABASE_NAME):
         return True
     # Many programs have a file with this name.
     return not _read_config(folder).keys().isdisjoint({'moodle_domain', 'token'})
@@ -129,25 +136,40 @@ def _read_config(folder: Path) -> dict[str, Any]:
 
 def _has_saved_files_in(archive: Path, folder: Path) -> bool:
     "@return: False if the database can not be read"
-    misc_files_path = _read_config(archive).get('misc_files_path')
-    database = archive / (misc_files_path if isinstance(misc_files_path, str) else '') / _DATABASE_NAME
+    move = _find_move(archive)
+    if move is None:
+        misc_files_path = _read_config(archive).get('misc_files_path')
+        database = archive / (misc_files_path if isinstance(misc_files_path, str) else '') / DATABASE_NAME
+    else:
+        database = archive / move.misc_files_path / DATABASE_NAME
     # A run that was started with a relative path has saved such paths.
-    beginnings = {_comparable(str(folder.relative_to(base))) for base in (archive, *archive.parents)}
-    beginnings.add(_comparable(str(folder)))
+    beginnings = {comparable_path(folder.relative_to(base)) for base in (archive, *archive.parents)}
+    beginnings.add(comparable_path(folder))
+    if move is not None and folder.is_relative_to(move.download_path):
+        below = folder.relative_to(move.download_path)
+        beginnings.update(comparable_path(old_path / below) for old_path in move.old_download_paths)
     try:
-        # Opened like this, SQLite neither creates nor changes a file.
-        with contextlib.closing(sqlite3.connect(f'{database.as_uri()}?mode=ro', uri=True, timeout=1)) as connection:
+        with contextlib.closing(sqlite3.connect(read_only_address(database), uri=True, timeout=1)) as connection:
             saved_paths = connection.execute("SELECT saved_to FROM files WHERE saved_to != ''")
-            return any(_comparable(str(path)).startswith(tuple(beginnings)) for (path,) in saved_paths)
+            return any(comparable_path(str(path)).startswith(tuple(beginnings)) for (path,) in saved_paths)
     except (sqlite3.Error, ValueError):
         return False
 
 
-def _comparable(path: str) -> str:
-    "With a separator at the end, so that only whole parts of a path are compared"
-    path = path.removeprefix(PT.LONG_PATH_PREFIX)
-    # macOS can spell an umlaut in two ways.
-    return os.path.join(os.path.normcase(os.path.normpath(unicodedata.normalize('NFC', path))), '')
+def _find_move(archive: Path) -> Move | None:
+    "@return: None also if the database can not be read"
+    config = _read_config(archive)
+    try:
+        return find_move_of(archive, config.get('misc_files_path'), config.get('download_path'), is_read_only=True)
+    except (sqlite3.Error, ValueError):
+        return None
+
+
+def _find_old_place(archive: Path) -> str | None:
+    "@return: None also if it is not clear, because then the program asks"
+    move = _find_move(archive)
+    is_clear = move is not None and move.kind is MoveKind.CLEAR and move.is_another_place
+    return move.old_folder if is_clear else None
 
 
 def _is_empty(folder: Path) -> bool:

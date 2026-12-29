@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 from gui_pictures import THEMES, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
 from moodle_dl.core.folder_choice import FolderState
+from moodle_dl.core.moved_folder import Move, MoveKind
 from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.web_login import TypeOfLogin, WebAnswerProblem, WebLogin
@@ -23,6 +24,7 @@ from moodle_dl.gui import desktop_window, gui_settings
 from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.desktop_window import DesktopWindow, tell_that_no_window_answers
 from moodle_dl.gui.dialogs import go_on_anyway
+from moodle_dl.gui.dialogs.moved_folder import ask_about_move
 from moodle_dl.gui.folder_memory import FolderMemory
 from moodle_dl.gui.i18n import install_translators, size_text
 from moodle_dl.gui.main_window import MainWindow
@@ -418,6 +420,29 @@ class _FirstUse:
             self.camera.take(self.window, 'full-scan-running')
         self._wait_for_found_files(2)
         self._wait_until_no_scan_runs()
+        self._look_at_a_moved_folder()
+
+    def _look_at_a_moved_folder(self) -> None:
+        for kind, name in ((MoveKind.TWO_PLACES, 'files-in-two-places'), (MoveKind.FEW_FILES, 'many-files-not-here')):
+            move = Move(
+                kind=kind,
+                old_folder='/home/alex/Moodle-DL',
+                new_folder='/media/alex/USB/Moodle-DL',
+                found_files=3,
+                listed_files=120,
+                is_another_place=True,
+                has_old_settings=False,
+                misc_files_path=Path(self.opts.path),
+                download_path=Path(self.opts.path),
+                new_paths={},
+                old_download_paths=(),
+            )
+            self.camera.take_dialog(lambda move=move: ask_about_move(self.window, move), name)
+        self.page._has_followed_folder = True
+        self.page._show_preview()
+        self.camera.take(self.window, 'folder-followed')
+        self.page._has_followed_folder = False
+        self.page._show_preview()
 
     @contextlib.contextmanager
     def _another_run(self) -> Iterator[None]:

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, Q
 
 from moodle_dl.bundled_tools import is_ffmpeg_missing
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
@@ -21,6 +22,7 @@ from moodle_dl.gui.dialogs.go_on_anyway import (
     go_on_anyway_button,
     make_folder_free,
 )
+from moodle_dl.gui.dialogs.moved_folder import MoveAnswer, ask_about_move
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
@@ -82,6 +84,13 @@ class DownloadPage(QWidget):
         self._skipped_this_time: set[str] = set()
         # The list was replaced without the user, because another run changed something.
         self._is_list_replaced = False
+        # The scan has found the folder in another place. Said once, with the result of the scan.
+        self._has_followed_folder = False
+        # The answers to a move that is not clear
+        self._uses_files_here = False
+        self._keeps_old_paths = False
+        # Nothing works with the folder before the user has decided.
+        self.has_unclear_folder = False
         # Its actions belong to the preview, so nothing starts by itself below it.
         self._is_menu_open = False
         self._plan = None
@@ -369,6 +378,11 @@ class DownloadPage(QWidget):
         if self._is_list_replaced:
             reason = self.tr('The list is new, because Moodle-DL has also run somewhere else.')
             self.panel.show_details(f'{self.panel.details.text()} {reason}')
+        if self._has_followed_folder:
+            sentence = self.tr(
+                'Your folder is in another place now. Moodle-DL has adjusted to that, your files are unchanged.'
+            )
+            self.panel.show_details(f'{self.panel.details.text()} {sentence}')
         self._show_list(self._preview_model.rowCount() > 0)
         self._offer_scan(is_first=False, is_next_step=False)
         self._show_buttons(*([self.scan_btn, self.start_btn] if remaining else [self.scan_btn]))
@@ -440,6 +454,8 @@ class DownloadPage(QWidget):
         "Files that he skipped only this time are found again."
         self._skipped_this_time.clear()
         self._is_list_replaced = False
+        if self._phase in (Phase.PREVIEW, Phase.DONE):
+            self._has_followed_folder = False
         self._scan(is_full)
 
     def _scan(self, is_full: bool) -> None:
@@ -466,8 +482,12 @@ class DownloadPage(QWidget):
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self._show_scanning()
         self._workers.start(
-            FetchWorker(self.config, replace(self.opts, full_sync=is_full)),
+            FetchWorker(
+                self.config, replace(self.opts, full_sync=is_full), self._uses_files_here, self._keeps_old_paths
+            ),
             {
+                'moved_folder_followed': self._on_moved_folder_followed,
+                'move_is_unclear': self._on_move_unclear,
                 'fetch_finished': self._on_fetch_finished,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
                 'error_occurred': self._on_fetch_error,
@@ -497,6 +517,8 @@ class DownloadPage(QWidget):
 
     def _on_fetch_finished(self, courses, plan) -> None:
         """Scan complete: populate the preview table."""
+        self.has_unclear_folder = False
+        self._uses_files_here = False
         self._plan = plan
         self.unsetCursor()
         if self._is_outdated:
@@ -507,6 +529,24 @@ class DownloadPage(QWidget):
         self._skip_again()
         self._show_preview()
         self._report_state(self.panel.details.text())
+
+    def _on_moved_folder_followed(self) -> None:
+        self._has_followed_folder = True
+
+    def _on_move_unclear(self, move: Move) -> None:
+        self.unsetCursor()
+        self._phase = Phase.IDLE
+        self.has_unclear_folder = True
+        self._show_idle()
+        answer = ask_about_move(self, move)
+        if answer is MoveAnswer.USE_FILES_HERE:
+            self._uses_files_here = True
+        elif answer is MoveAnswer.NOT_NOW:
+            if not move.can_wait:
+                self._is_full_scan = False
+                return
+            self._keeps_old_paths = True
+        self._scan(self._is_full_scan)
 
     def _on_fetch_error(self, error_msg: str) -> None:
         self.unsetCursor()
@@ -891,5 +931,7 @@ class DownloadPage(QWidget):
         self._plan = None
         self._skipped_this_time.clear()
         self._is_list_replaced = False
+        self._has_followed_folder = False
+        self._uses_files_here = False
         self._preview_model.set_data([], [])
         self._show_idle()
