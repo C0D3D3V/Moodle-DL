@@ -205,7 +205,9 @@ class DemoSite(FakeMoodle):
     def handle(self, request: Request) -> Response:
         if request.path.endswith('/webservice/rest/server.php'):
             self._may_answer.wait()
-            if self.refuses_the_token:
+            # A login asks for the account first, and it should succeed.
+            asks_for_the_account = 'core_webservice_get_site_info' in request.full_path
+            if self.refuses_the_token and not asks_for_the_account:
                 return self._json(moodle_error('invalidtoken', 'Invalid token - token expired'))
         response = super().handle(request)
         sent_first = self._held_files.get(request.path.rpartition('/')[2])

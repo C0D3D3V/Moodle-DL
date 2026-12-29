@@ -11,10 +11,11 @@ from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import download, plan_sync, report_failed_run, send_news, sync
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
 from tests.conftest import changed_files, load_configured
-from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error
+from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error, resource_module, section
 from tests.waiting import LIMIT_SECONDS, wait_to_be_cancelled, wait_until, wait_until_async
 
 PDF = b'%PDF-1.4 notes\n'
@@ -407,3 +408,75 @@ def test_a_stop_reaches_only_its_own_run(new_session, tmp_path, site):
     assert isinstance(runs[0].error, RunStoppedError)
     assert runs[1].error is None
     assert [files_on_disk(folder) for folder in folders] == [[], NAMES]
+
+
+@pytest.fixture
+def two_sessions(new_session, tmp_path, site):
+    "Only the first one restricts the names. Each entry has the names that the disk must have at the end."
+    url = site.add_file('9/mod_resource/content/1/1.pdf', PDF)
+    module = resource_module(700, 'L\u00f6sung', url, 'L\u00f6sung 1.pdf', len(PDF), 1)
+    site.add_course(204, '\u00dcbung', [section(41, 'Einf\u00fchrung', [module])])
+    result = []
+    for number, (restricted, path) in enumerate(
+        [(True, 'Ubung/Einfuhrung/Losung_1.pdf'), (False, '\u00dcbung/Einf\u00fchrung/L\u00f6sung 1.pdf')]
+    ):
+        folder = tmp_path / str(number)
+        folder.mkdir()
+        result.append((new_session(folder, restricted_filenames=restricted), folder, path))
+    return result
+
+
+def test_two_runs_at_once_name_files_after_their_own_settings(two_sessions, site):
+    contents = site.ws['core_course_get_contents']
+    both_have_begun = threading.Barrier(2)
+
+    def answer_when_both_have_begun(form):
+        if form['courseid'] == '204':
+            both_have_begun.wait(LIMIT_SECONDS)
+        return contents(form)
+
+    site.ws['core_course_get_contents'] = answer_when_both_have_begun
+    runs = [Run(session, RunControl()) for session, _, _ in two_sessions]
+    for run in runs:
+        run.start()
+    for run in runs:
+        run.wait()
+
+    assert [run.error for run in runs] == [None, None]
+    for _, folder, path in two_sessions:
+        assert (folder / path).is_file()
+
+
+def test_a_scan_does_not_change_the_names_in_the_download_of_another_session(two_sessions):
+    plans = [asyncio.run(plan_sync(session, RunControl())) for session, _, _ in two_sessions]
+
+    for (session, _, _), plan in zip(two_sessions, plans, strict=True):
+        assert asyncio.run(download(session, plan, RunControl())) == []
+
+    for _, folder, path in two_sessions:
+        assert (folder / path).is_file()
+
+
+def test_each_download_reads_pieces_of_its_own_size(new_session, tmp_path, site, monkeypatch):
+    site.add_course(204, 'Databases', [])
+    received = []
+    report = DownloadService.status_callback
+
+    def remember(service, event, task, **extra):
+        received.append((service, extra.get('bytes_received', 0)))
+        report(service, event, task, **extra)
+
+    monkeypatch.setattr(DownloadService, 'status_callback', remember)
+    services = []
+    for size in (3, 5):
+        folder = tmp_path / str(size)
+        folder.mkdir()
+        session = new_session(folder)
+        session.opts.download_chunk_size = size
+        plan = asyncio.run(plan_sync(session, RunControl()))
+        services.append(DownloadService(plan.courses, session.config, session.opts, plan.database))
+
+    for service in services:
+        asyncio.run(service.run())
+
+    assert [max(size for owner, size in received if owner is service) for service in services] == [3, 5]

@@ -21,12 +21,14 @@ from moodle_dl.downloader import external_program
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.external_program import ExternalProgram, ExternalProgramError, find_command
 from moodle_dl.downloader.task import Task
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import changed_files, load_configured, run_cli, sync, write_config
 from tests.fake_moodle import TOKEN, resource_module, section
 from tests.waiting import LIMIT_SECONDS, wait_until, wait_until_async
 
 LOG = logging.getLogger()
+NAMING = FileNaming(restricted=False)
 PDF = b'%PDF-1.4 notes\n'
 VIDEO = 'video' * 100
 RECORD_CALL = f"""
@@ -188,7 +190,7 @@ def test_address_stays_one_argument(workdir, fake_moodle, program, recording_url
 )
 def test_only_web_addresses_reach_a_program(url):
     with pytest.raises(ExternalProgramError, match='Only http and https'):
-        ExternalProgram(f'"{sys.executable}" %U', url, LOG)
+        ExternalProgram(f'"{sys.executable}" %U', url, NAMING, LOG)
 
 
 @pytest.mark.parametrize(
@@ -300,14 +302,14 @@ def test_page_that_needs_cookies_is_not_given_to_a_program(workdir, fake_moodle,
     for file in changed_files(changes):
         file.module_modname = 'cookie_mod-description-url'
 
-    DownloadService(changes, config, opts, database).run()
+    asyncio.run(DownloadService(changes, config, opts, database).run())
 
     assert files_below(workdir) != []
     assert program.calls == []
 
 
 async def run_and_list_files(command, folder, thread_pool, is_skipped=lambda: False):
-    async with ExternalProgram(command, 'https://a.invalid/', LOG).run_in_new_folder(
+    async with ExternalProgram(command, 'https://a.invalid/', NAMING, LOG).run_in_new_folder(
         str(folder), thread_pool, is_skipped
     ) as result:
         names = sorted(os.listdir(result.folder))
@@ -659,7 +661,7 @@ def test_cancel_while_a_part_is_in_use_leaves_nothing(
     async def cancel_while_moving():
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
-        download = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
+        download = asyncio.create_task(DownloadService(changes, config, opts, database).run())
         await asyncio.to_thread(wait_until, lambda: 'can not be moved' in caplog.text)
         download.cancel()
 
@@ -689,7 +691,7 @@ def test_old_recording_keeps_its_name_if_the_new_one_does_not_arrive(
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
         service = DownloadService(changes, config, opts, database)
-        download = asyncio.create_task(service.real_run())
+        download = asyncio.create_task(service.run())
         await asyncio.to_thread(wait_until, started.exists)
         if ending == 'skipped':
             service.all_tasks[0].status.skip_requested = True
@@ -787,6 +789,23 @@ def test_files_behind_a_link_that_replaced_the_folder_are_not_moved(
     assert 'mine.mp4' not in files_below(workdir)
     (warning,) = [record for record in caplog.records if record.levelname == 'WARNING']
     assert 'replaced its working folder with a link' in warning.getMessage()
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith('linux'), reason='Only Linux allows this name in the folder of the test'
+)
+@pytest.mark.parametrize(('restricted', 'ellipsis'), [(False, '\u2026'), (True, '...')])
+def test_long_name_that_is_no_valid_unicode_is_cut_like_all_names(
+    workdir, fake_moodle, program, recording_url, restricted, ellipsis
+):
+    set_modules(fake_moodle, link_module(recording_url))
+    code = program(r"save('v' * 248 + '\udcfc\udcfc.mp4')")
+    config, opts = configure(workdir, fake_moodle, code, restricted_filenames=restricted)
+
+    sync(config, opts)
+
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert stored.saved_to.endswith(f'v{ellipsis}.mp4')
 
 
 @pytest.mark.skipif(sys.platform == 'darwin', reason='macOS refuses such names')
@@ -935,7 +954,7 @@ def test_foreign_file_in_a_moved_folder_stays_after_a_cancel(
     async def cancel_after_another_task_used_the_folder():
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
-        download = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
+        download = asyncio.create_task(DownloadService(changes, config, opts, database).run())
         await asyncio.to_thread(wait_until, lambda: 'can not be moved' in caplog.text)
         (folder / 'Slides' / 'sheet.pdf').write_bytes(PDF)
         download.cancel()
@@ -1037,7 +1056,7 @@ def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording
     database = StateRecorder(config, opts)
     service = DownloadService(asyncio.run(MoodleService(config, opts).fetch_state(database)), config, opts, database)
     (task,) = service.all_tasks
-    download = threading.Thread(target=service.run)
+    download = threading.Thread(target=asyncio.run, args=(service.run(),))
     download.start()
     wait_until(child.has_started)
 
@@ -1059,7 +1078,7 @@ def test_cancelled_run_stops_the_program_and_deletes_its_files(workdir, fake_moo
     async def cancel_while_the_program_runs():
         database = StateRecorder(config, opts)
         changes = await MoodleService(config, opts).fetch_state(database)
-        download = asyncio.create_task(DownloadService(changes, config, opts, database).real_run())
+        download = asyncio.create_task(DownloadService(changes, config, opts, database).run())
         await asyncio.to_thread(wait_until, child.has_started)
         # asyncio.run() cancels all other tasks too, as it does after Ctrl+C.
         download.cancel()
@@ -1093,7 +1112,7 @@ def test_shell_command_of_the_user_docs_is_safe(tmp_path, output):
 
     async def run():
         with ThreadPoolExecutor(max_workers=1) as thread_pool:
-            program = ExternalProgram('sh -c \'printf "%s" "$1" | cat\' sh %U', url, LOG)
+            program = ExternalProgram('sh -c \'printf "%s" "$1" | cat\' sh %U', url, NAMING, LOG)
             async with program.run_in_new_folder(str(tmp_path), thread_pool, lambda: False):
                 pass
 
@@ -1124,7 +1143,7 @@ def test_programs_that_cmd_runs_are_refused_on_windows(as_on_windows, monkeypatc
     monkeypatch.setattr(external_program.shutil, 'which', lambda _program: name)
 
     with pytest.raises(ExternalProgramError, match=r'batch file or cmd\.exe'):
-        ExternalProgram('tool %U', 'https://a.invalid/?a&calc', LOG)
+        ExternalProgram('tool %U', 'https://a.invalid/?a&calc', NAMING, LOG)
 
 
 @pytest.mark.skipif(
@@ -1148,7 +1167,7 @@ def test_link_to_cmd_is_refused_on_windows(as_on_windows, monkeypatch, tmp_path)
     monkeypatch.setattr(external_program.shutil, 'which', lambda _program: str(tmp_path / 'tool.exe'))
 
     with pytest.raises(ExternalProgramError, match='cmd.exe'):
-        ExternalProgram('tool %U', 'https://a.invalid/', LOG)
+        ExternalProgram('tool %U', 'https://a.invalid/', NAMING, LOG)
 
 
 def test_program_that_can_not_be_started(tmp_path, monkeypatch):

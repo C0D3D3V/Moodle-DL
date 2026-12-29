@@ -45,8 +45,6 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     with control.scan():
         logging.debug('Checking for changes for the configured Moodle-Account....')
         database = session.open_database()
-        if None in session.config.get_userid_and_version():
-            logging.info('Downloading account information')
         core_handler, user_id = session.connect()
         moodle = MoodleService(session.config, session.opts)
         courses = await moodle.fetch_state(database, keep_always_skipped, (core_handler, user_id))
@@ -66,7 +64,7 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
     service_class = FakeDownloadService if session.opts.without_downloading_files else DownloadService
     service = service_class(plan.courses, session.config, session.opts, plan.database)
     control.start_download(service)
-    await service.real_run()
+    await service.run()
     return [task for task in service.get_failed_tasks() if not task.status.skip_requested]
 
 

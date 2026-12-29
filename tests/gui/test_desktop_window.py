@@ -25,7 +25,15 @@ from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from moodle_dl.main import get_parser, post_process_opts  # noqa: E402
 from moodle_dl.types import MoodleDlOpts  # noqa: E402
 from tests.conftest import write_config  # noqa: E402
-from tests.gui.helpers import PDF, WAIT_MS, add_course, let_qt_finish, shot, wait_for_the_end_of_the_download  # noqa: E402
+from tests.gui.helpers import (  # noqa: E402
+    PDF,
+    WAIT_MS,
+    accept_http,
+    add_course,
+    let_qt_finish,
+    shot,
+    wait_for_the_end_of_the_download,
+)
 from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 from tests.gui.test_accessibility import problems_of, tab_order  # noqa: E402
 
@@ -136,6 +144,7 @@ def test_login_is_saved_in_the_chosen_folder(start, qtbot, fake_moodle, home, ch
     login = window.login_page
 
     login.url_input.setText(fake_moodle.base_url)
+    accept_http(login)
     login.username_input.setText(fake_moodle.username)
     login.password_input.setText(fake_moodle.password)
     login.login_btn.click()

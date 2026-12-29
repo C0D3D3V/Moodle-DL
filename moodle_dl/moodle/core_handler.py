@@ -2,9 +2,14 @@ import asyncio
 import json
 import math
 
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
+
+
+class NoAccountError(RuntimeError):
+    "The Moodle answers, but does not tell the user id or its version."
 
 
 class CoreHandler:
@@ -17,28 +22,28 @@ class CoreHandler:
         # oldest supported Moodle version
         self.version = 2011120500
 
-    def fetch_userid_and_version(self) -> str:
+    def fetch_userid_and_version(self) -> tuple[int, int]:
         """
         Ask the Moodle system for the user id.
-        @return: the userid
+        @return: the userid and the version of the Moodle
         """
         result = self.client.post('core_webservice_get_site_info')
 
-        if 'userid' not in result:
-            raise RuntimeError('Error could not receive your user ID!')
-        userid = result.get('userid', '')
+        userid = result.get('userid') if isinstance(result, dict) else None
+        if type(userid) is not int or userid < 1:
+            raise NoAccountError('Error could not receive your user ID!')
 
         version = result.get('version', '2011120500')
 
         try:
             version = int(version.split('.')[0])
         except Exception as e:
-            raise RuntimeError(f'Error could not parse version string: "{version}" Error: {e}') from e
+            raise NoAccountError(f'Error could not parse version string: "{version}" Error: {e}') from e
 
         self.version = version
         return userid, version
 
-    def fetch_courses(self, userid: str) -> list[Course]:
+    def fetch_courses(self, userid: str, naming: FileNaming) -> list[Course]:
         """
         Queries the Moodle system for all courses the user
         is enrolled in.
@@ -51,11 +56,11 @@ class CoreHandler:
 
         results = []
         for course in courses:
-            results.append(Course(course.get('id', 0), course.get('fullname', '')))
+            results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
             # We could also extract here the course summary and intro files
         return results
 
-    def fetch_all_visible_courses(self, log_all_courses_to: str = None) -> list[Course]:
+    def fetch_all_visible_courses(self, naming: FileNaming, log_all_courses_to: str = None) -> list[Course]:
         """
         Queries the Moodle system for all courses available on the system and returns:
         @return: A list of all visible courses
@@ -72,10 +77,10 @@ class CoreHandler:
         results = []
         for course in courses:
             if course.get('visible', 0) == 1:
-                results.append(Course(course.get('id', 0), course.get('fullname', '')))
+                results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
         return results
 
-    def fetch_courses_info(self, course_ids: list[int]) -> list[Course]:
+    def fetch_courses_info(self, course_ids: list[int], naming: FileNaming) -> list[Course]:
         """
         Queries the Moodle system for info about courses in a list.
         @param course_ids: A list of courses ids
@@ -94,7 +99,7 @@ class CoreHandler:
 
         results = []
         for course in courses:
-            results.append(Course(course.get('id', 0), course.get('fullname', '')))
+            results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
             # We could also extract here the course summary and intro files
         return results
 

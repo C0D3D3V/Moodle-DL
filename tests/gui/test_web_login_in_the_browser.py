@@ -155,6 +155,16 @@ def test_no_page_without_encryption_is_opened(https_moodle, fake_moodle, workdir
     assert report['message_at_the_end'].startswith(GO_ON)
 
 
+def test_the_user_can_go_on_without_encryption(https_moodle, fake_moodle, workdir):
+    https_moodle.web_login.type_of_login = 2
+    https_moodle.web_login.redirects[LOGIN_PAGE] = fake_moodle.base_url + 'login/index.php'
+
+    report, shown = run_login(https_moodle, workdir, '--skip-cert-verify', ACCEPT_HTTP='1')
+
+    assert report['result'] == 'opened without encryption', shown
+    assert fake_moodle.requests[0] == 'GET /login/index.php'
+
+
 @pytest.mark.parametrize(
     'way_out',
     ['<a id="university" href="{}">University login</a>', '<form action="{}"><button id="university"></button></form>'],

@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
 
 from moodle_dl.core.web_login import WebLogin
 from moodle_dl.gui.browser_check import WebLoginView
@@ -24,6 +24,7 @@ class BuiltInBrowserLogin(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.web_view: QWidget | None = None
+        self._accept_any_certificate = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE, SPACE, SPACE, SPACE)
         self._buttons = FlowRow()
@@ -39,6 +40,11 @@ class BuiltInBrowserLogin(QWidget):
         )
         self.password_btn.clicked.connect(self.password_wanted)
         self._buttons.add_at_the_right(self.password_btn)
+        self.accept_http_btn = button(
+            'continue_without_encryption', self.tr('Continue without encryption'), kind='danger'
+        )
+        self.accept_http_btn.clicked.connect(self._go_on_without_encryption)
+        self._buttons.add_at_the_right(self.accept_http_btn)
         self.normal_browser_btn = button('use_normal_browser', self.tr('Log in with my normal browser'), 'globe')
         self.normal_browser_btn.clicked.connect(self.normal_browser_wanted)
         self._buttons.add_at_the_right(self.normal_browser_btn)
@@ -50,6 +56,7 @@ class BuiltInBrowserLogin(QWidget):
 
     def open(self, web_login: WebLogin, accept_any_certificate: bool) -> None:
         self.close_browser()
+        self._accept_any_certificate = accept_any_certificate
         view = WebLoginView(web_login, accept_any_certificate)
         view.set_accessible_name(self.tr('Login page of your university'))
         view.answer_received.connect(self._on_answer_received)
@@ -62,7 +69,6 @@ class BuiltInBrowserLogin(QWidget):
         self.web_view = view
         self._place_of_the_web_view.addWidget(view)
         self.message.show_text(self.tr('The login page is loading...'), 'info')
-        self._offer_password(False)
         self._offer_normal_browser()
         view.setFocus()
         view.open()
@@ -82,7 +88,13 @@ class BuiltInBrowserLogin(QWidget):
         self.answer_received.emit(answer)
 
     def _set_can_leave(self, can_leave: bool) -> None:
-        for control in (self.back_btn, self.support_btn, self.password_btn, self.normal_browser_btn):
+        for control in (
+            self.back_btn,
+            self.support_btn,
+            self.password_btn,
+            self.accept_http_btn,
+            self.normal_browser_btn,
+        ):
             control.setEnabled(can_leave)
 
     def _explain_login(self) -> None:
@@ -106,7 +118,7 @@ class BuiltInBrowserLogin(QWidget):
         )
 
     def _advise_password(self) -> None:
-        self._offer_password(True)
+        self._offer(self.password_btn, self.support_btn)
         self.message.show_text(
             self.tr(
                 'This Moodle does not let Moodle-DL in after this login, and your normal browser would not change that.'
@@ -117,19 +129,27 @@ class BuiltInBrowserLogin(QWidget):
         )
 
     def _warn_of_unencrypted_page(self) -> None:
-        self.message.show_text(explain_missing_encryption(), 'error')
+        # The normal browser would go on without a question.
+        self._offer(self.accept_http_btn)
+        self.message.show_text(explain_missing_encryption(), 'warning')
+
+    def _go_on_without_encryption(self) -> None:
+        "Only in this login"
+        self.open(self.web_view.web_login.start_again(may_be_unencrypted=True), self._accept_any_certificate)
 
     def _offer_normal_browser(self, is_advised: bool = False) -> None:
+        self._offer(self.normal_browser_btn)
         set_button_look(self.normal_browser_btn, 'globe', 'primary' if is_advised else '')
 
-    def _offer_password(self, is_offered: bool) -> None:
-        "In place of the normal browser"
-        had_focus = self.normal_browser_btn.hasFocus()
-        self.normal_browser_btn.setVisible(not is_offered)
-        self.support_btn.setVisible(is_offered)
-        self.password_btn.setVisible(is_offered)
-        if is_offered and had_focus:
-            self.password_btn.setFocus()
+    def _offer(self, *offered: QPushButton) -> None:
+        "The other ways at the right are hidden."
+        ways = (self.support_btn, self.password_btn, self.accept_http_btn, self.normal_browser_btn)
+        had_focus = any(way.hasFocus() for way in ways if way not in offered)
+        for way in ways:
+            way.setVisible(way in offered)
+        if had_focus:
+            # Nobody should accept a danger with a key that was meant for another button.
+            (self.back_btn if offered[0] is self.accept_http_btn else offered[0]).setFocus()
 
     def _copy_text_for_support(self) -> None:
         self.message.show_text(copy_text_for_support(self.web_view.web_login), 'info')

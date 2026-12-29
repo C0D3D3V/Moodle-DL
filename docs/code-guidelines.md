@@ -18,7 +18,7 @@ not left as an example to copy.
 - **One module, one job.** A content provider handles one Moodle content kind. A new feature goes into a
   new module instead of growing `utils.py`, `task.py` or `result_builder.py`.
 - **No hidden global state.** Pass configuration and collaborators in; don't set class attributes at
-  runtime (`PathTools.restricted_filenames` is the debt to remove, not a pattern).
+  runtime. A value that must not be forgotten gets no default (`FileNaming`).
 - **Dependencies are explicit.** Constructors take what they use (config, request helper, database), so
   tests can pass fakes. No module level network or file access.
 
@@ -103,7 +103,7 @@ and for dashes used as punctuation. String literals (user facing text, test data
 - Never swallow an error silently. Either handle it (with a correct fallback), report it, or let it
   propagate.
 - Use `.get()` with a correct default for every field of a Moodle response, and check the type before
-  iterating. Build file system paths only through `PathTools` so names are sanitised and stay inside the
+  iterating. Build file system paths only through `FileNaming` and `PathTools` so names are sanitised and stay inside the
   download folder.
 - Async code never blocks: no `requests`, `time.sleep` or large synchronous file work inside `async def`
   (use aiohttp, `asyncio.sleep`, `asyncio.to_thread`).

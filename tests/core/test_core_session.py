@@ -3,15 +3,19 @@
 import json
 
 import pytest
+from werkzeug import Response
 
 from moodle_dl.core.courses import fetch_all_visible_courses, fetch_courses, fetch_sections
 from moodle_dl.core.login import log_in_with_password, save_login
 from moodle_dl.core.session import Session
-from moodle_dl.core.web_login import TypeOfLogin, WebLogin, log_in_with_web_answer, start_web_login
+from moodle_dl.core.site_check import SiteCheck, check_site
+from moodle_dl.core.web_login import WebLogin, log_in_with_web_answer
+from moodle_dl.moodle.request_helper import BadStatusError, RequestRejectedError
 from moodle_dl.types import MoodleURL
+from tests.fake_moodle import moodle_error
 
 SITE = MoodleURL(False, 'moodle.invalid', '/')
-WEB_LOGIN = WebLogin(SITE, 'https://moodle.invalid', 'admin/tool/mobile/launch.php', TypeOfLogin.APP)
+WEB_LOGIN = WebLogin(SiteCheck(SITE, 'https://moodle.invalid', 'Fake Moodle'))
 
 
 @pytest.fixture
@@ -26,7 +30,7 @@ def session(configured):
         (log_in_with_password, ('https://moodle.invalid', 'student', 'x'), 'site'),
         (log_in_with_password, (SITE, None, 'x'), 'username'),
         (log_in_with_password, (SITE, 'student', None), 'password'),
-        (start_web_login, ('https://moodle.invalid',), 'site'),
+        (check_site, (None,), 'address'),
         (log_in_with_web_answer, (None, 'moodlemobile://token='), 'web_login'),
         (log_in_with_web_answer, (WEB_LOGIN, None), 'answer'),
         (save_login, (None, 'token'), 'site'),
@@ -62,10 +66,9 @@ def test_a_new_login_is_used_by_the_same_session(session, fake_moodle):
     old_client, _ = session.connect()
     is_kept = session.connect()[0] is old_client
     fake_moodle.user_id = 8
+    fake_moodle.accepted_tokens.add('tokenofanotheruser')
 
     save_login(session, site, 'tokenofanotheruser')
-    session.config.set_property('userid', 8)
-    session.config.set_property('version', 2024100700)
     new_client, user_id = session.connect()
 
     assert is_kept
@@ -73,26 +76,80 @@ def test_a_new_login_is_used_by_the_same_session(session, fake_moodle):
     assert user_id == 8
 
 
-def test_the_same_token_at_another_address_is_another_login(session):
+def test_the_same_token_at_another_address_is_another_login(session, fake_moodle):
     old_client, _ = session.connect()
-    session.config.set_property('userid', 7)
-    session.config.set_property('version', 2024100700)
+    other_site = MoodleURL(True, fake_moodle.domain.replace('127.0.0.1', 'localhost'), '/')
 
-    save_login(session, SITE, session.config.get_token())
+    session.config.save_login(other_site, session.config.get_token(), None, 7, 2024100700)
 
-    assert old_client.client.url_base != SITE.url_base
-    assert session.connect()[0].client.url_base == SITE.url_base
+    assert old_client.client.url_base != other_site.url_base
+    assert session.connect()[0].client.url_base == other_site.url_base
+
+
+def with_saved_account(session) -> None:
+    session.config.set_property('userid', 99)
+    session.config.set_property('version', 2014111000)
+
+
+def test_an_update_of_the_moodle_is_noticed_and_not_written_into_the_config(session, workdir, fake_moodle):
+    with_saved_account(session)
+    before = (workdir / 'config.json').read_bytes()
+    fake_moodle.site_version = '2026042000'
+
+    core_handler, user_id = session.connect()
+
+    assert (core_handler.version, user_id) == (2026042000, 7)
+    assert (workdir / 'config.json').read_bytes() == before
+
+
+FAULTS_OF_ONE_FUNCTION = {
+    'an error of its own': moodle_error('invalidresponse', 'Invalid response value detected'),
+    'a server error': lambda _form: Response('Error', 500),
+    'a web page': lambda _form: Response('<html>Blocked</html>'),
+    'an answer without an account': {},
+    'an answer of another type': [],
+    'a function that the service of the token does not have': moodle_error(
+        'accessexception', 'Access control exception'
+    ),
+}
+
+
+@pytest.mark.parametrize('answer', FAULTS_OF_ONE_FUNCTION.values(), ids=FAULTS_OF_ONE_FUNCTION)
+def test_the_saved_account_helps_if_only_this_function_fails(session, fake_moodle, caplog, answer):
+    with_saved_account(session)
+    fake_moodle.ws['core_webservice_get_site_info'] = answer
+
+    core_handler, user_id = session.connect()
+
+    assert (core_handler.version, user_id) == (2014111000, 99)
+    assert 'the user id and the version in config.json are used' in caplog.text
+
+
+ENDS_OF_A_RUN = {
+    'expired token': moodle_error('invalidtoken', 'Invalid token - token expired'),
+    'maintenance': moodle_error('sitemaintenance', 'Later'),
+    'maintenance of the server': lambda _form: Response('Later', 503),
+    'needs the browser': moodle_error('sitepolicynotagreed', 'Agree first'),
+}
+
+
+@pytest.mark.parametrize('answer', ENDS_OF_A_RUN.values(), ids=ENDS_OF_A_RUN)
+def test_the_saved_account_hides_no_problem_of_all_functions(session, fake_moodle, answer):
+    with_saved_account(session)
+    fake_moodle.ws['core_webservice_get_site_info'] = answer
+
+    with pytest.raises((RequestRejectedError, BadStatusError)):
+        session.connect()
 
 
 @pytest.mark.parametrize('version', [None, [2024100700], 'any text'])
-def test_an_unusable_version_in_the_config_lets_moodle_be_asked(session, fake_moodle, version):
-    fake_moodle.add_course(101, 'Linear Algebra', [])
+def test_without_a_usable_version_in_the_config_the_fault_ends_the_run(session, fake_moodle, version):
     session.config.set_property('userid', 7)
     session.config.set_property('version', version)
+    fake_moodle.ws['core_webservice_get_site_info'] = moodle_error('codingerror', 'Broken')
 
-    assert fetch_sections(session, 101) == []
-
-    assert len(fake_moodle.calls_of('core_webservice_get_site_info')) == 1
+    with pytest.raises(RequestRejectedError):
+        session.connect()
 
 
 @pytest.mark.parametrize('answer', [{}, [], {'token': None}, {'token': ''}, {'token': 5}, {'token': ['x']}], ids=str)
@@ -109,12 +166,12 @@ def test_an_answer_without_a_usable_token_is_no_login(session, fake_moodle, answ
 @pytest.mark.parametrize('private_token', [None, False, 5])
 def test_an_unusable_private_token_does_not_refuse_the_login(session, fake_moodle, private_token):
     fake_moodle._handle_login = lambda _request: fake_moodle._json({'token': 'new', 'privatetoken': private_token})
-    old_private_token = session.config.get_privatetoken()
+    fake_moodle.accepted_tokens.add('new')
 
     log_in_with_password(session, session.config.get_moodle_URL(), 'student', 'x')
 
     assert session.config.get_token() == 'new'
-    assert session.config.get_privatetoken() == old_private_token
+    assert session.config.get_privatetoken() is None
 
 
 def test_all_visible_courses_are_returned_and_the_answer_is_saved(session, workdir, fake_moodle):
@@ -125,3 +182,12 @@ def test_all_visible_courses_are_returned_and_the_answer_is_saved(session, workd
 
     assert [course.fullname for course in courses] == ['Open']
     assert json.loads((workdir / 'all_courses.json').read_text(encoding='utf-8')) == answer
+
+
+@pytest.mark.parametrize('function', [fetch_courses, fetch_all_visible_courses])
+def test_courses_keep_their_letters_in_the_list(session, fake_moodle, function):
+    fake_moodle.add_course(101, '\u00dcbungen', [])
+    fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': fake_moodle.ws['core_enrol_get_users_courses']}
+    session.config.set_property('restricted_filenames', True)
+
+    assert [course.fullname for course in function(session)] == ['\u00dcbungen']

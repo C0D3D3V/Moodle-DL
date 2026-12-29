@@ -15,7 +15,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 | # | Gap | Kind | Impact | Estimate | Tickets |
 |---|---|---|---|---:|---|
 | G14 | Read only rule | guard | high | 7 to 13 h | T-004, T-062 |
-| G1 | One core for all front ends | architecture | blocks MCP and the GUI expansion | 25 to 40 h | T-001, T-002 |
+| G1 | One core for all front ends | architecture | blocks MCP and the GUI expansion | 13 to 20 h | T-002, T-004 |
 | G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-030 |
 | G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023, T-050 |
 | G15 | Learning support: deadlines, what changed, calendar, reminders | learning | high | 45 to 75 h | T-042 to T-046 |
@@ -52,12 +52,13 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Impact:** the archive helps a student learn only if they also learn what is due and what changed.
 
 ## G1. One core for all front ends
-- **Missing:** stored files and skipping in `moodle_dl.core`, as login, courses, the sync and its lock are. Today the
-  GUI and `cli/` have rules of their own for them; the config is an untyped dict; mods carry no metadata.
+- **Works:** the command line and the GUI use the same functions of `moodle_dl.core` for logins, courses, syncs, stored
+  files and skipping, and no setting is global.
+- **Missing:** the config is an untyped dict, and mods carry no metadata.
 - **Evidence:** [architecture.md](architecture.md) section 1.4; 19 config keys read by the code are not
   in the user docs (counted 2026-10-16), and the docs listed `videopasswords` and `youtube_dl_options`,
   which the code never read.
-- **Impact:** every front end feature has to be built twice; MCP would be a third copy.
+- **Impact:** every option has to be described by hand in the GUI, the docs and later in MCP.
 
 ## G2. Robustness of a sync run
 - **Missing:** isolation per item for Moodle errors (#240 aborts the forum load), a graceful stop on
@@ -111,7 +112,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G9. Login as comfortable as the Moodle app
 - **Works:** user name and password, and the login on the page of the university (#234), in the window and with the
   normal browser, also if the built-in browser does not start.
-- **Missing:** the site check the Moodle app does (#177), identity provider buttons, re-login on expired tokens. The QR code waits for an app on the phone.
+- **Missing:** a login page that shows what the site check found (#177), identity provider buttons, re-login on expired tokens. The QR code waits for an app on the phone.
 - **Impact:** login is the first step for every student and the most common reason the tool fails.
 
 ## G10. Verification against real Moodle

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog  # noqa: E402
 from moodle_dl.gui.icon_loader import set_icon  # noqa: E402
 from moodle_dl.gui.theme import (  # noqa: E402
@@ -517,7 +518,7 @@ def test_ticked_files_stand_out_in_the_dialogs(qtbot, every_theme, window_with_c
     qtbot.addWidget(dialog)
     dialog.show()
     qtbot.waitUntil(dialog.refresh_btn.isEnabled, timeout=WAIT_MS)
-    course = Course(1, 'Algebra')
+    course = Course(1, 'Algebra', naming=FileNaming(restricted=False))
     for name in ('a.pdf', 'a.pdf'):
         course.files.append(File(1, 'A', 1, 'A', '/', name, '', 1, 1, 'resource', 'file', False))
     dialog._on_files_fetched([course])

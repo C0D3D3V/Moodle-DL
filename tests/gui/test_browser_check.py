@@ -13,7 +13,7 @@ pytest.importorskip('PySide6')
 from moodle_dl.gui import browser_check, workers  # noqa: E402
 from moodle_dl.gui.browser_check import BrowserFault, find_browser_fault  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
-from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER, WAIT_MS  # noqa: E402
+from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER, WAIT_MS, accept_http  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -142,6 +142,7 @@ def test_closing_the_window_ends_a_check_that_hangs(window, qtbot, fake_moodle, 
     main_window = window()
     page = main_window.login_page
     page.url_input.setText(fake_moodle.base_url)
+    accept_http(page)
     page.login_methods['sso'].radio.click()
     page.sso_open_btn.click()
     qtbot.waitUntil(lambda: bool(processes), timeout=WAIT_MS)

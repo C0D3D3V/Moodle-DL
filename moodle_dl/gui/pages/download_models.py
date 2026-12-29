@@ -130,7 +130,7 @@ class PreviewTableModel(FileTableModel):
             if row in self._always_skipped_rows:
                 continue
             if course.id not in course_map:
-                remaining = Course(course.id, course.fullname)
+                remaining = Course(course.id, course.fullname, naming=course.naming)
                 remaining.overwrite_name_with = course.overwrite_name_with
                 remaining.create_directory_structure = course.create_directory_structure
                 remaining.excluded_sections = course.excluded_sections

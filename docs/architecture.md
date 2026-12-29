@@ -24,6 +24,7 @@ moodle_dl/
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
+  file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
   sqlite_transaction.py   L0  commit, roll back and close, for both
   moodle/                 L1  Moodle web service client and content discovery
@@ -65,12 +66,13 @@ moodle_dl/
                               news.py says what happened, message_builder.py has all words and makes a Message,
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
-  core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py, and web_login.py for
-                              a login in a browser), courses and sections (courses.py), a sync (sync.py), how to watch
-                              and stop it (run_control.py), one run at a time (run_lock.py), skipping files of a scan
-                              (skipping.py), missing files and outdated copies (archive.py), the errors of Moodle that a
-                              front end tells apart (errors.py), and what a folder is that the user chooses in the
-                              window (folder_choice.py)
+  core/                   L3  what the front ends call: Session (session.py), which Moodle is behind an address (site_check.py,
+                              and public_settings.py reads what it offers), each way to log in and the logout (login.py,
+                              and web_login.py for a login in a browser), courses and sections (courses.py), a sync
+                              (sync.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
+                              skipping files of a scan (skipping.py), missing files and outdated copies (archive.py), the
+                              errors of Moodle that a front end tells apart (errors.py), and what a folder is that the
+                              user chooses in the window (folder_choice.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
   gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n
@@ -219,16 +221,18 @@ goes on in the normal browser.
 | Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
-| Global `PathTools.restricted_filenames` | hidden state between runs and tests | T-001 |
 
 ### 1.5 Rules of the archive
 
 - **Same file or another one** (`file_comparison.py`): the path in the course decides. If several files of an activity share it, like the
   pictures of an intro and of a page, the address on Moodle decides. A file that is gone from its path has moved to the place with the same address,
   then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one.
+- **Names** (`file_naming.py`): `FileNaming` makes the names of files and folders. It carries the option `restricted_filenames` and has no default. The
+  scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
+  brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are.
 - **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
   `add_unread_part()`. Its files stay as they are until Moodle sends them again.
-- **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course is not chosen,
+- **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An
   older entry in `always_skip_files` has no type, and a description and a file can share it, so restoring removes it only if the file has no entry of its own.
@@ -288,6 +292,20 @@ Login lives in the core as one service that offers every method of the Moodle ap
 QR code, and the token lifecycle (expiry, re-login). Front ends only render the steps (a browser
 window or a pasted link in the GUI, a pasted link in the CLI, URLs in MCP, a web page in server
 mode). Ticket T-025.
+
+How it works today: `check_site()` finds the Moodle and what it offers, with at most 6 requests and nothing secret. It
+raises a `SiteCheckError` for the two decisions of the user, a Moodle without encryption and one with another address, so
+a front end can not forget to ask. Every way to log in ends in `save_login()`, which asks the Moodle whose token it is and
+then saves address, token, user and version in one write. A run asks for user and version again, and the saved ones only
+help if exactly this function of the Moodle fails.
+
+A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle
+(`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. At the same name with or without `www.` only the cookies that
+Moodle itself sets go, because another website can be there. If nobody knows whose the old login was, it counts as another
+account. The order is: cookies, config, cookies once more. A run in another thread or program writes its cookies first and
+then looks at the config on the disk. If its login is no longer there, it removes them. So whoever is last finds them, and
+nobody has to wait. If the cookies can not be removed, the config stays as it was. If only the second removal fails, the log
+says so, and another `log_out()` tries it again, also if nobody is logged in any more.
 
 ### 2.5 Platforms
 

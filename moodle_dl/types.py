@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Any
 
 from moodle_dl.error_text import describe_error
-from moodle_dl.utils import PathTools as PT
+from moodle_dl.file_naming import FileNaming
 
 # Activity types (modname) that can only be downloaded through a page that logs a view, and what they contain.
 VIEW_LOGGING_MODS = {
@@ -239,14 +239,16 @@ class File:
             """
 
     def __str__(self):
+        # A file does not know the rule of its config, and this text is only for the log.
+        naming = FileNaming(restricted=False)
         message = 'File ('
 
         message += f'module_id: {self.module_id}'
-        message += f', section_name: "{PT.to_valid_name(self.section_name, is_file=False)}"'
+        message += f', section_name: "{naming.to_valid_name(self.section_name, is_file=False)}"'
         message += f', section_id: "{self.section_id}"'
-        message += f', module_name: "{PT.to_valid_name(self.module_name, is_file=False)}"'
+        message += f', module_name: "{naming.to_valid_name(self.module_name, is_file=False)}"'
         message += f', content_filepath: {self.content_filepath}'
-        valid_content_filename = PT.to_valid_name(self.content_filename, is_file=True)
+        valid_content_filename = naming.to_valid_name(self.content_filename, is_file=True)
         if len(valid_content_filename) > 256:
             message += (
                 f', content_filename (longer then 256 chars): "{valid_content_filename[:200]}[...]'
@@ -299,9 +301,11 @@ class UnreadPart:
 
 
 class Course:
-    def __init__(self, _id: int, fullname: str, files: list[File] = None):
+    def __init__(self, _id: int, fullname: str, files: list[File] = None, *, naming: FileNaming):
         self.id = _id
-        self.fullname = PT.to_valid_name(fullname, is_file=False)
+        # Also for the files of the course
+        self.naming = naming
+        self.fullname = naming.to_valid_name(fullname, is_file=False)
         if files is not None:
             self.files = files
         else:
@@ -320,7 +324,7 @@ class Course:
 
         message += f'id: {self.id}'
         message += f', fullname: "{self.fullname}"'
-        message += f', overwrite_name_with: "{PT.to_valid_name(self.overwrite_name_with, is_file=False)}"'
+        message += f', overwrite_name_with: "{self.naming.to_valid_name(self.overwrite_name_with, is_file=False)}"'
         message += f', create_directory_structure: {self.create_directory_structure}'
         message += f', files: {len(self.files)}'
         message += ')'
@@ -353,6 +357,7 @@ class MoodleDlOpts:
     init: bool
     config: bool
     new_token: bool
+    logout: bool
     change_notification_mail: bool
     change_notification_telegram: bool
     change_notification_discord: bool
@@ -469,7 +474,6 @@ class DownloadOptions:
     yt_dlp_options: dict
     video_passwords: dict
     external_file_downloaders: Any
-    restricted_filenames: bool
     write_links: dict
     download_path: str
     global_opts: MoodleDlOpts

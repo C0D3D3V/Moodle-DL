@@ -127,7 +127,7 @@ def sync(config, opts):
     database = StateRecorder(config, opts)
     changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
     downloader = DownloadService(changes, config, opts, database)
-    downloader.run()
+    asyncio.run(downloader.run())
     return changes, downloader.get_failed_tasks()
 
 

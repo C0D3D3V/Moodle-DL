@@ -21,6 +21,7 @@ from gui_pictures import LANGUAGES, THEMES, demo_site
 from gui_pictures.camera import described_states
 from gui_pictures.first_use import FONT, FONT_SIZE, high_contrast_system
 from moodle_dl.config import ConfigHelper
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui import app_icon, i18n, theme
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.notifications import get_service_class
@@ -229,7 +230,7 @@ def _mails_in(language: str, home: Path) -> Iterator[tuple[str, str, str]]:
         return name if language == 'en' else demo_site.GERMAN[name]
 
     def course_of(*files: File, course_id: int) -> Course:
-        return Course(course_id, text(demo_site.COURSES[course_id]), list(files))
+        return Course(course_id, text(demo_site.COURSES[course_id]), list(files), naming=FileNaming(restricted=False))
 
     def file_of(material: demo_site.Material, **changes) -> File:
         shown = material.in_language(language)

@@ -76,7 +76,14 @@ If you are not sure, try the first way. If Moodle does not accept your password,
 Moodle-DL.
 
 Moodle-DL does not save your password. It saves a token, a kind of key for your account, so you log in only once. **Log out** at the bottom left
-removes the token. Your files and settings stay.
+removes the token and the cookies of your Moodle. Your files and settings stay.
+
+The address can be the one of any page of your Moodle, for example of a course. Before Moodle-DL sends your password, it looks for the Moodle, and sometimes it asks:
+
+| Message | What to do |
+|---|---|
+| "This Moodle does not encrypt the connection." | Others in the same network could read your password. Only **Continue without encryption** goes on. At home that is less risky than in a public network. |
+| "This Moodle has another address than the one you entered" | If you know the address, press **Use this address**. If not, check what you have typed. |
 
 ### Log in with your normal browser
 
@@ -227,7 +234,7 @@ You can also leave out whole groups of files: [a section of a course](#options-o
 ### Missing files
 
 If you delete or move a downloaded file on your computer, Moodle-DL does not bring it back, unless it changes on Moodle. **Missing files** shows these files.
-It does not list files of courses and options that you did not tick, nor file types and sizes that you left out, because a scan does not bring them back.
+It does not list files of courses, sections and options that you did not tick, nor file types and sizes that you left out, because a scan does not bring them back.
 
 <img src="https://github.com/user-attachments/assets/0b97a6d5-2245-4f54-86b2-0c42be914fc2" width="720" alt="The window Missing files: two files that are no longer in the folder, sorted by course. One is ticked. The button says Download again (1).">
 
