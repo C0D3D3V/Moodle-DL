@@ -46,7 +46,7 @@ from moodle_dl.lost_output import (
     replace_missing_output,
 )
 from moodle_dl.notifications import get_all_notify_services
-from moodle_dl.packaged_program import ignore_programs_in_current_folder, is_packaged
+from moodle_dl.packaged_program import CHECK_BROWSER_OPTION, ignore_programs_in_current_folder, is_packaged
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
@@ -541,6 +541,10 @@ def post_process_opts(opts: MoodleDlOpts):
 # --- called at the program invocation: -------------------------------------
 def main(args=None):
     replace_missing_output()
+    if CHECK_BROWSER_OPTION in (sys.argv[1:] if args is None else args):
+        from moodle_dl.gui.browser_check import run_browser_check
+
+        run_browser_check()
     ignore_programs_in_current_folder()
     is_gui = '--gui' in (sys.argv[1:] if args is None else args)
     try:

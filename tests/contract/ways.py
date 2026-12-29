@@ -221,13 +221,13 @@ class Gui(InThisProcess):
     def log_in_on_a_web_page(self, address: str, answer: str) -> Login:
         from tests.gui.fake_browser import FakeWebLoginView
 
-        self.monkeypatch.setattr('moodle_dl.gui.pages.login_page.WebLoginView', FakeWebLoginView)
+        self.monkeypatch.setattr('moodle_dl.gui.pages.login_in_built_in_browser.WebLoginView', FakeWebLoginView)
 
         def log_in_in_the_browser(page):
             page.login_methods['sso'].radio.click()
             page.sso_open_btn.click()
-            self.qtbot.waitUntil(lambda: page._web_view is not None, timeout=WAIT_MS)
-            page._web_view.answer_received.emit(answer)
+            self.qtbot.waitUntil(lambda: page.built_in_browser.web_view is not None, timeout=WAIT_MS)
+            page.built_in_browser.web_view.answer_received.emit(answer)
 
         return self._log_in(address, log_in_in_the_browser)
 

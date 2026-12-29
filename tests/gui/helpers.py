@@ -1,11 +1,35 @@
 import os
+import re
 import time
 from pathlib import Path
 
-from tests.fake_moodle import resource_module, section
+from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, resource_module, section
+from tests.fake_web_login import make_answer
 
 PDF = b'%PDF-1.4 gui test\n'
 WAIT_MS = 30_000
+# The offscreen platform has no graphics card, and the computers of the CI may not allow the sandbox.
+ENVIRONMENT_OF_THE_BROWSER = {
+    'QT_QPA_PLATFORM': 'offscreen',
+    'QT_QUICK_BACKEND': 'software',
+    'QTWEBENGINE_CHROMIUM_FLAGS': '--disable-gpu',
+    'QTWEBENGINE_DISABLE_SANDBOX': '1',
+}
+LENGTH_OF_A_PIECE = 8
+
+
+def answer_for(web_login) -> str:
+    passport = re.search('passport=([0-9a-f]+)', web_login.start_address)[1]
+    return make_answer(web_login.site.url_base.rstrip('/'), passport, TOKEN, PRIVATE_TOKEN)
+
+
+def pieces_in(text: str, *secrets: str) -> set[str]:
+    pieces = {
+        secret[start : start + LENGTH_OF_A_PIECE]
+        for secret in secrets
+        for start in range(len(secret) - LENGTH_OF_A_PIECE + 1)
+    }
+    return {piece for piece in pieces if piece in text}
 
 
 def let_qt_finish() -> None:

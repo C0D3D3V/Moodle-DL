@@ -17,7 +17,6 @@ from moodle_dl.core.session import Session
 from moodle_dl.core.sync import OutdatedPlanError, SyncPlan, download, plan_sync, send_news
 from moodle_dl.core.web_login import (
     WebAnswerError,
-    WebAnswerProblem,
     WebLogin,
     log_in_with_web_answer,
     start_web_login,
@@ -25,6 +24,7 @@ from moodle_dl.core.web_login import (
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
+from moodle_dl.gui.browser_check import find_browser_fault
 from moodle_dl.moodle.request_helper import RequestRejectedError, UnencryptedMoodleError
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 
@@ -69,10 +69,13 @@ class AsyncWorker(QThread):
 
     @classmethod
     def cancel_running(cls) -> None:
-        "Has no effect on a worker that waits in blocking code."
         for worker in list(cls._running):
-            if worker._cancel_work is not None:
-                worker._cancel_work()
+            worker.cancel()
+
+    def cancel(self) -> None:
+        "Has no effect while the worker waits in blocking code."
+        if self._cancel_work is not None:
+            self._cancel_work()
 
     async def _do_cancellable_work(self) -> None:
         loop = asyncio.get_running_loop()
@@ -161,27 +164,35 @@ class LoginWorker(_WorkerOfALogin):
 
 
 class StartWebLoginWorker(_WorkerOfALogin):
-    "Prepares the login on the page of the university."
+    "Prepares the login on a web page, and finds out whether the built-in browser can show it, if it is wanted."
 
-    web_login_started = Signal(object)
+    # With the WebLogin, and with the BrowserFault or None
+    web_login_started = Signal(object, object)
 
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url: MoodleURL) -> None:
+    def __init__(
+        self, config: ConfigHelper, opts: MoodleDlOpts, moodle_url: MoodleURL, wants_built_in_browser: bool
+    ) -> None:
         super().__init__()
+        self.wants_built_in_browser = wants_built_in_browser
         self.config = config
         self.opts = opts
         self.moodle_url = moodle_url
 
     async def do_work(self) -> None:
         try:
-            self.web_login_started.emit(start_web_login(Session(self.opts, self.config), self.moodle_url))
+            web_login = start_web_login(Session(self.opts, self.config), self.moodle_url)
+            fault = await find_browser_fault() if self.wants_built_in_browser else None
+            self.web_login_started.emit(web_login, fault)
         except Exception as e:
             self._report(e)
 
 
 class SSOTokenWorker(AsyncWorker):
-    "Checks and saves the answer of the login on the page of the university."
+    "Checks and saves the answer of the login on a web page."
 
     login_successful = Signal()
+    # With the WebAnswerProblem. Nothing was saved.
+    answer_refused = Signal(object)
     login_failed = Signal(str)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, web_login: WebLogin, answer: str) -> None:
@@ -196,11 +207,7 @@ class SSOTokenWorker(AsyncWorker):
             log_in_with_web_answer(Session(self.opts, self.config), self.web_login, self.answer)
             self.login_successful.emit()
         except WebAnswerError as e:
-            if e.problem is WebAnswerProblem.OTHER_LOGIN:
-                text = self.tr('The answer belongs to another login. Open the login page again.')
-            else:
-                text = self.tr('The answer of the Moodle is not complete. Open the login page again.')
-            self.login_failed.emit(text)
+            self.answer_refused.emit(e.problem)
         except (RuntimeError, ValueError) as e:
             self.login_failed.emit(describe_error(e))
         except Exception as e:

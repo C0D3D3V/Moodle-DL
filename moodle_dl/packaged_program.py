@@ -3,6 +3,9 @@
 import os
 import sys
 
+# Not in the help: Moodle-DL starts itself with it, because a package has no Python to call.
+CHECK_BROWSER_OPTION = '--check-built-in-browser'
+
 _LIBRARY_PATHS = ('LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH')
 _SET_BY_QT_IN_A_PACKAGE = ('QT_PLUGIN_PATH', 'QML2_IMPORT_PATH')
 # Windows only asks whether the variable exists. The value tells it apart from one that the user has set.

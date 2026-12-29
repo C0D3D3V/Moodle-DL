@@ -2,30 +2,33 @@
 The login page of Moodle-DL with its real browser, in a process of its own: a browser that can not start ends its
 whole process. The arguments are the folder, the address of the Moodle, name and password, and options of moodle-dl.
 JavaScript plays the user, who first visits the addresses in VISITS (a JSON list) or clicks on what has the #id there,
-and then types.
+and then types. After a warning, the user clicks on AFTER_THE_WARNING, if it is given. With END_THE_BROWSER, the process
+that shows the pages ends in place of a login. HOST_OF_GOOGLE takes the place of the real one.
 """
 
 import json
 import os
+import signal
 import sys
 
-# The offscreen platform has no graphics card, and the computers of the CI may not allow the sandbox.
-os.environ.update(
-    QT_QPA_PLATFORM='offscreen',
-    QT_QUICK_BACKEND='software',
-    QTWEBENGINE_CHROMIUM_FLAGS='--disable-gpu',
-    QTWEBENGINE_DISABLE_SANDBOX='1',
-)
+from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER
+
+os.environ.update(ENVIRONMENT_OF_THE_BROWSER)
 
 import logging  # noqa: E402
 
 from PySide6.QtCore import QStandardPaths, QTimer, QUrl  # noqa: E402
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
+from moodle_dl.gui import browser_check, web_login_view  # noqa: E402
 from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
 from tests.conftest import make_opts  # noqa: E402
 
 LIMIT_SECONDS = 60
+# A slow computer is no failure here.
+browser_check.LIMIT_SECONDS = LIMIT_SECONDS
+web_login_view._LOGIN_OF_GOOGLE = os.environ.get('HOST_OF_GOOGLE', web_login_view._LOGIN_OF_GOOGLE)
+
 LOG_IN = '''
 (function (user, password) {
     const name = document.getElementById('username');
@@ -53,6 +56,7 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
 
     # What the browser said, in its order, and the last message that the user saw
     events = []
+    clicks_after_the_warning = list(filter(None, [os.environ.get('AFTER_THE_WARNING')]))
     report = {'events': events}
     visits = json.loads(os.environ.get('VISITS', '[]'))
     # After a warning, the program ends on the next page: the login page if the view opens it, else the home page, to
@@ -69,66 +73,86 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         events.append('shown')
         if last_page is not None:
             return
+        if 'END_THE_BROWSER' in os.environ:
+            os.kill(page.built_in_browser.web_view._page.renderProcessPid(), signal.SIGTERM)
+            return
         if visits:
             target = json.dumps(visits.pop(0))
             click = f'document.querySelector({target}).click()'
-            page._web_view._page.runJavaScript(click if target.startswith('"#') else f'location.href = {target}')
+            page.built_in_browser.web_view._page.runJavaScript(
+                click if target.startswith('"#') else f'location.href = {target}'
+            )
             return
         # Moodle still sends requests when the page is there, and a login beside them loses its session.
         pause = int(os.environ.get('PAUSE_BEFORE_TYPING_MS', '0'))
         script = LOG_IN % f'{json.dumps(user)}, {json.dumps(password)}'
-        QTimer.singleShot(pause, lambda: page._web_view and page._web_view._page.runJavaScript(script))
+        QTimer.singleShot(
+            pause, lambda: page.built_in_browser.web_view and page.built_in_browser.web_view._page.runJavaScript(script)
+        )
 
     def note_warning(event: str) -> None:
         events.append(event)
-        report['message'] = page.browser_message.text()
+        report['message'] = page.built_in_browser.message.text()
 
     def leave() -> None:
         nonlocal last_page
         if last_page is not None:
             return
-        login_page = QUrl(page._web_view.web_login.login_address)
-        if page._web_view._page.requestedUrl().path() == login_page.path():
+        login_page = QUrl(page.built_in_browser.web_view.web_login.login_address)
+        if page.built_in_browser.web_view._page.requestedUrl().path() == login_page.path():
             last_page = login_page.path()
         else:
             go_to_the_home_page()
 
     def go_to_the_home_page() -> None:
         nonlocal last_page
-        home_page = QUrl(page._web_view.web_login.site.url_for_links)
+        home_page = QUrl(page.built_in_browser.web_view.web_login.site.url_for_links)
         last_page = home_page.path()
-        page._web_view._page.setUrl(home_page)
+        page.built_in_browser.web_view._page.setUrl(home_page)
 
     def on_load_finished() -> None:
-        if page._web_view is None:
+        if page.built_in_browser.web_view is None:
             return
         # The browser answers in the order of the questions, so the view has already handled this page.
-        page._web_view._page.runJavaScript('location.pathname', 0, on_page_handled)
+        page.built_in_browser.web_view._page.runJavaScript('location.pathname', 0, on_page_handled)
 
     def on_page_handled(path: str) -> None:
-        if page._web_view is None:
+        nonlocal last_page
+        if page.built_in_browser.web_view is None:
             return
-        if path == last_page:
-            report['message_at_the_end'] = page.browser_message.text()
+        if path == last_page and clicks_after_the_warning:
+            last_page = None
+            click = f'document.querySelector({json.dumps(clicks_after_the_warning.pop())}).click()'
+            page.built_in_browser.web_view._page.runJavaScript(click)
+        elif path == last_page:
+            report['message_at_the_end'] = page.built_in_browser.message.text()
             end(next(event for event in events if event != 'shown'), 3)
         elif last_page is None and events and events[-1] == 'unencrypted':
             go_to_the_home_page()
 
-    open_browser = page._open_browser
+    def on_browser_stopped() -> None:
+        report['message'] = page.normal_browser.reason.text()
+        end('stopped', 6)
 
-    def open_browser_and_listen(web_login) -> None:
-        open_browser(web_login)
-        view = page._web_view
+    open_browser = page.built_in_browser.open
+
+    def open_browser_and_listen(web_login, accept_any_certificate) -> None:
+        open_browser(web_login, accept_any_certificate)
+        view = page.built_in_browser.web_view
         report['saves_on_disk'] = not view._page.profile().isOffTheRecord()
         report['unknown_schemes'] = view._page.settings().unknownUrlSchemePolicy().name
         view.page_shown.connect(play_the_user)
+        view.google_shown.connect(lambda: note_warning('google'))
+        view.google_shown.connect(go_to_the_home_page)
         view.unencrypted_page_refused.connect(lambda: note_warning('unencrypted'))
-        view.login_not_offered.connect(lambda: note_warning('not offered'))
-        # Not at once: the view can open the login page after the signal.
-        view.login_not_offered.connect(lambda: QTimer.singleShot(0, leave))
+        for warning, event in ((view.login_not_offered, 'not offered'), (view.only_password_can_help, 'only password')):
+            warning.connect(lambda event=event: note_warning(event))
+            # Not at once: the view can open the login page after the signal.
+            warning.connect(lambda: QTimer.singleShot(0, leave))
         view._page.loadFinished.connect(on_load_finished)
 
-    page._open_browser = open_browser_and_listen
+    page.built_in_browser.open = open_browser_and_listen
+    page.built_in_browser.browser_stopped.connect(on_browser_stopped)
     page.login_successful.connect(lambda: end('logged in', 0))
     page.login_failed.connect(lambda text: end(f'failed: {text}', 4))
     QTimer.singleShot(LIMIT_SECONDS * 1000, lambda: end('no end', 5))
