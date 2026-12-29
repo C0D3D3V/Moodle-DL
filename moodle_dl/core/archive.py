@@ -74,6 +74,7 @@ def delete_old_files(session: Session, files: Iterable[File]) -> DeletionResult:
     files = _check_entries(files)
     if not _are_paths_settled(session):
         return DeletionResult(0, 0, len(files))
+    move = find_move(session)
     database = session.open_database()
     # A sync can have changed the entries since the files were listed.
     paths_in_use = PathsInUse(entry.saved_to for entry in database.get_current_entries())
@@ -82,6 +83,9 @@ def delete_old_files(session: Session, files: Iterable[File]) -> DeletionResult:
     for file in files:
         if paths_in_use.contain(file.saved_to):
             logging.warning('%r was not deleted, because it can be the current version of a file', file.saved_to)
+            continue
+        if move is not None and not move.is_file_here(file.saved_to):
+            logging.warning('%r was not deleted, because it is not in this folder', file.saved_to)
             continue
         if os.path.exists(file.saved_to):
             try:

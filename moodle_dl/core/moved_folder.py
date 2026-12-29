@@ -69,6 +69,10 @@ class Move:
         "Whether a run without an answer leaves everything else alone. With old settings it would use the old folder."
         return self.kind is MoveKind.FEW_FILES and not self.has_old_settings
 
+    def is_file_here(self, path: str) -> bool:
+        "Otherwise it can belong to the old folder."
+        return self.relocate(path) == path and _is_inside(_read_path(path), self.download_path)
+
     def relocate(self, path: str) -> str:
         "Also for a path where no file is any more"
         whole_path = _read_path(path)
@@ -161,6 +165,9 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
                 found.add(file.saved_to)
         else:
             missing_files[file.saved_to] = new_path
+            if os.path.isfile(file.saved_to) and os.path.isfile(_find_whole_folder(old, new, folder) / 'config.json'):
+                # Somebody still works there, so this is a copy with only some of the files.
+                is_in_two_places = True
     if not new_paths and old_folder is None:
         return None
 
@@ -171,16 +178,11 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
     else:
         kind = MoveKind.CLEAR
     old, new = next(iter(new_folders.items()))
-    if new.is_relative_to(folder):
-        # The user knows the folder, not the one for the downloads in it.
-        below = new.relative_to(folder).parts
-        new = folder
-        if below and old.parts[-len(below) :] == below:
-            old = old.parents[len(below) - 1]
     return Move(
         kind=kind,
-        old_folder=str(old),
-        new_folder=str(new),
+        old_folder=str(_find_whole_folder(old, new, folder)),
+        # The user knows the folder, not the one for the downloads in it.
+        new_folder=str(folder if new.is_relative_to(folder) else new),
         found_files=len(found),
         listed_files=len(listed),
         is_another_place=old_folder is not None or any(_is_whole(path) for path in new_paths),
@@ -191,6 +193,12 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
         paths_of_missing_files=_find_free_paths(missing_files, taken_paths),
         new_folders=new_folders,
     )
+
+
+def _find_whole_folder(old: PurePath, new: Path, folder: Path) -> PurePath:
+    "@return: The old folder of Moodle-DL, if `old` was only the one for the downloads in it"
+    below = new.relative_to(folder).parts if new.is_relative_to(folder) else ()
+    return old.parents[len(below) - 1] if below and old.parts[-len(below) :] == below else old
 
 
 def follow(session: Session, move: Move) -> None:
@@ -206,7 +214,7 @@ def follow(session: Session, move: Move) -> None:
         with config.in_one_write():
             save_places(config, folder, str(move.misc_files_path), str(move.download_path) if has_download_path else '')
     new_paths = move.new_paths
-    if move.kind is MoveKind.TWO_PLACES:
+    if move.kind is not MoveKind.CLEAR:
         # Otherwise a later run would rename or replace files of the other folder.
         new_paths = {**move.paths_of_missing_files, **new_paths}
     session.open_database().correct_paths(new_paths, move.relocate)

@@ -490,6 +490,85 @@ def test_after_the_answer_the_rest_is_missing_and_not_asked_again(archive, tmp_p
     assert len(changed_files(load_missing_files(session))) == 3
 
 
+def save_new_version(folder: Path, site, contents) -> None:
+    contents['sheet4.pdf'] = b'a second version of the sheet'
+    set_course(site, contents)
+    sync(*load_configured(folder, site))
+
+
+def copy_only(names: set[str], folder: Path, copy: Path) -> Path:
+    return Path(shutil.copytree(folder, copy, ignore=lambda _, found: {n for n in found if n[-4:] == '.pdf'} - names))
+
+
+def assert_that_later_runs_leave_alone(first_folder: Path, session: Session, site, contents) -> None:
+    before = content_of(first_folder)
+    delete_old_files(session, changed_files(load_old_files(session)))
+    contents['sheet4.pdf'] = b'an even newer version of the sheet'
+    set_course(site, contents)
+    _, failed = sync(session.config, session.opts)
+    assert failed == []
+    assert content_of(first_folder) == before
+
+
+@pytest.mark.parametrize('has_whole_paths_in_settings', [False, True])
+def test_copy_with_few_files_leaves_a_drive_alone_that_comes_back(
+    archive, tmp_path, fake_moodle, contents, has_whole_paths_in_settings
+):
+    if has_whole_paths_in_settings:
+        change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    save_new_version(archive, fake_moodle, contents)
+    copy = copy_only({'sheet1.pdf'}, archive, tmp_path / 'copy')
+    archive.rename(tmp_path / 'not connected')
+    session = open_session(copy)
+    move = find_move(session)
+    assert move.kind is MoveKind.FEW_FILES
+
+    follow(session, move)
+    (tmp_path / 'not connected').rename(archive)
+
+    assert all(Path(path).is_relative_to(copy) for path in saved_paths(copy))
+    assert_that_later_runs_leave_alone(archive, session, fake_moodle, contents)
+
+
+@pytest.mark.parametrize('folder_of_downloads', ['', 'courses'])
+@pytest.mark.parametrize('names', [{'sheet1.pdf'}, {'sheet1.pdf', 'sheet2.pdf', 'sheet3.pdf'}])
+def test_folder_whose_files_were_moved_in_part_is_in_two_places_if_it_is_still_used(
+    archive, tmp_path, fake_moodle, contents, names, folder_of_downloads
+):
+    if folder_of_downloads:
+        (archive / folder_of_downloads).mkdir()
+        (archive / COURSE).rename(archive / folder_of_downloads / COURSE)
+        change_config(archive, download_path=str(archive / folder_of_downloads), misc_files_path=str(archive))
+        follow_clear_move(archive)
+    save_new_version(archive, fake_moodle, contents)
+    copy = copy_only(names, archive, tmp_path / 'copy')
+    for name in names:
+        (archive / folder_of_downloads / COURSE / 'Week 1' / name).unlink()
+    session = open_session(copy)
+
+    move = find_move(session)
+
+    assert (move.kind, move.can_wait, move.old_folder) == (MoveKind.TWO_PLACES, False, str(archive))
+    follow(session, move)
+    assert_that_later_runs_leave_alone(archive, session, fake_moodle, contents)
+
+
+def test_old_files_outside_of_this_folder_stay_if_the_user_does_not_want_to_decide(
+    archive, tmp_path, fake_moodle, contents
+):
+    save_new_version(archive, fake_moodle, contents)
+    new = copy_only({'sheet1.pdf'}, archive, tmp_path / 'new')
+    (archive / 'config.json').unlink()
+    (archive / COURSE / 'Week 1' / 'sheet1.pdf').unlink()
+    before = content_of(archive)
+    session = open_session(new)
+    assert find_move(session).can_wait
+
+    assert delete_old_files(session, changed_files(load_old_files(session))) == (0, 0, 1)
+
+    assert content_of(archive) == before
+
+
 def test_nothing_is_forgotten_in_the_database_of_the_first_folder(archive, tmp_path):
     change_config(archive, download_path=str(archive), misc_files_path=str(archive))
     (archive / COURSE / 'Week 1' / 'sheet1.pdf').unlink()

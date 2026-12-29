@@ -178,14 +178,14 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 - Clear: no file is also in the old place, and at least half of the current files with an old path are here.
 - Files in two places: the window asks and does not scan without an answer, because a download could rename or move files in the other folder. The command line asks in a
   terminal. Without one (cron) it ends with an error, changes nothing and tells the channels.
-- Fewer than half of the files are here: a question too. "Not now" and cron go on without a change, except if config.json still names the old folder.
+- Fewer than half of the files are here: a question too. If a missing file still lies in the old folder, and that folder has a config.json, it counts as two places. "Not now" and cron go on without a change, except if config.json still names the old folder.
 - If no file is found here, nothing is said: then the user has only chosen another folder for new downloads.
 - `misc_files_path` and `download_path` can lead to a drive that is not connected, so a missing place alone proves nothing. They only change if `misc_files_path` leads to the old folder
   of Moodle-DL: the database lies here in the same way as there, and at least one current file that it names is here too. `download_path` follows only if it lies in that folder. If both
   databases are there, this is a copy only if the other folder has a config.json too.
-- After "Use this folder", files that are missing in the copy get their path in the copy too, so that no run touches the first folder. In the other cases they keep their old path.
+- After an answer, files that are missing here get their path here too, so that no run touches the first folder. After a clear move they keep their old path.
 - `save_places()` writes both settings. If the downloads are in a folder inside the folder of Moodle-DL, it also saves `misc_files_path`, otherwise nothing would tell the old folder.
-- `delete_old_files()` and `forget_files()` do nothing before the user has answered. The window also looks before it opens "Missing files" and "Outdated copies".
+- `delete_old_files()` and `forget_files()` do nothing before the user has answered. After "Not now" with few files, only old files in this folder can be deleted. The window also looks before it opens "Missing files" and "Outdated copies".
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
