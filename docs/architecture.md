@@ -66,12 +66,13 @@ moodle_dl/
                               news.py says what happened, message_builder.py has all words and makes a Message,
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
-  core/                   L3  what the front ends call: Session (session.py), each way to log in (login.py, and web_login.py for
-                              a login in a browser), courses and sections (courses.py), a sync (sync.py), how to watch
-                              and stop it (run_control.py), one run at a time (run_lock.py), skipping files of a scan
-                              (skipping.py), missing files and outdated copies (archive.py), the errors of Moodle that a
-                              front end tells apart (errors.py), and what a folder is that the user chooses in the
-                              window (folder_choice.py)
+  core/                   L3  what the front ends call: Session (session.py), which Moodle is behind an address (site_check.py,
+                              and public_settings.py reads what it offers), each way to log in and the logout (login.py,
+                              and web_login.py for a login in a browser), courses and sections (courses.py), a sync
+                              (sync.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
+                              skipping files of a scan (skipping.py), missing files and outdated copies (archive.py), the
+                              errors of Moodle that a front end tells apart (errors.py), and what a folder is that the
+                              user chooses in the window (folder_choice.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
                               prompts.py asks a question in the terminal
   gui/                    L4  PySide6 front end: pages, dialogs, QThread workers, i18n
@@ -291,6 +292,20 @@ Login lives in the core as one service that offers every method of the Moodle ap
 QR code, and the token lifecycle (expiry, re-login). Front ends only render the steps (a browser
 window or a pasted link in the GUI, a pasted link in the CLI, URLs in MCP, a web page in server
 mode). Ticket T-025.
+
+How it works today: `check_site()` finds the Moodle and what it offers, with at most 6 requests and nothing secret. It
+raises a `SiteCheckError` for the two decisions of the user, a Moodle without encryption and one with another address, so
+a front end can not forget to ask. Every way to log in ends in `save_login()`, which asks the Moodle whose token it is and
+then saves address, token, user and version in one write. A run asks for user and version again, and the saved ones only
+help if exactly this function of the Moodle fails.
+
+A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle
+(`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. At the same name with or without `www.` only the cookies that
+Moodle itself sets go, because another website can be there. If nobody knows whose the old login was, it counts as another
+account. The order is: cookies, config, cookies once more. A run in another thread or program writes its cookies first and
+then looks at the config on the disk. If its login is no longer there, it removes them. So whoever is last finds them, and
+nobody has to wait. If the cookies can not be removed, the config stays as it was. If only the second removal fails, the log
+says so, and another `log_out()` tries it again, also if nobody is logged in any more.
 
 ### 2.5 Platforms
 

@@ -5,9 +5,12 @@ import errno
 import logging
 import os
 import shutil
+import threading
 from pathlib import Path
 
 _FOLDER_IS_READ_ONLY = (errno.EACCES, errno.EPERM, errno.EROFS)
+# The name of the file beside it belongs to the process, so that the next run in a container removes a leftover.
+_one_at_a_time = threading.Lock()
 _CAN_NOT_SYNC = (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP)
 
 
@@ -29,7 +32,11 @@ def replace_private_file(path: Path, content: bytes) -> None:
     takes its place in one step. The file keeps its rights and its owner. If it can not be replaced, for example because
     Docker mounts only this file, it is written over.
     """
-    path = Path(os.path.realpath(path))
+    with _one_at_a_time:
+        _replace(Path(os.path.realpath(path)), content)
+
+
+def _replace(path: Path, content: bytes) -> None:
     old_content = None
     if path.exists():
         # Also finds out whether the user may change it, because a write protected file can be replaced.

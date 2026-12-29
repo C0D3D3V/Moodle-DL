@@ -16,17 +16,17 @@ from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.login import log_in_with_password, save_login
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
+from moodle_dl.core.site_check import SiteCheck, check_site
 from moodle_dl.core.skipping import always_skip, skip_this_time, stop_skipping
 from moodle_dl.core.sync import SyncPlan, download, plan_sync
 from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.core.web_login import log_in_with_web_answer, start_web_login
 from moodle_dl.error_text import describe_error_with_type
-from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications import get_all_notify_services
 from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from moodle_dl.types import Course, File
 from tests.conftest import changed_files, make_opts, run_cli
-from tests.gui.helpers import WAIT_MS
+from tests.gui.helpers import WAIT_MS, accept_http
 
 WRITES_THE_CONFIG = 'config.json is written'
 
@@ -85,24 +85,26 @@ class InThisProcess(Way):
 class Core(InThisProcess):
     name = 'core'
 
-    def _log_in(self, function: Callable, address: str, *args) -> Login:
+    def _log_in(self, address: str, log_in: Callable[[Session, SiteCheck], None]) -> Login:
+        session = Session(*self._opts_and_config())
         try:
-            function(Session(*self._opts_and_config()), MoodleService.parse_moodle_url(address), *args)
+            log_in(session, check_site(session, address, allow_http=True))
         except Exception as error:
             return Login(False, describe_error_with_type(error) + self._output())
         return Login(True, self._output())
 
     def log_in_with_password(self, address: str, username: str, password: str) -> Login:
-        return self._log_in(log_in_with_password, address, username, password)
+        return self._log_in(
+            address, lambda session, found: log_in_with_password(session, found.site, username, password)
+        )
 
     def log_in_on_a_web_page(self, address: str, answer: str) -> Login:
-        def log_in(session, site):
-            log_in_with_web_answer(session, start_web_login(session, site), answer)
-
-        return self._log_in(log_in, address)
+        return self._log_in(
+            address, lambda session, found: log_in_with_web_answer(session, start_web_login(found), answer)
+        )
 
     def log_in_with_token(self, address: str, token: str) -> Login:
-        return self._log_in(save_login, address, token)
+        return self._log_in(address, lambda session, found: save_login(session, found.site, token))
 
     def names_of_courses(self) -> list[str]:
         return [course.fullname for course in fetch_courses(Session(*self._opts_and_config()))]
@@ -294,6 +296,7 @@ class Gui(InThisProcess):
 
         page = self._show(LoginPage)
         page.url_input.setText(address)
+        accept_http(page)
         successes = []
         page.login_successful.connect(lambda: successes.append(True))
         fill_in_and_start(page)

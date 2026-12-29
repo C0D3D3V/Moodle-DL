@@ -32,7 +32,7 @@ use from their phone.
 | Content coverage | files, folders, pages, books, assignments, forums, quizzes, lessons, workshops, databases, calendar, external media | glossary, wiki, H5P, SCORM, grades, blocks (T-014 to T-017) |
 | Configuration | per activity type switches, course filters, domain lists | granular options per content kind and course (T-010) |
 | GUI | login incl. SSO, course selection, download preview and progress, settings, notifications, German | every option, library browser (T-027, T-029) |
-| Login | password, page of the university (GUI, command line), token paste | every Moodle app login method, site check, re-login (T-025) |
+| Login | password, page of the university (GUI, command line), token paste, site check | every Moodle app login method, re-login (T-025) |
 | Agents | CLI only | MCP server and local library (T-020 to T-023) |
 | Learning support | calendar events as HTML files | deadlines, change set with diffs, calendar file, reminders (T-042 to T-046) |
 | Platforms | Linux, Windows, macOS, Docker | archive on the phone through a synced folder (T-052), then server mode with a web UI (T-036) |

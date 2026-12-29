@@ -89,6 +89,22 @@ class ConfigHelper:
                     f'Configuration could not be loaded from {self.config_path}\n{err_load!s}'
                 ) from err_load
 
+    def load_login_from_disk(self) -> tuple[MoodleURL | None, Any, Any] | None:
+        """
+        Another program or thread can have changed it. The options of this object stay as they are.
+        @return: The address, the token and the user id, each None if it is missing. None if the file can not be read
+        """
+        try:
+            saved = json.loads(Path(self.config_path).read_text(encoding='utf-8'))
+        except (OSError, ValueError, RecursionError):
+            return None
+        if not isinstance(saved, dict):
+            return None
+        domain, path = saved.get('moodle_domain'), saved.get('moodle_path')
+        is_address = isinstance(domain, str) and isinstance(path, str)
+        site = MoodleURL(saved.get('use_http') is True, domain, path) if is_address else None
+        return site, saved.get('token'), saved.get('userid')
+
     @contextlib.contextmanager
     def in_one_write(self) -> Iterator[None]:
         "All changes in this block are written together at its end. After an error none of them counts."
@@ -616,11 +632,23 @@ class ConfigHelper:
 
     # ---------------------------- SETTERS ------------------------------------
 
-    def save_login(self, moodle_url: MoodleURL, moodle_token: str, moodle_privatetoken: str):
-        # In one write, so that a token never stands beside the address of another site.
+    def save_login(
+        self, moodle_url: MoodleURL, moodle_token: str, moodle_privatetoken: str | None, userid: int, version: int
+    ):
+        # In one write, so that a token never stands beside the address or the user of another login.
         with self.in_one_write():
+            if moodle_privatetoken is None and moodle_token != self.get_property_or('token'):
+                self.remove_property('privatetoken')
             self.set_moodle_URL(moodle_url)
             self.set_tokens(moodle_token, moodle_privatetoken)
+            self.set_property('userid', userid)
+            self.set_property('version', version)
+
+    def remove_login(self):
+        "The address stays for the next login."
+        with self.in_one_write():
+            for key in ('token', 'privatetoken', 'userid', 'version'):
+                self.remove_property(key)
 
     def set_moodle_URL(self, moodle_url: MoodleURL):
         self.set_property('moodle_domain', moodle_url.domain)

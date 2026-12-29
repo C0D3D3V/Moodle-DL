@@ -19,7 +19,7 @@ from moodle_dl.gui.widgets.info import InfoButton  # noqa: E402
 from tests.conftest import make_opts  # noqa: E402
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN  # noqa: E402
 from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
-from tests.gui.helpers import WAIT_MS, answer_for, pieces_in, shot  # noqa: E402
+from tests.gui.helpers import WAIT_MS, accept_http, answer_for, pieces_in, shot  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -47,6 +47,7 @@ def page(qtbot, workdir, fake_moodle, caplog, monkeypatch, opened_addresses):
     new_page.show()
     new_page.activateWindow()
     new_page.url_input.setText(fake_moodle.base_url)
+    accept_http(new_page)
     new_page.login_methods['sso'].radio.click()
     yield new_page
     QGuiApplication.clipboard().clear()

@@ -3,7 +3,9 @@ The login page of Moodle-DL with its real browser, in a process of its own: a br
 whole process. The arguments are the folder, the address of the Moodle, name and password, and options of moodle-dl.
 JavaScript plays the user, who first visits the addresses in VISITS (a JSON list) or clicks on what has the #id there,
 and then types. After a warning, the user clicks on AFTER_THE_WARNING, if it is given. With END_THE_BROWSER, the process
-that shows the pages ends in place of a login. HOST_OF_GOOGLE takes the place of the real one.
+that shows the pages ends in place of a login.
+With ACCEPT_HTTP, the user goes on without encryption when asked, and the program ends on the page that follows.
+HOST_OF_GOOGLE takes the place of the real one.
 """
 
 import json
@@ -11,7 +13,7 @@ import os
 import signal
 import sys
 
-from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER
+from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER, accept_http
 
 os.environ.update(ENVIRONMENT_OF_THE_BROWSER)
 
@@ -52,6 +54,7 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
     page.resize(800, 600)
     page.show()
     page.url_input.setText(address)
+    accept_http(page)
     page.login_methods['sso'].radio.click()
 
     # What the browser said, in its order, and the last message that the user saw
@@ -71,6 +74,9 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
 
     def play_the_user() -> None:
         events.append('shown')
+        if events[-2:] == ['unencrypted', 'shown'] and 'ACCEPT_HTTP' in os.environ:
+            end('opened without encryption', 0)
+            return
         if last_page is not None:
             return
         if 'END_THE_BROWSER' in os.environ:
@@ -127,7 +133,7 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         elif path == last_page:
             report['message_at_the_end'] = page.built_in_browser.message.text()
             end(next(event for event in events if event != 'shown'), 3)
-        elif last_page is None and events and events[-1] == 'unencrypted':
+        elif last_page is None and events and events[-1] == 'unencrypted' and 'ACCEPT_HTTP' not in os.environ:
             go_to_the_home_page()
 
     def on_browser_stopped() -> None:
@@ -145,6 +151,11 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         view.google_shown.connect(lambda: note_warning('google'))
         view.google_shown.connect(go_to_the_home_page)
         view.unencrypted_page_refused.connect(lambda: note_warning('unencrypted'))
+        if 'ACCEPT_HTTP' in os.environ:
+            # Not at once, because the browser still waits for the answer to its question.
+            view.unencrypted_page_refused.connect(
+                lambda: QTimer.singleShot(0, page.built_in_browser.accept_http_btn.click)
+            )
         for warning, event in ((view.login_not_offered, 'not offered'), (view.only_password_can_help, 'only password')):
             warning.connect(lambda event=event: note_warning(event))
             # Not at once: the view can open the login page after the signal.

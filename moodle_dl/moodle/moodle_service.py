@@ -5,10 +5,12 @@ from urllib.parse import unquote, urlparse, urlsplit
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.error_text import describe_error
+from moodle_dl.failures import is_fault_of_one_function
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
-from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.moodle.core_handler import CoreHandler, NoAccountError
 from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.mods import (
     ALL_MODS,
@@ -20,7 +22,12 @@ from moodle_dl.moodle.mods import (
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.moodle.places_of_saved_posts import use_places_of_saved_posts
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
-from moodle_dl.moodle.request_helper import RequestHelper
+from moodle_dl.moodle.request_helper import (
+    BadStatusError,
+    NoWebServiceError,
+    RequestHelper,
+    RequestRejectedError,
+)
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.same_named_events import separate_same_named_events
 from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
@@ -88,13 +95,31 @@ class MoodleService:
         return core_handler, user_id
 
     def get_user_id_and_version(self, core_handler: CoreHandler) -> tuple[int, int]:
-        user_id, version = self.config.get_userid_and_version()
-        if user_id is None or version is None:
+        """
+        Asks the Moodle, because its version changes. The ones in config.json help if only this function of the Moodle
+        fails.
+        """
+        try:
             user_id, version = core_handler.fetch_userid_and_version()
             logging.debug('Detected moodle version: %d', version)
-        else:
+        except (RequestRejectedError, NoWebServiceError, BadStatusError, NoAccountError) as error:
+            user_id, version = self.config.get_userid_and_version()
+            if user_id is None or not self._can_saved_account_help(error):
+                raise
+            logging.warning(
+                'The Moodle does not tell its version, so the user id and the version in config.json are used: %s',
+                describe_error(error),
+            )
             core_handler.version = version
         return user_id, version
+
+    @staticmethod
+    def _can_saved_account_help(error: Exception) -> bool:
+        if isinstance(error, NoAccountError) or is_fault_of_one_function(error):
+            return True
+        # Moodle also says so if only this function is missing in the service of the token. If the token itself is
+        # refused, the next request ends the run with the same error.
+        return isinstance(error, RequestRejectedError) and error.error_code == 'accessexception'
 
     async def fetch_state(
         self,

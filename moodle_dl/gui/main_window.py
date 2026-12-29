@@ -5,8 +5,11 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.login import log_out
+from moodle_dl.core.session import Session
+from moodle_dl.error_text import describe_error
 from moodle_dl.gui.dialogs import run_dialog
-from moodle_dl.gui.dialogs.confirm import confirm, tell
+from moodle_dl.gui.dialogs.confirm import confirm, offer_to_try_again, tell
 from moodle_dl.gui.gui_settings import open_gui_settings
 from moodle_dl.gui.i18n import key_text, language_of_system
 from moodle_dl.gui.pages.config_page import ConfigPage
@@ -248,13 +251,32 @@ class MainWindow(QMainWindow):
             return
 
         self.download_page.log_out()
+        while (error := self._remove_login()) is not None:
+            if not offer_to_try_again(
+                self,
+                self.tr('You are still logged in'),
+                self.tr(
+                    'Moodle-DL could not remove the login from this computer. Whoever can use your folder still gets'
+                    ' into your Moodle account. Maybe the disk is full, another program is using the files, or you may'
+                    ' not change anything in this folder.'
+                ),
+                describe_error(error),
+                keep=self.tr('Stay logged in'),
+                action=self.tr('Try again'),
+                icon='log-out',
+            ):
+                return
         self.config_page.forget_courses()
-        with self.config.in_one_write():
-            self.config.remove_property('token')
-            self.config.remove_property('privatetoken')
         self._set_logged_in(False)
         self._navigate(self.PAGE_LOGIN)
         self.login_page.show_logged_out()
+
+    def _remove_login(self) -> OSError | None:
+        try:
+            log_out(Session(self.opts, self.config))
+        except OSError as error:
+            return error
+        return None
 
     def _on_missing_files(self) -> None:
         from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog

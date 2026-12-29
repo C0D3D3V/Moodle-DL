@@ -213,15 +213,27 @@ def test_cli_login_does_not_print_cookies_of_a_failed_request(workdir, fake_mood
     assert SECRET not in output
 
 
-def test_cli_asks_again_for_an_address_that_is_none_and_does_not_repeat_it(workdir, monkeypatch, capsys):
-    from moodle_dl.cli.moodle_wizard import MoodleWizard
+def test_cli_asks_again_for_an_address_that_is_none_and_does_not_repeat_it(configured, monkeypatch, capsys):
+    from moodle_dl.cli import moodle_wizard
+    from moodle_dl.core.site_check import SiteCheck, parse_address
+    from moodle_dl.types import MoodleURL
 
-    answers = iter([f'https://moodledl://token={SECRET}', 'https://moodle.invalid'])
+    answers = iter([f'https://moodledl://token={SECRET}', 'moodle.invalid'])
     monkeypatch.setattr('builtins.input', lambda _prompt: next(answers))
 
-    address = MoodleWizard(None, None).interactively_get_moodle_url(use_stored_url=False)
+    site = MoodleURL(False, 'moodle.invalid', '/')
+    monkeypatch.setattr(
+        moodle_wizard, 'check_site', lambda _session, address, **_: SiteCheck(parse_address(address), '', 'Moodle')
+    )
+    monkeypatch.setattr(moodle_wizard, '_is_terminal', lambda: True)
+    monkeypatch.setattr(moodle_wizard, 'save_login', lambda _session, address, _token: logins.append(address))
+    config, opts = configured
+    opts.token = SECRET
+    logins = []
 
-    assert address.url_base == 'https://moodle.invalid/'
+    moodle_wizard.MoodleWizard(config, opts).interactively_acquire_token()
+
+    assert logins == [site]
     output = ''.join(capsys.readouterr())
     assert 'This is not an address of a Moodle' in output
     assert SECRET not in output

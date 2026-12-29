@@ -3,6 +3,8 @@ import os
 from http.cookiejar import LoadError
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.cookie_file import remove_cookies_of
+from moodle_dl.moodle.hosts import is_same_account
 from moodle_dl.moodle.page_guard import LOGIN_CHECK_PAGE, MoodlePageRefusedError
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
@@ -67,10 +69,35 @@ class CookieHandler:
     def check_and_fetch_cookies(self, privatetoken: str, userid: str) -> bool:
         "Return whether there is a valid cookie. A problem with it is logged and never stops the run."
         try:
-            return self._check_and_fetch_cookies(privatetoken, userid)
+            has_valid_cookies = self._check_and_fetch_cookies(privatetoken, userid)
         except OSError as err:
             logging.warning('The Moodle cookie could not be checked or fetched: %s', err)
+            has_valid_cookies = False
+        # Only after the last write, because a logout looks for cookies once more after it has changed the config.
+        if self._has_login_ended(userid):
+            self._remove_own_cookies()
             return False
+        return has_valid_cookies
+
+    def _has_login_ended(self, userid: int) -> bool:
+        "A logout, or a login of another account, in another thread or program. A new token alone is none."
+        saved = self.config.load_login_from_disk()
+        if saved is None:
+            return False
+        site, token, saved_userid = saved
+        if token == self.client.token:
+            return False
+        is_logged_in_again = (
+            token and site is not None and is_same_account(site, saved_userid, self.client.moodle_url, userid)
+        )
+        return not is_logged_in_again
+
+    def _remove_own_cookies(self) -> None:
+        logging.info('The login of this run has ended, so its Moodle cookies are removed.')
+        try:
+            remove_cookies_of(self.client.moodle_url, self.config.get_misc_files_path())
+        except OSError as err:
+            logging.error('The Moodle cookies could not be removed: %s', err)
 
     def _check_and_fetch_cookies(self, privatetoken: str, userid: str) -> bool:
         if os.path.exists(self.cookies_path):
@@ -103,6 +130,10 @@ class CookieHandler:
 
         post_data = {'key': autologin_key.get('key', ''), 'userid': userid}
         self.client.post_URL(autologin_key['autologinurl'], post_data, self.cookies_path)
+        # Before the slow test, because nobody removes the cookie if the program ends during it.
+        if self._has_login_ended(userid):
+            self._remove_own_cookies()
+            return False
 
         if self.test_cookies():
             return True
