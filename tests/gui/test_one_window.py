@@ -12,11 +12,12 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QDialog, QWidget  # noqa: E402
 
-from moodle_dl import file_lock  # noqa: E402
+from moodle_dl import file_lock, main  # noqa: E402
 from moodle_dl.core.run_lock import run_lock  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
 from moodle_dl.gui import one_window  # noqa: E402
 from moodle_dl.gui.one_window import Window, WindowOfAFolder, bring_to_front  # noqa: E402
+from moodle_dl.packaged_program import CHECK_BROWSER_OPTION  # noqa: E402
 from tests.conftest import load_configured  # noqa: E402
 from tests.gui.helpers import WAIT_MS  # noqa: E402
 from tests.waiting import LIMIT_SECONDS, wait_until  # noqa: E402
@@ -251,3 +252,17 @@ def test_the_log_of_a_double_click_lies_in_the_profile(double_click):
 
     logs = [path.relative_to(double_click.profile) for path in double_click.profile.rglob('MoodleDL.log')]
     assert len(logs) == 1
+
+
+def test_check_of_the_built_in_browser_asks_for_no_folder(monkeypatch):
+    def end():
+        raise SystemExit(0)
+
+    monkeypatch.setattr(sys, 'argv', ['Moodle-DL-GUI', CHECK_BROWSER_OPTION])
+    monkeypatch.setattr('moodle_dl.gui.browser_check.run_browser_check', end)
+    monkeypatch.setattr(main, '_run_program', lambda *_: pytest.fail('The program has started'))
+
+    with pytest.raises(SystemExit) as raised:
+        main.start_window_program()
+
+    assert raised.value.code == 0

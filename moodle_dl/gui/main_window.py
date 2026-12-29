@@ -271,6 +271,8 @@ class MainWindow(QMainWindow):
         self._settings.setValue('window/geometry', self.saveGeometry())
         if self._view_of_folder is not None:
             self._stop_work()
+        # Only at the end of the program: a silent worker does not tell that it has ended, and is never deleted.
+        AsyncWorker.silence_running()
         super().closeEvent(event)
 
     def _stop_work(self) -> None:
@@ -278,7 +280,6 @@ class MainWindow(QMainWindow):
         # A download that has just ended sends its notifications in the next run.
         for slot in self.findChildren(WorkerSlot):
             slot.shut_down()
-        AsyncWorker.silence_running()
         self.download_page.stop_work()
         # Clean up SSO WebEngine resources to avoid profile/page teardown warning
         self.login_page.cleanup()

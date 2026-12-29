@@ -99,6 +99,7 @@ class WebLogin:
         @param may_be_unencrypted: The user typed http, so pages without encryption can be opened.
         """
         self.site = site
+        self._wwwroot = wwwroot
         self.type_of_login = type_of_login
         self.launch_page = launch_page
         self.may_be_unencrypted = may_be_unencrypted
@@ -125,6 +126,11 @@ class WebLogin:
     def shows_an_error_first(self) -> bool:
         "launch.php does so to everybody who is not logged in, unless the site offers OAuth2."
         return self.type_of_login not in (TypeOfLogin.BROWSER, TypeOfLogin.EMBEDDED_BROWSER)
+
+    def start_again(self) -> 'WebLogin':
+        "@return: A new try at the same Moodle, without asking it again. The answer of this one does not fit there."
+        self.end()
+        return WebLogin(self.site, self._wwwroot, self.launch_page, self.type_of_login, self.may_be_unencrypted)
 
     def end(self) -> None:
         "After a success, or if the user gives up. No answer fits any more."

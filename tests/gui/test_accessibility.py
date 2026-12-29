@@ -198,7 +198,7 @@ def problems_of(top: QWidget) -> list[str]:
     ('method', 'fields'),
     [
         ('normal', ['username', 'password', 'log_in']),
-        ('sso', ['open_login_page']),
+        ('sso', ['open_login_page', 'open_normal_browser']),
         ('token', ['token', 'private_token', 'save_token']),
     ],
 )
@@ -212,6 +212,41 @@ def test_login_works_with_keyboard_and_screen_reader(window, qtbot, method, fiel
     assert tab_order(main_window, page.url_input, qtbot) == expected
     assert backwards(main_window, page.url_input, qtbot) == expected
     assert page.login_methods[method].radio.accessibleDescription().startswith('How do you log in to Moodle?')
+
+
+@pytest.mark.parametrize(
+    ('type_of_login', 'first_step', 'without_a_link'),
+    [
+        (1, ['open_moodle', 'copy_address_of_moodle'], ['use_password', 'copy_text_for_support']),
+        (2, [], []),
+    ],
+)
+def test_the_steps_of_the_normal_browser_work_with_keyboard_and_screen_reader(
+    window, qtbot, fake_moodle, type_of_login, first_step, without_a_link
+):
+    fake_moodle.web_login.type_of_login = type_of_login
+    main_window = window()
+    page = main_window.login_page
+    page.url_input.setText(fake_moodle.base_url)
+    page.login_methods['sso'].radio.click()
+    page.normal_browser_btn.click()
+    qtbot.waitUntil(lambda: page.normal_browser is not None, timeout=WAIT_MS)
+    steps = page.normal_browser
+
+    assert problems_of(steps) == []
+    expected = [
+        'back',
+        *first_step,
+        'open_login_page_outside',
+        'copy_address_of_login_page',
+        'info_copied_link_help',
+        'copied_link',
+        'paste_link',
+        'log_in_with_link',
+        *without_a_link,
+    ]
+    assert tab_order(main_window, steps.back_btn, qtbot) == expected
+    assert backwards(main_window, steps.back_btn, qtbot) == expected
 
 
 def test_every_page_works_with_keyboard_and_screen_reader(window_with_courses, qtbot):

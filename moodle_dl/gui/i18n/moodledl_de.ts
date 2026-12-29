@@ -9,6 +9,53 @@
     </message>
 </context>
 <context>
+    <name>BuiltInBrowserLogin</name>
+    <message>
+        <source>Back</source>
+        <translation>Zurück</translation>
+    </message>
+    <message>
+        <source>Copy a text for the support</source>
+        <translation>Text für den Support kopieren</translation>
+    </message>
+    <message>
+        <source>Log in with user name and password</source>
+        <translation>Mit Benutzername und Passwort anmelden</translation>
+    </message>
+    <message>
+        <source>Log in with my normal browser</source>
+        <translation>Mit meinem normalen Browser anmelden</translation>
+    </message>
+    <message>
+        <source>Login page of your university</source>
+        <translation>Anmeldeseite deiner Hochschule</translation>
+    </message>
+    <message>
+        <source>The login page is loading...</source>
+        <translation>Die Anmeldeseite wird geladen...</translation>
+    </message>
+    <message>
+        <source>Logged in. Moodle-DL checks the answer...</source>
+        <translation>Angemeldet. Moodle-DL prüft die Antwort...</translation>
+    </message>
+    <message>
+        <source>Log in on the page of your university. Moodle-DL continues by itself.</source>
+        <translation>Melde dich auf der Seite deiner Hochschule an. Moodle-DL macht dann von selbst weiter.</translation>
+    </message>
+    <message>
+        <source>Google often refuses the login in this window. Log in with your normal browser.</source>
+        <translation>Google lehnt die Anmeldung in diesem Fenster oft ab. Melde dich mit deinem normalen Browser an.</translation>
+    </message>
+    <message>
+        <source>The page did not load, or this Moodle does not offer this way. Go back and check the address, or log in with your normal browser.</source>
+        <translation>Die Seite wurde nicht geladen, oder dieses Moodle bietet diesen Weg nicht an. Geh zurück und prüfe die Adresse, oder melde dich mit deinem normalen Browser an.</translation>
+    </message>
+    <message>
+        <source>This Moodle does not let Moodle-DL in after this login, and your normal browser would not change that. Log in with user name and password. If you have no password for Moodle itself, only the support of your university can help.</source>
+        <translation>Dieses Moodle lässt Moodle-DL nach dieser Anmeldung nicht hinein, und dein normaler Browser würde daran nichts ändern. Melde dich mit Benutzername und Passwort an. Wenn du kein eigenes Passwort für Moodle hast, kann nur der Support deiner Hochschule helfen.</translation>
+    </message>
+</context>
+<context>
     <name>ChannelList</name>
     <message>
         <source>not set up</source>
@@ -1111,6 +1158,14 @@
         <source>Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read your password. If you accept that, begin the address with http:// instead of https://.</source>
         <translation>Moodle-DL hat diese Anmeldung gestoppt, weil sie ohne Verschlüsselung weitergehen würde. Andere im selben Netz könnten dein Passwort lesen. Wenn du das in Kauf nimmst, beginne die Adresse mit http:// statt https://.</translation>
     </message>
+    <message>
+        <source>Hello, I would like to use our Moodle ({}) with an app, but the login in the browser does not come back to the app. Could you set &quot;Type of login&quot; to &quot;Via a browser window&quot;? In Moodle it is in the site administration under &quot;Mobile app&quot;, &quot;Mobile authentication&quot;. Then it also works with a second factor. Thank you.</source>
+        <translation>Hallo, ich möchte unser Moodle ({}) mit einer App nutzen, aber die Anmeldung im Browser führt nicht zur App zurück. Könnten Sie die Einstellung &quot;Anmeldung&quot; auf &quot;Im Browser (für SSO)&quot; stellen? In Moodle steht sie in der Website-Administration unter &quot;Mobile App&quot;, &quot;Mobile Authentifizierung&quot;. Dann klappt es auch mit einem zweiten Faktor. Vielen Dank.</translation>
+    </message>
+    <message>
+        <source>Copied. Send it to the support of your university.</source>
+        <translation>Kopiert. Schicke ihn an den Support deiner Hochschule.</translation>
+    </message>
 </context>
 <context>
     <name>LoginPage</name>
@@ -1171,6 +1226,10 @@
         <translation>Anmeldeseite öffnen</translation>
     </message>
     <message>
+        <source>Log in with my normal browser</source>
+        <translation>Mit meinem normalen Browser anmelden</translation>
+    </message>
+    <message>
         <source>Paste your Moodle token here</source>
         <translation>Moodle-Token hier einfügen</translation>
     </message>
@@ -1183,12 +1242,24 @@
         <translation>Token speichern</translation>
     </message>
     <message>
-        <source>Back</source>
-        <translation>Zurück</translation>
+        <source>The answer belongs to another login. Open the login page again.</source>
+        <translation>Die Antwort gehört zu einer anderen Anmeldung. Öffne die Anmeldeseite noch einmal.</translation>
+    </message>
+    <message>
+        <source>The answer of the Moodle is not complete. Open the login page again.</source>
+        <translation>Die Antwort von Moodle ist nicht vollständig. Öffne die Anmeldeseite noch einmal.</translation>
     </message>
     <message>
         <source>You are logged out.</source>
         <translation>Du bist abgemeldet.</translation>
+    </message>
+    <message>
+        <source>Folder: {}</source>
+        <translation>Ordner: {}</translation>
+    </message>
+    <message>
+        <source>Switch folder...</source>
+        <translation>Ordner wechseln...</translation>
     </message>
     <message>
         <source>Enter the address of your Moodle.</source>
@@ -1241,40 +1312,8 @@
         <translation>Das Token konnte nicht gespeichert werden: {}</translation>
     </message>
     <message>
-        <source>The page did not load, or this Moodle does not offer this way. If the login does not appear, go back, check the address or choose user name and password.</source>
-        <translation>Die Seite wurde nicht geladen, oder dieses Moodle bietet diesen Weg nicht an. Wenn die Anmeldung nicht erscheint, gehe zurück, prüfe die Adresse oder wähle Benutzername und Passwort.</translation>
-    </message>
-    <message>
-        <source>Log in on the page of your university. Moodle-DL continues by itself.</source>
-        <translation>Melde dich auf der Seite deiner Hochschule an. Moodle-DL macht dann von selbst weiter.</translation>
-    </message>
-    <message>
-        <source>Folder: {}</source>
-        <translation>Ordner: {}</translation>
-    </message>
-    <message>
-        <source>Switch folder...</source>
-        <translation>Ordner wechseln...</translation>
-    </message>
-    <message>
         <source>Opening...</source>
         <translation>Wird geöffnet...</translation>
-    </message>
-    <message>
-        <source>Login page of your university</source>
-        <translation>Anmeldeseite deiner Hochschule</translation>
-    </message>
-    <message>
-        <source>The login page is loading...</source>
-        <translation>Die Anmeldeseite wird geladen...</translation>
-    </message>
-    <message>
-        <source>This way needs PySide6-WebEngine, which is not installed. Install it, or choose another way.</source>
-        <translation>Dieser Weg braucht PySide6-WebEngine, das nicht installiert ist. Installiere es, oder wähle einen anderen Weg.</translation>
-    </message>
-    <message>
-        <source>Logged in. Moodle-DL checks the answer...</source>
-        <translation>Angemeldet. Moodle-DL prüft die Antwort...</translation>
     </message>
     <message>
         <source>The login did not work: {}</source>
@@ -1461,6 +1500,153 @@
     </message>
 </context>
 <context>
+    <name>NormalBrowserLogin</name>
+    <message>
+        <source>Back</source>
+        <translation>Zurück</translation>
+    </message>
+    <message>
+        <source>Log in with my normal browser</source>
+        <translation>Mit meinem normalen Browser anmelden</translation>
+    </message>
+    <message>
+        <source>The built-in browser has stopped. Your normal browser works too.</source>
+        <translation>Der eingebaute Browser wurde beendet. Mit deinem normalen Browser geht es auch.</translation>
+    </message>
+    <message>
+        <source>The login page can not open in this window, because the built-in browser takes too long to start at the moment. Your normal browser works too.</source>
+        <translation>Die Anmeldeseite lässt sich nicht in diesem Fenster öffnen, weil der eingebaute Browser gerade zu lange zum Starten braucht. Mit deinem normalen Browser geht es auch.</translation>
+    </message>
+    <message>
+        <source>The login page can not open in this window, because PySide6-WebEngine is not installed. Your normal browser works too.</source>
+        <translation>Die Anmeldeseite lässt sich nicht in diesem Fenster öffnen, weil PySide6-WebEngine nicht installiert ist. Mit deinem normalen Browser geht es auch.</translation>
+    </message>
+    <message>
+        <source>The login page can not open in this window, because the built-in browser does not start on this computer. Your normal browser works too.</source>
+        <translation>Die Anmeldeseite lässt sich nicht in diesem Fenster öffnen, weil der eingebaute Browser auf diesem Computer nicht startet. Mit deinem normalen Browser geht es auch.</translation>
+    </message>
+    <message>
+        <source>Prepare Moodle</source>
+        <translation>Moodle vorbereiten</translation>
+    </message>
+    <message>
+        <source>A page with an error appears: &quot;Plugin not enabled or configured&quot;. That is expected here. Then come back to this window.</source>
+        <translation>Es erscheint eine Seite mit einem Fehler: &quot;Das Plugin ist nicht aktiviert ...&quot;. Das ist hier richtig so. Komm dann hierher zurück.</translation>
+    </message>
+    <message>
+        <source>Open Moodle</source>
+        <translation>Moodle öffnen</translation>
+    </message>
+    <message>
+        <source>Log in there as usual. If you are already logged in, log out in Moodle first and begin again at 1.</source>
+        <translation>Melde dich dort an wie immer. Wenn du schon angemeldet bist, melde dich in Moodle zuerst ab und beginne wieder bei 1.</translation>
+    </message>
+    <message>
+        <source>Log in there as usual.</source>
+        <translation>Melde dich dort an wie immer.</translation>
+    </message>
+    <message>
+        <source>Open the login page and log in</source>
+        <translation>Anmeldeseite öffnen und anmelden</translation>
+    </message>
+    <message>
+        <source>Open the login page</source>
+        <translation>Anmeldeseite öffnen</translation>
+    </message>
+    <message>
+        <source>Copy address</source>
+        <translation>Adresse kopieren</translation>
+    </message>
+    <message>
+        <source>In some browsers the entry is called &quot;Copy link address&quot;. With the keyboard: go to the link with Tab, then press the menu key or Shift+F10. On a Mac: hold Control and click. The page can also say that your registration has been confirmed. That means nothing here.</source>
+        <translation>In manchen Browsern heißt der Eintrag &quot;Adresse des Links kopieren&quot;. Mit der Tastatur: Gehe mit Tab zum Link und drücke die Menütaste oder Umschalt+F10. Auf dem Mac: Halte Control und klicke. Auf der Seite kann auch stehen, dass die Registrierung bestätigt wurde. Das hat hier nichts zu bedeuten.</translation>
+    </message>
+    <message>
+        <source>You have 15 minutes from step 1 on. The link does not appear if your Moodle asks for a second code after the password, or if it is an old version. What you can do then stands at the end of this page.</source>
+        <translation>Ab Schritt 1 hast du 15 Minuten Zeit. Der Link erscheint nicht, wenn dein Moodle nach dem Passwort einen zweiten Code verlangt oder eine alte Version ist. Was du dann tun kannst, steht am Ende dieser Seite.</translation>
+    </message>
+    <message>
+        <source>No link appears? Then read on at the end of this page.</source>
+        <translation>Erscheint kein Link? Dann lies am Ende dieser Seite weiter.</translation>
+    </message>
+    <message>
+        <source>If no link appears, log out in Moodle and begin again at 1, within 15 minutes. If it still does not appear, your Moodle does not offer this way.</source>
+        <translation>Wenn kein Link erscheint, melde dich in Moodle ab und beginne wieder bei 1, innerhalb von 15 Minuten. Wenn er dann immer noch fehlt, bietet dein Moodle diesen Weg nicht an.</translation>
+    </message>
+    <message>
+        <source>Copy the link</source>
+        <translation>Link kopieren</translation>
+    </message>
+    <message>
+        <source>Then a page with the link &quot;Click here if the app does not open automatically&quot; appears. Click it with the right mouse button and choose &quot;Copy link&quot;. If the browser wants to open an app, cancel that.</source>
+        <translation>Danach erscheint eine Seite mit dem Link &quot;Tippen Sie hier, falls sich die mobile App nicht automatisch öffnet&quot;. Klicke ihn mit der rechten Maustaste an und wähle &quot;Link kopieren&quot;. Wenn der Browser eine App öffnen will, brich das ab.</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>Einfügen</translation>
+    </message>
+    <message>
+        <source>Paste the copied link</source>
+        <translation>Kopierten Link einfügen</translation>
+    </message>
+    <message>
+        <source>Show it to nobody: it opens your account.</source>
+        <translation>Zeige ihn niemandem: Er öffnet dein Konto.</translation>
+    </message>
+    <message>
+        <source>Log in</source>
+        <translation>Anmelden</translation>
+    </message>
+    <message>
+        <source>Log out in Moodle and try once more from 1. If the link does not appear then either, this way does not work with your Moodle. Then log in with user name and password. If you have no password for Moodle itself, only the support of your university can help.</source>
+        <translation>Melde dich in Moodle ab und versuche es noch einmal ab 1. Erscheint der Link auch dann nicht, geht dieser Weg mit deinem Moodle nicht. Melde dich dann mit Benutzername und Passwort an. Wenn du kein eigenes Passwort für Moodle hast, kann nur der Support deiner Hochschule helfen.</translation>
+    </message>
+    <message>
+        <source>No link?</source>
+        <translation>Kein Link?</translation>
+    </message>
+    <message>
+        <source>Log in with user name and password</source>
+        <translation>Mit Benutzername und Passwort anmelden</translation>
+    </message>
+    <message>
+        <source>Copy a text for the support</source>
+        <translation>Text für den Support kopieren</translation>
+    </message>
+    <message>
+        <source>Your browser did not open. Press &quot;Copy address&quot; and open the address yourself.</source>
+        <translation>Dein Browser hat sich nicht geöffnet. Drücke &quot;Adresse kopieren&quot; und öffne die Adresse selbst.</translation>
+    </message>
+    <message>
+        <source>Copied. Open the address in your browser.</source>
+        <translation>Kopiert. Öffne die Adresse in deinem Browser.</translation>
+    </message>
+    <message>
+        <source>Nothing is copied yet. Copy the link in your browser first.</source>
+        <translation>Es ist noch nichts kopiert. Kopiere zuerst den Link in deinem Browser.</translation>
+    </message>
+    <message>
+        <source>Paste the copied link first.</source>
+        <translation>Füge zuerst den kopierten Link ein.</translation>
+    </message>
+    <message>
+        <source>Logging in...</source>
+        <translation>Anmeldung läuft...</translation>
+    </message>
+    <message>
+        <source>This link does not belong to this login. Begin again at 1 and copy the new link.</source>
+        <translation>Dieser Link gehört nicht zu dieser Anmeldung. Beginne wieder bei 1 und kopiere den neuen Link.</translation>
+    </message>
+    <message>
+        <source>The link is not complete. Copy it again with a right click, and do not select it by hand.</source>
+        <translation>Der Link ist nicht vollständig. Kopiere ihn noch einmal mit der rechten Maustaste und markiere ihn nicht von Hand.</translation>
+    </message>
+    <message>
+        <source>This is not the right link, maybe it is the address of the page. Click the link on the page with the right mouse button and choose &quot;Copy link&quot;.</source>
+        <translation>Das ist nicht der richtige Link, vielleicht ist es die Adresse der Seite. Klicke den Link auf der Seite mit der rechten Maustaste an und wähle &quot;Link kopieren&quot;.</translation>
+    </message>
+</context>
+<context>
     <name>NotificationsPage</name>
     <message>
         <source>Notifications</source>
@@ -1586,17 +1772,6 @@
     <message>
         <source>New</source>
         <translation>Neu</translation>
-    </message>
-</context>
-<context>
-    <name>SSOTokenWorker</name>
-    <message>
-        <source>The answer belongs to another login. Open the login page again.</source>
-        <translation>Die Antwort gehört zu einer anderen Anmeldung. Öffne die Anmeldeseite noch einmal.</translation>
-    </message>
-    <message>
-        <source>The answer of the Moodle is not complete. Open the login page again.</source>
-        <translation>Die Antwort von Moodle ist nicht vollständig. Öffne die Anmeldeseite noch einmal.</translation>
     </message>
 </context>
 <context>

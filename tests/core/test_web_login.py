@@ -76,6 +76,24 @@ def test_the_address_asks_for_a_page_that_shows_the_answer(start, fake_moodle):
     assert [request.partition('?')[0] for request in fake_moodle.requests] == [f'GET {PUBLIC_CONFIG}']
 
 
+def test_a_new_try_at_the_same_moodle_takes_only_its_own_answer(start, fake_moodle):
+    fake_moodle.web_login.type_of_login = 2
+    first = start()
+
+    second = first.start_again()
+
+    assert (second.site, second.type_of_login, second.login_address) == (
+        first.site,
+        first.type_of_login,
+        first.login_address,
+    )
+    assert second.read_answer(answer_for(second)) == (TOKEN, PRIVATE_TOKEN)
+    for login, answer in ((second, answer_for(first)), (first, answer_for(first))):
+        with pytest.raises(WebAnswerError, match='another login'):
+            login.read_answer(answer)
+    assert len(fake_moodle.requests) == 1
+
+
 def test_each_login_has_a_new_long_passport(start):
     passports = {passport_of(start()) for _ in range(20)}
 

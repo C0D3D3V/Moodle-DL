@@ -21,6 +21,7 @@ from moodle_dl.gui.one_window import Window, WindowOfAFolder  # noqa: E402
 from moodle_dl.gui.pages import folder_page  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
+from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from moodle_dl.main import get_parser, post_process_opts  # noqa: E402
 from moodle_dl.types import MoodleDlOpts  # noqa: E402
 from tests.conftest import write_config  # noqa: E402
@@ -401,6 +402,40 @@ def test_running_download_asks_first(start, monkeypatch, last_folder, home, choo
     assert window.opts.path == str(home / 'New' if is_confirmed else last_folder)
 
 
+def test_switching_ends_a_running_download_and_the_way_back_finds_its_file(
+    start, qtbot, monkeypatch, fake_moodle, stalled_files, last_folder, home, choose_in_the_system_window
+):
+    monkeypatch.setattr(desktop_window, 'confirm', lambda *_, **__: True)
+    add_course(fake_moodle)
+    second = used_folder(home / 'Second', fake_moodle)
+    choose_in_the_system_window(second)
+    stalled_files.add('intro.pdf')
+    window = start()
+    first_page = window.download_page
+    qtbot.waitUntil(first_page.start_btn.isEnabled, timeout=WAIT_MS)
+    first_page.start_btn.click()
+    qtbot.waitUntil(lambda: first_page.is_downloading and first_page.progress_bar.isVisible(), timeout=WAIT_MS)
+    download = first_page._download_worker
+
+    window.settings_page.switch_folder_btn.click()
+    page_of(window).other_btn.click()
+    page_of(window).continue_btn.click()
+
+    qtbot.waitUntil(lambda: window.download_page.start_btn.isEnabled(), timeout=WAIT_MS)
+    # It has ended and is deleted, so nothing of the first folder stays in the program.
+    qtbot.waitUntil(lambda: download not in AsyncWorker._running, timeout=WAIT_MS)
+    assert not (second / 'Databases').exists()
+    stalled_files.clear()
+    window.settings_page.switch_folder_btn.click()
+    page_of(window).used_folder_btns[0].click()
+    page_of(window).continue_btn.click()
+    page = window.download_page
+    qtbot.waitUntil(lambda: page.start_btn.isEnabled() and not page._workers.is_running, timeout=WAIT_MS)
+    page.start_btn.click()
+    wait_for_the_end_of_the_download(qtbot, page)
+    assert (last_folder / 'Databases' / 'Intro' / 'intro.pdf').read_bytes() == PDF
+
+
 @pytest.mark.parametrize('whose_window', [Window.ANOTHER_ONE, Window.DOES_NOT_ANSWER])
 def test_folder_of_another_window_stays_there(
     start, monkeypatch, last_folder, home, choose_in_the_system_window, whose_window
@@ -515,6 +550,23 @@ def test_screen_reader_hears_what_happens_with_the_folder(start, home):
     assert 'Where should your course files go?' in page._spoken_text()
 
 
+def test_warning_is_read_once_together_with_its_folder(start, home, choose_in_the_system_window, monkeypatch):
+    spoken = []
+    for module in ('pages.folder_page', 'widgets.message'):
+        monkeypatch.setattr(f'moodle_dl.gui.{module}.announce', lambda _widget, text: spoken.append(text))
+    (home / 'Nextcloud').mkdir()
+    choose_in_the_system_window(home / 'Nextcloud')
+    window = start()
+    let_qt_finish()
+    spoken.clear()
+
+    page_of(window).other_btn.click()
+
+    assert len(spoken) == 1
+    assert 'This folder is empty.' in spoken[0]
+    assert 'synced with Nextcloud' in spoken[0]
+
+
 def test_tab_order(start, qtbot):
     window = start()
 
@@ -529,6 +581,8 @@ def test_long_path_of_a_used_folder_keeps_its_end(start, fake_moodle, last_folde
     window.settings_page.switch_folder_btn.click()
     let_qt_finish()
     used = page_of(window).used_folder_btns[0]
+    used.resize(used.sizeHint())
+    assert used._shortened_text() == used.text()
     used.resize(used.fontMetrics().averageCharWidth() * 40, used.height())
 
     assert used.accessibleName() == used.toolTip() == str(long_folder)

@@ -85,8 +85,8 @@ class _PageAboutAFolder(WelcomeFrame):
     def _spoken_text(self) -> str:
         return ' '.join((f'{self.headline.text()}.', self.text.text(), self.card.text(), self.message.text()))
 
-    def _show_message(self, text: str, level: str, focused: QWidget) -> None:
-        self.message.show_text(text, level)
+    def _show_message(self, text: str, level: str, focused: QWidget, is_announced: bool = True) -> None:
+        self.message.show_text(text, level, is_announced)
         focused.setFocus()
         self.form.follow(focused, until=self.message)
 
@@ -196,8 +196,9 @@ class FolderPage(_PageAboutAFolder):
             warnings.append(self._warning_about_a_cloud(cloud))
         self.message.clear()
         if warnings:
-            self._show_message('\n\n'.join(warnings), 'warning', self.continue_btn)
+            self._show_message('\n\n'.join(warnings), 'warning', self.continue_btn, is_announced=False)
         self.continue_btn.setFocus()
+        # Together with the folder, because it belongs to it.
         if self.isVisible():
             announce(self, f'{self.card.text()} {self.message.text()}')
 
@@ -322,7 +323,8 @@ class _PathButton(QPushButton):
     def _shortened_text(self) -> str:
         metrics = self.fontMetrics()
         path = self.text().replace('&&', '&')
-        room = self.width() - self.sizeHint().width() + metrics.horizontalAdvance(path)
+        # Qt rounds the width of a text, so without two pixels more it shortens a path that fits.
+        room = self.width() - self.sizeHint().width() + metrics.horizontalAdvance(path) + 2
         return metrics.elidedText(path, Qt.TextElideMode.ElideMiddle, room).replace('&', '&&')
 
     def minimumSizeHint(self) -> QSize:

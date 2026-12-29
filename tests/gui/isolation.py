@@ -26,6 +26,20 @@ def own_qt_settings(folder: Path, monkeypatch) -> Iterator[None]:
     QStandardPaths.setTestModeEnabled(False)
 
 
+def forbid_other_programs(monkeypatch) -> None:
+    "Neither the browser of the system nor the second process that tries the built-in one."
+    from moodle_dl.gui import open_link, workers
+
+    def open_url(url):
+        raise AssertionError(f'A test would have opened {url.toString()}')
+
+    async def works():
+        return None
+
+    monkeypatch.setattr(open_link.QDesktopServices, 'openUrl', open_url)
+    monkeypatch.setattr(workers, 'find_browser_fault', works)
+
+
 @contextlib.contextmanager
 def nothing_outlives_the_test() -> Iterator[None]:
     """

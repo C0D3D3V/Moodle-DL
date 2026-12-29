@@ -129,10 +129,19 @@ def test_browser_gets_no_libraries_of_the_package(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv('LD_LIBRARY_PATH', str(tmp_path / 'package'))
     monkeypatch.setenv('SOME_NAME', 'stays')
 
-    open_link('https://example.org/a?b=1&c=2')
+    assert open_link('https://example.org/a?b=1&c=2')
 
     wait_until(output.exists)
     assert output.read_text() == 'https://example.org/a?b=1&c=2 [] stays\n'
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Other systems open links without a program of ours')
+def test_a_browser_that_can_not_start_is_noticed(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(open_link_module.shutil, 'which', lambda name: str(tmp_path / 'gone'))
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(sys, '_MEIPASS', str(tmp_path / 'package'), raising=False)
+
+    assert open_link('https://example.org') is False
 
 
 def test_gui_starts_without_a_console(start_gui, fake_moodle, workdir):
