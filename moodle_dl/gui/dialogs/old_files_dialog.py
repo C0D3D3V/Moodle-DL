@@ -1,15 +1,16 @@
 from moodle_dl.config import ConfigHelper
-from moodle_dl.database import StateRecorder
+from moodle_dl.core.archive import delete_old_files, load_old_files
+from moodle_dl.core.session import Session
 from moodle_dl.gui.dialogs.confirm import confirm
 from moodle_dl.gui.dialogs.stored_files_dialog import StoredFilesDialog
 from moodle_dl.gui.widgets.forms import button
-from moodle_dl.gui.workers import FetchOldFilesWorker
-from moodle_dl.old_files import delete_old_files
 from moodle_dl.types import File
 
 
 class OldFilesDialog(StoredFilesDialog):
     """Old versions of files that are still on the disk."""
+
+    load_files = staticmethod(load_old_files)
 
     def __init__(self, config: ConfigHelper, opts, parent=None) -> None:
         # Of the last deletion
@@ -25,9 +26,6 @@ class OldFilesDialog(StoredFilesDialog):
             ),
             button('delete', '', 'trash-2', 'danger'),
         )
-
-    def fetch_worker(self) -> FetchOldFilesWorker:
-        return FetchOldFilesWorker(self.config, self.opts)
 
     def show_number_of_files(self, number: int) -> None:
         if self._kept_files > 0:
@@ -54,6 +52,6 @@ class OldFilesDialog(StoredFilesDialog):
             is_dangerous=True,
         )
 
-    def do_action(self, files: list[File]) -> None:
-        result = delete_old_files(StateRecorder(self.config, self.opts), files)
+    def do_action(self, session: Session, files: list[File]) -> None:
+        result = delete_old_files(session, files)
         self._kept_files = result.kept_files

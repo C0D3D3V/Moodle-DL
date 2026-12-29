@@ -1,4 +1,5 @@
 from moodle_dl.config import ConfigHelper
+from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.run_options import use_saved_run_options
@@ -7,8 +8,8 @@ from moodle_dl.types import MoodleDlOpts, MoodleURL
 
 class Session:
     """
-    One working folder: its options, its settings and the way to its Moodle. It keeps no connection open. Each thread
-    needs a session of its own.
+    One working folder: its options, its settings, its database and the way to its Moodle. It keeps no connection open.
+    Each thread needs a session of its own.
     """
 
     def __init__(self, opts: MoodleDlOpts, config: ConfigHelper):
@@ -28,6 +29,10 @@ class Session:
         # The client was built with the old options.
         self._connected = None
         return has_changed
+
+    def open_database(self) -> StateRecorder:
+        "Creates it, or brings it to the current version, if necessary."
+        return StateRecorder(self.config, self.opts)
 
     def connect(self) -> tuple[CoreHandler, int]:
         """

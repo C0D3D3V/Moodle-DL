@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.login import save_login
+from moodle_dl.core.login import parse_moodle_address, save_login
 from moodle_dl.core.session import Session
 from moodle_dl.core.web_login import WebAnswerProblem, WebLogin
 from moodle_dl.error_text import describe_error
@@ -44,7 +44,6 @@ from moodle_dl.gui.workers import (
     StartWebLoginWorker,
     explain_missing_encryption,
 )
-from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
 
 _LETTERS_WITH_WELCOME = 90
@@ -285,7 +284,7 @@ class LoginPage(QWidget):
             url_text = 'https://' + url_text
 
         try:
-            return MoodleService.parse_moodle_url(url_text)
+            return parse_moodle_address(url_text)
         except ValueError:
             raise ValueError(self.tr('This is not an address of a Moodle. Copy it from your browser.')) from None
 

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, Q
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
+from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
@@ -32,8 +33,7 @@ from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, WaitWorker
 from moodle_dl.logging_setup import set_log_verbosity
-from moodle_dl.moodle.always_skip import always_skip_key, always_skip_key_without_type
-from moodle_dl.moodle.pending_files import note_files_listed_only_once
+from moodle_dl.types import Course, File
 
 
 class Phase(Enum):
@@ -84,8 +84,6 @@ class DownloadPage(QWidget):
         # Its actions belong to the preview, so nothing starts by itself below it.
         self._is_menu_open = False
         self._plan = None
-        self._fetch_worker = None
-        self._wait_worker = None
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(500)
         self._poll_timer.timeout.connect(self._poll_status)
@@ -462,9 +460,8 @@ class DownloadPage(QWidget):
         self._phase = Phase.SCANNING
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self._show_scanning()
-        self._fetch_worker = FetchWorker(self.config, replace(self.opts, full_sync=is_full))
         self._workers.start(
-            self._fetch_worker,
+            FetchWorker(self.config, replace(self.opts, full_sync=is_full)),
             {
                 'fetch_finished': self._on_fetch_finished,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
@@ -517,7 +514,7 @@ class DownloadPage(QWidget):
         rows = [
             row
             for row, (course, file) in enumerate(self._preview_model.entries())
-            if always_skip_key(course.id, file) in self._skipped_this_time
+            if identify(course, file) in self._skipped_this_time
         ]
         if rows:
             self._has_skipped_files = True
@@ -546,16 +543,15 @@ class DownloadPage(QWidget):
         self._phase = phase
         if is_new:
             self._show_waiting(doubt_about_the_other_run(error), can_go_on=error.leftover is not None)
-        self._wait_worker = WaitWorker(self.config, self.opts)
         # Its end is the news, see _on_last_run_ended().
-        self._workers.start(self._wait_worker, {})
+        self._workers.start(WaitWorker(self.config, self.opts), {})
 
     @property
     def _is_waiting_for_another_run(self) -> bool:
         return self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD)
 
     def _end_waiting(self, phase: Phase) -> None:
-        self._wait_worker.stop()
+        self._workers.leave()
         self._workers.drop()
         self._phase = phase
 
@@ -571,7 +567,7 @@ class DownloadPage(QWidget):
         # Otherwise the wait has ended by itself during the question.
         if is_wanted and self._is_waiting_for_another_run:
             # The page looks again as soon as nobody waits any more.
-            self._wait_worker.stop()
+            self._workers.leave()
 
     def _on_stop_waiting(self) -> None:
         if self._phase == Phase.WAITING_TO_DOWNLOAD:
@@ -735,34 +731,33 @@ class DownloadPage(QWidget):
         elif self._phase == Phase.DOWNLOADING and self._task_model.skip(row):
             logging.info('Skip requested for file %d', row)
 
-    def _note_for_the_next_scan(self, rows) -> bool:
-        "@return: False if that is not possible, and the page says why. Then nothing may be skipped."
-        entries = [self._preview_model.get_entry(row) for row in rows]
-        try:
-            note_files_listed_only_once(((course.id, file) for course, file in entries), self._plan.database)
-        except sqlite3.Error as error:
-            logging.error('The files could not be skipped: %s', error)
-            if self._phase == Phase.WAITING_TO_DOWNLOAD:
-                # Otherwise they would be downloaded by themselves.
-                self._end_waiting(Phase.PREVIEW)
-                self._show_preview()
-            self.panel.show_state(
-                'triangle-alert',
-                'warning',
-                self.tr('The files are not skipped'),
-                self.tr('The database could not be written: {}. Try it once more in a moment.').format(error),
-            )
-            self._report_state(self.panel.details.text())
-            return False
-        return True
+    def _entries_of(self, rows) -> list[tuple[Course, File]]:
+        return [self._preview_model.get_entry(row) for row in rows]
+
+    def _show_that_nothing_is_skipped(self, error: sqlite3.Error) -> None:
+        logging.error('The files could not be skipped: %s', error)
+        if self._phase == Phase.WAITING_TO_DOWNLOAD:
+            # Otherwise they would be downloaded by themselves.
+            self._end_waiting(Phase.PREVIEW)
+            self._show_preview()
+        self.panel.show_state(
+            'triangle-alert',
+            'warning',
+            self.tr('The files are not skipped'),
+            self.tr('The database could not be written: {}. Try it once more in a moment.').format(error),
+        )
+        self._report_state(self.panel.details.text())
 
     def _skip_entries(self, rows) -> None:
         """Remove given rows from preview (one-time skip)."""
-        if not self._note_for_the_next_scan(rows):
+        entries = self._entries_of(rows)
+        try:
+            skip_this_time(self._plan, entries)
+        except sqlite3.Error as error:
+            self._show_that_nothing_is_skipped(error)
             return
         self._has_skipped_files = True
-        entries = [self._preview_model.get_entry(row) for row in rows]
-        self._skipped_this_time.update(always_skip_key(course.id, file) for course, file in entries)
+        self._skipped_this_time.update(identify(course, file) for course, file in entries)
         self._preview_model.remove_rows(rows)
         self._show_preview()
 
@@ -771,13 +766,11 @@ class DownloadPage(QWidget):
         rows = {r for r in rows if not self._preview_model.is_always_skipped(r)}
         if not rows:
             return
-        always_skip = set(self.config.get_always_skip_files())
-        for row in rows:
-            course, file = self._preview_model.get_entry(row)
-            always_skip.add(always_skip_key(course.id, file))
-        if not self._note_for_the_next_scan(rows):
+        try:
+            always_skip(Session(self.opts, self.config), self._plan, self._entries_of(rows))
+        except sqlite3.Error as error:
+            self._show_that_nothing_is_skipped(error)
             return
-        self.config.set_property('always_skip_files', sorted(always_skip))
         self._preview_model.mark_always_skipped(rows)
         self._show_preview()
 
@@ -786,15 +779,7 @@ class DownloadPage(QWidget):
         rows = {r for r in rows if self._preview_model.is_always_skipped(r)}
         if not rows:
             return
-        always_skip = set(self.config.get_always_skip_files())
-        for row in rows:
-            course, file = self._preview_model.get_entry(row)
-            key = always_skip_key(course.id, file)
-            if key in always_skip:
-                always_skip.discard(key)
-            else:
-                always_skip.discard(always_skip_key_without_type(course.id, file))
-        self.config.set_property('always_skip_files', sorted(always_skip))
+        stop_skipping(Session(self.opts, self.config), self._entries_of(rows))
         self._preview_model.unmark_always_skipped(rows)
         self._show_preview()
 
@@ -876,12 +861,7 @@ class DownloadPage(QWidget):
 
     def stop_work(self) -> None:
         "The window closes or the user logs out. Everything ends as soon as possible, without waiting for it."
-        if self._download_worker is not None:
-            self._download_worker.leave()
-        if self._fetch_worker is not None:
-            self._fetch_worker.control.request_stop()
-        if self._wait_worker is not None:
-            self._wait_worker.stop()
+        self._workers.leave()
 
     def log_out(self) -> None:
         "The next login can belong to somebody else, so nothing of this one stays on the page."

@@ -7,8 +7,9 @@ from pathlib import Path
 import pytest
 
 from moodle_dl.cli import database_manager
+from moodle_dl.core.archive import DeletionResult, delete_old_files
+from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
-from moodle_dl.old_files import delete_old_files
 from tests.conftest import changed_files, sync
 from tests.fake_moodle import resource_module, section
 
@@ -29,6 +30,11 @@ def save_versions(site, configured, count):
     return StateRecorder(*configured)
 
 
+def delete(configured, files) -> DeletionResult:
+    config, opts = configured
+    return delete_old_files(Session(opts, config), files)
+
+
 def offered(database):
     return {Path(file.saved_to).name: file for file in changed_files(database.get_old_files())}
 
@@ -39,7 +45,7 @@ def test_other_old_versions_are_still_offered(fake_moodle, configured, folder, d
     all_names = {'notes_old.pdf', 'notes_old_01.pdf', 'notes_old_02.pdf'}
     assert set(offered(database)) == all_names
 
-    delete_old_files(database, [offered(database)[deleted]])
+    delete(configured, [offered(database)[deleted]])
 
     assert set(offered(database)) == all_names - {deleted}
     assert not (folder / deleted).exists()
@@ -56,12 +62,12 @@ def test_file_that_can_not_be_deleted_is_offered_again(fake_moodle, configured, 
 
     with monkeypatch.context() as patch:
         patch.setattr(os, 'remove', fail_for_open_file)
-        result = delete_old_files(database, list(offered(database).values()))
+        result = delete(configured, list(offered(database).values()))
 
     assert result == (1, 1, 1)
     assert list(offered(database)) == ['notes_old.pdf']
 
-    delete_old_files(database, list(offered(database).values()))
+    delete(configured, list(offered(database).values()))
 
     assert [path.name for path in folder.iterdir()] == ['notes.pdf']
 
@@ -76,7 +82,7 @@ def test_file_that_moodle_no_longer_lists_is_not_old(fake_moodle, configured, fo
 
     assert offered(database) == {}
 
-    delete_old_files(database, [old_file])
+    delete(configured, [old_file])
 
     assert (folder / 'notes.pdf').exists()
 
@@ -85,7 +91,7 @@ def test_old_files_of_a_missing_drive_are_offered_again(fake_moodle, configured,
     database = save_versions(fake_moodle, configured, 2)
     shutil.move(folder.parent, workdir / 'away')
 
-    result = delete_old_files(database, list(offered(database).values()))
+    result = delete(configured, list(offered(database).values()))
     shutil.move(workdir / 'away', folder.parent)
 
     assert result == (0, 0, 1)

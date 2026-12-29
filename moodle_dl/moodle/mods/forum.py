@@ -131,6 +131,12 @@ class ForumMod(MoodleMod):
         # TODO: Add download condition, currently forums get filtered on API Call, and are not deleted at all
         return True
 
+    @classmethod
+    def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
+        # The intro lies in the root, and each post in the folder of its discussion.
+        is_from_post = stored_file.content_filepath != '/' and stored_file.content_type != 'forum_introfile'
+        return not config.get_download_forums() and cls._is_from_this_activity(stored_file) and is_from_post
+
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:

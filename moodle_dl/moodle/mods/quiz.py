@@ -17,6 +17,11 @@ class QuizMod(MoodleMod):
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
         return config.get_download_quizzes() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
 
+    @classmethod
+    def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
+        is_from_attempt = stored_file.content_type in ('html', 'quiz_file')
+        return not config.get_download_quizzes() and cls._is_from_this_activity(stored_file) and is_from_attempt
+
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:
