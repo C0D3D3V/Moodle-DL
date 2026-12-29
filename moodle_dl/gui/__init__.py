@@ -18,9 +18,10 @@ def gui_main(opts):
     from moodle_dl.gui.workers import AsyncWorker
 
     qInstallMessageHandler(_log_qt_message)
-    app = create_app(opts)
-    if app is None:
+    app_and_window = create_app(opts)
+    if app_and_window is None:
         return
+    app, _held_window = app_and_window
     exit_status = app.exec()
     if not AsyncWorker.wait_for_running(SECONDS_FOR_WORKERS_AT_EXIT):
         logging.warning('A background task did not end in time and is stopped')
