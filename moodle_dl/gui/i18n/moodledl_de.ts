@@ -1313,14 +1313,6 @@
         <translation>Das ist ein anderes Konto</translation>
     </message>
     <message>
-        <source>You are now {name}. The folder {folder} belongs to another account, with its files and its choice of courses. Both would be mixed. For a second account, start Moodle-DL with another folder.</source>
-        <translation>Du bist jetzt {name}. Der Ordner {folder} gehört zu einem anderen Konto, mit seinen Dateien und seiner Auswahl der Kurse. Beides würde sich vermischen. Für ein zweites Konto starte Moodle-DL mit einem anderen Ordner.</translation>
-    </message>
-    <message>
-        <source>somebody else</source>
-        <translation>jemand anderes</translation>
-    </message>
-    <message>
         <source>Use this account</source>
         <translation>Dieses Konto verwenden</translation>
     </message>
@@ -1331,6 +1323,22 @@
     <message>
         <source>Nothing was changed.</source>
         <translation>Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>The folder {} belongs to another account, with its files and its choice of courses. Both would be mixed.</source>
+        <translation>Der Ordner {} gehört zu einem anderen Konto, mit seinen Dateien und seiner Auswahl der Kurse. Beides würde sich vermischen.</translation>
+    </message>
+    <message>
+        <source>You are now {}.</source>
+        <translation>Du bist jetzt {}.</translation>
+    </message>
+    <message>
+        <source>For a second account, go back to your files and switch the folder in the settings.</source>
+        <translation>Für ein zweites Konto geh zurück zu deinen Dateien und wechsle in den Einstellungen den Ordner.</translation>
+    </message>
+    <message>
+        <source>For a second account, start Moodle-DL with another folder.</source>
+        <translation>Für ein zweites Konto starte Moodle-DL mit einem anderen Ordner.</translation>
     </message>
     <message>
         <source>You are not logged in yet</source>
@@ -2467,8 +2475,8 @@
         <translation>Anmeldung läuft...</translation>
     </message>
     <message>
-        <source>Your browser did not open. Open your Moodle there yourself.</source>
-        <translation>Dein Browser hat sich nicht geöffnet. Öffne dein Moodle dort selbst.</translation>
+        <source>Your browser did not open. Open your Moodle there yourself to change your password.</source>
+        <translation>Dein Browser hat sich nicht geöffnet. Öffne dein Moodle dort selbst, um dein Passwort zu ändern.</translation>
     </message>
     <message>
         <source>Moodle does not know this combination of user name and password. If you normally log in on a page of your university, open &quot;Other ways to log in&quot;.</source>

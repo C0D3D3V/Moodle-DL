@@ -46,6 +46,7 @@ class LoginPage(QWidget):
         super().__init__()
         self.config = config
         self.opts = opts
+        self._can_switch_folder = can_switch_folder
         self._workers = WorkerSlot(self)
         # The login of this folder has expired, and its files are still there.
         self.is_login_again = False
@@ -114,6 +115,7 @@ class LoginPage(QWidget):
     def _begin_anew(self, is_login_again: bool) -> None:
         self.is_login_again = is_login_again
         self.has_account_changed = False
+        self.address_step.show_checking(False)
         self.address_step.set_login_again(is_login_again)
         self._views.setCurrentWidget(self.address_step)
         self._forget_visit()
@@ -274,6 +276,7 @@ class LoginPage(QWidget):
         on_refused_answer: Callable[[WebAnswerProblem], None] | None = None,
     ) -> None:
         "@param on_cancel: What the user has typed stays, and nothing was saved."
+        self.has_account_changed = False
         self._workers.start(
             LoginWorker(self.config, self.opts, check_login),
             {
@@ -319,10 +322,7 @@ class LoginPage(QWidget):
         wants_other_account = confirm(
             self,
             self.tr('This is another account'),
-            self.tr(
-                'You are now {name}. The folder {folder} belongs to another account, with its files and its choice of'
-                ' courses. Both would be mixed. For a second account, start Moodle-DL with another folder.'
-            ).format(name=login.full_name or self.tr('somebody else'), folder=self.opts.path),
+            self._explain_another_account(login.full_name),
             action=self.tr('Use this account'),
             keep=self.tr('Do not log in'),
             is_dangerous=True,
@@ -332,6 +332,22 @@ class LoginPage(QWidget):
             self._save(login, on_failure, on_cancel)
         else:
             self._show_ways(self.ways_step.found, news=self.tr('Nothing was changed.'))
+
+    def _explain_another_account(self, name: str) -> str:
+        "@param name: Empty if the Moodle does not tell it"
+        sentences = [
+            self.tr(
+                'The folder {} belongs to another account, with its files and its choice of courses. Both would be'
+                ' mixed.'
+            ).format(self.opts.path)
+        ]
+        if name:
+            sentences.insert(0, self.tr('You are now {}.').format(name))
+        if self._can_switch_folder:
+            way_out = self.tr('For a second account, go back to your files and switch the folder in the settings.')
+        else:
+            way_out = self.tr('For a second account, start Moodle-DL with another folder.')
+        return ' '.join([*sentences, way_out])
 
     def _on_old_cookies_left(
         self, error: OldCookiesError, on_failure: _OnFailure, on_cancel: Callable[[], None]

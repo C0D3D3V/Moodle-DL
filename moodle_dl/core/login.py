@@ -54,13 +54,11 @@ class OldCookiesError(Exception):
         self.details = describe_error(error)
 
 
-def log_in_with_password(session: Session, site: MoodleURL, username: str, password: str) -> None:
-    "Raises the errors of the request, see classify_failed_login()."
-    save_checked_login(session, check_password(session, site, username, password))
-
-
 def check_password(session: Session, site: MoodleURL, username: str, password: str) -> CheckedLogin:
-    "Saves nothing. Moodle answers an empty name like a wrong one."
+    """
+    Saves nothing. Moodle answers an empty name like a wrong one. Raises the errors of the request, see
+    classify_failed_login().
+    """
     _check_site(site)
     _check_text('username', username)
     _check_text('password', password)
@@ -70,16 +68,6 @@ def check_password(session: Session, site: MoodleURL, username: str, password: s
 
 def is_complete_token(token: str) -> bool:
     return TOKEN.fullmatch(token) is not None
-
-
-def save_login(session: Session, site: MoodleURL, token: str, private_token: str | None = None) -> None:
-    """
-    Asks the Moodle first whose token it is, and then saves everything in one write. Without a private token the saved
-    one stays only if it belongs to the same token: Moodle does not send it again to a browser that is logged in.
-    @raise RefusedTokenError: Nothing is saved.
-    @raise OldCookiesError: Nothing is saved, and save_checked_login() can try it again.
-    """
-    save_checked_login(session, check_token(session, site, token, private_token))
 
 
 def check_token(session: Session, site: MoodleURL, token: str, private_token: str | None = None) -> CheckedLogin:
@@ -110,7 +98,9 @@ def is_of_another_account(session: Session, login: CheckedLogin) -> bool:
 
 def save_checked_login(session: Session, login: CheckedLogin) -> None:
     """
-    If the account is another one than before, its cookies are removed first, so that no file is loaded with it.
+    If the account is another one than before, its cookies are removed first, so that no file is loaded with it. Without
+    a private token the saved one stays only if it belongs to the same token: Moodle does not send it again to a browser
+    that is logged in.
     @raise OldCookiesError: Nothing is saved.
     """
     moodles_to_leave = _find_moodles_of_another_account(session, login)

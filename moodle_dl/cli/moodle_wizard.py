@@ -216,17 +216,18 @@ class MoodleWizard:
         save_checked_login(self.session, login)
 
     def _warn_of_another_account(self, login: CheckedLogin, is_question: bool) -> None:
-        name = login.full_name or 'somebody else'
         way_out = 'For a second account, use another folder with --path.'
         if not is_question:
+            name = f': {login.full_name}' if login.full_name else ''
             Log.warning(
-                f'This is another account than before: {name}. The folder {self.opts.path} still has the files and the'
+                f'This is another account than before{name}. The folder {self.opts.path} still has the files and the'
                 f' choice of courses of the old account. {way_out}'
             )
             return
+        name = f' You are now {login.full_name}.' if login.full_name else ''
         Log.warning(
-            f'This is another account. You are now {name}. The folder {self.opts.path} belongs to another account, with'
-            f' its files and its choice of courses. Both would be mixed. {way_out}'
+            f'This is another account.{name} The folder {self.opts.path} belongs to another account, with its files and'
+            f' its choice of courses. Both would be mixed. {way_out}'
         )
         if not Cutie.prompt_yes_or_no('Use this account?'):
             _end_with_error('Nothing was changed.')

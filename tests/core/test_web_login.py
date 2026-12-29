@@ -10,8 +10,6 @@ import pytest
 import requests
 
 from moodle_dl.censoring import censor
-from moodle_dl.core import web_login
-from moodle_dl.core.login import log_in_with_password
 from moodle_dl.core.public_settings import IdentityProvider
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import SiteCheck, check_site
@@ -20,7 +18,7 @@ from moodle_dl.core.web_login import (
     WebAnswerError,
     WebAnswerProblem,
     WebLogin,
-    log_in_with_web_answer,
+    check_web_answer,
     start_web_login,
 )
 from moodle_dl.moodle.request_helper import (
@@ -30,6 +28,7 @@ from moodle_dl.moodle.request_helper import (
 from moodle_dl.types import MoodleURL
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN
 from tests.fake_web_login import PUBLIC_CONFIG, make_answer
+from tests.logins import log_in_with_password, log_in_with_web_answer
 
 LAUNCH_PAGE = 'admin/tool/mobile/launch.php'
 OTHER_TOKEN = '0f' * 16
@@ -307,12 +306,9 @@ def test_an_answer_is_taken_only_once(session, start):
     assert error.value.problem is WebAnswerProblem.OTHER_LOGIN
 
 
-def test_an_answer_that_could_not_be_saved_can_be_tried_again(session, start, monkeypatch):
+def test_an_answer_can_be_checked_again_until_the_login_ends(session, start):
     login = start()
-    with monkeypatch.context() as patch:
-        patch.setattr(web_login, 'save_checked_login', lambda *_: (_ for _ in ()).throw(OSError('disk full')))
-        with pytest.raises(OSError, match='disk full'):
-            log_in_with_web_answer(session, login, answer_for(login))
+    check_web_answer(session, login, answer_for(login))
 
     log_in_with_web_answer(session, login, answer_for(login))
 

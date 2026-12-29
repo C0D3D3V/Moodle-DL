@@ -81,6 +81,7 @@ class FakeMoodle:
     user_id: int = 7
     username: str = 'student'
     password: str = 'correct horse'
+    full_name: str = 'Robin Example'
     ws: dict[str, WsAnswer] = field(default_factory=dict)
     files: dict[str, FakeFile] = field(default_factory=dict)
     course_contents: dict[int, list[dict]] = field(default_factory=dict)
@@ -104,7 +105,7 @@ class FakeMoodle:
             'sitename': 'Fake Moodle',
             'username': self.username,
             'userid': self.user_id,
-            'fullname': 'Robin Example',
+            'fullname': self.full_name,
             'version': self.site_version,
             'release': '4.5 (Build: 20241007)',
             'functions': [],

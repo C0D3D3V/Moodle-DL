@@ -1,6 +1,7 @@
 """A login saves the same in every way, all at once, and shows no secret. A failed one says why."""
 
 import json
+from itertools import groupby
 
 import pytest
 
@@ -69,7 +70,7 @@ def test_a_login_is_saved_in_one_write_and_shows_no_secret(way, config_path, fak
     asked = names_of(fake_moodle.requests)
     assert asked[0] == ASK_FOR_THE_WAY_TO_LOG_IN
     assert asked[-1] == ASK_WHOSE_TOKEN_IT_IS
-    assert set(asked[1:-1]) <= {ASK_FOR_A_TOKEN}
+    assert set(asked[1:-1]) <= {ASK_FOR_THE_WAY_TO_LOG_IN, ASK_FOR_A_TOKEN}
     assert [call['wsfunction'] for call in fake_moodle.calls] == ['core_webservice_get_site_info']
 
 
@@ -128,7 +129,8 @@ def test_a_failed_login_says_why_and_keeps_the_old_one(way, config_path, fake_mo
 
     assert not login.is_successful
     assert reasons[way.name] in login.shown
-    assert names_of(fake_moodle.requests) == requests
+    # The window looks for encryption first, so it can ask for the settings twice.
+    assert [name for name, _ in groupby(names_of(fake_moodle.requests))] == requests
     assert config_path.read_bytes() == before
     assert WRITES_THE_CONFIG not in login.shown
     secrets = (WRONG_PASSWORD, REFUSED_TOKEN, 'TmV2ZXI=', TOKEN, answer_of(fake_moodle.base_url).partition('=')[2][:-4])

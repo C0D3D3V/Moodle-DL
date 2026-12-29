@@ -186,20 +186,32 @@ def find_moodle(
     session: Session, address: str, *, allow_http: bool = False, has_to_stop: Callable[[], bool] = lambda: False
 ) -> FoundMoodle:
     """
-    Like check_site(), and also asks the other address that a Moodle names. `allow_http` counts for both.
+    Like check_site(), and also asks the other address that a Moodle names. `allow_http` counts for both, but only
+    where https does not lead to the Moodle.
     @raise SiteCheckError: Never OTHER_ADDRESS
     @raise CheckStoppedError: At the next request after `has_to_stop` has become true
     """
     is_at_another_address = False
     for _ in range(_MOST_ADDRESSES):
         try:
-            site_check = check_site(session, address, allow_http=allow_http, has_to_stop=has_to_stop)
+            site_check = _check_with_https_first(session, address, allow_http, has_to_stop)
             return FoundMoodle(site_check, is_at_another_address)
         except SiteCheckError as error:
             if error.kind is not SiteCheckKind.OTHER_ADDRESS:
                 raise
             address, is_at_another_address = error.address, True
     raise SiteCheckError(SiteCheckKind.NO_MOODLE)
+
+
+def _check_with_https_first(
+    session: Session, address: str, allow_http: bool, has_to_stop: Callable[[], bool]
+) -> SiteCheck:
+    try:
+        return check_site(session, address, has_to_stop=has_to_stop)
+    except SiteCheckError as error:
+        if error.kind is not SiteCheckKind.ONLY_HTTP or not allow_http:
+            raise
+    return check_site(session, address, allow_http=True, has_to_stop=has_to_stop)
 
 
 def check_site(

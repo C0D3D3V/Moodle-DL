@@ -1,6 +1,6 @@
 """
 The login on a web page of the Moodle or of the university: start_web_login() names the address to open,
-log_in_with_web_answer() takes the answer that Moodle shows at the end. Ported from the Moodle app 5.3.0:
+check_web_answer() takes the answer that Moodle shows at the end. Ported from the Moodle app 5.3.0:
 src/core/features/login/services/login-helper.ts, prepareForSSOLogin() and validateBrowserSSOLogin().
 """
 
@@ -14,7 +14,7 @@ from enum import Enum, auto
 from urllib.parse import unquote, urlencode
 
 from moodle_dl.censoring import register_secret
-from moodle_dl.core.login import TOKEN, CheckedLogin, check_token, save_checked_login
+from moodle_dl.core.login import TOKEN, CheckedLogin, check_token
 from moodle_dl.core.public_settings import IdentityProvider, TypeOfLogin
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import LOGIN_PAGE, SiteCheck
@@ -193,17 +193,12 @@ def start_web_login(site_check: SiteCheck, provider: IdentityProvider | None = N
     return WebLogin(site_check, provider)
 
 
-def log_in_with_web_answer(session: Session, web_login: WebLogin, answer: str) -> None:
-    """
-    @param answer: The address of the link on the last page, for example moodlemobile://token=...
-    @raise WebAnswerError: Nothing is saved.
-    """
-    save_checked_login(session, check_web_answer(session, web_login, answer))
-    web_login.end()
-
-
 def check_web_answer(session: Session, web_login: WebLogin, answer: str) -> CheckedLogin:
-    "Saves nothing, and the same answer can be checked again until the caller ends the login."
+    """
+    Saves nothing, and the same answer can be checked again until the caller ends the login.
+    @param answer: The address of the link on the last page, for example moodlemobile://token=...
+    @raise WebAnswerError: It is not the answer of this login.
+    """
     if not isinstance(web_login, WebLogin):
         raise ValueError('web_login must be a WebLogin')
     if not isinstance(answer, str):

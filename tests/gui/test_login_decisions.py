@@ -101,7 +101,8 @@ def test_only_the_button_goes_on_without_encryption(login_page, qtbot, fake_mood
     assert question == (ONLY_HTTP, 'warning')
     assert focused is step.url_input
     assert before == [ASK_FOR_THE_SETTINGS] * 3
-    assert check == [ASK_FOR_THE_SETTINGS]
+    # Once more without the consent, and then with it
+    assert check == [ASK_FOR_THE_SETTINGS] * 2
     assert names_of(fake_moodle.requests) == sent
 
 

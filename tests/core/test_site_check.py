@@ -836,6 +836,17 @@ def test_one_consent_to_http_counts_for_both_addresses(internet, session):
     assert found.site_check.site.url_base == 'http://new.example/'
 
 
+def test_the_consent_to_http_leaves_https_where_a_moodle_has_it(internet, session):
+    for scheme in ('https', 'http'):
+        internet.pages[f'{scheme}://old.example' + PUBLIC_CONFIG] = settings_of('http://new.example')
+    internet.pages['http://new.example' + PUBLIC_CONFIG] = settings_of('http://new.example')
+
+    found = find_moodle(session, 'me:pw@old.example', allow_http=True)
+
+    assert found.site_check.site.url_base == 'http://new.example/'
+    assert [address for address in internet.addresses if address.startswith('http://old.example')] == []
+
+
 def test_moodles_that_name_each_other_come_to_an_end(internet, session):
     internet.pages['https://a.example' + PUBLIC_CONFIG] = settings_of('https://b.example')
     internet.pages['https://b.example' + PUBLIC_CONFIG] = settings_of('https://a.example')

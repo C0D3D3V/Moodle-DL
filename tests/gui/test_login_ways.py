@@ -115,13 +115,14 @@ def test_each_moodle_shows_its_ways_and_all_others_below(login_page, qtbot, fake
     assert is_first_way_ready
     assert opened == ['other_address', *ways, 'other_ways', *rows]
     assert tab_order(login_page, step.other_address_btn, qtbot) == opened
-    assert fake_moodle.requests == [next(request for request in fake_moodle.requests if PUBLIC_CONFIG in request)]
+    assert [request for request in fake_moodle.requests if PUBLIC_CONFIG not in request] == []
 
 
-def test_a_moodle_that_hides_its_ways_shows_all_of_them(login_page, qtbot, fake_moodle):
-    fake_moodle.web_login.public_config_answer = Response('Forbidden', 403)
+def test_a_moodle_that_hides_its_ways_shows_all_of_them(login_page, qtbot, https_moodle):
+    https_moodle.web_login.public_config_answer = Response('Forbidden', 403)
 
-    open_ways(login_page, qtbot, fake_moodle.base_url)
+    login_page.opts.skip_cert_verify = True
+    open_ways(login_page, qtbot, https_moodle.base_url, accepts_http=False)
     let_qt_finish()
 
     step = login_page.ways_step
@@ -129,8 +130,8 @@ def test_a_moodle_that_hides_its_ways_shows_all_of_them(login_page, qtbot, fake_
     assert fields_and_buttons(step) == ['other_address', *PASSWORD, 'other_ways', *rows]
     assert filled_buttons(step) == ['log_in']
     assert 'This Moodle does not say how you can log in. Try what you do in the browser.' in texts_of(step)
-    assert [call for call in fake_moodle.calls if call.get('wstoken')] == []
-    assert not any('token.php' in request for request in fake_moodle.requests)
+    assert [call for call in https_moodle.calls if call.get('wstoken')] == []
+    assert not any('token.php' in request for request in https_moodle.requests)
 
 
 @pytest.mark.parametrize('moodle', [name for name, (_, ways, _) in MOODLES.items() if 'username' not in ways])
@@ -192,17 +193,18 @@ def windows_that_opened(qapp):
 @pytest.mark.parametrize('is_blocked', [False, True])
 @pytest.mark.parametrize('is_again', [False, True])
 def test_the_page_opens_no_window_of_its_own(
-    login_page, qtbot, workdir, fake_moodle, windows_that_opened, is_again, is_blocked
+    login_page, qtbot, workdir, https_moodle, windows_that_opened, is_again, is_blocked
 ):
-    fake_moodle.web_login.offer(('Microsoft',), forgottenpasswordurl=f'{fake_moodle.base_url}forgot')
+    login_page.opts.skip_cert_verify = True
+    https_moodle.web_login.offer(('Microsoft',), forgottenpasswordurl=f'{https_moodle.base_url}forgot')
     if is_blocked:
-        fake_moodle.web_login.public_config_answer = Response('Forbidden', 403)
+        https_moodle.web_login.public_config_answer = Response('Forbidden', 403)
     if is_again:
-        write_config(workdir, fake_moodle)
+        write_config(workdir, https_moodle, use_http=False)
         login_page.log_in_again()
         wait_for_the_login(login_page, qtbot)
 
-    open_ways(login_page, qtbot, fake_moodle.base_url)
+    open_ways(login_page, qtbot, https_moodle.base_url, accepts_http=False)
     choose_way(login_page, LoginWay.TOKEN)
 
     assert windows_that_opened == []
@@ -516,9 +518,33 @@ def test_forgotten_and_expired_passwords_lead_to_the_moodle(login_page, qtbot, f
     wait_for_the_login(login_page, qtbot)
     step.open_moodle_btn.click()
     step.forgotten_btn.click()
+    focus_after_forgotten = focused(login_page)
+    step.open_moodle_btn.click()
 
-    assert opened == [forgotten, fake_moodle.base_url, forgotten]
-    assert step.password_message.text().startswith('Your browser did not open.')
+    assert opened == [forgotten, fake_moodle.base_url, forgotten, fake_moodle.base_url]
+    assert (
+        step.password_message.text()
+        == 'Your browser did not open. Open your Moodle there yourself to change your password.'
+    )
+    assert (focus_after_forgotten, focused(login_page)) == ('forgotten_password', 'open_moodle')
+    assert step.open_moodle_btn.isVisible()
+
+
+def test_the_other_ways_come_into_sight_also_if_a_click_gives_no_focus(
+    messages_are_followed_long, login_page, qtbot, fake_moodle
+):
+    open_ways(login_page, qtbot, fake_moodle.base_url)
+    login_page.resize(800, 420)
+    let_qt_finish()
+    step = login_page.ways_step
+    last_way = step.button_of(LoginWay.TOKEN)
+    step.username_input.setFocus()
+
+    # Like on macOS, this moves no focus.
+    step.others_btn.click()
+
+    qtbot.waitUntil(lambda: is_in_sight(last_way), timeout=WAIT_MS)
+    assert focused(login_page) == 'other_ways'
 
 
 def test_google_opens_the_normal_browser_with_a_reason(login_page, qtbot, fake_moodle):
@@ -651,6 +677,13 @@ def states_of_the_login(page, qtbot, site, monkeypatch):
             enter_password(page, site.username, site.password)
             wait_for_the_login(page, qtbot)
         yield f'login-failed-{name.replace(" ", "-")}'
+    with monkeypatch.context() as patch:
+        patch.setattr(login_ways, 'open_link', lambda _address: False)
+        refuse('passwordisexpired')(site, patch)
+        enter_password(page, site.username, site.password)
+        wait_for_the_login(page, qtbot)
+        page.ways_step.open_moodle_btn.click()
+    yield 'browser-not-opened'
     choose_way(page, LoginWay.TOKEN)
     yield 'token'
     page.token_login.login_btn.click()

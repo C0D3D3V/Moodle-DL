@@ -219,13 +219,17 @@ class WaysStep(_LoginFrame):
         row = FlowRow()
         row.add(self.login_btn)
         self.forgotten_btn = button('forgotten_password', self.tr('Forgot your password?'), kind='flat')
-        self.forgotten_btn.clicked.connect(lambda: self._open_outside(self._site_check.forgotten_password_url))
+        self.forgotten_btn.clicked.connect(
+            lambda: self._open_outside(self.forgotten_btn, self._site_check.forgotten_password_url)
+        )
         row.add(self.forgotten_btn)
         self.forgotten_btn.setVisible(bool(self._site_check.forgotten_password_url))
         layout.addWidget(row)
         self.password_message = Message()
         self.open_moodle_btn = button('open_moodle', self.tr('Open Moodle'), 'globe')
-        self.open_moodle_btn.clicked.connect(lambda: self._open_outside(self._site_check.site.url_for_links))
+        self.open_moodle_btn.clicked.connect(
+            lambda: self._open_outside(self.open_moodle_btn, self._site_check.site.url_for_links)
+        )
         self.open_moodle_btn.hide()
         layout.addWidget(self.password_message)
         layout.addWidget(self.open_moodle_btn, 0, Qt.AlignmentFlag.AlignLeft)
@@ -351,6 +355,8 @@ class WaysStep(_LoginFrame):
         if is_announced:
             announce(self, self.tr('Opened') if are_shown else self.tr('Closed'))
             if are_shown:
+                # On macOS a click gives a button no focus, and the page follows only the focus.
+                self.others_btn.setFocus()
                 self.form.follow(self.others_btn, until=self._others)
 
     def _fit_main_button(self) -> None:
@@ -391,11 +397,10 @@ class WaysStep(_LoginFrame):
         self.password_message.show_text(self.tr('Logging in...'), 'info')
         self.password_entered.emit(username, password)
 
-    def _open_outside(self, address: str) -> None:
+    def _open_outside(self, pressed: QPushButton, address: str) -> None:
         if not open_link(address):
-            self.open_moodle_btn.hide()
-            text = self.tr('Your browser did not open. Open your Moodle there yourself.')
-            self._show_problem(self.password_message, text, self.login_btn)
+            text = self.tr('Your browser did not open. Open your Moodle there yourself to change your password.')
+            self._show_problem(self.password_message, text, pressed)
 
     # --- What became of it ---
 

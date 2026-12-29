@@ -74,6 +74,25 @@ def test_a_no_to_another_account_saves_nothing(terminal, workdir, capsys):
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token'] == 'an-older-token'
 
 
+def test_the_question_leaves_out_a_name_that_is_not_known(terminal, fake_moodle, workdir, capsys):
+    fake_moodle.full_name = ''
+
+    terminal([0], ['student', 'correct horse'], userid=9)
+
+    output = ''.join(capsys.readouterr())
+    assert f'This is another account. The folder {workdir} belongs to another account' in output
+
+
+def test_the_warning_leaves_out_a_name_that_is_not_known(workdir, fake_moodle):
+    fake_moodle.full_name = ''
+    write_config(workdir, fake_moodle, token='an-older-token', userid=9)
+
+    result = run_cli('--path', str(workdir), '--new-token', '--token', TOKEN)
+
+    expected = f'This is another account than before. The folder {workdir} still has the files'
+    assert expected in result.stdout + result.stderr
+
+
 @pytest.mark.parametrize('options', [['--token', TOKEN], ['--username', 'student', '--password', 'correct horse']])
 def test_a_script_is_warned_of_another_account_and_goes_on(workdir, fake_moodle, options):
     write_config(workdir, fake_moodle, token='an-older-token', userid=9)

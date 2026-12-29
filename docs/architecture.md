@@ -296,11 +296,12 @@ mode). Ticket T-025.
 How it works today: `check_site()` finds the Moodle and what it offers, with at most 6 requests and nothing secret. It
 raises a `SiteCheckError` for the two decisions of the user, a Moodle without encryption and one with another address,
 so a front end can not forget to ask. `find_moodle()` is for a front end that shows the found Moodle first: it follows
-the other address and says that it did. `find_login_ways()` (`core/login_ways.py`) says which ways to offer, in which
-order. A way to log in first checks and saves nothing (`check_password()`, `check_token()`, `check_web_answer()`), which
-asks the Moodle whose token it is. Then the front end asks the user if `is_of_another_account()`, and
-`save_checked_login()` saves address, token, user and version in one write. A run asks for user and version again, and
-the saved ones only help if exactly this function of the Moodle fails.
+the other address and says that it did. A consent to a connection without encryption counts only for an address where
+https leads to no Moodle. `find_login_ways()` (`core/login_ways.py`) says which ways to offer, in which order. A way to
+log in first checks and saves nothing (`check_password()`, `check_token()`, `check_web_answer()`), which asks the Moodle
+whose token it is. Then the front end asks the user if `is_of_another_account()`, and `save_checked_login()` saves
+address, token, user and version in one write. A run asks for user and version again, and the saved ones only help if
+exactly this function of the Moodle fails.
 
 A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle
 (`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. At the same name with or without `www.` only the cookies that

@@ -42,14 +42,13 @@ def set_icon(
     target: QAbstractButton | QAction,
     name: str,
     color_role: str = 'ink',
-    color_role_when_checked: str = 'on_accent',
     is_alone: bool = False,
 ) -> None:
     """
-    The icon follows when the theme changes. The ground of a checked target usually has the accent colour. An icon that
+    The icon follows when the theme changes. The ground of a checked target has the accent colour. An icon that
     is alone has no text behind it, so it needs no gap.
     """
-    _remember(target, name, color_role, color_role_when_checked, is_alone)
+    _remember(target, name, color_role, is_alone)
 
 
 def set_label_icon(label: QLabel, name: str, color_role: str, size: int | None = None) -> None:
@@ -58,14 +57,12 @@ def set_label_icon(label: QLabel, name: str, color_role: str, size: int | None =
     _remember(label, name, color_role)
 
 
-def _remember(
-    target: QObject, name: str, color_role: str, color_role_when_checked: str = '', is_alone: bool = False
-) -> None:
+def _remember(target: QObject, name: str, color_role: str, is_alone: bool = False) -> None:
     theme = current_theme()
     if theme not in _connected_themes:
         _connected_themes.add(theme)
         theme.changed.connect(_refresh_icons)
-    _themed_icons[target] = (name, color_role, color_role_when_checked, is_alone)
+    _themed_icons[target] = (name, color_role, is_alone)
     _draw(target, *_themed_icons[target])
 
 
@@ -75,7 +72,7 @@ def _refresh_icons() -> None:
             _draw(target, *icon)
 
 
-def _draw(target: QObject, name: str, color_role: str, color_role_when_checked: str, is_alone: bool) -> None:
+def _draw(target: QObject, name: str, color_role: str, is_alone: bool) -> None:
     if isinstance(target, QLabel):
         target.setPixmap(themed_pixmap(name, color_role, target.width(), target.devicePixelRatioF()))
         return
@@ -83,7 +80,7 @@ def _draw(target: QObject, name: str, color_role: str, color_role_when_checked: 
     for size in _ICON_SIZES:
         for role, mode, state in (
             (color_role, QIcon.Mode.Normal, QIcon.State.Off),
-            (color_role_when_checked, QIcon.Mode.Normal, QIcon.State.On),
+            ('on_accent', QIcon.Mode.Normal, QIcon.State.On),
             ('muted', QIcon.Mode.Disabled, QIcon.State.Off),
         ):
             pixmap = themed_pixmap(name, role, size)

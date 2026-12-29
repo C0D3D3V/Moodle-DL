@@ -31,7 +31,7 @@ from tests.gui.helpers import (  # noqa: E402
     wait_for_the_login,
 )
 from tests.gui.layout_checks import cut_off_texts, pages_that_scroll_sideways  # noqa: E402
-from tests.gui.test_login_ways import fail_check, fields_and_buttons, focused  # noqa: E402
+from tests.gui.test_login_ways import fail_check, fields_and_buttons, fill_the_disk, focused  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -154,6 +154,27 @@ def test_a_failed_check_shows_the_address_and_the_error(expired, qtbot, https_mo
     assert step.back_to_files_btn.isVisible()
 
 
+def test_the_first_step_is_ready_again_after_leaving_it_during_a_check(expired, qtbot, https_moodle, monkeypatch):
+    with monkeypatch.context() as patch:
+        fail_check(patch, SiteCheckKind.NOT_REACHABLE)
+        ask_for_new_login(expired, qtbot)
+    may_answer = threading.Event()
+    answer = https_moodle.web_login._tell_public_config
+    https_moodle.web_login._tell_public_config = lambda request: may_answer.wait(WAIT_MS / 1000) and answer(request)
+    page = expired.login_page
+    step = page.address_step
+
+    step.continue_btn.click()
+    step.back_to_files_btn.click()
+    may_answer.set()
+    page.show_logged_out()
+
+    assert not step.url_input.isReadOnly()
+    assert step.continue_btn.isEnabled()
+    assert step.cancel_btn.isHidden()
+    assert step.message.isHidden()
+
+
 def test_the_scan_goes_on_after_the_login(expired, qtbot, https_moodle):
     scans = scans_of(https_moodle)
     ask_for_new_login(expired, qtbot)
@@ -268,6 +289,71 @@ def test_the_user_can_agree_to_another_account(page_of_somebody_else, qtbot, wor
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert (saved['token'], saved['userid']) == (TOKEN, 7)
+
+
+@pytest.mark.parametrize('has_name', [True, False])
+@pytest.mark.parametrize(
+    ('can_switch_folder', 'way_out'),
+    [
+        (True, 'For a second account, go back to your files and switch the folder in the settings.'),
+        (False, 'For a second account, start Moodle-DL with another folder.'),
+    ],
+)
+def test_the_question_names_a_way_that_this_window_has(
+    page_of_somebody_else, qtbot, fake_moodle, answer_question, can_switch_folder, way_out, has_name
+):
+    page = page_of_somebody_else
+    page._can_switch_folder = can_switch_folder
+    if not has_name:
+        fake_moodle.full_name = ''
+
+    log_in_by(page, qtbot, 'password')
+
+    (((_, text),), _) = answer_question
+    assert text.startswith('You are now Robin Example. The folder ' if has_name else 'The folder ')
+    assert text.endswith(f'Both would be mixed. {way_out}')
+
+
+@pytest.mark.parametrize('font', ['normal', 'large'])
+def test_the_question_about_another_account_fits(request, qtbot, monkeypatch, german, font):
+    if font == 'large':
+        request.getfixturevalue('large_font')
+    page = request.getfixturevalue('page_of_somebody_else')
+    page._can_switch_folder = True
+    problems = []
+
+    def look(dialog):
+        dialog.show()
+        let_qt_finish()
+        shot(dialog, f'login-another-account-german-{font}')
+        problems.append(cut_off_texts(dialog) + pages_that_scroll_sideways(dialog))
+        return dialog.result()
+
+    monkeypatch.setattr(QDialog, 'exec', look)
+    log_in_by(page, qtbot, 'password')
+
+    assert problems == [[]]
+
+
+def test_another_account_that_was_not_saved_does_not_count(expired, qtbot, https_moodle, monkeypatch):
+    monkeypatch.setattr(QDialog, 'exec', lambda _dialog: QDialog.DialogCode.Accepted)
+    own_id = https_moodle.user_id
+    ask_for_new_login(expired, qtbot)
+    page = expired.login_page
+
+    https_moodle.user_id = own_id + 1
+    with monkeypatch.context() as patch:
+        fill_the_disk(https_moodle, patch)
+        enter_password(page, https_moodle.username, https_moodle.password)
+        wait_for_the_login(page, qtbot)
+    error = page.ways_step.password_message.text()
+    https_moodle.user_id = own_id
+    enter_password(page, https_moodle.username, https_moodle.password)
+    qtbot.waitUntil(lambda: expired.stack.currentIndex() != MainWindow.PAGE_LOGIN, timeout=WAIT_MS)
+
+    assert error.startswith('This could not be saved.')
+    assert expired.stack.currentIndex() == MainWindow.PAGE_DOWNLOAD
+    qtbot.waitUntil(lambda: not expired.download_page._workers.is_running, timeout=WAIT_MS)
 
 
 def test_the_window_forgets_the_files_of_the_old_account(expired, qtbot, https_moodle, monkeypatch):
