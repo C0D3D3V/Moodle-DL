@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.mods.assign import AssignMod
 from moodle_dl.moodle.mods.book import BookMod
 from moodle_dl.moodle.mods.calendar import CalendarMod
@@ -40,6 +41,7 @@ def get_all_mods(
     config: ConfigHelper,
     remembered_answers: RememberedAnswers,
     saved_posts: SavedPosts,
+    naming: FileNaming,
     is_full_sync: bool = False,
 ) -> list[MoodleMod]:
     result = []
@@ -53,6 +55,7 @@ def get_all_mods(
                 config,
                 remembered_answers,
                 saved_posts,
+                naming,
                 is_full_sync,
             )
         )

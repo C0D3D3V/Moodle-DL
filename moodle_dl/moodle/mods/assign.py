@@ -13,7 +13,6 @@ from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.remembered_answers import ActivityNotReadError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File
-from moodle_dl.utils import PathTools as PT
 
 # ASSIGN_GRADING_STATUS_NOT_GRADED and ASSIGN_MARKING_WORKFLOW_STATE_NOTMARKED, mod/assign/locallib.php, Moodle v4.5.0
 STATES_WITHOUT_GRADE = (None, '', 'notgraded', 'notmarked')
@@ -186,7 +185,7 @@ class AssignMod(MoodleMod):
                             (f"{user.get('fullname')} ({user.get('idnumber') or user.get('id', 0)})")
                             for user in found_users
                         )
-                        subfolder = PT.to_valid_name(
+                        subfolder = self.naming.to_valid_name(
                             f"{group_name or 'Unnamed group'} ({group_id}): {all_usernames}", is_file=False
                         )
                     else:
@@ -199,7 +198,7 @@ class AssignMod(MoodleMod):
                         if found_user is None:
                             # should not happen
                             continue
-                        subfolder = PT.to_valid_name(
+                        subfolder = self.naming.to_valid_name(
                             f"{found_user.get('fullname')} ({found_user.get('idnumber') or found_user.get('id', 0)})",
                             is_file=False,
                         )

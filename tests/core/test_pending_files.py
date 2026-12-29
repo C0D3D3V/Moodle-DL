@@ -14,6 +14,7 @@ from werkzeug import Response
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.always_skip import always_skip_key
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
@@ -168,7 +169,7 @@ def test_pending_file_is_known_after_a_run_without_downloads(workdir, fake_moodl
     config, opts = configured
     changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
 
-    FakeDownloadService(changes, config, opts, database).run()
+    asyncio.run(FakeDownloadService(changes, config, opts, database).run())
     changes, _ = sync(*configured)
 
     assert changes == []
@@ -523,7 +524,7 @@ def test_many_notes_are_compared_quickly(tmp_path, fake_moodle):
 
     def compare(length):
         config, database, files = runs[length]
-        course = Course(101, 'Linear Algebra', files[: len(files) // 2])
+        course = Course(101, 'Linear Algebra', files[: len(files) // 2], naming=FileNaming(restricted=False))
         changes = add_pending_files([course], [course], database, config, config.get_moodle_URL())
         assert len(changes[0].files) == len(files)
 
@@ -585,7 +586,7 @@ def sync_without(configured, skipped_names):
     note_files_listed_only_once(skipped, database)
     for course in found:
         course.files = [file for file in course.files if file.content_filename not in skipped_names]
-    asyncio.run(DownloadService(found, config, opts, database).real_run())
+    asyncio.run(DownloadService(found, config, opts, database).run())
     return listed
 
 

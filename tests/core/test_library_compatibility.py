@@ -20,7 +20,10 @@ from werkzeug import Response
 from yarl import URL
 
 from moodle_dl.censoring import register_secret
+from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.main import connect_sentry
+from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.utils import MoodleDLCookieJar, convert_to_aiohttp_cookie_jar
 from tests.conftest import load_configured, sync
 from tests.fake_moodle import resource_module, section
@@ -133,8 +136,8 @@ def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(ht
     assert 'registered-secret' not in json.dumps(event)
 
 
-def add_link(site, url):
-    module = resource_module(501, 'Recording', url, 'Recording', 0, 1_700_000_000)
+def add_link(site, url, name='Recording'):
+    module = resource_module(501, name, url, name, 0, 1_700_000_000)
     module['modname'] = 'url'
     module['contents'][0]['type'] = 'url'
     site.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [module])])
@@ -157,6 +160,32 @@ def test_video_behind_a_linked_page_is_downloaded_with_yt_dlp(workdir, fake_mood
     assert [path.read_bytes() for path in workdir.rglob('*.mp4')] == [video]
     assert 'Skipping line 14 of the cookie file' in caplog.text
     assert 'skipped-line-value' not in caplog.text + ''.join(capfd.readouterr())
+
+
+@pytest.mark.parametrize(
+    ('restricted', 'ellipsis', 'title'), [(False, '\u2026', '\u00dcbung 1'), (True, '...', 'Ubung_1')]
+)
+def test_long_name_of_a_video_is_cut_like_all_names(workdir, fake_moodle, restricted, ellipsis, title):
+    with HTTPServer(host='127.0.0.1') as video_site:
+        video_site.expect_request('/lecture').respond_with_data(
+            '<html><title>\u00dcbung 1</title><video src="/lecture.mp4"></video></html>',
+            content_type='text/html; charset=utf-8',
+        )
+        video_site.expect_request('/lecture.mp4').respond_with_data(b'video', content_type='video/mp4')
+        add_link(fake_moodle, video_site.url_for('/lecture'), 'v' * 120)
+        config, opts = load_configured(
+            workdir, fake_moodle, download_linked_files=True, restricted_filenames=restricted
+        )
+        database = StateRecorder(config, opts)
+        courses = asyncio.run(MoodleService(config, opts).fetch_state(database))
+        # The download names the video by the rule of the scan, as it names the folders.
+        config.set_property('restricted_filenames', not restricted)
+
+        asyncio.run(DownloadService(courses, config, opts, database).run())
+
+    [video] = workdir.rglob('*.mp4')
+    assert video.name.startswith('v' * 80)
+    assert f'v{ellipsis} - {title}' in video.name
 
 
 def test_answer_of_moodle_compressed_with_brotli_is_read():

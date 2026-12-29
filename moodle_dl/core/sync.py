@@ -66,7 +66,7 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
     service_class = FakeDownloadService if session.opts.without_downloading_files else DownloadService
     service = service_class(plan.courses, session.config, session.opts, plan.database)
     control.start_download(service)
-    await service.real_run()
+    await service.run()
     return [task for task in service.get_failed_tasks() if not task.status.skip_requested]
 
 

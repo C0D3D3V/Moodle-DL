@@ -27,7 +27,7 @@ def add_files_with_saved_error(
         course = course_of.get(course_id)
         if course is None:
             continue
-        change = change_of.get(course_id) or Course(course.id, course.fullname)
+        change = change_of.get(course_id) or Course(course.id, course.fullname, naming=course.naming)
         count += _add_files(change, course, _chain_entries_of_same_file(entries), moodle_url)
         if change.files and course_id not in change_of:
             changes.append(change)
