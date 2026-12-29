@@ -12,6 +12,7 @@ pytest.importorskip('PySide6')
 
 from moodle_dl.core.moved_folder import find_move  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
+from moodle_dl.gui import main_window  # noqa: E402
 from moodle_dl.gui.dialogs import confirm  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
@@ -67,6 +68,15 @@ def answers(monkeypatch):
     pending_and_questions = pending, questions
     yield pending_and_questions
     assert pending == []
+
+
+@pytest.fixture(autouse=True)
+def lists_of_files(monkeypatch):
+    "No test may open one, because the paths are not settled."
+    opened = []
+    monkeypatch.setattr(main_window, 'run_dialog', opened.append)
+    yield
+    assert opened == []
 
 
 @pytest.fixture
@@ -165,6 +175,46 @@ def test_copy_is_not_scanned_before_the_answer(archive, tmp_path, open_window, q
     assert page.panel.details.text().endswith(FOLLOWED)
     assert saved_paths(copy) == files_in(copy)
     assert saved_paths(archive) == files_in(archive) == paths
+
+
+@pytest.mark.parametrize('action', ['act_old_files', 'act_missing_files'])
+def test_files_of_a_copy_are_not_listed_after_a_login_without_a_scan(
+    archive, tmp_path, open_window, qtbot, answers, action
+):
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    config = json.loads((copy / 'config.json').read_text(encoding='utf-8'))
+    token = config.pop('token')
+    (copy / 'config.json').write_text(json.dumps(config), encoding='utf-8')
+    window = open_window(copy)
+    window.config.set_property('token', token)
+    window._on_login_success()
+    pending, questions = answers
+    assert questions == []
+
+    pending.append('keep')
+    getattr(window, action).trigger()
+
+    qtbot.waitUntil(lambda: len(questions) == 1 and not window.download_page._workers.is_running, timeout=WAIT_MS)
+    assert questions[0][0] == 'Your files are in two places'
+    assert window.stack.currentIndex() == MainWindow.PAGE_DOWNLOAD
+
+
+def test_open_settings_do_not_bring_the_old_folder_back(archive, tmp_path, open_window, qtbot):
+    config = archive / 'config.json'
+    values = json.loads(config.read_text(encoding='utf-8'))
+    values.update(download_path=str(archive), misc_files_path=str(archive))
+    config.write_text(json.dumps(values), encoding='utf-8')
+    new = archive.rename(tmp_path / 'new')
+    window = open_window(new)
+    page = window.settings_page
+    # As it was opened before the scan, which can wait for another run
+    page.on_show()
+    assert page.download_path_input.text() == str(archive)
+    wait_for_the_scan(qtbot, window.download_page)
+
+    page.save_btn.click()
+
+    assert not {'download_path', 'misc_files_path'} & json.loads((new / 'config.json').read_text()).keys()
 
 
 def test_rest_of_the_folder_can_follow_while_the_window_asks(archive, tmp_path, open_window, qtbot, answers):

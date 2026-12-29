@@ -47,6 +47,7 @@ class SettingsPage(QWidget):
         self.config = config
         self.opts = opts
         self._loaded_max_file_size_mb = 0
+        self._shown_paths = '', ''
 
         self._setup_ui()
         self._setup_shortcuts()
@@ -275,6 +276,7 @@ class SettingsPage(QWidget):
         close_explanations(self)
         self.download_path_input.setText(self.config.get_download_path())
         self.misc_path_input.setText(self.config.get_misc_files_path())
+        self._remember_shown_paths()
 
         lang_index = self.lang_combo.findData(self.config.get_language_choice())
         self.lang_combo.setCurrentIndex(lang_index if lang_index >= 0 else 0)
@@ -339,6 +341,7 @@ class SettingsPage(QWidget):
             self.save_bar.message.show_failed_save(error)
             return
         self._loaded_max_file_size_mb = self.spin_max_file_size.value()
+        self._remember_shown_paths()
         use_changed_run_options(self.opts, self.config, changed_run_options)
         set_log_verbosity(self.opts)
         self._show_flags_of_this_session()
@@ -349,7 +352,13 @@ class SettingsPage(QWidget):
         self.save_bar.message.show_text(text, 'success')
         self.config_saved.emit()
 
-    def _save_path(self, key: str, path: str) -> None:
+    def _remember_shown_paths(self) -> None:
+        self._shown_paths = self.download_path_input.text(), self.misc_path_input.text()
+
+    def _save_path(self, key: str, path: str, shown_path: str) -> None:
+        if path == shown_path.strip():
+            # A scan can have corrected it after the page was opened.
+            path = str(self.config.get_property_or(key, ''))
         if path and is_same_folder(Path(path), Path(self.opts.path)):
             # A whole path would be wrong as soon as the folder is moved.
             self.config.remove_property(key)
@@ -361,8 +370,9 @@ class SettingsPage(QWidget):
         self.config.set_property('language', self.lang_combo.currentData())
 
         # Save paths
-        self._save_path('download_path', self.download_path_input.text().strip())
-        self._save_path('misc_files_path', self.misc_path_input.text().strip())
+        shown_download_path, shown_misc_path = self._shown_paths
+        self._save_path('download_path', self.download_path_input.text().strip(), shown_download_path)
+        self._save_path('misc_files_path', self.misc_path_input.text().strip(), shown_misc_path)
 
         changed_run_options = save_run_options(
             self.config,

@@ -145,9 +145,12 @@ def _has_saved_files_in(archive: Path, folder: Path) -> bool:
     # A run that was started with a relative path has saved such paths.
     beginnings = {comparable_path(folder.relative_to(base)) for base in (archive, *archive.parents)}
     beginnings.add(comparable_path(folder))
-    if move is not None and folder.is_relative_to(move.download_path):
-        below = folder.relative_to(move.download_path)
-        beginnings.update(comparable_path(old_path / below) for old_path in move.old_download_paths)
+    if move is not None:
+        beginnings.update(
+            comparable_path(old_folder / folder.relative_to(new_folder))
+            for old_folder, new_folder in move.new_folders.items()
+            if folder.is_relative_to(new_folder)
+        )
     try:
         with contextlib.closing(sqlite3.connect(read_only_address(database), uri=True, timeout=1)) as connection:
             saved_paths = connection.execute("SELECT saved_to FROM files WHERE saved_to != ''")

@@ -88,9 +88,7 @@ class DownloadPage(QWidget):
         self._has_followed_folder = False
         # The answers to a move that is not clear
         self._uses_files_here = False
-        self._keeps_old_paths = False
-        # Nothing works with the folder before the user has decided.
-        self.has_unclear_folder = False
+        self.keeps_old_paths = False
         # Its actions belong to the preview, so nothing starts by itself below it.
         self._is_menu_open = False
         self._plan = None
@@ -483,7 +481,7 @@ class DownloadPage(QWidget):
         self._show_scanning()
         self._workers.start(
             FetchWorker(
-                self.config, replace(self.opts, full_sync=is_full), self._uses_files_here, self._keeps_old_paths
+                self.config, replace(self.opts, full_sync=is_full), self._uses_files_here, self.keeps_old_paths
             ),
             {
                 'moved_folder_followed': self._on_moved_folder_followed,
@@ -517,7 +515,6 @@ class DownloadPage(QWidget):
 
     def _on_fetch_finished(self, courses, plan) -> None:
         """Scan complete: populate the preview table."""
-        self.has_unclear_folder = False
         self._uses_files_here = False
         self._plan = plan
         self.unsetCursor()
@@ -536,7 +533,6 @@ class DownloadPage(QWidget):
     def _on_move_unclear(self, move: Move) -> None:
         self.unsetCursor()
         self._phase = Phase.IDLE
-        self.has_unclear_folder = True
         self._show_idle()
         answer = ask_about_move(self, move)
         if answer is MoveAnswer.USE_FILES_HERE:
@@ -545,7 +541,7 @@ class DownloadPage(QWidget):
             if not move.can_wait:
                 self._is_full_scan = False
                 return
-            self._keeps_old_paths = True
+            self.keeps_old_paths = True
         self._scan(self._is_full_scan)
 
     def _on_fetch_error(self, error_msg: str) -> None:

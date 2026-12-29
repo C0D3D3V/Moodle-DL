@@ -1,10 +1,13 @@
 import logging
+import sqlite3
 
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.moved_folder import find_move
+from moodle_dl.core.session import Session
 from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.gui_settings import open_gui_settings
@@ -270,10 +273,17 @@ class MainWindow(QMainWindow):
 
     def _asks_about_the_moved_folder(self) -> bool:
         "Until the user has decided, the paths can lead to files of the other folder."
-        if self.download_page.has_unclear_folder:
-            self._navigate(self.PAGE_DOWNLOAD)
-            return True
-        return False
+        try:
+            move = find_move(Session(self.opts, self.config))
+        except sqlite3.Error:
+            # The dialog reports it.
+            return False
+        if move is None or move.can_wait and self.download_page.keeps_old_paths:
+            return False
+        # The scan corrects the paths or asks.
+        self.download_page.invalidate()
+        self._navigate(self.PAGE_DOWNLOAD)
+        return True
 
     def _on_old_files(self) -> None:
         if self._asks_about_the_moved_folder():

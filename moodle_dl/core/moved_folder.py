@@ -4,9 +4,13 @@ to the old place. find_move() only looks, follow() corrects. Who follows a move 
 
 The database does not say where the folder was. It shows in the paths themselves: the end of an old path leads to the
 same file in the new folder, and what is left is the old folder.
+
+A place in config.json that is missing can be a drive that is not connected. So the settings only count as old if the
+database and files of it lie here in the same way as there.
 """
 
 import contextlib
+import itertools
 import logging
 import ntpath
 import os
@@ -15,7 +19,7 @@ import re
 import sqlite3
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
@@ -53,9 +57,11 @@ class Move:
     misc_files_path: Path
     download_path: Path
     # Only of files that are really here
-    new_paths: dict[str, str] = field(repr=False)
-    # Each old folder of downloads
-    old_download_paths: tuple[PurePath, ...]
+    new_paths: Mapping[str, str] = field(repr=False)
+    # For the other files of the old folders, whose names here are free
+    paths_of_missing_files: Mapping[str, str] = field(repr=False)
+    # Each old folder with its new one
+    new_folders: Mapping[PurePath, Path]
 
     @property
     def can_wait(self) -> bool:
@@ -65,11 +71,9 @@ class Move:
     def relocate(self, path: str) -> str:
         "Also for a path where no file is any more"
         whole_path = _read_path(path)
-        if _is_in_place(whole_path, self.download_path, _names_in(self.download_path)):
-            return path
-        for old_download_path in self.old_download_paths:
-            if whole_path.is_relative_to(old_download_path):
-                return str(self.download_path.joinpath(*_parts_below(whole_path, old_download_path)))
+        for old_folder, new_folder in self.new_folders.items():
+            if _was_in(whole_path, old_folder, new_folder):
+                return str(new_folder.joinpath(*_parts_below(whole_path, old_folder)))
         return path
 
 
@@ -102,54 +106,73 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
     folder = Path(os.path.abspath(folder))
     misc_folder, old_folder = _find_misc_files_folder(folder, misc_files_path, is_read_only)
     files = _load_saved_files(misc_folder / DATABASE_NAME, is_read_only)
-    downloads = _find_download_folder(folder, download_path, old_folder, files)
-    has_old_settings = old_folder is not None or downloads != _place_of_setting(folder, download_path)
-    downloads = Path(os.path.abspath(downloads))
+    downloads = Path(os.path.abspath(_find_download_folder(folder, download_path, old_folder)))
 
-    names = _names_in(downloads)
-    claimed_paths = set()
+    # Of the files here that have an entry
+    taken_paths: set[str] = set()
     files_elsewhere = []
+    own_folders = (comparable_path(downloads), comparable_path(folder))
+    other_folders = tuple(comparable_path(place) for place in _find_other_folders_in(downloads, folder))
     for file in files:
-        if _is_in_place(file.path, downloads, names):
-            claimed_paths.add(comparable_path(file.path))
+        path = comparable_path(file.path)
+        # A file that is gone is not in place, because its folder can have been moved one level up.
+        if path.startswith(own_folders) and not path.startswith(other_folders) and os.path.isfile(file.saved_to):
+            taken_paths.add(path)
         else:
             files_elsewhere.append(file)
 
+    new_folders: dict[PurePath, Path] = {}
+    remaining = files_elsewhere
+    if old_folder is not None:
+        new_folders[old_folder] = folder
+        remaining = [file for file in files_elsewhere if not _was_in(file.path, old_folder, folder)]
+    for old_download_path in _find_old_folders(remaining, downloads, taken_paths):
+        new_folders.setdefault(old_download_path, downloads)
+
     new_paths: dict[str, str] = {}
+    missing_files: dict[str, Path] = {}
     listed, found = set(), set()
     is_in_two_places = False
-    old_download_paths = _find_old_folders(files_elsewhere, downloads, names)
-    if not old_download_paths and old_folder is not None:
-        old_download_paths = {old_folder: [file for file in files_elsewhere if file.path.is_relative_to(old_folder)]}
-    for old_download_path, files_there in old_download_paths.items():
-        for file in files_there:
-            new_path = str(downloads.joinpath(*_parts_below(file.path, old_download_path)))
-            is_here = os.path.isfile(new_path) and comparable_path(new_path) not in claimed_paths
-            is_there = os.path.isfile(file.saved_to)
-            if is_here and is_there:
-                if find_file_id(file.saved_to) == find_file_id(new_path):
-                    # Another way to the same folder, or nobody can know.
-                    continue
-                is_in_two_places = True
+    # Current files first, because an old version can have had the same path in another old folder.
+    for file in sorted(files_elsewhere, key=lambda file: not file.is_current):
+        if file.saved_to in new_paths or file.saved_to in missing_files:
+            continue
+        new_folder_of_file = next(
+            ((old, new) for old, new in new_folders.items() if _was_in(file.path, old, new)), None
+        )
+        if new_folder_of_file is None:
+            continue
+        old, new = new_folder_of_file
+        new_path = new.joinpath(*_parts_below(file.path, old))
+        is_here = os.path.isfile(new_path) and comparable_path(new_path) not in taken_paths
+        if is_here and os.path.isfile(file.saved_to):
+            if find_file_id(file.saved_to) == find_file_id(str(new_path)):
+                # Another way to the same folder, or nobody can know.
+                missing_files[file.saved_to] = new_path
+                continue
+            is_in_two_places = True
+        if file.is_current:
+            listed.add(file.saved_to)
+        if is_here:
+            new_paths[file.saved_to] = str(new_path)
+            taken_paths.add(comparable_path(new_path))
             if file.is_current:
-                listed.add(file.saved_to)
-            if is_here:
-                new_paths[file.saved_to] = new_path
-                if file.is_current:
-                    found.add(file.saved_to)
-    if not new_paths and not has_old_settings:
+                found.add(file.saved_to)
+        else:
+            missing_files[file.saved_to] = new_path
+    if not new_paths and old_folder is None:
         return None
 
-    if is_in_two_places:
+    if is_in_two_places or not found and old_folder is not None:
         kind = MoveKind.TWO_PLACES
     elif 2 * len(found) < len(listed):
         kind = MoveKind.FEW_FILES
     else:
         kind = MoveKind.CLEAR
-    old, new = next(iter(old_download_paths), old_folder or folder), downloads
-    if downloads.is_relative_to(folder):
+    old, new = next(iter(new_folders.items()))
+    if new.is_relative_to(folder):
         # The user knows the folder, not the one for the downloads in it.
-        below = downloads.relative_to(folder).parts
+        below = new.relative_to(folder).parts
         new = folder
         if below and old.parts[-len(below) :] == below:
             old = old.parents[len(below) - 1]
@@ -159,12 +182,13 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
         new_folder=str(new),
         found_files=len(found),
         listed_files=len(listed),
-        is_another_place=has_old_settings or any(_is_whole(path) for path in new_paths),
-        has_old_settings=has_old_settings,
+        is_another_place=old_folder is not None or any(_is_whole(path) for path in new_paths),
+        has_old_settings=old_folder is not None,
         misc_files_path=misc_folder,
         download_path=downloads,
         new_paths=new_paths,
-        old_download_paths=tuple(old_download_paths),
+        paths_of_missing_files=_find_free_paths(missing_files, taken_paths),
+        new_folders=new_folders,
     )
 
 
@@ -172,6 +196,7 @@ def follow(session: Session, move: Move) -> None:
     """
     Changes only paths in config.json and in the database, and no other file. After a crash in between, find_move()
     finds the rest again.
+    @param move: If it is not clear, the user has said that he wants the files here
     """
     config, folder = session.config, Path(os.path.abspath(session.opts.path))
     if move.has_old_settings:
@@ -184,8 +209,12 @@ def follow(session: Session, move: Move) -> None:
                     config.remove_property(key)
                 else:
                     config.set_property(key, str(place))
-    session.open_database().correct_paths(move.new_paths, move.relocate)
-    logging.debug('%d paths now lead to %r instead of %r', len(move.new_paths), move.new_folder, move.old_folder)
+    new_paths = move.new_paths
+    if move.kind is MoveKind.TWO_PLACES:
+        # Otherwise a later run would rename or replace files of the other folder.
+        new_paths = {**move.paths_of_missing_files, **new_paths}
+    session.open_database().correct_paths(new_paths, move.relocate)
+    logging.debug('%d paths now lead to %r instead of %r', len(new_paths), move.new_folder, move.old_folder)
 
 
 def find_misc_files_folder(session: Session) -> Path:
@@ -225,67 +254,83 @@ def _find_misc_files_folder(folder: Path, setting: Any, is_read_only: bool = Fal
     if not isinstance(setting, str) or not _is_whole(setting):
         return place, None
     folder = Path(os.path.abspath(folder))
-    if _is_inside(place, folder) and os.path.isdir(place):
-        return place, None
     old_place = _read_path(setting)
+    has_database = os.path.isfile(place / DATABASE_NAME)
     for old_folder in reversed((old_place, *old_place.parents)):
         new_place = folder.joinpath(*_parts_below(old_place, old_folder))
         if not os.path.isfile(new_place / DATABASE_NAME):
             continue
-        files = _load_saved_files(new_place / DATABASE_NAME, is_read_only)
-        names = _names_in(folder)
-        # Then the user has chosen another place for the database, and this is the one from before.
-        is_left_over = any(_is_in_place(file.path, folder, names) for file in files)
-        is_copy = os.path.isfile(place / DATABASE_NAME)
-        is_same = is_copy and find_file_id(place / DATABASE_NAME) == find_file_id(new_place / DATABASE_NAME)
-        if is_left_over or is_same:
-            break
-        if not is_copy or any(file.path.is_relative_to(old_folder) for file in files):
+        if has_database and (
+            find_file_id(place / DATABASE_NAME) == find_file_id(new_place / DATABASE_NAME)
+            # Only the first folder of a copy has it. Otherwise the user keeps nothing but the database there.
+            or not os.path.isfile(old_folder / 'config.json')
+        ):
+            continue
+        if _belongs_to_moved_folder(_load_saved_files(new_place / DATABASE_NAME, is_read_only), old_folder, folder):
             return new_place, old_folder
     return place, None
 
 
-def _find_download_folder(folder: Path, setting: Any, old_folder: PurePath | None, files: Iterable[_SavedFile]) -> Path:
+def _belongs_to_moved_folder(files: list[_SavedFile], old_folder: PurePath, folder: Path) -> bool:
+    "Otherwise the database is left over from before the user has chosen another place for it."
+    if any(
+        _is_inside(file.path, folder) and not file.path.is_relative_to(old_folder) and os.path.isfile(file.saved_to)
+        for file in files
+    ):
+        return False
+    return any(
+        file.is_current
+        and _was_in(file.path, old_folder, folder)
+        and os.path.isfile(folder.joinpath(*_parts_below(file.path, old_folder)))
+        for file in files
+    )
+
+
+def _find_download_folder(folder: Path, setting: Any, old_folder: PurePath | None) -> Path:
     place = _place_of_setting(folder, setting)
-    if not isinstance(setting, str) or not _is_whole(setting) or (_is_inside(place, folder) and os.path.isdir(place)):
+    if old_folder is None or not isinstance(setting, str) or not _is_whole(setting):
         return place
     old_place = _read_path(setting)
-    if old_folder is not None and old_place.is_relative_to(old_folder):
-        new_place = folder.joinpath(*_parts_below(old_place, old_folder))
-        return new_place if os.path.isdir(new_place) or not os.path.isdir(place) else place
-    files_there = [file for file in files if file.path.is_relative_to(old_place)]
-    # As long as one of its files is there, the setting is the wish of the user.
-    if any(os.path.isfile(file.saved_to) for file in files_there):
+    if not old_place.is_relative_to(old_folder):
         return place
-    numbers_of_files = Counter()
-    for possible_old_folder in (old_place, *old_place.parents):
-        new_place = folder.joinpath(*_parts_below(old_place, possible_old_folder))
-        if os.path.isdir(new_place):
-            numbers_of_files[new_place] = sum(
-                os.path.isfile(new_place.joinpath(*_parts_below(file.path, old_place))) for file in files_there
-            )
-    new_place, number = next(iter(numbers_of_files.most_common(1)), (place, 0))
-    return new_place if number else place
+    new_place = folder.joinpath(*_parts_below(old_place, old_folder))
+    return new_place if os.path.isdir(new_place) or not os.path.isdir(place) else place
 
 
-def _find_old_folders(
-    files: Iterable[_SavedFile], downloads: Path, names: set[str]
-) -> dict[PurePath, list[_SavedFile]]:
-    "@return: With all files that were there, also those that are not in `downloads`"
+def _find_old_folders(files: Iterable[_SavedFile], downloads: Path, taken_paths: Iterable[str]) -> list[PurePath]:
+    "@return: Those with the most files here first"
+    names = _names_in(downloads)
     votes = Counter()
     for file in files:
         for old_folder in file.path.parents[_MIN_COMMON_PARTS - 1 :]:
             below = _parts_below(file.path, old_folder)
-            if _comparable_name(below[0]) in names and os.path.isfile(downloads.joinpath(*below)):
+            if (
+                _comparable_name(below[0]) in names
+                and _was_in(file.path, old_folder, downloads)
+                and os.path.isfile(downloads.joinpath(*below))
+            ):
                 votes[old_folder] += 1
-    files_of_folders = {}
-    remaining = list(files)
-    for old_folder in sorted(votes, key=lambda folder: (-votes[folder], len(folder.parts))):
-        files_there = [file for file in remaining if file.path.is_relative_to(old_folder)]
-        if files_there:
-            files_of_folders[old_folder] = files_there
-            remaining = [file for file in remaining if not file.path.is_relative_to(old_folder)]
-    return files_of_folders
+    return [
+        folder
+        for folder in sorted(votes, key=lambda folder: (-votes[folder], len(folder.parts)))
+        # A folder in here that still has files was not moved up. Only some of its files are missing.
+        if not (_is_inside(folder, downloads) and any(path.startswith(comparable_path(folder)) for path in taken_paths))
+    ]
+
+
+def _find_free_paths(paths: Mapping[str, Path], taken_paths: Iterable[str]) -> dict[str, str]:
+    "No two entries get the same path, otherwise a new version of one file would replace the other."
+    taken_paths = set(taken_paths)
+    free_paths = {}
+    for old_path, path in paths.items():
+        free_path = path
+        for number in itertools.count(1):
+            if comparable_path(free_path) not in taken_paths and (free_path == path or not os.path.lexists(free_path)):
+                break
+            free_path = path.with_name(f'{path.stem}_{number:02d}{path.suffix}')
+        taken_paths.add(comparable_path(free_path))
+        free_paths[old_path] = str(free_path)
+    return free_paths
 
 
 def _load_saved_files(database: Path, is_read_only: bool) -> list[_SavedFile]:
@@ -330,12 +375,26 @@ def _is_inside(path: PurePath, folder: Path) -> bool:
     return comparable_path(path).startswith(comparable_path(folder))
 
 
-def _is_in_place(path: PurePath, folder: Path, names: set[str]) -> bool:
-    "Also if the file was deleted. The names tell a folder that was moved one level up."
-    if not _is_inside(path, folder):
+def _was_in(path: PurePath, old_folder: PurePath, new_folder: Path) -> bool:
+    "The new folder can lie in the old one. Then what is in the new one is already right."
+    if not path.is_relative_to(old_folder) or comparable_path(old_folder) == comparable_path(new_folder):
         return False
-    first_name = comparable_path(path)[len(comparable_path(folder)) :].split(os.sep)[0]
-    return _comparable_name(first_name) in names
+    return _is_inside(old_folder, new_folder) or not _is_inside(path, new_folder)
+
+
+def _find_other_folders_in(downloads: Path, folder: Path) -> list[Path]:
+    "Folders of Moodle-DL with a login and files of their own, for example the first one if this is a copy around it"
+    try:
+        places = [downloads / name for name in os.listdir(downloads)]
+    except OSError:
+        return []
+    return [
+        place
+        for place in places
+        if os.path.isfile(place / 'config.json')
+        and os.path.isfile(place / DATABASE_NAME)
+        and comparable_path(place) != comparable_path(folder)
+    ]
 
 
 def _names_in(folder: Path) -> set[str]:

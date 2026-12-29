@@ -68,6 +68,9 @@ another place now, and says so once. Nothing is downloaded twice, and your files
   answer, Moodle-DL does not scan.
 - **Many files are not in this folder:** if you have moved only a part, move the rest too and press **Check again**. **Go on with these** uses the files that are here.
 
+If you have chosen another place for your downloads or for the database in the settings, Moodle-DL never changes that by itself, because the drive could just not be connected. If you
+have moved such a folder, choose its new place in the settings under **Folders**.
+
 ## Log in
 
 <img src="https://github.com/user-attachments/assets/5a6d9f21-70f1-47d9-8418-7b13413060c9" width="800" alt="The login page. On the left it says what comes next: log in once, choose your courses, download. On the right are the address of the Moodle, three ways to log in, and the fields for the chosen way.">

@@ -179,6 +179,11 @@ the next start finds the rest. The schema stays, so older versions read the data
   terminal. Without one (cron) it ends with an error, changes nothing and tells the channels.
 - Fewer than half of the files are here: a question too. "Not now" and cron go on without a change, except if config.json still names the old folder.
 - If no file is found here, nothing is said: then the user has only chosen another folder for new downloads.
+- `misc_files_path` and `download_path` can lead to a drive that is not connected, so a missing place alone proves nothing. They only change if `misc_files_path` leads to the old folder
+  of Moodle-DL: the database lies here in the same way as there, and at least one current file that it names is here too. `download_path` follows only if it lies in that folder. If both
+  databases are there, this is a copy only if the other folder has a config.json too.
+- After "Use this folder", files that are missing in the copy get their path in the copy too, so that no run touches the first folder. In the other cases they keep their old path.
+- `delete_old_files()` deletes nothing as long as `find_move()` finds something. The window also looks before it opens "Missing files" and "Outdated copies".
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.

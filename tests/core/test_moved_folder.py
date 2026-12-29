@@ -12,7 +12,7 @@ import pytest
 
 from moodle_dl.cli import moved_folder as cli_moved_folder
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.archive import load_missing_files
+from moodle_dl.core.archive import delete_old_files, load_missing_files, load_old_files
 from moodle_dl.core.folder_choice import FolderKind, choose_folder
 from moodle_dl.core.moved_folder import MoveKind, _address_of, find_move, follow
 from moodle_dl.core.run_lock import run_lock
@@ -24,14 +24,16 @@ from tests.fake_moodle import resource_module, section
 COURSE = 'Linear Algebra'
 
 
-def set_course(site, contents):
-    modules = []
+def set_course(site, contents, moved=()):
+    "@param moved: The names of the files that are in the second week"
+    modules, moved_modules = [], []
     for number, (name, content) in enumerate(contents.items()):
         url = site.add_file(f'{number}/mod_resource/content/1/{name}', content)
         time_modified = 1_700_000_000 + len(content)
-        modules.append(resource_module(500 + number, name, url, name, len(content), time_modified))
+        modules_of_week = moved_modules if name in moved else modules
+        modules_of_week.append(resource_module(500 + number, name, url, name, len(content), time_modified))
     site.ws['core_enrol_get_users_courses'] = []
-    site.add_course(101, COURSE, [section(11, 'Week 1', modules)])
+    site.add_course(101, COURSE, [section(11, 'Week 1', modules), section(12, 'Week 2', moved_modules)])
 
 
 @pytest.fixture
@@ -127,6 +129,19 @@ def test_moved_folder_goes_on(archive, tmp_path, fake_moodle, contents, new_plac
         assert not (archive / COURSE).exists() or new == archive
 
 
+@pytest.mark.parametrize('has_whole_paths_in_settings', [False, True])
+def test_folder_that_was_moved_one_level_up_leaves_an_empty_one(archive, tmp_path, has_whole_paths_in_settings):
+    if has_whole_paths_in_settings:
+        change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    for path in list(archive.iterdir()):
+        path.rename(tmp_path / path.name)
+
+    session = follow_clear_move(tmp_path)
+
+    assert saved_paths(tmp_path) == files_below(tmp_path)
+    assert load_missing_files(session) == []
+
+
 @pytest.mark.parametrize('old_folder', ['E:\\Uni\\Moodle', '\\\\server\\home\\Moodle', '\\\\?\\E:\\Uni\\Moodle'])
 def test_other_drive_letter_is_followed(archive, old_folder):
     for path in saved_paths(archive):
@@ -159,19 +174,17 @@ def test_downloads_and_database_in_folders_of_their_own_are_followed(archive, tm
     assert saved_paths(new / 'state') == files_below(new / 'courses')
 
 
-def test_downloads_somewhere_else_stay_there(archive, tmp_path):
+def test_files_from_before_the_downloads_had_another_place_are_followed(archive, tmp_path):
     downloads = tmp_path / 'cloud'
     downloads.mkdir()
-    (archive / COURSE).rename(downloads / COURSE)
     change_config(archive, download_path=str(downloads), misc_files_path=str(archive))
-    follow_clear_move(archive)
     new = archive.rename(tmp_path / 'new')
 
     session = follow_clear_move(new)
 
     assert session.config.get_download_path() == str(downloads)
     assert session.config.get_misc_files_path() == str(new)
-    assert saved_paths(new) == files_below(downloads)
+    assert saved_paths(new) == files_below(new)
 
 
 def test_other_folder_for_new_downloads_is_no_move(archive, tmp_path):
@@ -186,6 +199,89 @@ def test_other_folder_for_the_database_is_no_move(archive, tmp_path):
     change_config(archive, misc_files_path=str(tmp_path / 'not connected'))
 
     assert find_move(open_session(archive)) is None
+
+
+def save_as_if_in(folder: Path, place: Path) -> None:
+    "The entries name files in `place`, and older copies of them stay in the folder."
+    shutil.copytree(folder / COURSE, place / COURSE)
+    for path in saved_paths(folder):
+        new_path = str(place / Path(path).relative_to(folder))
+        execute(folder, 'UPDATE files SET saved_to = ? WHERE saved_to = ?', new_path, path)
+
+
+@pytest.mark.parametrize('has_place_for_the_database', [False, True])
+def test_drive_for_the_downloads_that_is_not_connected_is_no_move(archive, tmp_path, has_place_for_the_database):
+    drive = tmp_path / 'drive'
+    save_as_if_in(archive, drive / 'moodle')
+    change_config(archive, download_path=str(drive / 'moodle'))
+    if has_place_for_the_database:
+        change_config(archive, misc_files_path=str(archive))
+    before = content_of(archive)
+    assert find_move(open_session(archive)) is None
+
+    drive.rename(tmp_path / 'not connected')
+
+    assert find_move(open_session(archive)) is None
+    assert choose_folder(archive).old_place is None
+    (tmp_path / 'not connected').rename(drive)
+    assert find_move(open_session(archive)) is None
+    assert content_of(archive) == before
+
+
+@pytest.mark.parametrize('is_connected', [True, False])
+@pytest.mark.parametrize(
+    ('place_of_the_database', 'place_of_the_downloads'), [('m', 'm'), ('m', 'm/files'), ('misc', 'files')]
+)
+def test_database_from_before_the_setting_is_not_used(
+    archive, tmp_path, is_connected, place_of_the_database, place_of_the_downloads
+):
+    drive = tmp_path / 'drive'
+    save_as_if_in(archive, drive / place_of_the_downloads)
+    shutil.rmtree(archive / COURSE)
+    (drive / place_of_the_database).mkdir(exist_ok=True)
+    shutil.copy(archive / 'moodle_state.db', drive / place_of_the_database)
+    change_config(
+        archive,
+        misc_files_path=str(drive / place_of_the_database),
+        download_path=str(drive / place_of_the_downloads),
+    )
+    if not is_connected:
+        drive.rename(tmp_path / 'not connected')
+
+    assert find_move(open_session(archive)) is None
+
+
+def test_older_copies_beside_a_database_from_before_the_setting_are_no_move(archive, tmp_path):
+    place = tmp_path / 'drive' / 'm'
+    save_as_if_in(archive, place)
+    shutil.copy(archive / 'moodle_state.db', place)
+    change_config(archive, misc_files_path=str(place), download_path=str(place))
+
+    assert find_move(open_session(archive)) is None
+
+
+def test_copies_in_the_new_folder_for_downloads_are_no_move(archive, tmp_path):
+    shutil.copytree(archive / COURSE, tmp_path / 'cloud' / COURSE)
+    change_config(archive, download_path=str(tmp_path / 'cloud'))
+
+    assert find_move(open_session(archive)) is None
+
+
+def test_missing_database_stops_the_run_and_nothing_begins_anew(archive, tmp_path):
+    "The files are somewhere else, so nothing here proves that the folder was moved."
+    downloads = tmp_path / 'cloud'
+    save_as_if_in(archive, downloads)
+    shutil.rmtree(archive / COURSE)
+    change_config(archive, download_path=str(downloads), misc_files_path=str(archive))
+    new = archive.rename(tmp_path / 'new')
+    files, config = files_below(downloads), (new / 'config.json').read_bytes()
+
+    result = run_cli('--path', str(new))
+
+    assert result.returncode == 1
+    assert not archive.exists()
+    assert files_below(downloads) == files
+    assert (new / 'config.json').read_bytes() == config
 
 
 def test_deleted_files_are_no_move(archive):
@@ -232,6 +328,26 @@ def test_file_of_another_entry_is_not_taken(archive, tmp_path):
     assert (str(archive / path),) in execute(new, "SELECT saved_to FROM files WHERE content_filename = 'sheet1.pdf'")
 
 
+def test_two_old_folders_do_not_give_two_entries_one_path(archive, tmp_path):
+    "An outdated entry of an even older folder comes first in the database."
+    current = str(archive / COURSE / 'Week 1' / 'sheet1.pdf')
+    execute(
+        archive,
+        'INSERT INTO files SELECT -1, '
+        + ', '.join(name for (_, name, *_) in execute(archive, 'PRAGMA table_info(files)') if name != 'file_id')
+        + " FROM files WHERE content_filename = 'sheet1.pdf'",
+    )
+    oldest = str(tmp_path / 'oldest' / COURSE / 'Week 1' / 'sheet1.pdf')
+    execute(archive, 'UPDATE files SET saved_to = ?, modified = 1 WHERE file_id = -1', oldest)
+    new = archive.rename(tmp_path / 'new')
+    session = open_session(new)
+
+    follow(session, find_move(session))
+
+    paths = dict(execute(new, "SELECT modified, saved_to FROM files WHERE content_filename = 'sheet1.pdf'"))
+    assert paths == {1: oldest, 0: current.replace(str(archive), str(new))}
+
+
 # --- Unclear moves ---
 
 
@@ -260,6 +376,83 @@ def test_copy_never_changes_the_first_folder(archive, tmp_path, fake_moodle, con
     assert content_of(archive) == before
     assert saved_paths(copy) == files_below(copy)
     assert find_move(open_session(archive)) is None
+
+
+@pytest.mark.parametrize('has_whole_paths_in_settings', [False, True])
+def test_files_that_are_missing_in_a_copy_never_lead_to_the_first_folder(
+    archive, tmp_path, fake_moodle, contents, has_whole_paths_in_settings
+):
+    if has_whole_paths_in_settings:
+        change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    for name in ('sheet1.pdf', 'sheet2.pdf'):
+        (copy / COURSE / 'Week 1' / name).unlink()
+    before = content_of(archive)
+    session = open_session(copy)
+
+    follow(session, find_move(session))
+
+    assert {Path(path).name for path in saved_paths(copy) - files_below(copy)} == {'sheet1.pdf', 'sheet2.pdf'}
+    assert all(Path(path).is_relative_to(copy) for path in saved_paths(copy))
+    assert find_move(session) is None
+    # The first one changes on Moodle, the second one moves.
+    contents['sheet1.pdf'] = b'a new version of the sheet'
+    set_course(fake_moodle, contents, moved=['sheet2.pdf'])
+    _, failed = sync(session.config, session.opts)
+    assert failed == []
+    assert content_of(archive) == before
+
+
+def test_missing_file_of_a_copy_does_not_get_the_path_of_another_entry(archive, tmp_path):
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    path = copy / COURSE / 'Week 1' / 'sheet1.pdf'
+    execute(copy, "UPDATE files SET saved_to = ? WHERE content_filename = 'sheet2.pdf'", str(path))
+    session = open_session(copy)
+
+    follow(session, find_move(session))
+
+    [(new_path,)] = execute(copy, "SELECT saved_to FROM files WHERE content_filename = 'sheet1.pdf'")
+    assert new_path == str(path.with_name('sheet1_01.pdf'))
+
+
+@pytest.mark.parametrize('has_whole_paths_in_settings', [False, True])
+def test_copy_around_the_first_folder_is_in_two_places(archive, tmp_path, has_whole_paths_in_settings):
+    if has_whole_paths_in_settings:
+        change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    shutil.copytree(archive, tmp_path, dirs_exist_ok=True)
+    before = content_of(archive)
+    session = open_session(tmp_path)
+
+    move = find_move(session)
+    follow(session, move)
+
+    assert (move.kind, move.old_folder) == (MoveKind.TWO_PLACES, str(archive))
+    assert saved_paths(tmp_path) == files_below(tmp_path)
+    assert content_of(archive) == before
+
+
+@pytest.mark.parametrize('has_whole_paths_in_settings', [False, True])
+def test_nothing_is_deleted_before_the_answer(archive, tmp_path, fake_moodle, contents, has_whole_paths_in_settings):
+    if has_whole_paths_in_settings:
+        change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    contents['sheet1.pdf'] = b'a new version of the sheet'
+    set_course(fake_moodle, contents)
+    sync(*load_configured(archive, fake_moodle))
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    before = content_of(archive)
+    session = open_session(copy)
+    [old_file] = changed_files(load_old_files(session))
+    before_in_copy = files_below(copy)
+
+    assert delete_old_files(session, [old_file]) == (0, 0, 1)
+    assert content_of(archive) == before
+    assert files_below(copy) == before_in_copy
+
+    follow(session, find_move(session))
+
+    assert delete_old_files(session, changed_files(load_old_files(session))) == (1, 1, 0)
+    assert content_of(archive) == before
+    assert len(files_below(copy)) == 4
 
 
 def test_part_of_a_folder_is_unclear_until_the_rest_is_here(archive, tmp_path):
@@ -293,17 +486,6 @@ def test_after_the_answer_the_rest_is_missing_and_not_asked_again(archive, tmp_p
 
     assert find_move(session) is None
     assert len(changed_files(load_missing_files(session))) == 3
-
-
-def test_settings_of_a_moved_folder_without_any_file_need_an_answer(archive, tmp_path):
-    change_config(archive, misc_files_path=str(archive))
-    new = archive.rename(tmp_path / 'new')
-    shutil.rmtree(new / COURSE)
-
-    move = find_move(open_session(new))
-
-    assert (move.kind, move.found_files, move.listed_files) == (MoveKind.FEW_FILES, 0, 4)
-    assert not move.can_wait
 
 
 # --- Safety ---

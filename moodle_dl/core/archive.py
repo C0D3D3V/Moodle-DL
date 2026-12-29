@@ -8,6 +8,7 @@ import os
 from collections.abc import Iterable
 from typing import NamedTuple
 
+from moodle_dl.core.moved_folder import find_move
 from moodle_dl.core.session import Session
 from moodle_dl.file_naming import NAMING_IN_LISTS
 from moodle_dl.moodle.mods import belongs_to_a_switched_off_option
@@ -55,10 +56,13 @@ def load_old_files(session: Session) -> list[Course]:
 def delete_old_files(session: Session, files: Iterable[File]) -> DeletionResult:
     """
     Deletes the files and their entries. A file that a current entry names stays, and so does the entry of each file
-    that was not deleted.
+    that was not deleted. In a folder that was moved or copied nothing is deleted before the paths are corrected.
     @param files: From load_old_files()
     """
     files = _check_entries(files)
+    if find_move(session) is not None:
+        logging.warning('Nothing was deleted, because the paths can lead to files of another folder. Scan first.')
+        return DeletionResult(0, 0, len(files))
     database = session.open_database()
     # A sync can have changed the entries since the files were listed.
     paths_in_use = PathsInUse(entry.saved_to for entry in database.get_current_entries())
