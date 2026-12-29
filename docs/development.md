@@ -213,6 +213,9 @@ workflow for the commands. A package can only be built on its own system, except
 - **The Linux package** is built on Ubuntu 22.04, so it needs glibc 2.35 or later. Libraries that belong to the
   graphics of a desktop stay outside, because the driver needs its own versions (`FROM_THE_DESKTOP` in
   `moodle_dl.spec`). If Qt needs a new library, the build names it, and it goes into `linux/package.Dockerfile`.
+- **The Windows package** takes libraries only from the Python packages and the Python of uv. `build.py` gives PyInstaller
+  a PATH without other programs, and the check of the licences stops the build for any other library, also for a C++ runtime
+  of Microsoft. The C runtime (`ucrtbase.dll`, `api-ms-win-*.dll`) is a part of Windows 10 and 11 and stays outside.
 - **Licence texts** are collected from what is really in the package (`packaging/licences.py`). A file that belongs to
   nothing with a known licence stops the build, and the message names it. Code inside of a finished file, such as
   OpenSSL in the Python, can not be found that way: it stands in `packaging/sources.py`.

@@ -79,14 +79,8 @@ def collect_licences(folder: Path, files: Iterable[Path]) -> None:
             ' https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files'
         )
     lines = '\n'.join(f'- {part}' for part in sorted(parts, key=str.lower))
-    introduction = _INTRODUCTION.format(version=__version__, commit=_commit())
+    introduction = _INTRODUCTION.format(version=__version__, commit=os.environ['MOODLE_DL_COMMIT'])
     (folder / 'README.txt').write_text(f'{introduction}\n{lines}\n', encoding='utf-8')
-
-
-def _commit() -> str:
-    # The container that builds the AppImage has no git.
-    given = os.environ.get('MOODLE_DL_COMMIT')
-    return given or subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
 
 
 @dataclass
@@ -113,14 +107,14 @@ def _find_owners(files: Iterable[Path]) -> _Owners:
     owners = _Owners({'pyinstaller': installed['pyinstaller']})
     for path in files:
         file = path.resolve()
-        if _RUNTIME_OF_MICROSOFT.fullmatch(file.name):
-            owners.has_runtime_of_microsoft = True
-        elif package := package_of.get(file):
+        is_runtime_of_microsoft = bool(_RUNTIME_OF_MICROSOFT.fullmatch(file.name))
+        owners.has_runtime_of_microsoft |= is_runtime_of_microsoft
+        if package := package_of.get(file):
             owners.python_packages[package] = installed[package]
-            if package not in _PACKAGES_OF_QT and _is_copy_of_another_library(file):
+            if package not in _PACKAGES_OF_QT and not is_runtime_of_microsoft and _is_copy_of_another_library(file):
                 unknown.append(f'{path} in {package}')
         elif file.is_relative_to(folder_of_python):
-            if _is_unknown_library_of_python(file):
+            if not is_runtime_of_microsoft and _is_unknown_library_of_python(file):
                 unknown.append(str(path))
         elif any(file.is_relative_to(folder) for folder in own_folders):
             continue

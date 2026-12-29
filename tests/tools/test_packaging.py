@@ -83,13 +83,36 @@ def test_a_library_inside_of_another_package_stops_the_build(tmp_path, monkeypat
         licences._find_owners([file])
 
 
-def test_a_file_of_nobody_stops_the_build(tmp_path, monkeypatch):
+@pytest.mark.parametrize('name', ['unknown.so', 'libssl-3-x64.dll', 'vcruntime140.dll'])
+def test_a_file_of_nobody_stops_the_build(tmp_path, monkeypatch, name):
     import licences
 
     _installed_file(tmp_path, monkeypatch, 'some_package/module.py')
 
-    with pytest.raises(ValueError, match='unknown.so'):
-        licences._find_owners([tmp_path / 'unknown.so'])
+    with pytest.raises(ValueError, match=name):
+        licences._find_owners([tmp_path / name])
+
+
+def test_a_package_may_bring_the_runtime_of_microsoft(tmp_path, monkeypatch):
+    import licences
+
+    file = _installed_file(tmp_path, monkeypatch, 'some_package/vcruntime140.dll')
+
+    assert licences._find_owners([file]).has_runtime_of_microsoft
+
+
+def test_the_build_for_windows_does_not_see_other_programs(monkeypatch, tmp_path):
+    import build
+
+    monkeypatch.setattr(build, 'SYSTEM', 'windows')
+    monkeypatch.setenv('MOODLE_DL_COMMIT', 'abc')
+    monkeypatch.setenv('SystemRoot', str(tmp_path / 'Windows'))
+    monkeypatch.setenv('PATH', str(tmp_path / 'Java'))
+
+    path = build.environment_of_the_build()['PATH']
+
+    assert 'Java' not in path
+    assert str(tmp_path / 'Windows' / 'System32') in path
 
 
 def test_the_licences_of_qt_are_those_of_the_locked_version():

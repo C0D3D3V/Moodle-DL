@@ -26,6 +26,8 @@ FROM_THE_DESKTOP = re.compile(
     r'(libstdc\+\+|libgcc_s|libgbm|libX11|libX11-xcb|libasound|libfontconfig|libfreetype|libharfbuzz|libcom_err'
     r'|libexpat|libgpg-error|libICE|libSM|libuuid|libz|libjack|libpipewire-0\.3|libfribidi|libgmp)\.so(\.|$)'
 )
+# Windows 10 and 11 have the C runtime, and would not use a copy in the package.
+FROM_WINDOWS = re.compile(r'(api-ms-win-.*|ucrtbase)\.dll', re.IGNORECASE)
 # libnss3 opens them only while it runs, so nobody sees that it needs them.
 MODULES_OF_NSS = ('libsoftokn3.so', 'libfreebl3.so', 'libfreeblpriv3.so', 'libnssckbi.so')
 
@@ -34,7 +36,8 @@ def is_needed(entry) -> bool:
     name = '/' + entry[0].replace('\\', '/')
     if NOT_NEEDED.search(name):
         return False
-    return SYSTEM != 'linux' or not FROM_THE_DESKTOP.match(Path(name).name)
+    from_the_system = {'linux': FROM_THE_DESKTOP, 'windows': FROM_WINDOWS}.get(SYSTEM)
+    return from_the_system is None or not from_the_system.match(Path(name).name)
 
 
 def version_info_for_windows():

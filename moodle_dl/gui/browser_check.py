@@ -15,7 +15,6 @@ from collections.abc import Callable
 from enum import Enum, auto
 from pathlib import Path
 from typing import NoReturn
-from urllib.parse import urlsplit
 
 import moodle_dl
 from moodle_dl.error_text import describe_error
@@ -147,13 +146,14 @@ def run_browser_check(address: str | None = None) -> NoReturn:
 def _open_login_page(address: str, end: Callable[[int], None]) -> 'WebLoginView':
     from PySide6.QtCore import Qt
 
-    from moodle_dl.core.web_login import TypeOfLogin, WebLogin
-    from moodle_dl.types import MoodleURL
+    from moodle_dl.core.public_settings import TypeOfLogin
+    from moodle_dl.core.site_check import SiteCheck, parse_address
+    from moodle_dl.core.web_login import start_web_login
 
-    parts = urlsplit(address)
-    site = MoodleURL(parts.scheme == 'http', parts.netloc, parts.path)
-    login = WebLogin(site, address, 'admin/tool/mobile/launch.php', TypeOfLogin.EMBEDDED_BROWSER)
-    view = WebLoginView(login, accept_any_certificate=True)
+    # Not with check_site(), which would refuse the certificate.
+    site = parse_address(address)
+    site_check = SiteCheck(site, wwwroot=address, name='', type_of_login=TypeOfLogin.EMBEDDED_BROWSER)
+    view = WebLoginView(start_web_login(site_check), accept_any_certificate=True)
     view.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     view.page_shown.connect(lambda: end(0))
     for failure in (view.login_not_offered, view.unencrypted_page_refused, view.browser_stopped):

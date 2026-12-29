@@ -37,7 +37,8 @@ def build_program_folder() -> None:
     log = run(
         [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--log-level', 'WARN']
         + ['--distpath', str(BUILD_FOLDER / 'program'), '--workpath', str(BUILD_FOLDER / 'work')]
-        + [str(HERE / 'moodle_dl.spec')]
+        + [str(HERE / 'moodle_dl.spec')],
+        environment_of_the_build(),
     )
     # moodle_dl.spec leaves out this plugin.
     missing = [line for line in log.splitlines() if 'Library not found' in line and 'libqgtk3' not in line]
@@ -49,6 +50,19 @@ def build_program_folder() -> None:
     run([str(tools / f'ffmpeg{suffix}'), '-version'])
     run([str(tools / f'ffprobe{suffix}'), '-version'])
     run([str(tools / f'qjs{suffix}'), '--eval', 'if (1 + 1 !== 2) throw 1'])
+
+
+def environment_of_the_build() -> dict[str, str]:
+    # git is not on the PATH below, and the container that builds the AppImage has none.
+    commit = os.environ.get('MOODLE_DL_COMMIT') or run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD']).strip()
+    environment = os.environ | {'MOODLE_DL_COMMIT': commit}
+    if SYSTEM == 'windows':
+        # PyInstaller takes libraries from every folder of the PATH, also from those of other programs.
+        python = Path(sys.base_prefix)
+        windows = Path(os.environ['SystemRoot'])
+        folders = [python, python / 'DLLs', windows / 'System32', windows]
+        environment['PATH'] = os.pathsep.join(str(folder) for folder in folders)
+    return environment
 
 
 def print_sizes() -> None:
@@ -118,10 +132,12 @@ def finished_file(name: str) -> Path:
     return FINISHED_FOLDER / name
 
 
-def run(command: list[str]) -> str:
+def run(command: list[str], environment: dict[str, str] | None = None) -> str:
     "@return: What the program wrote"
     print(f'> {" ".join(command)}', flush=True)
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+    result = subprocess.run(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', env=environment
+    )
     print(result.stdout, flush=True)
     if result.returncode != 0:
         raise SystemExit(f'{Path(command[0]).name} ended with status {result.returncode}')
