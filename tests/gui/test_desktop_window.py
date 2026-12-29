@@ -17,7 +17,7 @@ from moodle_dl.gui import desktop_window  # noqa: E402
 from moodle_dl.gui.desktop_window import DesktopWindow  # noqa: E402
 from moodle_dl.gui.folder_memory import FolderMemory  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
-from moodle_dl.gui.one_window import Window, WindowOfAFolder  # noqa: E402
+from moodle_dl.gui.one_window import SECONDS_TO_ANSWER, Window, WindowOfAFolder  # noqa: E402
 from moodle_dl.gui.pages import folder_page  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
@@ -507,10 +507,18 @@ def test_folder_of_another_window_stays_there(
     window = start()
     window.settings_page.switch_folder_btn.click()
     page_of(window).other_btn.click()
-    monkeypatch.setattr(WindowOfAFolder, 'take', lambda *_: whose_window)
+    seconds_to_wait = []
+
+    def take(_place, _folder, seconds_to_start):
+        seconds_to_wait.append(seconds_to_start)
+        return whose_window
+
+    monkeypatch.setattr(WindowOfAFolder, 'take', take)
 
     page_of(window).continue_btn.click()
 
+    # An open window does not react while it waits.
+    assert seconds_to_wait == [SECONDS_TO_ANSWER]
     assert not is_program_open(window)
     assert FolderMemory().last().path == str(last_folder)
     if whose_window is Window.ANOTHER_ONE:

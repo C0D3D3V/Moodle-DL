@@ -450,7 +450,7 @@ def get_parser():
             'Make all paths absolute in order to workaround the max_path limitation on Windows.'
             + ' To use relative paths on Windows you should disable the max_path limitation see:'
             + ' https://docs.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation.'
-            + ' A window that asks for its folder uses this only together with --path.'
+            + ' A start with a double click uses this only together with --path.'
         ),
     )
 

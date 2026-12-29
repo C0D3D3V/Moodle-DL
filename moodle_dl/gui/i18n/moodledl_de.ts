@@ -332,7 +332,7 @@
         <translation>Lektionen</translation>
     </message>
     <message>
-        <source>Also pages you have not reached yet</source>
+        <source>Also pages not reached yet</source>
         <translation>Auch noch nicht erreichte Seiten</translation>
     </message>
     <message>

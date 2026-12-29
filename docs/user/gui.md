@@ -132,7 +132,7 @@ The files, folders and text pages that your teachers put into a course are alway
 Moodle keeps a log of who opened what. Teachers can read it. Moodle-DL downloads almost everything without a trace in this log. For some things that is not
 possible. They stand in the coloured box with an eye, further down on the same tab.
 
-<img src="https://github.com/user-attachments/assets/86b96925-82d9-4941-862b-e8b4d5cc6f2e" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages you have not reached yet, and videos of external tools.">
+<img src="https://github.com/user-attachments/assets/86b96925-82d9-4941-862b-e8b4d5cc6f2e" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages not reached yet, and videos of external tools.">
 
 An **i** in a circle behind an option opens a longer explanation below it. Press it once more to close it.
 

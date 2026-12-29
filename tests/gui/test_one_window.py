@@ -39,7 +39,8 @@ def new_place():
         place.leave()
 
 
-def take_in_another_program(profile, folder, seconds_passed=0) -> subprocess.Popen:
+@contextmanager
+def take_in_another_program(profile, folder, seconds_passed=0):
     """
     It prints that it has asked, then whose window it is, and ends like a crash.
     @param seconds_passed: What its clock says after the first look
@@ -59,7 +60,11 @@ def take_in_another_program(profile, folder, seconds_passed=0) -> subprocess.Pop
         f'print(place.take({chosen}).name, flush=True)\n'
         'os._exit(0)\n'
     )
-    return subprocess.Popen([sys.executable, '-c', program], stdout=subprocess.PIPE, text=True)
+    with subprocess.Popen([sys.executable, '-c', program], stdout=subprocess.PIPE, text=True) as process:
+        try:
+            yield process
+        finally:
+            process.kill()
 
 
 @pytest.mark.parametrize('is_folder_chosen', [True, False])
@@ -70,10 +75,10 @@ def test_second_start_calls_the_open_window(qtbot, new_place, workdir, tmp_path,
     place.answer_calls(lambda: calls.append('called'))
     assert place.take(folder) is Window.THIS_ONE
 
-    second = take_in_another_program(tmp_path, folder)
-    qtbot.waitUntil(lambda: second.poll() is not None, timeout=WAIT_MS)
+    with take_in_another_program(tmp_path, folder) as second:
+        qtbot.waitUntil(lambda: second.poll() is not None, timeout=WAIT_MS)
 
-    assert second.communicate()[0].split()[-1] == 'ANOTHER_ONE'
+        assert second.communicate()[0].split()[-1] == 'ANOTHER_ONE'
     assert calls == ['called']
 
 
@@ -120,14 +125,14 @@ def test_window_that_still_starts_is_waited_for(qtbot, new_place, workdir, tmp_p
     # Building a window can already handle events.
     let_qt_finish()
     # Longer than a window may need to answer
-    second = take_in_another_program(tmp_path, workdir, seconds_passed=LIMIT_SECONDS + 1)
-    assert second.stdout.readline().strip() == 'asked'
+    with take_in_another_program(tmp_path, workdir, seconds_passed=LIMIT_SECONDS + 1) as second:
+        assert second.stdout.readline().strip() == 'asked'
 
-    calls = []
-    place.answer_calls(lambda: calls.append('called'))
-    qtbot.waitUntil(lambda: second.poll() is not None, timeout=WAIT_MS)
+        calls = []
+        place.answer_calls(lambda: calls.append('called'))
+        qtbot.waitUntil(lambda: second.poll() is not None, timeout=WAIT_MS)
 
-    assert second.communicate()[0].split()[-1] == 'ANOTHER_ONE'
+        assert second.communicate()[0].split()[-1] == 'ANOTHER_ONE'
     assert calls == ['called']
 
 
@@ -136,6 +141,17 @@ def test_window_that_never_starts_is_named(new_place, workdir, monkeypatch):
     monkeypatch.setattr(one_window, 'SECONDS_TO_START', 0.2)
 
     assert new_place().take(workdir) is Window.DOES_NOT_ANSWER
+
+
+def test_window_that_can_not_listen_holds_up_nobody(new_place, workdir, monkeypatch):
+    monkeypatch.setattr(one_window, 'SECONDS_TO_START', 0)
+    monkeypatch.setattr(one_window.QLocalServer, 'listen', lambda *_: False)
+    first = new_place()
+    first.answer_calls(lambda: None)
+    first.take(workdir)
+    let_qt_finish()
+
+    assert new_place().take(workdir) is Window.THIS_ONE
 
 
 def test_folder_of_this_window_needs_no_answer(new_place, workdir):
@@ -148,21 +164,20 @@ def test_folder_of_this_window_needs_no_answer(new_place, workdir):
 
 
 def test_window_that_crashed_holds_up_nobody(new_place, workdir, tmp_path):
-    crashed = take_in_another_program(tmp_path, workdir)
-    assert crashed.communicate(timeout=LIMIT_SECONDS)[0].split()[-1] == 'THIS_ONE'
+    with take_in_another_program(tmp_path, workdir) as crashed:
+        assert crashed.communicate(timeout=LIMIT_SECONDS)[0].split()[-1] == 'THIS_ONE'
     assert list(one_window.folder_of_the_windows().iterdir())
 
     assert new_place().take(workdir) is Window.THIS_ONE
 
 
 def test_crash_on_a_drive_without_locks_holds_up_nobody(new_place, workdir, monkeypatch):
-    monkeypatch.setattr(one_window, 'SECONDS_TO_ANSWER', 0.2)
     monkeypatch.setattr(file_lock, '_try_to_lock', lambda _descriptor: file_lock._Result.NOT_SUPPORTED)
     left_behind = one_window.folder_of_the_windows() / f'{one_window._name_of(workdir)}.lock'
     left_behind.parent.mkdir()
     left_behind.touch()
 
-    assert new_place().take(workdir) is Window.THIS_ONE
+    assert new_place().take_if_free(workdir)
 
 
 def test_without_a_place_for_the_lock_the_window_opens(new_place, workdir):

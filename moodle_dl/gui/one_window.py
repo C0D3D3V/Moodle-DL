@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from moodle_dl.core.folder_choice import normal_path
 from moodle_dl.error_text import describe_error
-from moodle_dl.file_lock import FileLock, LeftoverFile
+from moodle_dl.file_lock import FileLock
 from moodle_dl.gui.later import call_later
 
 SECONDS_TO_ANSWER = 5
@@ -50,14 +50,16 @@ class WindowOfAFolder(QObject):
         self._name: str | None = None
         self._lock: FileLock | None = None
         self._server: QLocalServer | None = None
-        self._leftover: LeftoverFile | None = None
         self._come_to_front: Callable[[], None] | None = None
 
-    def take(self, folder: Path | None) -> Window:
+    def take(self, folder: Path | None, seconds_to_start: float | None = None) -> Window:
         """
-        Afterwards this window is no longer the one of its last folder, if the new one was free. Can take some seconds.
+        Afterwards this window is no longer the one of its last folder, if the new one was free. Blocks while it waits.
         @param folder: None for the window that still asks for the first folder
+        @param seconds_to_start: How long another window may still start, SECONDS_TO_START if None
         """
+        if seconds_to_start is None:
+            seconds_to_start = SECONDS_TO_START
         began = time.monotonic()
         while not self.take_if_free(folder):
             answer = _ask_for_the_window(_name_of(folder))
@@ -65,16 +67,13 @@ class WindowOfAFolder(QObject):
                 return Window.ANOTHER_ONE
             if answer is _Answer.NONE:
                 return Window.DOES_NOT_ANSWER
-            seconds = time.monotonic() - began
-            if seconds >= SECONDS_TO_ANSWER and self._forget_a_crash(folder):
-                return Window.THIS_ONE
-            if seconds >= SECONDS_TO_START:
+            if time.monotonic() - began >= seconds_to_start:
                 return Window.DOES_NOT_ANSWER
             time.sleep(_SECONDS_BETWEEN_TRIES)
         return Window.THIS_ONE
 
     def take_if_free(self, folder: Path | None) -> bool:
-        "@return: True also if this window already has the folder, or if the lock can not be created"
+        "@return: True also if this window already has the folder, or if nobody can know whose it is"
         name = _name_of(folder)
         if name == self._name:
             return True
@@ -82,8 +81,9 @@ class WindowOfAFolder(QObject):
         try:
             lock.path.parent.mkdir(parents=True, exist_ok=True)
             if not lock.try_acquire():
-                self._leftover = lock.leftover
-                return False
+                if lock.leftover is None:
+                    return False
+                logging.warning('Two windows can open for the same folder: this drive knows no locks')
         except OSError as error:
             logging.warning('Two windows can open for the same folder: %s', describe_error(error))
         self.leave()
@@ -102,13 +102,6 @@ class WindowOfAFolder(QObject):
         if name is not None and self._come_to_front is not None:
             call_later(self, lambda: self._listen(name))
 
-    def _forget_a_crash(self, folder: Path | None) -> bool:
-        "Only on a drive without locks, where the file stays. No program answers for it any more."
-        try:
-            return self._leftover is not None and self._leftover.remove() and self.take_if_free(folder)
-        except OSError:
-            return False
-
     def _listen(self, name: str) -> None:
         if name != self._name or self._server is not None:
             return
@@ -119,6 +112,8 @@ class WindowOfAFolder(QObject):
         QLocalServer.removeServer(_address_of(name))
         if not self._server.listen(_address_of(name)):
             logging.warning('A second start can not find this window: %s', self._server.errorString())
+            # Otherwise a second start would wait for a window that never answers.
+            self._lock.release()
 
     def _answer(self) -> None:
         caller = self._server.nextPendingConnection()

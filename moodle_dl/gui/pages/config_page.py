@@ -242,7 +242,7 @@ class ConfigPage(QWidget):
         section.content.addWidget(text_label(self.tr('Logged again only after the activity changed'), 'label'))
         self.opt_submissions = _option('download_submissions', self.tr('Submissions'))
         self.opt_lessons = _option('download_lessons', self.tr('Lessons'))
-        self.opt_all_lesson_pages = _option('download_all_lesson_pages', self.tr('Also pages you have not reached yet'))
+        self.opt_all_lesson_pages = _option('download_all_lesson_pages', self.tr('Also pages not reached yet'))
         self.opt_all_lesson_pages.setEnabled(False)
         self.opt_lessons.toggled.connect(self.opt_all_lesson_pages.setEnabled)
         all_pages = option(

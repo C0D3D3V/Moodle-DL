@@ -19,7 +19,7 @@ from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.folder_memory import FolderMemory
 from moodle_dl.gui.i18n import install_translators
 from moodle_dl.gui.main_window import MainWindow
-from moodle_dl.gui.one_window import Window, WindowOfAFolder, bring_to_front
+from moodle_dl.gui.one_window import SECONDS_TO_ANSWER, Window, WindowOfAFolder, bring_to_front
 from moodle_dl.gui.pages.folder_page import FolderPage, LostFolderPage, Purpose, ask_for_folder
 from moodle_dl.language import SYSTEM_LANGUAGE
 from moodle_dl.logging_setup import log_environment, set_log_verbosity
@@ -127,7 +127,7 @@ class DesktopWindow(MainWindow):
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            window = self._place.take(folder)
+            window = self._place.take(folder, seconds_to_start=SECONDS_TO_ANSWER)
         finally:
             QApplication.restoreOverrideCursor()
         if window is Window.THIS_ONE:
