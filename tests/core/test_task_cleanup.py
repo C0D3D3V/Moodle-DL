@@ -135,7 +135,7 @@ def server_may_go_on():
 async def cancel_download(config, opts, when):
     database = StateRecorder(config, opts)
     service = DownloadService(await MoodleService(config, opts).fetch_state(database), config, opts, database)
-    download = asyncio.create_task(service.real_run())
+    download = asyncio.create_task(service.run())
     await wait_until_async(lambda: when(service))
     # asyncio.run() cancels all other tasks too, as it does after Ctrl+C.
     download.cancel()

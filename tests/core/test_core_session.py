@@ -182,3 +182,12 @@ def test_all_visible_courses_are_returned_and_the_answer_is_saved(session, workd
 
     assert [course.fullname for course in courses] == ['Open']
     assert json.loads((workdir / 'all_courses.json').read_text(encoding='utf-8')) == answer
+
+
+@pytest.mark.parametrize('function', [fetch_courses, fetch_all_visible_courses])
+def test_courses_keep_their_letters_in_the_list(session, fake_moodle, function):
+    fake_moodle.add_course(101, '\u00dcbungen', [])
+    fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': fake_moodle.ws['core_enrol_get_users_courses']}
+    session.config.set_property('restricted_filenames', True)
+
+    assert [course.fullname for course in function(session)] == ['\u00dcbungen']

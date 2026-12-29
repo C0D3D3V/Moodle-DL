@@ -24,6 +24,7 @@ moodle_dl/
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
+  file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
   sqlite_transaction.py   L0  commit, roll back and close, for both
   moodle/                 L1  Moodle web service client and content discovery
@@ -220,16 +221,18 @@ goes on in the normal browser.
 | Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
-| Global `PathTools.restricted_filenames` | hidden state between runs and tests | T-001 |
 
 ### 1.5 Rules of the archive
 
 - **Same file or another one** (`file_comparison.py`): the path in the course decides. If several files of an activity share it, like the
   pictures of an intro and of a page, the address on Moodle decides. A file that is gone from its path has moved to the place with the same address,
   then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one.
+- **Names** (`file_naming.py`): `FileNaming` makes the names of files and folders. It carries the option `restricted_filenames` and has no default. The
+  scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
+  brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are.
 - **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
   `add_unread_part()`. Its files stay as they are until Moodle sends them again.
-- **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course is not chosen,
+- **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An
   older entry in `always_skip_files` has no type, and a description and a file can share it, so restoring removes it only if the file has no entry of its own.

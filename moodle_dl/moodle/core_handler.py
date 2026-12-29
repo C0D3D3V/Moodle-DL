@@ -2,6 +2,7 @@ import asyncio
 import json
 import math
 
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
@@ -42,7 +43,7 @@ class CoreHandler:
         self.version = version
         return userid, version
 
-    def fetch_courses(self, userid: str) -> list[Course]:
+    def fetch_courses(self, userid: str, naming: FileNaming) -> list[Course]:
         """
         Queries the Moodle system for all courses the user
         is enrolled in.
@@ -55,11 +56,11 @@ class CoreHandler:
 
         results = []
         for course in courses:
-            results.append(Course(course.get('id', 0), course.get('fullname', '')))
+            results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
             # We could also extract here the course summary and intro files
         return results
 
-    def fetch_all_visible_courses(self, log_all_courses_to: str = None) -> list[Course]:
+    def fetch_all_visible_courses(self, naming: FileNaming, log_all_courses_to: str = None) -> list[Course]:
         """
         Queries the Moodle system for all courses available on the system and returns:
         @return: A list of all visible courses
@@ -76,10 +77,10 @@ class CoreHandler:
         results = []
         for course in courses:
             if course.get('visible', 0) == 1:
-                results.append(Course(course.get('id', 0), course.get('fullname', '')))
+                results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
         return results
 
-    def fetch_courses_info(self, course_ids: list[int]) -> list[Course]:
+    def fetch_courses_info(self, course_ids: list[int], naming: FileNaming) -> list[Course]:
         """
         Queries the Moodle system for info about courses in a list.
         @param course_ids: A list of courses ids
@@ -98,7 +99,7 @@ class CoreHandler:
 
         results = []
         for course in courses:
-            results.append(Course(course.get('id', 0), course.get('fullname', '')))
+            results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
             # We could also extract here the course summary and intro files
         return results
 

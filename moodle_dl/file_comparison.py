@@ -3,6 +3,7 @@
 import re
 from collections.abc import Callable, Hashable
 
+from moodle_dl.file_naming import is_longer_cut_of
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, parse_pluginfile_url
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
@@ -282,7 +283,7 @@ def _is_same_path_or_was_cut_longer(current_path: str, stored_path: str) -> bool
         return False
     current_names, stored_names = current_path.split('/'), stored_path.split('/')
     return len(current_names) == len(stored_names) and all(
-        current == stored or PT.is_longer_cut_of(stored, current)
+        current == stored or is_longer_cut_of(stored, current)
         for current, stored in zip(current_names, stored_names, strict=True)
     )
 

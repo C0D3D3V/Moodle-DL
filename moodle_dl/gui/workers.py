@@ -72,6 +72,9 @@ class AsyncWorker(QThread):
         for worker in list(cls._running):
             if worker.wait(max(0, int((deadline - time.monotonic()) * 1000))):
                 cls._running.discard(worker)
+                if worker.signalsBlocked():
+                    # Its end was not heard, see start().
+                    worker.deleteLater()
         return not cls._running
 
     @classmethod

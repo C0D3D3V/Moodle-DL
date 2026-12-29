@@ -114,11 +114,29 @@ def test_only_the_window_thread_deletes_a_worker_that_an_exception_still_holds(q
     del worker
 
     qtbot.waitUntil(lambda: bool(is_there_before_the_window_deletes_it), timeout=WAIT_MS)
-    qtbot.waitUntil(lambda: not AsyncWorker._not_deleted, timeout=WAIT_MS)
-    gc.collect()
 
     assert is_there_before_the_window_deletes_it == [True]
-    assert of_the_worker() is None
+    qtbot.waitUntil(lambda: is_gone(of_the_worker), timeout=WAIT_MS)
+
+
+def is_gone(reference: weakref.ref) -> bool:
+    gc.collect()
+    return reference() is None
+
+
+def test_a_worker_of_a_closed_window_does_not_stay(qtbot):
+    class Worker(AsyncWorker):
+        async def do_work(self):
+            pass
+
+    worker = Worker()
+    of_the_worker = weakref.ref(worker)
+    worker.start()
+    AsyncWorker.silence_running()
+    assert AsyncWorker.wait_for_running(WAIT_MS / 1000)
+    del worker
+
+    qtbot.waitUntil(lambda: is_gone(of_the_worker), timeout=WAIT_MS)
 
 
 @pytest.mark.parametrize(

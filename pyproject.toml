@@ -137,6 +137,7 @@ source_modules = [
     "moodle_dl.failures",
     "moodle_dl.file_comparison",
     "moodle_dl.file_lock",
+    "moodle_dl.file_naming",
     "moodle_dl.http_connections",
     "moodle_dl.language",
     "moodle_dl.logging_setup",
@@ -176,6 +177,7 @@ layers = [
     failures :
     file_comparison :
     file_lock :
+    file_naming :
     http_connections :
     language :
     logging_setup :

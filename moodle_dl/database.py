@@ -16,6 +16,7 @@ from moodle_dl.file_comparison import (
     ignore_deleted,
     take_over_stored_versions,
 )
+from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.path_identity import PathsInUse
 from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
@@ -72,6 +73,7 @@ class StateRecorder:
         @param opts: Moodle-dl options
         """
         self.opts = opts
+        self._naming = config.get_file_naming()
         self.db_file = PT.make_path(config.get_misc_files_path(), 'moodle_state.db')
 
         try:
@@ -250,7 +252,8 @@ class StateRecorder:
         except Error as error:
             raise RuntimeError(f'Could not create database! Error: {error}') from error
 
-    def get_stored_files(self) -> list[Course]:
+    def get_stored_files(self, naming: FileNaming | None = None) -> list[Course]:
+        "@param naming: For the names of the courses, None for that of the config"
         # get all stored files (that are not yet deleted)
         conn = sqlite3.connect(self.db_file)
         conn.row_factory = sqlite3.Row
@@ -266,7 +269,7 @@ class StateRecorder:
         curse_rows = cursor.fetchall()
 
         for course_row in curse_rows:
-            course = Course(course_row['course_id'], course_row['course_fullname'])
+            course = Course(course_row['course_id'], course_row['course_fullname'], naming=naming or self._naming)
 
             cursor.execute(
                 """SELECT *
@@ -308,7 +311,9 @@ class StateRecorder:
             )
             for row in cursor.fetchall():
                 if os.path.isfile(row['saved_to']):
-                    course = courses.setdefault(row['course_id'], Course(row['course_id'], row['course_fullname']))
+                    course = courses.setdefault(
+                        row['course_id'], Course(row['course_id'], row['course_fullname'], naming=self._naming)
+                    )
                     course.files.append(File.fromRow(row))
         return list(courses.values())
 
@@ -483,7 +488,7 @@ class StateRecorder:
 
         course_rows = cursor.fetchall()
         for course_row in course_rows:
-            course = Course(course_row['course_id'], course_row['course_fullname'])
+            course = Course(course_row['course_id'], course_row['course_fullname'], naming=NAMING_IN_LISTS)
 
             cursor.execute(
                 """SELECT *
@@ -602,7 +607,7 @@ class StateRecorder:
             # there is the same course in the current set
             # so try to find removed files, that are still exist in storage
             # also find modified files
-            changed_course = Course(stored_course.id, stored_course.fullname)
+            changed_course = Course(stored_course.id, stored_course.fullname, naming=stored_course.naming)
             comparison = comparisons[id(same_course_in_current)]
             for stored_file in stored_course.files:
                 matching_file = comparison.current_file_at_same_path(stored_file)
@@ -665,7 +670,7 @@ class StateRecorder:
                 # skip the next checks!
                 continue
 
-            changed_course = Course(current_course.id, current_course.fullname)
+            changed_course = Course(current_course.id, current_course.fullname, naming=current_course.naming)
             for current_file in current_course.files:
                 if comparisons[id(current_course)].is_new(current_file):
                     changed_course.files.append(current_file)
@@ -785,7 +790,7 @@ class StateRecorder:
         curse_rows = cursor.fetchall()
 
         for course_row in curse_rows:
-            course = Course(course_row['course_id'], course_row['course_fullname'])
+            course = Course(course_row['course_id'], course_row['course_fullname'], naming=self._naming)
 
             cursor.execute(
                 """SELECT *

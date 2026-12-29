@@ -11,6 +11,7 @@ from pytest_httpserver import HTTPServer
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.downloader.task import Task
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.view_logging import remove_files_that_would_log_a_view
 from moodle_dl.types import Course, File, MoodleURL
@@ -128,7 +129,7 @@ def test_only_links_to_files_of_the_site_are_kept_for_the_download_with_cookies(
     config, opts = configured
     moodle_url = MoodleURL(use_http=False, domain='moodle.example.org', path='/')
     links = [moodle_url.url_base + path for path in ('mod/page/view.php?id=9', 'pluginfile.php/1/intro.pdf')]
-    course = Course(101, 'Linear Algebra')
+    course = Course(101, 'Linear Algebra', naming=FileNaming(restricted=False))
     course.files = [
         File(
             module_id=504,
@@ -301,7 +302,7 @@ def test_activity_marked_as_done_does_not_claim_the_file_of_another_one(workdir,
     add_course(moodle, script, lecture)
     database = StateRecorder(config, opts)
     changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
-    FakeDownloadService(changes, config, opts, database).run()
+    asyncio.run(FakeDownloadService(changes, config, opts, database).run())
     moodle.course_contents[101] = [section(11, 'Week 1', [script]), section(12, 'Week 2', [lecture])]
 
     sync(config, opts)
@@ -599,7 +600,7 @@ def test_marking_as_done_does_not_lose_track_of_a_moved_file(workdir, moodle, le
     database = StateRecorder(config, opts)
 
     changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
-    FakeDownloadService(changes, config, opts, database).run()
+    asyncio.run(FakeDownloadService(changes, config, opts, database).run())
 
     (stored,) = changed_files(database.get_stored_files())
     assert stored.section_name == 'Introduction'

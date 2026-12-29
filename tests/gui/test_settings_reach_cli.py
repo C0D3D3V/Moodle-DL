@@ -9,9 +9,9 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
 
+from moodle_dl.file_naming import FileNaming  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
-from moodle_dl.utils import PathTools  # noqa: E402
 from tests.conftest import make_opts, run_cli, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
 from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
@@ -304,8 +304,7 @@ def test_saving_a_channel_keeps_its_unknown_keys(open_page, qtbot, workdir):
     }
 
 
-def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot, fake_moodle, workdir, monkeypatch):
-    monkeypatch.setattr(PathTools, 'restricted_filenames', False)
+def test_restricted_filenames_apply_to_a_download_from_the_gui(open_page, qtbot, fake_moodle, workdir):
     url = fake_moodle.add_file('9/mod_resource/content/1/uebung.pdf', PDF)
     module = resource_module(702, 'Uebung', url, '\u00dcbung 1.pdf', len(PDF), 1)
     fake_moodle.add_course(304, 'Algebra', [section(32, 'Intro', [module])])
@@ -344,7 +343,7 @@ def test_restoring_a_description_keeps_the_file_skipped(open_page, qtbot, workdi
     file_entry = '303::701::/::Intro'
     description_entry = '303::701::description::/::Intro'
     page = open_page(MainWindow.PAGE_DOWNLOAD).download_page
-    course = Course(303, 'Databases')
+    course = Course(303, 'Databases', naming=FileNaming(restricted=False))
     for content_type in ('file', 'description'):
         course.files.append(File(701, 'Intro', 31, 'Intro', '/', 'Intro', '', 1, 1, 'resource', content_type, False))
     page.config.set_property('always_skip_files', [file_entry, description_entry])

@@ -12,7 +12,6 @@ from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.types import Course, File, is_off_course_page_excluded
-from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import run_with_final_message
 
 DISCUSSIONS_PER_PAGE = 10
@@ -483,13 +482,13 @@ class ForumMod(MoodleMod):
                 # Also add legacy inline files from messageinlinefiles attribute
                 self.add_legacy_inline_files(post.get('messageinlinefiles') or [], post_files)
 
-            post_filename = PT.to_valid_name(f"[{post.get('id', 0)}] " + post_user_fullname, is_file=False)
+            post_filename = self.naming.to_valid_name(f"[{post.get('id', 0)}] " + post_user_fullname, is_file=False)
             if post_parent is not None and post_parent != 0:
-                post_filename = PT.to_valid_name(
+                post_filename = self.naming.to_valid_name(
                     post_filename + ' response to [' + str(post_parent) + ']', is_file=False
                 )
 
-            post_path = PT.to_valid_name(
+            post_path = self.naming.to_valid_name(
                 datetime.utcfromtimestamp(discussion.created).strftime('%y-%m-%d') + ' ' + discussion.subject,
                 is_file=False,
             )

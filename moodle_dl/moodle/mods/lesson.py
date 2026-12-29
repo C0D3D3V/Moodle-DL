@@ -16,7 +16,6 @@ from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
 from moodle_dl.moodle.remembered_answers import ActivityNotReadError
 from moodle_dl.types import Course, File
-from moodle_dl.utils import PathTools as PT
 
 # From validate_attempt() in mod/lesson/classes/external.php, Moodle v4.5.0
 NEVER_STARTED = 'cannotfindtimer'
@@ -400,7 +399,7 @@ class LessonMod(MoodleMod):
             lesson_html += moodle_html_footer
             result.append(
                 {
-                    'filename': PT.to_valid_name(lesson.get('name', ''), is_file=False),
+                    'filename': self.naming.to_valid_name(lesson.get('name', ''), is_file=False),
                     'filepath': '/',
                     'timemodified': content_modified,
                     'html': lesson_html,

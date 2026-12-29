@@ -2,7 +2,6 @@ import collections
 import contextlib
 import email.utils
 import errno
-import html
 import http
 import io
 import itertools
@@ -446,8 +445,6 @@ PathParts = collections.namedtuple('PathParts', ('dir_name', 'file_name', 'file_
 class PathTools:
     """A set of methods to create correct paths."""
 
-    restricted_filenames = False
-
     # Most file systems allow 255; the rest is left for extensions and suffixes like "_old"
     MAX_NAME_LENGTH = 200
 
@@ -455,40 +452,6 @@ class PathTools:
 
     # Lets Windows open paths with more than 260 characters
     LONG_PATH_PREFIX = '\\\\?\\'
-
-    @staticmethod
-    def to_valid_name(name: str, is_file: bool, max_length: int = MAX_NAME_LENGTH) -> str:
-        """
-        Filtering invalid characters in filenames and paths.
-
-        @param name: The string that will go through the filtering
-        @param is_file: If true, it is tried to keep the extension of the file name
-        @param max_length: In the units of length_in_file_system
-        @return: The filtered string, that can be used as a filename.
-        """
-
-        if name is None:
-            return None
-
-        # Moodle saves the title of a section in HTML-Format,
-        # so we need to unescape the string
-        name = html.unescape(name)
-
-        # Moodle and other websites often use full width characters and other weird UTF-8 codes, we normalize this
-        name = unicodedata.normalize('NFKC', name)
-
-        name = name.replace('\n', ' ')
-        name = name.replace('\r', ' ')
-        name = name.replace('\t', ' ')
-        name = name.replace('\xad', '')
-        while '  ' in name:
-            name = name.replace('  ', ' ')
-        name = PathTools.sanitize_filename(name, PathTools.restricted_filenames)
-        name = name.strip('. ')
-        name = name.strip()
-        name = PathTools.truncate_filename(name, is_file, max_length)
-
-        return name
 
     @staticmethod
     def _file_system_encoding() -> tuple[str, int]:
@@ -512,44 +475,11 @@ class PathTools:
         return name.encode(encoding, errors='replace')[: max_length * unit_size].decode(encoding, errors='ignore')
 
     @staticmethod
-    def truncate_filename(name: str, is_file: bool, max_length: int = MAX_NAME_LENGTH) -> str:
-        """
-        @param is_file: If true, the extension is kept
-        @param max_length: In the units of length_in_file_system
-        @return: The name, shortened with an ellipsis if it is longer than max_length.
-        """
-        if PathTools.length_in_file_system(name) <= max_length:
-            return name
-
-        stem, ext = PathTools.get_file_stem_and_ext(name) if is_file else (name, None)
-        ext_length = PathTools.length_in_file_system(ext or '')
-        # Extensions longer than 20 are probably no extensions
-        if 0 < ext_length <= 20:
-            return f'{PathTools._cut_with_ellipsis(stem, max_length - ext_length - 1)}.{ext}'
-        return PathTools._cut_with_ellipsis(name, max_length)
-
-    @staticmethod
-    def _cut_with_ellipsis(name: str, max_length: int) -> str:
-        ellipsis = '...' if PathTools.restricted_filenames else PathTools.ELLIPSIS
-        kept_length = max_length - PathTools.length_in_file_system(ellipsis)
-        if kept_length < 1:
-            raise ValueError('max_length must leave room for one unit of the name, the ellipsis and the extension')
-        return PathTools.cut_to_length(name, kept_length) + ellipsis
-
-    @staticmethod
-    def is_longer_cut_of(archive_name: str, name: str) -> bool:
-        """
-        Archives of older versions hold names above MAX_NAME_LENGTH, cut a little later or not at all.
-        Cutting such a name again gives the name that is generated today.
-        """
-        return archive_name != name and PathTools.truncate_filename(archive_name, is_file=False) == name
-
-    @staticmethod
     def remove_start(s, start):
         return s[len(start) :] if s is not None and s.startswith(start) else s
 
     @staticmethod
-    def sanitize_filename(s, restricted=False, is_id=NO_DEFAULT):
+    def sanitize_filename(s, restricted, is_id=NO_DEFAULT):
         """Sanitizes a string so it could be used as part of a filename.
         @param restricted   Use a stricter subset of allowed characters
         @param is_id        Whether this is an ID that should be kept unchanged if possible.
@@ -601,85 +531,6 @@ class PathTools:
             if not result:
                 result = '_'
         return result
-
-    @staticmethod
-    def sanitize_path(path: str):
-        """
-        @param path: A path to sanitize.
-        @return: A path where every part was sanitized using to_valid_name.
-        """
-        drive_or_unc, _ = os.path.splitdrive(path)
-        norm_path = os.path.normpath(PathTools.remove_start(path, drive_or_unc)).split(os.path.sep)
-        if drive_or_unc:
-            norm_path.pop(0)
-
-        sanitized_path = [
-            path_part if path_part in ['.', '..'] else PathTools.to_valid_name(path_part, is_file=False)
-            for path_part in norm_path
-        ]
-
-        if drive_or_unc:
-            sanitized_path.insert(0, drive_or_unc + os.path.sep)
-        return os.path.join(*sanitized_path)
-
-    @staticmethod
-    def path_of_file_in_module(
-        storage_path: str, course_fullname: str, file_section_name: str, file_module_name: str, file_path: str
-    ):
-        """
-        @param storage_path: The path where all files should be stored.
-        @param course_fullname: The name of the course where the file is
-                                located.
-        @param file_section_name: The name of the section where the file
-                                  is located.
-        @param file_module_name: The name of the module where the file
-                                 is located.
-        @param file_path: The additional path of a file (subdirectory).
-        @return: A path where the file should be saved.
-        """
-        path = str(
-            Path(storage_path)
-            / PathTools.to_valid_name(course_fullname, is_file=False)
-            / PathTools.to_valid_name(file_section_name, is_file=False)
-            / PathTools.to_valid_name(file_module_name, is_file=False)
-            / PathTools.sanitize_path(file_path).strip('/')
-        )
-        return path
-
-    @staticmethod
-    def path_of_file(storage_path: str, course_fullname: str, file_section_name: str, file_path: str):
-        """
-        @param storage_path: The path where all files should be stored.
-        @param course_fullname: The name of the course where the file is
-                                located.
-        @param file_section_name: The name of the section where the file
-                                  is located.
-        @param file_path: The additional path of a file (subdirectory).
-        @return: A path where the file should be saved.
-        """
-        path = str(
-            Path(storage_path)
-            / PathTools.to_valid_name(course_fullname, is_file=False)
-            / PathTools.to_valid_name(file_section_name, is_file=False)
-            / PathTools.sanitize_path(file_path).strip('/')
-        )
-        return path
-
-    @staticmethod
-    def flat_path_of_file(storage_path: str, course_fullname: str, file_path: str):
-        """
-        @param storage_path: The path where all files should be stored.
-        @param course_fullname: The name of the course where the file is
-                                located.
-        @param file_path: The additional path of a file (subdirectory).
-        @return: A path where the file should be saved.
-        """
-        path = str(
-            Path(storage_path)
-            / PathTools.to_valid_name(course_fullname, is_file=False)
-            / PathTools.sanitize_path(file_path).strip('/')
-        )
-        return path
 
     @staticmethod
     def remove_file(file_path: str):

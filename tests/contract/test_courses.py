@@ -29,6 +29,13 @@ def test_courses(way, workdir, two_courses):
     assert len(two_courses.calls_of('core_webservice_get_site_info')) == 1
 
 
+def test_courses_keep_their_letters_in_the_list(way, workdir, fake_moodle):
+    fake_moodle.add_course(101, '\u00dcbungen: Algebra', [])
+    write_config(workdir, fake_moodle, restricted_filenames=True)
+
+    assert way.names_of_courses() == ['\u00dcbungen\uff1a Algebra']
+
+
 def test_sections_are_asked_for_without_their_content(way, workdir, two_courses):
     write_config(workdir, two_courses)
 
