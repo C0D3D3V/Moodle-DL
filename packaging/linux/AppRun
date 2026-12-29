@@ -1,0 +1,7 @@
+#!/bin/sh
+# A double click hands over no arguments.
+program=${0%/*}/program
+if [ $# -eq 0 ]; then
+    exec "$program/Moodle-DL-GUI"
+fi
+exec "$program/moodle-dl" "$@"

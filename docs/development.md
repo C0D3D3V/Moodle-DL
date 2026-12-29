@@ -191,7 +191,42 @@ After each change of the GUI:
      folder of the session.
    - It stays private. Variants that were rejected leave the texts now.
 
-## 9. Releasing
+## 9. Packages
+
+`packaging/` builds what students download: an AppImage for Linux, a setup program for Windows and a dmg for macOS.
+Each has the window, the command line, Python, the built-in browser, a small ffmpeg and quickjs. The workflow
+`.github/workflows/packages.yml` builds and tries all three when a pull request changes something about packages. The
+files are at the bottom of the page of the run for 14 days.
+
+```sh
+packaging/linux/build.sh                  # needs Docker, about 6 minutes the first time, writes to dist/
+packaging/linux/smoke_test.sh             # tries it in a container without Python
+packaging/linux/smoke_test.sh debian:13-slim
+```
+
+On Windows and macOS, `packaging/build.py` and `packaging/smoke_test.py` do the same after ffmpeg was built, see the
+workflow for the commands. A package can only be built on its own system, except ffmpeg for Windows, which Linux builds.
+
+- **A foreign file** (ffmpeg, quickjs, the AppImage runtime) stands with its version and checksum in
+  `packaging/sources.py`. For a new ffmpeg, check the signature of ffmpeg.org first.
+- **ffmpeg** has only what yt-dlp needs to join and repair recordings, and must stay LGPL. The build stops otherwise.
+- **The Linux package** is built on Ubuntu 22.04, so it needs glibc 2.35 or later. Libraries that belong to the
+  graphics of a desktop stay outside, because the driver needs its own versions (`FROM_THE_DESKTOP` in
+  `moodle_dl.spec`). If Qt needs a new library, the build names it, and it goes into `linux/package.Dockerfile`.
+- **The Windows package** takes libraries only from the Python packages and the Python of uv. `build.py` gives PyInstaller
+  a PATH without other programs, and the check of the licences stops the build for any other library, also for a C++ runtime
+  of Microsoft. The C runtime (`ucrtbase.dll`, `api-ms-win-*.dll`) is a part of Windows 10 and 11 and stays outside.
+- **Licence texts** are collected from what is really in the package (`packaging/licences.py`). A file that belongs to
+  nothing with a known licence stops the build, and the message names it. Code inside of a finished file, such as
+  OpenSSL in the Python, can not be found that way: it stands in `packaging/sources.py`.
+- **After an update of PySide6**, run `uv run python packaging/collect_licences_of_qt.py`. After an update of uv, which
+  brings another Python, change `RELEASE_OF_PYTHON` and `PARTS_OF_PYTHON`. The build stops until both fit.
+- **Update and removal on Windows** wait until Moodle-DL has ended, also a run of the task planner. The programs create
+  two named mutexes for this, and `setup.iss` names them in `AppMutex`.
+- **No signature:** Windows and macOS warn before the first start. On a Mac the app has the free ad hoc signature, so
+  nothing in it may change after the build.
+
+## 10. Releasing
 
 Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
 `docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`. Before a release, the macOS job of the
