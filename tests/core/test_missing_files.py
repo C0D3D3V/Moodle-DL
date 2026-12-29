@@ -1,0 +1,138 @@
+"""Missing files are only offered for a new download if the next scan finds them."""
+
+import json
+import shutil
+
+import pytest
+
+from moodle_dl.core.archive import delete_old_files, forget_files, load_missing_files
+from moodle_dl.core.session import Session
+from moodle_dl.types import Course, File
+from tests.conftest import changed_files, load_configured, sync
+from tests.core.test_sync import add_assignment_with_feedback_and_lesson
+from tests.fake_forum import CREATED, Forum
+
+INTRO = '<p>Read <a href="https://example.com/{}">this</a> first</p>'
+OPTIONS = (
+    'download_books',
+    'download_calendars',
+    'download_databases',
+    'download_descriptions',
+    'download_forums',
+    'download_lessons',
+    'download_links_in_descriptions',
+    'download_quizzes',
+    'download_submissions',
+    'download_workshops',
+)
+ALL_OPTIONS = dict.fromkeys(OPTIONS, True)
+
+
+@pytest.fixture
+def site(fake_moodle):
+    "Each activity that has an option, with an intro and with something that only the option brings"
+    Forum(fake_moodle, 1)
+    ws = fake_moodle.ws
+    ws['mod_forum_get_forums_by_courses'][0]['intro'] = INTRO.format('forum')
+    add_assignment_with_feedback_and_lesson(fake_moodle)
+    ws['mod_assign_get_assignments']['courses'][0]['assignments'][0]['intro'] = INTRO.format('assign')
+    ws['mod_lesson_get_lessons_by_courses']['lessons'][0]['intro'] = INTRO.format('lesson')
+
+    toc = json.dumps([{'title': 'Chapter', 'href': '1/index.html', 'level': 0, 'subitems': []}])
+    structure = {'type': 'content', 'filename': 'structure', 'filepath': '/', 'filesize': 0, 'content': toc}
+    fake_moodle.course_contents[101][0]['modules'] += [
+        {'id': 700, 'name': 'Book', 'modname': 'book', 'contents': [structure]},
+        {'id': 701, 'name': 'Quiz', 'modname': 'quiz'},
+        {'id': 702, 'name': 'Workshop', 'modname': 'workshop'},
+        {'id': 703, 'name': 'Database', 'modname': 'data'},
+        # An activity of a plugin whose name only ends like that of another one
+        {'id': 704, 'name': 'Notebook', 'modname': 'notebook', 'description': INTRO.format('notebook')},
+    ]
+
+    def one(module_id, name):
+        return [{'id': 1, 'course': 101, 'coursemodule': module_id, 'name': name, 'intro': INTRO.format(name)}]
+
+    ws['mod_book_get_books_by_courses'] = lambda _form: {'books': one(700, 'Book')}
+    ws['mod_quiz_get_quizzes_by_courses'] = lambda _form: {'quizzes': one(701, 'Quiz')}
+    ws['mod_quiz_get_user_attempts'] = {'attempts': [{'id': 5, 'state': 'finished', 'timemodified': 1}]}
+    ws['mod_quiz_get_attempt_review'] = {'questions': [{'html': '<p>Question</p>'}]}
+    ws['mod_workshop_get_workshops_by_courses'] = lambda _form: {
+        'workshops': [{**one(702, 'Workshop')[0], 'instructauthors': 'Write', 'conclusion': 'Well done'}]
+    }
+    ws['mod_workshop_get_submissions'] = lambda _form: {
+        'submissions': [{'id': 9, 'title': 'My text', 'content': INTRO.format('submission'), 'timemodified': 1}]
+    }
+    ws['mod_workshop_get_reviewer_assessments'] = {'assessments': []}
+    ws['mod_workshop_get_grades'] = {'assessmentlongstrgrade': '20 / 20', 'submissionlongstrgrade': '80 / 80'}
+    ws['mod_data_get_databases_by_courses'] = lambda _form: {'databases': one(703, 'Database')}
+    ws['mod_data_get_data_access_information'] = {'timeavailable': True}
+    entry_file = {'filename': 'entry.pdf', 'fileurl': fake_moodle.add_file('70/mod_data/content/1/entry.pdf', b'%PDF')}
+    ws['mod_data_get_entries'] = lambda _form: {'entries': [{'contents': [{'files': [dict(entry_file)]}]}]}
+    ws['core_calendar_get_calendar_events'] = {
+        'events': [{'name': 'Exam', 'courseid': 101, 'timestart': CREATED, 'timemodified': 1}]
+    }
+    return fake_moodle
+
+
+def archive_without_files(folder, site, **options) -> Session:
+    "Everything was downloaded, then the files were removed, and then the options were changed."
+    config, opts = load_configured(folder, site, **ALL_OPTIONS)
+    _, failed = sync(config, opts)
+    assert failed == []
+    for path in folder.iterdir():
+        if path.is_dir():
+            shutil.rmtree(path)
+    config, opts = load_configured(folder, site, **ALL_OPTIONS | options)
+    return Session(opts, config)
+
+
+def places(courses: list[Course]) -> set[tuple[str, str, str]]:
+    return {(file.module_modname, file.content_filepath, file.content_filename) for file in changed_files(courses)}
+
+
+@pytest.mark.parametrize('option', OPTIONS)
+def test_only_what_a_sync_would_bring_is_offered(site, workdir, tmp_path, option):
+    session = archive_without_files(workdir, site, **{option: False})
+    other_folder = tmp_path / 'other'
+    other_folder.mkdir()
+    config, opts = load_configured(other_folder, site, **ALL_OPTIONS | {option: False})
+    brought, _ = sync(config, opts)
+    known = places(session.open_database().get_stored_files())
+
+    offered = places(load_missing_files(session))
+
+    assert offered == places(brought)
+    assert offered < known
+
+
+def test_files_of_courses_that_are_not_chosen_are_not_offered(site, workdir):
+    session = archive_without_files(workdir, site, course_filter_mode='whitelist', download_course_ids=[5])
+
+    assert load_missing_files(session) == []
+
+
+def test_a_file_on_the_disk_is_not_missing(site, workdir):
+    session = archive_without_files(workdir, site)
+    [file, *others] = changed_files(session.open_database().get_stored_files())
+    (workdir / 'Linear Algebra').mkdir()
+    file.saved_to = str(workdir / 'Linear Algebra' / 'found.pdf')
+    session.open_database().store_new_path(file)
+    (workdir / 'Linear Algebra' / 'found.pdf').write_bytes(b'%PDF')
+
+    offered = changed_files(load_missing_files(session))
+
+    assert {entry.file_id for entry in offered} == {entry.file_id for entry in others}
+
+
+@pytest.mark.parametrize('function', [forget_files, delete_old_files])
+@pytest.mark.parametrize('is_file', [True, False])
+def test_what_is_no_entry_of_the_database_is_refused_before_anything_happens(site, workdir, function, is_file):
+    session = archive_without_files(workdir, site)
+    before = places(session.open_database().get_stored_files())
+    entry = changed_files(load_missing_files(session))[0]
+    wrong = File(1, 'S', 1, 'M', '/', 'a.pdf', '', 1, 1, 'resource', 'file', False) if is_file else 'a.pdf'
+
+    with pytest.raises(ValueError, match='^files must be'):
+        function(session, [entry, wrong])
+
+    assert places(session.open_database().get_stored_files()) == before

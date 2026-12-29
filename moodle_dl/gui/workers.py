@@ -10,6 +10,7 @@ from PySide6.QtCore import QCoreApplication, QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
+from moodle_dl.core.errors import RequestRejectedError, UnencryptedMoodleError
 from moodle_dl.core.login import log_in_with_password
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
@@ -22,11 +23,9 @@ from moodle_dl.core.web_login import (
     log_in_with_web_answer,
     start_web_login,
 )
-from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import LoginFailureKind, classify_failed_login
-from moodle_dl.moodle.request_helper import RequestRejectedError, UnencryptedMoodleError
-from moodle_dl.types import MoodleDlOpts, MoodleURL
+from moodle_dl.types import Course, MoodleDlOpts, MoodleURL
 
 
 class AsyncWorker(QThread):
@@ -73,6 +72,9 @@ class AsyncWorker(QThread):
         for worker in list(cls._running):
             if worker._cancel_work is not None:
                 worker._cancel_work()
+
+    def leave(self) -> None:
+        "Nobody waits for the result any more. A worker that has something to stop ends early, all others go on."
 
     async def _do_cancellable_work(self) -> None:
         loop = asyncio.get_running_loop()
@@ -254,6 +256,9 @@ class FetchWorker(AsyncWorker):
             # Without the lock, because the user can start the download at once.
             self.fetch_finished.emit(plan.courses, plan)
 
+    def leave(self) -> None:
+        self.control.request_stop()
+
 
 class DownloadWorker(AsyncWorker):
     """
@@ -327,7 +332,7 @@ class WaitWorker(AsyncWorker):
         self.opts = opts
         self._stop = threading.Event()
 
-    def stop(self) -> None:
+    def leave(self) -> None:
         self._stop.set()
 
     async def do_work(self) -> None:
@@ -371,39 +376,16 @@ class FetchSectionsWorker(AsyncWorker):
         self.sections_fetched.emit(fetch_sections(Session(self.opts, self.config), self.course_id))
 
 
-class FetchStoredFilesWorker(AsyncWorker):
-    """Fetches stored files from the database, filtering to missing ones."""
+class LoadStoredFilesWorker(AsyncWorker):
+    """Loads files of the database for a dialog."""
 
     files_fetched = Signal(list)
 
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
+    def __init__(self, session: Session, load: Callable[[Session], list[Course]]) -> None:
+        "@param load: From core/archive.py"
         super().__init__()
-        self.config = config
-        self.opts = opts
+        self.session = session
+        self.load = load
 
     async def do_work(self) -> None:
-        import os
-
-        database = StateRecorder(self.config, self.opts)
-        courses = database.get_stored_files()
-        # Filter to files that no longer exist on disk
-        for course in courses:
-            course.files = [f for f in course.files if not os.path.exists(f.saved_to)]
-        courses = [c for c in courses if c.files]
-        self.files_fetched.emit(courses)
-
-
-class FetchOldFilesWorker(AsyncWorker):
-    """Fetches old (superseded) file copies from the database."""
-
-    files_fetched = Signal(list)
-
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
-        super().__init__()
-        self.config = config
-        self.opts = opts
-
-    async def do_work(self) -> None:
-        database = StateRecorder(self.config, self.opts)
-        courses = database.get_old_files()
-        self.files_fetched.emit(courses)
+        self.files_fetched.emit(self.load(self.session))

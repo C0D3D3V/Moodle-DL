@@ -199,7 +199,7 @@ def test_submissions_and_lessons_are_labelled_as_logging_a_view(window, qtbot, f
 
 
 def test_activity_whose_download_failed_is_listed_under_missing_files(qtbot, fake_moodle, workdir):
-    config, opts = load_configured(workdir, fake_moodle)
+    config, opts = load_configured(workdir, fake_moodle, download_lti_and_log_view=True)
     file = File(
         module_id=501,
         section_name='Week 1',

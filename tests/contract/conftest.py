@@ -19,3 +19,11 @@ def way(request, workdir, caplog, capsys, monkeypatch):
         return Core(workdir, caplog, capsys, monkeypatch)
     request.getfixturevalue('isolated_gui')
     return Gui(workdir, caplog, capsys, monkeypatch, request.getfixturevalue('qtbot'))
+
+
+@pytest.fixture(params=['core', pytest.param('gui', marks=pytest.mark.gui)])
+def way_to_skip(request, workdir, caplog, capsys, monkeypatch):
+    if request.param == 'core':
+        return Core(workdir, caplog, capsys, monkeypatch)
+    request.getfixturevalue('isolated_gui')
+    return Gui(workdir, caplog, capsys, monkeypatch, request.getfixturevalue('qtbot'))

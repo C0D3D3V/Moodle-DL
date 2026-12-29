@@ -11,9 +11,25 @@ class WorkshopMod(MoodleMod):
     MOD_PLURAL_NAME = 'workshops'
     MOD_MIN_VERSION = 2017111300  # 3.4
 
+    GRADES_AND_FEEDBACK = (
+        'Assessment grade',
+        'Submission grade',
+        'Feedback for the author',
+        'Feedback for the reviewer',
+    )
+
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
         return config.get_download_workshops() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
+
+    @classmethod
+    def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
+        is_from_submission = (
+            stored_file.content_type == 'workshop_file'
+            or stored_file.content_filepath.startswith('/submissions ')
+            or stored_file.content_filename in cls.GRADES_AND_FEEDBACK
+        )
+        return not config.get_download_workshops() and cls._is_from_this_activity(stored_file) and is_from_submission
 
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]

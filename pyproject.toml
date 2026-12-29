@@ -200,3 +200,10 @@ name = "The CLI never imports Qt"
 type = "forbidden"
 source_modules = ["moodle_dl.cli"]
 forbidden_modules = ["PySide6"]
+
+[[tool.importlinter.contracts]]
+name = "Front ends reach Moodle, the downloads and the database only through the core"
+type = "forbidden"
+source_modules = ["moodle_dl.cli", "moodle_dl.gui", "moodle_dl.main"]
+forbidden_modules = ["moodle_dl.database", "moodle_dl.downloader", "moodle_dl.moodle"]
+allow_indirect_imports = true
