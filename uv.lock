@@ -1246,6 +1246,7 @@ dev = [
     { name = "pytest-httpserver" },
     { name = "pytest-qt" },
     { name = "pytest-xdist" },
+    { name = "pyyaml" },
     { name = "ruff" },
 ]
 packaging = [
@@ -1284,6 +1285,7 @@ dev = [
     { name = "pytest-httpserver", specifier = ">=1.1.1" },
     { name = "pytest-qt", specifier = ">=4.4.0" },
     { name = "pytest-xdist", specifier = ">=3.6.0" },
+    { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "ruff", specifier = ">=0.15.0" },
 ]
 packaging = [

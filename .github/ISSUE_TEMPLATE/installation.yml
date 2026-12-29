@@ -1,0 +1,35 @@
+name: Installation
+description: The file for Windows, Mac or Linux can not be installed or opened, or the guide says something else than your computer
+labels: [bug]
+body:
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options:
+        - Windows
+        - Mac
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the system and of Moodle-DL
+      placeholder: Windows 11 25H2, Moodle-DL 2.4.0
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What did you do, and what did you see?
+      description: The exact words of a message help most. A picture is fine too.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >
+        If there is a file MoodleDL.log, attach it. It lies in %LOCALAPPDATA%\Moodle-DL on Windows, in Library/Logs/Moodle-DL in your home folder on a Mac,
+        and in ~/.local/state/moodle-dl on Linux. Never attach config.json or Cookies.txt: others could use them to get into your Moodle account.
