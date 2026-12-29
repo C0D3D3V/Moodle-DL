@@ -16,7 +16,7 @@
   </picture>
 </p>
 
-`moodle-dl` downloads all the files from your Moodle courses that are necessary for your daily study routine. You can use it [with windows and buttons](#gui-optional) or on the command line. Furthermore, moodle-dl can notify you about various activities on your Moodle server. Notifications can be sent to Telegram, Discord, ntfy, XMPP and Mail. The current implementation includes: 
+`moodle-dl` downloads all the files from your Moodle courses that are necessary for your daily study routine. You can use it [with windows and buttons](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/gui.md) or on the command line. Furthermore, moodle-dl can notify you about various activities on your Moodle server. Notifications can be sent to Telegram, Discord, ntfy, XMPP and Mail. The current implementation includes: 
 
 - Download files, assignments including submissions, books, calendar events, forums, workshops, lessons, quizzes, descriptions, as well as external links (OpenCast, Youtube, Sciebo, Owncloud, Kaltura, Helixmedia, Google drive,... videos/files).
 - Notifications about all downloaded files
@@ -34,6 +34,22 @@ Discussions about the development take place mainly on [Github](https://github.c
 [![Packaging status](https://repology.org/badge/tiny-repos/moodle-dl.svg)](https://repology.org/project/moodle-dl/versions)
 [![Discord Shield](https://discordapp.com/api/guilds/969140782655242281/widget.png?style=shield)](https://discord.gg/HNg7CsqEnZ)
 [![Homebrew](https://img.shields.io/badge/homebrew-%23FBB040.svg?style=for-the-badge&logo=homebrew&logoColor=black)](https://formulae.brew.sh/formula/moodle-dl#default)
+
+The easiest way is one file for your system. It has everything Moodle-DL needs, so you install no Python and need no terminal. Look for it on the
+[page of the latest release](https://github.com/C0D3D3V/Moodle-DL/releases/latest) under **Assets**:
+
+| Your computer | File | Then |
+|---|---|---|
+| Windows 10 or 11 | `Moodle-DL-Windows-Setup.exe` | Open it. If Windows warns you, click **More info**, then **Run anyway**. |
+| Mac with an Apple processor, macOS 14 or newer | `Moodle-DL-macOS.dmg` | Open it and drag Moodle-DL to **Applications**. Allow the first start in the **System Settings**. |
+| Linux, for example Ubuntu 22.04 or newer | `Moodle-DL-Linux-x86_64.AppImage` | Allow it to start in its **Properties**, then open it. |
+
+[Install Moodle-DL](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/install.md) explains each step, the warnings of Windows and macOS, updates and how to
+remove the program. After that, [the guide with pictures](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/gui.md) leads you from the first login on.
+
+If the page has no file for your system yet, or you prefer the command line, use pip or [Docker](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/docker.md).
+
+### With pip
 
 1. Install [Python](https://www.python.org/) >=3.11
 2. Install [ffmpeg](docs/user/ffmpeg.md)
@@ -55,7 +71,7 @@ If you run the program on **Windows**, please use [Powershell or CMD](https://ww
 
 5. Run `moodle-dl --help` to see all available options.
 
-### GUI (optional)
+### GUI with pip
 
 The graphical interface covers the login, your courses, the downloads, the most important settings and the notifications.
 

@@ -3,6 +3,9 @@
 Many websites, for example YouTube, store picture and sound of a video in two files. Moodle-DL uses
 [ffmpeg](https://ffmpeg.org/) to join them, and to repair some recordings. Without ffmpeg you still get videos, but often in a lower quality.
 
+The files for Windows, Mac and Linux from the [installation guide](install.md) already contain what Moodle-DL needs, also for YouTube. This page is for pip,
+and for those who want to use another ffmpeg.
+
 Install both programs, `ffmpeg` and `ffprobe`. These packages contain both:
 
 - **Linux:** the package `ffmpeg` of your distribution, for example `sudo apt install ffmpeg`.
