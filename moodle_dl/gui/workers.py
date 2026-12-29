@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+import threading
 import time
 from collections.abc import Callable
 from typing import ClassVar
@@ -10,9 +11,10 @@ from PySide6.QtCore import QCoreApplication, QThread, Signal
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.login import log_in_with_password
-from moodle_dl.core.run_control import RunControl
+from moodle_dl.core.run_control import RunControl, RunStoppedError
+from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
-from moodle_dl.core.sync import SyncPlan, download, plan_sync, send_news
+from moodle_dl.core.sync import OutdatedPlanError, SyncPlan, download, plan_sync, send_news
 from moodle_dl.core.web_login import (
     WebAnswerError,
     WebAnswerProblem,
@@ -228,47 +230,108 @@ class FetchCoursesWorker(AsyncWorker):
 class FetchWorker(AsyncWorker):
     """Fetches current Moodle state and emits changed courses for preview."""
 
-    fetch_finished = Signal(list, object)  # emits (changed_courses, database)
+    fetch_finished = Signal(list, object)  # emits (changed_courses, plan)
+    # Another run works with the folder, so nothing was done. Emits the RunLockedError.
+    folder_is_busy = Signal(object)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
         super().__init__()
         self.config = config
         self.opts = opts
+        self.control = RunControl()
 
     async def do_work(self) -> None:
-        logging.info('Checking for changes...')
-        plan = await plan_sync(Session(self.opts, self.config), RunControl(), keep_always_skipped=True)
-        self.fetch_finished.emit(plan.courses, plan.database)
+        session = Session(self.opts, self.config)
+        try:
+            with run_lock(session):
+                logging.info('Checking for changes...')
+                plan = await plan_sync(session, self.control, keep_always_skipped=True)
+        except RunLockedError as e:
+            self.folder_is_busy.emit(e)
+        except RunStoppedError:
+            logging.debug('The scan was stopped')
+        else:
+            # Without the lock, because the user can start the download at once.
+            self.fetch_finished.emit(plan.courses, plan)
 
 
 class DownloadWorker(AsyncWorker):
-    """Downloads what the user has not skipped."""
+    """
+    Downloads what the user has not skipped, and sends the notifications. Both under one lock, otherwise another run
+    could begin between them.
+    """
 
     download_started = Signal(object)  # emits the DownloadService instance
     download_finished = Signal(list)  # emits list of failed task descriptions
+    # Also if they could not be sent
+    notify_finished = Signal()
+    # In both cases nothing was done. The first one emits the RunLockedError.
+    folder_is_busy = Signal(object)
+    plan_outdated = Signal()
 
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, changed_courses: list, database: object) -> None:
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, plan: SyncPlan) -> None:
         super().__init__()
         self.config = config
         self.opts = opts
-        self.plan = SyncPlan(changed_courses, database)
+        self.plan = plan
         self.control = RunControl(on_phase=lambda _phase: self.download_started.emit(self.control.download))
-        self.failed_tasks: list = []
+        self._was_left = False
 
     async def do_work(self) -> None:
+        session = Session(self.opts, self.config)
         try:
-            self.failed_tasks = await download(Session(self.opts, self.config), self.plan, self.control)
-            self.download_finished.emit(
-                [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in self.failed_tasks]
-            )
+            with run_lock(session):
+                failed_tasks = await download(session, self.plan, self.control)
+                self.download_finished.emit(
+                    [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
+                )
+                if not self._was_left:
+                    self._send_news(failed_tasks)
+        except RunLockedError as e:
+            self.folder_is_busy.emit(e)
+        except OutdatedPlanError:
+            self.plan_outdated.emit()
         except (ConnectionError, ValueError, RuntimeError) as e:
             self.error_occurred.emit(describe_error(e))
         except Exception as e:
             self.error_occurred.emit(describe_error_with_type(e))
+        else:
+            self.notify_finished.emit()
+
+    def _send_news(self, failed_tasks: list) -> None:
+        from moodle_dl.notifications import get_all_notify_services
+
+        try:
+            send_news(get_all_notify_services(self.config), self.plan.database, failed_tasks)
+        except Exception as e:
+            # The page has shown the result of the download already.
+            logging.error('The notifications could not be sent: %s', describe_error_with_type(e))
+            logging.debug(describe_traceback(e))
 
     def request_cancel(self) -> None:
-        """Request cancellation of all downloads."""
+        """Request cancellation of all downloads. The user hears about what has arrived."""
         self.control.request_stop()
+
+    def leave(self) -> None:
+        "The window closes or the user logs out. The next run sends the notifications."
+        self._was_left = True
+        self.control.request_stop()
+
+
+class WaitWorker(AsyncWorker):
+    """Ends when no other run uses the folder any more."""
+
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
+        super().__init__()
+        self.config = config
+        self.opts = opts
+        self._stop = threading.Event()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    async def do_work(self) -> None:
+        wait_for_the_end_of_other_runs(Session(self.opts, self.config), self._stop)
 
 
 class TestMessageWorker(AsyncWorker):
@@ -291,24 +354,6 @@ class TestMessageWorker(AsyncWorker):
             self.test_successful.emit()
         except Exception as e:
             self.test_failed.emit(describe_error(e))
-
-
-class NotifyWorker(AsyncWorker):
-    """Sends post-download notifications via all configured services."""
-
-    notify_finished = Signal()
-
-    def __init__(self, config: ConfigHelper, database: object, failed_tasks: list) -> None:
-        super().__init__()
-        self.config = config
-        self.database = database
-        self.failed_tasks = failed_tasks
-
-    async def do_work(self) -> None:
-        from moodle_dl.notifications import get_all_notify_services
-
-        send_news(get_all_notify_services(self.config), self.database, self.failed_tasks)
-        self.notify_finished.emit()
 
 
 class FetchSectionsWorker(AsyncWorker):

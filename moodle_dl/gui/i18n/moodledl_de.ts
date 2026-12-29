@@ -570,6 +570,26 @@
         <translation>Erneut scannen</translation>
     </message>
     <message>
+        <source>Stop waiting</source>
+        <translation>Nicht mehr warten</translation>
+    </message>
+    <message>
+        <source>Moodle-DL has also run somewhere else in the meantime, so your list was no longer right. Your download has not started yet.</source>
+        <translation>Moodle-DL ist inzwischen auch woanders gelaufen, deshalb stimmte deine Liste nicht mehr. Dein Download hat noch nicht begonnen.</translation>
+    </message>
+    <message>
+        <source>The scan starts by itself as soon as it has finished there. Does it take long? Then look for a second window of Moodle-DL or an open terminal, and end it there.</source>
+        <translation>Der Scan startet von selbst, sobald es dort fertig ist. Dauert es lange? Dann suche ein zweites Fenster von Moodle-DL oder ein offenes Terminal und beende es dort.</translation>
+    </message>
+    <message>
+        <source>The download starts by itself as soon as it has finished there, if your list is still right. Does it take long? Then look for a second window of Moodle-DL or an open terminal, and end it there.</source>
+        <translation>Der Download startet von selbst, sobald es dort fertig ist und wenn deine Liste dann noch stimmt. Dauert es lange? Dann suche ein zweites Fenster von Moodle-DL oder ein offenes Terminal und beende es dort.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL is also running somewhere else</source>
+        <translation>Moodle-DL läuft gerade auch woanders</translation>
+    </message>
+    <message>
         <source>You have all files of the courses and options that you ticked.</source>
         <translation>Du hast alle Dateien der Kurse und Optionen, die du angekreuzt hast.</translation>
     </message>
@@ -610,6 +630,10 @@
         <translation>{} Dateien zum Herunterladen</translation>
     </message>
     <message>
+        <source>The list is new, because Moodle-DL has also run somewhere else.</source>
+        <translation>Die Liste ist neu, weil Moodle-DL inzwischen auch woanders gelaufen ist.</translation>
+    </message>
+    <message>
         <source>No course is ticked</source>
         <translation>Kein Kurs ist angekreuzt</translation>
     </message>
@@ -620,6 +644,10 @@
     <message>
         <source>Space ticks a file that you want to skip, {} ticks all. Shift+Tab leads to the buttons for the ticked files.</source>
         <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, {} alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
+    </message>
+    <message>
+        <source>Keep waiting</source>
+        <translation>Weiter warten</translation>
     </message>
     <message>
         <source>1 file could not be downloaded</source>
@@ -810,6 +838,41 @@
     <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
+    <name>GoOnAnyway</name>
+    <message>
+        <source>It was started by another user of this computer or drive. That can also be a run in the background. This window can not see whether it is still working there. Whoever set it up can end it.</source>
+        <translation>Gestartet hat es ein anderer Benutzer dieses Computers oder Laufwerks. Das kann auch ein Lauf im Hintergrund sein. Dieses Fenster kann nicht sehen, ob es dort noch arbeitet. Wer es eingerichtet hat, kann es beenden.</translation>
+    </message>
+    <message>
+        <source>Was Moodle-DL or the computer stopped suddenly before? Then it may only look as if it was still running.</source>
+        <translation>Wurde Moodle-DL oder der Computer vorher plötzlich beendet? Dann sieht es vielleicht nur so aus, als ob es noch läuft.</translation>
+    </message>
+    <message>
+        <source>Go on anyway...</source>
+        <translation>Trotzdem weitermachen...</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not go on yet. Maybe another window is using the folder at this moment, the drive can not be reached, or you may not change anything in this folder. Try again in a moment.</source>
+        <translation>Moodle-DL kann noch nicht weitermachen. Vielleicht greift ein anderes Fenster gerade auf den Ordner zu, das Laufwerk ist nicht erreichbar, oder du darfst in diesem Ordner nichts ändern. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
+        <source>In the meantime, Moodle-DL seems to have started again somewhere else. Look there first.</source>
+        <translation>Inzwischen hat Moodle-DL anscheinend woanders neu angefangen. Sieh zuerst dort nach.</translation>
+    </message>
+    <message>
+        <source>Go on anyway?</source>
+        <translation>Trotzdem weitermachen?</translation>
+    </message>
+    <message>
+        <source>Look first whether Moodle-DL is still open in another window, in a terminal or on another computer that uses this folder. If it still works there, files can be saved twice.</source>
+        <translation>Sieh zuerst nach, ob Moodle-DL noch in einem anderen Fenster, in einem Terminal oder auf einem anderen Computer mit diesem Ordner offen ist. Wenn es dort noch arbeitet, können Dateien doppelt gespeichert werden.</translation>
+    </message>
+    <message>
+        <source>Go on</source>
+        <translation>Weitermachen</translation>
     </message>
 </context>
 <context>
@@ -1651,6 +1714,14 @@ auf deinem Computer</translation>
     <message>
         <source>The files could not be loaded: {}</source>
         <translation>Die Dateien konnten nicht geladen werden: {}</translation>
+    </message>
+    <message>
+        <source>Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.</source>
+        <translation>Moodle-DL arbeitet gerade in diesem Ordner. Versuche es noch einmal, wenn es fertig ist. Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
     </message>
 </context>
 <context>

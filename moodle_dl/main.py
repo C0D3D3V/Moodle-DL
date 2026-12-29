@@ -28,6 +28,7 @@ from moodle_dl.cli import (
 )
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_control import RunControl
+from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync, report_failed_run, sync
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback, shorten_addresses
@@ -52,7 +53,7 @@ from moodle_dl.run_options import (
 )
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
-from moodle_dl.utils import ProcessLock, check_debug
+from moodle_dl.utils import check_debug
 from moodle_dl.version import __version__
 
 
@@ -623,17 +624,10 @@ def _run_program(args=None):
         sys.exit(-1)
 
     try:
-        if not check_debug():
-            ProcessLock.lock(config.get_misc_files_path())
-
-        choose_task(config, opts)
-
-        logging.info('All done. Exiting..')
-        ProcessLock.unlock(config.get_misc_files_path())
+        with run_lock(Session(opts, config)):
+            choose_task(config, opts)
+            logging.info('All done. Exiting..')
     except BaseException as base_err:  # pylint: disable=broad-except
-        if not isinstance(base_err, ProcessLock.LockError):
-            ProcessLock.unlock(config.get_misc_files_path())
-
         if opts.verbose or check_debug():
             logging.error(describe_traceback(base_err), extra={'exception': base_err})
         else:

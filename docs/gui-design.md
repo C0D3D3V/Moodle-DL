@@ -31,7 +31,8 @@ was already agreed. A new kind of message or dialog goes to the designer first.
 7. **One direction to scroll.** Each page is checked at 800 x 600 with a font of 200 percent in German. If two columns do not fit, they become one.
 8. **Calm.** Things move only after an action of the user. Messages stand on the page, a window opens only for a decision.
 9. **Colours, sizes and gaps only from `gui/theme.py`,** widgets from `gui/widgets/`. A new look needs a new kind there.
-10. **An error says what happened, what stays safe and what to do next.** Technical details come last.
+10. **The window offers the action itself:** it never tells the student to change, rename or delete a file by hand if the program can do it.
+11. **An error says what happened, what stays safe and what to do next.** Technical details come last.
 
 ## 3. Texts and the info icon
 

@@ -23,7 +23,7 @@ from moodle_dl.gui.pages.download_models import TaskTableModel  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.widgets.file_table import FILE_ROW_ROLE, FileTable  # noqa: E402
 from moodle_dl.gui.widgets.skip_bar import SkipBar  # noqa: E402
-from moodle_dl.gui.workers import DownloadWorker, FetchWorker, NotifyWorker  # noqa: E402
+from moodle_dl.gui.workers import DownloadWorker, FetchWorker  # noqa: E402
 from moodle_dl.moodle.mods.forum import DISCUSSIONS_PER_PAGE  # noqa: E402
 from moodle_dl.types import Course, DownloadStatus, File, TaskState, TaskStatus  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
@@ -146,11 +146,7 @@ def held_notifications(monkeypatch):
     "The notifications are sent only after the test allows it."
     may_send = threading.Event()
 
-    async def wait(worker):
-        may_send.wait(WAIT_MS / 1000)
-        worker.notify_finished.emit()
-
-    monkeypatch.setattr(NotifyWorker, 'do_work', wait)
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', lambda *_: may_send.wait(WAIT_MS / 1000))
     yield may_send
     may_send.set()
 
@@ -416,11 +412,29 @@ def test_scan_waits_until_the_notifications_are_sent(page, qtbot, held_notificat
     assert scans_while_sending == 0
 
 
+def test_a_logout_during_a_download_leaves_the_notifications_to_the_next_run(page, qtbot, stalled_files, monkeypatch):
+    monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
+    sent = []
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', lambda *_: sent.append(True))
+    stalled_files.add('sheet.pdf')
+    page.start_btn.click()
+    qtbot.waitUntil(
+        lambda: states_of_the_files(page) == {'intro.pdf': 'Done', 'sheet.pdf': 'Downloading'}, timeout=WAIT_MS
+    )
+    database = page._plan.database
+
+    page.window().act_logout.trigger()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    assert sent == []
+    assert [file.content_filename for course in database.changes_to_notify() for file in course.files] == ['intro.pdf']
+
+
 def test_after_a_logout_a_new_scan_waits_for_the_old_download(page, qtbot, stalled_files, monkeypatch):
     monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
     # The old download ignores the wish to stop until the test allows it.
-    request_cancel = DownloadWorker.request_cancel
-    monkeypatch.setattr(DownloadWorker, 'request_cancel', lambda _worker: None)
+    leave = DownloadWorker.leave
+    monkeypatch.setattr(DownloadWorker, 'leave', lambda _worker: None)
     scans = []
     start_scan = FetchWorker.start
     monkeypatch.setattr(FetchWorker, 'start', lambda worker: (scans.append(worker), start_scan(worker)))
@@ -440,7 +454,7 @@ def test_after_a_logout_a_new_scan_waits_for_the_old_download(page, qtbot, stall
     headline_while_waiting = page.panel.headline.text()
     shot(window, 'download-waiting-for-the-last-run')
     scans_while_waiting = len(scans)
-    request_cancel(old_download)
+    leave(old_download)
     qtbot.waitUntil(page.start_btn.isEnabled, timeout=WAIT_MS)
 
     assert rows_after_the_logout == 0
@@ -791,7 +805,7 @@ def test_page_says_when_a_file_can_not_be_skipped(page_with_two_posts, monkeypat
     def fail(*_args):
         raise sqlite3.OperationalError('database is locked')
 
-    monkeypatch.setattr(page._fetched_database, 'store_pending_files', fail)
+    monkeypatch.setattr(page._plan.database, 'store_pending_files', fail)
 
     getattr(page, skip)({0})
 
@@ -870,7 +884,7 @@ def page_with_many_files(window_with_courses, qtbot):
     course = Course(1, 'Recordings')
     for number in range(40):
         course.files.append(File(1, 'S', 1, 'M', '/', f'{number:02}.mp4', '', 10, 1, 'resource', 'file', False))
-    page._on_fetch_finished([course], None)
+    page._on_fetch_finished([course], page._plan)
     return page
 
 
@@ -963,9 +977,8 @@ def test_problems_stand_first_once_the_run_is_over(qtbot):
     )
 
 
-def test_result_that_arrives_while_the_window_closes_starts_nothing(window_with_courses, qtbot, monkeypatch):
+def test_result_that_arrives_while_the_window_closes_starts_nothing(window_with_courses, qtbot):
     page = window_with_courses.download_page
-    monkeypatch.setattr(NotifyWorker, 'start', lambda _worker: pytest.fail('The window is closed'))
     page.start_btn.click()
     worker = page._download_worker
     # The result waits in the event queue.
