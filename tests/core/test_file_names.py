@@ -18,6 +18,7 @@ from moodle_dl.moodle.always_skip import always_skip_key
 from tests.conftest import load_configured
 from tests.core.test_error_answers import save_error_texts_like_older_versions
 from tests.core.test_missing_files import ALL_OPTIONS, add_every_activity
+from tests.fake_forum import CREATED
 from tests.fake_moodle import file_error, resource_module, section
 
 EXPECTED = json.loads((Path(__file__).parent.parent / 'fixtures' / 'file_names.json').read_text('utf-8'))
@@ -82,6 +83,9 @@ def add_what_has_no_option(site):
         'pages': [{**page, 'contentfiles': add_file(site, 2, 'page.pdf')['contents']}]
     }
     site.course_contents[101][0]['summary'] = '<p>Welcome</p>'
+    read_posts = site.ws['mod_forum_get_discussion_posts']
+    reply = {'id': 7, 'parentid': 1, 'author': {'fullname': 'Zoe'}, 'message': 'Yes', 'timecreated': CREATED}
+    site.ws['mod_forum_get_discussion_posts'] = lambda form: {'posts': [*read_posts(form)['posts'], reply]}
     site.add_course(102, 'Analysis', [section(21, 'Limits', [add_file(site, 4, 'flat.pdf')])])
     site.course_contents[103] = [section(31, 'Rules', [add_file(site, 5, 'public.pdf')])]
     site.ws['core_course_get_courses_by_field'] = {'courses': [{'id': 103, 'fullname': 'Public', 'visible': 1}]}
