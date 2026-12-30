@@ -269,7 +269,7 @@ def files_have_same_type(file1: File, file2: File) -> bool:
             or _module_with_link(file1) == _module_with_link(file2)
         )
     ):
-        # stop redownloading old description urls. Sorry the  module_modname structure has changed
+        # Archives of older versions have links with other forms of module_modname, which must not count as new.
         return True
 
     return False
@@ -306,8 +306,6 @@ def files_have_same_path(current_file: File, stored_file: File) -> bool:
 def files_are_different(file1: File, file2: File) -> bool:
     # Returns True if these files differ from each other
 
-    # Not sure if this would be a good idea
-    #  or file1.module_name != file2.module_name)
     if file1.content_filesize != file2.content_filesize or (
         file1.content_fileurl != file2.content_fileurl and file1.content_timemodified != file2.content_timemodified
     ):
@@ -323,8 +321,6 @@ def files_are_different(file1: File, file2: File) -> bool:
         file1.content_type == 'description-url'
         and file1.content_type == file2.content_type
         and file1.content_fileurl != file2.content_fileurl
-        # One consideration: or file1.section_name != file2.section_name)
-        # But useless if description-links in the course must be unique anyway
     ):
         return True
 

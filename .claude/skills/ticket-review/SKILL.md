@@ -1,13 +1,14 @@
 ---
 name: ticket-review
 description: Reviews the work on a Moodle-DL ticket (T-xxx) independently, best in a fresh session or a fresh subagent. Checks that the ticket's acceptance criteria and the Definition of Done are met, that the solution fits the project goal and the plan, that AGENTS.md and docs/code-guidelines.md are followed, that Moodle behaviour is backed by the Moodle source, and that the code is maintainable. Changes nothing and returns a list of findings with evidence. Use it when ticket-finish or the orchestrator starts a review, when the user says "review", "check the ticket" or "is this ready", and before a ticket branch is merged.
-argument-hint: [T-xxx]
+argument-hint: [T-xxx ...]
 ---
 
 # Review a ticket independently
 
 Goal: an honest list of findings, each with evidence, for the ticket `$ARGUMENTS`. Without an argument,
-take the ticket id from the branch name (`t-035-...` -> `T-035`).
+take the ticket id from the branch name (`t-035-...` -> `T-035`). With several ids (a group on one branch), do
+step 1 for each ticket and list the requirements and findings per ticket.
 
 **Change nothing.** No edits, no `git add`, no commit, no merge, no changes to `plan/` or `log/`. The
 review judges; the session that implemented the ticket fixes.
@@ -104,9 +105,10 @@ Check every point and note only real findings.
   configurable down to the single item, usable from CLI, GUI and MCP)?
 - Does it block a planned ticket (`plan/ticket-index.md`), for example a data model or a config key that
   a later ticket cannot build on, or logic in a front end that T-001 must move again?
-- Does it contradict an entry in `docs/decisions.md`? Then the decision or the code must change.
-- A new entry in `docs/decisions.md` that belongs into the document of its topic, or has more than five sentences, is a
-  finding (docs/agents.md section 6).
+- Does it contradict the document of its topic, for example the rules in `docs/architecture.md` sections 1.5 and 1.6? Then the
+  document or the code must change.
+- A choice about how something works that is missing in the document of its topic, or stands there with its history, is a finding
+  (docs/agents.md section 6).
 
 ### AGENTS.md
 

@@ -39,10 +39,10 @@ explain, comments only for what the code cannot say, plain ASCII prose without d
 - **One implementation:** the CLI, GUI and MCP call the same core functions; no logic in widgets.
 - **Quality gate before every commit:** `uv run python scripts/ci.py` (ruff, format, import layers,
   all tests incl. GUI on the offscreen platform, translation catalogs).
-- **Git ([AGENTS.md](AGENTS.md) section 6):** every ticket on its own branch from `main`
+- **Git ([AGENTS.md](AGENTS.md) section 6):** every ticket (or group of small tickets, section 6 rule 1) on its own branch from `main`
   (`t-025-login`), green commits as `T-025: ...`, merged into `main` with `--no-ff` when done.
   Agents push only their ticket branch, never `main`; a pull request is merged only after the maintainer's
-  ok for it; no force, no tags, no releases.
+  ok, for it or for the whole run with conditions; no force, no tags, no releases.
 
 ## Commands
 

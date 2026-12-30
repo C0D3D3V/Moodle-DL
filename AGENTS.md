@@ -102,8 +102,7 @@ and use a web service function instead of scraping HTML whenever one exists.
    contract in the same change.
 2. **One implementation, many front ends.** Business logic lives in the core and is called the same way
    by the CLI, the GUI and the MCP server. No logic in Qt widgets, wizards or MCP handlers beyond
-   argument parsing and presentation. Code that exists twice (for example the lists of missing files in
-   `gui/workers.py` and `cli/database_manager.py`) is a gap to close, not a pattern to copy.
+   argument parsing and presentation. Code that exists twice is a gap to close, not a pattern to copy.
 3. **Everything is agent drivable.** Every user visible capability is reachable without a human: from
    the CLI with machine readable output and from MCP. Every GUI widget an agent may need gets a stable
    `objectName`.
@@ -120,6 +119,8 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
 
 1. **One branch per ticket.** Start every ticket on a new branch from the current local `main`:
    `git switch -c t-025-login main` (ticket id plus a short slug). Never work on `main` directly.
+   In an orchestrated run, small related tickets can share one branch, named after the first, and a big ticket can
+   have a branch for each stage.
 2. **Commit properly.** Small, coherent commits, each one green (`uv run python scripts/ci.py` or at
    least `--fast` while iterating; the full gate before the last commit). Message: `T-025: <what changed>`,
    one ticket id per commit, without a `Co-Authored-By` line or other attribution. Stage files by name;
@@ -148,7 +149,7 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    unattended loop only read.
    - A pull request for a ticket branch exists so that the CI and the maintainer can check the branch before
      it reaches `main`. When the review is done and its CI is green, the orchestrator asks the maintainer.
-     Only after the maintainer's ok for this pull request it is merged, with a merge commit
+     Only after the maintainer's ok, for this pull request or for the whole run with conditions that it meets, it is merged, with a merge commit
      (`gh pr merge <n> --merge`). Then the merged branch is deleted, locally and on `origin`.
    - A comment is short, factual and in English, never promises a date, contains no personal data, and
      ends with the line `(Written by an AI agent for the maintainer.)`.
@@ -158,7 +159,7 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
      after the dependency was updated), with a comment that names the commit. A contributor's pull
      request is closed only when the maintainer said so for this pull request.
 8. **Nothing else goes to GitHub.** Agents never open issues, never merge a pull request without the
-   maintainer's ok for it, never review one on GitHub, never create releases or tags, never rerun or start workflows and never change repository
+   maintainer's ok (rule 7), never review one on GitHub, never create releases or tags, never rerun or start workflows and never change repository
    settings or secrets. Releases are the maintainer's.
 
 ## See also

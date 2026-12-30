@@ -1,7 +1,7 @@
 ---
 name: ticket-finish
 description: Finishes the work on a Moodle-DL ticket (T-xxx). Runs the full quality gate and fixes what it finds, completes the record step (ticket, plan/STATUS.md, coverage, gaps, roadmap, user docs, dev log), starts ticket-review in a fresh subagent, fixes its findings, then commits and merges the ticket branch into main as AGENTS.md section 6 allows. With --orchestrated it skips the review and the merge, because the orchestrator does both. Use it when an implementation is complete, when the user says "finish", "done", "wrap up" or "ready to merge", and at the end of every ticket in the autonomous loop.
-argument-hint: [T-xxx] [--orchestrated] [--no-merge]
+argument-hint: [T-xxx ...] [--orchestrated] [--no-merge]
 ---
 
 # Finish a ticket
@@ -16,6 +16,7 @@ Arguments in `$ARGUMENTS`:
 
 - the ticket id; without it, take it from the branch (`git rev-parse --abbrev-ref HEAD`, pattern
   `t-<n>-<slug>` -> `T-<n>`). If none can be found, stop and say so.
+  A group of the `orchestrate` skill has several ids: do steps 1 and 3 for each ticket.
 - `--orchestrated`: the orchestrator runs the reviews and the merge. Skip steps 4 and 6.
 - `--no-merge`: do everything except step 6 (for example when the maintainer wants to look first).
 
@@ -71,8 +72,7 @@ Check with `git diff main...HEAD --stat` and the ticket:
 - **Public docs:** `docs/coverage.md` and `docs/gaps.md` when a content kind or a gap moved,
   `docs/roadmap.md` and the numbers in ROADMAP.md (measured or estimated, docs/agents.md "Reporting progress
   honestly"), user docs under `docs/user/` when behaviour or options changed, the document of its
-  topic for a choice about how something works. A new entry in `docs/decisions.md` is the exception and has at most
-  five sentences (docs/agents.md section 6).
+  topic for a choice about how something works (docs/agents.md section 6).
 - **GUI strings:** new `tr()` strings are in the `.ts` catalogs and the gate's translation check passes.
 - **Comments in the diff** follow docs/code-guidelines.md section 4: no history, no ticket numbers.
 - **log/devlog.md:** one entry: what landed, what is open, which branch. With `--orchestrated` put the
@@ -104,8 +104,8 @@ Then work through the findings:
   reason into the ticket log and the report.
 - Fix **Notes** only when they are small and belong to the ticket; larger ones become new tickets.
 
-After larger fixes, start the review once more, again with a fresh subagent, which reviews the changes
-since the last reviewed commit. At most two review rounds.
+If the review had Blocker or Important findings, or the fixes bring new logic, start the review once more, again
+with a fresh subagent, which reviews only the changes since the last reviewed commit. At most two review rounds.
 
 ## Step 5: Commit
 

@@ -594,9 +594,6 @@ class StateRecorder:
 
             if same_course_in_current is None:
                 # stroed_course does not exist anymore!
-
-                # maybe it would be better
-                # to not notify about this changes?
                 for stored_file in stored_course.files:
                     stored_file.deleted = True
                     stored_file.notified = False
@@ -691,8 +688,6 @@ class StateRecorder:
         # all changes are stored inside changed_courses,
         # as a list of changed courses
         changed_courses = []
-
-        # this is kind of bad code ... maybe someone can fix it
 
         # we need to check if there are files stored that
         # are no longer exists on Moodle => deleted
