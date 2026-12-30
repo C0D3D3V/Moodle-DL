@@ -41,12 +41,13 @@ Press **Continue**, or choose another one with **Other folder...**. Below the pa
 
 From then on this folder opens at every start. If you double click once more while Moodle-DL is open, you see the open window again.
 
-### A second account, or another folder
+### A second Moodle or account, or another folder
 
-Each folder has its own login, courses and files, so a second account needs a second folder. Press **Switch folder...**, in the settings under **Folders** or at the end of
+Each folder has its own login, courses and files. So a second Moodle, for example of another university, or a second account needs a second folder. Press **Switch folder...**, in the settings under **Folders** or at the end of
 the login page. The files in the first folder stay where they are. You can switch back at any time: the page lists the folders you have used.
 
-If you start with `--path`, or with `moodle-dl --gui` in a terminal, that folder counts. Then the program does not ask, and there is no **Switch folder...**.
+If you start with `--path`, or with `moodle-dl --gui` in a terminal, that folder counts. Then the program does not ask, and there is no **Switch folder...**. Started like this with
+two folders, two windows can be open at the same time.
 
 ### Your folder is not there
 
@@ -70,7 +71,7 @@ have moved such a folder, choose its new place in the settings under **Folders**
 
 ## Log in
 
-<img src="https://github.com/user-attachments/assets/5a6d9f21-70f1-47d9-8418-7b13413060c9" width="800" alt="The login page. On the left it says what comes next: log in once, choose your courses, download. On the right stand the name and host of the Moodle, buttons or fields to log in, and below them Other ways to log in.">
+<img src="https://github.com/user-attachments/assets/cc331126-3b87-417a-8457-7a23bf74b5aa" width="800" alt="The login page. On the left it says what comes next: log in once, choose your courses, download. On the right stand the name and host of the Moodle, buttons or fields to log in, and below them Other ways to log in.">
 
 First enter the **Address of your Moodle** and press **Continue**. Moodle-DL then shows the name and host of your Moodle: check them. Below them are the ways to
 log in that your Moodle offers. Take what you also do in the browser. If your way is not there, open **Other ways to log in**.
@@ -107,7 +108,7 @@ This window has its own **Save**.
 
 The second tab of the page **Courses** is **What to download**. It applies to all your courses.
 
-<img src="https://github.com/user-attachments/assets/93c3b42e-fb39-405d-8746-71b2ae308360" width="800" alt="The tab What to download. Under Course material and Activities, each option has a check box and a short explanation. Descriptions, Linked files, Calendars and Forums are ticked.">
+<img src="https://github.com/user-attachments/assets/f7ad1fc0-f482-43f1-a240-04a0379f7d8e" width="800" alt="The tab What to download. Under Course material and Activities, each option has a check box and a short explanation. Descriptions, Linked files, Calendars and Forums are ticked.">
 
 The files, folders and text pages that your teachers put into a course are always downloaded. Here you choose what you want in addition. At the beginning nothing is ticked.
 **Descriptions** and **Forums** are a good start. **Linked files** can be large, because videos on other websites belong to it too
@@ -118,7 +119,7 @@ The files, folders and text pages that your teachers put into a course are alway
 Moodle keeps a log of who opened what. Teachers can read it. Moodle-DL downloads almost everything without a trace in this log. For some things that is not
 possible. They stand in the coloured box with an eye, further down on the same tab.
 
-<img src="https://github.com/user-attachments/assets/86b96925-82d9-4941-862b-e8b4d5cc6f2e" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages not reached yet, and videos of external tools.">
+<img src="https://github.com/user-attachments/assets/b62ed82a-42de-4426-8570-58d64d4d6053" width="800" alt="A coloured box with an eye and the title: Teachers see a view, and the activity may count as completed. It has the options Submissions, Lessons and Also pages not reached yet, and videos of external tools.">
 
 An **i** in a circle behind an option opens a longer explanation below it. Press it once more to close it.
 
@@ -174,7 +175,7 @@ one at any time. If there is nothing new, you read **No new files**.
 
 If files could not be downloaded, a window lists them with the reason. After that they stand at the top of the list.
 
-<img src="https://github.com/user-attachments/assets/bfa75c6b-beed-418f-be87-8bc1a67fbd6f" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
+<img src="https://github.com/user-attachments/assets/6dd2c1d4-53a3-493b-b12d-2d0556512371" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
 
 Press **Scan again** and start the download once more. Often the connection was only lost for a moment. If the same file fails again and again, open it in the browser. If that does not
 work either, tell your teacher. Hold the mouse over the word **Failed** to read the reason again.
@@ -219,7 +220,7 @@ You can also leave out whole groups of files: [a section of a course](#options-o
 If you delete or move a downloaded file on your computer, Moodle-DL does not bring it back, unless it changes on Moodle. **Missing files** shows these files.
 It does not list files of courses, sections and options that you did not tick, nor file types and sizes that you left out, because a scan does not bring them back.
 
-<img src="https://github.com/user-attachments/assets/0b97a6d5-2245-4f54-86b2-0c42be914fc2" width="720" alt="The window Missing files: two files that are no longer in the folder, sorted by course. One is ticked. The button says Download again (1).">
+<img src="https://github.com/user-attachments/assets/c06968ad-5082-4289-b587-9f323251e566" width="720" alt="The window Missing files: two files that are no longer in the folder, sorted by course. One is ticked. The button says Download again (1).">
 
 Here a tick means that you want the file. Tick what you want back and press **Download again**. The next scan finds these files, and you download them as usual.
 
@@ -235,7 +236,7 @@ Tick the ones you do not need any more and press **Delete**. Moodle-DL asks once
 
 ## Settings
 
-<img src="https://github.com/user-attachments/assets/ba530dcf-6e8d-4376-8100-42e5e0d1c76d" width="800" alt="The page Settings with the language of the program, the folders for downloads and for the database, and the file filters. At the bottom right is the button Save settings.">
+<img src="https://github.com/user-attachments/assets/b7dd4066-0842-4377-825c-16ac16a4f08c" width="800" alt="The page Settings with the language of the program, the folders for downloads and for the database, and the file filters. At the bottom right is the button Save settings.">
 
 Most students need only the first three groups.
 

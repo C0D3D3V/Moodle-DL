@@ -102,7 +102,11 @@ def sentry_events(httpserver):
 
 
 def connect_to(httpserver):
-    options = {'sentry_dsn': httpserver.url_for('/1').replace('http://', 'http://publickey@')}
+    connect_with(httpserver.url_for('/1').replace('http://', 'http://publickey@'))
+
+
+def connect_with(dsn):
+    options = {'sentry_dsn': dsn}
     config = SimpleNamespace(get_property=options.get, get_property_or=options.get)
     assert connect_sentry(config)
 
@@ -137,19 +141,19 @@ def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(ht
     assert 'registered-secret' not in json.dumps(event)
 
 
-def test_sentry_adds_nothing_to_requests_and_to_child_processes(httpserver, sentry_events):
-    connect_to(httpserver)
+@pytest.mark.usefixtures('sentry_events')
+def test_sentry_adds_nothing_to_requests_and_to_child_processes(httpserver):
+    # Another host than that of the website, because requests to Sentry itself get no headers
+    connect_with('http://publickey@sentry.invalid/1')
+    httpserver.expect_request('/').respond_with_data('')
 
     async def fetch(url):
         async with aiohttp.ClientSession() as session, session.get(url) as response:
             await response.read()
 
-    # Another host than that of Sentry, whose own requests get no headers
-    with HTTPServer(host='localhost') as website:
-        website.expect_request('/').respond_with_data('')
-        asyncio.run(fetch(website.url_for('/')))
-        requests.get(website.url_for('/'), timeout=60)
-        headers_of_requests = [{name.lower() for name in request.headers.keys()} for request, _ in website.log]
+    asyncio.run(fetch(httpserver.url_for('/')))
+    requests.get(httpserver.url_for('/'), timeout=60)
+    headers_of_requests = [{name.lower() for name in request.headers.keys()} for request, _ in httpserver.log]
     environment = subprocess.run(
         [sys.executable, '-c', 'import os; print(*os.environ)'], capture_output=True, text=True, timeout=60, check=True
     ).stdout
