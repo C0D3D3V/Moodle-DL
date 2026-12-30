@@ -727,12 +727,40 @@
         <translation>Erneut scannen</translation>
     </message>
     <message>
+        <source>Stop scan</source>
+        <translation>Scan abbrechen</translation>
+    </message>
+    <message>
         <source>Stop waiting</source>
         <translation>Nicht mehr warten</translation>
     </message>
     <message>
         <source>Moodle-DL has also run somewhere else in the meantime, so your list was no longer right. Your download has not started yet.</source>
         <translation>Moodle-DL ist inzwischen auch woanders gelaufen, deshalb stimmte deine Liste nicht mehr. Dein Download hat noch nicht begonnen.</translation>
+    </message>
+    <message>
+        <source>You stopped the full scan</source>
+        <translation>Du hast den vollständigen Scan abgebrochen</translation>
+    </message>
+    <message>
+        <source>Nothing was downloaded. &quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; starts the full one from the beginning.</source>
+        <translation>Es wurde nichts heruntergeladen. &quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; beginnt den vollständigen von vorn.</translation>
+    </message>
+    <message>
+        <source>You stopped the scan</source>
+        <translation>Du hast den Scan abgebrochen</translation>
+    </message>
+    <message>
+        <source>Nothing was downloaded. The next scan starts from the beginning.</source>
+        <translation>Es wurde nichts heruntergeladen. Der nächste Scan beginnt von vorn.</translation>
+    </message>
+    <message>
+        <source>No list yet</source>
+        <translation>Noch keine Liste</translation>
+    </message>
+    <message>
+        <source>It appears when a scan has finished.</source>
+        <translation>Sie erscheint, wenn ein Scan fertig ist.</translation>
     </message>
     <message>
         <source>The scan starts by itself as soon as it has finished there. Does it take long? Then look for a second window of Moodle-DL or an open terminal, and end it there.</source>

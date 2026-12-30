@@ -217,7 +217,8 @@ class MoodleService:
             )
             if self.opts.full_sync:
                 log_extent_of_full_sync(mods)
-            fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
+            async with remembered_answers.finishing_sent_requests():
+                fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
             if request_helper.has_doubt_about_token:
                 # Otherwise the files behind the refused calls would count as deleted.
                 self.check_that_login_is_valid()

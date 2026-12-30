@@ -158,7 +158,7 @@ class _RunWorker(AsyncWorker):
         self._was_left = False
 
     def leave(self) -> None:
-        "The window closes or the user logs out. The next run sends the notifications."
+        "The window closes, or the user logs out or stops the scan. The next run sends the notifications."
         self._was_left = True
         self.control.request_stop()
 
@@ -186,8 +186,6 @@ class FetchWorker(_RunWorker):
     """
 
     fetch_finished = Signal(list, object)  # emits (changed_courses, plan)
-    # After request_stop(). Nothing is lost, and the next scan goes on with what this one has remembered.
-    scan_stopped = Signal()
     # Another run works with the folder, so nothing was done. Emits the RunLockedError.
     folder_is_busy = Signal(object)
     # The paths in the database lead to the new place now. The scan goes on.
@@ -223,7 +221,6 @@ class FetchWorker(_RunWorker):
             self.folder_is_busy.emit(e)
         except RunStoppedError:
             logging.debug('The scan was stopped')
-            self.scan_stopped.emit()
         except ExpiredLoginError as e:
             logging.error('%s', describe_error(e))
             self.login_expired.emit()
@@ -257,10 +254,6 @@ class FetchWorker(_RunWorker):
             raise RunStoppedError
         self.move_is_unclear.emit(move)
         return False
-
-    def request_stop(self) -> None:
-        "Then scan_stopped arrives at the next safe point, or fetch_finished if the scan has just ended."
-        self.control.request_stop()
 
 
 class DownloadWorker(_RunWorker):

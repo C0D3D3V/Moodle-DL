@@ -99,6 +99,21 @@ def test_errors_fit_into_every_page(small_german_window, qtbot, failing_write):
     assert {name: found for name, found in problems.items() if found} == {}
 
 
+def test_a_full_scan_and_its_stop_fit_into_the_page(small_german_window, qtbot):
+    window = small_german_window
+    page = window.download_page
+
+    page._scan_for_the_user(is_full=True)
+    while_scanning = problems_after(window, qtbot, 'full-scan')
+    page._show_waiting_for_the_last_run()
+    while_waiting = problems_after(window, qtbot, 'waiting-for-the-last-run')
+    page._workers.leave()
+    page._end_scan()
+    after_the_stop = problems_after(window, qtbot, 'stopped-full-scan')
+
+    assert (while_scanning, while_waiting, after_the_stop) == ([], [], [])
+
+
 def test_saving_fits_into_the_page(small_german_window, qtbot):
     window = small_german_window
 

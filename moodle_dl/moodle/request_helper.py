@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import urllib
+from collections.abc import Callable
 from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from time import sleep
@@ -183,11 +184,16 @@ class RequestHelper:
         return answer
 
     async def async_post_with_server_time(
-        self, function: str, data: dict[str, str] = None, timeout: int = CALL_TIMEOUT_SECONDS
+        self,
+        function: str,
+        data: dict[str, str] = None,
+        timeout: int = CALL_TIMEOUT_SECONDS,
+        on_start: Callable[[], None] = lambda: None,
     ) -> tuple[dict, int | None]:
         """
         Like async_post(), and also returns when the server answered (Unix seconds of its own clock), None if the
         server does not say it.
+        @param on_start: Is called when the request is sent. Before that, it can wait for other requests.
         """
 
         if self.token is None:
@@ -199,6 +205,7 @@ class RequestHelper:
 
         error_ctr = 0
         async with self.connections.open_session() as session, self.connections.request_slots:
+            on_start()
             while error_ctr < self.MAX_RETRIES:
                 try:
                     async with session.request(

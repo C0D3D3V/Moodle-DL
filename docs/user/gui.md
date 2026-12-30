@@ -133,7 +133,8 @@ Nothing is submitted, answered or changed. All these options are off until you t
 
 ## Scan and download
 
-Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a scan. It downloads nothing yet.
+Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a scan. It downloads nothing yet. **Stop scan** ends it at once. Nothing is lost, and
+**Scan again** starts from the beginning.
 
 <img src="https://github.com/user-attachments/assets/67099162-8572-42fd-bc65-cb312390c41a" width="800" alt="The page Download after a scan. At the top: 8 files to download, 64.4 MB in 5 courses, 1 more file is always skipped, with the buttons Scan again and Start download. Below is a list of files with a check box, the course, the size and the state.">
 
@@ -308,7 +309,6 @@ window, the page names on the left become icons. Hold the mouse over an icon to 
 
 ## What is not there
 
-- **A scan can not be stopped.** Wait until it is done, or close the program.
 - **You can not open files from the program.** Open them in your folder. Every course has a folder of its own.
 - **What to download is the same for all courses.** For a single course you can only leave out sections or the whole course.
 - **It does not run by itself.** You start it, or you set up [runs in the background](periodic-runs.md). They use the same settings and the same files.

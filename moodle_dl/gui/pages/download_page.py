@@ -3,9 +3,9 @@ import sqlite3
 from dataclasses import replace
 from enum import Enum, auto
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QElapsedTimer, Qt, QTimer
 from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from moodle_dl.bundled_tools import is_ffmpeg_missing
 from moodle_dl.config import ConfigHelper
@@ -52,6 +52,8 @@ class Phase(Enum):
     IDLE = auto()
     WAITING_FOR_THE_LAST_RUN = auto()
     SCANNING = auto()
+    # The user stopped the scan, so only he starts the next one, unless he saves something.
+    STOPPED = auto()
     WAITING_TO_SCAN = auto()
     PREVIEW = auto()
     # The list is still the preview.
@@ -99,6 +101,7 @@ class DownloadPage(QWidget):
         # Its actions belong to the preview, so nothing starts by itself below it.
         self._is_menu_open = False
         self._plan = None
+        self._time_since_scan_start = QElapsedTimer()
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(500)
         self._poll_timer.timeout.connect(self._poll_status)
@@ -129,6 +132,8 @@ class DownloadPage(QWidget):
         self.progress_bar = self.panel.progress_bar
         self.cancel_btn = button('cancel_download', self.tr('Cancel all'), 'x')
         self.cancel_btn.clicked.connect(self._on_cancel_all)
+        self.stop_scan_btn = button('stop_scan', self.tr('Stop scan'), 'x')
+        self.stop_scan_btn.clicked.connect(self._on_stop_scan)
         self.scan_btn = button('scan', self.tr('Scan Moodle'), 'search')
         self.scan_btn.clicked.connect(lambda: self._scan_for_the_user(is_full=False))
         self.start_btn = button('start_download', self.tr('Start download'), 'download', 'primary')
@@ -137,7 +142,14 @@ class DownloadPage(QWidget):
         self.stop_waiting_btn.clicked.connect(self._on_stop_waiting)
         self.go_on_btn = go_on_anyway_button()
         self.go_on_btn.clicked.connect(self._on_go_on_anyway)
-        self._run_buttons = (self.cancel_btn, self.go_on_btn, self.stop_waiting_btn, self.scan_btn, self.start_btn)
+        self._run_buttons = (
+            self.cancel_btn,
+            self.stop_scan_btn,
+            self.go_on_btn,
+            self.stop_waiting_btn,
+            self.scan_btn,
+            self.start_btn,
+        )
         for run_button in self._run_buttons:
             self.panel.add_button(run_button)
         layout.addWidget(self.panel)
@@ -215,8 +227,9 @@ class DownloadPage(QWidget):
         ]
         self.shortcuts.setText(', '.join(shortcuts))
         if had_focus:
-            # Without a button the panel keeps the focus, so that the keyboard goes on from here.
-            (buttons[-1] if buttons else self.panel).setFocus()
+            # Without a next step the panel keeps the focus, so that the keyboard goes on from here.
+            is_next_step = buttons and buttons[-1] is not self.stop_scan_btn
+            (buttons[-1] if is_next_step else self.panel).setFocus()
 
     def _offer_scan(self, is_first: bool, is_next_step: bool) -> None:
         self.scan_btn.setText(self.tr('Scan Moodle') if is_first else self.tr('Scan again'))
@@ -266,7 +279,7 @@ class DownloadPage(QWidget):
         self._show_list(False)
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(not prefers_reduced_motion())
-        self._show_buttons()
+        self._show_buttons(self.stop_scan_btn)
         self._report_state(details if self._is_list_replaced else '')
 
     def _show_waiting_for_the_last_run(self) -> None:
@@ -281,8 +294,28 @@ class DownloadPage(QWidget):
         )
         self._show_list(False)
         self.progress_bar.hide()
-        self._show_buttons()
+        self._show_buttons(self.stop_waiting_btn)
         self._report_state()
+
+    def _show_stopped_scan(self) -> None:
+        if self._is_full_scan:
+            headline = self.tr('You stopped the full scan')
+            details = self.tr(
+                'Nothing was downloaded. "Scan again" starts a normal scan, "Full scan..." starts the full one from the'
+                ' beginning.'
+            )
+        else:
+            headline = self.tr('You stopped the scan')
+            details = self.tr('Nothing was downloaded. The next scan starts from the beginning.')
+        self.panel.show_state('x', 'muted', headline, details)
+        self.empty_state.show_reason(
+            'search', 'accent', self.tr('No list yet'), self.tr('It appears when a scan has finished.')
+        )
+        self._show_list(False)
+        self.progress_bar.hide()
+        self._offer_scan(is_first=False, is_next_step=True)
+        self._show_buttons(self.scan_btn)
+        self._report_state(details)
 
     def _show_waiting(self, doubt: str, can_go_on: bool) -> None:
         "`doubt` is what to know if the other run perhaps does not work any more, or empty."
@@ -471,7 +504,7 @@ class DownloadPage(QWidget):
             self.scan_if_outdated()
 
     def scan_if_outdated(self) -> None:
-        if self._is_outdated and self._phase in (Phase.PREVIEW, Phase.DONE):
+        if self._is_outdated and self._phase in (Phase.PREVIEW, Phase.STOPPED, Phase.DONE):
             self._scan_for_the_user(self._is_full_scan)
 
     def scan_after_login(self) -> None:
@@ -520,9 +553,10 @@ class DownloadPage(QWidget):
         self._has_skipped_files = False
         self._preview_model.set_data([], [])
         self._task_model.set_tasks([])
+        self._time_since_scan_start.start()
         if self._workers.is_running:
             # A result that still arrives would end the wait, and no scan would follow.
-            self._workers.drop()
+            self._drop_scan()
             self._phase = Phase.WAITING_FOR_THE_LAST_RUN
             self._show_waiting_for_the_last_run()
             return
@@ -551,6 +585,27 @@ class DownloadPage(QWidget):
                 'error_occurred': self._on_fetch_error,
             },
         )
+
+    def _drop_scan(self) -> None:
+        "The paths in the database can already lead to the new folder, and the next scan would not notice that."
+        self._workers.drop(still_heard=('moved_folder_followed',))
+
+    def _is_second_click(self) -> bool:
+        "Of a double click that started the scan: a button that stops it now stands in the same place."
+        return not self._time_since_scan_start.hasExpired(QApplication.doubleClickInterval())
+
+    def _on_stop_scan(self) -> None:
+        "The page does not wait for the end of the worker, because a Moodle that does not answer can hold it up."
+        if self._phase == Phase.SCANNING and not self._is_second_click():
+            self._workers.leave()
+            self._end_scan()
+
+    def _end_scan(self) -> None:
+        self._drop_scan()
+        self.unsetCursor()
+        self._phase = Phase.STOPPED
+        self._show_stopped_scan()
+        self._is_full_scan = False
 
     def _load_config(self) -> bool:
         "@return: Whether another program or somebody by hand has changed it"
@@ -692,6 +747,11 @@ class DownloadPage(QWidget):
         if self._phase == Phase.WAITING_TO_DOWNLOAD:
             self._end_waiting(Phase.PREVIEW)
             self._show_preview()
+        elif self._is_second_click():
+            return
+        elif self._phase == Phase.WAITING_FOR_THE_LAST_RUN:
+            self._end_scan()
+            return
         else:
             self._end_waiting(Phase.IDLE)
             self._is_full_scan = False

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from PySide6.QtCore import QObject, Qt, Signal
 
@@ -43,10 +43,9 @@ class WorkerSlot(QObject):
         for worker in self._running:
             worker.leave()
 
-    def drop(self) -> None:
-        "The worker goes on, but nobody waits for its result."
-        self._current = None
-        self._handlers = {}
+    def drop(self, still_heard: Collection[str] = ()) -> None:
+        "The worker goes on, but nobody waits for its result. `still_heard` has the names of signals that count anyway."
+        self._handlers = {name: handler for name, handler in self._handlers.items() if name in still_heard}
 
     def cancel(self) -> None:
         for worker in self._running:
@@ -63,7 +62,8 @@ class WorkerSlot(QObject):
         if worker is None or worker is not self._current:
             return
         signal_name = worker.metaObject().method(self.senderSignalIndex()).name().data().decode()
-        self._handlers[signal_name](*results)
+        if signal_name in self._handlers:
+            self._handlers[signal_name](*results)
 
     def _end(self) -> None:
         self._running.discard(self.sender())

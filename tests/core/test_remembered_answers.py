@@ -8,6 +8,9 @@ import time
 import pytest
 
 from moodle_dl.answer_store import AnswerStore
+from moodle_dl.core.run_control import RunControl, RunStoppedError
+from moodle_dl.core.session import Session
+from moodle_dl.core.sync import plan_sync
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper
@@ -1171,3 +1174,35 @@ def test_remembered_answers_do_not_hold_the_token(config_and_opts, site):
     assert any('x.png' in answer for answer, _ in answers)
     assert TOKEN not in str(answers)
     assert changed_files(changes) == []
+
+
+def test_a_stop_lets_the_running_requests_finish_and_no_activity_is_asked_twice(config_and_opts, site):
+    config, opts = config_and_opts
+    opts.max_parallel_api_calls = 1
+    more_ids = range(10, 20)
+    for number in more_ids:
+        assignment = {'id': number, 'cmid': 500 + number, 'name': f'Report {number}', 'intro': ''}
+        site.ws['mod_assign_get_assignments']['courses'][0]['assignments'].append(assignment)
+        site.course_contents[101][0]['modules'].append(
+            {'id': 500 + number, 'name': assignment['name'], 'modname': 'assign'}
+        )
+    status = site.ws[SUBMISSION_STATUS]
+    control = RunControl()
+
+    def stop_before_the_answer(_form):
+        control.request_stop()
+        return status
+
+    def asked_assignments():
+        return [call['assignid'] for call in site.calls if call['wsfunction'] == SUBMISSION_STATUS]
+
+    site.ws[SUBMISSION_STATUS] = stop_before_the_answer
+    session = Session(opts, config)
+    with pytest.raises(RunStoppedError):
+        asyncio.run(plan_sync(session, control))
+    asked_before_the_stop = asked_assignments()
+    site.ws[SUBMISSION_STATUS] = status
+    asyncio.run(plan_sync(session, RunControl()))
+
+    assert 0 < len(asked_before_the_stop) < len(more_ids)
+    assert sorted(asked_assignments()) == sorted(['3', *map(str, more_ids)])
