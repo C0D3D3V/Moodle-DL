@@ -111,6 +111,8 @@ def connect_sentry(config: ConfigHelper) -> bool:
                 integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
                 # The command line can contain a password or a token.
                 disabled_integrations=[ArgvIntegration()],
+                # By default, Sentry adds headers of its own to every request, also to Moodle and to linked websites.
+                trace_propagation_targets=[],
                 # An event also carries the URLs of earlier requests, and they contain the token.
                 before_send=lambda event, _hint: censor_nested(event, shorten_addresses),
             )

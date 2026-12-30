@@ -97,7 +97,8 @@ def sentry_events(httpserver):
         return [entry for entry in map(json.loads, lines) if 'event_id' in entry and 'platform' in entry]
 
     yield received_events
-    sentry_sdk.init()
+    sentry_sdk.get_client().close()
+    sentry_sdk.get_global_scope().set_client(None)
 
 
 def connect_to(httpserver):
@@ -134,6 +135,30 @@ def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(ht
     assert event['logentry']['formatted'] == 'Download failed with [censored]'
     assert 'Request with [censored]' in [crumb.get('message') for crumb in event['breadcrumbs']['values']]
     assert 'registered-secret' not in json.dumps(event)
+
+
+def test_sentry_adds_nothing_to_requests_and_to_child_processes(httpserver, sentry_events):
+    connect_to(httpserver)
+
+    async def fetch(url):
+        async with aiohttp.ClientSession() as session, session.get(url) as response:
+            await response.read()
+
+    # Another host than that of Sentry, whose own requests get no headers
+    with HTTPServer(host='localhost') as website:
+        website.expect_request('/').respond_with_data('')
+        asyncio.run(fetch(website.url_for('/')))
+        requests.get(website.url_for('/'), timeout=60)
+        headers_of_requests = [{name.lower() for name in request.headers.keys()} for request, _ in website.log]
+    environment = subprocess.run(
+        [sys.executable, '-c', 'import os; print(*os.environ)'], capture_output=True, text=True, timeout=60, check=True
+    ).stdout
+
+    assert len(headers_of_requests) == 2
+    for names in headers_of_requests:
+        assert names.isdisjoint({'sentry-trace', 'baggage', 'traceparent'})
+    assert 'SENTRY_TRACE' not in environment
+    assert 'BAGGAGE' not in environment
 
 
 def add_link(site, url, name='Recording'):
