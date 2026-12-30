@@ -23,17 +23,32 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.session import Session
 from moodle_dl.path_identity import is_same_file, is_same_folder
 from moodle_dl.utils import PathTools as PT
+
+if TYPE_CHECKING:
+    # session.py imports this module.
+    from moodle_dl.core.session import Session
 
 DATABASE_NAME = 'moodle_state.db'
 _WINDOWS_PATH = re.compile(r'[A-Za-z]:[\\/]|\\\\')
 # Each file lies at least in the folder of its course. A name alone could be any file.
 _MIN_COMMON_PARTS = 2
+
+
+class UnreadableDatabaseError(sqlite3.Error):
+    "config.json names another folder, and only the database in this one could tell whether this one is a copy."
+
+    def __init__(self, folder: Path, error: sqlite3.Error):
+        super().__init__(
+            f'The database in {folder} can not be read: {error}. Your settings also name another folder, and without'
+            ' the database it is not clear which files belong to this one. Nothing was changed. If another program uses'
+            ' this folder, close it and try again. If this folder is a copy, copy the first folder once more.'
+        )
+        self.folder = folder
 
 
 class MoveKind(Enum):
@@ -89,10 +104,11 @@ class _SavedFile:
     is_current: bool
 
 
-def find_move(session: Session) -> Move | None:
+def find_move(session: 'Session') -> Move | None:
     """
     @return: None if there is nothing to correct
-    @raise sqlite3.Error: The database can not be read
+    @raise UnreadableDatabaseError: Nothing may use the folders of config.json
+    @raise sqlite3.Error: The database can not be read, and the settings name no old folder
     """
     config = session.config
     return find_move_of(
@@ -110,7 +126,8 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
     """
     folder = Path(os.path.abspath(folder))
     misc_folder, old_folder = _find_misc_files_folder(folder, misc_files_path, is_read_only)
-    files = _load_saved_files(misc_folder / DATABASE_NAME, is_read_only)
+    load_files = _load_saved_files if old_folder is None else _load_deciding_files
+    files = load_files(misc_folder / DATABASE_NAME, is_read_only)
     downloads = Path(os.path.abspath(_find_download_folder(folder, download_path, old_folder)))
 
     # Of the files here that have an entry
@@ -201,7 +218,7 @@ def _find_whole_folder(old: PurePath, new: Path, folder: Path) -> PurePath:
     return old.parents[len(below) - 1] if below and old.parts[-len(below) :] == below else old
 
 
-def follow(session: Session, move: Move) -> None:
+def follow(session: 'Session', move: Move) -> None:
     """
     Changes only paths in config.json and in the database, and no other file. After a crash in between, find_move()
     finds the rest again.
@@ -237,13 +254,13 @@ def save_places(config: ConfigHelper, folder: Path, misc_files_path: str, downlo
             config.remove_property(key)
 
 
-def find_misc_files_folder(session: Session) -> Path:
+def find_misc_files_folder(session: 'Session') -> Path:
     "Where the database and the lock of the run are, also as long as config.json names the old place"
     setting = session.config.get_property_or('misc_files_path')
     try:
         return _find_misc_files_folder(Path(session.opts.path), setting)[0]
-    except sqlite3.Error:
-        return _place_of_setting(Path(session.opts.path), setting)
+    except UnreadableDatabaseError as error:
+        return error.folder
 
 
 def comparable_path(path: str | PurePath) -> str:
@@ -286,7 +303,7 @@ def _find_misc_files_folder(folder: Path, setting: Any, is_read_only: bool = Fal
             or not os.path.isfile(old_folder / 'config.json')
         ):
             continue
-        if _belongs_to_moved_folder(_load_saved_files(new_place / DATABASE_NAME, is_read_only), old_folder, folder):
+        if _belongs_to_moved_folder(_load_deciding_files(new_place / DATABASE_NAME, is_read_only), old_folder, folder):
             return new_place, old_folder
     return place, None
 
@@ -351,6 +368,13 @@ def _find_free_paths(paths: Mapping[str, Path], taken_paths: Iterable[str]) -> d
         taken_paths.add(comparable_path(free_path))
         free_paths[old_path] = str(free_path)
     return free_paths
+
+
+def _load_deciding_files(database: Path, is_read_only: bool) -> list[_SavedFile]:
+    try:
+        return _load_saved_files(database, is_read_only)
+    except sqlite3.Error as error:
+        raise UnreadableDatabaseError(database.parent, error) from error
 
 
 def _load_saved_files(database: Path, is_read_only: bool) -> list[_SavedFile]:

@@ -12,7 +12,7 @@ from PySide6.QtCore import QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
-from moodle_dl.core.moved_folder import MoveKind, find_move, follow
+from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
@@ -190,6 +190,8 @@ class FetchWorker(AsyncWorker):
     def _is_folder_settled(self, session: Session) -> bool:
         try:
             move = find_move(session)
+        except UnreadableDatabaseError:
+            raise
         except sqlite3.Error as error:
             # The scan reports it.
             logging.debug('The paths in the database were not checked: %s', error)

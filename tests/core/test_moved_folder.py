@@ -17,7 +17,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.core.archive import delete_old_files, forget_files, load_missing_files, load_old_files
 from moodle_dl.core.folder_choice import FolderKind, choose_folder
 from moodle_dl.core.login import check_password, log_out, save_checked_login
-from moodle_dl.core.moved_folder import MoveKind, _address_of, find_move, follow
+from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, _address_of, find_move, follow
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.downloader.local_links import LocalLinks
@@ -659,6 +659,98 @@ def test_login_of_a_copy_leaves_the_first_folder_alone(archive, tmp_path, change
     assert open_session(copy).config.get_property_or('token') != 'old'
     cookies = copy / 'Cookies.txt'
     assert not cookies.exists() or 'MoodleSession' not in cookies.read_text(encoding='utf-8')
+
+
+def copy_with_a_damaged_database(archive: Path, copy: Path) -> Path:
+    "Its settings still name the first folder."
+    change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    shutil.copytree(archive, copy)
+    (copy / 'moodle_state.db').write_bytes(b'no database' * 1000)
+    return copy
+
+
+def test_run_in_a_copy_with_a_damaged_database_leaves_the_first_folder_alone(
+    archive, tmp_path, fake_moodle, contents, messenger
+):
+    change_config(archive, ntfy={'topic': 'x', 'server': messenger.url, 'send_error_msg': True})
+    copy = copy_with_a_damaged_database(archive, tmp_path / 'copy')
+    set_course(fake_moodle, {**contents, 'sheet1.pdf': b'a newer version', 'sheet5.pdf': b'new'})
+    before = content_of(archive)
+
+    result = run_cli('--path', str(copy))
+
+    assert content_of(archive) == before
+    assert result.returncode == 1
+    assert f'The database in {copy} can not be read' in result.stdout + result.stderr
+    assert 'can not be read' in str(messenger.received)
+
+
+def test_logout_in_a_copy_with_a_damaged_database_leaves_the_first_folder_alone(archive, tmp_path):
+    domain = json.loads((archive / 'config.json').read_text(encoding='utf-8'))['moodle_domain'].split(':')[0]
+    line = f'{domain}\tFALSE\t/\tFALSE\t4102444800\tMoodleSession\tabc\n'
+    (archive / 'Cookies.txt').write_text(line, encoding='utf-8')
+    copy = copy_with_a_damaged_database(archive, tmp_path / 'copy')
+    before = content_of(archive)
+
+    assert log_out(open_session(copy))
+
+    assert content_of(archive) == before
+    assert 'MoodleSession' not in (copy / 'Cookies.txt').read_text(encoding='utf-8')
+
+
+def test_locked_database_of_a_copy_does_not_lead_to_the_first_folder(archive, tmp_path):
+    change_config(archive, misc_files_path=str(archive))
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+
+    with contextlib.closing(sqlite3.connect(copy / 'moodle_state.db')) as other_program:
+        other_program.execute('BEGIN EXCLUSIVE')
+        with pytest.raises(UnreadableDatabaseError):
+            find_move(open_session(copy))
+
+
+@pytest.mark.parametrize('has_whole_paths_in_settings', [False, True])
+def test_damaged_database_of_a_folder_in_its_place_is_reported_by_the_run(archive, has_whole_paths_in_settings):
+    if has_whole_paths_in_settings:
+        change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    (archive / 'moodle_state.db').write_bytes(b'no database' * 1000)
+
+    result = run_cli('--path', str(archive))
+
+    assert result.returncode == 1
+    assert 'Could not create database! Error: file is not a database' in result.stdout + result.stderr
+
+
+def ask_with_a_log(folder: Path) -> None:
+    opts = make_opts(folder)
+    opts.log_responses = True
+    session = Session(opts, ConfigHelper(opts))
+    session.load_config()
+    session = Session(opts, session.config)
+    check_password(session, session.config.get_moodle_URL(), 'student', 'correct horse')
+
+
+def test_log_of_the_answers_in_a_copy_leaves_the_first_folder_alone(archive, tmp_path):
+    change_config(archive, misc_files_path=str(archive))
+    (archive / 'responses.log').write_text('of the first folder', encoding='utf-8')
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    before = content_of(archive)
+
+    ask_with_a_log(copy)
+
+    assert content_of(archive) == before
+    assert 'core_webservice_get_site_info' in (copy / 'responses.log').read_text(encoding='utf-8')
+
+
+def test_log_of_the_answers_stays_in_the_folder_of_the_setting(archive, tmp_path):
+    place = tmp_path / 'database'
+    place.mkdir()
+    (archive / 'moodle_state.db').rename(place / 'moodle_state.db')
+    change_config(archive, misc_files_path=str(place))
+
+    ask_with_a_log(archive)
+
+    assert (place / 'responses.log').is_file()
+    assert not (archive / 'responses.log').exists()
 
 
 # --- Safety ---

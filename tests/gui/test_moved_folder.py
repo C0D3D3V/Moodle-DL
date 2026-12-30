@@ -173,6 +173,71 @@ def test_move_is_still_said_after_a_login_that_had_expired(archive, tmp_path, op
     assert saved_paths(new) == files_in(new)
 
 
+def test_move_is_not_said_again_after_a_new_login(archive, tmp_path, open_window, qtbot):
+    window = open_window(archive.rename(tmp_path / 'new'))
+    page = window.download_page
+    wait_for_the_scan(qtbot, page)
+    before = page.panel.details.text()
+
+    window.login_page.is_login_again = True
+    window._on_login_success()
+    wait_for_the_scan(qtbot, page)
+
+    assert before.endswith(FOLLOWED)
+    assert FOLLOWED not in page.panel.details.text()
+
+
+def test_login_that_ends_below_the_question_does_not_ask_again(archive, tmp_path, open_window, qtbot, answers):
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    pending, questions = answers
+    phases = []
+
+    def log_in_meanwhile() -> str:
+        qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+        window.login_page.is_login_again = True
+        window._on_login_success()
+        phases.append(page._phase)
+        return 'use_files_here'
+
+    pending.append(log_in_meanwhile)
+    window = open_window(copy)
+    page = window.download_page
+    wait_for_the_scan(qtbot, page)
+
+    assert phases == [Phase.IDLE]
+    assert len(questions) == 1
+    assert saved_paths(copy) == files_in(copy)
+
+
+@pytest.mark.parametrize('action', [None, 'act_old_files', 'act_missing_files'])
+def test_copy_with_a_damaged_database_leaves_the_first_folder_alone(archive, tmp_path, open_window, qtbot, action):
+    config = archive / 'config.json'
+    values = json.loads(config.read_text(encoding='utf-8'))
+    values.update(download_path=str(archive), misc_files_path=str(archive))
+    config.write_text(json.dumps(values), encoding='utf-8')
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    (copy / 'moodle_state.db').write_bytes(b'no database' * 1000)
+    before = {path: path.stat().st_mtime_ns for path in archive.rglob('*')}
+    window = open_window(copy)
+    page = window.download_page
+
+    def has_failed() -> bool:
+        return page.panel.headline.text() == 'The scan did not work' and not page._workers.is_running
+
+    qtbot.waitUntil(has_failed, timeout=WAIT_MS)
+    if action:
+        window.act_settings.trigger()
+        getattr(window, action).trigger()
+        assert window.stack.currentIndex() == MainWindow.PAGE_DOWNLOAD
+        qtbot.waitUntil(has_failed, timeout=WAIT_MS)
+
+    assert f'The database in {copy} can not be read' in page.empty_state.text()
+    assert {path: path.stat().st_mtime_ns for path in archive.rglob('*')} == before
+    let_qt_finish()
+    assert cut_off_texts(window) == []
+    shot(window, 'download-copy-with-damaged-database')
+
+
 def test_copy_is_not_scanned_before_the_answer(archive, tmp_path, open_window, qtbot, answers):
     copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
     paths = saved_paths(copy)

@@ -5,7 +5,7 @@ import sqlite3
 import sys
 
 from moodle_dl.cli.prompts import Cutie
-from moodle_dl.core.moved_folder import Move, MoveKind, find_move, follow
+from moodle_dl.core.moved_folder import Move, MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.session import Session
 
 
@@ -17,9 +17,12 @@ def follow_moved_folder(session: Session) -> None:
     """
     Before anything reads the database. The caller holds the lock of the run.
     @raise UnclearFolderError: Nobody can answer, or the user does not want to decide now. Nothing was changed.
+    @raise UnreadableDatabaseError: Nobody knows whose files the run would use. Nothing was changed.
     """
     try:
         move = find_move(session)
+    except UnreadableDatabaseError:
+        raise
     except sqlite3.Error as error:
         # Who needs the database reports it.
         logging.debug('The paths in the database were not checked: %s', error)

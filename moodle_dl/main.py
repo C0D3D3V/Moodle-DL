@@ -29,6 +29,7 @@ from moodle_dl.cli import (
 )
 from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.moved_folder import UnreadableDatabaseError
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
@@ -669,7 +670,7 @@ def _run_program(args, asks_for_folder: bool):
         with run_lock(session):
             try:
                 follow_moved_folder(session)
-            except UnclearFolderError as error:
+            except (UnclearFolderError, UnreadableDatabaseError) as error:
                 report_failed_run(get_all_notify_services(config), error)
                 raise
             choose_task(config, opts)

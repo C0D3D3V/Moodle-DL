@@ -192,6 +192,8 @@ the next start corrects the rest or asks again. The schema stays, so older versi
   of Moodle-DL: the database lies here in the same way as there, and at least one current file that it names is here too. `download_path` follows only if it lies in that folder. If both
   databases are there, this is a copy only if the other folder has a config.json too.
 - Files that are missing here get their path here too, so that no run touches the old folder, also if it was a copy and the drive of the first folder comes back.
+- If config.json names another folder and the database here can not be read (damaged, or locked by another program), nobody knows whether this is a copy. `find_move()` raises `UnreadableDatabaseError`,
+  and the window and the command line stop before they use the other folder. The lock of the run, the cookies and `responses.log` then belong to the folder of this database. If config.json names no other folder, the run itself reports a damaged database.
 - `save_places()` writes both settings. If the downloads are in a folder inside the folder of Moodle-DL, it also saves `misc_files_path`, otherwise nothing would tell the old folder.
 - `delete_old_files()` and `forget_files()` do nothing before the user has answered. After "Not now" with few files, only old files in this folder can be deleted. The window also looks before it opens "Missing files" and "Outdated copies".
 

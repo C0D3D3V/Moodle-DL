@@ -61,6 +61,8 @@ class ConfigHelper:
         self._replaced_values: list | None = None
         self._reported_problems: set[str] = set()
         self.config_path = str(Path(opts.path) / 'config.json')
+        # In a copy, misc_files_path can still name the first folder. None is the place of the setting.
+        self.folder_of_responses_log: str | None = None
 
     def is_present(self) -> bool:
         # Tests if a configuration file exists

@@ -92,6 +92,7 @@ class DownloadPage(QWidget):
         # The answers to a move that is not clear
         self._uses_files_here = False
         self.keeps_old_paths = False
+        self._is_asking_about_move = False
         # Its actions belong to the preview, so nothing starts by itself below it.
         self._is_menu_open = False
         self._plan = None
@@ -472,6 +473,9 @@ class DownloadPage(QWidget):
         The login had expired, and the same user has logged in again. A full scan starts again as one, and files that he
         skipped only this time stay skipped.
         """
+        if self._phase in (Phase.PREVIEW, Phase.DOWNLOADING, Phase.DONE):
+            # The list before has said it.
+            self._has_followed_folder = False
         if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD):
             # It begins with the new login.
             self.expired_login_message.clear()
@@ -500,6 +504,9 @@ class DownloadPage(QWidget):
 
     def _scan(self, is_full: bool) -> None:
         "`is_full` is the full sync of the core, for this one scan."
+        if self._is_asking_about_move:
+            # The answer starts it.
+            return
         self._is_outdated = False
         self.expired_login_message.clear()
         self._is_full_scan = is_full
@@ -580,7 +587,11 @@ class DownloadPage(QWidget):
         self.unsetCursor()
         self._phase = Phase.IDLE
         self._show_idle()
-        answer = ask_about_move(self, move)
+        self._is_asking_about_move = True
+        try:
+            answer = ask_about_move(self, move)
+        finally:
+            self._is_asking_about_move = False
         if answer is MoveAnswer.USE_FILES_HERE:
             self._uses_files_here = True
         elif answer is MoveAnswer.NOT_NOW:
