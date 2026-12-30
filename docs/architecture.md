@@ -20,6 +20,7 @@ moodle_dl/
   logging_setup.py        L0  log handlers, verbosity
   lost_output.py          L0  a program without a console: replaces the missing streams and logs to a file
   packaged_program.py     L0  what is different in a package: included tools, environment of other programs, own path
+  part_for_videos.py      L0  which yt-dlp a package uses: the included one or an installed update
   bundled_tools.py        L0  finds ffmpeg, ffprobe and a JavaScript runtime and gives their places to yt-dlp
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
@@ -92,7 +93,20 @@ package must not reach other programs. For its own programs yt-dlp restores the 
 yt-dlp gets full paths, because Windows starts a bare name from the current folder first, which is usually the folder with the downloads. For the
 other programs that yt-dlp knows, `main()` sets `NoDefaultCurrentDirectoryInExePath` on Windows.
 
-**Without a console.** On Windows such a program has no `sys.stdout` and no `sys.stderr`. `main()` replaces them, and the
+**Updates** (`core/updates.py`, `part_for_videos.py`, `core/trial_of_an_update.py`, `gui/updates.py`). Moodle-DL itself is only looked for on GitHub. A package
+also gets a newer yt-dlp from PyPI:
+
+- The two wheels stay packed in a private folder of the user. `installed.json` names them with their SHA-256 and is replaced last, so a half finished update is
+  never used. An update gets a folder of its own, because another run can still use the one before.
+- Before that, the command line of the package starts itself in a trial (`--try-update-for-videos`): the wheels load, a video of a local server arrives, and
+  **every client** of yt-dlp for web pages is refused a page of Moodle that logs a view, also after a redirect. One client that gets around `page_guard.py`
+  is enough to refuse the update.
+- The start scripts in `packaging/` call `use_part_for_videos()` before anything imports `yt_dlp`. It checks the SHA-256, puts the wheels first in `sys.path` and
+  imports them. Whatever goes wrong there leads to the included yt-dlp, and an update that can not be loaded is forgotten. An update counts only for
+  the version of Moodle-DL that tried it.
+- pip and Docker never look for or use such an update. The command line never looks for one.
+
+**Without a console.** On Windows such a program has no `sys.stdout` and no `sys.stderr`. `main()` and the start scripts replace them, and the
 log goes to `MoodleDL.log` in the chosen folder, or in the log folder of the user if that one can not be written. The
 same happens if the GUI runs from a package without a terminal. If the GUI then can not start, the error is logged first,
 and after that `gui/start_error.py` shows it.

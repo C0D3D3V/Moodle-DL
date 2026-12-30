@@ -167,6 +167,8 @@ If files could not be downloaded, a window lists them with the reason. After tha
 Press **Scan again** and start the download once more. Often the connection was only lost for a moment. If the same file fails again and again, open it in the browser. If that does not
 work either, tell your teacher. Hold the mouse over the word **Failed** to read the reason again.
 
+If a video from another website failed, the page can offer an update that often helps. [More about updates](updates.md).
+
 If the scan itself does not work, check your internet connection. If it keeps happening, log out and log in again.
 
 If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
@@ -230,6 +232,7 @@ Most students need only the first three groups.
   ([more about the folders](download-folder.md)). **Only simple characters in file names** helps if a program or a device can not read umlauts.
 - **File filters:** leave out file types, for example `exe, iso`, or files above a size.
 - **Websites:** for linked files. You can allow only some websites, or forbid some.
+- **Updates:** what is new, and whether Moodle-DL looks for it once a week. [More about updates](updates.md).
 - **Speed:** how much happens at the same time. If your Moodle or your internet connection is slow, smaller numbers can help.
 - **Connection and log:** only for problems. **Detailed log** helps if you want to report an error. Do not tick **Do not check certificates** without a good reason:
   others in your network could then read your data.

@@ -8,6 +8,8 @@ Start with [Install Moodle-DL](install.md): the file for Windows, Mac or Linux, 
 
 The pages below explain single topics and the options in `config.json`. They apply to both ways.
 
+[Updates](updates.md) explains what Moodle-DL looks for by itself, how to get it, and how to switch that off.
+
 ## Configuration
 
 - [Configuration and config.json options](configuration.md)
