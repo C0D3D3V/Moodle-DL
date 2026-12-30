@@ -9,6 +9,8 @@ from collections.abc import Mapping
 
 from moodle_dl.moodle.request_helper import RequestRejectedError
 
+_LARGEST_NUMBER_IN_DATABASE = 2**63 - 1
+
 
 class MalformedAnswerError(RequestRejectedError):
     """A field of an answer has another type than Moodle promises."""
@@ -33,12 +35,23 @@ def get_number(answer: Mapping, key: str) -> int | float | None:
     return _get(answer, key, (int, float), None, is_null_allowed=True)
 
 
+def get_whole_number(answer: Mapping, key: str) -> int:
+    "@return: 0 for everything that is no usable number, because a size or a time can be unknown"
+    try:
+        number = int(answer.get(key))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return number if abs(number) <= _LARGEST_NUMBER_IN_DATABASE else 0
+
+
 def select_files(answer: Mapping, key: str) -> list[dict]:
     "The fields of each file that ResultBuilder needs."
     result = []
     for file in get_objects(answer, key):
         fields = {name: get_text(file, name) for name in ('filename', 'filepath', 'fileurl')}
-        fields.update({name: get_number(file, name) for name in ('filesize', 'timemodified', 'isexternalfile')})
+        fields['isexternalfile'] = get_number(file, 'isexternalfile')
+        for name in ('filesize', 'timemodified'):
+            fields[name] = get_whole_number(file, name) if file.get(name) is not None else None
         result.append({name: value for name, value in fields.items() if value is not None})
     return result
 

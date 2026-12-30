@@ -5,6 +5,7 @@ import mimetypes
 import re
 import urllib.parse as urlparse
 
+from moodle_dl.moodle.answer_fields import get_whole_number
 from moodle_dl.moodle.html_addresses import decode_address, find_addresses
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
@@ -352,8 +353,8 @@ class ResultBuilder:
                 content_filepath=content_filepath,
                 content_filename=content_filename,
                 content_fileurl=content_fileurl,
-                content_filesize=content.get('filesize', 0),
-                content_timemodified=content.get('timemodified', 0),
+                content_filesize=get_whole_number(content, 'filesize'),
+                content_timemodified=get_whole_number(content, 'timemodified'),
                 content_type=content_type,
                 content_isexternalfile=content.get('isexternalfile', False),
                 file_hash=file_hash,

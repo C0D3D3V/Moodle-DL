@@ -333,12 +333,8 @@ class ForumMod(MoodleMod):
         if not all(file.get('filename') and file.get('fileurl') for file in selected_attachments):
             raise MalformedAnswerError('An attachment in the answer of Moodle has no name or no address.')
         # Not true for NaN either
-        if not all(
-            abs(get_number(file, key) or 0) < 2**63
-            for file in [text, *selected_attachments]
-            for key in ('timemodified', 'filesize')
-        ):
-            raise MalformedAnswerError('A time or size in the answer of Moodle is no usable number.')
+        if not abs(get_number(text, 'timemodified') or 0) < 2**63:
+            raise MalformedAnswerError('A time in the answer of Moodle is no usable number.')
         return [text, *({**file, 'type': 'forum_file'} for file in selected_attachments)]
 
     async def load_latest_discussions(self, forum: dict):

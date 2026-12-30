@@ -303,16 +303,10 @@ DAMAGED_ANSWERS = [
     {'posts': [reply(1, urls={'view': ['x']})]},
     *[{'posts': [reply(1, message=value)]} for value in (5, {'x': 1}, ['x'])],
     *[{'posts': [reply(1, timecreated=value)]} for value in ('x', ['x'], float('nan'), float('inf'), 2**70)],
-    *[
-        {'posts': [reply(1, attachments=[{'filename': 'a.pdf', 'url': 'x', key: value}])]}
-        for key in ('filesize', 'timemodified')
-        for value in (float('nan'), 2**70)
-    ],
     {'posts': [reply(1, attachments=5)]},
     {'posts': [reply(1, attachments=[{'filename': 'a.pdf'}])]},
     {'posts': [reply(1, attachments=[{'url': 'x'}])]},
     {'posts': [reply(1, attachments=[{'filename': 5, 'url': 'x'}])]},
-    {'posts': [reply(1, attachments=[{'filename': 'a.pdf', 'url': 'x', 'filesize': 'x'}])]},
 ]
 
 
