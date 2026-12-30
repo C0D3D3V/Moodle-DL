@@ -5,6 +5,7 @@ import re
 import sqlite3
 import time
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -14,11 +15,19 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import section
 
-pytestmark = pytest.mark.skipif(not hasattr(time, 'tzset'), reason='Windows has no time zone per process')
-
 HOUR = 3600
 WINTER = 1704099600  # 2024-01-01 09:00 UTC
 SUMMER = 1718787600  # 2024-06-19 09:00 UTC
+
+
+# Rules instead of names, because a system without time zone files takes each name as UTC.
+RULES = {
+    'UTC': 'UTC0',
+    'Europe/London': 'GMT0BST,M3.5.0/1,M10.5.0',
+    'Europe/Berlin': 'CET-1CEST,M3.5.0,M10.5.0/3',
+    'Asia/Kolkata': 'IST-5:30',
+    'America/New_York': 'EST5EDT,M3.2.0,M11.1.0',
+}
 
 
 def full_sync(config, opts):
@@ -27,10 +36,12 @@ def full_sync(config, opts):
 
 @pytest.fixture
 def use_time_zone(monkeypatch):
+    if not hasattr(time, 'tzset'):
+        pytest.skip('Windows has no time zone per process')
     with monkeypatch.context() as patch:
 
         def use(name):
-            patch.setenv('TZ', name)
+            patch.setenv('TZ', RULES[name])
             time.tzset()
 
         yield use
@@ -121,24 +132,21 @@ def test_another_time_zone_changes_nothing(
     assert database.changes_to_notify() == []
 
 
-def test_dates_in_the_page_have_a_fixed_format(workdir, events, configured, use_time_zone):
-    events.append(event(1))
-    use_time_zone('Europe/Berlin')
+def test_dates_in_the_page_have_a_fixed_format(workdir, events, configured):
+    events.append(event(1, duration=HOUR))
 
     sync(*configured)
 
     (page,) = workdir.rglob('*.html')
-    assert 'Start Time: Mon Jan  1 10:00:00 2024<' in page.read_text('utf-8')
+    dates = re.findall(r'(?:Start|End) Time: ([^<]*)', page.read_text('utf-8'))
+    assert dates == [datetime.fromtimestamp(start).ctime() for start in (WINTER, WINTER + HOUR)]
 
 
-@pytest.mark.parametrize('make_archive', [make_older_archive, make_current_archive])
 @pytest.mark.parametrize('run', [sync, full_sync])
-def test_edited_event_replaces_its_version_from_another_time_zone(
-    workdir, events, configured, use_time_zone, make_archive, run
-):
+def test_edited_event_replaces_its_version_from_another_time_zone(workdir, events, configured, use_time_zone, run):
     events += [event(1), event(2, start=WINTER + HOUR, changed=6), event(3, start=WINTER + 2 * HOUR, changed=7)]
     use_time_zone('Europe/Berlin')
-    make_archive(configured)
+    make_current_archive(configured)
     events[1].update(description='text 2, room 5', timemodified=9)
 
     use_time_zone('UTC')
@@ -169,7 +177,7 @@ def test_new_event_with_the_file_name_of_another_one_arrives(workdir, events, co
 
 
 @pytest.mark.parametrize('has_event_with_its_file_name', [True, False])
-def test_event_that_is_edited_in_the_other_season_replaces_only_its_own_version(
+def test_event_of_an_older_archive_that_is_edited_with_the_change_of_the_time_zone_replaces_nothing(
     workdir, events, configured, use_time_zone, has_event_with_its_file_name
 ):
     events += [event(1, 'Winter'), event(2, start=SUMMER)]
@@ -186,8 +194,84 @@ def test_event_that_is_edited_in_the_other_season_replaces_only_its_own_version(
     assert again == []
     new_text = ['text 3'] if has_event_with_its_file_name else []
     assert saved_texts(workdir) == ['text 1', 'text 2', 'text 2, room 5', *new_text]
-    # Two events can be the edited one, so none replaces the saved one.
-    assert saved_texts(workdir, '*_old*') == ([] if has_event_with_its_file_name else ['text 2'])
+    assert saved_texts(workdir, '*_old*') == []
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+@pytest.mark.parametrize('is_first_exam_deleted', [True, False])
+def test_new_event_replaces_none_of_another_hour_in_an_older_archive_that_stays_in_its_time_zone(
+    workdir, events, configured, run, is_first_exam_deleted
+):
+    timetable = [event(number, 'Lecture', WINTER + number * 2 * HOUR) for number in (1, 2)]
+    for lecture in timetable:
+        lecture['description'] = ''
+    # A normal sync asks only for events that begin after the newest change.
+    newest = event(3, 'Newest', WINTER + 48 * HOUR, changed=WINTER + HOUR)
+    events += [event(4, start=WINTER), *timetable, newest]
+    make_older_archive(configured)
+    if is_first_exam_deleted:
+        del events[0]
+    events.append(event(5, start=WINTER + 2 * HOUR, changed=WINTER + HOUR + 60))
+
+    run(*configured)
+
+    exams = {path.name: path.read_text('utf-8') for path in workdir.rglob('* Exam*.html')}
+    names = [
+        datetime.fromtimestamp(start).strftime('%Y.%m.%d %H_%M Exam.html') for start in (WINTER, WINTER + 2 * HOUR)
+    ]
+    assert sorted(exams) == names
+    assert ['text 4' in exams[names[0]], 'text 5' in exams[names[1]]] == [True, True]
+
+
+@pytest.mark.parametrize('zones', [('Europe/London', 'UTC'), ('UTC', 'Europe/London')])
+def test_time_zones_that_differ_only_in_summer_give_no_second_copy(workdir, events, configured, use_time_zone, zones):
+    events += [event(number, start=WINTER + number * HOUR, changed=number) for number in range(1, 4)]
+    events.append(event(4, start=SUMMER))
+    use_time_zone(zones[0])
+    make_older_archive(configured)
+
+    use_time_zone(zones[1])
+    changes, _ = full_sync(*configured)
+
+    assert changes == []
+
+
+def test_lectures_over_the_end_of_summer_time_give_no_second_copy(workdir, events, configured, use_time_zone):
+    # Every hour, so that two of them have the same local time.
+    events += [event(number, 'Lecture', 1729958400 + number * HOUR) for number in range(1, 24)]
+    for lecture in events:
+        lecture['description'] = 'text'
+    use_time_zone('Europe/Berlin')
+    make_older_archive(configured)
+
+    changes, _ = full_sync(*configured)
+
+    assert changes == []
+
+
+@pytest.mark.parametrize('is_same_second', [True, False])
+def test_events_with_the_same_start_and_name_are_told_apart_by_their_id(workdir, events, configured, is_same_second):
+    events += [event(1), event(2)]
+    sync(*configured)
+    for number, edited in enumerate(events, 1):
+        edited.update(description=f'text {number} new', timemodified=5 + (0 if is_same_second else number))
+    if is_same_second:
+        # The id is all that differs, and the text has the same length.
+        events[:] = [event(3), event(4)]
+
+    changes, _ = full_sync(*configured)
+    again, _ = full_sync(*configured)
+
+    assert again == []
+    assert saved_texts(workdir) == sorted(
+        ['text 1', 'text 2'] + (['text 3', 'text 4'] if is_same_second else ['text 1 new', 'text 2 new'])
+    )
+    if not is_same_second:
+        assert [file.modified for file in changed_files(changes)] == [True, True]
+        for new in workdir.rglob('*.html'):
+            if 'new' in new.read_text('utf-8'):
+                old = new.with_name(f'{new.stem}_old.html').read_text('utf-8')
+                assert re.search(r'text \d', old)[0] in new.read_text('utf-8')
 
 
 def test_event_that_is_edited_while_one_with_its_file_name_is_new_keeps_both(
@@ -208,9 +292,8 @@ def test_event_that_is_edited_while_one_with_its_file_name_is_new_keeps_both(
     assert saved_texts(workdir, '*_old*') == ['text 1']
 
 
-def test_new_event_of_another_hour_from_the_same_second_arrives(workdir, events, configured, use_time_zone):
+def test_new_event_of_another_hour_from_the_same_second_arrives(workdir, events, configured):
     events.append(event(1))
-    use_time_zone('Europe/Berlin')
     make_older_archive(configured)
     events[:] = [event(2, start=WINTER + 2 * HOUR)]
 
@@ -221,9 +304,8 @@ def test_new_event_of_another_hour_from_the_same_second_arrives(workdir, events,
 
 @pytest.mark.parametrize('is_first_deleted', [True, False])
 def test_same_named_events_in_another_language_arrive_once_if_their_number_changes(
-    workdir, events, configured, use_time_zone, is_first_deleted
+    workdir, events, configured, is_first_deleted
 ):
-    use_time_zone('UTC')
     events += [event(number, changed=number) for number in (1, 2, 3)]
     make_older_archive(configured, 'Montag, 1. Januar 2024 10:00:00')
     if is_first_deleted:
@@ -260,10 +342,8 @@ def test_archive_with_a_copy_from_each_time_zone_gets_no_more(workdir, events, c
     assert saved_texts(workdir) == ['text 1', 'text 1', 'text 1, room 5', 'text 2', 'text 2']
 
 
-@pytest.mark.parametrize('second_zone', ['UTC', 'Europe/Berlin'])
-def test_note_of_an_older_version_arrives_once(workdir, events, configured, use_time_zone, second_zone):
+def test_edited_event_replaces_the_note_of_an_older_version(workdir, events, configured):
     events.append(event(2, 'Unchanged'))
-    use_time_zone('Europe/Berlin')
     make_older_archive(configured)
     events.append(event(1))
     (missing_event,) = changed_files(_fetch(configured))
@@ -271,7 +351,6 @@ def test_note_of_an_older_version_arrives_once(workdir, events, configured, use_
     StateRecorder(*configured).store_pending_files([(101, missing_event)])
     events[1].update(description='text 1, room 5', timemodified=9)
 
-    use_time_zone(second_zone)
     sync(*configured)
     again, _ = sync(*configured)
 
