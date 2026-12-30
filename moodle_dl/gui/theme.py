@@ -449,7 +449,8 @@ QWidget#side_navigation QToolButton:focus { border-color: $focus; }
 QWidget#side_navigation QToolButton:disabled { color: $muted; }
 
 QFrame[kind="card"] { background: $surface; border: 1px solid $line; border-radius: 8px; }
-QFrame#run_panel:focus { border: 2px solid $focus; }
+QFrame#run_panel:focus, QFrame#videos_card:focus, QFrame#update_message:focus,
+QFrame#look_message:focus { border: 2px solid $focus; }
 QFrame[kind="row"] { background: transparent; border: none; border-bottom: 1px solid $line; }
 QFrame[kind="separator"] { background: $line; border: none; max-height: 1px; min-height: 1px; }
 QGroupBox { border: none; margin: 0; padding: 0; }

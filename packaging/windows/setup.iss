@@ -52,6 +52,10 @@ Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:Command
 ; Files of the older version that the new one no longer has. Nothing of the user lies in this folder.
 Type: filesandordirs; Name: "{app}\_internal"
 
+[UninstallDelete]
+; The same folder as in moodle_dl/part_for_videos.py. The log beside it stays.
+Type: filesandordirs; Name: "{localappdata}\Moodle-DL\update-for-videos"
+
 [Files]
 Source: "{#ProgramFolder}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

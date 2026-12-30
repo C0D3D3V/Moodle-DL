@@ -6,7 +6,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 docker build --quiet --tag moodle-dl-smoke ${1:+--build-arg "SYSTEM=$1"} - <packaging/linux/smoke.Dockerfile
-test_package='uv run --frozen --python 3.13 --only-group packaging python packaging/smoke_test.py dist/*.AppImage'
+test_package='uv run --frozen --python 3.13 --no-dev --group packaging python packaging/smoke_test.py dist/*.AppImage'
 # A container may not mount the AppImage, so it unpacks itself. All starts share one folder, and
 # NO_CLEANUP says that the end of one must not delete it. The sandbox of the browser needs rights that a container usually lacks.
 docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo:ro" --workdir /repo --env HOME=/tmp \

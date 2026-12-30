@@ -151,6 +151,7 @@ source_modules = [
     "moodle_dl.moodle",
     "moodle_dl.notifications",
     "moodle_dl.packaged_program",
+    "moodle_dl.part_for_videos",
     "moodle_dl.path_identity",
     "moodle_dl.private_file",
     "moodle_dl.run_options",
@@ -191,6 +192,7 @@ layers = [
     moodle :
     notifications :
     packaged_program :
+    part_for_videos :
     path_identity :
     private_file :
     run_options :

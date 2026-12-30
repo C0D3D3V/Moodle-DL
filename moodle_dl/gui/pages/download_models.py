@@ -4,6 +4,7 @@ from enum import Enum, auto
 from PySide6.QtCore import QModelIndex, Qt
 
 from moodle_dl.core.skipping import find_always_skipped_files
+from moodle_dl.failures import DownloadFailureKind, classify_failed_download
 from moodle_dl.gui.widgets.file_table import FileRow, FileTableModel
 from moodle_dl.types import Course, File, TaskState
 
@@ -282,6 +283,14 @@ class TaskTableModel(FileTableModel):
     def has_videos_of_other_websites(self) -> bool:
         "Whether yt-dlp has saved something"
         return any(task.status.yt_dlp_current_file and self.outcome(task) == Outcome.DONE for task in self._tasks)
+
+    def count_failed_videos(self) -> int:
+        "Those that yt-dlp could not download"
+        return sum(
+            self.outcome(task) == Outcome.FAILED
+            and classify_failed_download(task.status.error).kind is DownloadFailureKind.VIDEO
+            for task in self._tasks
+        )
 
     def describe_result(
         self, is_cancelled: bool, is_without_download: bool, can_scan_help: bool = True

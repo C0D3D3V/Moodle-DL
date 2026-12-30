@@ -53,6 +53,7 @@ from moodle_dl.notifications import get_all_notify_services
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.packaged_program import (
     CHECK_BROWSER_OPTION,
+    TRY_UPDATE_OPTION,
     ignore_programs_in_current_folder,
     is_packaged,
     tell_setup_that_moodle_dl_runs,
@@ -110,6 +111,8 @@ def connect_sentry(config: ConfigHelper) -> bool:
                 integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
                 # The command line can contain a password or a token.
                 disabled_integrations=[ArgvIntegration()],
+                # By default, Sentry adds headers of its own to every request, also to Moodle and to linked websites.
+                trace_propagation_targets=[],
                 # An event also carries the URLs of earlier requests, and they contain the token.
                 before_send=lambda event, _hint: censor_nested(event, shorten_addresses),
             )
@@ -588,6 +591,10 @@ def main(args=None, asks_for_folder: bool = False):
         from moodle_dl.gui.browser_check import run_browser_check
 
         run_browser_check(*arguments[arguments.index(CHECK_BROWSER_OPTION) + 1 :][:1])
+    if TRY_UPDATE_OPTION in arguments:
+        from moodle_dl.core.trial_of_an_update import run_trial
+
+        run_trial(arguments[arguments.index(TRY_UPDATE_OPTION) + 1])
     ignore_programs_in_current_folder()
     is_gui = '--gui' in arguments
     try:

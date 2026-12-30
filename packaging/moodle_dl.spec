@@ -76,6 +76,8 @@ analysis = Analysis(
         *collect_data_files('yt_dlp_ejs'),
         # readchar asks for its own version when it is imported.
         *copy_metadata('readchar'),
+        # Tells the version without an import, see moodle_dl/part_for_videos.py.
+        *copy_metadata('yt-dlp'),
     ],
     hiddenimports=[
         *collect_submodules('moodle_dl'),

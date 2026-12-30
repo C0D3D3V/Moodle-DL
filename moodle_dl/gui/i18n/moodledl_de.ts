@@ -1493,6 +1493,14 @@
         <translation>Alte Fassungen von Dateien, die durch neuere ersetzt wurden.</translation>
     </message>
     <message>
+        <source>New update</source>
+        <translation>Neues Update</translation>
+    </message>
+    <message>
+        <source>Opens the updates in the settings.</source>
+        <translation>Öffnet die Updates in den Einstellungen.</translation>
+    </message>
+    <message>
         <source>Log out</source>
         <translation>Abmelden</translation>
     </message>
@@ -1507,6 +1515,30 @@
     <message>
         <source>If you log in, new settings are created. The old file is kept as a copy next to config.json.</source>
         <translation>Wenn du dich anmeldest, werden neue Einstellungen angelegt. Die alte Datei bleibt als Kopie neben config.json.</translation>
+    </message>
+    <message>
+        <source>Restart Moodle-DL?</source>
+        <translation>Moodle-DL neu starten?</translation>
+    </message>
+    <message>
+        <source>Running downloads are cancelled. The next scan finds the missing files again.</source>
+        <translation>Laufende Downloads werden abgebrochen. Der nächste Scan findet die fehlenden Dateien wieder.</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Neu starten</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>Jetzt nicht</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not restart</source>
+        <translation>Moodle-DL konnte nicht neu starten</translation>
+    </message>
+    <message>
+        <source>Close it and open it again. Then it uses the update.</source>
+        <translation>Schließe es und öffne es wieder. Dann benutzt es das Update.</translation>
     </message>
     <message>
         <source>Log out?</source>
@@ -2404,6 +2436,174 @@
     <message>
         <source>Logging in...</source>
         <translation>Anmeldung läuft...</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateButtons</name>
+    <message>
+        <source>Get update</source>
+        <translation>Update holen</translation>
+    </message>
+    <message>
+        <source>Restart Moodle-DL</source>
+        <translation>Moodle-DL neu starten</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Noch einmal versuchen</translation>
+    </message>
+    <message>
+        <source>Get update for videos</source>
+        <translation>Update für Videos holen</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateMessage</name>
+    <message>
+        <source>Websites with videos change often. Then an update for videos often helps.</source>
+        <translation>Webseiten mit Videos ändern sich oft. Dann hilft oft ein Update für Videos.</translation>
+    </message>
+    <message>
+        <source>There is no newer update for videos. So there is another reason. Maybe the video was deleted or needs a login.</source>
+        <translation>Es gibt kein neueres Update für Videos. Es liegt also an etwas anderem. Vielleicht wurde das Video gelöscht oder braucht eine Anmeldung.</translation>
+    </message>
+    <message>
+        <source>Then it looks for new files again and also finds the missing videos.</source>
+        <translation>Dann sucht es wieder nach neuen Dateien und findet auch die fehlenden Videos.</translation>
+    </message>
+    <message>
+        <source>There is no newer update for videos. So there is another reason. Maybe the videos were deleted or need a login.</source>
+        <translation>Es gibt kein neueres Update für Videos. Es liegt also an etwas anderem. Vielleicht wurden die Videos gelöscht oder brauchen eine Anmeldung.</translation>
+    </message>
+    <message>
+        <source>1 video could not be downloaded.</source>
+        <translation>1 Video konnte nicht heruntergeladen werden.</translation>
+    </message>
+    <message>
+        <source>{} videos could not be downloaded.</source>
+        <translation>{} Videos konnten nicht heruntergeladen werden.</translation>
+    </message>
+</context>
+<context>
+    <name>Updates</name>
+    <message>
+        <source>The update for videos is downloaded and tried out. This can take a minute...</source>
+        <translation>Das Update für Videos wird heruntergeladen und ausprobiert. Das kann eine Minute dauern...</translation>
+    </message>
+    <message>
+        <source>The update for videos is there. Moodle-DL uses it after a restart.</source>
+        <translation>Das Update für Videos ist da. Moodle-DL benutzt es nach einem Neustart.</translation>
+    </message>
+    <message>
+        <source>The update could not be downloaded. Check your internet connection and try again. Nothing was changed.</source>
+        <translation>Das Update konnte nicht heruntergeladen werden. Prüfe deine Internetverbindung und versuche es noch einmal. Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>The update did not arrive complete, so Moodle-DL does not use it. Try again later. Nothing was changed.</source>
+        <translation>Das Update ist nicht vollständig angekommen, deshalb benutzt Moodle-DL es nicht. Versuche es später noch einmal. Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>The update could not be saved. Maybe the disk is full, or Moodle-DL may not write to this folder: {}. Nothing was changed.</source>
+        <translation>Das Update konnte nicht gespeichert werden. Vielleicht ist die Festplatte voll, oder Moodle-DL darf nicht in diesen Ordner schreiben: {}. Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>The new update does not work with this Moodle-DL. So Moodle-DL goes on with the part for videos from {}.</source>
+        <translation>Das neue Update funktioniert mit diesem Moodle-DL nicht. Moodle-DL benutzt deshalb weiter den Teil für Videos vom {}.</translation>
+    </message>
+    <message>
+        <source>d MMMM yyyy</source>
+        <translation>d. MMMM yyyy</translation>
+    </message>
+</context>
+<context>
+    <name>UpdatesSection</name>
+    <message>
+        <source>Updates</source>
+        <translation>Updates</translation>
+    </message>
+    <message>
+        <source>Look for updates once a week</source>
+        <translation>Einmal in der Woche nach Updates suchen</translation>
+    </message>
+    <message>
+        <source>Open download page</source>
+        <translation>Download-Seite öffnen</translation>
+    </message>
+    <message>
+        <source>What is new</source>
+        <translation>Was ist neu</translation>
+    </message>
+    <message>
+        <source>Videos</source>
+        <translation>Videos</translation>
+    </message>
+    <message>
+        <source>Moodle-DL uses the free program yt-dlp for videos from other websites, for example YouTube. These websites change often, and then it needs an update. The update comes from pypi.org. Moodle-DL checks that it arrived complete and tries it before it uses it. If it does not work, the old part stays.</source>
+        <translation>Für Videos von anderen Webseiten, zum Beispiel YouTube, benutzt Moodle-DL das freie Programm yt-dlp. Diese Webseiten ändern sich oft, und dann braucht es ein Update. Das Update kommt von pypi.org. Moodle-DL prüft, ob es vollständig angekommen ist, und probiert es aus, bevor es benutzt wird. Wenn es nicht funktioniert, bleibt der alte Teil.</translation>
+    </message>
+    <message>
+        <source>Look for updates now</source>
+        <translation>Jetzt nach Updates suchen</translation>
+    </message>
+    <message>
+        <source>Remind me in 4 weeks</source>
+        <translation>In 4 Wochen erinnern</translation>
+    </message>
+    <message>
+        <source>When you open it, Moodle-DL then asks github.com and pypi.org. They see only your internet address, as every website does, and nothing about your account or your courses. Only what you click is installed.</source>
+        <translation>Beim Öffnen fragt Moodle-DL dann bei github.com und pypi.org nach. Sie sehen nur deine Internetadresse, wie jede Webseite, und nichts über dein Konto oder deine Kurse. Installiert wird nur, was du anklickst.</translation>
+    </message>
+    <message>
+        <source>When you open it, Moodle-DL then asks github.com. It sees only your internet address, as every website does, and nothing about your account or your courses.</source>
+        <translation>Beim Öffnen fragt Moodle-DL dann bei github.com nach. Die Seite sieht nur deine Internetadresse, wie jede Webseite, und nichts über dein Konto oder deine Kurse.</translation>
+    </message>
+    <message>
+        <source>Version {} is there.</source>
+        <translation>Version {} ist da.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL has not looked for updates yet.</source>
+        <translation>Moodle-DL hat noch nicht nach Updates gesucht.</translation>
+    </message>
+    <message>
+        <source>Update Moodle-DL in the same way as you installed it.</source>
+        <translation>Aktualisiere Moodle-DL auf demselben Weg, auf dem du es installiert hast.</translation>
+    </message>
+    <message>
+        <source>Download the file {}, close Moodle-DL and open the file. Your course files, settings and login stay. Windows may warn you again, as it did the first time.</source>
+        <translation>Lade die Datei {} herunter, schließe Moodle-DL und öffne die Datei. Deine Kursdateien, Einstellungen und deine Anmeldung bleiben. Windows warnt dabei vielleicht wieder wie beim ersten Mal.</translation>
+    </message>
+    <message>
+        <source>Download the file {}, close Moodle-DL, open the file and drag Moodle-DL to Applications again. Choose &quot;Replace&quot;. Your course files, settings and login stay. After that you have to allow Moodle-DL once more, as you did the first time.</source>
+        <translation>Lade die Datei {} herunter, schließe Moodle-DL, öffne die Datei und ziehe Moodle-DL noch einmal in &quot;Programme&quot;. Wähle &quot;Ersetzen&quot;. Deine Kursdateien, Einstellungen und deine Anmeldung bleiben. Danach musst du Moodle-DL noch einmal erlauben, wie beim ersten Mal.</translation>
+    </message>
+    <message>
+        <source>Download the file {}, close Moodle-DL and put the new file in the place of the old one. Allow it to run, as you did the first time. Your course files, settings and login stay.</source>
+        <translation>Lade die Datei {} herunter, schließe Moodle-DL und lege die neue Datei an die Stelle der alten. Erlaube ihr wie beim ersten Mal, dass sie ausgeführt wird. Deine Kursdateien, Einstellungen und deine Anmeldung bleiben.</translation>
+    </message>
+    <message>
+        <source>There was no newer update at the last look on {}.</source>
+        <translation>Beim letzten Nachsehen am {} gab es kein neueres Update.</translation>
+    </message>
+    <message>
+        <source>The part of Moodle-DL that downloads videos is from {}.</source>
+        <translation>Der Teil von Moodle-DL, der Videos herunterlädt, ist vom {}.</translation>
+    </message>
+    <message>
+        <source>There is a newer one from {}.</source>
+        <translation>Es gibt ein neueres vom {}.</translation>
+    </message>
+    <message>
+        <source>Looking for updates...</source>
+        <translation>Moodle-DL sucht nach Updates...</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not look for all updates. Check your internet connection and try again.</source>
+        <translation>Moodle-DL konnte nicht nach allen Updates suchen. Prüfe deine Internetverbindung und versuche es noch einmal.</translation>
+    </message>
+    <message>
+        <source>The hint comes back in 4 weeks. You can get updates here at any time.</source>
+        <translation>Der Hinweis kommt in 4 Wochen wieder. Hier kannst du Updates jederzeit holen.</translation>
     </message>
 </context>
 <context>

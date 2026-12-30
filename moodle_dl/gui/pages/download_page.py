@@ -27,6 +27,7 @@ from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
+from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.expired_login import ExpiredLoginMessage
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
@@ -35,6 +36,7 @@ from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
+from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, WaitWorker
 from moodle_dl.logging_setup import set_log_verbosity
@@ -66,10 +68,11 @@ START_KEY = 'Ctrl+D'
 
 
 class DownloadPage(QWidget):
-    def __init__(self, config: ConfigHelper, opts) -> None:
+    def __init__(self, config: ConfigHelper, opts, updates: Updates) -> None:
         super().__init__()
         self.config = config
         self.opts = opts
+        self._updates = updates
         self._phase = Phase.IDLE
         # The found files or the result no longer fit to the settings.
         self._is_outdated = False
@@ -142,6 +145,9 @@ class DownloadPage(QWidget):
         layout.addWidget(self.login_message)
         self.expired_login_message = ExpiredLoginMessage()
         layout.addWidget(self.expired_login_message)
+        self.update_message = UpdateMessage(self._updates)
+        self._updates.changed.connect(self._leave_main_button_to_the_restart)
+        layout.addWidget(self.update_message)
 
         self.skip_bar = SkipBar()
         self.skip_bar.skip_this_time.connect(lambda: self._skip_entries(self._preview_model.selected_rows()))
@@ -509,6 +515,7 @@ class DownloadPage(QWidget):
             return
         self._is_outdated = False
         self.expired_login_message.clear()
+        self.update_message.withdraw()
         self._is_full_scan = is_full
         self._has_skipped_files = False
         self._preview_model.set_data([], [])
@@ -809,6 +816,14 @@ class DownloadPage(QWidget):
         has_failures = self.panel.progress_bar.property('kind') != 'success'
         self._offer_scan(is_first=False, is_next_step=has_failures and self.expired_login_message.isHidden())
         self._show_buttons(self.scan_btn)
+        if not self._is_cancelled:
+            self.update_message.offer(self._task_model.count_failed_videos())
+            self._leave_main_button_to_the_restart()
+
+    def _leave_main_button_to_the_restart(self) -> None:
+        "A scan before the restart would still use the old part for videos."
+        if self._phase is Phase.DONE and not self.update_message.buttons.restart_btn.isHidden():
+            self._offer_scan(is_first=False, is_next_step=False)
 
     def _on_download_error(self, error_msg: str) -> None:
         self._poll_timer.stop()
@@ -1016,4 +1031,5 @@ class DownloadPage(QWidget):
         self._preview_model.set_data([], [])
         self.login_message.clear()
         self.expired_login_message.clear()
+        self.update_message.withdraw()
         self._show_idle()

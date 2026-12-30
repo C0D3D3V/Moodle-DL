@@ -1,7 +1,7 @@
 """
 Tries a finished package as a student uses it: it opens the window, shows the login page of the fake Moodle in the
 built-in browser and syncs a course over https with a file and a lecture, whose picture and sound the included ffmpeg
-has to join.
+has to join. At the end it installs an update for videos from an index on this computer.
 
     uv run --no-dev --group packaging python packaging/smoke_test.py dist/<package>
 
@@ -21,9 +21,11 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from unittest import mock
 
 from sources import ROOT, SYSTEM
 from werkzeug.serving import make_server
@@ -31,8 +33,17 @@ from werkzeug.wrappers import Request, Response
 
 sys.path.insert(1, str(ROOT))
 
+from moodle_dl.packaged_program import TRY_UPDATE_OPTION  # noqa: E402
+from moodle_dl.part_for_videos import INSTALLED_FILE, folder_of_updates  # noqa: E402
 from moodle_dl.version import __version__  # noqa: E402
 from tests.fake_moodle import TOKEN, FakeMoodle, resource_module, section  # noqa: E402
+from tests.fake_updates import (  # noqa: E402
+    NEW_VERSION,
+    NEWER_VERSION,
+    FakeUpdates,
+    make_yt_dlp,
+    only_in_a_normal_start,
+)
 
 VIDEO_FOLDER = Path(__file__).resolve().parent / 'video'
 # Valid for 127.0.0.1, but nobody has signed it.
@@ -40,6 +51,30 @@ CERTIFICATE = ROOT / 'tests' / 'fixtures' / 'self_signed_localhost.pem'
 PDF = b'%PDF-1.4 exercise sheet\n'
 # A slow computer is no failure.
 LIMIT_SECONDS = 180
+
+# Older than the others of this test, which come after it
+VERSION_THAT_FAILS_AT_THE_START = '2098.1.1'
+# The update leaves a file with the name of the program that uses it, beside its wheel.
+# Some libraries ask for the output, which the window has not on Windows.
+TELL_WHO_USES_THE_UPDATE = """
+import pathlib, sys
+sys.stdout.isatty()
+pathlib.Path(__file__).parents[2].joinpath(pathlib.Path(sys.executable).stem + '.used').touch()
+"""
+# The package has no command for it, and its addresses are fixed. So this pretends to be an update that is tried, and
+# installs the real one from within the package. A program with a window can not print the result.
+INSTALL_UPDATE = """
+import asyncio, os, pathlib
+from moodle_dl.core import updates
+for name, address in {addresses}.items():
+    setattr(updates, name, address)
+try:
+    result = asyncio.run(updates.install_update_for_videos())
+except updates.UpdateError as error:
+    result = f'{{error.problem.name}} {{error}}'
+pathlib.Path({result!r}).write_text(result, encoding='utf-8')
+os._exit(0)
+"""
 
 
 @dataclass(frozen=True)
@@ -62,6 +97,7 @@ def main(package: Path) -> None:
             try_built_in_browser(programs, environment)
             try_window(programs, environment)
             try_sync(programs, environment, Path(folder) / 'courses')
+            try_update_for_videos(programs, environment, Path(folder))
             if programs.update:
                 try_setup_while_moodle_dl_runs(programs, environment, Path(folder) / 'waiting run')
 
@@ -113,6 +149,7 @@ def install_with_setup(package: Path, folder: Path) -> Iterator[Programs]:
 
     run(remove)
     wait_until(lambda: not (installed / '_internal').exists() and not (installed / 'unins000.exe').exists())
+    check(not folder_of_updates().exists(), 'removing Moodle-DL removes the update for videos')
     left = [path.name for path in installed.rglob('*') if path.is_file()]
     check(left == [file_of_user.name], f'removing Moodle-DL leaves exactly the files of the user: {left}')
     check(path_of_user().rstrip(';') == path_before.rstrip(';'), 'the PATH of the user is as before')
@@ -207,6 +244,19 @@ def stop(program: subprocess.Popen) -> None:
 
 
 def try_sync(programs: Programs, environment: dict[str, str], folder: Path) -> None:
+    with course_with_lecture(folder) as site:
+        sync = [*programs.command_line, '--path', str(folder), '--verbose']
+        refusal = run(sync, environment, expected_status=1)
+        check('CERTIFICATE_VERIFY_FAILED' in refusal and not site.requests, 'an unsigned certificate is refused')
+        # Moodle-DL says so if it does not find its own list of authorities, and uses that of the system.
+        check('Certifi could not find' not in refusal, 'the included list of authorities is used')
+
+        sync_course(programs, environment, folder)
+
+
+@contextlib.contextmanager
+def course_with_lecture(folder: Path) -> Iterator[FakeMoodle]:
+    "@param folder: Gets the config for the course"
     with serve(answer_with_video) as video_site, serve_fake_moodle() as site:
         lecture = resource_module(2, 'Lecture', f'http://{video_site}/lecture', 'Lecture', 0, 1)
         lecture['modname'] = 'url'
@@ -215,14 +265,13 @@ def try_sync(programs: Programs, environment: dict[str, str], folder: Path) -> N
         sheet = resource_module(1, 'Sheet', address, 'sheet.pdf', len(PDF), 1)
         site.add_course(1, 'Analysis', [section(1, 'Week 1', [sheet, lecture])])
         write_config(folder, site.domain, download_linked_files=True)
-        sync = [*programs.command_line, '--path', str(folder), '--verbose']
+        yield site
 
-        refusal = run(sync, environment, expected_status=1)
-        check('CERTIFICATE_VERIFY_FAILED' in refusal and not site.requests, 'an unsigned certificate is refused')
-        # Moodle-DL says so if it does not find its own list of authorities, and uses that of the system.
-        check('Certifi could not find' not in refusal, 'the included list of authorities is used')
 
-        output = run(sync, environment | {'SSL_CERT_FILE': str(CERTIFICATE)})
+def sync_course(programs: Programs, environment: dict[str, str], folder: Path) -> str:
+    "@return: The output"
+    sync = [*programs.command_line, '--path', str(folder), '--verbose']
+    output = run(sync, environment | {'SSL_CERT_FILE': str(CERTIFICATE)})
     files = [file for file in folder.rglob('*') if file.is_file()]
     try:
         check([file.read_bytes() for file in files if file.suffix == '.pdf'] == [PDF], 'a sync over https gets a file')
@@ -233,6 +282,72 @@ def try_sync(programs: Programs, environment: dict[str, str], folder: Path) -> N
     except SystemExit:
         print(output, *files, sep='\n')
         raise
+    return output
+
+
+def try_update_for_videos(programs: Programs, environment: dict[str, str], folder: Path) -> None:
+    with mock.patch.dict(os.environ, environment, clear=True):
+        updates = folder_of_updates()
+
+    def programs_that_used_the_update() -> list[str]:
+        "Since the last call"
+        signs = list(updates.rglob('*.used'))
+        for sign in signs:
+            sign.unlink()
+        return [sign.stem for sign in signs]
+
+    index = None
+    with serve(lambda request: index.handle(request)) as host:
+        index = FakeUpdates(f'http://{host}')
+        installer = folder / 'installer'
+        installer.mkdir()
+        result = folder / 'result of the installation'
+        with zipfile.ZipFile(installer / 'installer.whl', 'w') as wheel:
+            wheel.writestr('yt_dlp/__init__.py', INSTALL_UPDATE.format(addresses=index.addresses(), result=str(result)))
+        install = [*programs.window, TRY_UPDATE_OPTION, str(installer)]
+
+        failure = only_in_a_normal_start('raise ImportError("fails at the start")')
+        changes = {'yt_dlp/extractor/kaltura.py': lambda code: failure + code}
+        index.add_yt_dlp(VERSION_THAT_FAILS_AT_THE_START, make_yt_dlp(VERSION_THAT_FAILS_AT_THE_START, changes=changes))
+        starts = {
+            'command line': lambda: run([*programs.command_line, '--version'], environment),
+            'window': lambda: try_window(programs, environment),
+        }
+        for name, start_program in starts.items():
+            run(install, environment)
+            is_installed = result.read_text(encoding='utf-8') == VERSION_THAT_FAILS_AT_THE_START
+            check(is_installed and (updates / INSTALLED_FILE).exists(), 'its trial does not notice that it will fail')
+            for _ in range(2):
+                start_program()
+                check(not (updates / INSTALLED_FILE).exists(), f'the {name} starts and has forgotten the update')
+
+        changes = {'yt_dlp/__init__.py': lambda code: code + TELL_WHO_USES_THE_UPDATE}
+        index.add_yt_dlp(NEW_VERSION, make_yt_dlp(NEW_VERSION, changes=changes))
+        run(install, environment)
+        check(result.read_text(encoding='utf-8') == NEW_VERSION, 'the window can install an update for videos')
+        check(programs_that_used_the_update() == ['moodle-dl'], 'the command line has tried it')
+
+        changes = {'yt_dlp/YoutubeDL.py': lambda code: 'raise ImportError("a module that Python lacks")\n' + code}
+        index.add_yt_dlp(NEWER_VERSION, make_yt_dlp(NEWER_VERSION, changes=changes))
+        run(install, environment)
+        reason = result.read_text(encoding='utf-8')
+        is_refused = reason.startswith('DOES_NOT_WORK') and 'a module that Python lacks' in reason
+        check(is_refused, f'an update that can not be loaded is refused: {reason if not is_refused else ""}')
+
+    with open_window(programs, environment):
+        pass
+    check(programs_that_used_the_update() == ['Moodle-DL-GUI'], 'the window uses the update from before')
+    with course_with_lecture(folder / 'courses with the update'):
+        output = sync_course(programs, environment, folder / 'courses with the update')
+    check(programs_that_used_the_update() == ['moodle-dl'], 'a sync uses the update')
+    check(f'yt-dlp version: {NEW_VERSION}' in output, 'the log names the update')
+
+    for wheel in updates.rglob('yt_dlp-*.whl'):
+        wheel.write_bytes(wheel.read_bytes()[:-1])
+    with open_window(programs, environment), course_with_lecture(folder / 'courses with a damaged update'):
+        output = sync_course(programs, environment, folder / 'courses with a damaged update')
+    check('The update for videos is not used' in output, 'the log says that the update is damaged')
+    check(programs_that_used_the_update() == [], 'with a damaged update both programs use the included part')
 
 
 def write_config(folder: Path, domain: str, **options) -> None:

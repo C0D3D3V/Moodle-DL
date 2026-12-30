@@ -15,6 +15,8 @@ Download the file only from this page. Windows and macOS warn you before the fir
 steps below lead you through the warning. We have not yet seen them on a real Windows or Mac computer, so the words on your screen can differ a little. If
 something is different, please [tell us](https://github.com/C0D3D3V/Moodle-DL/issues/new?template=installation.yml).
 
+Later, Moodle-DL tells you by itself when there is a new version, see [Updates](updates.md).
+
 When Moodle-DL is open, [the guide with pictures](gui.md#your-folder) goes on with your folder and the login.
 
 ## Windows
@@ -107,6 +109,8 @@ The removal also leaves these behind:
 - **Planned runs:** if you made one with cron or the task planner, delete it first. Otherwise it goes on looking for a program that is gone.
 - **The log,** if there is one: `%LOCALAPPDATA%\Moodle-DL` on Windows, `Library/Logs/Moodle-DL` in your home folder on a Mac, `~/.local/state/moodle-dl` on
   Linux. You can delete this folder.
+- **The [update for videos](updates.md),** if you got one, on a Mac and on Linux: `Library/Application Support/Moodle-DL` in your home folder on a Mac,
+  `~/.local/share/moodle-dl` on Linux. You can delete this folder. The setup program for Windows removes it.
 - **Small settings of the window,** for example which folder you used last. They hold no password and no login.
 
 ## With pip

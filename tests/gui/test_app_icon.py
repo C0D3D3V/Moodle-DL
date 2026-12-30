@@ -34,7 +34,7 @@ def test_the_program_starts_with_its_icon_and_the_chosen_language(qapp, workdir,
     monkeypatch.setattr(gui_app, 'QApplication', lambda _arguments: qapp)
     monkeypatch.setattr(gui_app, 'install_translators', lambda _app, language: languages.append(language))
     window = QMainWindow()
-    window.closing = SimpleNamespace(connect=lambda _slot: None)
+    window.closing = window.stays_open = SimpleNamespace(connect=lambda _slot: None)
     monkeypatch.setattr(gui_app, 'MainWindow', lambda _opts: window)
     qapp.setWindowIcon(QIcon())
 

@@ -9,6 +9,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import save_places
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
+from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.adaptive import Columns
 from moodle_dl.gui.widgets.folder_card import FolderCard
 from moodle_dl.gui.widgets.forms import (
@@ -26,6 +27,7 @@ from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
+from moodle_dl.gui.widgets.updates_section import UpdatesSection
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
     RUN_OPTION_DEFAULTS,
@@ -41,11 +43,12 @@ class SettingsPage(QWidget):
     config_saved = Signal()
     switch_folder_wanted = Signal()
 
-    def __init__(self, config: ConfigHelper, opts, can_switch_folder: bool = False) -> None:
+    def __init__(self, config: ConfigHelper, opts, updates: Updates, can_switch_folder: bool = False) -> None:
         super().__init__()
         self._can_switch_folder = can_switch_folder
         self.config = config
         self.opts = opts
+        self._updates = updates
         self._loaded_max_file_size_mb = 0
         self._shown_paths = '', ''
 
@@ -64,12 +67,15 @@ class SettingsPage(QWidget):
         scroll = PageScroll()
         scroll.setObjectName('settings_scroll_area')
         scroll.widget().setMaximumWidth(WIDEST_FORM)
+        self._scroll = scroll
+        self.updates_section = UpdatesSection(self._updates)
         add_sections(
             scroll.content,
             self._build_language(),
             self._build_folders(),
             self._build_file_filters(),
             self._build_websites(),
+            self.updates_section,
             self._build_speed(),
             self._build_connection(),
         )
@@ -274,6 +280,7 @@ class SettingsPage(QWidget):
         """Called when this page becomes visible. Load current settings."""
         self.save_bar.message.clear()
         close_explanations(self)
+        self.updates_section.open_page()
         self.download_path_input.setText(self.config.get_download_path())
         self.misc_path_input.setText(self.config.get_misc_files_path())
         self._remember_shown_paths()
@@ -313,6 +320,11 @@ class SettingsPage(QWidget):
         blacklist = self.config.get_download_domains_blacklist()
         self.domain_blacklist_input.setPlainText('\n'.join(blacklist) if blacklist else '')
 
+    def show_updates(self) -> None:
+        button_of_a_card = self.updates_section.first_button()
+        button_of_a_card.setFocus()
+        self._scroll.follow(button_of_a_card, until=self.updates_section)
+
     def _show_flags_of_this_session(self) -> None:
         flags = ', '.join(format_command_line_flags(self.opts))
         if flags:
@@ -340,6 +352,8 @@ class SettingsPage(QWidget):
         except OSError as error:
             self.save_bar.message.show_failed_save(error)
             return
+        # For this computer and not for this folder, so it is not in config.json.
+        self._updates.set_weekly_look(self.updates_section.weekly_look.isChecked())
         self._loaded_max_file_size_mb = self.spin_max_file_size.value()
         self._remember_shown_paths()
         use_changed_run_options(self.opts, self.config, changed_run_options)

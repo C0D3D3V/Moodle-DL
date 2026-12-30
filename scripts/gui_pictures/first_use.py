@@ -3,8 +3,10 @@
 import contextlib
 import dataclasses
 import io
+import types
 import unittest.mock
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
@@ -21,11 +23,13 @@ from moodle_dl.core.public_settings import IdentityProvider, TypeOfLogin
 from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import FoundMoodle, SiteCheck, SiteCheckError, SiteCheckKind, parse_address
+from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem
 from moodle_dl.core.web_login import WebAnswerProblem, start_web_login
 from moodle_dl.database import StateRecorder
 from moodle_dl.failures import LoginFailureKind
 from moodle_dl.file_lock import LeftoverFile
 from moodle_dl.gui import desktop_window, gui_settings
+from moodle_dl.gui import updates as gui_updates
 from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.desktop_window import DesktopWindow, tell_that_no_window_answers
 from moodle_dl.gui.dialogs import go_on_anyway
@@ -38,7 +42,8 @@ from moodle_dl.gui.pages import download_page, folder_page, login_in_built_in_br
 from moodle_dl.gui.pages.download_page import Phase
 from moodle_dl.gui.pages.login_ways import SavedMoodleStep
 from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
-from moodle_dl.gui.widgets import ffmpeg_hint
+from moodle_dl.gui.updates import Step
+from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.sqlite_transaction import transaction
@@ -50,6 +55,9 @@ FONT, FONT_SIZE = 'Noto Sans', 10
 WINDOW_SIZE = 960, 640
 DESIGN_SIZES = {'wide': (1080, 720), 'small': (800, 600)}
 LARGE_FONT_FACTOR = 2
+DAY_OF_THE_LAST_LOOK = datetime(2026, 12, 22)
+NEW_VERSION = '99.0.0'
+INSTALLED_VERSION_FOR_VIDEOS, NEW_VERSION_FOR_VIDEOS = '2026.11.14', '2026.12.12'
 SHOWN_ADDRESS = 'https://moodle.nordhaven.example'
 
 
@@ -112,6 +120,11 @@ def _demo(
     # The pictures shall not depend on the programs of this computer.
     for module in (ffmpeg_hint, download_page):
         module.is_ffmpeg_missing = lambda _options: False
+    # As in the package for Windows. No real website is asked, because the time stands still.
+    gui_updates.is_packaged = lambda: True
+    gui_updates.installed_version_for_videos = lambda: INSTALLED_VERSION_FOR_VIDEOS
+    gui_updates._now = lambda: DAY_OF_THE_LAST_LOOK
+    updates_section.sys = types.SimpleNamespace(platform='win32')
     with demo_site.running_demo_site(language) as site:
 
         def first_use_with(camera: Camera) -> _FirstUse:
@@ -475,6 +488,8 @@ class _FirstUse:
         self._wait_for_the_end_of_the_run()
         del self.opts.command_line_options['max_parallel_downloads']
         self.camera.take(self.window, 'failed-file')
+        if self.camera.wants('update-offered'):
+            self.look_at_the_offer_after_a_failed_video()
         if self.camera.wants('download-login-expired'):
             self.page._on_login_expired()
             self.page._on_notify_done()
@@ -535,7 +550,8 @@ class _FirstUse:
                 misc_files_path=Path(self.opts.path),
                 download_path=Path(self.opts.path),
                 new_paths={},
-                old_download_paths=(),
+                paths_of_missing_files={},
+                new_folders={},
             )
             self.camera.take_dialog(lambda move=move: ask_about_move(self.window, move), name)
         self.page._has_followed_folder = True
@@ -606,6 +622,88 @@ class _FirstUse:
 
         self.camera.close_dialog(open_dialog, ask)
 
+    def look_at_the_updates(self) -> None:
+        "In the settings"
+        updates = self.window.updates
+        page = self.window.settings_page
+        section = page.updates_section
+
+        def take(name: str, window: MainWindow = self.window, shown_part: str = '') -> None:
+            shown_page = window.settings_page
+
+            def scroll_to_the_section() -> None:
+                scroll_area = shown_page.findChild(QWidget, 'settings_scroll_area')
+                top_of_the_section = shown_page.updates_section.mapTo(scroll_area.widget(), QPoint(0, 0)).y()
+                scroll_area.verticalScrollBar().setValue(top_of_the_section)
+                if shown_part:
+                    scroll_area.ensureWidgetVisible(getattr(shown_page.updates_section, shown_part))
+
+            window.updates.changed.emit()
+            self.camera.take(window, name, scroll_to_the_section)
+
+        take('updates-never-looked')
+        updates._remember_program(None)
+        updates._remember_videos(None)
+        take('updates-nothing-newer')
+        updates._remember_program(NewProgram(NEW_VERSION, 'Moodle-DL-Windows-Setup.exe'))
+        updates._remember_videos(NEW_VERSION_FOR_VIDEOS)
+        take('updates-new')
+        updates.is_looking = True
+        section._show_that_it_looks()
+        take('updates-looking', shown_part='look_message')
+        updates.is_looking = False
+        updates.has_look_failed = True
+        section._show_result_of_look()
+        take('updates-look-failed', shown_part='look_message')
+        updates.has_look_failed = False
+        section._on_remind()
+        take('updates-remind-me', shown_part='look_message')
+        section.look_message.clear()
+        updates._save('quiet_since', '')
+        updates.step = Step.RUNNING
+        take('updates-running', shown_part='videos_card')
+        for name, problem in (
+            ('updates-not-reached', UpdateProblem.NOT_REACHED),
+            ('updates-not-saved', UpdateProblem.NOT_SAVED),
+            ('updates-does-not-work', UpdateProblem.DOES_NOT_WORK),
+        ):
+            updates._on_failed(UpdateError(problem, '', NEW_VERSION_FOR_VIDEOS))
+            take(name, shown_part='videos_card')
+        updates.step = Step.INSTALLED
+        take('updates-installed', shown_part='videos_card')
+        self._forget_updates()
+        with unittest.mock.patch.object(gui_updates, 'is_packaged', return_value=False):
+            window_of_pip = MainWindow(self.opts)
+        window_of_pip.resize(*WINDOW_SIZE)
+        window_of_pip.show()
+        window_of_pip.updates._remember_program(NewProgram(NEW_VERSION, ''))
+        window_of_pip.act_settings.trigger()
+        take('updates-pip', window_of_pip)
+        window_of_pip.close()
+        self._forget_updates()
+
+    def look_at_the_offer_after_a_failed_video(self) -> None:
+        updates = self.window.updates
+        with unittest.mock.patch.object(self.page._task_model, 'count_failed_videos', return_value=1):
+            self.page._on_notify_done()
+        for name, step in (
+            ('update-offered', Step.NONE),
+            ('update-running-download', Step.RUNNING),
+            ('update-not-needed', Step.NOTHING_NEWER),
+            ('update-installed-download', Step.INSTALLED),
+        ):
+            updates.step = step
+            updates.changed.emit()
+            self.camera.take(self.window, name)
+        self._forget_updates()
+        self.page.update_message.withdraw()
+
+    def _forget_updates(self) -> None:
+        updates = self.window.updates
+        updates.step = Step.NONE
+        updates._settings.remove('updates')
+        updates.changed.emit()
+
     def look_at_the_settings(self) -> None:
         self.window.act_settings.trigger()
         self.camera.take(self.window, 'settings')
@@ -616,6 +714,7 @@ class _FirstUse:
         page.exclude_extensions_input.setText('exe, msi, iso')
         page.domain_blacklist_input.setPlainText('ads.example.com')
         self.camera.take(self.window, 'settings-middle', lambda: scroll_bar.setValue(scroll_bar.maximum() // 2))
+        self.look_at_the_updates()
         # The camera shows an invented folder there, which must not be saved.
         page.download_path_input.setText(self.window.config.get_download_path())
         page.misc_path_input.setText(self.window.config.get_misc_files_path())

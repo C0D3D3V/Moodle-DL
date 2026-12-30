@@ -44,8 +44,8 @@ The easiest way is one file for your system. It has everything Moodle-DL needs, 
 | Mac with an Apple processor, macOS 14 or newer | `Moodle-DL-macOS.dmg` | Open it and drag Moodle-DL to **Applications**. Allow the first start in the **System Settings**. |
 | Linux, for example Ubuntu 22.04 or newer | `Moodle-DL-Linux-x86_64.AppImage` | Allow it to start in its **Properties**, then open it. |
 
-[Install Moodle-DL](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/install.md) explains each step, the warnings of Windows and macOS, updates and how to
-remove the program. After that, [the guide with pictures](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/gui.md) leads you from the first login on.
+[Install Moodle-DL](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/install.md) explains each step, the warnings of Windows and macOS and how to
+remove the program. If videos fail or there is a new version, see [Updates](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/updates.md). After that, [the guide with pictures](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/gui.md) leads you from the first login on.
 
 If the page has no file for your system yet, or you prefer the command line, use pip or [Docker](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/docker.md).
 

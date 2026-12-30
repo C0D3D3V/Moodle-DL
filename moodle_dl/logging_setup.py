@@ -10,6 +10,8 @@ import urllib3
 from moodle_dl.bundled_tools import find_ffmpeg, warn_about_ffmpeg_in_current_folder
 from moodle_dl.censoring import censor
 from moodle_dl.error_text import describe_address
+from moodle_dl.packaged_program import is_packaged
+from moodle_dl.part_for_videos import log_unusable_update, version_in_use
 from moodle_dl.types import MoodleDlOpts
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import check_debug
@@ -117,6 +119,9 @@ def set_log_verbosity(opts: MoodleDlOpts) -> None:
 def log_environment(yt_dlp_options: dict[str, Any]) -> None:
     logging.debug('moodle-dl version: %s', __version__)
     logging.debug('python version: %s', '.'.join(map(str, sys.version_info[:3])))
+    logging.debug('yt-dlp version: %s', version_in_use() or 'unknown')
+    if is_packaged():
+        log_unusable_update()
     ffmpeg = find_ffmpeg(yt_dlp_options)
     is_configured = yt_dlp_options.get('ffmpeg_location') is not None
     source = ' (from yt_dlp_options)' if is_configured else ''

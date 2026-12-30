@@ -15,9 +15,12 @@ on:
       - pyproject.toml
       - uv.lock
       - moodle_dl/bundled_tools.py
+      - moodle_dl/core/trial_of_an_update.py
+      - moodle_dl/core/updates.py
       - moodle_dl/gui/browser_check.py
       - moodle_dl/main.py
       - moodle_dl/packaged_program.py
+      - moodle_dl/part_for_videos.py
 
 permissions:
   contents: read

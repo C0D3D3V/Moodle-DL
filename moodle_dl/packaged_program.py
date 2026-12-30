@@ -6,6 +6,8 @@ import sys
 # Not in the help: Moodle-DL starts itself with it, because a package has no Python to call.
 # The test of the packages adds the address of a Moodle, whose login page is opened then.
 CHECK_BROWSER_OPTION = '--check-built-in-browser'
+# The same for the trial of an update for videos. The folder with its wheels follows.
+TRY_UPDATE_OPTION = '--try-update-for-videos'
 
 # The setup program for Windows looks for them (AppMutex in setup.iss). The task planner can run Moodle-DL in another
 # session of the user, which shares only global names with this one.

@@ -361,9 +361,10 @@ class Gui(InThisProcess):
 
     def _scan(self, *flags: str):
         from moodle_dl.gui.pages.download_page import DownloadPage
+        from moodle_dl.gui.updates import Updates
 
         self.monkeypatch.setattr('moodle_dl.gui.pages.download_page.tell', lambda *_args, **_details: None)
-        page = self._show(DownloadPage, flags=flags)
+        page = self._show(DownloadPage, Updates(None), flags=flags)
         page.on_show()
         self._wait_for_the_end(page)
         return page
