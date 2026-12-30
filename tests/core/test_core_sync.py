@@ -9,9 +9,10 @@ from werkzeug import Response
 
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
-from moodle_dl.core.sync import download, plan_sync, report_failed_run, send_news, sync
+from moodle_dl.core.sync import download, is_news_overdue, plan_sync, report_failed_run, send_news, sync
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
+from moodle_dl.moodle.always_skip import always_skip_key
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
 from tests.conftest import changed_files, load_configured
@@ -64,9 +65,7 @@ def stalled_file(monkeypatch):
         def content():
             yield PDF[:1]
             has_begun.set()
-            # The program looks at the wish to stop only when something arrives.
-            while not may_arrive.wait(0.01):
-                yield b'x'
+            may_arrive.wait(LIMIT_SECONDS)
 
         return Response(content(), headers={'Content-Length': str(10**9)})
 
@@ -480,3 +479,29 @@ def test_each_download_reads_pieces_of_its_own_size(new_session, tmp_path, site,
         asyncio.run(service.run())
 
     assert [max(size for owner, size in received if owner is service) for service in services] == [3, 5]
+
+
+def lose_the_notification(session, telegram, monkeypatch) -> None:
+    def fail(*_):
+        raise ConnectionError('not reachable')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TelegramService, 'deliver', fail)
+        sync(session, RunControl(), telegram)
+
+
+def test_news_are_overdue_only_if_no_download_comes_that_sends_them(new_session, site, telegram, monkeypatch):
+    session = new_session()
+    is_overdue_before = is_news_overdue(session, asyncio.run(plan_sync(session, RunControl())))
+    lose_the_notification(session, telegram, monkeypatch)
+    is_overdue_without_new_files = is_news_overdue(session, asyncio.run(plan_sync(session, RunControl())))
+    url = site.add_file('99/mod_resource/content/1/new.pdf', PDF)
+    site.add_course(299, 'Algebra', [section(99, 'Week 1', [resource_module(999, 'New', url, 'new.pdf', len(PDF), 1)])])
+    plan = asyncio.run(plan_sync(session, RunControl(), keep_always_skipped=True))
+    is_overdue_with_a_new_file = is_news_overdue(session, plan)
+    [(course, file)] = [(course, file) for course in plan.courses for file in course.files]
+    session.config.set_property('always_skip_files', [always_skip_key(course.id, file)])
+    is_overdue_with_a_skipped_file = is_news_overdue(session, plan)
+
+    assert (is_overdue_before, is_overdue_with_a_new_file) == (False, False)
+    assert (is_overdue_without_new_files, is_overdue_with_a_skipped_file) == (True, True)

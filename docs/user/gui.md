@@ -152,7 +152,7 @@ Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a sca
 <img src="https://github.com/user-attachments/assets/1a51ea8c-bdb5-4692-8bd2-e7e107342fe0" width="800" alt="A running download: 3 of 8 files are done, 35.1 MB of 64.2 MB. Files in the list are Done, Downloading with a progress bar and a button Skip, or Waiting.">
 
 While it runs, you can use the other pages. **Skip** next to a file leaves out only this file, for example a large video. **Cancel all** stops everything after a
-question. In both cases the next scan finds the missing files again. If you close the window, the download stops too.
+question. Both work at once, only a video can need up to 20 seconds. In both cases the next scan finds the missing files again. If you close the window, the download stops too.
 
 Moodle-DL works in a folder only once at a time. If a run in the background is busy, the window waits and goes on by itself.
 On some network drives it can look after a crash as if Moodle-DL was still running. Then the window also offers **Go on anyway...**.
@@ -272,8 +272,8 @@ Moodle-DL can send you a message when it has found something new. This is most u
 **Pause** stops the messages for a while, also those of runs on the command line. The button then says **Turn on**: one press, and the messages start again. What was new during the
 pause is not sent later. **Delete data...** removes everything that is saved for this channel. It asks first, and you cannot undo it.
 
-With **Also send error reports** you also get a message about files that could not be downloaded, and about errors that stop a run on the command line. The message says why, and what
-you can do.
+With **Also send error reports** you also get a message about files that could not be downloaded, and about errors that stop a scan or a download, here in the window or on
+the command line. The message says why, and what you can do.
 
 The passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else. With ntfy, everyone who knows the name of the topic can read along, so
 choose one that nobody guesses.

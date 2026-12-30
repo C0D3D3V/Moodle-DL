@@ -15,6 +15,7 @@ from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ExpiredLoginError
+from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
@@ -108,6 +109,16 @@ def send_news(services: list[NotificationService], database: StateRecorder, fail
     has_changes = notify_about_pending_changes(services, database)
     notify_about_failed_downloads(services, failed_downloads)
     return has_changes
+
+
+def is_news_overdue(session: Session, plan: SyncPlan) -> bool:
+    "Whether news of an earlier run still wait, and no download comes that sends them, because the scan found no file."
+    always_skip_files = session.config.get_always_skip_files()
+    has_new_files = any(
+        sum(not file.deleted for file in course.files) > len(find_always_skipped_files(course, always_skip_files))
+        for course in plan.courses
+    )
+    return not has_new_files and bool(plan.database.changes_to_notify())
 
 
 def report_failed_run(services: list[NotificationService], error: BaseException) -> None:

@@ -1,5 +1,6 @@
 """What the GUI saves must apply to a later CLI run: save on the real pages, then run `moodle-dl` in a subprocess."""
 
+import errno
 import json
 import logging
 
@@ -9,8 +10,10 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
 
+from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
 from moodle_dl.file_naming import FileNaming  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.notifications.ntfy.ntfy_service import NtfyService  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.conftest import make_opts, run_cli, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
@@ -433,3 +436,98 @@ def test_a_download_in_the_gui_reports_failed_files(open_page, qtbot, fake_moodl
 
     wait_for_the_end_of_the_download(qtbot, page)
     assert messenger.received[-1][1]['title'] == 'Download failed: intro.pdf'
+
+
+@pytest.fixture
+def ntfy_page(open_page, messenger):
+    def open_download_page():
+        ntfy = {'topic': 'moodle', 'server': messenger.url, 'send_error_msg': True}
+        return open_page(MainWindow.PAGE_DOWNLOAD, ntfy=ntfy, language='en').download_page
+
+    return open_download_page
+
+
+def wait_for_the_end_of_the_worker(qtbot, page) -> None:
+    qtbot.waitUntil(lambda: page.scan_btn.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
+
+
+def test_a_scan_in_the_gui_reports_the_error_that_ends_it(ntfy_page, qtbot, fake_moodle, messenger):
+    page = ntfy_page()
+    wait_for_the_end_of_the_worker(qtbot, page)
+    fake_moodle.ws['core_enrol_get_users_courses'] = {'exception': 'x', 'errorcode': 'x', 'message': 'No courses today'}
+
+    qtbot.mouseClick(page.scan_btn, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: bool(messenger.received), timeout=WAIT_MS)
+    wait_for_the_end_of_the_worker(qtbot, page)
+
+    assert page.panel.headline.text() == 'The scan did not work'
+    assert len(messenger.received) == 1
+
+
+def test_a_scan_in_the_gui_reports_an_expired_login(ntfy_page, qtbot, fake_moodle, messenger):
+    page = ntfy_page()
+    wait_for_the_end_of_the_worker(qtbot, page)
+    fake_moodle.expire_login()
+
+    qtbot.mouseClick(page.scan_btn, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: bool(messenger.received), timeout=WAIT_MS)
+    wait_for_the_end_of_the_worker(qtbot, page)
+
+    assert len(messenger.received) == 1
+
+
+def test_a_download_in_the_gui_reports_the_error_that_ends_it(ntfy_page, qtbot, messenger, monkeypatch):
+    def fail(*_):
+        raise OSError(errno.ENOSPC, 'No space left on device')
+
+    page = ntfy_page()
+    monkeypatch.setattr(DownloadService, 'run', fail)
+
+    qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: bool(messenger.received), timeout=WAIT_MS)
+    wait_for_the_end_of_the_worker(qtbot, page)
+
+    assert page.panel.headline.text() == 'The download stopped with an error'
+    assert len(messenger.received) == 1
+
+
+def test_a_scan_without_new_files_sends_what_could_not_be_sent_before(ntfy_page, qtbot, messenger, monkeypatch):
+    def fail(*_):
+        raise ConnectionError('not reachable')
+
+    page = ntfy_page()
+    with monkeypatch.context() as patch:
+        patch.setattr(NtfyService, 'deliver', fail)
+        qtbot.mouseClick(page.start_btn, Qt.MouseButton.LeftButton)
+        wait_for_the_end_of_the_download(qtbot, page)
+        wait_for_the_end_of_the_worker(qtbot, page)
+    received_before = list(messenger.received)
+
+    qtbot.mouseClick(page.scan_btn, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: page.panel.headline.text() == 'No new files', timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: bool(messenger.received), timeout=WAIT_MS)
+    wait_for_the_end_of_the_worker(qtbot, page)
+    qtbot.mouseClick(page.scan_btn, Qt.MouseButton.LeftButton)
+    wait_for_the_end_of_the_worker(qtbot, page)
+
+    assert received_before == []
+    assert len(messenger.received) == 1
+    assert messenger.received[0][1]['title'] == 'New in Databases: intro.pdf'
+
+
+def test_settings_show_the_whole_path_of_a_folder_that_was_not_named(qtbot, workdir, fake_moodle, monkeypatch):
+    monkeypatch.chdir(workdir)
+    write_config(workdir, fake_moodle)
+    opts = make_opts(workdir)
+    opts.path = '.'
+    window = MainWindow(opts)
+    qtbot.addWidget(window)
+    page = window.settings_page
+
+    page.on_show()
+    shown = page.download_path_input.text(), page.misc_path_input.text()
+    page._on_save()
+
+    assert shown == (str(workdir), str(workdir))
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert not saved.get('download_path') and not saved.get('misc_files_path')

@@ -37,6 +37,7 @@ from moodle_dl.run_options import (
     save_run_options,
     use_changed_run_options,
 )
+from moodle_dl.utils import PathTools
 
 
 class SettingsPage(QWidget):
@@ -281,8 +282,9 @@ class SettingsPage(QWidget):
         self.save_bar.message.clear()
         close_explanations(self)
         self.updates_section.open_page()
-        self.download_path_input.setText(self.config.get_download_path())
-        self.misc_path_input.setText(self.config.get_misc_files_path())
+        # Without --path, the folder is only a dot.
+        self.download_path_input.setText(PathTools.absolute_path(self.config.get_download_path()))
+        self.misc_path_input.setText(PathTools.absolute_path(self.config.get_misc_files_path()))
         self._remember_shown_paths()
 
         lang_index = self.lang_combo.findData(self.config.get_language_choice())
