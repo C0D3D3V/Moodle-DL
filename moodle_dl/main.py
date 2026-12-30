@@ -682,6 +682,9 @@ def _run_program(args, asks_for_folder: bool):
                 raise
             choose_task(config, opts)
             logging.info('All done. Exiting..')
+    except SystemExit:
+        # Who ends the program has said why.
+        raise
     except BaseException as base_err:  # pylint: disable=broad-except
         if opts.verbose or check_debug():
             logging.error(describe_traceback(base_err), extra={'exception': base_err})

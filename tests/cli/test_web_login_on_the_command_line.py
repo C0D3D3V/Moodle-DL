@@ -1,6 +1,7 @@
 """What the command line asks before a login, what it says without a terminal, and the logout."""
 
 import json
+import socket
 
 import pytest
 
@@ -234,3 +235,52 @@ def test_a_logout_that_fails_says_why(workdir, fake_moodle):
     assert 'You are still logged in. The login could not be removed from this computer: ' in shown
     assert 'config.json' in shown
     assert TOKEN not in shown
+
+
+# getpass() would ask in the terminal in which the tests run.
+READ_PASSWORDS_FROM_THE_INPUT = 'from moodle_dl.cli import moodle_wizard; moodle_wizard.getpass = input'
+FAILED_LOGINS = {
+    'wrong password': (['--username', 'student', '--password', 'wrong'], '', 'Invalid login, please try again'),
+    'typed wrong password': ([], 'student\nwrong\n', 'Invalid login, please try again'),
+    'refused token': (['--token', 'refused'], '', 'Moodle does not accept this token.'),
+    'unusable link': (['--sso'], 'https://uni.example/\n', 'This is not the answer of a login. Nothing was saved.'),
+    'no input': ([], '', 'an answer is missing. Without a terminal, use --username and --password, or --token.'),
+}
+
+
+def assert_ends_with_one_message(result, message: str) -> None:
+    shown = result.stdout + result.stderr
+    assert result.returncode == 1
+    assert shown.count(message) == 1
+    assert 'Exception' not in shown
+    assert 'Traceback' not in shown
+
+
+@pytest.mark.parametrize(('options', 'typed', 'message'), FAILED_LOGINS.values(), ids=FAILED_LOGINS)
+def test_a_failed_login_ends_with_one_message(workdir, fake_moodle, options, typed, message):
+    write_config(workdir, fake_moodle)
+
+    result = run_cli(
+        '--path', str(workdir), '--new-token', *options, prepare=READ_PASSWORDS_FROM_THE_INPUT, typed=typed
+    )
+
+    assert_ends_with_one_message(result, message)
+
+
+def test_a_site_that_does_not_answer_ends_the_login_with_one_message(workdir, fake_moodle):
+    with socket.socket() as never_listening:
+        never_listening.bind(('127.0.0.1', 0))
+        write_config(workdir, fake_moodle, moodle_domain=f'127.0.0.1:{never_listening.getsockname()[1]}')
+
+        result = run_cli('--path', str(workdir), '--new-token', '--token', TOKEN)
+
+    assert_ends_with_one_message(result, 'Nothing answers at this address.')
+
+
+def test_the_config_wizard_without_a_valid_login_ends_with_one_message(workdir, fake_moodle):
+    write_config(workdir, fake_moodle)
+    fake_moodle.expire_login()
+
+    result = run_cli('--path', str(workdir), '--config')
+
+    assert_ends_with_one_message(result, 'Your login has expired.')

@@ -75,6 +75,15 @@ class MoodleWizard:
         self.session = Session(opts, config)
 
     def interactively_acquire_token(self, use_stored_url: bool = False) -> None:
+        try:
+            self._interactively_log_in(use_stored_url)
+        except EOFError:
+            _end_with_error(
+                'The login has ended, because an answer is missing. Without a terminal, use --username and --password,'
+                ' or --token.'
+            )
+
+    def _interactively_log_in(self, use_stored_url: bool) -> None:
         site_check = self._check_saved_address() if use_stored_url else self._interactively_find_moodle()
         host = site_check.host
         Log.info(f'Found: {site_check.name}, {host}' if site_check.name != host else f'Found: {host}')
@@ -210,7 +219,7 @@ class MoodleWizard:
                 _end_with_error(describe_error(error))
             except _FAILURES_OF_A_LOGIN as error:
                 Log.error(self._explain_failure(error))
-            if is_automated:
+            if is_automated or not _is_terminal():
                 sys.exit(1)
 
     @staticmethod
