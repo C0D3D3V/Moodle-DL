@@ -42,7 +42,7 @@ def index(monkeypatch, tmp_path):
 @pytest.fixture
 def in_a_package(monkeypatch):
     monkeypatch.setattr(updates, 'is_packaged', lambda: True)
-    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(updates, '_PACKAGE_FOR_THIS_SYSTEM', {sys.platform: 'Moodle-DL-Windows-Setup.exe'})
 
 
 def install() -> str | None:
