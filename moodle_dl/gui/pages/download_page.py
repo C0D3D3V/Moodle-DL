@@ -473,7 +473,7 @@ class DownloadPage(QWidget):
         The login had expired, and the same user has logged in again. A full scan starts again as one, and files that he
         skipped only this time stay skipped.
         """
-        if self._phase in (Phase.PREVIEW, Phase.DOWNLOADING, Phase.DONE):
+        if self._phase in (Phase.PREVIEW, Phase.DOWNLOADING, Phase.NOTIFYING, Phase.DONE):
             # The list before has said it.
             self._has_followed_folder = False
         if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD):

@@ -49,6 +49,9 @@ class UnreadableDatabaseError(sqlite3.Error):
             ' this folder, close it and try again. If this folder is a copy, copy the first folder once more.'
         )
         self.folder = folder
+        # The lower byte is the kind of the error. A locked database is not damaged.
+        kind = (getattr(error, 'sqlite_errorcode', None) or 0) & 0xFF
+        self.is_damaged = kind in (sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT)
 
 
 class MoveKind(Enum):
@@ -297,13 +300,24 @@ def _find_misc_files_folder(folder: Path, setting: Any, is_read_only: bool = Fal
         new_place = folder.joinpath(*_parts_below(old_place, old_folder))
         if not os.path.isfile(new_place / DATABASE_NAME):
             continue
+        is_first_folder_there = os.path.isfile(old_folder / 'config.json')
         if has_database and (
             is_same_file(str(place / DATABASE_NAME), str(new_place / DATABASE_NAME))
             # Only the first folder of a copy has it. Otherwise the user keeps nothing but the database there.
-            or not os.path.isfile(old_folder / 'config.json')
+            or not is_first_folder_there
         ):
             continue
-        if _belongs_to_moved_folder(_load_deciding_files(new_place / DATABASE_NAME, is_read_only), old_folder, folder):
+        try:
+            files = _load_deciding_files(new_place / DATABASE_NAME, is_read_only)
+        except UnreadableDatabaseError as error:
+            if error.is_damaged and not is_first_folder_there and os.path.isdir(place):
+                # The user has chosen a new place because of the damage.
+                continue
+            raise
+        if is_first_folder_there and os.path.getsize(new_place / DATABASE_NAME) == 0:
+            # SQLite takes it for a database without files.
+            raise UnreadableDatabaseError(new_place, sqlite3.DatabaseError('the file is empty'))
+        if _belongs_to_moved_folder(files, old_folder, folder):
             return new_place, old_folder
     return place, None
 

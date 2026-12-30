@@ -661,19 +661,23 @@ def test_login_of_a_copy_leaves_the_first_folder_alone(archive, tmp_path, change
     assert not cookies.exists() or 'MoodleSession' not in cookies.read_text(encoding='utf-8')
 
 
-def copy_with_a_damaged_database(archive: Path, copy: Path) -> Path:
+DAMAGED = b'no database' * 1000
+
+
+def copy_with_a_damaged_database(archive: Path, copy: Path, content: bytes = DAMAGED) -> Path:
     "Its settings still name the first folder."
     change_config(archive, download_path=str(archive), misc_files_path=str(archive))
     shutil.copytree(archive, copy)
-    (copy / 'moodle_state.db').write_bytes(b'no database' * 1000)
+    (copy / 'moodle_state.db').write_bytes(content)
     return copy
 
 
+@pytest.mark.parametrize('content', [DAMAGED, b''], ids=['damaged', 'empty'])
 def test_run_in_a_copy_with_a_damaged_database_leaves_the_first_folder_alone(
-    archive, tmp_path, fake_moodle, contents, messenger
+    archive, tmp_path, fake_moodle, contents, messenger, content
 ):
     change_config(archive, ntfy={'topic': 'x', 'server': messenger.url, 'send_error_msg': True})
-    copy = copy_with_a_damaged_database(archive, tmp_path / 'copy')
+    copy = copy_with_a_damaged_database(archive, tmp_path / 'copy', content)
     set_course(fake_moodle, {**contents, 'sheet1.pdf': b'a newer version', 'sheet5.pdf': b'new'})
     before = content_of(archive)
 
@@ -712,12 +716,24 @@ def test_locked_database_of_a_copy_does_not_lead_to_the_first_folder(archive, tm
 def test_damaged_database_of_a_folder_in_its_place_is_reported_by_the_run(archive, has_whole_paths_in_settings):
     if has_whole_paths_in_settings:
         change_config(archive, download_path=str(archive), misc_files_path=str(archive))
-    (archive / 'moodle_state.db').write_bytes(b'no database' * 1000)
+    (archive / 'moodle_state.db').write_bytes(DAMAGED)
 
     result = run_cli('--path', str(archive))
 
     assert result.returncode == 1
     assert 'Could not create database! Error: file is not a database' in result.stdout + result.stderr
+
+
+def test_new_place_for_the_database_helps_if_the_old_one_is_damaged(archive, tmp_path):
+    (archive / 'moodle_state.db').write_bytes(DAMAGED)
+    place = tmp_path / 'database'
+    place.mkdir()
+    change_config(archive, misc_files_path=str(place))
+
+    result = run_cli('--path', str(archive))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(saved_paths(place)) == 4
 
 
 def ask_with_a_log(folder: Path) -> None:
