@@ -191,7 +191,7 @@ class ConfigWizard:
             Log.info('If you select no course, all of these courses are downloaded.')
         mode = 'whitelist' if use_whitelist else 'blacklist'
         offered_ids = [course.id for course in courses]
-        self._tell_about_courses_not_offered(len(self.config.get_course_ids_not_offered(offered_ids, mode)), mode)
+        self._tell_about_courses_not_offered(offered_ids, mode)
         Log.info('[You can select with the space bar and confirm your selection with the enter key]')
         print('')
         selected_courses = Cutie.select_multiple(options=choices, ticked_indices=defaults)
@@ -203,10 +203,16 @@ class ConfigWizard:
             chosen_ids = [course_id for course_id in offered_ids if course_id not in ticked_ids]
         self.config.save_chosen_courses(offered_ids, chosen_ids, mode)
 
-    @staticmethod
-    def _tell_about_courses_not_offered(count: int, course_filter_mode: str):
-        state = 'chosen' if course_filter_mode == 'whitelist' else 'left out'
-        if count == 1:
+    def _tell_about_courses_not_offered(self, offered_ids: list[int], new_mode: str):
+        saved_mode = self.config.get_course_filter_mode()
+        count = len(self.config.get_course_ids_not_offered(offered_ids, saved_mode))
+        state = 'chosen' if new_mode == 'whitelist' else 'left out'
+        if count and new_mode != saved_mode:
+            Log.info(
+                'Your old list also has courses that Moodle does not list at the moment.'
+                f' They will be forgotten: {count}'
+            )
+        elif count == 1:
             Log.info(f'1 course that Moodle does not list at the moment stays {state}.')
         elif count > 1:
             Log.info(f'{count} courses that Moodle does not list at the moment stay {state}.')

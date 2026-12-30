@@ -278,6 +278,35 @@ def test_saving_keeps_the_choice_for_a_course_that_moodle_does_not_list(
     assert saved['course_filter_mode'] == mode
 
 
+@pytest.mark.parametrize(
+    ('mode', 'key', 'new_ids'),
+    [('whitelist', 'download_course_ids', [304]), ('blacklist', 'dont_download_course_ids', [303])],
+)
+def test_an_unreadable_choice_of_courses_is_replaced_only_by_a_new_choice(
+    window, qtbot, fake_moodle, workdir, mode, key, new_ids
+):
+    add_course(fake_moodle)
+    fake_moodle.add_course(304, 'Networks', [])
+    write_config(workdir, fake_moodle, course_filter_mode=mode, **{key: 303})
+    main_window = window()
+    main_window.act_config.trigger()
+    page = main_window.config_page
+    qtbot.waitUntil(lambda: 304 in page._course_checkboxes, timeout=WAIT_MS)
+
+    page.opt_forums.setChecked(True)
+    page.save_btn.click()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['download_forums'] is True
+    assert saved[key] == 303
+
+    page._course_checkboxes[303].setChecked(False)
+    page.save_btn.click()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved[key] == new_ids
+
+
 def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):
     main_window = window()
     page = main_window.login_page

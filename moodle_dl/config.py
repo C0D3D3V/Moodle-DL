@@ -59,6 +59,16 @@ def own_name_from(typed_name: str, fullname: str) -> str | None:
     return name if name_of_folder and fullname not in (name, name_of_folder) else None
 
 
+def _is_course_id(value: Any) -> bool:
+    return type(value) is int or (isinstance(value, str) and value.strip().isdecimal())
+
+
+def _key_of_course_list(course_filter_mode: str) -> str:
+    if course_filter_mode not in _LIST_OF_MODE:
+        raise ValueError('course_filter_mode must be "whitelist" or "blacklist"')
+    return _LIST_OF_MODE[course_filter_mode]
+
+
 def problem_of_yt_dlp_options(options: Any) -> str | None:
     if not isinstance(options, dict):
         return 'yt_dlp_options in config.json must be an object'
@@ -294,7 +304,15 @@ class ConfigHelper:
 
     def get_course_filter_mode(self) -> str:
         # return the course filter mode ("whitelist" or "blacklist")
-        return self.get_property_or("course_filter_mode", "blacklist")
+        mode = self.get_property_or('course_filter_mode')
+        if mode is None:
+            return 'blacklist'
+        if not isinstance(mode, str) or mode not in _LIST_OF_MODE:
+            self._report_once(
+                'course_filter_mode in config.json must be "whitelist" or "blacklist". "blacklist" is used.'
+            )
+            return 'blacklist'
+        return mode
 
     def get_download_course_ids(self) -> list[int]:
         # return a stored list of course ids hat should be downloaded
@@ -311,13 +329,11 @@ class ConfigHelper:
         @param course_filter_mode: 'whitelist' or 'blacklist'
         @raise ValueError: An unknown mode, or a chosen course that was not offered
         """
-        if course_filter_mode not in ('whitelist', 'blacklist'):
-            raise ValueError('course_filter_mode must be "whitelist" or "blacklist"')
+        kept_key = _key_of_course_list(course_filter_mode)
         if not set(chosen_ids) <= set(offered_ids):
             raise ValueError('chosen_ids must only contain ids of offered_ids')
 
         is_whitelist = course_filter_mode == 'whitelist'
-        kept_key = _LIST_OF_MODE[course_filter_mode]
         removed_key = _LIST_OF_MODE['blacklist' if is_whitelist else 'whitelist']
         with self.in_one_write():
             not_offered = self.get_course_ids_not_offered(offered_ids, course_filter_mode)
@@ -328,17 +344,35 @@ class ConfigHelper:
 
     def get_course_ids_not_offered(self, offered_ids: list[int], course_filter_mode: str) -> list[int]:
         "The ids that save_chosen_courses() keeps in the list of this mode, none if the saved mode is another one."
+        key = _key_of_course_list(course_filter_mode)
         if course_filter_mode != self.get_course_filter_mode():
             return []
-        saved_ids = self._get_course_ids(_LIST_OF_MODE[course_filter_mode])
-        return [course_id for course_id in saved_ids if course_id not in offered_ids]
+        return [course_id for course_id in self._get_course_ids(key) if course_id not in offered_ids]
+
+    def is_choice_of_courses_readable(self) -> bool:
+        return self._read_course_ids(_LIST_OF_MODE[self.get_course_filter_mode()]) is not None
+
+    def check_choice_of_courses(self) -> None:
+        "@raise ValueError: Nobody knows which courses the user wants, because the list of the saved mode is unreadable"
+        if not self.is_choice_of_courses_readable():
+            key = _LIST_OF_MODE[self.get_course_filter_mode()]
+            raise ValueError(
+                f'{key} in config.json must be a list of course ids, for example [101, 102]. Nothing was downloaded.'
+                ' Correct the list, or choose your courses again with `moodle-dl --config`.'
+            )
 
     def _get_course_ids(self, key: str) -> list[int]:
-        course_ids = self.get_property_or(key) or []
-        if not isinstance(course_ids, list):
+        course_ids = self._read_course_ids(key)
+        if course_ids is None:
             self._report_once(f'{key} in config.json must be a list of course ids. It is ignored.')
-            return []
-        return course_ids
+        return course_ids or []
+
+    def _read_course_ids(self, key: str) -> list[int] | None:
+        "@return: None if one entry or the whole value can not be read"
+        values = self.get_property_or(key) or []
+        if not isinstance(values, list) or not all(_is_course_id(value) for value in values):
+            return None
+        return [int(value) for value in values]
 
     def get_token(self) -> str:
         # return a stored token

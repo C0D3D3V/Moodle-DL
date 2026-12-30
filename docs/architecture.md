@@ -260,6 +260,8 @@ goes on in the normal browser.
   and an older version sends nothing there either.
 - The choice of courses and of sections is saved only for what Moodle offered. An id that was not offered, for example of a hidden
   course, stays in its list. If the user changes between whitelist and blacklist, the list of courses starts anew with the offered ones.
+  If the list of the saved mode can not be read, a sync ends before the first request, because it could bring courses that the user left out.
+  The window keeps such a list until the user changes the choice.
 
 ### 1.4 Known structural debt
 

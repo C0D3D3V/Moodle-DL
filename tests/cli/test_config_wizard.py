@@ -195,6 +195,19 @@ def test_enter_keeps_the_choice_for_a_course_that_moodle_does_not_list_and_says_
     assert hint in capsys.readouterr().out
 
 
+def test_a_change_of_the_mode_tells_that_courses_that_moodle_does_not_list_are_forgotten(
+    configured, two_courses, monkeypatch, capsys
+):
+    config, opts = configured
+    config.set_property('dont_download_course_ids', [998, 999])
+
+    run_wizard(config, opts, monkeypatch, SWITCH_TO_WHITELIST)
+
+    output = capsys.readouterr().out
+    assert 'courses that Moodle does not list at the moment. They will be forgotten: 2' in output
+    assert 'does not list at the moment stay' not in output
+
+
 def test_sections_that_moodle_does_not_list_stay_excluded_after_a_new_choice(
     configured, fake_moodle, workdir, monkeypatch
 ):

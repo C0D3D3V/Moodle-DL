@@ -202,12 +202,12 @@ def answer_with_courses(fake_moodle, courses) -> None:
 @pytest.mark.parametrize('function', [fetch_courses, fetch_all_visible_courses])
 def test_a_broken_course_costs_only_itself(session, fake_moodle, caplog, function):
     good = {'id': 101, 'fullname': 'Analysis', 'visible': 1}
-    answer_with_courses(fake_moodle, [None, {'fullname': 'Without an id', 'visible': 1}, good])
+    answer_with_courses(fake_moodle, [None, {'fullname': 'Without an id', 'visible': 1}, {**good, 'id': True}, good])
 
     courses = function(session)
 
     assert [(course.id, course.fullname) for course in courses] == [(101, 'Analysis')]
-    assert 'Moodle lists 2 courses without an id. They are left out.' in caplog.text
+    assert 'Moodle lists courses without a usable id. They are left out: 3' in caplog.text
 
 
 @pytest.mark.parametrize('answer', [None, 'text'])

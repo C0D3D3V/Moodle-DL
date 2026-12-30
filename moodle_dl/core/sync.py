@@ -46,8 +46,10 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     @param keep_always_skipped: Also list the files in always_skip_files, for a preview that can restore them
     @raise RunStoppedError: The user has stopped it
     @raise ExpiredLoginError: The Moodle does not know the saved login any more
+    @raise ValueError: The choice of courses in config.json can not be read. Moodle was not asked for anything.
     """
     with control.scan():
+        session.config.check_choice_of_courses()
         logging.debug('Checking for changes for the configured Moodle-Account....')
         database = session.open_database()
         moodle = MoodleService(session.config, session.opts)

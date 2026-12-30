@@ -23,6 +23,10 @@ class Account:
     full_name: str = ''
 
 
+def _has_id(entry: Any) -> bool:
+    return isinstance(entry, dict) and type(entry.get('id')) is int
+
+
 def _read_courses(answer: Any, naming: FileNaming) -> list[Course]:
     """
     @return: Every course that has an id
@@ -31,12 +35,10 @@ def _read_courses(answer: Any, naming: FileNaming) -> list[Course]:
     if not isinstance(answer, list):
         raise RuntimeError('Moodle did not answer with a list of courses.')
     courses = [
-        Course(course['id'], str(course.get('fullname') or ''), naming=naming)
-        for course in answer
-        if isinstance(course, dict) and type(course.get('id')) is int
+        Course(course['id'], str(course.get('fullname') or ''), naming=naming) for course in answer if _has_id(course)
     ]
     if len(courses) < len(answer):
-        logging.warning('Moodle lists %d courses without an id. They are left out.', len(answer) - len(courses))
+        logging.warning('Moodle lists courses without a usable id. They are left out: %d', len(answer) - len(courses))
     return courses
 
 
@@ -145,11 +147,7 @@ class CoreHandler:
             raise RuntimeError('Moodle did not answer with a list of sections.')
 
         # Without its id, a section can not be left out.
-        return [
-            {'id': section['id'], 'name': section.get('name')}
-            for section in course_sections
-            if isinstance(section, dict) and isinstance(section.get('id'), int)
-        ]
+        return [{'id': section['id'], 'name': section.get('name')} for section in course_sections if _has_id(section)]
 
     async def async_load_core_contents(self, courses: list[Course]) -> dict[int, list[dict]]:
         """

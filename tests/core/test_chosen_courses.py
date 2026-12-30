@@ -4,8 +4,10 @@ import json
 
 import pytest
 
-from tests.conftest import load_configured, sync
-from tests.fake_moodle import add_course_with_two_files
+from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.request_helper import RequestRejectedError
+from tests.conftest import load_configured, run_cli, sync, write_config
+from tests.fake_moodle import add_course_with_two_files, moodle_error, resource_module, section
 
 HIDDEN = 999
 
@@ -71,24 +73,122 @@ def test_a_wrong_choice_is_refused_and_changes_nothing(configured, workdir, chos
     assert (workdir / 'config.json').read_bytes() == before
 
 
-@pytest.mark.parametrize('wrong_type', ['999', 999, {'999': True}], ids=str)
+UNREADABLE = ['999', 999, {'999': True}, [999, None], [[999]], [True], ['Analysis']]
+
+
+@pytest.mark.parametrize('unreadable', UNREADABLE, ids=str)
 @pytest.mark.parametrize(
     ('mode', 'key', 'listed'),
     [('whitelist', 'download_course_ids', 101), ('blacklist', 'dont_download_course_ids', 102)],
 )
-def test_a_list_of_a_wrong_type_is_named_and_replaced(save, caplog, mode, key, listed, wrong_type):
-    saved = save(mode, course_filter_mode=mode, **{key: wrong_type})
+def test_an_unreadable_list_is_named_and_replaced(save, caplog, mode, key, listed, unreadable):
+    saved = save(mode, course_filter_mode=mode, **{key: unreadable})
 
     assert saved == {'course_filter_mode': mode, key: [listed]}
     assert caplog.text.count(f'{key} in config.json must be a list of course ids.') == 1
 
 
-@pytest.mark.parametrize('key', ['dont_download_course_ids', 'download_public_course_ids'])
-def test_a_sync_goes_on_with_a_list_of_a_wrong_type(workdir, fake_moodle, caplog, key):
-    add_course_with_two_files(fake_moodle, b'notes')
-    config, opts = load_configured(workdir, fake_moodle, **{key: 999})
+@pytest.mark.parametrize('unknown_mode', [None, 'Blacklist', 7, ['whitelist']], ids=str)
+def test_an_unknown_mode_counts_as_a_blacklist(save, unknown_mode):
+    saved = save('blacklist', course_filter_mode=unknown_mode, dont_download_course_ids=[HIDDEN, 102])
 
+    assert saved == {'course_filter_mode': 'blacklist', 'dont_download_course_ids': [HIDDEN, 102]}
+
+
+def test_an_unknown_mode_is_reported_once_and_refused_as_a_new_one(workdir, fake_moodle, caplog):
+    config, _ = load_configured(workdir, fake_moodle, course_filter_mode='Blacklist')
+
+    assert [config.get_course_filter_mode(), config.get_course_filter_mode()] == ['blacklist', 'blacklist']
+    assert caplog.text.count('course_filter_mode in config.json must be') == 1
+    with pytest.raises(ValueError, match='course_filter_mode'):
+        config.get_course_ids_not_offered([101], 'Blacklist')
+
+
+@pytest.mark.parametrize(
+    ('mode', 'key'), [('whitelist', 'download_course_ids'), ('blacklist', 'dont_download_course_ids')]
+)
+@pytest.mark.parametrize('unreadable', [202, [202, None]], ids=str)
+def test_a_run_with_an_unreadable_choice_ends_before_any_request(
+    workdir, fake_moodle, messenger, mode, key, unreadable
+):
+    add_course_with_two_files(fake_moodle, b'notes')
+    telegram = {'token': '1:fake', 'chat_id': '42', 'send_error_msg': True}
+    write_config(workdir, fake_moodle, course_filter_mode=mode, telegram=telegram, language='en', **{key: unreadable})
+
+    result = run_cli('--path', str(workdir), prepare=messenger.redirect_telegram)
+
+    shown = result.stdout + result.stderr
+    assert result.returncode == 1
+    assert f'Exception: {key} in config.json must be a list of course ids' in shown
+    assert 'It is ignored' not in shown
+    assert 'choose your courses again' in shown
+    assert fake_moodle.requests == []
+    [(_path, body)] = messenger.received
+    assert key in body['text']
+
+
+def test_ids_can_be_written_as_text(workdir, fake_moodle):
+    add_course_with_two_files(fake_moodle, b'notes')
+    config, opts = load_configured(workdir, fake_moodle, dont_download_course_ids=['202'])
+
+    config.check_choice_of_courses()
+    sync(config, opts)
+
+    assert not (workdir / 'Analysis').exists()
+
+
+@pytest.mark.parametrize(
+    'options',
+    [
+        {'download_public_course_ids': 999},
+        {'download_public_course_ids': [None]},
+        {'download_course_ids': 999},
+    ],
+    ids=str,
+)
+def test_a_run_ignores_an_unreadable_list_that_leaves_out_no_course(workdir, fake_moodle, caplog, options):
+    add_course_with_two_files(fake_moodle, b'notes')
+    config, opts = load_configured(workdir, fake_moodle, **options)
+
+    config.check_choice_of_courses()
     sync(config, opts)
 
     assert (workdir / 'Analysis' / 'Week 1' / 'done.pdf').is_file()
-    assert f'{key} in config.json must be a list of course ids.' in caplog.text
+    assert f'{next(iter(options))} in config.json must be a list of course ids.' in caplog.text
+
+
+@pytest.mark.parametrize('answer', [None, {'courses': None}, moodle_error('broken', 'It broke')], ids=str)
+def test_public_courses_that_can_not_be_listed_cost_only_themselves(workdir, fake_moodle, caplog, answer):
+    add_course_with_two_files(fake_moodle, b'notes')
+    public_file = resource_module(
+        700, 'Rules', fake_moodle.add_file('7/mod_resource/content/1/rules.pdf', b'rules'), 'rules.pdf', 5, 1
+    )
+    fake_moodle.course_contents[103] = [section(31, 'Week 1', [public_file])]
+    listed = {'courses': [{'id': 103, 'fullname': 'Public', 'visible': 1}]}
+    fake_moodle.ws['core_course_get_courses_by_field'] = listed
+    config, opts = load_configured(workdir, fake_moodle, download_public_course_ids=[103])
+    sync(config, opts)
+    new_url = fake_moodle.add_file('8/mod_resource/content/1/new.pdf', b'new')
+    fake_moodle.course_contents[202][0]['modules'].append(resource_module(701, 'new.pdf', new_url, 'new.pdf', 3, 1))
+    fake_moodle.ws['core_course_get_courses_by_field'] = answer
+
+    changes, _ = sync(config, opts)
+
+    assert [course.id for course in changes] == [202]
+    assert (workdir / 'Analysis' / 'Week 1' / 'new.pdf').is_file()
+    assert 'The public courses are left out of this run' in caplog.text
+    assert (workdir / 'Public' / 'Week 1' / 'rules.pdf').read_bytes() == b'rules'
+    stored = {course.id: course.files for course in StateRecorder(config, opts).get_stored_files()}
+    assert [file.content_filename for file in stored[103]] == ['rules.pdf']
+
+    fake_moodle.ws['core_course_get_courses_by_field'] = listed
+    changes, _ = sync(config, opts)
+    assert changes == []
+
+
+def test_an_expired_login_at_the_public_courses_ends_the_run(workdir, fake_moodle):
+    config, opts = load_configured(workdir, fake_moodle, download_public_course_ids=[103])
+    fake_moodle.expires_before = 'core_course_get_courses_by_field'
+
+    with pytest.raises(RequestRejectedError):
+        sync(config, opts)
