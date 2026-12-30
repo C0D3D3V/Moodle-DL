@@ -11,7 +11,7 @@ from typing import Any
 
 from moodle_dl.censoring import register_secret, register_webhook
 from moodle_dl.config_migrations import move_flat_notification_keys
-from moodle_dl.file_naming import FileNaming
+from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.language import (
     DEFAULT_LANGUAGE,
     SYSTEM_LANGUAGE,
@@ -45,6 +45,16 @@ def default_options_of_course(fullname: str) -> dict:
         'create_directory_structure': True,
         'excluded_sections': [],
     }
+
+
+def own_name_from(typed_name: str, fullname: str) -> str | None:
+    """
+    @param fullname: Course.fullname from a list of courses. Some characters of the name in Moodle are replaced there.
+    @return: The new overwrite_name_with, None if the course keeps the name in Moodle
+    """
+    name = typed_name.strip()
+    is_name_in_moodle = NAMING_IN_LISTS.to_valid_name(name, is_file=False) == fullname
+    return name if name and not is_name_in_moodle else None
 
 
 def problem_of_yt_dlp_options(options: Any) -> str | None:

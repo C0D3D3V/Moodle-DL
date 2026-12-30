@@ -2,7 +2,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from moodle_dl.config import ConfigHelper, exclude_sections
+from moodle_dl.config import ConfigHelper, exclude_sections, own_name_from
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM, SPACE_SMALL, set_kind
 from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
@@ -153,7 +153,7 @@ class CourseOptionsDialog(QDialog):
     def _on_save(self) -> None:
         """Save per-course options to config."""
         changes = {
-            'overwrite_name_with': self.custom_name_input.text().strip() or None,
+            'overwrite_name_with': own_name_from(self.custom_name_input.text(), self.course_name),
             'create_directory_structure': self.cb_create_dir.isChecked(),
         }
         if self._section_checkboxes:

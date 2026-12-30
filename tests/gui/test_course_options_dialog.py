@@ -65,6 +65,13 @@ def test_empty_name_gives_the_course_its_own_name_back(dialog, workdir):
     assert saved_options(workdir)['101'] == {**STORED_OPTIONS, 'overwrite_name_with': None}
 
 
+def test_the_typed_name_in_moodle_is_no_own_name(dialog, workdir):
+    dialog.custom_name_input.setText(' Linear Algebra ')
+    dialog._on_save()
+
+    assert saved_options(workdir)['101'] == {**STORED_OPTIONS, 'overwrite_name_with': None}
+
+
 @pytest.mark.parametrize('wrong_type', [7, 'all', {'12': True}], ids=str)
 def test_excluded_sections_of_a_wrong_type_do_not_keep_the_dialog_closed(
     qtbot, fake_moodle, workdir, caplog, wrong_type

@@ -3,7 +3,13 @@ import sys
 
 from moodle_dl.bundled_tools import find_ffmpeg
 from moodle_dl.cli.prompts import Cutie
-from moodle_dl.config import ConfigHelper, default_options_of_course, exclude_sections, view_logging_option
+from moodle_dl.config import (
+    ConfigHelper,
+    default_options_of_course,
+    exclude_sections,
+    own_name_from,
+    view_logging_option,
+)
 from moodle_dl.core.courses import (
     fetch_all_visible_courses,
     fetch_courses,
@@ -313,11 +319,7 @@ class ConfigWizard:
             return None
         if choice == enter_another:
             new_name = input('New name [leave blank to keep the name]:   ').strip()
-            if not new_name:
-                return own_name
-            # fullname has other characters than the name in Moodle, for example another slash.
-            is_name_in_moodle = course.naming.to_valid_name(new_name, is_file=False) == course.fullname
-            return None if is_name_in_moodle else new_name
+            return own_name_from(new_name, course.fullname) if new_name else own_name
         return own_name
 
     def _ask_for_excluded_sections_of(self, course: Course, excluded_sections: list[int]) -> list[int]:
