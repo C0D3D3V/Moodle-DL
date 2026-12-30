@@ -69,6 +69,17 @@ from moodle_dl.version import __version__
 
 
 def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
+    try:
+        is_done = _run_chosen_wizard(config, opts)
+    except KeyboardInterrupt:
+        logging.warning('Stopped.')
+        sys.exit(1)
+    if not is_done:
+        run_main(config, opts)
+
+
+def _run_chosen_wizard(config: ConfigHelper, opts: MoodleDlOpts) -> bool:
+    "@return: False if the options ask for no wizard"
     if opts.add_all_visible_courses:
         ConfigWizard(config, opts).interactively_add_all_visible_courses()
     elif opts.change_notification_mail:
@@ -92,7 +103,8 @@ def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
     elif opts.logout:
         MoodleWizard(config, opts).log_out()
     else:
-        run_main(config, opts)
+        return False
+    return True
 
 
 def connect_sentry(config: ConfigHelper) -> bool:

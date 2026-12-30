@@ -254,6 +254,7 @@ def assert_ends_with_one_message(result, message: str) -> None:
     assert shown.count(message) == 1
     assert 'Exception' not in shown
     assert 'Traceback' not in shown
+    assert 'Please try again' not in shown
 
 
 @pytest.mark.parametrize(('options', 'typed', 'message'), FAILED_LOGINS.values(), ids=FAILED_LOGINS)
@@ -265,6 +266,45 @@ def test_a_failed_login_ends_with_one_message(workdir, fake_moodle, options, typ
     )
 
     assert_ends_with_one_message(result, message)
+
+
+@pytest.mark.parametrize(
+    ('options', 'prepare'),
+    [
+        (['--new-token'], 'from moodle_dl.cli import moodle_wizard; moodle_wizard.getpass = stop'),
+        (['--config'], 'import readchar; readchar.readkey = stop'),
+    ],
+    ids=['password', 'config'],
+)
+def test_ctrl_c_at_a_question_ends_the_program_without_an_error(workdir, fake_moodle, options, prepare):
+    write_config(workdir, fake_moodle)
+    fake_moodle.add_course(101, 'Analysis', [])
+
+    result = run_cli(
+        '--path',
+        str(workdir),
+        *options,
+        prepare=f'def stop(*_): raise KeyboardInterrupt\n{prepare}',
+        typed='student\n',
+    )
+
+    assert_ends_with_one_message(result, 'Stopped.')
+
+
+def test_an_end_of_the_input_in_a_terminal_does_not_name_the_ways_of_scripts(monkeypatch, capsys, log_in):
+    Terminal(monkeypatch, {}, [])
+
+    def end_the_input(*_):
+        raise EOFError
+
+    monkeypatch.setattr(moodle_wizard, 'check_token', end_the_input)
+
+    with pytest.raises(SystemExit):
+        log_in('uni.example')
+
+    output = ''.join(capsys.readouterr())
+    assert 'The login has ended, because an answer is missing.' in output
+    assert 'Without a terminal' not in output
 
 
 def test_a_site_that_does_not_answer_ends_the_login_with_one_message(workdir, fake_moodle):
