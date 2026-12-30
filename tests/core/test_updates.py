@@ -4,44 +4,66 @@ import asyncio
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 from pytest_httpserver import HTTPServer
 
+import moodle_dl
 from moodle_dl import part_for_videos
 from moodle_dl.core import updates
 from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem
+from moodle_dl.packaged_program import TRY_UPDATE_OPTION
 from moodle_dl.part_for_videos import INSTALLED_FILE, folder_of_updates, load_installed_update, version_in_use
 from tests.conftest import write_config
 from tests.fake_moodle import section
-from tests.fake_updates import (
-    NEW_VERSION,
-    NEWER_VERSION,
-    START_LIKE_A_PACKAGE,
-    fake_updates,
-    make_yt_dlp,
-    use_profile,
-)
+from tests.fake_updates import NEW_VERSION, NEWER_VERSION, FakeUpdates, make_yt_dlp, only_in_a_normal_start
 
 LIMIT_SECONDS = 300
+_START = (
+    'import sys; sys.path.append(sys.argv.pop(1)); from moodle_dl.lost_output import replace_missing_output;'
+    ' from moodle_dl.part_for_videos import use_part_for_videos; replace_missing_output(); use_part_for_videos();'
+    ' from moodle_dl.main import main; main()'
+)
+# As a package starts. The arguments of moodle-dl follow.
+START_LIKE_A_PACKAGE = ['-P', '-c', _START, str(Path(moodle_dl.__file__).resolve().parent.parent)]
 VIDEO = b'\x00\x00\x00\x18ftypmp42' + b'v' * 5000
 
 
 @pytest.fixture
-def index(monkeypatch, tmp_path):
-    use_profile(monkeypatch, tmp_path / 'profile')
+def server():
+    with HTTPServer(host='127.0.0.1', port=0, threaded=True) as server:
+        yield server
+
+
+@pytest.fixture
+def index(server, monkeypatch, tmp_path):
+    # The updates and the log of this test and of the programs that it starts lie there.
+    profile = tmp_path / 'profile'
+    profile.mkdir()
+    for name in ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'XDG_DATA_HOME', 'XDG_STATE_HOME'):
+        monkeypatch.setenv(name, str(profile))
     # A slow computer is no failure here.
     monkeypatch.setattr(updates, 'LIMIT_SECONDS_OF_THE_TRIAL', LIMIT_SECONDS)
-    with fake_updates(monkeypatch) as index:
-        yield index
+    index = FakeUpdates(server.url_for('/'))
+    server.expect_request(re.compile('.*')).respond_with_handler(index.handle)
+    monkeypatch.setattr(updates, 'is_packaged', lambda: True)
+    monkeypatch.setattr(updates, '_trial_command', command_of_the_trial)
+    for name, address in index.addresses().items():
+        monkeypatch.setattr(updates, name, address)
+    return index
+
+
+def command_of_the_trial(folder: Path) -> list[str]:
+    return [sys.executable, *START_LIKE_A_PACKAGE, TRY_UPDATE_OPTION, str(folder)]
 
 
 @pytest.fixture
 def in_a_package(monkeypatch):
-    monkeypatch.setattr(updates, 'is_packaged', lambda: True)
     monkeypatch.setattr(updates, '_PACKAGE_FOR_THIS_SYSTEM', {sys.platform: 'Moodle-DL-Windows-Setup.exe'})
 
 
@@ -53,6 +75,30 @@ def failure_of_the_installation() -> UpdateError:
     with pytest.raises(UpdateError) as failure:
         install()
     return failure.value
+
+
+def stop_in_the_trial(monkeypatch) -> subprocess.Popen:
+    "Stops an installation while the second process tries it. @return: The process"
+    processes = []
+    started = threading.Event()
+
+    class Process(subprocess.Popen):
+        def __init__(self, *args, **options):
+            super().__init__([sys.executable, '-c', 'import time; time.sleep(3600)'], **options)
+            processes.append(self)
+            started.set()
+
+    async def stop_in_the_middle():
+        work = asyncio.create_task(updates.install_update_for_videos())
+        assert await asyncio.to_thread(started.wait, LIMIT_SECONDS)
+        work.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await work
+
+    with monkeypatch.context() as patch:
+        patch.setattr(updates.subprocess, 'Popen', Process)
+        asyncio.run(stop_in_the_middle())
+    return processes[0]
 
 
 def files_of_updates() -> set[str]:
@@ -122,6 +168,35 @@ def test_with_a_damaged_update_the_included_part_downloads_videos(index, workdir
     caplog.set_level(logging.INFO)
     part_for_videos.log_unusable_update()
     assert 'The update for videos is not used' in caplog.text
+    assert updates.installed_version_for_videos() == version_in_use()
+    assert install() == NEW_VERSION
+
+
+@pytest.mark.parametrize(
+    'error', ['raise ImportError("not here")', 'raise SystemExit(3)', 'metadata = None; metadata()']
+)
+def test_an_update_that_fails_only_in_a_normal_start_is_forgotten(index, workdir, fake_moodle, error):
+    changes = {'yt_dlp/YoutubeDL.py': lambda code: only_in_a_normal_start(error) + code}
+    index.add_yt_dlp(content=make_yt_dlp(NEW_VERSION, changes=changes))
+    assert install() == NEW_VERSION
+
+    output = download_a_video(workdir, fake_moodle)
+
+    assert f'yt-dlp version: {version_in_use()}' in output
+    assert load_installed_update() is None
+
+
+def test_an_update_may_ask_for_the_output_that_a_window_has_not(index):
+    changes = {'yt_dlp/YoutubeDL.py': lambda code: 'import sys\nsys.stdout.isatty()\nsys.stderr.isatty()\n' + code}
+    index.add_yt_dlp(content=make_yt_dlp(NEW_VERSION, changes=changes))
+    install()
+    options = list(START_LIKE_A_PACKAGE)
+    options[2] = f'import sys; sys.stdout = sys.stderr = None; {_START}'
+
+    result = subprocess.run([sys.executable, *options, '--version'], timeout=LIMIT_SECONDS, check=False)
+
+    assert result.returncode == 0
+    assert load_installed_update().version == NEW_VERSION
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no such rights')
@@ -197,27 +272,76 @@ YoutubeDLCookieJar.__setattr__ = (
 """
 
 
+# A client that follows redirects without telling anybody, as yt-dlp could add it
+_NEW_CLIENT = """
+
+import urllib.request
+from .networking.common import _REQUEST_HANDLERS, _RH_PREFERENCES, RequestHandler, Response
+
+class NewRH(RequestHandler):
+    RH_KEY = RH_NAME = 'New'
+    _SUPPORTED_URL_SCHEMES = ('http', 'https')
+
+    def _check_extensions(self, extensions):
+        extensions.clear()
+
+    def _send(self, request):
+        answer = urllib.request.urlopen(request.url)
+        return Response(answer, answer.url, dict(answer.headers), answer.status)
+
+_REQUEST_HANDLERS['New'] = NewRH
+_RH_PREFERENCES.add(lambda client, _: 1000 if client.RH_KEY == 'New' else 0)
+"""
+
 BROKEN_YT_DLP = {
     'it can not be loaded': {'changes': {'yt_dlp/YoutubeDL.py': _raise_on_import}},
     'the guard does not hold': {'changes': {'yt_dlp/cookies.py': _follow_redirects_without_the_guard}},
+    'a new client avoids the guard': {'changes': {'yt_dlp/__init__.py': lambda code: code + _NEW_CLIENT}},
+    'it does not name its version': {'version_in_metadata': ''},
     'it brings another module': {'more_files': {'json.py': 'raise SystemExit(0)'}},
 }
 
 
-@pytest.mark.parametrize('fault', BROKEN_YT_DLP)
-def test_an_update_that_does_not_work_changes_nothing(index, fault):
+def _full_disk(path, _content):
+    path.write_bytes(b'half')
+    raise OSError(28, 'No space left on device')
+
+
+@pytest.mark.parametrize(
+    ('fault', 'problem'),
+    [
+        *((fault, UpdateProblem.DOES_NOT_WORK) for fault in BROKEN_YT_DLP),
+        ('the disk is full', UpdateProblem.NOT_SAVED),
+        ('the checksum is wrong', UpdateProblem.DAMAGED),
+        ('the network breaks off', UpdateProblem.NOT_REACHED),
+        ('the window closes', None),
+    ],
+)
+def test_after_a_failed_update_videos_come_with_the_version_from_before(
+    index, workdir, fake_moodle, monkeypatch, fault, problem
+):
     index.add_yt_dlp()
     install()
     before = files_of_updates()
-    index.add_yt_dlp(NEWER_VERSION, make_yt_dlp(NEWER_VERSION, **BROKEN_YT_DLP[fault]))
+    entry = {'hashes': {'sha256': '0' * 64}} if fault == 'the checksum is wrong' else {}
+    content = make_yt_dlp(NEWER_VERSION, **BROKEN_YT_DLP.get(fault, {}))
+    index.add_yt_dlp(NEWER_VERSION, content, **entry)
 
-    failure = failure_of_the_installation()
+    if fault == 'the window closes':
+        stop_in_the_trial(monkeypatch)
+    else:
+        with monkeypatch.context() as patch:
+            if fault == 'the disk is full':
+                patch.setattr(updates, 'create_private_file', _full_disk)
+            if fault == 'the network breaks off':
+                index.errors[f'yt_dlp-{NEWER_VERSION}'] = 503
+            failure = failure_of_the_installation()
+        assert (failure.problem, failure.version) == (problem, NEWER_VERSION)
+        if fault in ('the guard does not hold', 'a new client avoids the guard'):
+            assert 'was not stopped from opening' in str(failure) or 'logs a view' in str(failure)
 
-    assert (failure.problem, failure.version) == (UpdateProblem.DOES_NOT_WORK, NEWER_VERSION)
     assert files_of_updates() == before
-    assert load_installed_update().version == NEW_VERSION
-    if fault == 'the guard does not hold':
-        assert 'was not stopped from opening' in str(failure) or 'logs a view' in str(failure)
+    assert f'yt-dlp version: {NEW_VERSION}' in download_a_video(workdir, fake_moodle)
 
 
 @pytest.mark.parametrize('content', [b'no wheel', b''])
@@ -236,6 +360,82 @@ def test_a_wrong_checksum_is_refused_before_anything_is_saved(index):
     assert files_of_updates() == set()
 
 
+def test_a_certificate_that_nobody_has_signed_is_refused(index, https_moodle, monkeypatch):
+    monkeypatch.setattr(updates, '_INDEX', f'{https_moodle.base_url.rstrip("/")}/simple')
+
+    failure = failure_of_the_installation()
+
+    assert failure.problem is UpdateProblem.NOT_REACHED
+    assert 'CERTIFICATE_VERIFY_FAILED' in str(failure)
+    assert not https_moodle.requests
+
+
+def test_outside_of_a_package_nothing_is_installed(index, monkeypatch):
+    monkeypatch.setattr(updates, 'is_packaged', lambda: False)
+
+    assert failure_of_the_installation().problem is UpdateProblem.DOES_NOT_WORK
+    assert not index.requests
+
+
+def test_an_odd_entry_of_the_index_hides_no_other_version(index):
+    index.add_yt_dlp(NEWER_VERSION, b'x', **{'requires-python': '>=3.11.0.0.0.0.0.0'})
+    index.add_yt_dlp('2099.3.3', b'x', **{'requires-python': '>=' + '9' * 5000})
+    index.add_yt_dlp()
+
+    assert asyncio.run(updates.fetch_new_version_for_videos()) == NEWER_VERSION
+
+
+@pytest.mark.parametrize('damage', ['too large', 'another content'])
+def test_damaged_metadata_is_refused(index, monkeypatch, damage):
+    content = make_yt_dlp(NEW_VERSION)
+    if damage == 'too large':
+        monkeypatch.setattr(updates, '_LARGEST_METADATA_BYTES', 10)
+    else:
+        content = content.replace(b'Name: yt_dlp', b'Name: yt-dlp', 1)
+    index.add_yt_dlp(content=content)
+
+    failure = failure_of_the_installation()
+
+    assert (failure.problem, failure.version) == (UpdateProblem.DOES_NOT_WORK, NEW_VERSION)
+
+
+def test_leftovers_that_can_not_be_looked_at_do_not_undo_the_update(index, monkeypatch):
+    index.add_yt_dlp()
+
+    def fail(_folder):
+        raise PermissionError('refused')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'iterdir', fail)
+        assert install() == NEW_VERSION
+
+    assert part_for_videos.find_usable_update().version == NEW_VERSION
+
+
+@pytest.mark.parametrize('gap', ['version_of_moodle_dl', 'one of the wheels', 'the content is no list'])
+def test_a_list_with_gaps_is_no_update(index, gap):
+    index.add_yt_dlp()
+    install()
+    list_of_files = folder_of_updates() / INSTALLED_FILE
+    saved = json.loads(list_of_files.read_text())
+    if gap == 'one of the wheels':
+        saved['checksums'].popitem()
+    elif gap == 'version_of_moodle_dl':
+        del saved[gap]
+    list_of_files.write_text(json.dumps([] if gap == 'the content is no list' else saved))
+
+    with pytest.raises(ValueError, match='damaged'):
+        load_installed_update()
+
+
+@pytest.mark.skipif(sys.platform in ('win32', 'darwin'), reason='Only Linux has this variable')
+def test_a_relative_folder_for_data_is_ignored(monkeypatch, tmp_path):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('XDG_DATA_HOME', 'data')
+
+    assert folder_of_updates().is_relative_to(tmp_path / '.local' / 'share')
+
+
 @pytest.mark.parametrize('part_of_the_path', ['yt-dlp/', 'yt_dlp-', 'yt-dlp-ejs/'])
 @pytest.mark.parametrize('status', [302, 503])
 def test_without_an_answer_nothing_is_installed(index, part_of_the_path, status):
@@ -246,8 +446,8 @@ def test_without_an_answer_nothing_is_installed(index, part_of_the_path, status)
     assert files_of_updates() == set()
 
 
-def test_without_a_network_nothing_is_installed(index):
-    index.server.stop()
+def test_without_a_network_nothing_is_installed(index, server):
+    server.stop()
 
     assert failure_of_the_installation().problem is UpdateProblem.NOT_REACHED
 
@@ -260,45 +460,12 @@ def test_a_folder_that_can_not_be_written_is_named(index):
     assert failure_of_the_installation().problem is UpdateProblem.NOT_SAVED
 
 
-def test_a_full_disk_leaves_the_last_update(index, monkeypatch):
+def test_stopping_the_trial_ends_its_process_and_leaves_nothing(index, monkeypatch):
     index.add_yt_dlp()
-    install()
-    before = files_of_updates()
-    index.add_yt_dlp(NEWER_VERSION)
 
-    def fail(path, _content):
-        path.write_bytes(b'half')
-        raise OSError(28, 'No space left on device')
+    process = stop_in_the_trial(monkeypatch)
 
-    monkeypatch.setattr(updates, 'create_private_file', fail)
-
-    assert failure_of_the_installation().problem is UpdateProblem.NOT_SAVED
-    assert files_of_updates() == before
-
-
-def test_stopping_the_trial_ends_its_process_and_leaves_nothing(index, monkeypatch, tmp_path):
-    index.add_yt_dlp()
-    processes = []
-    started = threading.Event()
-
-    class Process(subprocess.Popen):
-        def __init__(self, *args, **options):
-            super().__init__([sys.executable, '-c', 'import time; time.sleep(3600)'], **options)
-            processes.append(self)
-            started.set()
-
-    monkeypatch.setattr(updates.subprocess, 'Popen', Process)
-
-    async def stop_in_the_middle():
-        work = asyncio.create_task(updates.install_update_for_videos())
-        assert await asyncio.to_thread(started.wait, LIMIT_SECONDS)
-        work.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await work
-
-    asyncio.run(stop_in_the_middle())
-
-    assert processes[0].returncode is not None
+    assert process.returncode is not None
     assert files_of_updates() == set()
 
 
@@ -328,7 +495,8 @@ def test_a_package_asks_for_the_file_of_its_system(index, in_a_package):
     assert asyncio.run(updates.fetch_new_program()) is None
 
 
-def test_with_pip_every_newer_release_counts(index):
+def test_with_pip_every_newer_release_counts(index, monkeypatch):
+    monkeypatch.setattr(updates, 'is_packaged', lambda: False)
     index.add_release('99.1.0')
 
     assert asyncio.run(updates.fetch_new_program()) == NewProgram('99.1.0', '')

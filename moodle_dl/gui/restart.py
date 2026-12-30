@@ -11,11 +11,16 @@ def start_moodle_dl_again() -> bool:
     The same package with the same arguments and in the same folder. It outlives this program.
     @return: False if it could not be started
     """
+    try:
+        folder, program = os.getcwd(), path_of_program()
+    except OSError:
+        # The folder is gone.
+        return False
     process = QProcess()
     # Not the running file: an AppImage lies in a folder that goes away with this program.
-    process.setProgram(path_of_program())
+    process.setProgram(program)
     process.setArguments(sys.argv[1:])
-    process.setWorkingDirectory(os.getcwd())
+    process.setWorkingDirectory(folder)
     environment = QProcessEnvironment()
     # Otherwise it would take itself for a part of this program.
     for name, value in environment_for_other_programs().items():

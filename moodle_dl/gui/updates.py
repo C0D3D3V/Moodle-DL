@@ -283,9 +283,11 @@ class Updates(QObject):
 
     def _load_time(self, name: str) -> datetime | None:
         try:
-            return datetime.fromisoformat(self._load(name))
+            time = datetime.fromisoformat(self._load(name))
         except ValueError:
             return None
+        # One with a time zone can not be compared with _now().
+        return time if time.tzinfo is None else None
 
     def _save(self, name: str, value: str) -> None:
         self._settings.setValue(f'updates/{name}', value)

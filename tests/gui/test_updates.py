@@ -1,23 +1,33 @@
 """Hints about updates, the section in the settings, the offer after a failed video, and the restart."""
 
 import json
+import os
+import signal
+import subprocess
 import sys
 import threading
 from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 pytest.importorskip('PySide6')
 
+import moodle_dl  # noqa: E402
 from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem  # noqa: E402
 from moodle_dl.gui import main_window as main_window_module  # noqa: E402
 from moodle_dl.gui import restart, updates  # noqa: E402
+from moodle_dl.gui.folder_memory import FolderMemory  # noqa: E402
+from moodle_dl.gui.gui_settings import open_gui_settings  # noqa: E402
 from moodle_dl.gui.updates import Step  # noqa: E402
 from moodle_dl.gui.widgets import updates_section  # noqa: E402
 from tests.conftest import write_config  # noqa: E402
 from tests.gui.helpers import WAIT_MS, add_course, let_qt_finish, shot  # noqa: E402
+from tests.gui.isolation import with_an_own_profile  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 from tests.gui.test_accessibility import problems_of  # noqa: E402
+from tests.waiting import LIMIT_SECONDS, wait_until  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -71,7 +81,6 @@ def websites(monkeypatch):
     monkeypatch.setattr(updates, 'install_update_for_videos', websites.install)
     monkeypatch.setattr(updates, 'installed_version_for_videos', lambda: websites.installed)
     monkeypatch.setattr(updates, 'is_packaged', lambda: True)
-    monkeypatch.setattr(updates_section.sys, 'platform', sys.platform)
     yield websites
     websites.may_install.set()
 
@@ -238,7 +247,7 @@ def test_the_card_says_how_to_update_on_this_system(
     websites.program = NewProgram('99.5.0', file_name)
     main_window = open_window()
     look(main_window, qtbot)
-    monkeypatch.setattr(updates_section.sys, 'platform', platform)
+    monkeypatch.setattr(updates_section, 'sys', SimpleNamespace(platform=platform))
 
     main_window.settings_page.updates_section.show_state()
 
@@ -432,6 +441,25 @@ def test_a_restart_that_fails_leaves_the_window_open(open_window, websites, monk
     assert main_window.isVisible()
 
 
+def test_a_restart_from_a_folder_that_is_gone_is_no_restart(monkeypatch):
+    def fail():
+        raise FileNotFoundError('gone')
+
+    monkeypatch.setattr(restart.os, 'getcwd', fail)
+
+    assert not restart.start_moodle_dl_again()
+
+
+def test_a_damaged_time_counts_as_none(open_window, websites):
+    settings = open_gui_settings()
+    settings.setValue('updates/first_start', '2026-01-01T00:00:00+00:00')
+    settings.sync()
+
+    open_window()
+
+    assert websites.asked == []
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows starts no script by its first line')
 def test_the_new_program_gets_the_same_arguments_and_folder(monkeypatch, tmp_path, qtbot):
     result = tmp_path / 'result.json'
@@ -455,6 +483,80 @@ def test_the_new_program_gets_the_same_arguments_and_folder(monkeypatch, tmp_pat
     assert json.loads(result.read_text()) == [['--gui', '--path', 'my courses'], str(folder)]
     monkeypatch.setattr(restart, 'path_of_program', lambda: str(tmp_path / 'nothing'))
     assert not restart.start_moodle_dl_again()
+
+
+# A program that a double click starts. Its first window presses the button, and each one writes down what it is.
+RESTARTS_ONCE = """#!{python}
+import json, os, sys
+sys.path.append({repository!r})
+{prepare}
+from PySide6.QtCore import QTimer
+from moodle_dl.gui import app
+from moodle_dl.main import start_window_program
+
+signs = Path({signs!r})
+
+def write_down(name, content):
+    (signs / 'unfinished').write_text(json.dumps(content))
+    os.replace(signs / 'unfinished', signs / name)
+
+def create_app(opts):
+    created = create_app_of_moodle_dl(opts)
+    if created is None:
+        write_down('another window was there', None)
+        return None
+    _qt, window = created
+    is_first = not (signs / 'first').exists()
+    details = [os.getpid(), sys.argv[1:], os.getcwd(), str(window.opts.path), window.updates.version_for_videos]
+    write_down('first' if is_first else 'second', details)
+    restart = window.settings_page.updates_section.update_buttons.restart_btn.click
+    QTimer.singleShot(0, restart if is_first else window.close)
+    return created
+
+create_app_of_moodle_dl, app.create_app = app.create_app, create_app
+try:
+    start_window_program()
+finally:
+    write_down(f'{{os.getpid()}} has ended', None)
+"""
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows starts no script by its first line')
+def test_after_the_restart_there_is_one_new_window_with_the_same_folder(fake_moodle, workdir, tmp_path):
+    write_config(workdir, fake_moodle)
+    FolderMemory().remember(workdir, is_in_use=True)
+    open_gui_settings().sync()
+    signs, started_in = tmp_path / 'signs', tmp_path / 'started here'
+    signs.mkdir()
+    started_in.mkdir()
+    program = tmp_path / 'moodle-dl-of-the-test'
+    repository = str(Path(moodle_dl.__file__).resolve().parent.parent)
+    prepare = with_an_own_profile(tmp_path)
+    program.write_text(
+        RESTARTS_ONCE.format(python=sys.executable, repository=repository, prepare=prepare, signs=str(signs))
+    )
+    program.chmod(0o755)
+
+    first_run = subprocess.run([str(program), '--verbose'], cwd=started_in, timeout=4 * LIMIT_SECONDS, check=False)
+
+    try:
+        wait_until(lambda: len(list(signs.iterdir())) == 4, 4 * LIMIT_SECONDS)
+    finally:
+        # The second window is no child of the test.
+        if (signs / 'second').exists():
+            process_id = json.loads((signs / 'second').read_text())[0]
+            if not (signs / f'{process_id} has ended').exists():
+                os.kill(process_id, signal.SIGKILL)
+    first, second = (json.loads((signs / name).read_text()) for name in ('first', 'second'))
+    assert first_run.returncode == 0
+    assert {sign.name for sign in signs.iterdir()} == {
+        'first',
+        'second',
+        f'{first[0]} has ended',
+        f'{second[0]} has ended',
+    }
+    assert second[1:] == first[1:]
+    assert second[1:4] == [['--verbose'], str(started_in), str(workdir)]
 
 
 @pytest.mark.usefixtures('german')

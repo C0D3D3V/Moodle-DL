@@ -1,28 +1,20 @@
 """PyPI and GitHub on this computer, with a yt-dlp that is the installed one under a newer version."""
 
-import contextlib
 import functools
 import hashlib
 import io
-import re
+import json
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
-from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
 import moodle_dl
-from moodle_dl.core import updates
+from moodle_dl.packaged_program import TRY_UPDATE_OPTION
 
 NEW_VERSION = '2099.1.1'
 NEWER_VERSION = '2099.2.2'
-_START = (
-    'import sys; sys.path.append(sys.argv.pop(1)); from moodle_dl.part_for_videos import use_part_for_videos;'
-    ' use_part_for_videos(); from moodle_dl.main import main; main()'
-)
-# As a package starts. The arguments of moodle-dl follow.
-START_LIKE_A_PACKAGE = ['-P', '-c', _START, str(Path(moodle_dl.__file__).resolve().parent.parent)]
 
 
 def make_wheel(
@@ -31,6 +23,7 @@ def make_wheel(
     requires: str = '',
     changes: dict[str, Callable[[str], str]] | None = None,
     more_files: dict[str, str] | None = None,
+    version_in_metadata: str | None = None,
 ) -> bytes:
     "@param changes: What to do with the code of a file, by its path in the wheel"
     content = io.BytesIO()
@@ -41,7 +34,8 @@ def make_wheel(
                 path = f'{module}/{file.relative_to(folder).as_posix()}'
                 text = file.read_text(encoding='utf-8')
                 wheel.writestr(path, changes[path](text) if changes and path in changes else text)
-        metadata = f'Metadata-Version: 2.4\nName: {module}\nVersion: {version}\n{requires}'
+        named_version = version if version_in_metadata is None else version_in_metadata
+        metadata = f'Metadata-Version: 2.4\nName: {module}\nVersion: {named_version}\n{requires}'
         wheel.writestr(f'{module}-{version}.dist-info/METADATA', metadata)
         for path, text in (more_files or {}).items():
             wheel.writestr(path, text)
@@ -65,9 +59,16 @@ def make_yt_dlp(version: str, **options) -> bytes:
     return make_wheel('yt_dlp', version, requires, **options)
 
 
+def only_in_a_normal_start(code: str) -> str:
+    "What the trial of an update can not notice"
+    lines = '\n'.join(f'    {line}' for line in code.splitlines())
+    return f"import sys\nif '{TRY_UPDATE_OPTION}' not in sys.argv:\n{lines}\n"
+
+
 class FakeUpdates:
-    def __init__(self, server: HTTPServer) -> None:
-        self.server = server
+    def __init__(self, url: str) -> None:
+        "`handle` answers the requests to this address."
+        self._url = url.rstrip('/')
         self.requests: list[Request] = []
         # A status in place of the answer, by a part of the path
         self.errors: dict[str, int] = {}
@@ -78,14 +79,21 @@ class FakeUpdates:
         self._entries: dict[str, list[dict]] = {'yt-dlp': [], 'yt-dlp-ejs': []}
         version, content = _scripts()
         self.add_file('yt-dlp-ejs', f'yt_dlp_ejs-{version}-py3-none-any.whl', content)
-        server.expect_request(re.compile('.*')).respond_with_handler(self._answer)
+
+    def addresses(self) -> dict[str, str]:
+        "What has to stand in moodle_dl/core/updates.py in place of the real websites"
+        return {
+            '_INDEX': f'{self._url}/simple',
+            '_FILES_OF_THE_INDEX': f'{self._url}/files/',
+            '_LATEST_RELEASE': f'{self._url}/release',
+        }
 
     def add_file(self, project: str, name: str, content: bytes, **entry) -> None:
         self._files[name] = content
         self._entries[project].append(
             {
                 'filename': name,
-                'url': self.server.url_for(f'/files/{name}'),
+                'url': f'{self._url}/files/{name}',
                 'hashes': {'sha256': hashlib.sha256(content).hexdigest()},
                 'requires-python': '>=3.11',
                 'yanked': False,
@@ -103,7 +111,7 @@ class FakeUpdates:
     def paths(self) -> list[str]:
         return [request.path for request in self.requests]
 
-    def _answer(self, request: Request) -> Response:
+    def handle(self, request: Request) -> Response:
         self.requests.append(request)
         for part, action in self.before.items():
             if part in request.path:
@@ -119,22 +127,4 @@ class FakeUpdates:
 
 
 def _json(value: object) -> Response:
-    import json
-
     return Response(json.dumps(value), content_type='application/json')
-
-
-@contextlib.contextmanager
-def fake_updates(monkeypatch) -> Iterator[FakeUpdates]:
-    with HTTPServer(host='127.0.0.1', port=0, threaded=True) as server:
-        monkeypatch.setattr(updates, '_INDEX', server.url_for('/simple'))
-        monkeypatch.setattr(updates, '_FILES_OF_THE_INDEX', server.url_for('/files/'))
-        monkeypatch.setattr(updates, '_LATEST_RELEASE', server.url_for('/release'))
-        yield FakeUpdates(server)
-
-
-def use_profile(monkeypatch, folder: Path) -> None:
-    "The updates and the log of this test and of the programs that it starts lie there."
-    folder.mkdir(exist_ok=True)
-    for name in ('HOME', 'USERPROFILE', 'LOCALAPPDATA', 'XDG_DATA_HOME', 'XDG_STATE_HOME'):
-        monkeypatch.setenv(name, str(folder))

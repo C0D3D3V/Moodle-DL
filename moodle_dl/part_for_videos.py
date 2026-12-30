@@ -8,6 +8,7 @@ installation with pip or Docker never uses the folder.
 
 import contextlib
 import hashlib
+import importlib
 import json
 import logging
 import os
@@ -24,6 +25,9 @@ from moodle_dl.version import __version__
 INSTALLED_FILE = 'installed.json'
 _FOLDER_NAME = 'update-for-videos'
 _FINISHED_VERSION = re.compile(r'\d{1,9}(\.\d{1,9}){1,4}')
+_MODULES = ('yt_dlp', 'yt_dlp_ejs')
+# Why the start of this process has not used it
+_error_of_the_update = ''
 _NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
 
 
@@ -35,7 +39,7 @@ class InstalledUpdate:
     # The SHA-256 of each wheel by its name
     checksums: dict[str, str]
     # The trial has proven nothing for another one.
-    version_of_moodle_dl: str = __version__
+    version_of_moodle_dl: str
 
 
 def version_numbers(version: str) -> tuple[int, ...]:
@@ -50,7 +54,9 @@ def folder_of_updates() -> Path:
     elif sys.platform == 'darwin':
         folder = home / 'Library' / 'Application Support' / 'Moodle-DL'
     else:
-        folder = Path(os.environ.get('XDG_DATA_HOME') or home / '.local' / 'share') / 'moodle-dl'
+        chosen = os.environ.get('XDG_DATA_HOME', '')
+        # A relative path counts as not set, says the XDG Base Directory Specification.
+        folder = (Path(chosen) if os.path.isabs(chosen) else home / '.local' / 'share') / 'moodle-dl'
     return folder / _FOLDER_NAME
 
 
@@ -62,17 +68,48 @@ def use_part_for_videos() -> None:
         return
     update = None
     # The log is not ready yet, see log_unusable_update().
-    with contextlib.suppress(OSError, ValueError):
+    with contextlib.suppress(Exception):
         update = find_usable_update()
     if update is not None:
-        sys.path[:0] = [str(folder_of_updates() / update.folder / name) for name in update.checksums]
+        _load_or_forget(update)
+
+
+def _load_or_forget(update: InstalledUpdate) -> None:
+    "Afterwards the included part can still be loaded, so an update never stops the program from starting."
+    global _error_of_the_update
+    folder = folder_of_updates()
+    wheels = [str(folder / update.folder / name) for name in update.checksums]
+    sys.path[:0] = wheels
+    try:
+        for name in _MODULES:
+            importlib.import_module(name)
+        check_version(update.version)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as error:
+        _error_of_the_update = f'yt-dlp {update.version} can not be loaded, {type(error).__name__}: {error}'
+        del sys.path[: len(wheels)]
+        for name in [name for name in sys.modules if name.partition('.')[0] in _MODULES]:
+            del sys.modules[name]
+        with contextlib.suppress(OSError):
+            (folder / INSTALLED_FILE).unlink()
+
+
+def check_version(expected: str) -> None:
+    "Raises ValueError if this process uses another one."
+    if version_numbers(version_in_use() or '') != version_numbers(expected):
+        raise ValueError(f'its version is {version_in_use()}, not {expected}')
 
 
 def log_unusable_update() -> None:
-    try:
-        find_usable_update()
-    except (OSError, ValueError) as error:
-        logging.info('The update for videos is not used: %s', error)
+    reason = _error_of_the_update
+    if not reason:
+        try:
+            find_usable_update()
+        except Exception as error:
+            reason = f'{type(error).__name__}: {error}'
+    if reason:
+        logging.info('The update for videos is not used: %s', reason)
 
 
 def version_in_use() -> str:
@@ -82,7 +119,8 @@ def version_in_use() -> str:
 
 def find_usable_update() -> InstalledUpdate | None:
     """
-    Raises OSError or ValueError if it is damaged, or if somebody else could have changed it.
+    Raises OSError or ValueError if it is damaged, or if somebody else could have changed it. Windows is not asked who
+    may write there, and neither are access lists nor the folders above it.
     @return: None if there is none, or if the part that this process uses is at least as new
     """
     update = load_installed_update()
@@ -110,7 +148,8 @@ def load_installed_update() -> InstalledUpdate | None:
         names = [update.folder, *update.checksums]
     except (TypeError, AttributeError):
         raise ValueError(f'{INSTALLED_FILE} is damaged') from None
-    if not all(isinstance(text, str) for text in texts) or not all(map(_NAME.fullmatch, names)):
+    is_complete = tuple(sorted(name.partition('-')[0] for name in update.checksums)) == _MODULES
+    if not is_complete or not all(isinstance(text, str) for text in texts) or not all(map(_NAME.fullmatch, names)):
         raise ValueError(f'{INSTALLED_FILE} is damaged')
     return update
 

@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
@@ -26,7 +27,6 @@ from typing import Any
 
 import aiohttp
 
-import moodle_dl
 from moodle_dl.error_text import describe_error
 from moodle_dl.packaged_program import TRY_UPDATE_OPTION, is_packaged
 from moodle_dl.part_for_videos import (
@@ -34,6 +34,7 @@ from moodle_dl.part_for_videos import (
     InstalledUpdate,
     check_that_it_is_private,
     describe_installed_update,
+    find_usable_update,
     folder_of_updates,
     load_installed_update,
     version_in_use,
@@ -58,8 +59,9 @@ _TIMEOUT = aiohttp.ClientTimeout(total=300, sock_connect=30, sock_read=30)
 LIMIT_SECONDS_OF_THE_TRIAL = 180
 _POLL_SECONDS = 0.05
 _LONGEST_REASON = 2000
-# Another window may still work with a folder that is not in use yet.
-_SECONDS_UNTIL_A_LEFTOVER = 24 * 60 * 60
+_LARGEST_METADATA_BYTES = 10_000_000
+# A window that is open for long still loads parts of an older one.
+_SECONDS_UNTIL_A_LEFTOVER = 30 * 24 * 60 * 60
 
 _SCRIPTS_OF_YT_DLP = re.compile(r'''Requires-Dist: yt[-_]dlp[-_]ejs ?\(?==([\d.]+)\)? ?; ?extra == ['"]default['"]''')
 _CONDITION = re.compile(r'(>=|<=|!=|==|>|<)\s*(\d+(?:\.\d+)*)')
@@ -71,11 +73,6 @@ _COMPARE = {
     '>': operator.gt,
     '<': operator.lt,
 }
-# The folder of Moodle-DL comes last, and with -P the current folder is left out, see browser_check.py.
-_START_WITH_PART_FOR_VIDEOS = (
-    'import sys; sys.path.append(sys.argv.pop(1)); from moodle_dl.part_for_videos import use_part_for_videos;'
-    ' use_part_for_videos(); from moodle_dl.main import main; main()'
-)
 
 
 class UpdateProblem(Enum):
@@ -115,9 +112,8 @@ class Wheel:
 def installed_version_for_videos() -> str:
     "The newer one of the part that runs and the one that the next start uses"
     versions = [version_in_use()]
-    with contextlib.suppress(OSError, ValueError):
-        update = load_installed_update()
-        if update is not None and update.version_of_moodle_dl == __version__:
+    with contextlib.suppress(Exception):
+        if (update := find_usable_update()) is not None:
             versions.append(update.version)
     return max(versions, key=version_numbers)
 
@@ -153,6 +149,8 @@ async def install_update_for_videos() -> str | None:
     Looks for the newest one, downloads it, tries it, and lets the next start use it. Raises UpdateError.
     @return: Its version, or None if there is nothing newer
     """
+    if not is_packaged():
+        raise UpdateError(UpdateProblem.DOES_NOT_WORK, 'Only a package uses an update for videos')
     version = ''
     try:
         async with _open_session() as session:
@@ -192,7 +190,7 @@ async def _install(version: str, contents: dict[str, bytes]) -> None:
             create_private_file(folder / name, content)
         await _try_out(folder)
         checksums = {name: hashlib.sha256(content).hexdigest() for name, content in contents.items()}
-        _use_from_the_next_start(InstalledUpdate(version, folder.name, checksums))
+        _use_from_the_next_start(InstalledUpdate(version, folder.name, checksums, __version__))
         is_installed = True
     finally:
         if not is_installed:
@@ -227,7 +225,7 @@ async def _fetch(session: aiohttp.ClientSession, url: str, accept: str = '*/*') 
 def _parse_json(content: bytes) -> dict[str, Any]:
     try:
         answer = json.loads(content)
-    except ValueError:
+    except (ValueError, RecursionError):
         answer = None
     if not isinstance(answer, dict):
         raise UpdateError(UpdateProblem.NOT_REACHED, 'The answer was damaged')
@@ -253,7 +251,7 @@ async def _fetch_wheels(session: aiohttp.ClientSession, project: str) -> list[Wh
             is_usable = match and not file.get('yanked') and _fits_this_python(file.get('requires-python') or '')
             if is_usable and version_numbers(match[1]) and file['url'].startswith(_FILES_OF_THE_INDEX):
                 wheels.append(Wheel(match[1], match[0], file['url'], file['hashes']['sha256']))
-        except (KeyError, TypeError, AttributeError):
+        except (KeyError, TypeError, AttributeError, ValueError):
             logging.debug('An entry of the index of %s is damaged', project)
     return wheels
 
@@ -262,8 +260,9 @@ def _fits_this_python(conditions: str) -> bool:
     for condition in filter(None, map(str.strip, conditions.split(','))):
         match = _CONDITION.fullmatch(condition)
         if match is None:
+            logging.info('A version for videos is left out, its condition for Python is unknown: %s', condition)
             return False
-        wanted = version_numbers(match[2]) or (int(match[2]),)
+        wanted = tuple(map(int, match[2].split('.')))
         if not _COMPARE[match[1]](sys.version_info[: len(wanted)], wanted):
             return False
     return True
@@ -281,10 +280,22 @@ def _find_version_of_scripts(wheel_of_yt_dlp: bytes) -> str:
     with _open_wheel(wheel_of_yt_dlp) as wheel:
         for name in wheel.namelist():
             if name.endswith('.dist-info/METADATA'):
-                match = _SCRIPTS_OF_YT_DLP.search(wheel.read(name).decode(errors='replace'))
+                metadata = _read_metadata(wheel, name)
+                match = _SCRIPTS_OF_YT_DLP.search(metadata.decode(errors='replace'))
                 if match:
                     return match[1]
     raise UpdateError(UpdateProblem.DOES_NOT_WORK, 'yt-dlp does not name its scripts for YouTube')
+
+
+def _read_metadata(wheel: zipfile.ZipFile, name: str) -> bytes:
+    "Raises UpdateError"
+    if wheel.getinfo(name).file_size > _LARGEST_METADATA_BYTES:
+        raise UpdateError(UpdateProblem.DOES_NOT_WORK, f'{name} is too large')
+    try:
+        return wheel.read(name)
+    # What zipfile raises for a damaged or unusual file
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError) as error:
+        raise UpdateError(UpdateProblem.DOES_NOT_WORK, describe_error(error)) from error
 
 
 def _check_modules(name: str, content: bytes) -> None:
@@ -319,28 +330,22 @@ def _use_from_the_next_start(update: InstalledUpdate) -> None:
         if (previous := load_installed_update()) is not None:
             kept.add(previous.folder)
     replace_private_file(parent / INSTALLED_FILE, describe_installed_update(update))
-    for folder in parent.iterdir():
-        with contextlib.suppress(OSError):
+    _delete_leftovers(parent, kept)
+
+
+def _delete_leftovers(parent: Path, kept: set[str]) -> None:
+    "Never fails, because the update is already installed."
+    with contextlib.suppress(OSError):
+        for folder in parent.iterdir():
             is_leftover = time.time() - folder.stat().st_mtime > _SECONDS_UNTIL_A_LEFTOVER
             if folder.is_dir() and folder.name not in kept and is_leftover:
                 shutil.rmtree(folder, ignore_errors=True)
 
 
 def _trial_command(folder: Path) -> list[str]:
-    if is_packaged():
-        # The program of the window shows a dialog after an error and waits.
-        program = Path(sys.executable).with_name('moodle-dl').with_suffix(Path(sys.executable).suffix)
-        return [str(program), TRY_UPDATE_OPTION, str(folder)]
-    folder_of_moodle_dl = str(Path(moodle_dl.__file__).resolve().parent.parent)
-    return [
-        sys.executable,
-        '-P',
-        '-c',
-        _START_WITH_PART_FOR_VIDEOS,
-        folder_of_moodle_dl,
-        TRY_UPDATE_OPTION,
-        str(folder),
-    ]
+    # The program of the window shows a dialog after an error and waits.
+    program = Path(sys.executable).with_name('moodle-dl').with_suffix(Path(sys.executable).suffix)
+    return [str(program), TRY_UPDATE_OPTION, str(folder)]
 
 
 async def _try_out(folder: Path) -> None:

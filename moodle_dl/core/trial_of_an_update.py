@@ -24,14 +24,13 @@ from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL
 from moodle_dl.error_text import describe_error_with_type
 from moodle_dl.moodle.page_guard import MoodlePageGuard
+from moodle_dl.part_for_videos import check_version
 from moodle_dl.types import MoodleURL
 
 # For a process that hangs while Moodle-DL is gone and can not stop it.
 SECONDS_UNTIL_THE_TRIAL_ENDS_ITSELF = 600
 _VIEW_PAGE = '/mod/page/view.php?id=1'
 _VIDEO = b'\x00\x00\x00\x18ftypmp42' + bytes(5000)
-# yt-dlp uses the first one that fits a request.
-_CLIENTS = ('Requests', 'Urllib')
 
 
 class TrialError(Exception):
@@ -43,11 +42,12 @@ def try_update(folder: Path) -> None:
     _check_origin(folder)
     with _serve({}) as moodle, _serve({'/short': f'{moodle.url}{_VIEW_PAGE}'}) as other_site:
         guard = MoodlePageGuard(MoodleURL(use_http=True, domain=moodle.host, path='/'))
-        for client in _CLIENTS:
+        clients = _find_web_clients(guard)
+        for client in clients:
             _check_guard(guard, client, [f'{moodle.url}{_VIEW_PAGE}', f'{other_site.url}/short'])
         if moodle.requests:
             raise TrialError('A page of Moodle was opened that logs a view')
-        if other_site.requests != ['/short'] * len(_CLIENTS):
+        if other_site.requests != ['/short'] * len(clients):
             raise TrialError('The redirect to a page of Moodle was not tried')
         _check_download(guard, f'{other_site.url}/lecture.mp4')
 
@@ -68,17 +68,30 @@ def _check_origin(folder: Path) -> None:
     for module in (yt_dlp, yt_dlp_ejs):
         if not Path(module.__file__).is_relative_to(folder):
             raise TrialError(f'{module.__name__} was loaded from {module.__file__}')
+    [wheel] = folder.glob('yt_dlp-*.whl')
+    check_version(wheel.name.split('-')[1])
     if yt_dlp_ejs.version != EJSBaseJCP._SCRIPT_VERSION:
         raise TrialError(f'yt-dlp needs yt-dlp-ejs {EJSBaseJCP._SCRIPT_VERSION}, not {yt_dlp_ejs.version}')
     if not YoutubeIE.suitable('https://www.youtube.com/watch?v=BaW_jenozKc'):
         raise TrialError('yt-dlp does not know YouTube')
 
 
+def _find_web_clients(guard: MoodlePageGuard) -> list[str]:
+    "All that yt-dlp could choose for a page, also one that no version had before. Raises TrialError if there is none"
+    with _create_youtube_dl(guard) as ydl:
+        clients = [
+            name
+            for name, client in ydl._request_director.handlers.items()
+            if client._SUPPORTED_URL_SCHEMES is None or 'http' in client._SUPPORTED_URL_SCHEMES
+        ]
+    if not clients:
+        raise TrialError('yt-dlp has no client for web pages')
+    return clients
+
+
 def _check_guard(guard: MoodlePageGuard, client: str, addresses: list[str]) -> None:
     with _create_youtube_dl(guard) as ydl:
         handlers = ydl._request_director.handlers
-        if client not in handlers:
-            raise TrialError(f'yt-dlp has no client {client}')
         for name in set(handlers) - {client}:
             del handlers[name]
         for address in addresses:
