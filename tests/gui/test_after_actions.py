@@ -68,7 +68,7 @@ def test_errors_fit_into_every_page(small_german_window, qtbot, failing_write):
     window = small_german_window
     problems = {}
 
-    window.download_page._on_fetch_error(NO_INTERNET)
+    window.download_page._on_scan_failed(ConnectionError(NO_INTERNET))
     problems['failed-scan'] = problems_after(window, qtbot, 'failed-scan')
     window.download_page._on_download_error(NO_INTERNET)
     problems['failed-download'] = problems_after(window, qtbot, 'failed-download')

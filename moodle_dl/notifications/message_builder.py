@@ -173,6 +173,11 @@ _RUN_FAILURES = {
         N_('Moodle-DL may not write to its files, so it stopped.'),
         N_('Check the rights of the folder {folder} and of the files in it.'),
     ),
+    RunFailureKind.DATABASE: (
+        N_('Moodle-DL can not read its database'),
+        N_('Your files are not changed. Moodle-DL tries again next time.'),
+        N_('If this keeps happening, restart the computer that runs Moodle-DL.'),
+    ),
     RunFailureKind.UNEXPECTED: (
         N_('Moodle-DL stopped unexpectedly'),
         N_('The files you already have stay as they are. Moodle-DL tries again next time.'),
@@ -185,6 +190,7 @@ _WITH_TECHNICAL_TEXT = (
     RunFailureKind.CERTIFICATE,
     RunFailureKind.APP_ACCESS,
     RunFailureKind.NOT_WRITABLE,
+    RunFailureKind.DATABASE,
     RunFailureKind.UNEXPECTED,
 )
 

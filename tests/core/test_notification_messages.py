@@ -377,6 +377,12 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
             True,
         ),
         (OSError(errno.ENOSPC, 'x'), 'No space left for Moodle-DL', 'Kein Platz mehr für Moodle-DL', False),
+        (
+            sqlite3.DatabaseError('file is not a database'),
+            'Moodle-DL can not read its database',
+            'Moodle-DL kann seine Datenbank nicht lesen',
+            True,
+        ),
         (KeyError('timemodified'), 'Moodle-DL stopped unexpectedly', 'Moodle-DL wurde unerwartet beendet', True),
     ],
 )

@@ -711,14 +711,6 @@
         <translation>Der vollständige Scan hat nicht geklappt</translation>
     </message>
     <message>
-        <source>Check your internet connection. &quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; repeats the full one.</source>
-        <translation>Prüfe deine Internetverbindung. &quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; wiederholt den vollständigen.</translation>
-    </message>
-    <message>
-        <source>Check your internet connection and scan again. If it keeps happening, log out and log in again.</source>
-        <translation>Prüfe deine Internetverbindung und scanne erneut. Wenn es wieder passiert, melde dich ab und wieder an.</translation>
-    </message>
-    <message>
         <source>Your files on this computer are not changed</source>
         <translation>Deine Dateien auf diesem Computer sind unverändert</translation>
     </message>
@@ -729,6 +721,10 @@
     <message>
         <source>Stop scan</source>
         <translation>Scan abbrechen</translation>
+    </message>
+    <message>
+        <source>Open Moodle</source>
+        <translation>Moodle öffnen</translation>
     </message>
     <message>
         <source>Stop waiting</source>
@@ -773,6 +769,10 @@
     <message>
         <source>Moodle-DL is also running somewhere else</source>
         <translation>Moodle-DL läuft gerade auch woanders</translation>
+    </message>
+    <message>
+        <source>&quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; repeats the full one.</source>
+        <translation>&quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; wiederholt den vollständigen.</translation>
     </message>
     <message>
         <source>You have all files of the courses and options that you ticked.</source>
@@ -837,6 +837,14 @@
     <message>
         <source>You are logged in again.</source>
         <translation>Du bist wieder angemeldet.</translation>
+    </message>
+    <message>
+        <source>Your browser did not open. Open this address yourself: {}</source>
+        <translation>Dein Browser hat sich nicht geöffnet. Öffne diese Adresse selbst: {}</translation>
+    </message>
+    <message>
+        <source>The download starts by itself after that.</source>
+        <translation>Der Download startet danach von selbst.</translation>
     </message>
     <message>
         <source>Keep waiting</source>
@@ -972,6 +980,53 @@
     <message>
         <source>Your login has expired. Log in again, then a new scan finds the files that failed.</source>
         <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
+    </message>
+</context>
+<context>
+    <name>FailedScan</name>
+    <message>
+        <source>Moodle-DL can not read your settings. Scan again. If it keeps happening, log out and log in again.</source>
+        <translation>Moodle-DL kann deine Einstellungen nicht lesen. Scanne erneut. Wenn es wieder passiert, melde dich ab und wieder an.</translation>
+    </message>
+    <message>
+        <source>Something unexpected happened. Scan again. If it keeps happening, restart Moodle-DL.</source>
+        <translation>Es ist etwas Unerwartetes passiert. Scanne erneut. Wenn es wieder passiert, starte Moodle-DL neu.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not reach your Moodle. Check your internet connection and scan again. If Moodle does not open in your browser either, try again later.</source>
+        <translation>Moodle-DL konnte dein Moodle nicht erreichen. Prüfe deine Internetverbindung und scanne erneut. Wenn sich Moodle auch im Browser nicht öffnet, versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Your Moodle has a problem at the moment. Scan again later.</source>
+        <translation>Dein Moodle hat gerade ein Problem. Scanne später erneut.</translation>
+    </message>
+    <message>
+        <source>Your Moodle is under maintenance. Scan again later.</source>
+        <translation>Dein Moodle wird gerade gewartet. Scanne später erneut.</translation>
+    </message>
+    <message>
+        <source>The certificate of your Moodle is not valid. Check the date and the time of this computer and scan again. If your browser warns you about Moodle too, try again later.</source>
+        <translation>Das Zertifikat von deinem Moodle ist nicht gültig. Prüfe Datum und Uhrzeit dieses Computers und scanne erneut. Wenn auch dein Browser vor Moodle warnt, versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Your Moodle does not let Moodle-DL in at the moment. Scan again later. If this stays, ask the support of your university whether the Moodle app is allowed.</source>
+        <translation>Dein Moodle lässt Moodle-DL gerade nicht herein. Scanne später erneut. Wenn das so bleibt, frag den Support deiner Hochschule, ob die Moodle-App erlaubt ist.</translation>
+    </message>
+    <message>
+        <source>Moodle wants something from you first, for example a new password. Log in to Moodle in your browser and do what it asks for. Then scan again.</source>
+        <translation>Moodle möchte erst etwas von dir, zum Beispiel ein neues Passwort. Melde dich im Browser in Moodle an und mach, was dort steht. Scanne danach erneut.</translation>
+    </message>
+    <message>
+        <source>The disk with the folder {} is full. Free up space, then scan again.</source>
+        <translation>Die Festplatte mit dem Ordner {} ist voll. Schaffe Platz und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL may not write to the folder {}. Check the rights of the folder and of the files in it, then scan again.</source>
+        <translation>Moodle-DL darf nicht in den Ordner {} schreiben. Prüfe die Rechte des Ordners und der Dateien darin und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read its database, the list of what it has already downloaded. Scan again. If it keeps happening, restart the computer.</source>
+        <translation>Moodle-DL kann seine Datenbank nicht lesen, die Liste der Dateien, die es schon heruntergeladen hat. Scanne erneut. Wenn es wieder passiert, starte den Computer neu.</translation>
     </message>
 </context>
 <context>

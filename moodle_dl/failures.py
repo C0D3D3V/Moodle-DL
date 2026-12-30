@@ -129,6 +129,8 @@ class RunFailureKind(Enum):
     APP_ACCESS = auto()
     DISK_FULL = auto()
     NOT_WRITABLE = auto()
+    # It is damaged, or another program holds it.
+    DATABASE = auto()
     UNEXPECTED = auto()
 
 
@@ -208,8 +210,14 @@ def _kind_of_status(status: int) -> tuple[DownloadFailureKind, str]:
     return kind_of_status.get(status, other_kind), str(int(status))
 
 
+def _error_of_database(error: BaseException) -> BaseException:
+    "StateRecorder raises a RuntimeError if it can not open the database."
+    return error.__cause__ if isinstance(error.__cause__, sqlite3.Error) else error
+
+
 def classify_failed_run(error: BaseException) -> RunFailureKind:
     kinds = RunFailureKind
+    error = _error_of_database(error)
     if isinstance(error, ExpiredLoginError):
         return kinds.LOGIN
     if isinstance(error, NoWebServiceError):
@@ -234,7 +242,9 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
         return kinds.CONNECTION
     if _is_full_disk(error):
         return kinds.DISK_FULL
-    return kinds.NOT_WRITABLE if _is_not_writable(error) else kinds.UNEXPECTED
+    if _is_not_writable(error):
+        return kinds.NOT_WRITABLE
+    return kinds.DATABASE if isinstance(error, sqlite3.Error) else kinds.UNEXPECTED
 
 
 def is_fault_of_one_function(error: BaseException) -> bool:
@@ -305,7 +315,7 @@ def _is_full_disk(error: BaseException | None) -> bool:
 
 def find_folder_of_problem(error: BaseException, download_folder: str, database_folder: str) -> str:
     "@return: The folder that is full or must not be written to"
-    if isinstance(error, sqlite3.Error):
+    if isinstance(_error_of_database(error), sqlite3.Error):
         return database_folder
     path = getattr(error, 'filename', None)
     if not isinstance(path, str):

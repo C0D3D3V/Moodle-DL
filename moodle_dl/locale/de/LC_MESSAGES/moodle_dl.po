@@ -80,6 +80,10 @@ msgid "If this keeps happening, report it at {url} with the text below. Remove p
 msgstr "Wenn das wieder passiert, melde es unter {url} mit dem Text unten. Entferne vorher private Daten."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "If this keeps happening, restart the computer that runs Moodle-DL."
+msgstr "Wenn das wieder passiert, starte den Computer neu, auf dem Moodle-DL läuft."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "If this stays, ask the support of your university whether the Moodle app is allowed."
 msgstr "Wenn das so bleibt, frag den Support deiner Hochschule, ob die Moodle-App erlaubt ist."
 
@@ -139,6 +143,10 @@ msgstr "Moodle hat eine Webseite statt der Datei gesendet, zum Beispiel eine Anm
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle wants something from you first, for example a new password."
 msgstr "Moodle möchte erst etwas von dir, zum Beispiel ein neues Passwort."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL can not read its database"
+msgstr "Moodle-DL kann seine Datenbank nicht lesen"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL could not connect to the server."
@@ -381,6 +389,10 @@ msgstr "Du musst nichts tun."
 #: moodle_dl/notifications/message_builder.py
 msgid "Your Moodle does not answer programs like the Moodle app at the moment."
 msgstr "Dein Moodle antwortet Programmen wie der Moodle-App gerade nicht."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Your files are not changed. Moodle-DL tries again next time."
+msgstr "Deine Dateien sind unverändert. Moodle-DL versucht es beim nächsten Mal erneut."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format

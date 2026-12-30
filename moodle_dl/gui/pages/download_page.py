@@ -13,6 +13,7 @@ from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
+from moodle_dl.failures import ExpiredLoginError, RunFailureKind, classify_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
@@ -25,7 +26,9 @@ from moodle_dl.gui.dialogs.go_on_anyway import (
 from moodle_dl.gui.dialogs.moved_folder import MoveAnswer, ask_about_move
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
+from moodle_dl.gui.open_link import open_link
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
+from moodle_dl.gui.pages.scan_failure_texts import explain_failed_scan
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.empty_state import EmptyState
@@ -38,7 +41,7 @@ from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import DownloadWorker, FetchWorker, WaitWorker
+from moodle_dl.gui.workers import DownloadWorker, FetchWorker, ReportWorker, WaitWorker, describe_failure
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.types import Course, File
 
@@ -92,6 +95,8 @@ class DownloadPage(QWidget):
         self._skipped_this_time: set[str] = set()
         # The list was replaced without the user, because another run changed something.
         self._is_list_replaced = False
+        # Its own worker still sends news of an earlier run, and the download waits for that.
+        self._waits_for_itself = False
         # The scan has found the folder in another place. Said once, with the result of the scan.
         self._has_followed_folder = False
         # The answers to a move that is not clear
@@ -101,6 +106,10 @@ class DownloadPage(QWidget):
         # Its actions belong to the preview, so nothing starts by itself below it.
         self._is_menu_open = False
         self._plan = None
+        # Not sent again before a scan has worked, because the user sits in front of the window.
+        self._reported_failure: RunFailureKind | None = None
+        # Not among the workers of the runs: nobody waits for a report.
+        self._reports = WorkerSlot(self)
         self._time_since_scan_start = QElapsedTimer()
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(500)
@@ -138,6 +147,8 @@ class DownloadPage(QWidget):
         self.scan_btn.clicked.connect(lambda: self._scan_for_the_user(is_full=False))
         self.start_btn = button('start_download', self.tr('Start download'), 'download', 'primary')
         self.start_btn.clicked.connect(self._on_start_download)
+        self.open_moodle_btn = button('open_moodle', self.tr('Open Moodle'), 'globe', 'primary')
+        self.open_moodle_btn.clicked.connect(self._on_open_moodle)
         self.stop_waiting_btn = button('stop_waiting', self.tr('Stop waiting'), 'x')
         self.stop_waiting_btn.clicked.connect(self._on_stop_waiting)
         self.go_on_btn = go_on_anyway_button()
@@ -149,10 +160,13 @@ class DownloadPage(QWidget):
             self.stop_waiting_btn,
             self.scan_btn,
             self.start_btn,
+            self.open_moodle_btn,
         )
         for run_button in self._run_buttons:
             self.panel.add_button(run_button)
         layout.addWidget(self.panel)
+        self.browser_message = Message()
+        layout.addWidget(self.browser_message)
         self.login_message = Message()
         layout.addWidget(self.login_message)
         self.expired_login_message = ExpiredLoginMessage()
@@ -339,28 +353,25 @@ class DownloadPage(QWidget):
         self._show_buttons(*([self.go_on_btn] if can_go_on else []), self.stop_waiting_btn)
         self._report_state(details, keeps_place_in_the_list=True)
 
-    def _show_scan_error(self, error_msg: str, is_full: bool) -> None:
+    def _show_scan_error(self, error: BaseException, is_full: bool) -> None:
+        details = explain_failed_scan(error, self.config)
+        if is_full:
+            details += ' ' + self.tr('"Scan again" starts a normal scan, "Full scan..." repeats the full one.')
         self.panel.show_state(
             'circle-alert',
             'error',
             self.tr('The full scan did not work') if is_full else self.tr('The scan did not work'),
-            self.tr(
-                'Check your internet connection. "Scan again" starts a normal scan, "Full scan..." repeats the full'
-                ' one.'
-            )
-            if is_full
-            else self.tr(
-                'Check your internet connection and scan again. If it keeps happening, log out and log in again.'
-            ),
+            details,
         )
         self.empty_state.show_reason(
-            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), error_msg
+            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), describe_failure(error)
         )
         self._show_list(False)
         self.progress_bar.hide()
-        self._offer_scan(is_first=False, is_next_step=True)
-        self._show_buttons(self.scan_btn)
-        self._report_state(error_msg)
+        is_browser_needed = classify_failed_run(error) is RunFailureKind.BROWSER
+        self._offer_scan(is_first=False, is_next_step=not is_browser_needed)
+        self._show_buttons(self.scan_btn, *([self.open_moodle_btn] if is_browser_needed else []))
+        self._report_state(details)
 
     def _show_scan_without_login(self) -> None:
         self.panel.show_state(
@@ -548,6 +559,7 @@ class DownloadPage(QWidget):
             return
         self._is_outdated = False
         self.expired_login_message.clear()
+        self.browser_message.clear()
         self.update_message.withdraw()
         self._is_full_scan = is_full
         self._has_skipped_files = False
@@ -564,7 +576,7 @@ class DownloadPage(QWidget):
         try:
             self._load_config()
         except ConfigHelper.NoConfigError as error:
-            self._on_fetch_error(str(error))
+            self._on_scan_failed(error)
             return
         if self._has_to_wait(Phase.WAITING_TO_SCAN):
             return
@@ -574,7 +586,10 @@ class DownloadPage(QWidget):
         self._show_scanning()
         self._workers.start(
             FetchWorker(
-                self.config, replace(self.opts, full_sync=is_full), self._uses_files_here, self.keeps_old_paths
+                self.config,
+                replace(self.opts, full_sync=is_full),
+                self._uses_files_here,
+                self.keeps_old_paths,
             ),
             {
                 'moved_folder_followed': self._on_moved_folder_followed,
@@ -582,7 +597,8 @@ class DownloadPage(QWidget):
                 'fetch_finished': self._on_fetch_finished,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
                 'login_expired': self._on_login_expired,
-                'error_occurred': self._on_fetch_error,
+                'run_failed': self._on_run_failed,
+                'error_occurred': lambda text: self._on_scan_failed(RuntimeError(text)),
             },
         )
 
@@ -631,6 +647,7 @@ class DownloadPage(QWidget):
     def _on_fetch_finished(self, courses, plan) -> None:
         """Scan complete: populate the preview table."""
         self._uses_files_here = False
+        self._reported_failure = None
         self._plan = plan
         self.unsetCursor()
         if self._is_outdated:
@@ -663,11 +680,33 @@ class DownloadPage(QWidget):
             self.keeps_old_paths = True
         self._scan(self._is_full_scan)
 
-    def _on_fetch_error(self, error_msg: str) -> None:
+    def _on_scan_failed(self, error: BaseException) -> None:
         self.unsetCursor()
         self._phase = Phase.IDLE
-        self._show_scan_error(error_msg, self._is_full_scan)
+        self._show_scan_error(error, self._is_full_scan)
         self._is_full_scan = False
+
+    def _on_run_failed(self, error: BaseException) -> None:
+        if self._phase == Phase.SCANNING:
+            self._on_scan_failed(error)
+        else:
+            self._on_download_error(describe_failure(error))
+        self._report(error)
+
+    def _report(self, error: BaseException) -> None:
+        kind = classify_failed_run(error)
+        if kind is not self._reported_failure:
+            self._reports.start(ReportWorker(self.config, error), {})
+        self._reported_failure = kind
+
+    def _on_open_moodle(self) -> None:
+        address = self.config.get_moodle_URL().url_for_links
+        if open_link(address):
+            self.browser_message.clear()
+        else:
+            self.browser_message.show_text(
+                self.tr('Your browser did not open. Open this address yourself: {}').format(address), 'error'
+            )
 
     def _on_login_expired(self) -> None:
         "Of a scan, or of a download whose result is shown next"
@@ -678,8 +717,11 @@ class DownloadPage(QWidget):
             self._phase = Phase.IDLE
             self._show_scan_without_login()
             self.expired_login_message.show_before_a_scan()
+            self._report(ExpiredLoginError())
         else:
             self.expired_login_message.show_after_a_download()
+            # Its worker sends it after the news.
+            self._reported_failure = RunFailureKind.LOGIN
         if had_focus:
             self.expired_login_message.new_login_btn.setFocus()
 
@@ -703,18 +745,35 @@ class DownloadPage(QWidget):
         try:
             check_that_no_run_is_going_on(Session(self.opts, self.config))
         except RunLockedError as error:
-            self._wait(phase, error)
+            if self._workers.is_running:
+                self._wait_for_the_own_worker()
+            else:
+                self._wait(phase, error)
             return True
         except OSError:
             # The worker reports it.
             pass
         return False
 
+    def _wait_for_the_own_worker(self) -> None:
+        "Only a download, because a scan never starts before the last worker has ended."
+        self._phase = Phase.WAITING_TO_DOWNLOAD
+        self._waits_for_itself = True
+        self.panel.show_state(
+            'clock',
+            'accent',
+            self.tr('The last run is still ending...'),
+            self.tr('The download starts by itself after that.'),
+        )
+        self._show_buttons(self.stop_waiting_btn)
+        self._report_state(self.panel.details.text(), keeps_place_in_the_list=True)
+
     def _wait(self, phase: Phase, error: RunLockedError) -> None:
         self.unsetCursor()
         # It can be busy again after the wait. Then nothing new is to be said.
-        is_new = self._phase != phase
+        is_new = self._phase != phase or self._waits_for_itself
         self._phase = phase
+        self._waits_for_itself = False
         if is_new:
             self._show_waiting(doubt_about_the_other_run(error), can_go_on=error.leftover is not None)
         # Its end is the news, see _on_last_run_ended().
@@ -767,6 +826,7 @@ class DownloadPage(QWidget):
         remaining_courses = self._preview_model.get_remaining_courses()
         if not remaining_courses or self._has_to_wait(Phase.WAITING_TO_DOWNLOAD):
             return
+        self._waits_for_itself = False
         if not self._is_config_still_the_one_of_the_scan():
             self._is_list_replaced = True
             self._scan(self._is_full_scan)
@@ -794,6 +854,7 @@ class DownloadPage(QWidget):
                 'notify_finished': self._on_notify_done,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_DOWNLOAD, error),
                 'plan_outdated': self._on_plan_outdated,
+                'run_failed': self._on_run_failed,
                 'error_occurred': self._on_download_error,
             },
         )
@@ -1068,6 +1129,7 @@ class DownloadPage(QWidget):
     def stop_work(self) -> None:
         "The window closes or the user logs out. Everything ends as soon as possible, without waiting for it."
         self._workers.leave()
+        self._reports.leave()
 
     def log_out(self) -> None:
         "The next login can belong to somebody else, so nothing of this one stays on the page."
@@ -1089,7 +1151,9 @@ class DownloadPage(QWidget):
         self._has_followed_folder = False
         self._uses_files_here = False
         self._preview_model.set_data([], [])
+        self._reported_failure = None
         self.login_message.clear()
         self.expired_login_message.clear()
+        self.browser_message.clear()
         self.update_message.withdraw()
         self._show_idle()

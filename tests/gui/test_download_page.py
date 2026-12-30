@@ -184,7 +184,7 @@ def test_failed_scan_says_what_to_do_and_keeps_the_error(page, qtbot, fake_moodl
     qtbot.waitUntil(lambda: page.panel.headline.text() == 'The scan did not work', timeout=WAIT_MS)
 
     shot(page.window(), 'download-scan-error')
-    assert 'scan again' in page.stats_label.text()
+    assert 'Scan again' in page.stats_label.text()
     assert 'It broke' in page.empty_state._text.text()
     assert usable_buttons(page) == {'Scan again'}
 
@@ -993,7 +993,7 @@ def test_result_that_arrives_while_the_window_closes_starts_nothing(window_with_
 def test_shortcuts_are_shown_only_while_they_work(window_with_courses):
     page = window_with_courses.download_page
     found = page.shortcuts.text()
-    page._show_scan_error('No answer', is_full=False)
+    page._show_scan_error(ConnectionError('No answer'), is_full=False)
     after_an_error = page.shortcuts.text()
     page._show_scanning()
 

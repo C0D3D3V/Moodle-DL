@@ -183,7 +183,8 @@ work either, tell your teacher. Hold the mouse over the word **Failed** to read 
 
 If a video from another website failed, the page can offer an update that often helps. [More about updates](updates.md).
 
-If the scan itself does not work, check your internet connection. If it keeps happening, log out and log in again.
+If the scan itself does not work, the page says why and what you can do, for example check your internet connection or free up space. If Moodle first wants something
+from you, for example a new password, **Open Moodle** leads you there. The text below is technical and helps whoever looks for the error.
 
 If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
 
@@ -274,7 +275,7 @@ Moodle-DL can send you a message when it has found something new. This is most u
 pause is not sent later. **Delete data...** removes everything that is saved for this channel. It asks first, and you cannot undo it.
 
 With **Also send error reports** you also get a message about files that could not be downloaded, and about errors that stop a scan or a download, here in the window or on
-the command line. The message says why, and what you can do.
+the command line. The message says why, and what you can do. While the window is open, the same reason is sent only once, until a scan has worked.
 
 The passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else. With ntfy, everyone who knows the name of the topic can read along, so
 choose one that nobody guesses.

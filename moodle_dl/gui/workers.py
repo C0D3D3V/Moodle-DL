@@ -28,8 +28,23 @@ from moodle_dl.core.sync import (
 )
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import ExpiredLoginError
+from moodle_dl.moodle.request_helper import BadStatusError, NoWebServiceError, RequestRejectedError
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.types import Course, MoodleDlOpts
+
+
+def describe_failure(error: BaseException) -> str:
+    "For the page. The text of an unexpected error says nothing without its type."
+    explains_itself = isinstance(
+        error,
+        (OSError, ValueError, RuntimeError, sqlite3.Error, RequestRejectedError, NoWebServiceError, BadStatusError),
+    )
+    return describe_error(error) if explains_itself else describe_error_with_type(error)
+
+
+def _log_error(error: BaseException) -> None:
+    logging.error('Worker error (%s): %s', type(error).__name__, describe_error(error))
+    logging.debug(describe_traceback(error))
 
 
 class AsyncWorker(QThread):
@@ -115,8 +130,7 @@ class AsyncWorker(QThread):
             self._show_error(e)
 
     def _show_error(self, error: Exception) -> None:
-        logging.error('Worker error (%s): %s', type(error).__name__, describe_error(error))
-        logging.debug(describe_traceback(error))
+        _log_error(error)
         self.error_occurred.emit(describe_error(error))
 
     async def do_work(self) -> None:
@@ -147,8 +161,44 @@ class FetchCoursesWorker(AsyncWorker):
             self.error_occurred.emit(describe_error_with_type(e))
 
 
+def _send_to_channels(config: ConfigHelper, send: Callable[[list[NotificationService]], object]) -> None:
+    try:
+        from moodle_dl.notifications import get_all_notify_services
+
+        send(get_all_notify_services(config))
+    except Exception as e:
+        # The page has shown the result already.
+        logging.error('The notifications could not be sent: %s', describe_error_with_type(e))
+        logging.debug(describe_traceback(e))
+
+
+class ReportWorker(AsyncWorker):
+    "Tells the notification channels about an error that ended a run. A channel that hangs can need a minute."
+
+    def __init__(self, config: ConfigHelper, error: BaseException) -> None:
+        super().__init__()
+        self.config = config
+        self.error = error
+        self._was_left = False
+
+    def leave(self) -> None:
+        self._was_left = True
+
+    async def do_work(self) -> None:
+        _send_to_channels(self.config, self._report)
+
+    def _report(self, services: list[NotificationService]) -> None:
+        for service in services:
+            if self._was_left:
+                return
+            report_failed_run([service], self.error)
+
+
 class _RunWorker(AsyncWorker):
-    "One part of a sync. The notification channels hear of its end like after a run of the command line."
+    "One part of a sync. The page shows its error and starts the ReportWorker."
+
+    # Emits the exception.
+    run_failed = Signal(object)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, control: RunControl) -> None:
         super().__init__()
@@ -162,21 +212,13 @@ class _RunWorker(AsyncWorker):
         self._was_left = True
         self.control.request_stop()
 
-    def _report_failed_run(self, error: Exception) -> None:
-        "Call it after the page knows the error, because a channel can need a minute."
-        self._use_channels(lambda services: report_failed_run(services, error))
+    def _fail(self, error: Exception) -> None:
+        _log_error(error)
+        self.run_failed.emit(error)
 
     def _use_channels(self, send: Callable[[list[NotificationService]], object]) -> None:
-        if self._was_left:
-            return
-        try:
-            from moodle_dl.notifications import get_all_notify_services
-
-            send(get_all_notify_services(self.config))
-        except Exception as e:
-            # The page has shown the result already.
-            logging.error('The notifications could not be sent: %s', describe_error_with_type(e))
-            logging.debug(describe_traceback(e))
+        if not self._was_left:
+            _send_to_channels(self.config, send)
 
 
 class FetchWorker(_RunWorker):
@@ -195,7 +237,11 @@ class FetchWorker(_RunWorker):
     login_expired = Signal()
 
     def __init__(
-        self, config: ConfigHelper, opts: MoodleDlOpts, uses_files_here: bool = False, keeps_old_paths: bool = False
+        self,
+        config: ConfigHelper,
+        opts: MoodleDlOpts,
+        uses_files_here: bool = False,
+        keeps_old_paths: bool = False,
     ) -> None:
         """
         @param uses_files_here: The answer to a move that is not clear
@@ -213,10 +259,6 @@ class FetchWorker(_RunWorker):
                     return
                 logging.info('Checking for changes...')
                 plan = await plan_sync(session, self.control, keep_always_skipped=True)
-                if is_news_overdue(session, plan):
-                    self.fetch_finished.emit(plan.courses, plan)
-                    self._use_channels(lambda services: send_news(services, plan.database, []))
-                    return
         except RunLockedError as e:
             self.folder_is_busy.emit(e)
         except RunStoppedError:
@@ -224,13 +266,23 @@ class FetchWorker(_RunWorker):
         except ExpiredLoginError as e:
             logging.error('%s', describe_error(e))
             self.login_expired.emit()
-            self._report_failed_run(e)
         except Exception as e:
-            self._show_error(e)
-            self._report_failed_run(e)
+            self._fail(e)
         else:
             # Without the lock, because the user can start the download at once.
             self.fetch_finished.emit(plan.courses, plan)
+            self._send_overdue_news(session, plan)
+
+    def _send_overdue_news(self, session: Session, plan: SyncPlan) -> None:
+        try:
+            if is_news_overdue(session, plan):
+                with run_lock(session):
+                    self._use_channels(lambda services: send_news(services, plan.database, []))
+        except RunLockedError:
+            logging.debug('Another run has begun, and it sends the news of the earlier ones')
+        except Exception as e:
+            # The scan has worked.
+            _log_error(e)
 
     def _is_folder_settled(self, session: Session) -> bool:
         try:
@@ -293,15 +345,13 @@ class DownloadWorker(_RunWorker):
                 )
                 self._use_channels(lambda services: send_news(services, self.plan.database, failed_tasks))
                 if expired_login is not None:
-                    self._report_failed_run(expired_login)
+                    self._use_channels(lambda services: report_failed_run(services, expired_login))
         except RunLockedError as e:
             self.folder_is_busy.emit(e)
         except OutdatedPlanError:
             self.plan_outdated.emit()
         except Exception as e:
-            is_known = isinstance(e, (ConnectionError, ValueError, RuntimeError))
-            self.error_occurred.emit(describe_error(e) if is_known else describe_error_with_type(e))
-            self._report_failed_run(e)
+            self._fail(e)
         else:
             self.notify_finished.emit()
 

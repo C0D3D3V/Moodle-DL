@@ -3,6 +3,8 @@
 import errno
 import json
 import logging
+import sqlite3
+import threading
 
 import pytest
 
@@ -17,7 +19,14 @@ from moodle_dl.notifications.ntfy.ntfy_service import NtfyService  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
 from tests.conftest import make_opts, run_cli, write_config  # noqa: E402
 from tests.fake_moodle import resource_module, section  # noqa: E402
-from tests.gui.helpers import PDF, WAIT_MS, add_course, shot, wait_for_the_end_of_the_download  # noqa: E402
+from tests.gui.helpers import (
+    PDF,
+    WAIT_MS,
+    add_course,
+    shot,
+    wait_for_the_end_of_the_download,
+    wait_until_a_press_counts,
+)  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -448,7 +457,10 @@ def ntfy_page(open_page, messenger):
 
 
 def wait_for_the_end_of_the_worker(qtbot, page) -> None:
-    qtbot.waitUntil(lambda: page.scan_btn.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
+    qtbot.waitUntil(
+        lambda: page.scan_btn.isVisible() and not page._workers.is_running and not page._reports.is_running,
+        timeout=WAIT_MS,
+    )
 
 
 def test_a_scan_in_the_gui_reports_the_error_that_ends_it(ntfy_page, qtbot, fake_moodle, messenger):
@@ -474,6 +486,145 @@ def test_a_scan_in_the_gui_reports_an_expired_login(ntfy_page, qtbot, fake_moodl
     wait_for_the_end_of_the_worker(qtbot, page)
 
     assert len(messenger.received) == 1
+
+
+def scan_until_the_worker_has_ended(qtbot, page) -> None:
+    qtbot.mouseClick(page.scan_btn, Qt.MouseButton.LeftButton)
+    wait_for_the_end_of_the_worker(qtbot, page)
+
+
+def test_the_same_error_is_sent_again_only_after_a_scan_that_worked(ntfy_page, qtbot, fake_moodle, messenger):
+    page = ntfy_page()
+    wait_for_the_end_of_the_worker(qtbot, page)
+    courses = fake_moodle.ws['core_enrol_get_users_courses']
+    failure = {'exception': 'x', 'errorcode': 'sitemaintenance', 'message': 'Later'}
+    numbers_of_messages = []
+
+    for answer in (failure, failure, courses, failure):
+        fake_moodle.ws['core_enrol_get_users_courses'] = answer
+        scan_until_the_worker_has_ended(qtbot, page)
+        numbers_of_messages.append(len(messenger.received))
+
+    assert numbers_of_messages == [1, 1, 1, 2]
+
+
+@pytest.fixture
+def silent_channel(monkeypatch):
+    "Its server does not answer before the test allows it."
+    is_asked, may_answer = threading.Event(), threading.Event()
+    monkeypatch.setattr(NtfyService, 'deliver', lambda *_: (is_asked.set(), may_answer.wait(WAIT_MS / 1000))[0])
+    is_asked.may_answer = may_answer
+    yield is_asked
+    may_answer.set()
+
+
+def test_nobody_waits_for_the_report_of_a_failed_scan(ntfy_page, qtbot, fake_moodle, silent_channel):
+    page = ntfy_page()
+    wait_for_the_end_of_the_worker(qtbot, page)
+    courses = fake_moodle.ws['core_enrol_get_users_courses']
+    fake_moodle.ws['core_enrol_get_users_courses'] = {'exception': 'x', 'errorcode': 'x', 'message': 'No courses today'}
+    page.scan_btn.click()
+    qtbot.waitUntil(silent_channel.is_set, timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: page.panel.headline.text() == 'The scan did not work', timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+    fake_moodle.ws['core_enrol_get_users_courses'] = courses
+
+    page.scan_btn.click()
+    headline_after_the_press = page.panel.headline.text()
+    qtbot.waitUntil(page.start_btn.isVisible, timeout=WAIT_MS)
+
+    assert headline_after_the_press == 'Looking for new files...'
+    assert page._reports.is_running
+
+
+def test_a_report_ends_after_the_channel_that_hangs_when_the_window_closes(open_page, monkeypatch, qtbot):
+    is_asked, may_answer, asked = threading.Event(), threading.Event(), []
+
+    class Service:
+        def notify_about_error(self, _error):
+            asked.append(self)
+            is_asked.set()
+            may_answer.wait(WAIT_MS / 1000)
+
+    monkeypatch.setattr('moodle_dl.notifications.get_all_notify_services', lambda _config: [Service(), Service()])
+    page = open_page(MainWindow.PAGE_DOWNLOAD).download_page
+    page._on_run_failed(ConnectionError('x'))
+    qtbot.waitUntil(is_asked.is_set, timeout=WAIT_MS)
+
+    page.stop_work()
+    may_answer.set()
+    qtbot.waitUntil(lambda: not page._reports.is_running, timeout=WAIT_MS)
+
+    assert len(asked) == 1
+
+
+def fail_for_overdue_news(monkeypatch) -> None:
+    def fail(*_):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr('moodle_dl.gui.workers.is_news_overdue', fail)
+
+
+def test_a_scan_that_worked_stays_one_if_overdue_news_can_not_be_read(ntfy_page, qtbot, monkeypatch):
+    fail_for_overdue_news(monkeypatch)
+
+    page = ntfy_page()
+    wait_for_the_end_of_the_worker(qtbot, page)
+
+    assert page.panel.headline.text() == '1 file to download'
+
+
+def test_a_download_waits_for_overdue_news_without_naming_another_run(
+    ntfy_page, qtbot, silent_channel, monkeypatch, workdir
+):
+    # News can only be overdue while the list has no file, unless the user takes back one that is skipped.
+    monkeypatch.setattr('moodle_dl.gui.workers.is_news_overdue', lambda *_: True)
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', lambda *_: NtfyService.deliver())
+    page = ntfy_page()
+    qtbot.waitUntil(silent_channel.is_set, timeout=WAIT_MS)
+    qtbot.waitUntil(page.start_btn.isEnabled, timeout=WAIT_MS)
+
+    page.start_btn.click()
+    while_waiting = page.panel.headline.text(), page.stats_label.text(), page.stop_waiting_btn.isVisible()
+    page.stop_waiting_btn.click()
+    after_stop_waiting = page.panel.headline.text()
+    page.start_btn.click()
+    silent_channel.may_answer.set()
+    wait_for_the_end_of_the_download(qtbot, page)
+
+    assert while_waiting == ('The last run is still ending...', 'The download starts by itself after that.', True)
+    assert after_stop_waiting == '1 file to download'
+    assert page.panel.headline.text() == 'All files are downloaded'
+
+
+def test_a_download_that_ends_with_an_error_is_in_the_log(ntfy_page, qtbot, monkeypatch, caplog):
+    def fail(*_):
+        raise KeyError('contents')
+
+    page = ntfy_page()
+    monkeypatch.setattr(DownloadService, 'run', fail)
+
+    page.start_btn.click()
+    wait_for_the_end_of_the_worker(qtbot, page)
+
+    assert 'KeyError' in caplog.text
+    assert 'KeyError' in page.stats_label.text()
+
+
+def test_a_scan_that_the_user_stops_sends_nothing(ntfy_page, qtbot, fake_moodle, messenger):
+    page = ntfy_page()
+    wait_for_the_end_of_the_worker(qtbot, page)
+    may_answer = threading.Event()
+    failure = {'exception': 'x', 'errorcode': 'sitemaintenance', 'message': 'Later'}
+    fake_moodle.ws['core_enrol_get_users_courses'] = lambda _form: (may_answer.wait(WAIT_MS / 1000), failure)[1]
+
+    qtbot.mouseClick(page.scan_btn, Qt.MouseButton.LeftButton)
+    wait_until_a_press_counts(page, qtbot)
+    page.stop_scan_btn.click()
+    may_answer.set()
+    wait_for_the_end_of_the_worker(qtbot, page)
+
+    assert messenger.received == []
 
 
 def test_a_download_in_the_gui_reports_the_error_that_ends_it(ntfy_page, qtbot, messenger, monkeypatch):

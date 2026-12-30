@@ -218,6 +218,7 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
 A scan ends at once while it waits for Moodle, else after the current step (reading the cookies, comparing, writing to the database).
+The answer to a request that logs a view is still remembered if it comes within three seconds, so that the next scan does not ask again.
 A file ends at once while it waits for a server. yt-dlp waits in a thread that nobody can interrupt, so it looks at the wish with each
 request and each piece of data, after 20 seconds without data at the latest, unless `socket_timeout` in `yt_dlp_options` says otherwise.
 Ctrl+C is different: it ends the process, and the next run sends the news. The numbers of a download change too often for
@@ -226,7 +227,7 @@ events, so who shows them reads `RunControl.download.status` at an interval of h
 A worker is deleted when it has finished: after that, only its Python attributes can be read, not `isFinished()` and other methods of Qt.
 A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
 still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
-use the database at the same time. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
+use the database at the same time. The report about a failed run has a slot of its own, because a channel can hang and a new scan must not wait for it. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
 inside the thread of a worker, and the process crashes. Open it with `gui/dialogs/run_dialog()`, which deletes it after it was closed. A list
 of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for the Tab key, and arrow keys inside.
 
