@@ -9,7 +9,14 @@ from typing import NamedTuple
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
-from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
+from moodle_dl.moodle.answer_fields import (
+    LARGEST_NUMBER_IN_DATABASE,
+    MalformedAnswerError,
+    get_number,
+    get_objects,
+    get_text,
+    select_files,
+)
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.types import Course, File, is_off_course_page_excluded
 from moodle_dl.utils import run_with_final_message
@@ -333,7 +340,7 @@ class ForumMod(MoodleMod):
         if not all(file.get('filename') and file.get('fileurl') for file in selected_attachments):
             raise MalformedAnswerError('An attachment in the answer of Moodle has no name or no address.')
         # Not true for NaN either
-        if not abs(get_number(text, 'timemodified') or 0) < 2**63:
+        if not abs(get_number(text, 'timemodified') or 0) <= LARGEST_NUMBER_IN_DATABASE:
             raise MalformedAnswerError('A time in the answer of Moodle is no usable number.')
         return [text, *({**file, 'type': 'forum_file'} for file in selected_attachments)]
 

@@ -328,6 +328,28 @@ def test_broken_discussion_costs_only_itself(workdir, fake_moodle, configured, c
     assert names(workdir) == complete(forum)
 
 
+@pytest.mark.parametrize(
+    ('field', 'value'),
+    [
+        *[(field, value) for field in ('filesize', 'timemodified') for value in (float('nan'), 2**70)],
+        ('filesize', 'x'),
+    ],
+)
+def test_an_attachment_with_an_unusable_number_does_not_cost_its_discussion(
+    workdir, fake_moodle, configured, field, value
+):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    change_posts(forum, lambda _n, post: {**post, 'attachments': [{**post['attachments'][0], field: value}]})
+
+    _, failed = full_sync(*configured)
+    changes, _ = full_sync(*configured)
+
+    assert failed == []
+    assert names(workdir) == complete(forum)
+    assert changes == []
+
+
 def test_discussion_that_fails_once_is_not_skipped(workdir, fake_moodle, configured):
     forum = Forum(fake_moodle, 2)
     make_old_archive(fake_moodle, configured)
