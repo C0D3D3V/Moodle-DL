@@ -269,14 +269,22 @@ def test_a_failed_login_ends_with_one_message(workdir, fake_moodle, options, typ
 
 
 @pytest.mark.parametrize(
-    ('options', 'prepare'),
+    ('options', 'prepare', 'message'),
     [
-        (['--new-token'], 'from moodle_dl.cli import moodle_wizard; moodle_wizard.getpass = stop'),
-        (['--config'], 'import readchar; readchar.readkey = stop'),
+        (['--new-token'], 'from moodle_dl.cli import moodle_wizard; moodle_wizard.getpass = stop', 'Stopped.'),
+        (['--config'], 'import readchar; readchar.readkey = stop', 'Stopped. Completed settings are saved.'),
+        (['--init'], 'import readchar; readchar.readkey = stop', 'Stopped.'),
+        (
+            ['--change-notification-mail'],
+            'import builtins, readchar; builtins.input = readchar.readkey = end',
+            'Stopped.',
+        ),
     ],
-    ids=['password', 'config'],
+    ids=['password', 'config', 'init', 'ctrl d'],
 )
-def test_ctrl_c_at_a_question_ends_the_program_without_an_error(workdir, fake_moodle, options, prepare):
+def test_ctrl_c_and_ctrl_d_at_a_question_end_the_program_without_an_error(
+    workdir, fake_moodle, options, prepare, message
+):
     write_config(workdir, fake_moodle)
     fake_moodle.add_course(101, 'Analysis', [])
 
@@ -284,11 +292,11 @@ def test_ctrl_c_at_a_question_ends_the_program_without_an_error(workdir, fake_mo
         '--path',
         str(workdir),
         *options,
-        prepare=f'def stop(*_): raise KeyboardInterrupt\n{prepare}',
+        prepare=f'def stop(*_): raise KeyboardInterrupt\ndef end(*_): raise EOFError\n{prepare}',
         typed='student\n',
     )
 
-    assert_ends_with_one_message(result, 'Stopped.')
+    assert_ends_with_one_message(result, message)
 
 
 def test_an_end_of_the_input_in_a_terminal_does_not_name_the_ways_of_scripts(monkeypatch, capsys, log_in):

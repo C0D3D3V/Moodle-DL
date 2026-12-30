@@ -78,11 +78,10 @@ class MoodleWizard:
         try:
             self._interactively_log_in(use_stored_url)
         except EOFError:
-            way_without_a_terminal = ' Without a terminal, use --username and --password, or --token.'
-            _end_with_error(
-                'The login has ended, because an answer is missing.'
-                + ('' if _is_terminal() else way_without_a_terminal)
-            )
+            message = 'The login has ended, because an answer is missing.'
+            if not _is_terminal():
+                message += ' Without a terminal, use --username and --password, or --token.'
+            _end_with_error(message)
 
     def _interactively_log_in(self, use_stored_url: bool) -> None:
         site_check = self._check_saved_address() if use_stored_url else self._interactively_find_moodle()

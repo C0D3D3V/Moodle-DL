@@ -4,6 +4,8 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import NoReturn
 
 import requests  # noqa: F401 pylint: disable=unused-import
@@ -69,13 +71,23 @@ from moodle_dl.version import __version__
 
 
 def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
-    try:
-        is_done = _run_chosen_wizard(config, opts)
-    except KeyboardInterrupt:
-        logging.warning('Stopped.')
-        sys.exit(1)
-    if not is_done:
+    # Only this wizard saves in many steps.
+    with _ending_if_stopped('Stopped. Completed settings are saved.' if opts.config else 'Stopped.'):
+        was_wizard_chosen = _run_chosen_wizard(config, opts)
+    if not was_wizard_chosen:
         run_main(config, opts)
+
+
+@contextmanager
+def _ending_if_stopped(message: str = 'Stopped.') -> Iterator[None]:
+    "Around the questions of a wizard, for Ctrl+C and Ctrl+D"
+    try:
+        yield
+    except (KeyboardInterrupt, EOFError):
+        # The cursor still stands behind the question.
+        print('')
+        logging.warning(message)
+        sys.exit(1)
 
 
 def _run_chosen_wizard(config: ConfigHelper, opts: MoodleDlOpts) -> bool:
@@ -676,7 +688,8 @@ def _run_program(args, asks_for_folder: bool):
         _open_window(opts)
 
     if opts.init:
-        init_config(config, opts)
+        with _ending_if_stopped():
+            init_config(config, opts)
         sys.exit(0)
     if config_error is not None:
         logging.error('Error: %s', config_error)
