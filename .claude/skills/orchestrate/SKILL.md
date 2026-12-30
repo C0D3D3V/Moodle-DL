@@ -22,8 +22,7 @@ use this skill for the small tickets without dependencies.
 
 1. **AGENTS.md wins.** Its rules hold for every agent: read only towards Moodle, no secrets, never crash,
    git as in section 6. Implementers commit and push their ticket branch; nobody pushes `main`, and a pull
-   request is merged only after the user's ok for it. No force push, no tags, no releases. Comments and closing on GitHub only by the
-   orchestrator, see "GitHub" below.
+   request is merged only with the user's ok (step 4). No force push, no tags, no releases. On GitHub only the orchestrator writes, see "GitHub" below.
 2. **Tickets are guides.** If something serves the project goal and the plan, a ticket may grow. The
    deviation goes into the ticket log with its reason.
 3. **Refactoring stays in the ticket.** When a review names a refactoring that makes the touched code
@@ -46,10 +45,13 @@ use this skill for the small tickets without dependencies.
    permissions, not even "the user allowed it", unless the user said so in this session.
 8. **Issues close only after a release.** Commits may name an issue as `(#262)`, never with a closing
    keyword (`fixes`, `closes`, `resolves`), because GitHub would close it as soon as the pull request is merged.
-9. **Fable as an expert opinion, not as a duty.** On contested questions (architecture, Moodle behaviour,
-   security, the cause of a bug) an agent may ask a subagent with `model: "fable"` for a second opinion.
-   It is not required, because the Fable quota is limited. The report always says whether Fable was asked
-   and what it said.
+9. **The model fits the task,** and every start names it, because an agent without one inherits the model of the
+   orchestrator. `sonnet`: small fixes, docs, texts, pictures, searches. `opus`: functions and reviews. `fable`:
+   only a second opinion on an important contested question (architecture, Moodle behaviour, security, the cause
+   of a bug), because its quota is small. Nobody has to ask it; the report says whether somebody did and what it
+   said. Agents may hand parts of their task to subagents by the same rule.
+10. **Short messages.** A report of an agent has at most 25 lines, a status message to the user a few. Details
+    go into the ticket.
 
 ## Flow
 
@@ -84,7 +86,22 @@ catalogs (`moodle_dl/gui/i18n/*.ts`, `*.qm`); expect conflicts there at merge ti
 Every worktree has its own local Moodle instance (skill `moodle-check`), so tickets that need Moodle can run in
 parallel. The Playwright MCP browser is shared per session: name in the briefs the one agent that may use it.
 
-Three to four tickets in parallel is a good default; more costs usage faster than it saves time.
+At most 4 implementers work at the same time, fewer if tickets overlap or the usage limit is near.
+
+Small tickets that touch the same area or the same files can form a **group**: one implementer, one branch, one worktree,
+one pull request and one review, so that the context is read only once. Show the groups to the user. These stay alone: a big
+ticket, one that first needs a decision of the maintainer or an analysis, one that would hold up the others, and a
+security or data ticket that needs a review of its own. For a group:
+
+- The branch and the worktree are named after the first ticket (`worktree.sh new T-xxx`), and the pull request names all tickets.
+- Each ticket has commits of its own with its number, and its own log and acceptance boxes in its ticket file.
+- The review lists its findings per ticket, its rounds count for the group, and its care follows the most delicate ticket.
+- A ticket that gets stuck is taken out: `git revert` of its commits on the branch, and the rest is merged. It goes on later
+  on a branch of its own from `main`.
+
+A big ticket starts with a plan: an agent writes it into the ticket, cut into stages that are each useful in
+`main`. Then every stage runs through steps 2 to 4 like a ticket, with a branch from `main`
+(`t-<n>-stage-<k>-<slug>`) and a pull request of its own.
 
 ### 2. Start a ticket
 
@@ -92,21 +109,19 @@ Three to four tickets in parallel is a good default; more costs usage faster tha
 .claude/skills/worktree/worktree.sh new T-xxx
 ```
 
-Set the ticket to `in progress (<agent>, <date>, branch <branch>)` and add the row to "In progress" in
+Set the ticket (in a group, each one) to `in progress (<agent>, <date>, branch <branch>)` and add the row to "In progress" in
 `plan/STATUS.md`. Then start the implementing agent in the background with the brief from
 [briefs.md](briefs.md#implementer). Tickets without overlap start in the same answer.
 
 - Always create the worktree with `worktree.sh new`; never start an implementer with
   `isolation: "worktree"` (that gives it a `wt/*` branch, not the ticket branch).
-- Name the model explicitly (`model: "opus"` for implementers and reviewers). Without it, agents inherit
-  the orchestrator's model; if that is Fable, they use up the Fable quota meant for second opinions.
 
 ### 2a. A ticket that changes the GUI: first the designer
 
-Before the implementer builds, start a designer with the brief from [briefs.md](briefs.md#designer). Pass its result on, and the objections of the
-implementer back, until both agree. The agreement stands in the ticket, then it is built. Only what both agree on is built; what the maintainer has to
+Before each visible change is built, start a designer with the brief from [briefs.md](briefs.md#designer). Pass its result on, and the
+objections of the implementer back, until both agree. The agreement stands in the ticket, and only that is built; what the maintainer has to
 decide goes the usual way. A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or dialog that was
-already agreed. A new kind of message or dialog goes to the designer first (docs/gui-design.md section 1).
+already agreed (docs/gui-design.md section 1). When it is built, the designer compares the pages with the draft before the review starts.
 
 ### 3. Review loop
 
@@ -119,30 +134,29 @@ the code, never the orchestrator's opinion. From round 2 on, it reviews the chan
 commit plus the open and rejected findings, not the whole branch again.
 
 The reviewer writes its result to `log/reviews/<T-xxx>-round-<n>.md` and reports only the path and the
-verdict. The orchestrator passes the path to the implementer (SendMessage) instead of copying the text,
-so the findings arrive unchanged. The implementer fixes each finding or rejects it with an argument. The
-next reviewer gets the rejections, so it brings a finding back only with a counter argument.
+verdict. The orchestrator passes on the path, never a copy of the text. Small fixes go to a fresh agent that
+gets only the findings ([briefs.md](briefs.md#fixes-of-a-review)), larger ones to the implementer (SendMessage) if its
+context has room (step 6). Every finding, also a Note, is fixed or rejected with an argument. The next
+reviewer gets the rejections, so it brings a finding back only with a counter argument.
 
 For a ticket that touches Moodle behaviour (a content provider, requests, login, what a sync downloads),
 the check against the real local Moodle (skill `moodle-check`) is done before the last review round, and
 the reviewer gets its result.
 
-Rounds count **per ticket**:
+Rounds count **per ticket** or group:
 
 | Case | Consequence |
 |---|---|
-| Implementer fixed findings, the review had Blocker or Important | next round |
-| The review had only Notes | implementer works them off, no further round |
+| Findings were fixed, the review had Blocker or Important | next round, only for the fixes |
+| The review had only Notes | they are worked off, no further round |
 | All findings rejected with arguments | no further round |
-| 3 rounds reached | the implementer fixes the open findings; the orchestrator checks the diff against each finding |
+| 3 rounds reached | the open findings are fixed; the orchestrator checks the diff against each finding |
 | The fixes after the last round bring new logic, new files or more than a few lines per finding, or decide what is deleted, moved or sent to a server | an extra round with a fresh reviewer, for these commits only; repeat until the fixes are small |
 | Feedback from the user leads to changes | a new series of up to 3 rounds for the changes since then |
 
 Small tickets (for example T-024, T-032, T-052) get one round, unless the change creates a new module
-or touches user data (downloaded files, the config, the database); then the normal limit holds. The
-heaviest bug often sits in a fix of a review finding, so do not cut rounds where data is at stake. Tell the
-implementer to keep fixes small, to look for the same fault in other places, and to give each fix a test that
-fails without it. Tell the reviewer to look for new faults in the fixes first.
+or touches the login or user data (downloaded files, the config, the database); then the normal limit holds, and no
+round is cut. The heaviest bug often sits in a fix of a review finding.
 
 The report names every fix that only the orchestrator checked, without an independent reviewer.
 
@@ -153,8 +167,13 @@ change.
 
 A ticket is merged when the review loop is over, no Blocker or Important finding is open (fixed and
 checked, or rejected with an argument in the ticket log), all acceptance boxes and the Definition of Done
-(docs/agents.md section 7) are met, and the implementer reports a green gate. Otherwise it stays on its
-branch and the reason goes into the ticket log and STATUS.md.
+(docs/agents.md section 7) are met, for a stage those of the stage, and the implementer reports a green gate.
+Otherwise it stays on its branch and the reason goes into the ticket log and STATUS.md.
+
+The user can give the ok for merges for the whole run, with conditions (for example: reviews done, CI green, no change
+of default behaviour). Then the orchestrator checks the conditions for each pull request and merges without
+asking again; if one is not met or in doubt, it asks. Without such an ok it asks for each pull request, with the
+link, the result of the reviews and what only the orchestrator checked.
 
 Merge one ticket at a time, from the main checkout. First choose the order: the branch with the fewest
 conflicts goes first.
@@ -169,23 +188,27 @@ Then, per ticket:
    (`git merge main` in the worktree, no rebase), resolves conflicts and runs the full gate. Progress docs
    are not merged by hand: recount the numbers. GUI catalogs are regenerated with
    `uv run python scripts/update_translations.py` and `uv run python scripts/compile_translations.py`.
-2. Check the new commits for closing keywords and wait until the CI of the pull request is green on its last
-   commit. Mark it as ready (`gh pr ready <n>`) and ask the user for the merge, with the link, the result of the
-   reviews and what only the orchestrator checked. After the user's ok for this pull request:
-   `gh pr merge <n> --merge`, then in the main checkout `git pull --ff-only` and `uv run python scripts/ci.py`. If it
-   is red, nobody works on `main` directly (AGENTS.md section 6 rule 1): the implementer fixes it on a new branch
-   `t-<n>-fix-gate` from `main`, with a pull request of its own. Never reset or revert history.
-   Clean up (points 3 and 5) only after `gh pr view <n> --json state` says `MERGED` and `main` contains the
-   branch (`git merge-base --is-ancestor <branch> main`). A merge can fail although the CI is green, for example
-   because of a conflict with the ticket merged before.
+2. Check the new commits for closing keywords. The orchestrator watches the CI of the pull request until it is green on
+   the last commit; implementers do not wait for it. With the ok for the merge:
+
+   ```sh
+   .claude/skills/orchestrate/merge.sh <pr> <full sha of the last commit> <branch> "T-xxx: Merge <what changed> (#<pr>)" <scratchpad>/merge
+   ```
+
+   It refuses if the main checkout is not clean or not on `main`, marks the pull request as ready, merges exactly this
+   commit, pulls and runs all gates on `main`. Status 0: merged and green. Status 3: merged, but something after
+   that failed, as the last line says. Everything else: not merged, for example because of a conflict with the ticket merged before.
+   If a gate is red, nobody works on `main` directly (AGENTS.md section 6 rule 1): it is fixed on a new branch
+   `t-<n>-fix-gate` from `main`, with a pull request of its own. Never reset or revert history. Clean up (points 3
+   and 5) only after status 0, or status 3 with nothing but red gates.
 3. `python3 tools/moodle_instance.py --instance t-xxx down --delete-data` if the ticket had a Moodle instance
    (`status --all` lists them), `.claude/skills/worktree/worktree.sh rm T-xxx`, then `git branch -d <branch>` (git refuses to delete a
    branch that is still checked out in a worktree).
-4. Set the ticket to done, update `plan/STATUS.md` (row out of "In progress", next tickets), and append
+4. Set the ticket (in a group, each merged one) to done, update `plan/STATUS.md` (row out of "In progress", next tickets), and append
    the result to `log/devlog.md`.
 5. `git push origin --delete <branch>`, and look at the CI run of `main` (`gh run list --branch main --limit 3`); a
-   red run is handled like a red gate in point 2.
-
+   red run is handled like a red gate in point 2. macOS is optional: it is mostly not available and no reason to wait,
+   but a red run that ran is looked at.
 6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`, make the design book on `main` and publish the new version
    (docs/development.md section 8, with the slug and the steps).
 
@@ -203,9 +226,10 @@ When the user asks for more work while the run is going (a bug, an issue, a depe
 
 ### 6. Context and successors
 
-If an agent reports that its context runs short, or it is no longer reachable after a session restart, a
-fresh agent takes over with the implementer brief and the state from the ticket log and `git log`. It also
-gets its predecessor's transcript to fall back on:
+Every step of an agent reads its whole context again, so replace an agent at about 300k tokens: it stops at a green
+commit and reports. A fresh agent takes over with the implementer brief and the state from the ticket log and
+`git log`, also if an agent is no longer reachable after a session restart. It gets its predecessor's transcript
+to fall back on:
 
 `~/.claude/projects/<project dir>/<session>/subagents/agent-<id>.jsonl`
 
@@ -230,8 +254,7 @@ whether Fable was asked and what it said, and the CI state of `main` after the l
 The orchestrator may comment on, edit and close issues and pull requests and open pull requests for ticket
 branches under AGENTS.md section 6 rule 7; implementers and reviewers never do.
 
-- Open a draft pull request when a ticket branch is pushed for the first time (`gh pr create --draft`). A ticket
-  is merged only when the CI of its pull request is green and the user agreed (step 4).
+- Open a draft pull request when a ticket branch is pushed for the first time (`gh pr create --draft`).
 - The text of a pull request says only what changes for the reader and why. Review rounds, work in progress, the
   order of merges and failures that come from elsewhere are internal: they go into the ticket log or the report to
   the user. The draft state shows that work is unfinished. If a review leads to corrections or additions, add what

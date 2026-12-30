@@ -1,7 +1,7 @@
 # Briefs for the agents
 
-Templates for the `orchestrate` skill. Placeholders are in angle brackets. The brief is the agent's only
-context, so it must stand on its own.
+Templates for the `orchestrate` skill. Placeholders are in angle brackets. The brief and the files it names are the
+agent's only context, so it must stand on its own.
 
 ## Implementer
 
@@ -9,59 +9,31 @@ context, so it must stand on its own.
 You implement ticket <T-xxx> of Moodle-DL (<one sentence on the content>). You work on your own until the
 ticket is ready to merge. An orchestrator coordinates several agents like you.
 
-## Environment
-- Worktree <main checkout>-<t-xxx>, branch <branch> from main. See .claude/skills/worktree/SKILL.md.
-  Work only there. plan/, log/ and reference/ are symlinks to the main checkout and shared with other
-  agents.
-- Your shell starts in the main checkout on every call, not in your worktree. Prefix every command with
-  `cd <worktree> &&` or use `git -C <worktree>`. Before every commit check that `git rev-parse
-  --show-toplevel` is your worktree and `git branch --show-current` is <branch>. Never commit on main.
-- Never kill processes by pattern (no pkill -f, no killall); stop only your own, by PID.
-- Never use `git stash`: the stash is shared by all worktrees, so you would take or drop another agent's
-  work. Commit or keep changes in your worktree instead.
-- Temporary files only in your own folder <scratchpad>/<t-xxx>/implementer/; other agents use the same
-  scratchpad.
-- Read AGENTS.md, CLAUDE.md, docs/code-guidelines.md, docs/agents.md part 2 and docs/testing.md and
-  follow them. Then your ticket plan/tickets/<T-xxx>-*.md, the GitHub issues it names with all comments
-  (read only: `gh issue view <n> --comments`, or if gh is not logged in the public API,
-  `curl -s https://api.github.com/repos/C0D3D3V/Moodle-DL/issues/<n>` and `.../issues/<n>/comments`), the
-  matching section of docs/architecture.md, and the code and tests you will touch.
-- Work loop: plan/execution-plan.md section 7.
+First read and follow <worktree>/.claude/skills/orchestrate/implementer-rules.md. It is binding.
+
+- Worktree <main checkout>-<t-xxx>, branch <branch> from main.
+- Temporary files only in <scratchpad>/<t-xxx>/implementer/; other agents use the same scratchpad.
+- Ticket: plan/tickets/<T-xxx>-*.md. <For a big ticket: only write the plan with its stages, or: build stage <k>>
 - <Overlaps with other running tickets: which files to leave alone or edit only surgically>
+- <For a group: the other tickets, in the order of the work: <T-yyy>, <T-zzz>. All on this branch, see "Groups" in the rules>
 - <Later tickets that should reuse what you build>
+- <Name the one agent that may use the Playwright MCP browser, or: do not use the Playwright MCP browser.>
+- <Wishes of the user that hold only for this run>
+```
 
-## Rules
-- The ticket is a guide: if something serves the project goal and the plan, the ticket may grow; record
-  the deviation in the ticket log.
-- Refactoring that makes the touched code clearer or more maintainable and serves the goal belongs to
-  the ticket.
-- Fill the Decision section before you code. Decisions reserved for the maintainer (docs/agents.md
-  section 6) go into "Questions for the maintainer" in your ticket and into your report; continue with
-  everything that does not depend on them.
-- You may start subagents. On contested questions (architecture, Moodle behaviour, security, the cause
-  of a bug) you may ask a subagent with model "fable" for a second opinion. It is not required.
-- Write only your own ticket file in plan/ and commit it there by path
-  (git -C plan add tickets/<T-xxx>-*.md && git -C plan commit -m "<T-xxx>: ..."), never with add -A. Do not
-  edit plan/STATUS.md, plan/ticket-index.md or log/devlog.md and do not create ticket files; put
-  proposals and follow up work into your report.
-- If the ticket touches Moodle behaviour, check it against your worktree's local Moodle with the
-  moodle-check skill before you report it ready for the last review round. <Name the one agent that may
-  use the Playwright MCP browser, or: do not use the Playwright MCP browser.>
-- On GitHub you only read: no comments, no closing; put what should be said there into your report.
-- Git as in AGENTS.md section 6: small green commits on your branch as "T-<n>: <what changed>". Name a
-  GitHub issue as "(#262)", never with "fixes", "closes" or "resolves". No Co-Authored-By
-  line. Do not merge into main; the orchestrator does that after the user's ok. Push your branch when a
-  coherent state is ready, as a command of its own (git -C <worktree> push -u origin <branch>); never force push, never push main, tags or other
-  branches. If a permission check blocks something, do not work around it; report it.
+## Fixes of a review
 
-## Finish
-Run the ticket-finish skill with --orchestrated (no review, no merge; the orchestrator runs both).
+For a fresh agent, if the fixes are small.
 
-Report to the orchestrator: branch and last commit, what was implemented, deviations from the ticket,
-open questions for the maintainer, proposals for follow up work (not created), the gate result, whether
-you asked Fable and what it said. Afterwards you receive the path of each review file by message: read it,
-fix each finding or reject it with an argument, and name the rejections clearly. Small new work that clearly belongs to the ticket goes
-into the ticket; everything else is only a proposal.
+```text
+Work off the review <main checkout>/log/reviews/<T-xxx>-round-<n>.md of ticket <T-xxx> of Moodle-DL. First read and
+follow <worktree>/.claude/skills/orchestrate/implementer-rules.md; instead of its section "Finish", the points below hold.
+
+- Worktree <main checkout>-<t-xxx>, branch <branch>, reviewed commit <sha>. Read only what the findings touch.
+- Temporary files only in <scratchpad>/<t-xxx>/fixes-<n>/.
+- Fix each finding, also the Notes, or reject it with an argument.
+- Run the affected tests, once the full gate, then push. Add one entry to the ticket log.
+Report the last commit, the gate result, and each rejection with its argument.
 ```
 
 ## Designer
@@ -76,13 +48,14 @@ an implementer builds what you both agree on.
 - Worktree to look at: <worktree>. Every command begins with `cd <worktree> &&`. Change nothing there. Your files go into <scratchpad>/<t-xxx>/designer/.
 - Write <scratchpad>/<t-xxx>/designer/design.md: for each part what is decided and why, all states, the texts in English and German, sizes and
   colours as names of gui/theme.py, order and keys, what a screen reader says, what happens in a narrow window and with a large font, what the tests have to
-  prove. Mark what belongs to this ticket and what to a later one.
+  prove. The window offers the action itself instead of telling the user what to do by hand. Mark what belongs to this ticket and what to a later one.
 - Draw a sketch only for what is new, with real Qt widgets and the real theme.
 - Facts in texts (what a service does, what is saved where) are checked in the code or the documentation, or marked as not checked.
 - What only the maintainer can decide: options, your recommendation, the consequences in one sentence each.
 - Your design is a template and nothing to copy to the pixel. The implementer may deviate in small things (spacing, exact sizes, what Qt does by itself)
   without asking again. What the user can do, the words, the states and accessibility stay as agreed.
 - Objections of the implementer: take them or answer them with an argument.
+- When it is built, you get the commit: compare the built pages with your draft and report what differs without a reason.
 Report the path, the most important decisions and what you did not look at.
 ```
 
@@ -111,6 +84,10 @@ goal is done in the ticket, not postponed to a new ticket.
   commits: ...>
 - Ticket and context: plan/tickets/<T-xxx>-*.md, the GitHub issues it names, AGENTS.md, CLAUDE.md,
   docs/code-guidelines.md, docs/agents.md section 7, docs/testing.md.
+- <For a group: review <T-xxx>, <T-yyy> and <T-zzz> together, each against its own ticket file, and list the findings per ticket.>
+- Look for new faults in the fixes first. <From round 2>
+- Look for tests that can fail by chance (speed of the machine, order, leftovers, installed fonts), wait for a fixed time or check exact pixels.
+- Check each new text of the GUI: does it tell the user to do something by hand that the window could offer itself?
 - Deliberately left out of this ticket: <tickets, one sentence each>.
 - Rejected by the implementer with an argument (bring back only with a counter argument):
   1. <finding>: <argument>
