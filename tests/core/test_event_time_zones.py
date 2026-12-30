@@ -274,6 +274,17 @@ def test_events_with_the_same_start_and_name_are_told_apart_by_their_id(workdir,
                 assert re.search(r'text \d', old)[0] in new.read_text('utf-8')
 
 
+@pytest.mark.parametrize('damaged_start', [None, 'soon', [1], {}, 1e30, float('nan')])
+def test_event_with_a_damaged_start_stops_no_other(workdir, events, configured, fake_moodle, caplog, damaged_start):
+    answer = [{**event(1, 'Broken'), 'timestart': damaged_start}, 'no event', {**event(2), 'courseid': []}, event(3)]
+    fake_moodle.ws['core_calendar_get_calendar_events'] = lambda form: {'events': answer}
+
+    sync(*configured)
+
+    assert saved_texts(workdir) == ['text 3']
+    assert "damaged event 'Broken'" in caplog.text
+
+
 def test_event_that_is_edited_while_one_with_its_file_name_is_new_keeps_both(
     workdir, events, configured, use_time_zone
 ):

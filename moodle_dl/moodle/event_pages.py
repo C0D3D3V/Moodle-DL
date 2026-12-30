@@ -1,12 +1,38 @@
-"Compares the saved page of an event with the one that Moodle-DL would write now."
+"The page that is saved for an event of the calendar: how it is written, and how two of them are compared."
 
 import re
+from datetime import datetime
 
+from moodle_dl.moodle.moodle_constants import moodle_event_footer, moodle_event_header
 from moodle_dl.types import File
 
+_START = 'Start Time: '
+_END = 'End Time: '
 _BEGIN_OF_EVENT = '<div class="event-title">'
-_DATES = re.compile(r'(Start|End) Time: [^<]*')
+_DATES = re.compile(f'({_START}|{_END})[^<]*')
 _TAG = re.compile(r'<[^>]*>')
+
+
+def build_event_page(name: str, start: int, end: int, description: str | None, modulename: str | None) -> str:
+    "@param start: Unix seconds, like end"
+    page = moodle_event_header + f'{_BEGIN_OF_EVENT}<span class="icon">&#128197;</span>{name}</div>'
+    page += _build_attribute('&#9201;', _START + _format_date(start))
+    if end != start:
+        page += _build_attribute('&#9201;', _END + _format_date(end))
+    if description is not None and description != '':
+        page += _build_attribute('&#128196;', description)
+    if modulename is not None:
+        page += _build_attribute('&#128218;', f'Module Type: {modulename}')
+    return page + moodle_event_footer
+
+
+def _format_date(timestamp: int) -> str:
+    # The length of the page counts as its size, and ctime() has the same in every language and time zone.
+    return datetime.fromtimestamp(timestamp).ctime()
+
+
+def _build_attribute(icon: str, text: str) -> str:
+    return f'<div class="attribute"><span class="icon">{icon}</span>{text}</div>'
 
 
 class EventPages:

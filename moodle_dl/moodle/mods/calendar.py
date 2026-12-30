@@ -1,13 +1,11 @@
+import logging
 from datetime import datetime
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.event_pages import build_event_page
 from moodle_dl.moodle.event_starts import build_event_address
 from moodle_dl.moodle.mods.common import MoodleMod
-from moodle_dl.moodle.moodle_constants import (
-    course_events_module_id,
-    moodle_event_footer,
-    moodle_event_header,
-)
+from moodle_dl.moodle.moodle_constants import course_events_module_id
 from moodle_dl.types import SECTION_ID_OF_EVENTS, Course, File
 
 
@@ -45,58 +43,7 @@ class CalendarMod(MoodleMod):
             'events', []
         )
 
-        events_per_course = self.sort_by_courseid(events)
-
-        for course_id, events in events_per_course.items():
-            event_files = []
-            for event in events:
-                event_name = event.get('name', 'unnamed event')
-                event_description = event.get('description', None)
-
-                event_modulename = event.get('modulename', None)
-                event_timestart = event.get('timestart', 0)
-                event_timeduration = event.get('timeduration', 0)
-
-                event_filename = self.naming.to_valid_name(
-                    f'{datetime.fromtimestamp(event_timestart).strftime("%Y.%m.%d %H:%M")} {event_name}', is_file=False
-                )
-                # The length of the page counts as its size, and ctime() has the same in every language and time zone.
-                event_content = moodle_event_header
-                event_content += f'<div class="event-title"><span class="icon">&#128197;</span>{event_name}</div>'
-                event_content += (
-                    '<div class="attribute"><span class="icon">&#9201;</span>'
-                    + f'Start Time: {datetime.fromtimestamp(event_timestart).ctime()}</div>'
-                )
-                if event_timeduration != 0:
-                    event_timeend = event_timestart + event_timeduration
-                    event_content += (
-                        '<div class="attribute"><span class="icon">&#9201;</span>'
-                        + f'End Time: {datetime.fromtimestamp(event_timeend).ctime()}</div>'
-                    )
-                if event_description is not None and event_description != '':
-                    event_content += (
-                        '<div class="attribute"><span class="icon">&#128196;</span>' + f'{event_description}</div>'
-                    )
-                if event_modulename is not None:
-                    event_content += (
-                        '<div class="attribute"><span class="icon">&#128218;</span>'
-                        f'Module Type: {event_modulename}</div>'
-                    )
-
-                event_content += moodle_event_footer
-
-                event_files.append(
-                    {
-                        'filename': event_filename,
-                        'filepath': '/',
-                        'fileurl': build_event_address(self.client.moodle_url, int(event_timestart), event.get('id')),
-                        'html': event_content,
-                        'type': 'html',
-                        'timemodified': event.get('timemodified', 0),
-                        'filesize': len(event_content),
-                        'no_search_for_urls': True,
-                    }
-                )
+        for course_id, event_files in self._build_event_files(events).items():
             if course_id not in core_contents:
                 core_contents[course_id] = []
             core_contents[course_id].append(
@@ -120,12 +67,34 @@ class CalendarMod(MoodleMod):
 
         return result
 
-    @staticmethod
-    def sort_by_courseid(events):
-        sorted_dict = {}
+    def _build_event_files(self, events: list[dict]) -> dict[int, list[dict]]:
+        "@return: The files of each course, in the form that ResultBuilder expects"
+        files_of_course = {}
         for event in events:
-            course_id = event.get('courseid', 0)
-            if course_id not in sorted_dict:
-                sorted_dict[course_id] = []
-            sorted_dict[course_id].append(event)
-        return sorted_dict
+            try:
+                files_of_course.setdefault(event.get('courseid', 0), []).append(self._build_event_file(event))
+            except (AttributeError, TypeError, ValueError, OverflowError, OSError) as err:
+                name = event.get('name') if isinstance(event, dict) else event
+                logging.warning('Skipped the damaged event %.100r of the calendar: %r', name, err)
+        return files_of_course
+
+    def _build_event_file(self, event: dict) -> dict:
+        name = event.get('name', 'unnamed event')
+        start = int(event.get('timestart', 0))
+        end = start + int(event.get('timeduration') or 0)
+        event_id = event.get('id')
+        page = build_event_page(name, start, end, event.get('description'), event.get('modulename'))
+        return {
+            'filename': self.naming.to_valid_name(
+                f'{datetime.fromtimestamp(start).strftime("%Y.%m.%d %H:%M")} {name}', is_file=False
+            ),
+            'filepath': '/',
+            'fileurl': build_event_address(
+                self.client.moodle_url, start, event_id if isinstance(event_id, int) else None
+            ),
+            'html': page,
+            'type': 'html',
+            'timemodified': int(event.get('timemodified') or 0),
+            'filesize': len(page),
+            'no_search_for_urls': True,
+        }
