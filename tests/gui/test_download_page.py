@@ -973,7 +973,7 @@ def test_problems_stand_first_once_the_run_is_over(qtbot):
     assert table.currentIndex().row() == 3
     assert model.describe_result(False, False)[2:] == (
         'Finished, 2 of 4 files not downloaded',
-        '2 downloaded. 1 failed. 1 not available on Moodle or too large. Scan again to try them once more.',
+        '2 downloaded. 1 failed. 1 not available on Moodle or too large. Scan again to try it once more.',
     )
 
 
