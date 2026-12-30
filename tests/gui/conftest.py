@@ -19,6 +19,20 @@ if sys.platform == 'win32':
     os.environ.setdefault('QT_QPA_FONTDIR', os.path.join(os.environ['WINDIR'], 'Fonts'))
 
 
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown():
+    "pytest-qt closes the windows before the end of the fixtures. Nobody answers a question about unsaved changes then."
+    if 'moodle_dl.gui.main_window' in sys.modules:
+        from PySide6.QtWidgets import QApplication
+
+        from moodle_dl.gui.main_window import MainWindow
+
+        for window in QApplication.topLevelWidgets():
+            if isinstance(window, MainWindow):
+                window._closes_without_question = True
+    return (yield)
+
+
 @pytest.fixture(autouse=True)
 def isolated_qt_settings(tmp_path, monkeypatch):
     with own_qt_settings(tmp_path, monkeypatch):

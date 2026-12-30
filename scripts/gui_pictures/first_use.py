@@ -8,6 +8,7 @@ import unittest.mock
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
+from sqlite3 import DatabaseError
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
@@ -46,6 +47,7 @@ from moodle_dl.gui.updates import Step
 from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import MoodleDlOpts
 from tests.conftest import make_opts
@@ -345,6 +347,8 @@ class _FirstUse:
         for course_id in (2291, 2305):
             self._find(f'course_{course_id}').setChecked(False)
         self.camera.take(self.window, 'courses')
+        if self.camera.wants('unsaved-courses'):
+            self.camera.take_dialog(self.window.act_download.trigger, 'unsaved-courses')
         if self.camera.wants('courses-no-match'):
             page.course_filter_input.setText('xyz')
             self.camera.take(self.window, 'courses-no-match')
@@ -475,7 +479,7 @@ class _FirstUse:
         self.opts.command_line_options['max_parallel_downloads'] = 2
         self.page.start_btn.click()
 
-        done = (demo_site.SOLUTIONS.changed(), demo_site.LECTURE_12, demo_site.EXERCISES)
+        done = (demo_site.SOLUTIONS.changed(), demo_site.LECTURE_12, demo_site.EXERCISES, demo_site.EXAMPLES)
         loaded_bytes = sum(file.size_bytes for file in done) + bytes_of_recording + bytes_of_slides
         self.camera.wait_until(
             lambda: self.page.stats_label.text().startswith(size_text(loaded_bytes)), 'the files that stand still'
@@ -508,6 +512,17 @@ class _FirstUse:
             self.page._phase = Phase.SCANNING
             self.page._on_login_expired()
             self.camera.take(self.window, 'scan-login-expired')
+            self.page.expired_login_message.clear()
+        for name, error in (
+            ('scan-needs-the-browser', RequestRejectedError('Change your password', 'forcepasswordchangenotice')),
+            ('scan-without-database', DatabaseError('database disk image is malformed')),
+        ):
+            self.page._on_scan_failed(error)
+            self.camera.take(self.window, name)
+        self.page._show_waiting_for_the_last_run()
+        self.camera.take(self.window, 'waiting-for-the-last-run')
+        self.page._end_scan()
+        self.camera.take(self.window, 'scan-stopped')
         with self._another_run():
             self._wait_until_no_scan_runs()
             self.page.scan_btn.click()
@@ -558,6 +573,16 @@ class _FirstUse:
         self.page._show_preview()
         self.camera.take(self.window, 'folder-followed')
         self.page._has_followed_folder = False
+        plan = self.page._plan
+        files = [file for course in self.page._preview_model.get_remaining_courses() for file in course.files]
+        self.page._plan = dataclasses.replace(plan, files_to_move=tuple(files))
+        for file in files:
+            file.moved = True
+        self.page._show_preview()
+        self.camera.take(self.window, 'only-moved-files')
+        for file in files:
+            file.moved = False
+        self.page._plan = plan
         self.page._show_preview()
 
     @contextlib.contextmanager
@@ -679,6 +704,7 @@ class _FirstUse:
         window_of_pip.updates._remember_program(NewProgram(NEW_VERSION, ''))
         window_of_pip.act_settings.trigger()
         take('updates-pip', window_of_pip)
+        self._leave_out_the_invented_folder(window_of_pip)
         window_of_pip.close()
         self._forget_updates()
 
@@ -707,9 +733,10 @@ class _FirstUse:
     def look_at_the_settings(self) -> None:
         self.window.act_settings.trigger()
         self.camera.take(self.window, 'settings')
-        if not self.camera.wants('settings-end'):
-            return
         page = self.window.settings_page
+        if not self.camera.wants('settings-end'):
+            self._leave_out_the_invented_folder(self.window)
+            return
         scroll_bar = page.findChild(QWidget, 'settings_scroll_area').verticalScrollBar()
         page.exclude_extensions_input.setText('exe, msi, iso')
         page.domain_blacklist_input.setPlainText('ads.example.com')
@@ -721,10 +748,17 @@ class _FirstUse:
         page.save_btn.click()
         self.camera.take(self.window, 'settings-end', lambda: scroll_bar.setValue(scroll_bar.maximum()))
         scroll_bar.setValue(0)
+        self._leave_out_the_invented_folder(self.window)
         self.opts.command_line_options['verbose'] = True
         self.window.act_settings.trigger()
         self.camera.take(self.window, 'settings-flags')
         del self.opts.command_line_options['verbose']
+        self._leave_out_the_invented_folder(self.window)
+
+    @staticmethod
+    def _leave_out_the_invented_folder(window: MainWindow) -> None:
+        "The camera has put it into the fields. The window would ask whether to save it."
+        window.settings_page.discard_changes()
 
     def cancel_a_download(self) -> None:
         if not self.camera.wants('cancelled'):
@@ -772,6 +806,10 @@ class _FirstUse:
         page.tabs.setCurrentWidget(page.tabs.widget(2))
         page.mail.test_btn.click()
         self.camera.take(self.window, 'notifications-empty-fields')
+        page.mail.sender_input.setText('robin@example.com')
+        self.camera.take_dialog(lambda: page.channel_list.setCurrentRow(0), 'unsaved-channel')
+        self.camera.take_dialog(self.window.close, 'unsaved-closing')
+        page.discard_changes()
 
     def fail_to_log_out(self) -> None:
         if not self.camera.wants('log-out-failed'):
@@ -843,6 +881,7 @@ class _FirstUse:
         with self._double_click() as window:
             window.act_settings.trigger()
             self.camera.take(window, 'settings-of-a-double-click')
+            self._leave_out_the_invented_folder(window)
             window.settings_page.switch_folder_btn.click()
             self.camera.take(window, 'switch-folder')
             window._folder_page.used_folder_btns[1].click()

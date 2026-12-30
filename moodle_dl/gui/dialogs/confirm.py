@@ -7,6 +7,8 @@ from moodle_dl.gui.theme import ICON_OF_A_STATE, SPACE_LARGE, SPACE_MEDIUM, icon
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import button, text_label
 
+_WIDEST_QUESTION = 760
+
 
 class _MessageDialog(QDialog):
     "A headline, a text, and details that scroll however long they are."
@@ -40,7 +42,12 @@ class _MessageDialog(QDialog):
         self.buttons = FlowRow()
         layout.addWidget(self.buttons)
         letter = self.fontMetrics().averageCharWidth()
-        self.resize(min(60 * letter, 760), self.sizeHint().height())
+        self.resize(min(60 * letter, _WIDEST_QUESTION), self.sizeHint().height())
+
+    def make_room_for_the_buttons(self) -> None:
+        "Three long buttons stand in one line if the dialog does not get too wide."
+        needed = self.buttons.width_of_one_line() + 2 * SPACE_LARGE
+        self.resize(max(self.width(), min(needed, _WIDEST_QUESTION)), self.sizeHint().height())
 
     def add_button(self, name: str, text: str, kind: str, is_default: bool, on_clicked, icon: str = '') -> None:
         dialog_button = button(name, text, icon, kind)
@@ -92,6 +99,7 @@ def choose(parent: QWidget, title: str, text: str, keep: str, actions: dict[str,
             dialog.accept()
 
         dialog.add_button(name, action, kind, False, press)
+    dialog.make_room_for_the_buttons()
     return pressed[0] if run_dialog(dialog) and pressed else None
 
 

@@ -164,6 +164,10 @@
         <translation>Fragt vor dem Löschen nach.</translation>
     </message>
     <message>
+        <source>Saving turns {} on.</source>
+        <translation>Mit dem Speichern wird {} eingeschaltet.</translation>
+    </message>
+    <message>
         <source>Turn on</source>
         <translation>Einschalten</translation>
     </message>
@@ -413,6 +417,10 @@
     <message>
         <source>The page is opened once per activity</source>
         <translation>Die Seite wird pro Aktivität einmal geöffnet</translation>
+    </message>
+    <message>
+        <source>Not saved yet: {}. Without saving, your changes are lost, and Moodle-DL scans all your courses.</source>
+        <translation>Noch nicht gespeichert: {}. Ohne Speichern gehen deine Änderungen verloren, und Moodle-DL scannt alle deine Kurse.</translation>
     </message>
     <message>
         <source>Moodle lists no course for you</source>
@@ -1384,6 +1392,10 @@
         <translation>Für alle Kanäle</translation>
     </message>
     <message>
+        <source>Length of messages</source>
+        <translation>Länge der Nachrichten</translation>
+    </message>
+    <message>
         <source>A first run can then send many messages or a very long mail.</source>
         <translation>Ein erster Lauf kann dann viele Nachrichten oder eine sehr lange Mail senden.</translation>
     </message>
@@ -1675,6 +1687,14 @@
         <translation>Wenn du dich anmeldest, werden neue Einstellungen angelegt. Die alte Datei bleibt als Kopie neben config.json.</translation>
     </message>
     <message>
+        <source>Restart without saving</source>
+        <translation>Ohne Speichern neu starten</translation>
+    </message>
+    <message>
+        <source>Save and restart</source>
+        <translation>Speichern und neu starten</translation>
+    </message>
+    <message>
         <source>Restart Moodle-DL?</source>
         <translation>Moodle-DL neu starten?</translation>
     </message>
@@ -1697,6 +1717,14 @@
     <message>
         <source>Close it and open it again. Then it uses the update.</source>
         <translation>Schließe es und öffne es wieder. Dann benutzt es das Update.</translation>
+    </message>
+    <message>
+        <source>Log out without saving</source>
+        <translation>Ohne Speichern abmelden</translation>
+    </message>
+    <message>
+        <source>Save and log out</source>
+        <translation>Speichern und abmelden</translation>
     </message>
     <message>
         <source>Log out?</source>
@@ -2003,10 +2031,6 @@
     <message>
         <source>XMPP</source>
         <translation>XMPP</translation>
-    </message>
-    <message>
-        <source>Length of messages</source>
-        <translation>Länge der Nachrichten</translation>
     </message>
     <message>
         <source>Your paused channels cannot be read, because config.json is damaged. Repair the file, or set the channels up again. Before Moodle-DL replaces the damaged part, it keeps a copy as config.json.broken.</source>
@@ -2590,6 +2614,37 @@
     <message>
         <source>Logging in...</source>
         <translation>Anmeldung läuft...</translation>
+    </message>
+</context>
+<context>
+    <name>UnsavedChanges</name>
+    <message>
+        <source>Not saved yet: {}. Without saving, your changes are lost.</source>
+        <translation>Noch nicht gespeichert: {}. Ohne Speichern gehen deine Änderungen verloren.</translation>
+    </message>
+    <message>
+        <source>Stay here</source>
+        <translation>Hier bleiben</translation>
+    </message>
+    <message>
+        <source>Do not save</source>
+        <translation>Nicht speichern</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Close without saving</source>
+        <translation>Ohne Speichern schließen</translation>
+    </message>
+    <message>
+        <source>Save and close</source>
+        <translation>Speichern und schließen</translation>
+    </message>
+    <message>
+        <source>Save your changes?</source>
+        <translation>Änderungen speichern?</translation>
     </message>
 </context>
 <context>

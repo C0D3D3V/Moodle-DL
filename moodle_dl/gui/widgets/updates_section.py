@@ -122,8 +122,11 @@ class UpdatesSection(Section):
         else:
             self.look_message.clear()
         self._has_unseen_failure = False
-        self.weekly_look.setChecked(self._updates.is_weekly_look_wanted)
+        self.show_saved_look()
         self.show_state()
+
+    def show_saved_look(self) -> None:
+        self.weekly_look.setChecked(self._updates.is_weekly_look_wanted)
 
     def show_hint(self, is_shown: bool) -> None:
         self._is_hint_shown = is_shown

@@ -70,6 +70,10 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Pages after an action | `tests/gui/test_after_actions.py` | after a failed scan, test or save, a pause and a save: no page scrolls sideways, also with a long error, and the message is in sight, in German at 800 x 600 with both font sizes |
 | Icons beside texts | `tests/gui/test_forms.py` | the icon of a heading stands beside its first line, the info icon grows with the font |
 | Accessibility of the GUI | `tests/gui/test_accessibility.py` | every control has a name, the keyboard reaches every control in a fixed order, the keys of long lists, click targets are at least 24 x 24, German texts are not cut off at 800 x 600, also with a large font |
+| Unsaved changes | `tests/gui/test_unsaved_changes.py` | leaving a page or a channel, closing, a restart and the log out ask exactly once, each answer does what it says, a failed save closes nothing, and nobody is asked without a change |
+| Stopping a scan in the window | `tests/gui/test_stop_a_scan.py` | the page does not wait for a Moodle that does not answer, a late result changes nothing, a double click stops nothing, coming back starts no scan unless something was saved |
+| A scan that fails | `tests/gui/test_failed_scan.py` | the advice and the main button for each kind of error |
+| Counts and advice | `tests/gui/test_counts_and_advice.py` | moved files count like in the download, the list has the order of the page Courses, the advice after failed files fits their reasons |
 | Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
 | Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide and the design book work, every state has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |

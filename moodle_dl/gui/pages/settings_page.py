@@ -9,6 +9,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import save_places
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
+from moodle_dl.gui.unsaved_changes import describe_loss, values_of_controls
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.adaptive import Columns
 from moodle_dl.gui.widgets.folder_card import FolderCard
@@ -52,6 +53,8 @@ class SettingsPage(QWidget):
         self._updates = updates
         self._loaded_max_file_size_mb = 0
         self._shown_paths = '', ''
+        # What the page showed when it was loaded or saved last
+        self._saved_values: list = []
 
         self._setup_ui()
         self._setup_shortcuts()
@@ -282,6 +285,17 @@ class SettingsPage(QWidget):
         self.save_bar.message.clear()
         close_explanations(self)
         self.updates_section.open_page()
+        self.discard_changes()
+
+    def has_unsaved_changes(self) -> bool:
+        return values_of_controls(self) != self._saved_values
+
+    def describe_unsaved_changes(self, is_closing: bool) -> str:
+        return describe_loss(self.tr('Settings'))
+
+    def discard_changes(self) -> None:
+        "Shows what is saved."
+        self.updates_section.show_saved_look()
         # Without --path, the folder is only a dot.
         self.download_path_input.setText(PathTools.absolute_path(self.config.get_download_path()))
         self.misc_path_input.setText(PathTools.absolute_path(self.config.get_misc_files_path()))
@@ -321,6 +335,7 @@ class SettingsPage(QWidget):
         self.domain_whitelist_input.setPlainText('\n'.join(whitelist) if whitelist else '')
         blacklist = self.config.get_download_domains_blacklist()
         self.domain_blacklist_input.setPlainText('\n'.join(blacklist) if blacklist else '')
+        self._saved_values = values_of_controls(self)
 
     def show_updates(self) -> None:
         button_of_a_card = self.updates_section.first_button()
@@ -348,12 +363,21 @@ class SettingsPage(QWidget):
 
     def _on_save(self) -> None:
         has_new_language = self.lang_combo.currentData() != self.config.get_language_choice()
+        if not self.save():
+            return
+        if has_new_language:
+            text = self.tr('Settings saved. Restart Moodle-DL to see the new language.')
+        else:
+            text = self.tr('Settings saved.')
+        self.save_bar.message.show_text(text, 'success')
+
+    def save(self) -> bool:
         try:
             with self.config.in_one_write():
                 changed_run_options = self._save_all()
         except OSError as error:
             self.save_bar.message.show_failed_save(error)
-            return
+            return False
         # For this computer and not for this folder, so it is not in config.json.
         self._updates.set_weekly_look(self.updates_section.weekly_look.isChecked())
         self._loaded_max_file_size_mb = self.spin_max_file_size.value()
@@ -361,12 +385,9 @@ class SettingsPage(QWidget):
         use_changed_run_options(self.opts, self.config, changed_run_options)
         set_log_verbosity(self.opts)
         self._show_flags_of_this_session()
-        if has_new_language:
-            text = self.tr('Settings saved. Restart Moodle-DL to see the new language.')
-        else:
-            text = self.tr('Settings saved.')
-        self.save_bar.message.show_text(text, 'success')
+        self._saved_values = values_of_controls(self)
         self.config_saved.emit()
+        return True
 
     def _remember_shown_paths(self) -> None:
         self._shown_paths = self.download_path_input.text(), self.misc_path_input.text()

@@ -90,7 +90,7 @@ After the login you see the page **Courses** with all your courses.
 - A ticked course is downloaded. At the first time, all courses are ticked. Untick the ones you do not want.
 - Many courses? Type a part of the name into **Find a course**. **Tick all** and **Tick none** then change only the courses you see.
 - **When a new course appears in Moodle** you choose **Leave it out until I tick it**, or **Download it too**. At the first time, the second answer is chosen.
-- Press **Save** at the bottom right. Moodle-DL uses your choice only after you saved it.
+- Press **Save** at the bottom right. Moodle-DL uses your choice only after you saved it. If you forget it, Moodle-DL asks when you leave the page.
 
 ### Options of a course
 
@@ -252,7 +252,7 @@ Most students need only the first three groups.
 - **Connection and log:** only for problems. **Detailed log** helps if you want to report an error. Do not tick **Do not check certificates** without a good reason:
   others in your network could then read your data.
 
-Press **Save settings** at the end. If you started Moodle-DL with flags on the command line, the page names them at the top. They count only until you close the program.
+Press **Save settings** at the end. If you forget it, Moodle-DL asks when you leave the page or close the window. If you started Moodle-DL with flags on the command line, the page names them at the top. They count only until you close the program.
 
 ## Notifications
 
@@ -263,7 +263,7 @@ Moodle-DL can send you a message when it has found something new. This is most u
 1. Choose a channel in the list: Telegram, Discord, Email, ntfy or XMPP. For Telegram there is [a guide](telegram.md). In a narrow window or with a large font, a field at
    the top takes the place of the list.
 2. Fill in the fields and press **Send a test**. Look whether the message arrives.
-3. Press **Save**, or Ctrl+S. The list now says **On**.
+3. Press **Save**, or Ctrl+S. The list now says **On**. If you forget it, Moodle-DL asks when you open another channel or page.
 
 | In the list | Meaning |
 |---|---|

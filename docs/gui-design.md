@@ -32,7 +32,9 @@ was already agreed. A new kind of message or dialog goes to the designer first.
 8. **Calm.** Things move only after an action of the user. Messages stand on the page, a window opens only for a decision.
 9. **Colours, sizes and gaps only from `gui/theme.py`,** widgets from `gui/widgets/`. A new look needs a new kind there.
 10. **The window offers the action itself:** it never tells the student to change, rename or delete a file by hand if the program can do it.
-11. **An error says what happened, what stays safe and what to do next.** Technical details come last.
+11. **An error says what happened, what stays safe and what to do next.** Technical details come last. The advice fits the reason.
+12. **Whoever leaves a page with unsaved changes is asked once:** stay, do not save, or save (`gui/unsaved_changes.py`). The same before closing, a restart and the log out, where the
+    buttons say what follows. So nothing unsaved ever lies on a page that is not open. What the program does by itself never asks.
 
 ## 3. Texts and the info icon
 
@@ -50,4 +52,3 @@ found nowhere else. More than about eight lines belong in the guide.
 - **All options (T-027):** the pattern of the notifications. A list at the left with at most about seven entries, usual options first, a button for the rare ones that is open if one
   of them was changed, a search over names, sentences and keys. Group, default and texts come from the schema of the config, not from the page.
 - **Library (T-029):** an entry between Download and Courses, newest files first. Opening a file is the main action of a row.
-- **Unsaved changes (T-088):** keep them, and show "Not saved yet" beside Save. No window that asks.

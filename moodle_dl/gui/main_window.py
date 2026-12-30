@@ -1,7 +1,9 @@
 import logging
 import sqlite3
+from dataclasses import replace
 
-from PySide6.QtCore import QEvent, Qt, Signal
+import shiboken6
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
@@ -21,6 +23,13 @@ from moodle_dl.gui.pages.notifications_page import NotificationsPage
 from moodle_dl.gui.pages.settings_page import SettingsPage
 from moodle_dl.gui.restart import start_moodle_dl_again
 from moodle_dl.gui.theme import current_theme
+from moodle_dl.gui.unsaved_changes import (
+    LeavingWords,
+    PlaceWithChanges,
+    settle_changes,
+    words_for_closing,
+    words_for_leaving,
+)
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.side_navigation import SideNavigation
@@ -30,6 +39,8 @@ from moodle_dl.version import __version__
 
 # In a narrower window the navigation shows only its icons.
 _LETTERS_WITH_NAMES = 85
+# If another program stops the shutdown of the computer, Qt does not tell it.
+_MILLISECONDS_UNTIL_A_SHUTDOWN_IS_OVER = 60_000
 
 
 class MainWindow(QMainWindow):
@@ -66,6 +77,13 @@ class MainWindow(QMainWindow):
 
         # Everything that belongs to the open folder. DesktopWindow has pages for the time without a folder.
         self._view_of_folder: QWidget | None = None
+        # The user has been asked already, or nobody can be asked.
+        self._closes_without_question = False
+        QApplication.instance().commitDataRequest.connect(
+            self._on_end_of_the_session, Qt.ConnectionType.DirectConnection
+        )
+        # A click on the navigation takes the focus before the page can ask.
+        self._focus_before_the_click: QWidget | None = None
         self._views = QStackedWidget()
         self.setCentralWidget(self._views)
         QApplication.instance().focusChanged.connect(self._show_focused_widget)
@@ -98,6 +116,11 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.login_page)
         for page in (self.config_page, self.download_page, self.settings_page, self.notifications_page):
             self.stack.addWidget(PageScroll(page))
+        self._places_with_changes: dict[int, PlaceWithChanges] = {
+            self.PAGE_CONFIG: self.config_page,
+            self.PAGE_SETTINGS: self.settings_page,
+            self.PAGE_NOTIFICATIONS: self.notifications_page,
+        }
 
         self.act_config = self._page_action('courses', self.tr('Courses'), 2, self.PAGE_CONFIG)
         self.act_download = self._page_action('download', self.tr('Download'), 1, self.PAGE_DOWNLOAD)
@@ -148,7 +171,7 @@ class MainWindow(QMainWindow):
         self.login_page.back_to_files_wanted.connect(self._on_back_to_files)
         self.login_page.login_failed.connect(lambda error: logging.error('Login failed: %s', error))
         for page in (self.download_page, self.config_page):
-            page.expired_login_message.new_login_wanted.connect(self.ask_for_new_login)
+            page.expired_login_message.new_login_wanted.connect(self._on_new_login_wanted)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
         self.config_page.config_saved.connect(self._show_hint_about_updates)
@@ -171,11 +194,15 @@ class MainWindow(QMainWindow):
             current_theme().apply()
         return super().event(event)
 
-    @staticmethod
-    def _show_focused_widget(_previous: QWidget | None, focused: QWidget | None) -> None:
+    def _show_focused_widget(self, previous: QWidget | None, focused: QWidget | None) -> None:
         "Qt only scrolls to the next field while the focus stays inside one scroll area."
+        if focused is None:
+            return
+        is_click = QApplication.mouseButtons() != Qt.MouseButton.NoButton
+        if self._view_of_folder is not None and self.navigation.isAncestorOf(focused):
+            self._focus_before_the_click = previous if is_click else None
         # A page that moves below the mouse would swallow the click.
-        if focused is None or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+        if is_click:
             return
         ancestor = focused.parentWidget()
         while ancestor is not None:
@@ -192,7 +219,7 @@ class MainWindow(QMainWindow):
 
     def _page_action(self, object_name: str, name: str, number: int, page_index: int) -> QAction:
         "`number` is the place in the navigation, and with Alt the shortcut."
-        action = self._action(object_name, name, lambda: self._navigate(page_index))
+        action = self._action(object_name, name, lambda: self._go_to(page_index))
         shortcut = f'Alt+{number}'
         action.setShortcut(QKeySequence(shortcut))
         action.setToolTip(f'{name} ({key_text(shortcut)})')
@@ -244,6 +271,10 @@ class MainWindow(QMainWindow):
         self.download_page.log_out()
         self.config_page.forget_courses()
 
+    def _on_new_login_wanted(self) -> None:
+        if self._may_leave_page():
+            self.ask_for_new_login()
+
     def ask_for_new_login(self) -> None:
         "The saved login has expired. It stays until the new one is saved, and the pages keep what they show."
         self._set_logged_in(False)
@@ -273,30 +304,47 @@ class MainWindow(QMainWindow):
         self.settings_page.updates_section.show_hint(is_shown)
 
     def _on_new_update(self) -> None:
-        self._navigate(self.PAGE_SETTINGS)
-        self.settings_page.show_updates()
+        if self._go_to(self.PAGE_SETTINGS):
+            self.settings_page.show_updates()
 
     def _on_restart(self) -> None:
-        if self.download_page.is_downloading and not confirm(
-            self,
-            self.tr('Restart Moodle-DL?'),
-            self.tr('Running downloads are cancelled. The next scan finds the missing files again.'),
-            action=self.tr('Restart'),
-            icon='refresh-cw',
-            keep=self.tr('Not now'),
-        ):
+        if not self._is_restart_wanted():
             return
+        self._closes_without_question = True
         # Before the start, because the new window would find this one and bring it to the front.
         self.closing.emit()
         if start_moodle_dl_again():
             self.close()
             return
+        self._closes_without_question = False
         self.stays_open.emit()
         tell(
             self,
             self.tr('Moodle-DL could not restart'),
             self.tr('Close it and open it again. Then it uses the update.'),
         )
+
+    def _is_restart_wanted(self) -> bool:
+        words = replace(words_for_closing(), leave=self.tr('Restart without saving'), save=self.tr('Save and restart'))
+        if not self.download_page.is_downloading:
+            return self._may_leave_page(words)
+        return self._confirm_with_changes(
+            words,
+            self.tr('Restart Moodle-DL?'),
+            self.tr('Running downloads are cancelled. The next scan finds the missing files again.'),
+            keep=self.tr('Not now'),
+            action=self.tr('Restart'),
+            icon='refresh-cw',
+        )
+
+    def _confirm_with_changes(
+        self, words: LeavingWords, title: str, text: str, keep: str, action: str, icon: str
+    ) -> bool:
+        "One question, also if something is unsaved."
+        place = self._open_place()
+        if place is not None and place.has_unsaved_changes():
+            return self._may_leave_page(replace(words, title=title, text=text, keep=keep))
+        return confirm(self, title, text, action=action, icon=icon, keep=keep)
 
     def _enable_actions(self) -> None:
         for action in self.actions():
@@ -308,6 +356,30 @@ class MainWindow(QMainWindow):
     def _show_page(self, page_index: int) -> None:
         self.stack.setCurrentIndex(page_index)
         self.navigation.show_current(self._page_actions.get(page_index))
+
+    def _open_place(self) -> PlaceWithChanges | None:
+        return self._places_with_changes.get(self.stack.currentIndex())
+
+    def _may_leave_page(self, words: LeavingWords | None = None) -> bool:
+        place = self._open_place()
+        if place is None or settle_changes(self, place, words or words_for_leaving()):
+            return True
+        before = self._focus_before_the_click
+        focused = self.focusWidget()
+        is_in_the_navigation = focused is not None and self.navigation.isAncestorOf(focused)
+        if is_in_the_navigation and before is not None and shiboken6.isValid(before) and before.isVisible():
+            before.setFocus()
+        return False
+
+    def _go_to(self, page_index: int) -> bool:
+        "For the user. @return: Whether the page is open"
+        place = self._open_place()
+        if page_index == self.stack.currentIndex() and place is not None and place.has_unsaved_changes():
+            return True
+        if page_index != self.stack.currentIndex() and not self._may_leave_page():
+            return False
+        self._navigate(page_index)
+        return True
 
     def _navigate(self, page_index: int) -> None:
         self._show_page(page_index)
@@ -322,13 +394,13 @@ class MainWindow(QMainWindow):
 
     def _on_logout(self) -> None:
         """Log out: clear tokens, disable navigation, return to login page."""
-        if not confirm(
-            self,
+        if not self._confirm_with_changes(
+            replace(words_for_closing(), leave=self.tr('Log out without saving'), save=self.tr('Save and log out')),
             self.tr('Log out?'),
             self.tr('Running downloads are cancelled. Your files and settings stay on this computer.'),
+            keep=self.tr('Stay logged in'),
             action=self.tr('Log out'),
             icon='log-out',
-            keep=self.tr('Stay logged in'),
         ):
             return
 
@@ -383,6 +455,8 @@ class MainWindow(QMainWindow):
         except sqlite3.Error:
             # The dialog reports it.
             return False
+        if not self._may_leave_page():
+            return True
         # The scan corrects the paths, asks, or says that the database can not be read.
         self.download_page.invalidate()
         self._navigate(self.PAGE_DOWNLOAD)
@@ -397,6 +471,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Save geometry, stop downloads, and clean up WebEngine on close."""
+        if not self._closes_without_question and self._view_of_folder is not None:
+            if not self._may_leave_page(words_for_closing()):
+                event.ignore()
+                return
         self.closing.emit()
         self._settings.setValue('window/geometry', self.saveGeometry())
         if self._view_of_folder is not None:
@@ -405,6 +483,14 @@ class MainWindow(QMainWindow):
         # Only at the end of the program: a silent worker does not tell that it has ended, and is never deleted.
         AsyncWorker.silence_running()
         super().closeEvent(event)
+
+    def _on_end_of_the_session(self, _session_manager) -> None:
+        "The computer shuts down or the user logs out of it. A question would hold that up."
+        self._closes_without_question = True
+        QTimer.singleShot(_MILLISECONDS_UNTIL_A_SHUTDOWN_IS_OVER, self._ask_again_when_closing)
+
+    def _ask_again_when_closing(self) -> None:
+        self._closes_without_question = False
 
     def _stop_work(self) -> None:
         "Everything ends as soon as possible, without waiting for it."
