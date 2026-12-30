@@ -82,7 +82,8 @@ CODES_FOR_THE_BROWSER = frozenset(
     }
 )
 CODES_OF_MAINTENANCE = frozenset({'cannotexecduringupgrade', 'sitemaintenance', 'upgraderunning'})
-# The student may not see exactly what was asked for: mod/quiz/classes/external.php, mod/workshop/classes/external.php
+# The student may not see exactly what was asked for. From Moodle 4.5: mod/quiz/classes/external.php,
+# mod/workshop/classes/external.php and check_examples_assessed_before_assessment() in mod/workshop/locallib.php
 CODES_OF_HIDDEN_CONTENT = frozenset(
     {
         'attempterror',

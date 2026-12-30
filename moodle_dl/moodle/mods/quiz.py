@@ -1,4 +1,4 @@
-import logging
+import re
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
@@ -113,8 +113,7 @@ class QuizMod(MoodleMod):
             else:
                 return result
         except RequestRejectedError as err:
-            logging.debug("Moodle refused the quiz attempt %d: %s", attempt_id, err)
-            self.add_refused_part(quiz, err, _is_from_attempt)
+            self.add_refused_part(quiz, err, partial(_can_be_from_attempt, attempt_id))
             return result
 
         # build quiz HTML
@@ -146,3 +145,12 @@ class QuizMod(MoodleMod):
 
 def _is_from_attempt(file: File) -> bool:
     return file.content_type in ('html', 'quiz_file')
+
+
+def _can_be_from_attempt(attempt_id: int, file: File) -> bool:
+    "The file of an answer and a page with a shortened name do not tell their attempt."
+    if file.content_type != 'html':
+        return _is_from_attempt(file)
+    # A restricted name has underscores and no brackets. The state at the end can have changed.
+    name = re.search(r'attempt[ _](\d+)[ _]\w+\)?$', file.content_filename)
+    return name is None or name[1] == str(attempt_id)

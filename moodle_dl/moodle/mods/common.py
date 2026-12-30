@@ -143,6 +143,7 @@ class MoodleMod(metaclass=ABCMeta):
         Like add_unread_part(), but the files count as deleted if Moodle hides exactly this content from the student.
         Every other refusal, also an unknown one, says nothing about the content.
         """
+        logging.debug('Moodle refused a part of the %s %r: %s', cls.MOD_NAME, module.get('name', ''), error)
         if error.error_code not in CODES_OF_HIDDEN_CONTENT:
             cls.add_unread_part(module, contains)
 

@@ -1,5 +1,6 @@
 """If Moodle refuses a single call for a general reason, what the call would have listed does not count as deleted."""
 
+import logging
 import sqlite3
 from contextlib import closing
 
@@ -27,12 +28,9 @@ GENERAL_REFUSALS = {
 FILES_OF_CALLS = {
     REVIEW: {'Quiz (attempt 5 finished)', 'answer.pdf'},
     SUMMARY: {'Quiz (attempt 6 inprogress)'},
-    SUBMISSIONS: {
-        *('My text', 'mine.pdf', 'Their text', 'theirs.pdf', 'review.pdf', 'praise.png'),
-        *('Feedback for the author', 'Assessment grade', 'Submission grade'),
-    },
+    SUBMISSIONS: {'My text', 'mine.pdf'},
     ASSESSMENTS: {'Their text', 'theirs.pdf', 'review.pdf', 'praise.png', 'Feedback for the author'},
-    SUBMISSION: {'Their text', 'theirs.pdf', 'review.pdf', 'praise.png', 'Feedback for the author'},
+    SUBMISSION: {'Their text', 'theirs.pdf'},
     GRADES: {'Assessment grade', 'Submission grade'},
 }
 
@@ -115,10 +113,12 @@ def test_a_general_refusal_deletes_nothing(site, configured, function, refusal):
     ('function', 'code'),
     [
         (REVIEW, 'noreview'),
+        (REVIEW, 'noreviewattempt'),
         (REVIEW, 'nopermissions'),
         (SUMMARY, 'attempterror'),
         (SUBMISSIONS, 'notingroup'),
         (ASSESSMENTS, 'exampleneedassessed'),
+        (ASSESSMENTS, 'exampleneedsubmission'),
         (ASSESSMENTS, 'nopermissions'),
         (SUBMISSION, 'nopermissions'),
     ],
@@ -142,3 +142,83 @@ def test_a_text_that_was_removed_is_noticed_although_a_function_is_closed(site, 
     sync(*configured)
 
     assert names_in_archive(configured, deleted=True) == {'Conclusion', 'Quiz intro'}
+
+
+@pytest.mark.parametrize('restricted', [False, True])
+def test_a_hidden_attempt_is_noticed_although_another_one_is_refused(workdir, site, restricted):
+    configured = load_configured(workdir, site, download_quizzes=True, restricted_filenames=restricted)
+    sync(*configured)
+    (hidden,) = (name for name in names_in_archive(configured, deleted=False) if 'finished' in name)
+    site.ws['mod_quiz_get_user_attempts']['attempts'][1]['state'] = 'finished'
+    site.ws[REVIEW] = lambda form: moodle_error('noreview' if form['attemptid'] == '5' else 'accessexception', 'No')
+
+    sync(*configured)
+
+    assert names_in_archive(configured, deleted=True) == {hidden}
+
+
+def test_a_page_whose_shortened_name_lacks_the_attempt_stays(site, configured):
+    site.ws['mod_quiz_get_quizzes_by_courses']['quizzes'][0]['name'] = 'Long ' * 60
+    sync(*configured)
+    site.ws[REVIEW] = GENERAL_REFUSALS['closed function']
+
+    sync(*configured)
+
+    assert names_in_archive(configured, deleted=True) == set()
+
+
+@pytest.mark.parametrize('function', [SUBMISSION, GRADES])
+def test_the_removed_own_submission_is_noticed_although_another_call_is_refused(site, configured, function):
+    sync(*configured)
+    site.ws[SUBMISSIONS] = {'submissions': []}
+    site.ws[function] = GENERAL_REFUSALS['closed function']
+
+    sync(*configured)
+
+    assert names_in_archive(configured, deleted=True) == {'My text', 'mine.pdf'}
+
+
+def test_a_file_removed_from_the_own_submission_is_noticed_although_the_assessments_are_refused(site, configured):
+    sync(*configured)
+    site.ws[SUBMISSIONS]['submissions'][0]['contentfiles'] = []
+    site.ws[ASSESSMENTS] = GENERAL_REFUSALS['closed function']
+
+    sync(*configured)
+
+    assert names_in_archive(configured, deleted=True) == {'mine.pdf'}
+
+
+@pytest.mark.parametrize('was_deleted', [False, True], ids=['never saved', 'counted as deleted'])
+@pytest.mark.parametrize('function', [SUBMISSIONS, SUBMISSION])
+def test_what_older_versions_left_out_arrives_once_as_new(site, configured, function, was_deleted):
+    everything = FILES_OF_CALLS[ASSESSMENTS] | FILES_OF_CALLS[GRADES]
+    expected = everything - (FILES_OF_CALLS[SUBMISSION] if function == SUBMISSION else set())
+    answers = {name: site.ws[name] for name in (ASSESSMENTS, GRADES)}
+    if was_deleted:
+        sync(*configured)
+        # A picture from a text that is still on the disk is not downloaded again.
+        expected -= {'praise.png'}
+    site.ws |= {function: moodle_error('notingroup', 'No'), ASSESSMENTS: {'assessments': []}, GRADES: {}}
+    sync(*configured)
+    site.ws |= answers
+
+    changes, failed = sync(*configured)
+    downloads = list(site.downloads)
+    later_changes, _ = sync(*configured)
+
+    assert failed == []
+    assert {file.content_filename for file in changed_files(changes)} == expected
+    assert not any(file.modified or file.deleted for file in changed_files(changes))
+    assert changed_files(later_changes) == []
+    assert site.downloads == downloads
+
+
+@pytest.mark.parametrize('function', FILES_OF_CALLS)
+def test_each_refusal_is_logged_once_with_its_activity(site, configured, function, caplog):
+    caplog.set_level(logging.DEBUG)
+    site.ws[function] = moodle_error('nopermissions', 'You may not see this')
+
+    sync(*configured)
+
+    activity = "quiz 'Quiz'" if 'quiz' in function else "workshop 'Workshop'"
+    assert caplog.text.count(f'Moodle refused a part of the {activity}: ') == 1

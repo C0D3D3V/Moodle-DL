@@ -1,4 +1,3 @@
-import logging
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
@@ -17,7 +16,8 @@ class WorkshopMod(MoodleMod):
     SUBMISSION_GRADE = 'Submission grade'
     FEEDBACK_FOR_AUTHOR = 'Feedback for the author'
     FEEDBACK_FOR_REVIEWER = 'Feedback for the reviewer'
-    GRADES_AND_FEEDBACK = (ASSESSMENT_GRADE, SUBMISSION_GRADE, FEEDBACK_FOR_AUTHOR, FEEDBACK_FOR_REVIEWER)
+    GRADES = (ASSESSMENT_GRADE, SUBMISSION_GRADE)
+    FEEDBACK = (FEEDBACK_FOR_AUTHOR, FEEDBACK_FOR_REVIEWER)
 
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
@@ -38,13 +38,16 @@ class WorkshopMod(MoodleMod):
             # always_skip_files.
             file.content_type in ('workshop_file', '')
             or file.content_filepath.startswith('/submissions ')
-            or file.content_filename in cls.GRADES_AND_FEEDBACK
+            or file.content_filename in cls.GRADES + cls.FEEDBACK
         )
 
     @classmethod
-    def _can_be_from_submission(cls, file: File) -> bool:
+    def _can_be_from_assessment(cls, own_submissions: list[dict], file: File) -> bool:
+        "Whether it can be from a feedback or a foreign submission"
+        if _is_in_folder('/submissions ', file):
+            return not any(_is_in_folder(_get_folder(submission), file) for submission in own_submissions)
         # Nothing tells whether a link or a picture is from a feedback or from the instructions.
-        return cls._is_from_submission(file) or file.content_type in (EMBEDDED_FILE_TYPE, 'description-url')
+        return file.content_type in ('', EMBEDDED_FILE_TYPE, 'description-url') or file.content_filename in cls.FEEDBACK
 
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
@@ -142,16 +145,16 @@ class WorkshopMod(MoodleMod):
         try:
             submissions = (await self.client.async_post('mod_workshop_get_submissions', data)).get('submissions', [])
         except RequestRejectedError as err:
-            logging.debug("Moodle refused the submissions of workshop %d: %s", workshop_id, err)
-            self.add_refused_part(workshop, err, self._can_be_from_submission)
-            return
+            # The id of the own submission is not known now.
+            self.add_refused_part(workshop, err, partial(_is_in_folder, '/submissions '))
+            submissions = []
 
         try:
             assessments = (await self.client.async_post('mod_workshop_get_reviewer_assessments', data)).get(
                 'assessments', []
             )
         except RequestRejectedError as err:
-            self.add_refused_part(workshop, err, self._can_be_from_submission)
+            self.add_refused_part(workshop, err, partial(self._can_be_from_assessment, submissions))
             assessments = []
         submissions += await self.run_async_collect_function_on_list(
             assessments,
@@ -163,9 +166,7 @@ class WorkshopMod(MoodleMod):
         try:
             grades = await self.client.async_post('mod_workshop_get_grades', data)
         except RequestRejectedError as err:
-            self.add_refused_part(
-                workshop, err, lambda file: file.content_filename in (self.ASSESSMENT_GRADE, self.SUBMISSION_GRADE)
-            )
+            self.add_refused_part(workshop, err, lambda file: file.content_filename in self.GRADES)
             grades = {}
 
         workshop_files = self._get_files_of_workshop(submissions, grades)
@@ -204,12 +205,11 @@ class WorkshopMod(MoodleMod):
         data = {'submissionid': assessment_submission_id}
         try:
             submission = (await self.client.async_post('mod_workshop_get_submission', data)).get('submission', {})
-            submission['files'] = assessment_files
-            return submission
         except RequestRejectedError as err:
-            logging.debug("Moodle refused the workshop submission %d: %s", assessment_submission_id, err)
-            self.add_refused_part(workshop, err, self._can_be_from_submission)
-            return None
+            self.add_refused_part(workshop, err, partial(_is_in_folder, _get_folder({'id': assessment_submission_id})))
+            submission = {}
+        submission['files'] = assessment_files
+        return submission
 
     def _get_files_of_workshop(self, submissions: list[dict], grades: dict) -> list:
         result = []
@@ -239,9 +239,9 @@ class WorkshopMod(MoodleMod):
 
         # Own and foreign submissions
         for submission in submissions:
-            submission_content = submission.get('content', 0)
+            submission_content = submission.get('content', '')
 
-            filepath = f"/submissions {submission.get('id', 0)}/"
+            filepath = _get_folder(submission)
 
             submission_files = submission.get('contentfiles', [])
             submission_files += submission.get('attachmentfiles', [])
@@ -263,3 +263,11 @@ class WorkshopMod(MoodleMod):
             result += submission_files
 
         return result
+
+
+def _get_folder(submission: dict) -> str:
+    return f"/submissions {submission.get('id', 0)}/"
+
+
+def _is_in_folder(beginning_of_path: str, file: File) -> bool:
+    return file.content_filepath.startswith(beginning_of_path)
