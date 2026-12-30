@@ -799,6 +799,22 @@
         <translation>Scanne erneut, um die Dateien zu sehen, die du nur diesmal übersprungen hast.</translation>
     </message>
     <message>
+        <source>It has another place on Moodle now, so your copy moves too. Nothing is downloaded.</source>
+        <translation>Sie liegt auf Moodle jetzt woanders, deshalb wird auch deine Kopie verschoben. Es wird nichts heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>They have another place on Moodle now, so your copies move too. Nothing is downloaded.</source>
+        <translation>Sie liegen auf Moodle jetzt woanders, deshalb werden auch deine Kopien verschoben. Es wird nichts heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>1 of them only moves to another folder.</source>
+        <translation>1 davon wird nur in einen anderen Ordner verschoben.</translation>
+    </message>
+    <message>
+        <source>{} of them only move to another folder.</source>
+        <translation>{} davon werden nur in einen anderen Ordner verschoben.</translation>
+    </message>
+    <message>
         <source>1 more file is always skipped.</source>
         <translation>1 weitere Datei wird immer übersprungen.</translation>
     </message>
@@ -813,6 +829,14 @@
     <message>
         <source>{} files to download</source>
         <translation>{} Dateien zum Herunterladen</translation>
+    </message>
+    <message>
+        <source>1 file to move</source>
+        <translation>1 Datei zum Verschieben</translation>
+    </message>
+    <message>
+        <source>{} files to move</source>
+        <translation>{} Dateien zum Verschieben</translation>
     </message>
     <message>
         <source>The list is new, because Moodle-DL has also run somewhere else.</source>
@@ -861,14 +885,6 @@
     <message>
         <source>{} files could not be downloaded</source>
         <translation>{} Dateien konnten nicht heruntergeladen werden</translation>
-    </message>
-    <message>
-        <source>Scan again to try it once more.</source>
-        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
-    </message>
-    <message>
-        <source>Scan again to try them once more.</source>
-        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
     </message>
     <message>
         <source>Go to Courses and tick the courses that you want to download.</source>
@@ -980,6 +996,65 @@
     <message>
         <source>Your login has expired. Log in again, then a new scan finds the files that failed.</source>
         <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
+    </message>
+</context>
+<context>
+    <name>FailedFiles</name>
+    <message>
+        <source>Scan again to try it once more.</source>
+        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
+    </message>
+    <message>
+        <source>Scan again to try them once more.</source>
+        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
+    </message>
+    <message>
+        <source>For {} of them you have to do something first.</source>
+        <translation>Bei {} davon musst du vorher etwas tun.</translation>
+    </message>
+    <message>
+        <source>Another scan does not help. Try to open the file in your browser. If that does not work either, ask your teacher.</source>
+        <translation>Ein neuer Scan hilft hier nicht. Versuche, die Datei im Browser zu öffnen. Wenn das auch nicht geht, frag deine Lehrperson.</translation>
+    </message>
+    <message>
+        <source>Another scan does not help. Try to open the files in your browser. If that does not work either, ask your teacher.</source>
+        <translation>Ein neuer Scan hilft hier nicht. Versuche, die Dateien im Browser zu öffnen. Wenn das auch nicht geht, frag deine Lehrperson.</translation>
+    </message>
+    <message>
+        <source>You have to do something first. The reason says what is wrong.</source>
+        <translation>Du musst vorher etwas tun. Der Grund sagt, woran es liegt.</translation>
+    </message>
+    <message>
+        <source>You have to do something first. The reasons say what is wrong.</source>
+        <translation>Du musst vorher etwas tun. Die Gründe sagen, woran es liegt.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL may not write to your folder. Check its rights, then scan again.</source>
+        <translation>Moodle-DL darf nicht in deinen Ordner schreiben. Prüfe die Rechte und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>The disk is full. Free up space, then scan again.</source>
+        <translation>Die Festplatte ist voll. Schaffe Platz und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>The file is open in another program. Close it there, then scan again.</source>
+        <translation>Die Datei ist in einem anderen Programm geöffnet. Schließe sie dort und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>The files are open in another program. Close them there, then scan again.</source>
+        <translation>Die Dateien sind in einem anderen Programm geöffnet. Schließe sie dort und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>This file needs a new login. Log out and log in again, then scan again.</source>
+        <translation>Diese Datei braucht eine neue Anmeldung. Melde dich ab und wieder an und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>These files need a new login. Log out and log in again, then scan again.</source>
+        <translation>Diese Dateien brauchen eine neue Anmeldung. Melde dich ab und wieder an und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL does not try this again by itself, because teachers see each view. You can choose it under Missing files.</source>
+        <translation>Moodle-DL versucht das nicht von selbst noch einmal, weil Lehrende jeden Aufruf sehen. Du kannst es unter Fehlende Dateien auswählen.</translation>
     </message>
 </context>
 <context>
@@ -2421,10 +2496,6 @@
     <message>
         <source>{} not available on Moodle or too large.</source>
         <translation>{} nicht auf Moodle verfügbar oder zu groß.</translation>
-    </message>
-    <message>
-        <source>Scan again to try them once more.</source>
-        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
     </message>
     <message>
         <source>Finished, {} of {} files not downloaded</source>

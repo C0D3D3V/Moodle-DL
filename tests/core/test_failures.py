@@ -20,10 +20,12 @@ from moodle_dl.downloader.errors import (
     VideoDownloadError,
 )
 from moodle_dl.failures import (
+    NEXT_TRIES,
     DownloadFailureKind,
     ExpiredLoginError,
     LoginFailureKind,
     RunFailureKind,
+    can_a_scan_help,
     classify_failed_download,
     classify_failed_login,
     classify_failed_run,
@@ -219,3 +221,16 @@ def test_a_bug_report_names_the_place_but_no_secret_and_no_folder():
     assert 'secret-in-a-bug-report' not in in_the_test + long_text
     assert '\n' not in long_text
     assert len(long_text) < 400
+
+
+def test_every_kind_of_failure_says_what_a_next_try_can_do():
+    assert set(NEXT_TRIES) == set(DownloadFailureKind)
+
+
+def test_a_scan_does_not_help_against_what_the_user_or_the_teacher_has_to_change():
+    helped = {kind.name for kind in DownloadFailureKind if can_a_scan_help(kind)}
+
+    assert helped == {
+        *('TIMEOUT', 'NOT_CONNECTED', 'CERTIFICATE', 'INTERRUPTED', 'MISSING', 'TOO_MANY_REQUESTS', 'SERVER'),
+        *('MAINTENANCE', 'VIDEO', 'OTHER'),
+    }

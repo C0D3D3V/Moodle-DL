@@ -6,6 +6,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import ClassVar
 
 from PySide6.QtCore import QThread, Signal
@@ -21,6 +22,7 @@ from moodle_dl.core.sync import (
     SyncPlan,
     download,
     find_expired_login,
+    find_files_to_move,
     is_news_overdue,
     plan_sync,
     report_failed_run,
@@ -259,6 +261,7 @@ class FetchWorker(_RunWorker):
                     return
                 logging.info('Checking for changes...')
                 plan = await plan_sync(session, self.control, keep_always_skipped=True)
+                plan = replace(plan, files_to_move=find_files_to_move(session, plan))
         except RunLockedError as e:
             self.folder_is_busy.emit(e)
         except RunStoppedError:

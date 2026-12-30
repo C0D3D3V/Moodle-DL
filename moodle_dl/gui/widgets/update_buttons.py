@@ -22,6 +22,8 @@ class UpdateButtons(QObject):
         self.restart_btn = button(f'restart_{name}', self.tr('Restart Moodle-DL'), 'refresh-cw', kind_of_restart)
         for update_button in (self.get_btn, self.restart_btn):
             place.add_button(update_button)
+            # Before show(), nothing is offered.
+            update_button.hide()
 
     def _on_get(self) -> None:
         self._was_pressed_here = True

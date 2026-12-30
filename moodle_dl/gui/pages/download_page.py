@@ -28,6 +28,7 @@ from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.open_link import open_link
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
+from moodle_dl.gui.pages.failed_files_texts import advise_after_failures, is_scan_worth_it_after
 from moodle_dl.gui.pages.scan_failure_texts import explain_failed_scan
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
 from moodle_dl.gui.updates import Updates
@@ -435,17 +436,35 @@ class DownloadPage(QWidget):
                 self.tr('Scan again to see the files that you skipped only this time.'),
             )
         else:
-            size = size_text(sum(usable_size(file.content_filesize) for file in remaining))
+            moved_ids = {id(file) for file in self._plan.files_to_move}
+            to_download = [file for file in remaining if id(file) not in moved_ids]
+            number_of_moves = len(remaining) - len(to_download)
+            size = size_text(sum(usable_size(file.content_filesize) for file in to_download))
             number_of_courses = len(self._preview_model.get_remaining_courses())
             if number_of_courses == 1:
                 details = self.tr('{} in 1 course.').format(size)
             else:
                 details = self.tr('{} in {} courses.').format(size, number_of_courses)
+            if not to_download:
+                details = self._count(
+                    number_of_moves,
+                    self.tr('It has another place on Moodle now, so your copy moves too. Nothing is downloaded.'),
+                    self.tr('They have another place on Moodle now, so your copies move too. Nothing is downloaded.'),
+                )
+            elif number_of_moves:
+                details += ' ' + self._count(
+                    number_of_moves,
+                    self.tr('1 of them only moves to another folder.'),
+                    self.tr('{} of them only move to another folder.'),
+                )
             if skipped:
                 details += ' ' + self._count(
                     skipped, self.tr('1 more file is always skipped.'), self.tr('{} more files are always skipped.')
                 )
-            headline = self._count(len(remaining), self.tr('1 file to download'), self.tr('{} files to download'))
+            if to_download:
+                headline = self._count(len(remaining), self.tr('1 file to download'), self.tr('{} files to download'))
+            else:
+                headline = self._count(len(remaining), self.tr('1 file to move'), self.tr('{} files to move'))
             self.panel.show_state('download', 'accent', headline, details)
         if self._is_list_replaced:
             reason = self.tr('The list is new, because Moodle-DL has also run somewhere else.')
@@ -915,11 +934,7 @@ class DownloadPage(QWidget):
     def _show_failed_files(self, failed: list[str]) -> None:
         advice = ''
         if self.expired_login_message.isHidden() and not self._is_scan_wanted_after_download:
-            advice = self._count(
-                len(failed),
-                self.tr('Scan again to try it once more.'),
-                self.tr('Scan again to try them once more.'),
-            )
+            advice = advise_after_failures(self._task_model.kinds_of_failures())
         tell(
             self,
             self._count(
@@ -934,8 +949,11 @@ class DownloadPage(QWidget):
         self._phase = Phase.DONE
         self.unsetCursor()
         self._show_result()
-        has_failures = self.panel.progress_bar.property('kind') != 'success'
-        self._offer_scan(is_first=False, is_next_step=has_failures and self.expired_login_message.isHidden())
+        failures = self._task_model.kinds_of_failures()
+        is_scan_worth_it = self._is_cancelled or (
+            is_scan_worth_it_after(failures) if failures else self.panel.progress_bar.property('kind') != 'success'
+        )
+        self._offer_scan(is_first=False, is_next_step=is_scan_worth_it and self.expired_login_message.isHidden())
         self._show_buttons(self.scan_btn)
         if not self._is_cancelled:
             self.update_message.offer(self._task_model.count_failed_videos())

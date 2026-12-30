@@ -64,10 +64,6 @@ class DownloadService:
                     if not task.is_local_move and isinstance(course_file.content_filesize, int):
                         self.status.bytes_to_download += course_file.content_filesize
                     self.status.files_to_download += 1
-        if self.status.files_to_download > 0:
-            logging.info('Download queue contains %d tasks', self.status.files_to_download)
-        else:
-            logging.debug('Download queue is empty')
         return all_tasks
 
     def status_callback(self, event: DlEvent, task: Task, **extra_args):
@@ -144,6 +140,10 @@ class DownloadService:
 
     async def run(self):
         "Starts all tasks and issues status messages at regular intervals"
+        if self.status.files_to_download > 0:
+            logging.info('Download queue contains %d tasks', self.status.files_to_download)
+        else:
+            logging.debug('Download queue is empty')
 
         # delete files, that should be deleted
         self.database.batch_delete_files(self.courses)

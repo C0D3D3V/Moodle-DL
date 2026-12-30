@@ -5,6 +5,7 @@ from PySide6.QtCore import QModelIndex, Qt
 
 from moodle_dl.core.skipping import find_always_skipped_files
 from moodle_dl.failures import DownloadFailureKind, classify_failed_download
+from moodle_dl.gui.pages.failed_files_texts import advise_after_failures
 from moodle_dl.gui.widgets.file_table import FileRow, FileTableModel
 from moodle_dl.types import Course, File, TaskState
 
@@ -286,11 +287,15 @@ class TaskTableModel(FileTableModel):
 
     def count_failed_videos(self) -> int:
         "Those that yt-dlp could not download"
-        return sum(
-            self.outcome(task) == Outcome.FAILED
-            and classify_failed_download(task.status.error).kind is DownloadFailureKind.VIDEO
+        return self.kinds_of_failures().count(DownloadFailureKind.VIDEO)
+
+    def kinds_of_failures(self) -> list[DownloadFailureKind]:
+        "One for each failed file"
+        return [
+            classify_failed_download(task.status.error).kind
             for task in self._tasks
-        )
+            if self.outcome(task) == Outcome.FAILED
+        ]
 
     def describe_result(
         self, is_cancelled: bool, is_without_download: bool, can_scan_help: bool = True
@@ -323,7 +328,7 @@ class TaskTableModel(FileTableModel):
         }
         details = [text.format(counts[outcome]) for outcome, text in texts.items() if counts[outcome]]
         if counts[Outcome.FAILED] and can_scan_help:
-            details.append(self.tr('Scan again to try them once more.'))
+            details.append(advise_after_failures(self.kinds_of_failures()))
         if counts[Outcome.FAILED] or counts[Outcome.NOT_AVAILABLE]:
             icon, color_role = 'triangle-alert', 'warning'
             missing = counts[Outcome.FAILED] + counts[Outcome.NOT_AVAILABLE]

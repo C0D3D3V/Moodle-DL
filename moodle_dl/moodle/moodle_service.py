@@ -52,6 +52,12 @@ _HOST_NAME = re.compile(rf'{_LABEL}(\.{_LABEL})*\.?')
 _MIN_TOKEN_LENGTH = 32
 
 
+def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> list[Course]:
+    "Courses that Moodle no longer names come last."
+    places = {course.id: place for place, course in enumerate(courses)}
+    return sorted(changes, key=lambda course: places.get(course.id, len(places)))
+
+
 async def _let_a_stop_take_effect() -> None:
     "Between two steps that block. A task ends only while it waits."
     await asyncio.sleep(0)
@@ -258,7 +264,7 @@ class MoodleService:
         if not keep_always_skipped:
             changes = remove_always_skipped_files(changes, always_skip_files)
 
-        return changes
+        return _in_the_order_of_moodle(changes, courses)
 
     def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"

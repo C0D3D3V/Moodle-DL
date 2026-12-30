@@ -144,7 +144,7 @@ Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a sca
    |---|---|
    | **New** | You do not have this file yet. |
    | **Changed** | There is a newer version on Moodle. Your old version is kept next to it, see [Outdated copies](#outdated-copies). |
-   | **Moved** | The file is in another place on Moodle now. Your copy moves too. |
+   | **Moved** | The file is in another place on Moodle now. Your copy moves too, and nothing is downloaded. |
    | **Always skipped** | You decided that you never want this file. It is crossed out. |
 
 2. Press **Start download**. **You do not need to tick anything.** Everything that is not crossed out is downloaded.
@@ -178,8 +178,8 @@ If files could not be downloaded, a window lists them with the reason. After tha
 
 <img src="https://github.com/user-attachments/assets/6dd2c1d4-53a3-493b-b12d-2d0556512371" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
 
-Press **Scan again** and start the download once more. Often the connection was only lost for a moment. If the same file fails again and again, open it in the browser. If that does not
-work either, tell your teacher. Hold the mouse over the word **Failed** to read the reason again.
+The window and the page also say what helps. Often the connection was only lost for a moment: press **Scan again** and start the download once more. Sometimes you have to do something
+first, for example free up space or close a file. If the server refuses a file, open it in the browser. If that does not work either, ask your teacher. Hold the mouse over the word **Failed** to read the reason again.
 
 If a video from another website failed, the page can offer an update that often helps. [More about updates](updates.md).
 

@@ -4,7 +4,9 @@ The errors that end a run are those of the requests, the database and the disk, 
 """
 
 import asyncio
+import copy
 import logging
+import sqlite3
 from dataclasses import dataclass
 
 from moodle_dl.blocking_call import wait_for_blocking_call
@@ -26,7 +28,7 @@ from moodle_dl.notifications.notifier import (
     notify_about_failed_downloads,
     notify_about_pending_changes,
 )
-from moodle_dl.types import Course
+from moodle_dl.types import Course, File
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,8 @@ class SyncPlan:
     database: StateRecorder
     # What the database knew when the scan ended, see StateRecorder.get_state_of_current_files()
     known_state: str
+    # Those of the courses that are not downloaded, see find_files_to_move()
+    files_to_move: tuple[File, ...] = ()
 
 
 class OutdatedPlanError(Exception):
@@ -57,6 +61,24 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
             connection = await wait_for_blocking_call(session.connect)
             courses = await moodle.fetch_state(database, keep_always_skipped, connection)
     return SyncPlan(courses, database, database.get_state_of_current_files())
+
+
+def find_files_to_move(session: Session, plan: SyncPlan) -> tuple[File, ...]:
+    "Files that only get another place on the disk, because their old copy is still there"
+    courses = []
+    for course in plan.courses:
+        if moved := [file for file in course.files if file.moved and not file.deleted]:
+            course_with_moves = copy.copy(course)
+            course_with_moves.files = moved
+            courses.append(course_with_moves)
+    if not courses:
+        return ()
+    try:
+        service = DownloadService(courses, session.config, session.opts, plan.database)
+    except (OSError, sqlite3.Error) as error:
+        logging.debug('The files that only move are counted as downloads: %s', describe_error(error))
+        return ()
+    return tuple(task.file for task in service.all_tasks if task.is_local_move)
 
 
 async def download(session: Session, plan: SyncPlan, control: RunControl) -> list[Task]:

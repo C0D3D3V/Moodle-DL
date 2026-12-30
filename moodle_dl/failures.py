@@ -78,6 +78,48 @@ class DownloadFailureKind(Enum):
     OTHER = auto()
 
 
+class NextTry(Enum):
+    "What the next run, or a new scan in the window, can do about a failed file."
+
+    # The user does not have to do anything.
+    CAN_WORK_BY_ITSELF = auto()
+    CAN_WORK = auto()
+    # Moodle-DL tries it again, but that is useless before the user or the teacher has changed something.
+    NEEDS_A_CHANGE = auto()
+    # There is no next try before the user has done something, or it is useless.
+    NEEDS_THE_USER = auto()
+
+
+NEXT_TRIES = {
+    DownloadFailureKind.TIMEOUT: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.NOT_CONNECTED: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.CERTIFICATE: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.INTERRUPTED: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.MISSING: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.TOO_MANY_REQUESTS: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.SERVER: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.MAINTENANCE: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.VIDEO: NextTry.CAN_WORK,
+    DownloadFailureKind.OTHER: NextTry.CAN_WORK,
+    DownloadFailureKind.REFUSED: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.BAD_STATUS: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.WEB_PAGE: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.DISK_FULL: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.NOT_WRITABLE: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.FILE_IN_USE: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.NEEDS_BROWSER_LOGIN: NextTry.NEEDS_THE_USER,
+    DownloadFailureKind.ONCE_ONLY: NextTry.NEEDS_THE_USER,
+    DownloadFailureKind.PARTLY: NextTry.NEEDS_THE_USER,
+    DownloadFailureKind.LOGIN: NextTry.NEEDS_THE_USER,
+    DownloadFailureKind.BROWSER: NextTry.NEEDS_THE_USER,
+}
+
+
+def can_a_scan_help(kind: DownloadFailureKind) -> bool:
+    "Without anything else that the user has to do before"
+    return NEXT_TRIES[kind] in (NextTry.CAN_WORK_BY_ITSELF, NextTry.CAN_WORK)
+
+
 class LoginFailureKind(Enum):
     # The user name or the password is wrong.
     WRONG_PASSWORD = auto()
