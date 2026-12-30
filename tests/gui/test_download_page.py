@@ -415,6 +415,30 @@ def test_a_logout_during_a_download_leaves_the_notifications_to_the_next_run(pag
     assert [file.content_filename for course in database.changes_to_notify() for file in course.files] == ['intro.pdf']
 
 
+def test_a_scan_that_is_stopped_says_so_and_loses_nothing(page, qtbot, fake_moodle, workdir):
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+    is_asked, may_answer = threading.Event(), threading.Event()
+    fake_moodle.ws['mod_page_get_pages_by_courses'] = lambda _form: (is_asked.set(), may_answer.wait(), {})[-1]
+    results = []
+    worker = FetchWorker(page.config, page.opts)
+    worker.scan_stopped.connect(lambda: results.append('stopped'))
+    worker.fetch_finished.connect(lambda *_: results.append('finished'))
+    worker.error_occurred.connect(results.append)
+
+    try:
+        worker.start()
+        qtbot.waitUntil(is_asked.is_set, timeout=WAIT_MS)
+        worker.request_stop()
+        qtbot.waitUntil(lambda: bool(results), timeout=WAIT_MS)
+        result_before_the_answer = list(results)
+    finally:
+        may_answer.set()
+    page.scan_btn.click()
+    wait_for(qtbot, page, '2 files to download')
+
+    assert result_before_the_answer == results == ['stopped']
+
+
 def test_a_logout_stops_the_scan_although_moodle_has_not_answered(page, qtbot, fake_moodle, monkeypatch):
     monkeypatch.setattr('moodle_dl.gui.main_window.confirm', lambda *_, **__: True)
     is_asked, may_answer = threading.Event(), threading.Event()

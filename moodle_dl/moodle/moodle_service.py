@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 from collections.abc import Iterator
@@ -6,6 +7,7 @@ from dataclasses import replace
 from urllib.parse import unquote, urlparse, urlsplit
 
 from moodle_dl.answer_store import AnswerStore
+from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error
@@ -48,6 +50,11 @@ _LABEL = r'[^\s\x00-,./:-@\[-^`{-\x7f]+'
 _HOST_NAME = re.compile(rf'{_LABEL}(\.{_LABEL})*\.?')
 # Moodle creates tokens with 32 letters and digits.
 _MIN_TOKEN_LENGTH = 32
+
+
+async def _let_a_stop_take_effect() -> None:
+    "Between two steps that block. A task ends only while it waits."
+    await asyncio.sleep(0)
 
 
 class MoodleService:
@@ -188,7 +195,7 @@ class MoodleService:
                     ' one every 6 minutes.'
                 )
 
-        courses = self.get_courses_list(core_handler, user_id, naming)
+        courses = await wait_for_blocking_call(lambda: self.get_courses_list(core_handler, user_id, naming))
 
         async with request_helper.connections:
             core_contents = await core_handler.async_load_core_contents(courses)
@@ -216,11 +223,13 @@ class MoodleService:
                 self.check_that_login_is_valid()
             await remembered_answers.finish_sync()
 
+        await _let_a_stop_take_effect()
         logging.debug('Combine API results...')
         ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
 
+        await _let_a_stop_take_effect()
         logging.debug('Checking for changes...')
         use_places_of_saved_posts(courses, database, self.opts.full_sync)
         separate_same_named_events(courses, database)

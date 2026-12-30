@@ -7,6 +7,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
+from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
@@ -53,7 +54,8 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
         database = session.open_database()
         moodle = MoodleService(session.config, session.opts)
         with moodle.recognising_expired_login():
-            courses = await moodle.fetch_state(database, keep_always_skipped, session.connect())
+            connection = await wait_for_blocking_call(session.connect)
+            courses = await moodle.fetch_state(database, keep_always_skipped, connection)
     return SyncPlan(courses, database, database.get_state_of_current_files())
 
 

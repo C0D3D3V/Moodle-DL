@@ -23,6 +23,7 @@ moodle_dl/
   part_for_videos.py      L0  which yt-dlp a package uses: the included one or an installed update
   bundled_tools.py        L0  finds ffmpeg, ffprobe and a JavaScript runtime and gives their places to yt-dlp
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
+  blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
@@ -216,6 +217,7 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
+A scan ends at once while it waits for Moodle, else after the current step (reading the cookies, comparing, writing to the database).
 A file ends at once while it waits for a server. yt-dlp waits in a thread that nobody can interrupt, so it looks at the wish with each
 request and each piece of data, after 20 seconds without data at the latest, unless `socket_timeout` in `yt_dlp_options` says otherwise.
 Ctrl+C is different: it ends the process, and the next run sends the news. The numbers of a download change too often for

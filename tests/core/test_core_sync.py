@@ -14,6 +14,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.moodle.always_skip import always_skip_key
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
 from tests.conftest import changed_files, load_configured
 from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error, resource_module, section
@@ -479,6 +480,52 @@ def test_each_download_reads_pieces_of_its_own_size(new_session, tmp_path, site,
         asyncio.run(service.run())
 
     assert [max(size for owner, size in received if owner is service) for service in services] == [3, 5]
+
+
+@pytest.mark.parametrize('function', ['core_webservice_get_site_info', 'core_enrol_get_users_courses'])
+def test_a_stop_does_not_wait_for_a_moodle_that_never_answers(new_session, workdir, site, function):
+    is_asked, may_answer = threading.Event(), threading.Event()
+    answer = site.ws[function]
+
+    def never_answer(form):
+        is_asked.set()
+        may_answer.wait(LIMIT_SECONDS)
+        return answer(form) if callable(answer) else answer
+
+    site.ws[function] = never_answer
+    session, control = new_session(), RunControl()
+    run = Run(session, control)
+    run.start()
+    assert is_asked.wait(LIMIT_SECONDS)
+
+    control.request_stop()
+    run.join(LIMIT_SECONDS / 3)
+    has_ended = not run.is_alive()
+    may_answer.set()
+
+    assert has_ended
+    assert isinstance(run.error, RunStoppedError)
+    site.ws[function] = answer
+    check_that_the_next_sync_completes_it(session, workdir)
+
+
+def test_a_stop_during_the_comparison_ends_the_scan_before_the_next_step(new_session, workdir, monkeypatch):
+    session, control = new_session(), RunControl()
+    add_files = ResultBuilder.add_files_to_courses
+
+    def stop_and_add_files(*args):
+        control.request_stop()
+        add_files(*args)
+
+    compared = []
+    with monkeypatch.context() as patch:
+        patch.setattr(ResultBuilder, 'add_files_to_courses', stop_and_add_files)
+        patch.setattr(StateRecorder, 'changes_of_new_version', lambda *_: compared.append(True))
+        with pytest.raises(RunStoppedError):
+            sync(session, control, [])
+
+    assert compared == []
+    check_that_the_next_sync_completes_it(session, workdir)
 
 
 def lose_the_notification(session, telegram, monkeypatch) -> None:
