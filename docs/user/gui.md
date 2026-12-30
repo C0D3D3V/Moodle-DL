@@ -41,12 +41,13 @@ Press **Continue**, or choose another one with **Other folder...**. Below the pa
 
 From then on this folder opens at every start. If you double click once more while Moodle-DL is open, you see the open window again.
 
-### A second account, or another folder
+### A second Moodle or account, or another folder
 
-Each folder has its own login, courses and files, so a second account needs a second folder. Press **Switch folder...**, in the settings under **Folders** or at the end of
+Each folder has its own login, courses and files. So a second Moodle, for example of another university, or a second account needs a second folder. Press **Switch folder...**, in the settings under **Folders** or at the end of
 the login page. The files in the first folder stay where they are. You can switch back at any time: the page lists the folders you have used.
 
-If you start with `--path`, or with `moodle-dl --gui` in a terminal, that folder counts. Then the program does not ask, and there is no **Switch folder...**.
+If you start with `--path`, or with `moodle-dl --gui` in a terminal, that folder counts. Then the program does not ask, and there is no **Switch folder...**. Started like this with
+two folders, two windows can be open at the same time.
 
 ### Your folder is not there
 
