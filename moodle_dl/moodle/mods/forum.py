@@ -10,12 +10,15 @@ from typing import NamedTuple
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
+from moodle_dl.moodle.hidden_answers import HiddenAnswers
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.types import Course, File, is_off_course_page_excluded
 from moodle_dl.utils import run_with_final_message
 
 DISCUSSIONS_PER_PAGE = 10
 NAME_OF_NOTE = 'known_discussions'
+NAME_OF_NOTE_ABOUT_HIDDEN_ANSWERS = 'hidden_answers'
+TYPE_OF_QUESTION_FORUM = 'qanda'
 
 
 @dataclass(frozen=True)
@@ -28,10 +31,14 @@ class Discussion:
     time_of_last_post: int = 0
     # That, or a later edit of its first post
     time_modified: int = 0
+    # The last change of its first post
+    time_of_edit: int = 0
     # Since 3.7 its posts have at least this time. Teachers see them before.
     start_time: int = 0
     # Moodle lists pinned and starred discussions first.
     is_kept_on_top: bool = False
+    # Also those that Moodle hides, but no private ones to somebody else
+    reply_count: int = 0
 
     @property
     def place_in_list(self) -> int:
@@ -77,8 +84,12 @@ class ForumPost:
     post_id: int
     # Unix seconds. The newest one that is saved decides what the next sync asks for.
     time: int
-    # Moodle sends a placeholder for a post that was deleted, or that the student can not see yet.
+    # Moodle sends a placeholder for a post that was deleted. Before 4.0 it can also be one that the student can not see
+    # yet.
     is_placeholder: bool
+    is_hidden: bool
+    is_reply: bool
+    is_own: bool
     has_start_time_of_discussion: bool
     # The text and the attachments, in the form that ResultBuilder expects
     files: list[dict]
@@ -101,8 +112,10 @@ def _parse_discussion(item: dict) -> Discussion:
         created=_get_int(item, 'created'),
         time_of_last_post=time_of_last_post,
         time_modified=max(time_of_last_post, _get_int(item, 'modified')),
+        time_of_edit=_get_int(item, 'modified'),
         start_time=_get_int(item, 'timestart'),
         is_kept_on_top=bool(item.get('pinned')) or bool(item.get('starred')),
+        reply_count=_get_int(item, 'numreplies'),
     )
 
 
@@ -168,6 +181,7 @@ class ForumMod(MoodleMod):
                 {
                     'id': forum.get('id', 0),
                     'name': forum.get('name', 'forum'),
+                    'type': forum.get('type'),
                     'files': forum_files,
                     '_cmid': forum_module_id,
                 },
@@ -268,6 +282,8 @@ class ForumMod(MoodleMod):
         server_time = pages[0].server_time if pages else None
         posts_of_discussions = await self._load_posts(discussions, partial(self._fetch_posts_unless_broken, forum))
         await self._remember_discussions(forum, posts_of_discussions)
+        hidden_answers = HiddenAnswers({}, self._is_question_forum(forum))
+        await self._remember_hidden_answers(forum, hidden_answers, posts_of_discussions, server_time)
         posts = [post for _, posts in posts_of_discussions for post in posts or []]
         times_of_skipped_discussions = [
             discussion.time_modified for discussion, posts in posts_of_discussions if posts is None
@@ -345,8 +361,20 @@ class ForumMod(MoodleMod):
         "Adds the posts of new and changed discussions to the forum dict, and those that the archive lacks"
         module_id = forum.get('_cmid', 0)
         known_discussions = _parse_note(await self.remembered_answers.load_note(module_id, NAME_OF_NOTE))
+        hidden_answers = HiddenAnswers(
+            await self.remembered_answers.load_note(module_id, NAME_OF_NOTE_ABOUT_HIDDEN_ANSWERS),
+            self._is_question_forum(forum),
+        )
+        hidden_answers.forget_saved(
+            lambda discussion_id: (
+                discussion_id in known_discussions
+                and self.saved_posts.has_all(known_discussions[discussion_id].post_ids)
+            )
+        )
         try:
-            newest_discussions, other_discussions = await self._find_discussions_to_read(forum, known_discussions)
+            newest_discussions, other_discussions, server_time = await self._find_discussions_to_read(
+                forum, known_discussions, hidden_answers
+            )
         except MalformedAnswerError as err:
             logging.warning('The forum %r is left for the next sync: %s', forum.get('name', ''), describe_error(err))
             return
@@ -355,6 +383,7 @@ class ForumMod(MoodleMod):
         # The next sync finds them again, so a broken one does not have to end this run.
         posts_of_others = await self._load_posts(other_discussions, partial(self._fetch_posts_unless_broken, forum))
         await self._remember_discussions(forum, posts_of_newest + posts_of_others, known_discussions)
+        await self._remember_hidden_answers(forum, hidden_answers, posts_of_newest + posts_of_others, server_time)
 
         time_of_last_reading = self._get_time_of_last_reading(forum)
         for discussion, posts in posts_of_newest + posts_of_others:
@@ -368,30 +397,49 @@ class ForumMod(MoodleMod):
             ]
 
     async def _find_discussions_to_read(
-        self, forum: dict, known_discussions: dict[int, KnownDiscussion]
-    ) -> tuple[list[Discussion], list[Discussion]]:
+        self, forum: dict, known_discussions: dict[int, KnownDiscussion], hidden_answers: HiddenAnswers
+    ) -> tuple[list[Discussion], list[Discussion], int | None]:
         """
         Finds the discussions that are newer than the last saved post, or of which the archive lacks a post. Reads the
-        list until another one was listed at this place before. All below it was listed then too.
-        @return: Those at the top, before the first old one, and all others
+        list until another one was listed at this place before. All below it was listed then too. Only for answers that
+        were hidden it reads on.
+        @return: Those at the top, before the first old one, all others, and the time of the server in Unix seconds
         """
         time_of_last_reading = self._get_time_of_last_reading(forum)
         newest, others = [], []
+        server_time = None
         is_at_top = True
+        is_end = False
+        ids_to_read = hidden_answers.get_discussions_to_read()
         async for page in self._iterate_pages_of_discussions(forum, DISCUSSIONS_PER_PAGE):
-            is_end = not page.is_full
+            server_time = page.server_time
+            is_below_end = is_end
             for discussion in page.new_discussions:
+                can_have_unseen_answers = discussion.discussion_id in ids_to_read or (
+                    hidden_answers.is_first_search and discussion.reply_count > 0
+                )
+                ids_to_read.discard(discussion.discussion_id)
                 is_newer = discussion.time_modified > time_of_last_reading
                 is_at_top = is_at_top and is_newer
-                if is_at_top:
-                    newest.append(discussion)
-                elif is_newer or self._lacks_posts(forum, discussion, known_discussions):
-                    others.append(discussion)
-                elif not discussion.is_kept_on_top and discussion.place_in_list <= time_of_last_reading:
+                lacks_posts = self._lacks_posts(forum, discussion, known_discussions)
+                has_only_hidden_news = (
+                    hidden_answers.need_own_answer(discussion.discussion_id)
+                    and discussion.time_of_edit <= time_of_last_reading
+                    and not lacks_posts
+                )
+                has_news = not is_below_end and (lacks_posts or (is_newer and not has_only_hidden_news))
+                if has_news or can_have_unseen_answers:
+                    (newest if is_at_top else others).append(discussion)
+                if (
+                    not (is_newer or lacks_posts or discussion.is_kept_on_top)
+                    and discussion.place_in_list <= time_of_last_reading
+                ):
                     is_end = True
-            if is_end:
+            if not page.is_full or (is_end and not ids_to_read and not hidden_answers.is_first_search):
                 break
-        return newest, others
+        # Moodle does not list them any more.
+        hidden_answers.forget(ids_to_read)
+        return newest, others, server_time
 
     def _lacks_posts(
         self, forum: dict, discussion: Discussion, known_discussions: Mapping[int, KnownDiscussion]
@@ -445,6 +493,41 @@ class ForumMod(MoodleMod):
             note = {discussion_id: known.to_note() for discussion_id, known in discussions.items()}
             await self.remembered_answers.save_note(forum.get('_cmid', 0), NAME_OF_NOTE, note)
 
+    @staticmethod
+    def _is_question_forum(forum: dict) -> bool:
+        return forum.get('type') == TYPE_OF_QUESTION_FORUM
+
+    async def _remember_hidden_answers(
+        self,
+        forum: dict,
+        hidden_answers: HiddenAnswers,
+        posts_of_discussions: Iterable[tuple[Discussion, list[ForumPost] | None]],
+        server_time: int | None,
+    ) -> None:
+        discussions_to_read = hidden_answers.get_discussions_to_read()
+        for discussion, posts in posts_of_discussions:
+            if posts is None or not (
+                hidden_answers.is_question_forum or discussion.discussion_id in discussions_to_read
+            ):
+                continue
+            # Since 4.0 only the number of replies tells that there are hidden ones. It does not include replies that
+            # were written after Moodle sent the list.
+            count_of_seen_replies = sum(
+                post.is_reply and not post.is_hidden and post.time <= discussion.place_in_list for post in posts
+            )
+            hidden_answers.update(
+                discussion.discussion_id,
+                has_hidden_answers=discussion.reply_count > count_of_seen_replies
+                or any(post.is_hidden for post in posts),
+                time_of_own_answer=min((post.time for post in posts if post.is_own and post.time > 0), default=None),
+                is_saved=self.saved_posts.has_all([post.post_id for post in posts if not post.is_placeholder]),
+                server_time=server_time,
+            )
+        if hidden_answers.is_changed:
+            await self.remembered_answers.save_note(
+                forum.get('_cmid', 0), NAME_OF_NOTE_ABOUT_HIDDEN_ANSWERS, hidden_answers.to_note()
+            )
+
     async def fetch_posts(self, discussion: Discussion) -> list[ForumPost]:
         result = []
 
@@ -465,6 +548,7 @@ class ForumMod(MoodleMod):
             if self.version >= 2019052000:  # 3.7
                 post_parent = post.get('parentid', 0)
                 post_user_fullname = (post.get('author') or {}).get('fullname') or 'Unknown'
+                post_author_id = _get_int(post.get('author') or {}, 'id')
                 post_modified = post.get('timecreated') or 0
                 for post_file in post_files:
                     # This function names the address url, not fileurl, and it can lack /webservice/.
@@ -476,6 +560,7 @@ class ForumMod(MoodleMod):
             else:
                 post_parent = post.get('parent', 0)
                 post_user_fullname = post.get('userfullname', '') or 'Unknown'
+                post_author_id = _get_int(post, 'userid')
                 post_modified = post.get('modified') or 0
 
                 # Also add legacy inline files from messageinlinefiles attribute
@@ -515,7 +600,16 @@ class ForumMod(MoodleMod):
             post_time = _get_int(post_text, 'timemodified')
             has_start_time = post_time == discussion.start_time
             result.append(
-                ForumPost(post.get('id', 0), post_time, is_placeholder, has_start_time, [post_text, *post_files])
+                ForumPost(
+                    post.get('id', 0),
+                    post_time,
+                    is_placeholder,
+                    is_hidden=is_placeholder and not (post.get('isdeleted') or post.get('deleted')),
+                    is_reply=bool(post_parent),
+                    is_own=post_author_id == self.user_id,
+                    has_start_time_of_discussion=has_start_time,
+                    files=[post_text, *post_files],
+                )
             )
 
         return result

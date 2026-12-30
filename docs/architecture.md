@@ -37,6 +37,8 @@ moodle_dl/
     saved_error_answers.py    replaces such errors that older versions saved as files
     pending_files.py          tries files again that Moodle lists only once, like those of forum posts
     saved_posts.py            up to which time the archive knows a forum discussion
+    hidden_answers.py         which discussions of a question and answer forum can show more answers soon
+    saved_placeholders.py     replaces the placeholders of hidden posts that older versions saved
     places_of_saved_posts.py  finds saved posts that Moodle lists again under another name or id
     same_named_events.py      keeps events with the same time and name apart
     html_addresses.py         finds the addresses in the tags of a text
@@ -149,7 +151,7 @@ and after that `gui/start_error.py` shows it.
    download, or when the user skips them, and the note goes in the transaction that saves the file. An error that Moodle sends instead of a
    file is a failure. If it concerns all files, like an invalid token, the other files are not requested and
    one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to
-   the database. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
+   the database. The placeholder of a hidden post that an older version saved becomes an old version of the post, once that is saved. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
    (`local_links.py`).
 4. `send_news()` sends the changes and the failed tasks to the channels; `main.py` releases the lock. The changes count as sent
    as soon as one remote channel worked, so that a broken channel never makes the others repeat a message. A retry per channel needs the state
@@ -295,6 +297,10 @@ goes on in the normal browser.
   A note in `remembered_answers` keeps which posts a discussion had, because Moodle also raises its time for posts that the student can not see. A
   full sync leaves out posts that were written after Moodle sent the list (its `Date`), and the next sync brings them. A normal sync must not do that, because it
   would lose scheduled discussions.
+- **Hidden answers** (`hidden_answers.py`): in a question and answer forum, a second note keeps the discussions with fewer posts than Moodle counts. If the
+  student has answered there, each sync reads the discussion again until nothing is hidden, but at most until seven days after the own answer. Without an own
+  answer it is not read, because the own answer raises the time of the discussion. Then also the time of hidden answers is no reason to read it, otherwise a student who
+  never answers would cost one request per question in each sync. The first sync without this note reads the discussions with replies in the whole list once.
 - **Full sync:** only the user starts it, nothing searches old archives by itself. It is the normal sync without the last timestamps, so a kind of file that
   older versions forgot needs no search and no tables of its own. Submissions and lessons are left out, because reading them again can log a view.
 - **A page that logs a view** gets its database entry before it is opened, so that no later run opens it again by itself, also after a failed download.
