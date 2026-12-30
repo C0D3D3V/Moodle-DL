@@ -192,3 +192,28 @@ def test_courses_keep_their_letters_in_the_list(session, fake_moodle, function):
     session.config.set_property('restricted_filenames', True)
 
     assert [course.fullname for course in function(session)] == ['\u00dcbungen']
+
+
+def answer_with_courses(fake_moodle, courses) -> None:
+    fake_moodle.ws['core_enrol_get_users_courses'] = courses
+    fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': courses}
+
+
+@pytest.mark.parametrize('function', [fetch_courses, fetch_all_visible_courses])
+def test_a_broken_course_costs_only_itself(session, fake_moodle, caplog, function):
+    good = {'id': 101, 'fullname': 'Analysis', 'visible': 1}
+    answer_with_courses(fake_moodle, [None, {'fullname': 'Without an id', 'visible': 1}, good])
+
+    courses = function(session)
+
+    assert [(course.id, course.fullname) for course in courses] == [(101, 'Analysis')]
+    assert 'Moodle lists 2 courses without an id. They are left out.' in caplog.text
+
+
+@pytest.mark.parametrize('answer', [None, 'text'])
+@pytest.mark.parametrize('function', [fetch_courses, fetch_all_visible_courses])
+def test_an_answer_that_is_no_list_of_courses_is_named(session, fake_moodle, function, answer):
+    answer_with_courses(fake_moodle, answer)
+
+    with pytest.raises(RuntimeError, match='Moodle did not answer with a list of courses'):
+        function(session)
