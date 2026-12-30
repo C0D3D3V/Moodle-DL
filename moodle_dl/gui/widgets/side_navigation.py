@@ -26,6 +26,7 @@ class SideNavigation(QScrollArea):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self._entries: dict[QAction, QToolButton] = {}
         self._icons: dict[QAction, str] = {}
+        self._descriptions: dict[QAction, str] = {}
         self._headings: list[QLabel] = []
         self._roomy_width = 0
         self._list = QWidget()
@@ -37,8 +38,11 @@ class SideNavigation(QScrollArea):
         self.setWidget(self._list)
         self._fit_width()
 
-    def add_entry(self, action: QAction, icon: str) -> None:
-        "The entry has the object name of its action, with `go_to_` before it."
+    def add_entry(self, action: QAction, icon: str, description: str = '') -> None:
+        """
+        The entry has the object name of its action, with `go_to_` before it.
+        @param description: For screen readers
+        """
         entry = QToolButton()
         entry.setObjectName(f'go_to_{action.objectName()}')
         set_icon(action, icon)
@@ -50,6 +54,7 @@ class SideNavigation(QScrollArea):
         self._layout.addWidget(entry)
         self._entries[action] = entry
         self._icons[action] = icon
+        self._descriptions[action] = description
         self._fit_width()
 
     def add_heading(self, text: str) -> None:
@@ -65,7 +70,15 @@ class SideNavigation(QScrollArea):
             is_current = action is current
             set_icon(action, self._icons[action], 'on_accent' if is_current else 'ink')
             set_kind(entry, 'current' if is_current else '')
-            entry.setAccessibleDescription(self.tr('This page is open') if is_current else '')
+            entry.setAccessibleDescription(self.tr('This page is open') if is_current else self._descriptions[action])
+
+    def show_entry(self, action: QAction, is_shown: bool) -> None:
+        entry = self._entries[action]
+        had_focus = entry.hasFocus()
+        entry.setVisible(is_shown)
+        if had_focus and not is_shown:
+            self.focus_current()
+        self._fit_width()
 
     def focus_current(self) -> None:
         for entry in self._entries.values():

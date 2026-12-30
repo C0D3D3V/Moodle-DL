@@ -162,6 +162,8 @@ TAB_ORDER_OF_PAGES = {
         'max_file_size',
         'download_domains_whitelist',
         'download_domains_blacklist',
+        'look_for_updates',
+        'weekly_look',
         'max_parallel_downloads',
         'max_parallel_api_calls',
         'max_parallel_yt_dlp',

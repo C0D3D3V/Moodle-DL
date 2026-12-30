@@ -319,7 +319,7 @@ def test_the_update_before_stays_for_a_run_that_still_uses_it(index):
 
 
 def test_a_package_asks_for_the_file_of_its_system(index, in_a_package):
-    index.add_release('v99.1.0', 'Moodle-DL-Windows-Setup.exe', 'SHA256SUMS')
+    index.add_release('99.1.0', 'Moodle-DL-Windows-Setup.exe', 'SHA256SUMS')
 
     assert asyncio.run(updates.fetch_new_program()) == NewProgram('99.1.0', 'Moodle-DL-Windows-Setup.exe')
 

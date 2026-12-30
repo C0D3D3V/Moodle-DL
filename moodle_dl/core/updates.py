@@ -98,6 +98,7 @@ class UpdateError(Exception):
 
 @dataclass(frozen=True)
 class NewProgram:
+    # Also the tag of the release
     version: str
     # What to download for this system. Empty outside of a package
     file_name: str
@@ -128,7 +129,7 @@ async def fetch_new_program() -> NewProgram | None:
     """
     async with _open_session() as session:
         release = _parse_json(await _fetch(session, _LATEST_RELEASE))
-    version = str(release.get('tag_name') or '').removeprefix('v')
+    version = str(release.get('tag_name') or '')
     is_trial_version = bool(release.get('prerelease') or release.get('draft'))
     if is_trial_version or version_numbers(version) <= version_numbers(__version__):
         return None

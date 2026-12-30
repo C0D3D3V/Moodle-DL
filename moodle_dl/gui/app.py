@@ -45,6 +45,7 @@ def create_app(opts) -> tuple[QApplication, MainWindow] | None:
         place.answer_calls(lambda: bring_to_front(window))
     place.setParent(window)
     window.closing.connect(place.leave)
+    window.stays_open.connect(lambda: place.take_if_free(Path(window.opts.path)))
     window.show()
 
     return app, window

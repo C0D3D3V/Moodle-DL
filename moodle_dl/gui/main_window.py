@@ -17,7 +17,9 @@ from moodle_dl.gui.pages.download_page import DownloadPage
 from moodle_dl.gui.pages.login_page import LoginPage
 from moodle_dl.gui.pages.notifications_page import NotificationsPage
 from moodle_dl.gui.pages.settings_page import SettingsPage
+from moodle_dl.gui.restart import start_moodle_dl_again
 from moodle_dl.gui.theme import current_theme
+from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.side_navigation import SideNavigation
 from moodle_dl.gui.worker_slot import WorkerSlot
@@ -31,6 +33,8 @@ _LETTERS_WITH_NAMES = 85
 class MainWindow(QMainWindow):
     # From now on this window is no longer there for others.
     closing = Signal()
+    # It has not closed after all.
+    stays_open = Signal()
 
     PAGE_LOGIN = 0
     PAGE_CONFIG = 1
@@ -53,6 +57,10 @@ class MainWindow(QMainWindow):
         geometry = self._settings.value('window/geometry')
         if geometry is not None:
             self.restoreGeometry(geometry)
+
+        # They belong to this computer, so they go on when the folder is switched.
+        self.updates = Updates(self)
+        self.updates.changed.connect(self._show_hint_about_updates)
 
         # Everything that belongs to the open folder. DesktopWindow has pages for the time without a folder.
         self._view_of_folder: QWidget | None = None
@@ -80,8 +88,8 @@ class MainWindow(QMainWindow):
 
         self.login_page = LoginPage(self.config, self.opts, self.can_switch_folder)
         self.config_page = ConfigPage(self.config, self.opts)
-        self.download_page = DownloadPage(self.config, self.opts)
-        self.settings_page = SettingsPage(self.config, self.opts, self.can_switch_folder)
+        self.download_page = DownloadPage(self.config, self.opts, self.updates)
+        self.settings_page = SettingsPage(self.config, self.opts, self.updates, self.can_switch_folder)
         self.notifications_page = NotificationsPage(self.config, self.opts)
 
         # In the order of PAGE_LOGIN and the other indexes
@@ -108,6 +116,8 @@ class MainWindow(QMainWindow):
         )
         self.act_old_files = self._action('outdated_copies', self.tr('Outdated copies'), self._on_old_files)
         self.act_old_files.setToolTip(self.tr('Old versions of files that a newer one replaced.'))
+        self.act_new_update = self._action('new_update', self.tr('New update'), self._on_new_update)
+        self.act_new_update.setToolTip(self.tr('Opens the updates in the settings.'))
         self.act_logout = self._action('log_out', self.tr('Log out'), self._on_logout)
 
         self.navigation = SideNavigation()
@@ -122,6 +132,7 @@ class MainWindow(QMainWindow):
         self.navigation.add_entry(self.act_missing_files, 'file-question')
         self.navigation.add_entry(self.act_old_files, 'history')
         self.navigation.add_stretch()
+        self.navigation.add_entry(self.act_new_update, 'refresh-cw', self.act_new_update.toolTip())
         self.navigation.add_entry(self.act_logout, 'log-out')
         layout.addWidget(self.navigation)
         layout.addWidget(self.stack, 1)
@@ -138,6 +149,10 @@ class MainWindow(QMainWindow):
             page.expired_login_message.new_login_wanted.connect(self.ask_for_new_login)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
+        self.config_page.config_saved.connect(self._show_hint_about_updates)
+        for buttons in (self.download_page.update_message.buttons, self.settings_page.updates_section.update_buttons):
+            buttons.restart_btn.clicked.connect(self._on_restart)
+        self._show_hint_about_updates()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -243,6 +258,43 @@ class MainWindow(QMainWindow):
         self._logged_in = is_logged_in
         self.navigation.setVisible(is_logged_in)
         self._enable_actions()
+        self._show_hint_about_updates()
+        if is_logged_in:
+            self.updates.look_once_a_week()
+
+    def _show_hint_about_updates(self) -> None:
+        if self._view_of_folder is None:
+            return
+        are_videos_chosen = self.config.get_download_linked_files() or bool(self.config.get_view_logging_mods())
+        is_shown = self.updates.is_hint_wanted(are_videos_chosen)
+        self.navigation.show_entry(self.act_new_update, is_shown)
+        self.settings_page.updates_section.show_hint(is_shown)
+
+    def _on_new_update(self) -> None:
+        self._navigate(self.PAGE_SETTINGS)
+        self.settings_page.show_updates()
+
+    def _on_restart(self) -> None:
+        if self.download_page.is_downloading and not confirm(
+            self,
+            self.tr('Restart Moodle-DL?'),
+            self.tr('Running downloads are cancelled. The next scan finds the missing files again.'),
+            action=self.tr('Restart'),
+            icon='refresh-cw',
+            keep=self.tr('Not now'),
+        ):
+            return
+        # Before the start, because the new window would find this one and bring it to the front.
+        self.closing.emit()
+        if start_moodle_dl_again():
+            self.close()
+            return
+        self.stays_open.emit()
+        tell(
+            self,
+            self.tr('Moodle-DL could not restart'),
+            self.tr('Close it and open it again. Then it uses the update.'),
+        )
 
     def _enable_actions(self) -> None:
         for action in self.actions():
@@ -327,6 +379,7 @@ class MainWindow(QMainWindow):
         self._settings.setValue('window/geometry', self.saveGeometry())
         if self._view_of_folder is not None:
             self._stop_work()
+        self.updates.stop()
         # Only at the end of the program: a silent worker does not tell that it has ended, and is never deleted.
         AsyncWorker.silence_running()
         super().closeEvent(event)
@@ -335,7 +388,8 @@ class MainWindow(QMainWindow):
         "Everything ends as soon as possible, without waiting for it."
         # A download that has just ended sends its notifications in the next run.
         for slot in self.findChildren(WorkerSlot):
-            slot.shut_down()
+            if slot.parent() is not self.updates:
+                slot.shut_down()
         self.download_page.stop_work()
         # Clean up SSO WebEngine resources to avoid profile/page teardown warning
         self.login_page.cleanup()
