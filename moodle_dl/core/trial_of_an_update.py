@@ -78,7 +78,7 @@ def _check_origin(folder: Path) -> None:
 
 def _find_web_clients(guard: MoodlePageGuard) -> list[str]:
     """
-    All that yt-dlp could choose for a page, also one that no version had before. Raises TrialError if there is none, or
+    All that yt-dlp has from its start, also one that no version had before. Raises TrialError if there is none, or
     one that can not be tried, because the servers of the trial have no certificate.
     """
     clients = []
