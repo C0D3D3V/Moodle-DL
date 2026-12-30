@@ -284,7 +284,8 @@ goes on in the normal browser.
   none of its own. If Moodle does not have it, or it is above `max_file_size`, no notification says so, because old courses contain many dead
   pictures. If an activity lists it later, it arrives a second time, because the listed one has a size and a time and can be newer.
 - **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
-  `add_unread_part()`. Its files stay as they are until Moodle sends them again.
+  `add_unread_part()`. Its files stay as they are until Moodle sends them again. In quizzes and workshops a teacher can hide a single part for good, and
+  that counts as deleted. `add_refused_part()` tells the two apart by a short list of error codes, so an unknown error never deletes anything.
 - **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An

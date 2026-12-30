@@ -82,6 +82,18 @@ CODES_FOR_THE_BROWSER = frozenset(
     }
 )
 CODES_OF_MAINTENANCE = frozenset({'cannotexecduringupgrade', 'sitemaintenance', 'upgraderunning'})
+# The student may not see exactly what was asked for: mod/quiz/classes/external.php, mod/workshop/classes/external.php
+CODES_OF_HIDDEN_CONTENT = frozenset(
+    {
+        'attempterror',
+        'exampleneedassessed',
+        'exampleneedsubmission',
+        'nopermissions',
+        'noreview',
+        'noreviewattempt',
+        'notingroup',
+    }
+)
 _ADVICE = {
     UNKNOWN_TOKEN: _NEW_TOKEN_ADVICE,
     **dict.fromkeys(CODES_FOR_THE_BROWSER, _BROWSER_ADVICE),

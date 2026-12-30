@@ -1,7 +1,9 @@
 import logging
+from functools import partial
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods.common import MoodleMod
+from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File
 
@@ -23,14 +25,26 @@ class WorkshopMod(MoodleMod):
 
     @classmethod
     def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
-        is_from_submission = (
+        return (
+            not config.get_download_workshops()
+            and cls._is_from_this_activity(stored_file)
+            and cls._is_from_submission(stored_file)
+        )
+
+    @classmethod
+    def _is_from_submission(cls, file: File) -> bool:
+        return (
             # The files of an assessment have no type. They must not get one, because it is part of the keys in
             # always_skip_files.
-            stored_file.content_type in ('workshop_file', '')
-            or stored_file.content_filepath.startswith('/submissions ')
-            or stored_file.content_filename in cls.GRADES_AND_FEEDBACK
+            file.content_type in ('workshop_file', '')
+            or file.content_filepath.startswith('/submissions ')
+            or file.content_filename in cls.GRADES_AND_FEEDBACK
         )
-        return not config.get_download_workshops() and cls._is_from_this_activity(stored_file) and is_from_submission
+
+    @classmethod
+    def _can_be_from_submission(cls, file: File) -> bool:
+        # Nothing tells whether a link or a picture is from a feedback or from the instructions.
+        return cls._is_from_submission(file) or file.content_type in (EMBEDDED_FILE_TYPE, 'description-url')
 
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
@@ -127,32 +141,37 @@ class WorkshopMod(MoodleMod):
 
         try:
             submissions = (await self.client.async_post('mod_workshop_get_submissions', data)).get('submissions', [])
-        except RequestRejectedError:
-            logging.debug("No access rights for workshop %d", workshop_id)
+        except RequestRejectedError as err:
+            logging.debug("Moodle refused the submissions of workshop %d: %s", workshop_id, err)
+            self.add_refused_part(workshop, err, self._can_be_from_submission)
             return
 
         try:
             assessments = (await self.client.async_post('mod_workshop_get_reviewer_assessments', data)).get(
                 'assessments', []
             )
-        except RequestRejectedError:
+        except RequestRejectedError as err:
+            self.add_refused_part(workshop, err, self._can_be_from_submission)
             assessments = []
         submissions += await self.run_async_collect_function_on_list(
             assessments,
-            self.load_foreign_submission,
+            partial(self.load_foreign_submission, workshop),
             'foreign submission',
             {'collect_id': 'submissionid', 'collect_name': 'title'},
         )
 
         try:
             grades = await self.client.async_post('mod_workshop_get_grades', data)
-        except RequestRejectedError:
+        except RequestRejectedError as err:
+            self.add_refused_part(
+                workshop, err, lambda file: file.content_filename in (self.ASSESSMENT_GRADE, self.SUBMISSION_GRADE)
+            )
             grades = {}
 
         workshop_files = self._get_files_of_workshop(submissions, grades)
         workshop['files'] += workshop_files
 
-    async def load_foreign_submission(self, assessment: dict) -> dict:
+    async def load_foreign_submission(self, workshop: dict, assessment: dict) -> dict:
         # assessment_id = assessment.get('id', 0)
         # assessment_reviewer_id = assessment.get('reviewerid', 0)
 
@@ -187,8 +206,9 @@ class WorkshopMod(MoodleMod):
             submission = (await self.client.async_post('mod_workshop_get_submission', data)).get('submission', {})
             submission['files'] = assessment_files
             return submission
-        except RequestRejectedError:
-            logging.debug("No access rights for workshop submission %d", assessment_submission_id)
+        except RequestRejectedError as err:
+            logging.debug("Moodle refused the workshop submission %d: %s", assessment_submission_id, err)
+            self.add_refused_part(workshop, err, self._can_be_from_submission)
             return None
 
     def _get_files_of_workshop(self, submissions: list[dict], grades: dict) -> list:
