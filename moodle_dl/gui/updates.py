@@ -86,7 +86,7 @@ class Updates(QObject):
     # The user has asked for it and shall hear the result.
     look_finished = Signal()
 
-    def __init__(self, parent: QObject) -> None:
+    def __init__(self, parent: QObject | None) -> None:
         super().__init__(parent)
         self.can_update_videos = is_packaged()
         self.step = Step.NONE
