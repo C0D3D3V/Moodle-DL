@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from tests.conftest import load_configured
+from tests.conftest import load_configured, sync
+from tests.fake_moodle import add_course_with_two_files
 
 HIDDEN = 999
 
@@ -68,3 +69,26 @@ def test_a_wrong_choice_is_refused_and_changes_nothing(configured, workdir, chos
         configured[0].save_chosen_courses([101], chosen_ids, mode)
 
     assert (workdir / 'config.json').read_bytes() == before
+
+
+@pytest.mark.parametrize('wrong_type', ['999', 999, {'999': True}], ids=str)
+@pytest.mark.parametrize(
+    ('mode', 'key', 'listed'),
+    [('whitelist', 'download_course_ids', 101), ('blacklist', 'dont_download_course_ids', 102)],
+)
+def test_a_list_of_a_wrong_type_is_named_and_replaced(save, caplog, mode, key, listed, wrong_type):
+    saved = save(mode, course_filter_mode=mode, **{key: wrong_type})
+
+    assert saved == {'course_filter_mode': mode, key: [listed]}
+    assert caplog.text.count(f'{key} in config.json must be a list of course ids.') == 1
+
+
+@pytest.mark.parametrize('key', ['dont_download_course_ids', 'download_public_course_ids'])
+def test_a_sync_goes_on_with_a_list_of_a_wrong_type(workdir, fake_moodle, caplog, key):
+    add_course_with_two_files(fake_moodle, b'notes')
+    config, opts = load_configured(workdir, fake_moodle, **{key: 999})
+
+    sync(config, opts)
+
+    assert (workdir / 'Analysis' / 'Week 1' / 'done.pdf').is_file()
+    assert f'{key} in config.json must be a list of course ids.' in caplog.text

@@ -23,6 +23,8 @@ from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, Mo
 from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
 
+_LIST_OF_MODE = {'whitelist': 'download_course_ids', 'blacklist': 'dont_download_course_ids'}
+
 
 def view_logging_option(mod: str) -> str:
     "The key in config.json that allows downloads of this activity type to log a view."
@@ -294,13 +296,13 @@ class ConfigHelper:
         # return the course filter mode ("whitelist" or "blacklist")
         return self.get_property_or("course_filter_mode", "blacklist")
 
-    def get_download_course_ids(self) -> str:
+    def get_download_course_ids(self) -> list[int]:
         # return a stored list of course ids hat should be downloaded
-        return self.get_property_or('download_course_ids', [])
+        return self._get_course_ids('download_course_ids')
 
-    def get_download_public_course_ids(self) -> str:
+    def get_download_public_course_ids(self) -> list[int]:
         # return a stored list of public course ids hat should be downloaded
-        return self.get_property_or('download_public_course_ids', [])
+        return self._get_course_ids('download_public_course_ids')
 
     def save_chosen_courses(self, offered_ids: list[int], chosen_ids: list[int], course_filter_mode: str) -> None:
         """
@@ -315,18 +317,28 @@ class ConfigHelper:
             raise ValueError('chosen_ids must only contain ids of offered_ids')
 
         is_whitelist = course_filter_mode == 'whitelist'
+        kept_key = _LIST_OF_MODE[course_filter_mode]
+        removed_key = _LIST_OF_MODE['blacklist' if is_whitelist else 'whitelist']
         with self.in_one_write():
-            was_whitelist = self.get_course_filter_mode() == 'whitelist'
-            old_ids = self.get_download_course_ids() if is_whitelist else self.get_dont_download_course_ids()
-            if was_whitelist is not is_whitelist:
-                old_ids = []
-            not_offered = [course_id for course_id in old_ids or [] if course_id not in offered_ids]
+            not_offered = self.get_course_ids_not_offered(offered_ids, course_filter_mode)
             listed = [course_id for course_id in offered_ids if (course_id in chosen_ids) is is_whitelist]
             self.set_property('course_filter_mode', course_filter_mode)
-            self.set_property(
-                'download_course_ids' if is_whitelist else 'dont_download_course_ids', not_offered + listed
-            )
-            self.remove_property('dont_download_course_ids' if is_whitelist else 'download_course_ids')
+            self.set_property(kept_key, not_offered + listed)
+            self.remove_property(removed_key)
+
+    def get_course_ids_not_offered(self, offered_ids: list[int], course_filter_mode: str) -> list[int]:
+        "The ids that save_chosen_courses() keeps in the list of this mode, none if the saved mode is another one."
+        if course_filter_mode != self.get_course_filter_mode():
+            return []
+        saved_ids = self._get_course_ids(_LIST_OF_MODE[course_filter_mode])
+        return [course_id for course_id in saved_ids if course_id not in offered_ids]
+
+    def _get_course_ids(self, key: str) -> list[int]:
+        course_ids = self.get_property_or(key) or []
+        if not isinstance(course_ids, list):
+            self._report_once(f'{key} in config.json must be a list of course ids. It is ignored.')
+            return []
+        return course_ids
 
     def get_token(self) -> str:
         # return a stored token
@@ -407,9 +419,9 @@ class ConfigHelper:
         parts = {'forums': self.get_download_forums(), 'calendars': self.get_download_calendars()}
         return {name for name, is_on in parts.items() if not is_on}
 
-    def get_dont_download_course_ids(self) -> list:
+    def get_dont_download_course_ids(self) -> list[int]:
         # return a stored list of ids that should not be downloaded
-        return self.get_property_or('dont_download_course_ids', [])
+        return self._get_course_ids('dont_download_course_ids')
 
     def get_download_linked_files(self) -> bool:
         # return if linked files should be downloaded

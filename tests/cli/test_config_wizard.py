@@ -142,7 +142,9 @@ def test_blacklist_without_a_course_downloads_all_courses_and_says_so(
 ):
     run_wizard(*configured, monkeypatch, KEEP_BLACKLIST)
 
-    assert 'If you select no course, all courses are downloaded.' in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert 'If you select no course, all of these courses are downloaded.' in output
+    assert 'does not list at the moment' not in output
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['course_filter_mode'] == 'blacklist'
     assert saved['dont_download_course_ids'] == []
@@ -162,11 +164,24 @@ def test_whitelist_without_a_course_downloads_none_of_them_and_says_so(
 
 
 @pytest.mark.parametrize(
-    ('mode', 'key', 'saved_ids'),
-    [('whitelist', 'download_course_ids', [999, 101]), ('blacklist', 'dont_download_course_ids', [999, 102])],
+    ('mode', 'key', 'saved_ids', 'hint'),
+    [
+        (
+            'whitelist',
+            'download_course_ids',
+            [999, 101],
+            '1 course that Moodle does not list at the moment stays chosen.',
+        ),
+        (
+            'blacklist',
+            'dont_download_course_ids',
+            [998, 999, 102],
+            '2 courses that Moodle does not list at the moment stay left out.',
+        ),
+    ],
 )
-def test_enter_keeps_the_choice_for_a_course_that_moodle_does_not_list(
-    configured, two_courses, workdir, monkeypatch, mode, key, saved_ids
+def test_enter_keeps_the_choice_for_a_course_that_moodle_does_not_list_and_says_so(
+    configured, two_courses, workdir, monkeypatch, capsys, mode, key, saved_ids, hint
 ):
     config, opts = configured
     config.set_property('course_filter_mode', mode)
@@ -177,6 +192,7 @@ def test_enter_keeps_the_choice_for_a_course_that_moodle_does_not_list(
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved[key] == saved_ids
     assert saved['course_filter_mode'] == mode
+    assert hint in capsys.readouterr().out
 
 
 def test_sections_that_moodle_does_not_list_stay_excluded_after_a_new_choice(
