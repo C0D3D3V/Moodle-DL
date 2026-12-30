@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import functools
 import logging
+import sqlite3
 import threading
 import time
 from collections.abc import Callable
@@ -11,6 +12,7 @@ from PySide6.QtCore import QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
+from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
@@ -146,18 +148,32 @@ class FetchWorker(AsyncWorker):
     fetch_finished = Signal(list, object)  # emits (changed_courses, plan)
     # Another run works with the folder, so nothing was done. Emits the RunLockedError.
     folder_is_busy = Signal(object)
+    # The paths in the database lead to the new place now. The scan goes on.
+    moved_folder_followed = Signal()
+    # The user has to decide first, so nothing was done. Emits the Move.
+    move_is_unclear = Signal(object)
     login_expired = Signal()
 
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
+    def __init__(
+        self, config: ConfigHelper, opts: MoodleDlOpts, uses_files_here: bool = False, keeps_old_paths: bool = False
+    ) -> None:
+        """
+        @param uses_files_here: The answer to a move that is not clear
+        @param keeps_old_paths: Do not ask about a move that can wait
+        """
         super().__init__()
         self.config = config
         self.opts = opts
+        self.uses_files_here = uses_files_here
+        self.keeps_old_paths = keeps_old_paths
         self.control = RunControl()
 
     async def do_work(self) -> None:
         session = Session(self.opts, self.config)
         try:
             with run_lock(session):
+                if not self._is_folder_settled(session):
+                    return
                 logging.info('Checking for changes...')
                 plan = await plan_sync(session, self.control, keep_always_skipped=True)
         except RunLockedError as e:
@@ -170,6 +186,27 @@ class FetchWorker(AsyncWorker):
         else:
             # Without the lock, because the user can start the download at once.
             self.fetch_finished.emit(plan.courses, plan)
+
+    def _is_folder_settled(self, session: Session) -> bool:
+        try:
+            move = find_move(session)
+        except UnreadableDatabaseError:
+            raise
+        except sqlite3.Error as error:
+            # The scan reports it.
+            logging.debug('The paths in the database were not checked: %s', error)
+            return True
+        if move is None:
+            return True
+        if move.kind is MoveKind.CLEAR or self.uses_files_here:
+            follow(session, move)
+            if move.is_another_place:
+                self.moved_folder_followed.emit()
+            return True
+        if move.can_wait and self.keeps_old_paths:
+            return True
+        self.move_is_unclear.emit(move)
+        return False
 
     def leave(self) -> None:
         self.control.request_stop()

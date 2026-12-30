@@ -178,6 +178,27 @@ double click finds the lock taken, calls the open window to the front and ends. 
 minute. An open window that switches its folder waits only 5 seconds, because it does not react meanwhile. A window that can not listen gives its lock back. A window that listens but does not answer within 5 seconds hangs. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
 about work in the folder, so an open window never holds up cron. A start from the terminal always opens its own window.
 
+**A moved folder** (`core/moved_folder.py`). `saved_to` has whole paths, and config.json can have them too. Before each scan of the window and each command, `find_move()` looks
+at the files whose path is not in the folder for the downloads. Nothing remembers the old folder: the end of an old path that leads to a file here (at least the course folder and the
+name) gives it away. `follow()` corrects config.json first and then the paths in one transaction, under the lock of the run. If it is interrupted,
+the next start corrects the rest or asks again. The schema stays, so older versions read the database as before.
+
+- Clear: no file is also in the old place, and at least half of the current files with an old path are here.
+- Files in two places: the window asks and does not scan without an answer, because a download could rename or move files in the other folder. The command line asks in a
+  terminal. Without one (cron) it ends with an error, changes nothing and tells the channels.
+- Fewer than half of the files are here: a question too. If a missing file still lies in the old folder, and that folder has a config.json, it counts as two places. "Not now" and cron go on without a change, except if config.json still names the old folder.
+- If no file is found here, nothing is said: then the user has only chosen another folder for new downloads.
+- `misc_files_path` and `download_path` can lead to a drive that is not connected, so a missing place alone proves nothing. They only change if `misc_files_path` leads to the old folder
+  of Moodle-DL: the database lies here in the same way as there, and at least one current file that it names is here too. `download_path` follows only if it lies in that folder. If both
+  databases are there, this is a copy only if the other folder has a config.json too.
+- Files that are missing here get their path here too, so that no run touches the old folder, also if it was a copy and the drive of the first folder comes back.
+- If config.json names another folder and the database here can not be read (damaged, or locked by another program), nobody knows whether this is a copy. `find_move()` raises `UnreadableDatabaseError`,
+  and the window and the command line stop before they use the other folder. The lock of the run, the cookies and `responses.log` then belong to the folder of this database. If config.json names no other folder, the run itself reports a damaged database.
+  An empty file counts as unreadable too if the other folder has a config.json. If the database here is damaged and not only locked, the other folder has no config.json, and the place in `misc_files_path` exists, the program goes on with
+  that place: the user has chosen it because of the damage.
+- `save_places()` writes both settings. If the downloads are in a folder inside the folder of Moodle-DL, it also saves `misc_files_path`, otherwise nothing would tell the old folder.
+- `delete_old_files()` and `forget_files()` do nothing before the user has answered. After "Not now" with few files, only old files in this folder can be deleted. The window also looks before it opens "Missing files" and "Outdated copies".
+
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
 Ctrl+C is different: it ends the process, and the next run sends the news. The numbers of a download change too often for

@@ -210,6 +210,8 @@ class FolderPage(_PageAboutAFolder):
         self.continue_btn.setEnabled(False)
 
     def _sentence_about(self, choice: FolderChoice) -> str:
+        if choice.old_place is not None:
+            return self.tr('Files of Moodle-DL from {} are here. It goes on with them.').format(choice.old_place)
         return {
             FolderKind.NEW: self.tr('This folder will be created.'),
             FolderKind.EMPTY: self.tr('This folder is empty.'),
@@ -293,8 +295,7 @@ class LostFolderPage(_PageAboutAFolder):
             self.text.setText(
                 self.tr(
                     'Is it on a USB drive or an external disk? Then connect it and try again. If you have moved or'
-                    ' renamed it, please undo that: Moodle-DL finds your files only in the old place. Moodle-DL has'
-                    ' deleted nothing.'
+                    ' renamed it, show Moodle-DL the new place. Moodle-DL has deleted nothing.'
                 )
             )
 
