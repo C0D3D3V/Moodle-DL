@@ -109,6 +109,7 @@ def make_checkout(path, is_worktree):
     ('folder', 'is_worktree', 'name'),
     [
         ('Moodle-DL', False, 'main'),
+        ('t-035', True, 't-035'),
         ('Moodle-DL-t-035', True, 't-035'),
         ('Moodle-DL-agent-x3', True, 'moodle-dl-agent-x3'),
         ('Moodle-DL-agent-5', True, 'moodle-dl-agent-5'),

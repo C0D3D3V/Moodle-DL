@@ -2,8 +2,8 @@
 #
 # Git worktrees for Moodle-DL agents working in parallel.
 #
-# A worktree lives next to the main checkout as <project>-<name>, for example
-# ../Moodle-DL-t-035, on the ticket branch t-<n>-<slug> from the local main.
+# A worktree lives in the main checkout as .worktrees/<name>, for example
+# .worktrees/t-035, on the ticket branch t-<n>-<slug> from the local main.
 # plan/, log/ and reference/ are symlinks into the main checkout, so every
 # agent reads and writes the same plan and dev log. uv creates a separate
 # .venv per worktree.
@@ -18,8 +18,6 @@ set -o pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMMON_GIT_DIR="$(git -C "${SCRIPT_DIR}" rev-parse --path-format=absolute --git-common-dir)"
 MAIN_DIR="$(dirname "${COMMON_GIT_DIR}")"
-PROJECT="$(basename "${MAIN_DIR}")"
-PARENT_DIR="$(dirname "${MAIN_DIR}")"
 BASE_BRANCH="main"
 SHARED_DIRS=(plan log reference)
 SLUG_WORDS=3
@@ -61,7 +59,7 @@ is_ticket_name() { [[ "$1" =~ ^T-[0-9]+$ ]]; }
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
-worktree_dir_for() { printf '%s/%s-%s' "${PARENT_DIR}" "${PROJECT}" "$(lower "$1")"; }
+worktree_dir_for() { printf '%s/.worktrees/%s' "${MAIN_DIR}" "$(lower "$1")"; }
 
 # An existing branch t-035-* wins, so an unfinished ticket continues on its branch.
 # Otherwise the slug comes from the ticket file name in plan/tickets/.

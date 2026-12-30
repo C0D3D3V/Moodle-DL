@@ -16,7 +16,18 @@ import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SKIP_DIRS = {'.git', '.venv', '.ruff_cache', 'node_modules', 'plan', 'log', 'reference', 'build', 'dist'}
+SKIP_DIRS = {
+    '.git',
+    '.venv',
+    '.worktrees',
+    '.ruff_cache',
+    'node_modules',
+    'plan',
+    'log',
+    'reference',
+    'build',
+    'dist',
+}
 
 TYPOGRAPHIC = {
     '–': 'en dash',

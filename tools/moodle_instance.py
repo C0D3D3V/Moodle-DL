@@ -116,7 +116,7 @@ class Settings:
 
 
 def default_instance_name(checkout: Path) -> str:
-    """The name for a checkout: `main`, or the worktree's own name (`Moodle-DL-t-035` -> `t-035`)."""
+    """The name for a checkout: `main`, or the worktree's own name (`.worktrees/t-035` -> `t-035`)."""
     if (checkout / '.git').is_dir():
         return 'main'
     ticket = re.search(r'(?:^|-)(t-\d+)$', checkout.name.lower())

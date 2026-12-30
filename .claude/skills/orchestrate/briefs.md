@@ -11,7 +11,7 @@ ticket is ready to merge. An orchestrator coordinates several agents like you.
 
 First read and follow <worktree>/.claude/skills/orchestrate/implementer-rules.md. It is binding.
 
-- Worktree <main checkout>-<t-xxx>, branch <branch> from main.
+- Worktree <main checkout>/.worktrees/<t-xxx>, branch <branch> from main.
 - Temporary files only in <scratchpad>/<t-xxx>/implementer/; other agents use the same scratchpad.
 - Ticket: plan/tickets/<T-xxx>-*.md. <For a big ticket: only write the plan with its stages, or: build stage <k>>
 - <Overlaps with other running tickets: which files to leave alone or edit only surgically>
@@ -29,7 +29,7 @@ For a fresh agent, if the fixes are small.
 Work off the review <main checkout>/log/reviews/<T-xxx>-round-<n>.md of ticket <T-xxx> of Moodle-DL. First read and
 follow <worktree>/.claude/skills/orchestrate/implementer-rules.md; instead of its section "Finish", the points below hold.
 
-- Worktree <main checkout>-<t-xxx>, branch <branch>, reviewed commit <sha>. Read only what the findings touch.
+- Worktree <main checkout>/.worktrees/<t-xxx>, branch <branch>, reviewed commit <sha>. Read only what the findings touch.
 - Temporary files only in <scratchpad>/<t-xxx>/fixes-<n>/.
 - Fix each finding, also the Notes, or reject it with an argument.
 - Run the affected tests, once the full gate, then push. Add one entry to the ticket log.
@@ -71,7 +71,7 @@ The maintainer's rules: (1) Tickets are guides; if something serves the project 
 ticket may grow. (2) Refactoring that makes the touched code clearer or more maintainable and serves the
 goal is done in the ticket, not postponed to a new ticket.
 
-- Code: worktree <main checkout>-<t-xxx>, branch <branch>, commit <sha>. Diff: git diff main...HEAD.
+- Code: worktree <main checkout>/.worktrees/<t-xxx>, branch <branch>, commit <sha>. Diff: git diff main...HEAD.
   <From round 2: the last reviewed commit was <sha>; review git diff <sha>..HEAD and the open findings
   below, and the rest of the branch only where the new changes touch it.>
 - Your shell starts in the main checkout on every call: prefix every command with `cd <worktree> &&`.
