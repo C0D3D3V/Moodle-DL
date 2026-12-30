@@ -256,6 +256,28 @@ def test_saving_options_while_the_courses_can_not_be_loaded_keeps_the_chosen_cou
     assert offered == [True, False]
 
 
+@pytest.mark.parametrize(
+    ('mode', 'key', 'saved_ids'),
+    [('whitelist', 'download_course_ids', [999, 303]), ('blacklist', 'dont_download_course_ids', [999, 304])],
+)
+def test_saving_keeps_the_choice_for_a_course_that_moodle_does_not_list(
+    window, qtbot, fake_moodle, workdir, mode, key, saved_ids
+):
+    add_course(fake_moodle)
+    fake_moodle.add_course(304, 'Networks', [])
+    write_config(workdir, fake_moodle, course_filter_mode=mode, **{key: saved_ids})
+    main_window = window()
+    main_window.act_config.trigger()
+    page = main_window.config_page
+    qtbot.waitUntil(lambda: 304 in page._course_checkboxes, timeout=WAIT_MS)
+
+    page.save_btn.click()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved[key] == saved_ids
+    assert saved['course_filter_mode'] == mode
+
+
 def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):
     main_window = window()
     page = main_window.login_page

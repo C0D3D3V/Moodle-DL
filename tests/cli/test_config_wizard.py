@@ -156,6 +156,24 @@ def test_whitelist_without_a_course_downloads_none_of_them_and_says_so(
     assert saved['download_course_ids'] == []
 
 
+@pytest.mark.parametrize(
+    ('mode', 'key', 'saved_ids'),
+    [('whitelist', 'download_course_ids', [999, 101]), ('blacklist', 'dont_download_course_ids', [999, 102])],
+)
+def test_enter_keeps_the_choice_for_a_course_that_moodle_does_not_list(
+    configured, two_courses, workdir, monkeypatch, mode, key, saved_ids
+):
+    config, opts = configured
+    config.set_property('course_filter_mode', mode)
+    config.set_property(key, saved_ids)
+
+    run_wizard(config, opts, monkeypatch, [])
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved[key] == saved_ids
+    assert saved['course_filter_mode'] == mode
+
+
 def test_sections_that_moodle_does_not_list_stay_excluded_after_a_new_choice(
     configured, fake_moodle, workdir, monkeypatch
 ):

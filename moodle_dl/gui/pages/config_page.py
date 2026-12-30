@@ -535,12 +535,5 @@ class ConfigPage(QWidget):
         self.config_saved.emit()
 
     def _save_chosen_courses(self, ticked: list[int]) -> None:
-        if self.radio_blacklist.isChecked():
-            not_ticked = [course_id for course_id in self._course_checkboxes if course_id not in ticked]
-            self.config.set_property('dont_download_course_ids', not_ticked)
-            self.config.remove_property('download_course_ids')
-            self.config.set_property('course_filter_mode', 'blacklist')
-        else:
-            self.config.set_property('download_course_ids', ticked)
-            self.config.remove_property('dont_download_course_ids')
-            self.config.set_property('course_filter_mode', 'whitelist')
+        mode = 'blacklist' if self.radio_blacklist.isChecked() else 'whitelist'
+        self.config.save_chosen_courses(list(self._course_checkboxes), ticked, mode)

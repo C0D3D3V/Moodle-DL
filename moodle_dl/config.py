@@ -283,6 +283,32 @@ class ConfigHelper:
         # return a stored list of public course ids hat should be downloaded
         return self.get_property_or('download_public_course_ids', [])
 
+    def save_chosen_courses(self, offered_ids: list[int], chosen_ids: list[int], course_filter_mode: str) -> None:
+        """
+        Saves which of the offered courses are downloaded. A course that was not offered, because Moodle does not
+        list it at the moment, stays chosen or left out if the mode stays the same.
+        @param course_filter_mode: 'whitelist' or 'blacklist'
+        @raise ValueError: An unknown mode, or a chosen course that was not offered
+        """
+        if course_filter_mode not in ('whitelist', 'blacklist'):
+            raise ValueError('course_filter_mode must be "whitelist" or "blacklist"')
+        if not set(chosen_ids) <= set(offered_ids):
+            raise ValueError('chosen_ids must only contain ids of offered_ids')
+
+        is_whitelist = course_filter_mode == 'whitelist'
+        with self.in_one_write():
+            was_whitelist = self.get_course_filter_mode() == 'whitelist'
+            old_ids = self.get_download_course_ids() if is_whitelist else self.get_dont_download_course_ids()
+            if was_whitelist is not is_whitelist:
+                old_ids = []
+            not_offered = [course_id for course_id in old_ids or [] if course_id not in offered_ids]
+            listed = [course_id for course_id in offered_ids if (course_id in chosen_ids) is is_whitelist]
+            self.set_property('course_filter_mode', course_filter_mode)
+            self.set_property(
+                'download_course_ids' if is_whitelist else 'dont_download_course_ids', not_offered + listed
+            )
+            self.remove_property('dont_download_course_ids' if is_whitelist else 'download_course_ids')
+
     def get_token(self) -> str:
         # return a stored token
         try:

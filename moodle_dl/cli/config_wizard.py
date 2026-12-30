@@ -189,20 +189,11 @@ class ConfigWizard:
         print('')
         selected_courses = Cutie.select_multiple(options=choices, ticked_indices=defaults)
 
-        course_ids = []
-        for i, course in enumerate(courses):
-            if i in selected_courses:
-                course_ids.append(course.id)
-
-        with self.config.in_one_write():
-            if use_whitelist:
-                self.config.set_property('course_filter_mode', 'whitelist')
-                self.config.set_property('download_course_ids', course_ids)
-                self.config.remove_property('dont_download_course_ids')
-            else:
-                self.config.set_property('course_filter_mode', 'blacklist')
-                self.config.set_property('dont_download_course_ids', course_ids)
-                self.config.remove_property('download_course_ids')
+        # With a blacklist, the selected courses are the ones to leave out.
+        chosen_ids = [course.id for i, course in enumerate(courses) if (i in selected_courses) is use_whitelist]
+        self.config.save_chosen_courses(
+            [course.id for course in courses], chosen_ids, 'whitelist' if use_whitelist else 'blacklist'
+        )
 
     def _select_sections_to_download(self, sections: list[dict], excluded: list[int]) -> list[int]:
         """
