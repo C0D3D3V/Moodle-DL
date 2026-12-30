@@ -33,6 +33,7 @@ from moodle_dl.moodle.hosts import (
     ascii_host,
     host_and_port,
     is_other_server,
+    is_same_host,
     is_same_moodle,
     port_of,
     with_or_without_www,
@@ -369,7 +370,7 @@ class _Search:
         target = self._find_home(result.target)
         if target is None:
             return None
-        if target.use_http or is_other_server(self._typed, target):
+        if target.use_http or _needs_a_question(self._typed, target):
             raise self._question_about(result.target)
         return self._look_at(target)
 
@@ -456,7 +457,7 @@ class _Search:
         if site is None:
             return SiteCheckError(SiteCheckKind.NO_MOODLE)
         home = MoodleURL(site.use_http, site.domain, _possible_folders(site.path)[0])
-        if is_other_server(self._typed, home):
+        if _needs_a_question(self._typed, home):
             return SiteCheckError(SiteCheckKind.OTHER_ADDRESS, address=home.url_base, host=host_and_port(home))
         return SiteCheckError(SiteCheckKind.ONLY_HTTP)
 
@@ -490,7 +491,7 @@ def _read_answer(answer: _Answer, typed: MoodleURL, allow_http: bool) -> SiteChe
         raise SiteCheckError(SiteCheckKind.APPS_OFF)
     if is_under_maintenance(config):
         raise SiteCheckError(SiteCheckKind.MAINTENANCE, read_maintenance_text(config))
-    if is_other_server(typed, site):
+    if _needs_a_question(typed, site):
         raise SiteCheckError(SiteCheckKind.OTHER_ADDRESS, address=site.url_base, host=host_and_port(site))
     if site.use_http and not allow_http:
         raise SiteCheckError(SiteCheckKind.ONLY_HTTP)
@@ -537,3 +538,9 @@ def _keep_password_of_the_web_server(typed: MoodleURL, real: MoodleURL) -> Moodl
     if not at_sign or (ascii_host(typed), port_of(typed)) != (ascii_host(real), port_of(real)):
         return real
     return MoodleURL(real.use_http, f'{user}@{real.domain}', real.path)
+
+
+def _needs_a_question(typed: MoodleURL, real: MoodleURL) -> bool:
+    "At the normal port of the typed host the owner of the host answers. The user sees the address before he logs in."
+    is_at_normal_port = is_same_host(typed, real) and port_of(real) is None
+    return is_other_server(typed, real) and not is_at_normal_port

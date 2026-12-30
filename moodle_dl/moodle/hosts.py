@@ -53,10 +53,10 @@ def is_same_host(one: MoodleURL, other: MoodleURL) -> bool:
 
 def is_other_server(known: MoodleURL, other: MoodleURL) -> bool:
     """
-    Whether somebody else can answer there. Neither the scheme nor `www.` matters. Something else can answer at a
-    special port of the same host, and at the normal one the owner of the host.
+    Whether somebody else can answer there, also at another port of the same host. Neither the scheme nor `www.`
+    matters.
     """
-    return not is_same_host(known, other) or port_of(other) not in (None, port_of(known))
+    return not is_same_host(known, other) or port_of(other) != port_of(known)
 
 
 def is_same_account(one: MoodleURL, user_id: Any, other: MoodleURL, other_user_id: Any) -> bool:

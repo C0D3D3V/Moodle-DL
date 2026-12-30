@@ -165,7 +165,7 @@ login once and runs again. The question ends after two minutes without a key, be
 the lock. The pages Download and Courses offer the login with a button. Without a terminal, nobody is asked.
 
 **A redirect to another server** ends a run or a login in the same way, with a `RefusedRedirectError` before anything is sent.
-`login_guard.py` compares each redirect with the saved address: `www.` more or less and http to https go on, and every other host, a special port
+`login_guard.py` compares each redirect with the saved address: `www.` more or less and http to https go on, and every other host, another port
 and the way from https to http do not. That holds for every status, because 301 to 303 drop the token and would look like an expired login.
 Downloads have the token in their address, and a server can repeat the whole address in a redirect, so `page_guard.py` asks the same rule for
 each address that contains the token. The first address of a file may also be on the host that Moodle itself lists.
