@@ -236,8 +236,7 @@ and `packages.yml` (the packages for students).
 2. Check that `moodle_dl/version.py` has the new version. The packages and PyPI take it from there, not from the tag.
 3. On GitHub, open **Releases**, **Draft a new release**, create the tag (the version, for example `2.4.0`) on `main`, and write the text. Link
    [the installation guide](user/install.md) and [the form for problems](https://github.com/C0D3D3V/Moodle-DL/issues/new?template=installation.yml) in it. Then press
-   **Publish release** at once. PyPI and Docker start when a release is created, and GitHub may not start them for one that was saved as a draft
-   before. So look under **Actions** whether all three have started.
+   **Publish release**. All three workflows start then, not before, so you can save the release as a draft and publish it later.
    A pre-release gets the packages too, and also goes to PyPI and Docker, but the links to the latest release skip it.
 4. After about 15 minutes, longer if GitHub has no free Mac, look at the page of the release. Until then the links to the latest release lead to a page
    without packages. In the end it has:
@@ -255,6 +254,8 @@ If something is missing, open **Actions**, **Packages** and the run of the relea
 - **An attached package turns out to be broken:** delete it on the page of the release, so that nobody downloads it, and make a new release.
 
 A package that failed its smoke test is never attached. It is only at the bottom of the page of the run, so that somebody can look at it.
-A release takes nothing from a cache. Only the job "Attach the files to the release" may write, and it builds nothing. The setting "immutable releases" of the
-repository must stay off, because the files come after the publishing. GitHub turns the weekly run off if nothing happened in the repository
-for 60 days, and shows a button to turn it on again.
+Each action in a workflow is pinned to a commit, with its version as a comment, and a job may only read unless `tests/tools/test_workflows.py` lists it.
+For a new version of an action, change both the commit and the comment.
+A release takes nothing from a cache. In the workflow of the packages, only the job "Attach the files to the release" may write, and it builds nothing. The
+setting "immutable releases" of the repository must stay off, because the files come after the publishing. GitHub turns the weekly run off if nothing
+happened in the repository for 60 days, and shows a button to turn it on again.
