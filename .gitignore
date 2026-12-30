@@ -19,5 +19,6 @@ MoodleDL.log
 /log
 /reference
 /ui-shots
+/.worktrees
 coverage.xml
 .coverage

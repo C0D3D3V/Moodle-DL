@@ -2,3 +2,4 @@ config.json
 Dockerfile
 .dockerignore
 .git/
+.worktrees/

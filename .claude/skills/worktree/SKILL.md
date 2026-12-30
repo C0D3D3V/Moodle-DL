@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: Creates a git worktree for a Moodle-DL ticket next to the main checkout (Moodle-DL-t-035), on the ticket branch from main, with its own .venv and plan/, log/ and reference/ linked to the main checkout, so several agents can work in parallel without touching each other's files. Use it when several agents work at the same time, when the orchestrator starts a ticket, and when a worktree is listed or cleaned up.
+description: Creates a git worktree for a Moodle-DL ticket inside the main checkout (.worktrees/t-035), on the ticket branch from main, with its own .venv and plan/, log/ and reference/ linked to the main checkout, so several agents can work in parallel without touching each other's files. Use it when several agents work at the same time, when the orchestrator starts a ticket, and when a worktree is listed or cleaned up.
 argument-hint: [new T-xxx | status | list | rm T-xxx]
 ---
 
@@ -13,7 +13,7 @@ finds the main checkout itself.
 
 | | Main checkout | Worktree |
 |---|---|---|
-| Directory | `Moodle-DL` | `Moodle-DL-t-035` next to it |
+| Directory | `Moodle-DL` | `Moodle-DL/.worktrees/t-035`, ignored by git |
 | Branch | `main` | an existing `t-035-*` branch, otherwise `t-035-<first three words of the ticket file>` from the local `main` |
 | `.venv` | its own | its own, from `uv sync --all-extras` (about a minute the first time) |
 | `plan/`, `log/`, `reference/` | the real folders | symlinks to the main checkout |
@@ -25,11 +25,14 @@ Because `plan/` and `log/` are shared, two agents can write the same file. In pa
 orchestrator writes `plan/STATUS.md`, `plan/ticket-index.md` and new ticket files; an implementing agent
 writes only its own ticket file (see the `orchestrate` skill).
 
+In the container (claude-box), start the box in the main checkout, never in a worktree. It mounts only the
+folder it is started in, so from a worktree the links to `plan/`, `log/` and `reference/` lead nowhere.
+
 ## Workflow for a ticket
 
 1. `.claude/skills/worktree/worktree.sh new T-035` from any checkout. If the session was started with
    `claude -w T-035`, the hook has done this already and the session sits in the worktree.
-2. From now on work only in the worktree: absolute paths in `../Moodle-DL-t-035`, or `cd` there. Never
+2. From now on work only in the worktree: absolute paths in `<main checkout>/.worktrees/t-035`, or `cd` there. Never
    change files in the main checkout or in another agent's worktree (the shared `plan/` and `log/`
    follow the rule above).
 3. Gates, tests and the GUI run as usual (`uv run python scripts/ci.py`); they use the worktree's `.venv`.
