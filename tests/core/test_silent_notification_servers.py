@@ -227,7 +227,9 @@ def test_an_xmpp_server_that_answers_gets_the_message(xmpp_goes_to, monkeypatch)
     assert b'<body>new files</body>' in received[0]
 
 
-def test_an_xmpp_server_that_is_not_there_is_not_reachable(xmpp_goes_to):
+def test_an_xmpp_server_that_is_not_there_is_not_reachable(xmpp_goes_to, monkeypatch):
+    # Windows tries a closed port several times, which takes about two seconds.
+    monkeypatch.setattr(xmpp_client.Client, 'MAX_SECONDS_FOR_ANSWER', LIMIT_SECONDS)
     with socket.create_server(('127.0.0.1', 0)) as closed_server:
         port = closed_server.getsockname()[1]
     xmpp_goes_to(port)
