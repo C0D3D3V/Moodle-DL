@@ -103,7 +103,7 @@
    {"id": "updates-look-failed", "title": "Updates, no answer", "shows": "A message above the buttons. The cards keep what they knew."},
    {"id": "updates-running", "title": "Update for videos is tried", "shows": "The card says that it can take a minute, and has no button."},
    {"id": "updates-not-reached", "title": "Update did not arrive", "shows": "An error in the card with Try again."},
-   {"id": "updates-not-saved", "title": "Update could not be saved", "shows": "An error in the card that names the folder and the reason."},
+   {"id": "updates-not-saved", "title": "Update could not be saved", "shows": "An error in the card that names the folder."},
    {"id": "updates-does-not-work", "title": "Update does not work", "shows": "A warning: the program goes on with the part from before."},
    {"id": "updates-installed", "title": "Update for videos is there", "shows": "The card offers the restart."},
    {"id": "updates-pip", "title": "Updates with pip", "shows": "Only the card for Moodle-DL. Nothing speaks of the part for videos."},
