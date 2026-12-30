@@ -183,7 +183,8 @@ same discussion, and only when that is older than `maxeditingtime` (30 minutes b
 | 4.0 and later | nothing (`builders/exported_posts.php`; seen on 4.5.17 and 5.3.2) |
 
 `numreplies` in the list of discussions counts hidden and deleted replies in all versions, but no private replies to somebody else. So it
-tells that answers are hidden. When they become visible, `timemodified` does not change.
+tells that answers are hidden. When they become visible, `timemodified` does not change. So a normal sync
+reads a discussion again only if it noted hidden answers there. What an older archive lacks, only a full sync finds.
 
 Times since 3.7: `timecreated` of a post is the start time of its discussion (`timestart` in the list) if that is later
 (`get_start_time()` in `exporters/post.php`, 4.5). Who has `mod/forum:viewhiddentimedposts`, for example a teacher, sees the discussion

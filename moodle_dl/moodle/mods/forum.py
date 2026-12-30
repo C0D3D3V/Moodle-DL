@@ -10,7 +10,7 @@ from typing import NamedTuple
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_number, get_objects, get_text, select_files
-from moodle_dl.moodle.known_discussions import HiddenAnswers, KnownForum
+from moodle_dl.moodle.known_discussions import KnownForum
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File, is_off_course_page_excluded
@@ -52,18 +52,6 @@ class PageOfDiscussions(NamedTuple):
     is_full: bool
     # Unix seconds of the clock of the server
     server_time: int | None
-
-
-class FoundDiscussions(NamedTuple):
-    # Those at the top of the list, before the first old one
-    newest: list[Discussion]
-    others: list[Discussion]
-    # Unix seconds of the clock of the server
-    server_time: int | None
-    # Those that can have answers that were hidden, also if they were not reached
-    searched_ids: set[int]
-    # Whether Moodle refused a page that was only read for such answers
-    is_search_interrupted: bool
 
 
 @dataclass(frozen=True)
@@ -260,13 +248,7 @@ class ForumMod(MoodleMod):
         posts_of_discussions = await self._load_posts(discussions, partial(self._fetch_posts_unless_broken, forum))
         known = await self._load_known_forum(forum)
         known.forget(known.discussions.keys() - {discussion.discussion_id for discussion in discussions})
-        searched_ids = known.get_ids_to_search(self.saved_posts) | {
-            discussion.discussion_id
-            for discussion in discussions
-            if known.is_never_searched(discussion.discussion_id, discussion.reply_count)
-        }
-        found = FoundDiscussions([], discussions, server_time, searched_ids, is_search_interrupted=False)
-        await self._remember_discussions(forum, known, found, posts_of_discussions)
+        await self._remember_discussions(forum, known, posts_of_discussions, server_time)
         posts = [post for _, posts in posts_of_discussions for post in posts or []]
         times_of_skipped_discussions = [
             discussion.time_modified for discussion, posts in posts_of_discussions if posts is None
@@ -344,15 +326,17 @@ class ForumMod(MoodleMod):
         "Adds the posts of new and changed discussions to the forum dict, and those that the archive lacks"
         known = await self._load_known_forum(forum)
         try:
-            found = await self._find_discussions_to_read(forum, known)
+            newest_discussions, other_discussions, server_time = await self._find_discussions_to_read(forum, known)
         except MalformedAnswerError as err:
             logging.warning('The forum %r is left for the next sync: %s', forum.get('name', ''), describe_error(err))
             return
 
-        posts_of_discussions = await self._load_posts(found.newest, self.fetch_posts)
+        posts_of_discussions = await self._load_posts(newest_discussions, self.fetch_posts)
         # The next sync finds them again, so a broken one does not have to end this run.
-        posts_of_discussions += await self._load_posts(found.others, partial(self._fetch_posts_unless_broken, forum))
-        await self._remember_discussions(forum, known, found, posts_of_discussions)
+        posts_of_discussions += await self._load_posts(
+            other_discussions, partial(self._fetch_posts_unless_broken, forum)
+        )
+        await self._remember_discussions(forum, known, posts_of_discussions, server_time)
 
         time_of_last_reading = self._get_time_of_last_reading(forum)
         for discussion, posts in posts_of_discussions:
@@ -365,20 +349,23 @@ class ForumMod(MoodleMod):
                 for file in post.files
             ]
 
-    async def _find_discussions_to_read(self, forum: dict, known: KnownForum) -> FoundDiscussions:
+    async def _find_discussions_to_read(
+        self, forum: dict, known: KnownForum
+    ) -> tuple[list[Discussion], list[Discussion], int | None]:
         """
         Finds the discussions that are newer than the last saved post, or of which the archive lacks a post. Reads the
-        list until another one was listed at this place before. All below it was listed then too. Only for answers that
-        were hidden it reads on, and an error there ends only this search. Forgets what Moodle does not list any more.
+        list until another one was listed at this place before. All below it was listed then too. It reads on only for
+        discussions that wait for hidden answers, and an error there ends only this search. Forgets those that Moodle
+        does not list any more.
+        @return: Those at the top, before the first old one, all others, and the time of the server in Unix seconds
         """
         time_of_last_reading = self._get_time_of_last_reading(forum)
         newest, others = [], []
         server_time = None
         is_at_top = True
         is_end = False
-        is_search_interrupted = False
-        searched_ids = known.get_ids_to_search(self.saved_posts)
-        ids_to_find = set(searched_ids)
+        waiting_ids = known.get_waiting_ids(self.saved_posts)
+        ids_to_find = set(waiting_ids)
         try:
             async for page in self._iterate_pages_of_discussions(forum, DISCUSSIONS_PER_PAGE):
                 server_time = page.server_time
@@ -387,9 +374,7 @@ class ForumMod(MoodleMod):
                     ids_to_find.discard(discussion.discussion_id)
                     is_newer = discussion.time_modified > time_of_last_reading
                     is_at_top = is_at_top and is_newer
-                    if known.is_never_searched(discussion.discussion_id, discussion.reply_count):
-                        searched_ids.add(discussion.discussion_id)
-                    if discussion.discussion_id in searched_ids or (
+                    if discussion.discussion_id in waiting_ids or (
                         not is_below_end and self._has_news(forum, discussion, known)
                     ):
                         (newest if is_at_top else others).append(discussion)
@@ -398,20 +383,18 @@ class ForumMod(MoodleMod):
                         and discussion.place_in_list <= time_of_last_reading
                     ):
                         is_end = True
-                if not page.is_full or (is_end and not ids_to_find and not known.is_first_search):
+                if not page.is_full or (is_end and not ids_to_find):
                     break
             known.forget(ids_to_find)
-            searched_ids -= ids_to_find
         except (RequestRejectedError, ConnectionError) as err:
             if not is_end:
                 raise
-            is_search_interrupted = True
             logging.warning(
                 'The search for answers that were hidden in the forum %r ended early: %s',
                 forum.get('name', ''),
                 describe_error(err),
             )
-        return FoundDiscussions(newest, others, server_time, searched_ids, is_search_interrupted)
+        return newest, others, server_time
 
     def _has_news(self, forum: dict, discussion: Discussion, known: KnownForum) -> bool:
         if self._lacks_posts(forum, discussion, known):
@@ -458,44 +441,43 @@ class ForumMod(MoodleMod):
 
     async def _load_known_forum(self, forum: dict) -> KnownForum:
         note = await self.remembered_answers.load_note(forum.get('_cmid', 0), NAME_OF_NOTE)
-        return KnownForum.from_note(note, is_question_forum=forum.get('type') == TYPE_OF_QUESTION_FORUM)
+        return KnownForum(note, is_question_forum=forum.get('type') == TYPE_OF_QUESTION_FORUM)
 
     async def _remember_discussions(
         self,
         forum: dict,
         known: KnownForum,
-        found: FoundDiscussions,
         posts_of_discussions: Iterable[tuple[Discussion, list[ForumPost] | None]],
+        server_time: int | None,
     ) -> None:
         "Without it, a discussion whose last post the student can not see would be read in each sync."
-        read_ids = set()
+        unread_ids = known.get_waiting_ids(self.saved_posts)
         for discussion, posts in posts_of_discussions:
             if posts is None:
                 continue
-            read_ids.add(discussion.discussion_id)
+            unread_ids.discard(discussion.discussion_id)
             visible_posts = [post for post in posts if not post.is_placeholder]
             times = [post.time for post in visible_posts if not post.has_start_time_of_discussion]
             known.remember(
                 discussion.discussion_id,
                 max([discussion.time_of_last_post, *times]),
                 [post.post_id for post in visible_posts],
-                self._find_hidden_answers(discussion, posts, found.server_time),
+                self._has_hidden_answers(discussion, posts),
+                time_of_own_answer=min((post.time for post in posts if post.is_own and post.time > 0), default=None),
+                server_time=server_time,
             )
-        known.finish_search(found.is_search_interrupted, found.searched_ids - read_ids)
+        known.forget_if_wait_is_over(unread_ids, server_time)
         if known.is_changed:
             await self.remembered_answers.save_note(forum.get('_cmid', 0), NAME_OF_NOTE, known.to_note())
 
     @staticmethod
-    def _find_hidden_answers(discussion: Discussion, posts: list[ForumPost], server_time: int | None) -> HiddenAnswers:
+    def _has_hidden_answers(discussion: Discussion, posts: list[ForumPost]) -> bool:
         # Since 4.0 only the number of replies tells that there are hidden ones. It does not include replies that
         # were written after Moodle sent the list.
         count_of_seen_replies = sum(
             post.is_reply and not post.is_hidden and post.time <= discussion.place_in_list for post in posts
         )
-        if discussion.reply_count <= count_of_seen_replies and not any(post.is_hidden for post in posts):
-            return HiddenAnswers.NONE
-        time_of_own_answer = min((post.time for post in posts if post.is_own and post.time > 0), default=None)
-        return HiddenAnswers.from_time_of_own_answer(time_of_own_answer, server_time)
+        return discussion.reply_count > count_of_seen_replies or any(post.is_hidden for post in posts)
 
     async def fetch_posts(self, discussion: Discussion) -> list[ForumPost]:
         result = []

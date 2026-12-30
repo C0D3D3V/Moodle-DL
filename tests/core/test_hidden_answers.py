@@ -16,7 +16,6 @@ from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.answer_fields import MalformedAnswerError
-from moodle_dl.moodle.known_discussions import MAX_FAILED_SEARCHES
 from moodle_dl.moodle.mods.forum import ForumMod
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
@@ -76,6 +75,10 @@ def execute(configured, *statements):
 
 def forget_notes(configured):
     execute(configured, 'DELETE FROM remembered_answers')
+
+
+def end_wait(monkeypatch):
+    monkeypatch.setattr('moodle_dl.moodle.known_discussions.MAX_WAIT_AFTER_OWN_ANSWER_SECONDS', 0)
 
 
 def current_texts(configured):
@@ -235,21 +238,54 @@ def test_own_answer_that_is_written_while_the_sync_reads_does_not_end_the_search
     assert has_answer(workdir)
 
 
-@pytest.mark.parametrize('run', [sync, full_sync])
-def test_answers_that_an_older_version_never_got_arrive_once(workdir, fake_moodle, configured, now, run):
+@pytest.fixture
+def old_archive(fake_moodle, configured, now):
+    "A version without notes made it. The oldest of 25 questions has a missing answer, which is visible now."
     forum = QuestionForum(fake_moodle, 25)
     answer_question(forum, now - 30 * DAY)
     for number in range(2, 26):
-        forum.modified[number] = now - number
-        forum.written[number] = now - number
+        forum.modified[number] = forum.written[number] = now - 100 - number
     sync(*configured)
     forget_notes(configured)
     forum.answers_are_visible_in.add(1)
+    return forum
 
-    run(*configured)
+
+def test_normal_sync_does_not_search_an_old_archive_for_missing_answers(workdir, fake_moodle, configured, old_archive):
+    assert count_requests(fake_moodle, configured) == (1, 0)
+    assert not has_answer(workdir)
+
+
+def test_first_sync_after_the_update_asks_for_no_more_than_an_older_version(fake_moodle, configured, now):
+    forum = QuestionForum(fake_moodle, 25)
+    sync(*configured)
+    for number in forum.subjects:
+        forum.add_answer(number, 100 + number, now + number)
+    forget_notes(configured)
+
+    # An older version asks for this in each sync, because the hidden answers are newer than all saved posts.
+    assert count_requests(fake_moodle, configured) == (3, 25)
+    assert count_requests(fake_moodle, configured) == (3, 0)
+
+
+def test_full_sync_finds_the_missing_answers_of_an_old_archive(workdir, fake_moodle, configured, old_archive):
+    full_sync(*configured)
 
     assert has_answer(workdir)
     assert count_requests(fake_moodle, configured) == (1, 0)
+
+
+def test_full_sync_notes_the_discussions_that_still_hide_answers(workdir, fake_moodle, configured, now):
+    forum = QuestionForum(fake_moodle, 2)
+    answer_question(forum, now - 100)
+    sync(*configured)
+    forget_notes(configured)
+
+    full_sync(*configured)
+    forum.answers_are_visible_in.add(1)
+    sync(*configured)
+
+    assert has_answer(workdir)
 
 
 def test_deleted_discussion_is_not_searched_for_ever(fake_moodle, configured, now):
@@ -284,19 +320,16 @@ def refuse_pages_from(monkeypatch, first_page, error):
     monkeypatch.setattr(ForumMod, '_fetch_page_of_discussions', refuse)
 
 
-@pytest.mark.parametrize('is_first_search', [True, False], ids=['first search', 'waiting'])
 @pytest.mark.parametrize(
     'error',
     [RequestRejectedError('x'), MalformedAnswerError('x'), ConnectionError('x')],
     ids=lambda err: type(err).__name__,
 )
 def test_refused_page_costs_only_the_search_for_hidden_answers(
-    workdir, fake_moodle, configured, now, monkeypatch, forum_with_deep_answer, error, is_first_search
+    workdir, fake_moodle, configured, now, monkeypatch, forum_with_deep_answer, error
 ):
     forum = forum_with_deep_answer
     sync(*configured)
-    if is_first_search:
-        forget_notes(configured)
     forum.answers_are_visible_in.add(1)
     forum.add_discussion(46, now - 20)
 
@@ -311,18 +344,17 @@ def test_refused_page_costs_only_the_search_for_hidden_answers(
     assert count_requests(fake_moodle, configured) == (1, 0)
 
 
-@pytest.mark.parametrize('is_first_search', [True, False], ids=['first search', 'waiting'])
 def test_page_that_is_refused_for_good_is_not_asked_for_for_ever(
-    fake_moodle, configured, monkeypatch, forum_with_deep_answer, is_first_search
+    fake_moodle, configured, monkeypatch, forum_with_deep_answer
 ):
     sync(*configured)
-    if is_first_search:
-        forget_notes(configured)
     refuse_pages_from(monkeypatch, 3, RequestRejectedError('x'))
 
-    pages = [count_requests(fake_moodle, configured)[0] for _ in range(MAX_FAILED_SEARCHES + 1)]
+    pages = [count_requests(fake_moodle, configured)[0] for _ in range(2)]
+    end_wait(monkeypatch)
+    pages += [count_requests(fake_moodle, configured)[0] for _ in range(2)]
 
-    assert pages == [3] * MAX_FAILED_SEARCHES + [1]
+    assert pages == [3, 3, 3, 1]
 
 
 def test_refused_page_above_the_known_discussions_is_reported(
@@ -344,40 +376,15 @@ def refuse_discussion(site, number):
     return lambda: site.ws.update({READING: read})
 
 
-@pytest.mark.parametrize('run', [sync, full_sync])
-def test_discussion_that_fails_in_the_first_search_is_searched_again(workdir, fake_moodle, configured, now, run):
-    forum = QuestionForum(fake_moodle, 25)
-    answer_question(forum, now - 30 * DAY)
-    for number in range(2, 26):
-        forum.modified[number] = forum.written[number] = now - 10 - number
-    sync(*configured)
-    forget_notes(configured)
-    forum.answers_are_visible_in.add(1)
-
-    stop_refusing = refuse_discussion(fake_moodle, 1)
-    run(*configured)
-    stop_refusing()
-    sync(*configured)
-
-    assert has_answer(workdir)
-    assert count_requests(fake_moodle, configured) == (1, 0)
-
-
-def test_discussion_that_always_fails_does_not_end_the_wait_for_others(workdir, fake_moodle, configured, now):
+def test_discussion_that_is_refused_for_good_is_not_asked_for_for_ever(fake_moodle, configured, now, monkeypatch):
     forum = QuestionForum(fake_moodle, 3)
     answer_question(forum, now - 100)
-    forum.add_answer(2, 80, now - DAY)
-    forum.add_own_answer(2, 81, now - 90)
     sync(*configured)
-    refuse_discussion(fake_moodle, 2)
-    for _ in range(MAX_FAILED_SEARCHES):
-        sync(*configured)
+    refuse_discussion(fake_moodle, 1)
+    end_wait(monkeypatch)
 
-    assert count_requests(fake_moodle, configured)[1] == 1
-    forum.answers_are_visible_in.add(1)
     sync(*configured)
 
-    assert has_answer(workdir)
     assert count_requests(fake_moodle, configured) == (1, 0)
 
 
@@ -433,8 +440,7 @@ def test_discussion_that_fails_while_it_is_waited_for_is_tried_again(workdir, fa
     'note',
     [
         '[]',
-        '{"is_searched": 5, "failed_searches": "x"}',
-        '{"is_searched": true, "x": [1, [1], "none"], "1": [1, [1], "x"], "2": [1, [1], ["none"], 7]}',
+        '{"x": [1, [1], "none"], "1": [1, [1], "x"], "2": [1, [1], ["none"], 7]}',
         'broken',
     ],
 )
@@ -489,7 +495,6 @@ def make_archive_with_placeholder(fake_moodle, configured, workdir, now):
     answer_question(forum, now)
     sync(*configured)
     path = save_placeholder(configured, workdir, forum)
-    forget_notes(configured)
     return forum, path
 
 
@@ -507,6 +512,8 @@ def test_saved_placeholder_becomes_an_old_version_when_the_answer_arrives(workdi
     forum, path = make_archive_with_placeholder(fake_moodle, configured, workdir, now)
     sync(*configured)
     assert path.exists()
+    if run is full_sync:
+        forget_notes(configured)
 
     forum.answers_are_visible_in.add(1)
     run(*configured)

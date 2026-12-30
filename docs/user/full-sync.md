@@ -16,8 +16,8 @@ full one. The GUI repeats a full scan by itself in one case: it found files, and
 - **Once after an update.** Older versions missed files. Up to 2.3.13, pictures inside forum posts were not downloaded, an
   attachment that failed was never tried again, and calendar events that a teacher added for an earlier date were
   not found. If a teacher pinned an old discussion, or you starred one, newer discussions below it were missed. A normal run now fetches
-  them if they are near the top of the forum, a full sync finds all. Question and answer
-  forums need no full sync for this: the first run after the update reads them completely once. The release notes say when a full sync is worth it.
+  them if they are near the top of the forum, a full sync finds all. In question and answer
+  forums, answers that became visible after your own one were missed too, and only a full sync finds those. The release notes say when a full sync is worth it.
 - When you think that something from a forum or a calendar is missing.
 
 Do not use it for every run. It takes one request per discussion, so it can take some minutes for forums with thousands of
