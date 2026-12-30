@@ -111,9 +111,14 @@ class Updates(QObject):
         "As after a failed trial, only the settings offer this version again."
         version = version_that_failed_at_the_start()
         if version:
-            self._save('videos/failed_version', version)
+            self._remember_failed_version(version)
             if version_numbers(version) > version_numbers(self._load('videos/version')):
                 self._save('videos/version', version)
+
+    def _remember_failed_version(self, version: str) -> None:
+        self._save('videos/failed_version', version)
+        # Another Moodle-DL can work with it.
+        self._save('videos/failed_with_moodle_dl', __version__)
 
     @property
     def is_weekly_look_wanted(self) -> bool:
@@ -161,7 +166,10 @@ class Updates(QObject):
         return looked_at is None or looked_at.date() != _now().date()
 
     def _has_newest_failed(self) -> bool:
-        return self.new_version_for_videos == self._load('videos/failed_version')
+        return (
+            self.new_version_for_videos == self._load('videos/failed_version')
+            and self._load('videos/failed_with_moodle_dl') == __version__
+        )
 
     def look_once_a_week(self) -> None:
         "For the start of the window. The first time, only the date is remembered, and nobody is asked."
@@ -240,6 +248,8 @@ class Updates(QObject):
     def _on_installed(self, version: str | None) -> None:
         self._read_version_for_videos()
         self._remember_videos(None)
+        if version is not None:
+            self._remember_failed_version('')
         self.step = Step.NOTHING_NEWER if version is None else Step.INSTALLED
         self.changed.emit()
 
@@ -249,7 +259,7 @@ class Updates(QObject):
         if error.version:
             self._remember_videos(error.version)
         if error.problem is UpdateProblem.DOES_NOT_WORK:
-            self._save('videos/failed_version', error.version)
+            self._remember_failed_version(error.version)
         self.changed.emit()
 
     def forget_old_result(self) -> None:

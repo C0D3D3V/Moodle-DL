@@ -390,6 +390,34 @@ def test_an_update_that_failed_at_the_start_is_only_offered_in_the_settings(open
     assert has_hint(main_window)
 
 
+def test_a_failed_update_is_offered_again_by_another_moodle_dl(open_window, websites, qtbot, monkeypatch):
+    websites.videos = NEW
+    websites.error = UpdateError(UpdateProblem.DOES_NOT_WORK, 'technical text', NEW)
+    main_window = open_window()
+    main_window.updates.install()
+    qtbot.waitUntil(lambda: main_window.updates.step is Step.FAILED, timeout=WAIT_MS)
+    assert not main_window.updates.can_help_after_a_failed_video()
+
+    monkeypatch.setattr(updates, '__version__', '99.0.0')
+
+    assert main_window.updates.can_help_after_a_failed_video()
+    assert main_window.updates.is_hint_wanted(are_videos_chosen=True)
+
+
+def test_an_installed_update_no_longer_counts_as_failed(open_window, websites, qtbot, monkeypatch):
+    monkeypatch.setattr(updates, 'version_that_failed_at_the_start', lambda: NEW)
+    websites.videos = NEW
+    main_window = open_window()
+    main_window.updates.install()
+    qtbot.waitUntil(lambda: main_window.updates.step is Step.INSTALLED, timeout=WAIT_MS)
+
+    # The included part counts again, as after an update of Moodle-DL.
+    websites.installed = INCLUDED
+    look(main_window, qtbot)
+
+    assert has_hint(main_window)
+
+
 def test_the_installed_update_is_not_read_for_each_question(open_window, websites, qtbot, monkeypatch):
     main_window = open_window()
 
