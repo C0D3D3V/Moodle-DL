@@ -1085,7 +1085,7 @@ def mails(monkeypatch):
                 raise smtplib.SMTPDataError(*received.refusal)
             received.append(message_from_string(message.as_string()))
 
-    monkeypatch.setattr(mail_shooter.smtplib, 'SMTP', FakeSmtp)
+    monkeypatch.setattr(mail_shooter, 'SmtpConnection', FakeSmtp)
     return received
 
 

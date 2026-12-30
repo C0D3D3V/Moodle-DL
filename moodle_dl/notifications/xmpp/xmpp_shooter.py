@@ -1,6 +1,7 @@
 import xmpp
 
 from moodle_dl.notifications.login_errors import LoginError, describe_failed_login, no_known_login, refused_login
+from moodle_dl.notifications.xmpp.xmpp_client import Client
 
 # Of the library, see SASL.FeaturesHandler
 _KNOWN_MECHANISMS = {'DIGEST-MD5', 'PLAIN'}
@@ -10,7 +11,7 @@ class XmppShooter:
     def __init__(self, jid, password, recipient):
         self.jid = xmpp.protocol.JID(jid)
         # The debug output of the library contains the password.
-        self.connection = xmpp.Client(server=self.jid.getDomain(), debug=False)
+        self.connection = Client(server=self.jid.getDomain(), debug=False)
         self.is_connected = False
         self.password = password
         self.recipient = xmpp.protocol.JID(recipient)

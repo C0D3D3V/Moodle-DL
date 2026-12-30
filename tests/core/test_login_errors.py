@@ -34,7 +34,7 @@ def answers_with(password: str) -> list[str]:
 
 
 class MailServer:
-    "Stands in for smtplib.SMTP."
+    "Stands in for SmtpConnection."
 
     login_error: Exception | None = None
     answer_to_quit: Exception | None = None
@@ -64,7 +64,7 @@ class MailServer:
 @pytest.fixture
 def mail_server(monkeypatch):
     server = type('Server', (MailServer,), {'sent': []})
-    monkeypatch.setattr(mail_shooter.smtplib, 'SMTP', server)
+    monkeypatch.setattr(mail_shooter, 'SmtpConnection', server)
     return server
 
 
@@ -98,7 +98,7 @@ def error_of_a_chat(
             if login_error:
                 raise login_error
 
-    monkeypatch.setattr(xmpp_shooter.xmpp, 'Client', Client)
+    monkeypatch.setattr(xmpp_shooter, 'Client', Client)
     with pytest.raises(ConnectionError) as raised:
         XmppShooter(f'{USER}@jabber.sample', password, 'b@jabber.sample').send('text')
     return raised.value
@@ -204,7 +204,7 @@ def test_a_chat_server_with_the_old_login_gets_the_message(monkeypatch):
         def send(self, message):
             sent.append(message)
 
-    monkeypatch.setattr(xmpp_shooter.xmpp, 'Client', Client)
+    monkeypatch.setattr(xmpp_shooter, 'Client', Client)
 
     XmppShooter(f'{USER}@jabber.sample', 'geheim7', 'b@jabber.sample').send('text')
 
@@ -222,7 +222,7 @@ def test_a_mail_that_was_sent_counts_as_sent_although_the_goodbye_failed(mail_se
 
 def test_the_chat_library_prints_no_debug_output(monkeypatch):
     options = {}
-    monkeypatch.setattr(xmpp_shooter.xmpp, 'Client', lambda **given: options.update(given))
+    monkeypatch.setattr(xmpp_shooter, 'Client', lambda **given: options.update(given))
 
     XmppShooter(f'{USER}@chat.invalid', 'geheim7', 'b@chat.invalid')
 
