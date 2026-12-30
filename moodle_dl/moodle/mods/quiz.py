@@ -1,4 +1,5 @@
-import logging
+import re
+from functools import partial
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.mods.common import MoodleMod
@@ -18,8 +19,11 @@ class QuizMod(MoodleMod):
 
     @classmethod
     def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
-        is_from_attempt = stored_file.content_type in ('html', 'quiz_file')
-        return not config.get_download_quizzes() and cls._is_from_this_activity(stored_file) and is_from_attempt
+        return (
+            not config.get_download_quizzes()
+            and cls._is_from_this_activity(stored_file)
+            and _is_from_attempt(stored_file)
+        )
 
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
@@ -84,12 +88,12 @@ class QuizMod(MoodleMod):
 
         quiz['files'] += await self.run_async_collect_function_on_list(
             attempts,
-            self.load_files_of_attempt,
+            partial(self.load_files_of_attempt, quiz),
             'attempt',
             {'collect_id': 'id', 'collect_name': '_quiz_name'},
         )
 
-    async def load_files_of_attempt(self, attempt: dict) -> list[dict]:
+    async def load_files_of_attempt(self, quiz: dict, attempt: dict) -> list[dict]:
         result = []
 
         attempt_id = attempt.get('id', 0)
@@ -108,8 +112,8 @@ class QuizMod(MoodleMod):
                 questions = (await self.client.async_post('mod_quiz_get_attempt_summary', data)).get('questions', [])
             else:
                 return result
-        except RequestRejectedError:
-            logging.debug("No access rights for quiz attempt %d", attempt_id)
+        except RequestRejectedError as err:
+            self.add_refused_part(quiz, err, partial(_can_be_from_attempt, attempt_id))
             return result
 
         # build quiz HTML
@@ -137,3 +141,16 @@ class QuizMod(MoodleMod):
         )
 
         return result
+
+
+def _is_from_attempt(file: File) -> bool:
+    return file.content_type in ('html', 'quiz_file')
+
+
+def _can_be_from_attempt(attempt_id: int, file: File) -> bool:
+    "The file of an answer and a page with a shortened name do not tell their attempt."
+    if file.content_type != 'html':
+        return _is_from_attempt(file)
+    # A restricted name has underscores and no brackets. The state at the end can have changed.
+    name = re.search(r'attempt[ _](\d+)[ _]\w+\)?$', file.content_filename)
+    return name is None or name[1] == str(attempt_id)
