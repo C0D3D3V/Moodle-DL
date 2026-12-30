@@ -313,8 +313,11 @@ class ConfigWizard:
             return None
         if choice == enter_another:
             new_name = input('New name [leave blank to keep the name]:   ').strip()
-            if new_name:
-                return None if new_name == course.fullname else new_name
+            if not new_name:
+                return own_name
+            # fullname has other characters than the name in Moodle, for example another slash.
+            is_name_in_moodle = course.naming.to_valid_name(new_name, is_file=False) == course.fullname
+            return None if is_name_in_moodle else new_name
         return own_name
 
     def _ask_for_excluded_sections_of(self, course: Course, excluded_sections: list[int]) -> list[int]:

@@ -256,6 +256,16 @@ def test_course_without_an_own_name_stays_without_one(change_first_course, capsy
     assert 'Go back to the name in Moodle' not in capsys.readouterr().out
 
 
+def test_the_name_in_moodle_can_be_typed_with_its_own_characters(change_first_course, fake_moodle):
+    name = 'Algebra I / Exercises: "WS 26"'
+    fake_moodle.ws['core_enrol_get_users_courses'][0]['fullname'] = name
+    keep_sections = [DOWN, ENTER]
+
+    saved = change_first_course(OWN_NAME, ENTER_ANOTHER_NAME + [ENTER] + keep_sections, name)
+
+    assert saved == {**OWN_NAME, 'overwrite_name_with': None}
+
+
 BROKEN = {'exception': 'x', 'errorcode': 'broken', 'message': 'It broke'}
 
 
