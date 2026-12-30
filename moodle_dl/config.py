@@ -24,6 +24,7 @@ from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
 
 _LIST_OF_MODE = {'whitelist': 'download_course_ids', 'blacklist': 'dont_download_course_ids'}
+_ALLOWED_MODES = 'must be "whitelist" or "blacklist"'
 
 
 def view_logging_option(mod: str) -> str:
@@ -70,7 +71,7 @@ def _is_course_id(value: Any) -> bool:
 
 def _key_of_course_list(course_filter_mode: str) -> str:
     if course_filter_mode not in _LIST_OF_MODE:
-        raise ValueError('course_filter_mode must be "whitelist" or "blacklist"')
+        raise ValueError(f'course_filter_mode {_ALLOWED_MODES}')
     return _LIST_OF_MODE[course_filter_mode]
 
 
@@ -313,9 +314,7 @@ class ConfigHelper:
         if mode is None:
             return 'blacklist'
         if not isinstance(mode, str) or mode not in _LIST_OF_MODE:
-            self._report_once(
-                'course_filter_mode in config.json must be "whitelist" or "blacklist". "blacklist" is used.'
-            )
+            self._report_once(f'course_filter_mode in config.json {_ALLOWED_MODES}. "blacklist" is used.')
             return 'blacklist'
         return mode
 
@@ -355,16 +354,21 @@ class ConfigHelper:
         return [course_id for course_id in self._get_course_ids(key) if course_id not in offered_ids]
 
     def is_choice_of_courses_readable(self) -> bool:
-        return self._read_course_ids(_LIST_OF_MODE[self.get_course_filter_mode()]) is not None
+        "Whether the mode and its list say which courses the user has chosen"
+        is_mode_known = self.get_property_or('course_filter_mode') in (None, *_LIST_OF_MODE)
+        return is_mode_known and self._read_course_ids(self._key_of_saved_choice()) is not None
 
     def check_choice_of_courses(self) -> None:
         "@raise ValueError: Nobody knows which courses the user wants, because the list of the saved mode is unreadable"
-        if not self.is_choice_of_courses_readable():
-            key = _LIST_OF_MODE[self.get_course_filter_mode()]
+        key = self._key_of_saved_choice()
+        if self._read_course_ids(key) is None:
             raise ValueError(
                 f'{key} in config.json must be a list of course ids, for example [101, 102]. Nothing was downloaded.'
-                ' Correct the list, or choose your courses again with `moodle-dl --config`.'
+                ' Correct the list, or choose your courses again, in the window or with `moodle-dl --config`.'
             )
+
+    def _key_of_saved_choice(self) -> str:
+        return _LIST_OF_MODE[self.get_course_filter_mode()]
 
     def _get_course_ids(self, key: str) -> list[int]:
         course_ids = self._read_course_ids(key)

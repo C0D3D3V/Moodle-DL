@@ -51,6 +51,11 @@ is never overwritten.
 
 If Moodle-DL is killed while it saves, a file like `config.json.4711.tmp` can stay. It contains your token too. You can delete it.
 
+## If the choice of courses cannot be read
+
+`download_course_ids` (with `"course_filter_mode": "whitelist"`) or `dont_download_course_ids` (with `"blacklist"`, or without a mode) must be a
+list of course ids, for example `[101, 102]`. If the list of your mode is something else, a sync ends with an error before it downloads anything.
+
 ## Settings that also exist as a command line flag
 
 The GUI saves these settings in `config.json`, and they apply to every run: GUI, command line, cron and Docker.
@@ -139,7 +144,7 @@ A complete `config.json` can look like this:
         23569
     ],
     "download_public_course_ids": [
-        123,
+        123
     ],
     "options_of_courses": {
         "27288": {
@@ -275,7 +280,7 @@ The following snippet provides the above config file with comments for each opti
         23569
     ],
     "download_public_course_ids": [ # ?
-        123,
+        123
     ],
     "options_of_courses": { # further options for the courses that are downloaded. 
         "27288": {

@@ -279,15 +279,19 @@ def test_saving_keeps_the_choice_for_a_course_that_moodle_does_not_list(
 
 
 @pytest.mark.parametrize(
-    ('mode', 'key', 'new_ids'),
-    [('whitelist', 'download_course_ids', [304]), ('blacklist', 'dont_download_course_ids', [303])],
+    ('mode', 'key', 'saved_value', 'new_key', 'new_ids'),
+    [
+        ('whitelist', 'download_course_ids', 303, 'download_course_ids', [304]),
+        ('blacklist', 'dont_download_course_ids', 303, 'dont_download_course_ids', [303]),
+        ('Whitelist', 'download_course_ids', [303], 'dont_download_course_ids', [303]),
+    ],
 )
 def test_an_unreadable_choice_of_courses_is_replaced_only_by_a_new_choice(
-    window, qtbot, fake_moodle, workdir, mode, key, new_ids
+    window, qtbot, fake_moodle, workdir, mode, key, saved_value, new_key, new_ids
 ):
     add_course(fake_moodle)
     fake_moodle.add_course(304, 'Networks', [])
-    write_config(workdir, fake_moodle, course_filter_mode=mode, **{key: 303})
+    write_config(workdir, fake_moodle, course_filter_mode=mode, **{key: saved_value})
     main_window = window()
     main_window.act_config.trigger()
     page = main_window.config_page
@@ -298,13 +302,13 @@ def test_an_unreadable_choice_of_courses_is_replaced_only_by_a_new_choice(
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['download_forums'] is True
-    assert saved[key] == 303
+    assert (saved['course_filter_mode'], saved[key]) == (mode, saved_value)
 
     page._course_checkboxes[303].setChecked(False)
     page.save_btn.click()
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
-    assert saved[key] == new_ids
+    assert saved[new_key] == new_ids
 
 
 def test_failed_login_is_explained_on_the_page(window, qtbot, fake_moodle):
