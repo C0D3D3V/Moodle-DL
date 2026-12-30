@@ -72,8 +72,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   server sends no `Date` or a wrong one, a full sync can miss a post that is written while it runs. An event that is added for a date before the last change of a saved one is not found either. A run in another time zone
   saves each event again, because its name contains the local time.
   Answers of a question and answer forum that become visible without an own answer, because the student got another role, or later than seven days after the own
-  answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused
-  it in the last sync before and all after the seven days. The normal sync also does not find such answers that older versions missed.
+  answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or if the
+  discussion could not be read before the seven days were over. The normal sync also does not find such answers that older versions missed.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
