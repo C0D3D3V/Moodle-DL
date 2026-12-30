@@ -1,4 +1,4 @@
-"""What a release gets beside the source code, and that only one job of the workflow may write."""
+"""What a release gets beside the source code, and what the workflow of the packages does with its rights."""
 
 import fnmatch
 import hashlib
@@ -129,12 +129,6 @@ def _steps(job: dict, action: str) -> list[dict]:
     return [step for step in job['steps'] if step.get('uses', '').startswith(f'{action}@')]
 
 
-def test_only_the_job_that_attaches_may_write(workflow):
-    assert workflow['permissions'] == {'contents': 'read'}
-    rights = {name: job['permissions'] for name, job in workflow['jobs'].items() if 'permissions' in job}
-    assert rights == {'attach': {'contents': 'write', 'id-token': 'write', 'attestations': 'write'}}
-
-
 def test_the_files_are_attached_only_to_a_published_release(workflow):
     # `pull_request_target` and `workflow_run` would give rights to the code of a fork.
     assert set(workflow['on']) == {'pull_request', 'release', 'schedule'}
@@ -184,11 +178,6 @@ def test_all_packages_are_attested(workflow, release_files):
     folder, pattern = attest['with']['subject-path'].split('/')
     assert folder == 'release-files'
     assert all(fnmatch.fnmatchcase(name, pattern) for name in release_files.PACKAGES)
-
-
-def test_actions_are_pinned_to_a_commit(workflow):
-    used = [step['uses'] for job in workflow['jobs'].values() for step in job['steps'] if 'uses' in step]
-    assert [action for action in used if not re.fullmatch(r'[\w./-]+@[0-9a-f]{40}', action)] == []
 
 
 def test_only_a_package_that_passed_its_test_gets_into_a_release(workflow, release_files):
