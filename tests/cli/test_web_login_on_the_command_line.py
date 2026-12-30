@@ -273,7 +273,7 @@ def test_a_failed_login_ends_with_one_message(workdir, fake_moodle, options, typ
     [
         (['--new-token'], 'from moodle_dl.cli import moodle_wizard; moodle_wizard.getpass = stop', 'Stopped.'),
         (['--config'], 'import readchar; readchar.readkey = stop', 'Stopped. Completed settings are saved.'),
-        (['--init'], 'import readchar; readchar.readkey = stop', 'Stopped.'),
+        (['--init'], 'import readchar; readchar.readkey = stop', 'Stopped. Completed settings are saved.'),
         (
             ['--change-notification-mail'],
             'import builtins, readchar; builtins.input = readchar.readkey = end',

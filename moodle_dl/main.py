@@ -69,17 +69,18 @@ from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import check_debug
 from moodle_dl.version import __version__
 
+_STOPPED_AFTER_SAVED_STEPS = 'Stopped. Completed settings are saved.'
+
 
 def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
-    # Only this wizard saves in many steps.
-    with _ending_if_stopped('Stopped. Completed settings are saved.' if opts.config else 'Stopped.'):
+    with _ending_if_stopped(_STOPPED_AFTER_SAVED_STEPS if opts.config else 'Stopped.'):
         was_wizard_chosen = _run_chosen_wizard(config, opts)
     if not was_wizard_chosen:
         run_main(config, opts)
 
 
 @contextmanager
-def _ending_if_stopped(message: str = 'Stopped.') -> Iterator[None]:
+def _ending_if_stopped(message: str) -> Iterator[None]:
     "Around the questions of a wizard, for Ctrl+C and Ctrl+D"
     try:
         yield
@@ -688,7 +689,7 @@ def _run_program(args, asks_for_folder: bool):
         _open_window(opts)
 
     if opts.init:
-        with _ending_if_stopped():
+        with _ending_if_stopped(_STOPPED_AFTER_SAVED_STEPS):
             init_config(config, opts)
         sys.exit(0)
     if config_error is not None:
