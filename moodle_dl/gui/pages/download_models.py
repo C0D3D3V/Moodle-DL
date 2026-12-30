@@ -342,6 +342,6 @@ class TaskTableModel(FileTableModel):
         if self.outcome(task) != Outcome.RUNNING:
             return False
         self._skipped_task_ids.add(task.task_id)
-        task.status.skip_requested = True
+        task.request_skip()
         self.refresh()
         return True

@@ -111,12 +111,6 @@ def german(qapp, language_of_the_test):
 
 
 @pytest.fixture
-def messages_are_followed_long(monkeypatch):
-    "A page brings a message into sight only for a second, which can be too short on a busy computer."
-    monkeypatch.setattr('moodle_dl.gui.widgets.page_scroll._FOLLOW_MILLISECONDS', WAIT_MS)
-
-
-@pytest.fixture
 def large_font(qapp, theme):
     font_before = qapp.font()
     font = qapp.font()
@@ -161,10 +155,8 @@ def stalled_files(fake_moodle, monkeypatch):
             return send_file(site, request)
 
         def chunks():
-            for _ in range(int(20 * WAIT_MS / 1000)):
-                yield b'x' * 70_000
-                if may_end.wait(0.05):
-                    return
+            yield b'x' * 70_000
+            may_end.wait(WAIT_MS / 1000)
 
         return Response(chunks(), content_type='application/pdf', headers={'Content-Length': str(10**9)})
 

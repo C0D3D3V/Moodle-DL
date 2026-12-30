@@ -114,9 +114,7 @@ def test_without_a_link_the_window_leads_to_user_name_and_password(page, open_st
 
 
 @pytest.mark.parametrize('font', ['normal', 'large'])
-def test_without_a_link_the_window_has_a_text_for_the_support(
-    request, german, messages_are_followed_long, qtbot, fake_moodle, font
-):
+def test_without_a_link_the_window_has_a_text_for_the_support(request, german, qtbot, fake_moodle, font):
     if font == 'large':
         request.getfixturevalue('large_font')
     page, steps = request.getfixturevalue('page'), request.getfixturevalue('open_steps')()
@@ -369,9 +367,7 @@ def test_the_built_in_browser_leads_to_the_normal_one(page, qtbot, fake_moodle, 
 
 @pytest.mark.parametrize('type_of_login', TYPES)
 @pytest.mark.parametrize('font', ['normal', 'large'])
-def test_german_steps_fit_into_a_small_window(
-    request, german, messages_are_followed_long, monkeypatch, fake_moodle, qtbot, font, type_of_login
-):
+def test_german_steps_fit_into_a_small_window(request, german, monkeypatch, fake_moodle, qtbot, font, type_of_login):
     if font == 'large':
         request.getfixturevalue('large_font')
     page, open_steps = request.getfixturevalue('page'), request.getfixturevalue('open_steps')
@@ -485,9 +481,7 @@ def test_only_a_moodle_that_shows_an_error_first_offers_its_page_to_log_out(
 
 
 @pytest.mark.parametrize(('name', 'message'), LOGOUT_BUTTONS.items())
-def test_without_a_browser_the_user_is_told_to_log_out(
-    messages_are_followed_long, page, open_steps, qtbot, monkeypatch, name, message
-):
+def test_without_a_browser_the_user_is_told_to_log_out(page, open_steps, qtbot, monkeypatch, name, message):
     monkeypatch.setattr(login_in_normal_browser, 'open_link', lambda _address: False)
     steps = open_steps()
     logout_btn = steps.findChild(QPushButton, name)

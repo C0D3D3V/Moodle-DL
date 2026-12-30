@@ -58,6 +58,7 @@ moodle_dl/
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
                               external_program.py (runs a program of external_file_downloaders),
+                              skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
                               which address_replacer.py finds in HTML and Markdown)
@@ -215,6 +216,8 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
+A file ends at once while it waits for a server. yt-dlp waits in a thread that nobody can interrupt, so it looks at the wish with each
+request and each piece of data, after 20 seconds without data at the latest, unless `socket_timeout` in `yt_dlp_options` says otherwise.
 Ctrl+C is different: it ends the process, and the next run sends the news. The numbers of a download change too often for
 events, so who shows them reads `RunControl.download.status` at an interval of his own.
 

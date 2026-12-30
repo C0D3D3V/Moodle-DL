@@ -173,12 +173,12 @@ def test_closing_the_window_while_moodle_answers_slowly_is_no_crash(
 
 
 @pytest.mark.parametrize(
-    ('seconds_between_chunks', 'seconds_for_workers'),
-    [(0.1, 60), (WAIT_MS / 1000, 0.5)],
+    'seconds_between_chunks',
+    [0.1, WAIT_MS / 1000],
     ids=['slow download', 'stalled download'],
 )
 def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_nothing(
-    fake_moodle, workdir, monkeypatch, seconds_between_chunks, seconds_for_workers
+    fake_moodle, workdir, monkeypatch, seconds_between_chunks
 ):
     add_course(fake_moodle)
     write_config(workdir, fake_moodle)
@@ -194,14 +194,14 @@ def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_not
         return Response(chunks(), content_type='application/pdf', headers={'Content-Length': str(300 * 70_000)})
 
     monkeypatch.setattr(FakeMoodle, '_handle_file', answer_in_chunks)
-    prepare = CLOSE_WHILE_A_FILE_IS_DOWNLOADED.format(seconds_for_workers=seconds_for_workers)
+    prepare = CLOSE_WHILE_A_FILE_IS_DOWNLOADED.format(seconds_for_workers=WAIT_MS / 1000)
 
     result = run_gui(workdir, prepare)
     program_has_ended.set()
 
     assert result.returncode == 0, result.stderr
     assert 'MESSAGE BOX' not in result.stdout
-    assert ('did not end in time' in result.stderr + result.stdout) == (seconds_for_workers < 1)
+    assert 'did not end in time' not in result.stderr + result.stdout
     assert [path for path in (workdir / 'Databases').rglob('*') if path.is_file()] == []
 
 

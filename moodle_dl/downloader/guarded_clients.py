@@ -1,10 +1,12 @@
 import functools
+from collections.abc import Callable
 from urllib.parse import urljoin
 
 import aiohttp
 from yt_dlp import YoutubeDL
 from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.postprocessor import FFmpegPostProcessor
+from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 
@@ -28,9 +30,11 @@ def trace_config_of_guard(guard: MoodlePageGuard) -> aiohttp.TraceConfig:
 class GuardedYoutubeDL(YoutubeDL):
     "Checks every request of yt-dlp and its extractors, including each redirect, before it is sent."
 
-    def __init__(self, params: dict, guard: MoodlePageGuard):
+    def __init__(self, params: dict, guard: MoodlePageGuard, is_skipped: Callable[[], bool] = lambda: False):
+        "@param is_skipped: Asked before each request, because yt-dlp itself looks at a wish to stop only with new data"
         # The constructor of YoutubeDL can already use the cookie jar.
         self._guard = guard
+        self._is_skipped = is_skipped
         super().__init__(params)
 
     def download(self, url_list):
@@ -39,6 +43,8 @@ class GuardedYoutubeDL(YoutubeDL):
         return super().download(url_list)
 
     def urlopen(self, req):
+        if self._is_skipped():
+            raise DownloadCancelled
         self._check(req if isinstance(req, str) else getattr(req, 'url', None) or req.full_url)
         return super().urlopen(req)
 

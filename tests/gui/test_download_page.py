@@ -14,6 +14,7 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import Qt  # noqa: E402
 
 from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
+from moodle_dl.downloader.skippable_wait import SkippableWait  # noqa: E402
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
@@ -198,7 +199,15 @@ def running_download(page, monkeypatch):
         status = TaskStatus()
         status.state, status.bytes_downloaded = state, bytes_downloaded
         course = courses[number]
-        tasks.append(SimpleNamespace(task_id=number, course=course, file=course.files[0], status=status))
+        tasks.append(
+            SimpleNamespace(
+                task_id=number,
+                course=course,
+                file=course.files[0],
+                status=status,
+                request_skip=SkippableWait(status).request_skip,
+            )
+        )
     status = DownloadStatus()
     status.files_to_download, status.files_downloaded = 2, 1
     status.bytes_to_download, status.bytes_downloaded = 40, 20

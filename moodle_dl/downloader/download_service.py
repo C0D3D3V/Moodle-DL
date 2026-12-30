@@ -42,6 +42,7 @@ class DownloadService:
     def gen_all_tasks(self) -> list:
         dl_options = self.config.get_download_options(self.opts)
         thread_pool = ThreadPoolExecutor(max_workers=self.opts.max_parallel_yt_dlp)
+        thread_slots = asyncio.Semaphore(self.opts.max_parallel_yt_dlp)
         stored_paths = StoredPaths(self.database)
         all_tasks = []
         for course in self.courses:
@@ -53,6 +54,7 @@ class DownloadService:
                         course=course,
                         options=dl_options,
                         thread_pool=thread_pool,
+                        thread_slots=thread_slots,
                         callback=self.status_callback,
                         stored_paths=stored_paths,
                         connections=self._connections,
@@ -138,7 +140,7 @@ class DownloadService:
         "From any thread. Files that are not complete are skipped."
         for task in self.all_tasks:
             if task.status.state in (TaskState.INIT, TaskState.STARTED):
-                task.status.skip_requested = True
+                task.request_skip()
 
     async def run(self):
         "Starts all tasks and issues status messages at regular intervals"
