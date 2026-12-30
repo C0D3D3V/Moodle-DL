@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.event_starts import build_event_address
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.moodle_constants import (
     course_events_module_id,
@@ -8,13 +9,6 @@ from moodle_dl.moodle.moodle_constants import (
     moodle_event_header,
 )
 from moodle_dl.types import SECTION_ID_OF_EVENTS, Course, File
-
-# TODO: should we use locale.setlocale(locale.LC_TIME, "") to set localized version of Date format
-# or should we use https://babel.pocoo.org/en/latest/dates.html
-# babel.dates.format_datetime(datetime_obj) is enough to use local setting,
-# but we could also use user language settings of moodle,
-# we can pass it to format_datetime by defining locale='user_lang' as extra argument
-# We can also use babel.dates.format_timedelta(time_delta) to print the time delta into the date file
 
 
 class CalendarMod(MoodleMod):
@@ -66,17 +60,18 @@ class CalendarMod(MoodleMod):
                 event_filename = self.naming.to_valid_name(
                     f'{datetime.fromtimestamp(event_timestart).strftime("%Y.%m.%d %H:%M")} {event_name}', is_file=False
                 )
+                # The length of the page counts as its size, and ctime() has the same in every language and time zone.
                 event_content = moodle_event_header
                 event_content += f'<div class="event-title"><span class="icon">&#128197;</span>{event_name}</div>'
                 event_content += (
                     '<div class="attribute"><span class="icon">&#9201;</span>'
-                    + f'Start Time: {datetime.fromtimestamp(event_timestart).strftime("%c")}</div>'
+                    + f'Start Time: {datetime.fromtimestamp(event_timestart).ctime()}</div>'
                 )
                 if event_timeduration != 0:
                     event_timeend = event_timestart + event_timeduration
                     event_content += (
                         '<div class="attribute"><span class="icon">&#9201;</span>'
-                        + f'End Time: {datetime.fromtimestamp(event_timeend).strftime("%c")}</div>'
+                        + f'End Time: {datetime.fromtimestamp(event_timeend).ctime()}</div>'
                     )
                 if event_description is not None and event_description != '':
                     event_content += (
@@ -94,6 +89,7 @@ class CalendarMod(MoodleMod):
                     {
                         'filename': event_filename,
                         'filepath': '/',
+                        'fileurl': build_event_address(self.client.moodle_url, int(event_timestart), event.get('id')),
                         'html': event_content,
                         'type': 'html',
                         'timemodified': event.get('timemodified', 0),

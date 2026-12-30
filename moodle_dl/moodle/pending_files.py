@@ -133,5 +133,8 @@ def _identify(file: File) -> tuple:
         return (*kind, post_id)
     if file.content_type == 'description' and file.content_fileurl:
         return (*kind, file.content_fileurl)
+    if file.module_modname == 'calendar':
+        # Notes of older versions have no address.
+        return (*kind, file.content_filepath, file.content_filename)
     # Several posts can have the same link.
     return (*kind, file.content_fileurl, file.content_filepath, file.content_filename)
