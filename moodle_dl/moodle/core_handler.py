@@ -70,7 +70,6 @@ class CoreHandler:
         results = []
         for course in courses:
             results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
-            # We could also extract here the course summary and intro files
         return results
 
     def fetch_all_visible_courses(self, naming: FileNaming, log_all_courses_to: str = None) -> list[Course]:
@@ -113,7 +112,6 @@ class CoreHandler:
         results = []
         for course in courses:
             results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
-            # We could also extract here the course summary and intro files
         return results
 
     def fetch_sections(self, course_id: int) -> list[dict]:

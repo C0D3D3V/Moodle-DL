@@ -102,8 +102,7 @@ and use a web service function instead of scraping HTML whenever one exists.
    contract in the same change.
 2. **One implementation, many front ends.** Business logic lives in the core and is called the same way
    by the CLI, the GUI and the MCP server. No logic in Qt widgets, wizards or MCP handlers beyond
-   argument parsing and presentation. Code that exists twice (for example the lists of missing files in
-   `gui/workers.py` and `cli/database_manager.py`) is a gap to close, not a pattern to copy.
+   argument parsing and presentation. Code that exists twice is a gap to close, not a pattern to copy.
 3. **Everything is agent drivable.** Every user visible capability is reachable without a human: from
    the CLI with machine readable output and from MCP. Every GUI widget an agent may need gets a stable
    `objectName`.

@@ -165,7 +165,7 @@ class ResultBuilder:
         if not isinstance(description, str):
             return description
 
-        # to avoid changing encodings (see issue #96) we unencode and unquote everything
+        # The encoding of the same text can change, so only the decoded form can be compared.
         description = html.unescape(description)
         description = urlparse.unquote(description)
 
@@ -219,8 +219,7 @@ class ResultBuilder:
                 result.append(embedded_file)
                 continue
 
-            # To avoid different encodings and quotes and so that yt-dlp downloads correctly
-            # (See issues #96 and #103), we remove all encodings.
+            # The encoding of the same link can change, and yt-dlp needs the decoded form.
             url = urlparse.unquote(address)
 
             try:
