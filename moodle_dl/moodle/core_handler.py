@@ -118,7 +118,8 @@ class CoreHandler:
         """
         Fetches the Sections List for a course from the Moodle system
         @param course_id: The id of the requested course.
-        @return: A List of all section dictionaries
+        @return: The id and the name of every section that has an id
+        @raise RuntimeError: The answer is no list
         """
         data = {'courseid': course_id}
         if self.version >= 2015051100:  # 2.9
@@ -130,12 +131,15 @@ class CoreHandler:
                 'options[1][value]': 'true',
             }
         course_sections = self.client.post('core_course_get_contents', data)
+        if not isinstance(course_sections, list):
+            raise RuntimeError('Moodle did not answer with a list of sections.')
 
-        sections = []
-        for section in course_sections:
-            sections.append({"id": section.get("id"), "name": section.get("name")})
-
-        return sections
+        # Without its id, a section can not be left out.
+        return [
+            {'id': section['id'], 'name': section.get('name')}
+            for section in course_sections
+            if isinstance(section, dict) and isinstance(section.get('id'), int)
+        ]
 
     async def async_load_core_contents(self, courses: list[Course]) -> dict[int, list[dict]]:
         """

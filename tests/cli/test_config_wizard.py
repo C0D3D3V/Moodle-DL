@@ -7,6 +7,7 @@ import readchar
 
 from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.cli.prompts import Cutie
+from moodle_dl.config import default_options_of_course
 from moodle_dl.types import VIEW_LOGGING_WARNING
 from tests.fake_moodle import section
 
@@ -17,6 +18,9 @@ UNTICK_BOTH_COURSES = [SPACE, DOWN, SPACE, ENTER]
 EXCLUDE_FIRST_COURSE = [SPACE, ENTER]
 NO_COURSE_SETTINGS = [ENTER]
 OPEN_FIRST_COURSE_SETTINGS = [DOWN, ENTER]
+KEEP_NAME = [ENTER]
+ENTER_ANOTHER_NAME = [DOWN, ENTER]
+GO_BACK_TO_THE_NAME_IN_MOODLE = [DOWN, DOWN, ENTER]
 KEEP_DIRECTORIES_AND_SECTIONS = [ENTER, ENTER]
 
 
@@ -119,6 +123,7 @@ def test_none_after_changing_a_course_keeps_the_change_and_says_the_same(
         KEEP_BLACKLIST
         + EXCLUDE_FIRST_COURSE
         + OPEN_FIRST_COURSE_SETTINGS
+        + ENTER_ANOTHER_NAME
         + KEEP_DIRECTORIES_AND_SECTIONS
         + NO_COURSE_SETTINGS
     )
@@ -186,6 +191,7 @@ def test_sections_that_moodle_does_not_list_stay_excluded_after_a_new_choice(
         KEEP_BLACKLIST
         + [ENTER]
         + OPEN_FIRST_COURSE_SETTINGS
+        + KEEP_NAME
         + keep_directories
         + change_sections
         + untick_the_first_section
@@ -196,6 +202,84 @@ def test_sections_that_moodle_does_not_list_stay_excluded_after_a_new_choice(
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['options_of_courses']['102'] == {**options, 'excluded_sections': [99, 21]}
+
+
+@pytest.fixture
+def change_first_course(configured, two_courses, workdir, monkeypatch):
+    "Opens the settings of Linear Algebra, presses the keys and gives what is saved for it. None: nothing is saved."
+
+    def change(saved_options: dict | None, keys: list[str], typed_name: str = '') -> dict | None:
+        config, opts = configured
+        if saved_options is not None:
+            config.set_property('options_of_courses', {'101': saved_options})
+        keys = KEEP_BLACKLIST + [ENTER] + OPEN_FIRST_COURSE_SETTINGS + keys + NO_COURSE_SETTINGS
+        run_wizard(config, opts, monkeypatch, keys, new_course_name=typed_name)
+        saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+        return saved.get('options_of_courses', {}).get('101')
+
+    return change
+
+
+OWN_NAME = {'overwrite_name_with': 'Algebra', 'excluded_sections': [5]}
+
+
+@pytest.mark.parametrize(
+    ('keys', 'typed_name', 'name'),
+    [
+        (KEEP_NAME, 'never asked', 'Algebra'),
+        (ENTER_ANOTHER_NAME, '', 'Algebra'),
+        (ENTER_ANOTHER_NAME, '  ', 'Algebra'),
+        (ENTER_ANOTHER_NAME, ' LA one ', 'LA one'),
+        (ENTER_ANOTHER_NAME, 'Linear Algebra', None),
+        (GO_BACK_TO_THE_NAME_IN_MOODLE, 'never asked', None),
+    ],
+)
+def test_own_name_of_a_course_changes_only_on_request(change_first_course, capsys, keys, typed_name, name):
+    keep_sections = [DOWN, ENTER]
+
+    saved = change_first_course(OWN_NAME, keys + [ENTER] + keep_sections, typed_name)
+
+    assert saved == {**OWN_NAME, 'overwrite_name_with': name}
+    output = capsys.readouterr().out
+    assert 'Name now: Algebra' in output
+    assert 'Name in Moodle: Linear Algebra' in output
+
+
+@pytest.mark.parametrize(
+    ('keys', 'typed_name'),
+    [(KEEP_NAME, 'never asked'), (ENTER_ANOTHER_NAME, ''), (ENTER_ANOTHER_NAME, 'Linear Algebra')],
+)
+def test_course_without_an_own_name_stays_without_one(change_first_course, capsys, keys, typed_name):
+    saved = change_first_course(None, keys + KEEP_DIRECTORIES_AND_SECTIONS, typed_name)
+
+    assert saved is None
+    assert 'Go back to the name in Moodle' not in capsys.readouterr().out
+
+
+BROKEN = {'exception': 'x', 'errorcode': 'broken', 'message': 'It broke'}
+
+
+@pytest.mark.parametrize('answer', [BROKEN, None, 'text', [None, {'name': 'Without an id'}]])
+def test_sections_that_can_not_be_loaded_cost_only_their_choice(change_first_course, fake_moodle, capsys, answer):
+    fake_moodle.ws['core_course_get_contents'] = answer
+    no_directories, change_sections = [DOWN, ENTER], [ENTER]
+
+    saved = change_first_course(OWN_NAME, ENTER_ANOTHER_NAME + no_directories + change_sections, 'LA one')
+
+    assert saved == {'overwrite_name_with': 'LA one', 'excluded_sections': [5], 'create_directory_structure': False}
+    output = capsys.readouterr().out
+    assert ('It broke' in output) is (answer is BROKEN)
+    assert_rest_is_announced_for_all_courses(output)
+
+
+def test_a_section_without_an_id_is_not_offered(change_first_course, fake_moodle, capsys):
+    fake_moodle.ws['core_course_get_contents'] = [{'name': 'Without an id'}, {'id': 11, 'name': 'Week 1'}]
+    change_sections, untick_the_first_section = [ENTER], [SPACE, ENTER]
+
+    saved = change_first_course(OWN_NAME, KEEP_NAME + [ENTER] + change_sections + untick_the_first_section)
+
+    assert saved['excluded_sections'] == [5, 11]
+    assert 'Without an id' not in capsys.readouterr().out
 
 
 def test_all_visible_courses_are_added_except_those_of_the_user(
@@ -209,6 +293,7 @@ def test_all_visible_courses_are_added_except_those_of_the_user(
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['download_public_course_ids'] == [103]
+    assert saved['options_of_courses'] == {'103': default_options_of_course('Course 103')}
 
 
 @pytest.mark.parametrize('options', [{}, {'ffmpeg_location': '/opt/ffmpeg'}])

@@ -38,6 +38,15 @@ def exclude_sections(excluded_ids: list[int], offered_ids: list[int], chosen_ids
     return not_offered + [section_id for section_id in offered_ids if section_id not in chosen_ids]
 
 
+def default_options_of_course(fullname: str) -> dict:
+    return {
+        'original_name': fullname,
+        'overwrite_name_with': None,
+        'create_directory_structure': True,
+        'excluded_sections': [],
+    }
+
+
 def problem_of_yt_dlp_options(options: Any) -> str | None:
     if not isinstance(options, dict):
         return 'yt_dlp_options in config.json must be an object'
