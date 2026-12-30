@@ -285,8 +285,7 @@ goes on in the normal browser.
 - **An event is identified by its start and its name** (`event_starts.py`), not by its file name, which holds the local time. The start and the id of
   the event are part of its address in `content_fileurl`. The id only tells events with the same start and name apart. An entry up to 2.3.13 has
   no address: the events that did not change show for each month how far the clock of that computer was ahead. If that is another time
-  zone, an old event that was edited meanwhile arrives as a second file, because nothing proves which one it was. An
-  entry whose page has the words of its event gets the address, so this can happen only once. An event keeps the file name that it
+  zone, an old event that was edited meanwhile arrives as a second file, because nothing proves which one it was. An event keeps the file name that it
   has. The dates in the page have a fixed format (`event_pages.py`), because the length of the page counts as its size.
 - **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has
   none of its own. If Moodle does not have it, or it is above `max_file_size`, no notification says so, because old courses contain many dead

@@ -455,14 +455,6 @@ class StateRecorder:
             )
             self._add_older_versions(cursor, link)
 
-    def store_addresses(self, address_of_entries: Iterable[tuple[File, str]]):
-        "The rest of each entry stays as it is. Notes of missing files have no entry yet and are left out."
-        with self._transaction() as cursor:
-            cursor.executemany(
-                'UPDATE files SET content_fileurl = ? WHERE file_id = ?;',
-                [(address, entry.file_id) for entry, address in address_of_entries if entry.file_id is not None],
-            )
-
     def store_new_path(self, file: File):
         with self._transaction() as cursor:
             cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))

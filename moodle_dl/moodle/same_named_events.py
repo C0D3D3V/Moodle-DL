@@ -33,7 +33,6 @@ def separate_same_named_events(courses: list[Course], database: StateRecorder) -
     starts = find_starts(listed_events, saved_events, pages)
 
     missing_events = []
-    recognised_events = []
     for course in courses:
         saved_of_event = _group(
             [entry for entry in saved_events[course.id] if entry in starts],
@@ -47,7 +46,7 @@ def separate_same_named_events(courses: list[Course], database: StateRecorder) -
         )
         for key, listed in listed_of_event.items():
             saved = saved_of_event.get(key, [])
-            recognised_events += _take_unchanged(listed, saved, pages)
+            _take_unchanged(listed, saved, pages)
             edited = _take_pairs(listed, saved, lambda event: parse_event_id(event) or event)
             if len(listed) == len(saved) == 1 and name_as_today(listed[0]) == name_as_today(saved[0]):
                 edited.append((listed.pop(), saved.pop()))
@@ -65,10 +64,6 @@ def separate_same_named_events(courses: list[Course], database: StateRecorder) -
                 else:
                     missing_events.append((course.id, event))
         course.files = [file for file in course.files if not _is_event(file) or file in kept_events]
-    # From now on, no time zone has to be found for these entries.
-    database.store_addresses(
-        [(entry, event.content_fileurl) for event, entry in recognised_events if not entry.content_fileurl]
-    )
     if missing_events:
         database.store_pending_files(missing_events)
 
@@ -99,15 +94,11 @@ def _make_new_version(event: File, entry: File) -> None:
     event.modified = event.old_file is not None
 
 
-def _take_unchanged(listed: list[File], saved: list[File], pages: EventPages) -> list[tuple[File, File]]:
-    """
-    Remove the listed events that a saved one explains, and the saved ones that explain one.
-    @return: The pairs whose pages have the same words
-    """
+def _take_unchanged(listed: list[File], saved: list[File], pages: EventPages) -> None:
+    "Remove the listed events that a saved one explains, and the saved ones that explain one."
     _take_pairs(listed, saved, lambda event: (parse_event_id(event) or event, event.content_timemodified))
-    pairs = []
     for load in (pages.load_without_dates, pages.load_words):
-        pairs += _take_pairs(listed, saved, lambda event, load=load: (event.content_timemodified, load(event)))
+        _take_pairs(listed, saved, lambda event, load=load: (event.content_timemodified, load(event)))
 
     # Without an id, the size and the time have to do.
     entries_without_id = [entry for entry in saved if parse_event_id(entry) is None]
@@ -118,7 +109,6 @@ def _take_unchanged(listed: list[File], saved: list[File], pages: EventPages) ->
         # event that was changed at the same time.
         _take_pairs(listed, entries_without_id, lambda event: event.content_timemodified, only_if_equally_many=True)
     saved += entries_without_id
-    return pairs
 
 
 def _take_pairs(
