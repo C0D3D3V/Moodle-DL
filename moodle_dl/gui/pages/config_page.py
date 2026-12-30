@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper, view_logging_option
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import tell
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_SMALL, WIDEST_FORM, set_kind
@@ -442,7 +443,7 @@ class ConfigPage(QWidget):
             self._show_no_courses('circle-alert', 'error', title, f'{advice}\n{error_msg}')
         logging.error('Failed to fetch courses: %s', error_msg)
 
-    def _on_login_expired(self) -> None:
+    def _on_login_expired(self, reason: LoginNeededError) -> None:
         self.fetch_btn.setEnabled(True)
         self.unsetCursor()
         self.courses_status.clear()
@@ -451,7 +452,7 @@ class ConfigPage(QWidget):
             # Only the new login is the next step.
             self.fetch_again_btn.hide()
             self.fetch_btn.show()
-        self.expired_login_message.show_before_a_scan()
+        self.expired_login_message.show_before_a_scan(reason)
 
     def _on_filter_changed(self, text: str) -> None:
         """Filter course checkboxes by search text."""

@@ -186,6 +186,8 @@ If the scan itself does not work, check your internet connection. If it keeps ha
 
 If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
 
+If your Moodle has moved, the page names the address where it probably is now. **Log in again** shows it once more, and you go on only if you know it.
+
 ### Full scan
 
 You need this rarely: once after an update of Moodle-DL, or if a forum post or a date is missing. **Full scan...** at the top right explains what it does and asks before

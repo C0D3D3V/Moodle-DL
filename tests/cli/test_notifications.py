@@ -228,7 +228,7 @@ def test_sentry_events_contain_no_secrets(run_with_channels, messenger):
 
 
 def test_sentry_events_contain_no_autologin_key(run_with_channels, fake_moodle):
-    fake_moodle.ws['tool_mobile_get_autologin_key'] = {'key': 'fakeautologinkey', 'autologinurl': UNREACHABLE}
+    fake_moodle.enable_web_login()
     crash_with_the_key_in_local_variables = (
         'from moodle_dl.moodle.request_helper import RequestHelper\n'
         'def crash(self, url, data, cookie_jar_path): raise RuntimeError("unexpected")\n'
@@ -247,9 +247,17 @@ def test_sentry_events_contain_no_autologin_key(run_with_channels, fake_moodle):
 
 
 def test_an_unreachable_autologin_does_not_stop_the_run_or_log_its_key(run_with_channels, fake_moodle, workdir):
-    fake_moodle.ws['tool_mobile_get_autologin_key'] = {'key': 'fakeautologinkey', 'autologinurl': UNREACHABLE}
+    fake_moodle.enable_web_login()
+    break_the_autologin = (
+        'import requests\n'
+        'post = requests.Session.post\n'
+        'def fail(self, url, **options):\n'
+        '    if "autologin.php" in url: raise requests.ConnectionError("Connection refused")\n'
+        '    return post(self, url, **options)\n'
+        'requests.Session.post = fail\n'
+    )
 
-    result = run_with_channels('--verbose', download_also_with_cookie=True)
+    result = run_with_channels('--verbose', prepare=break_the_autologin, download_also_with_cookie=True)
 
     assert result.returncode == 0
     assert list(workdir.rglob('notes.pdf'))

@@ -46,6 +46,19 @@ def is_same_moodle(one: MoodleURL, other: MoodleURL) -> bool:
         return False
 
 
+def is_same_host(one: MoodleURL, other: MoodleURL) -> bool:
+    "Also with or without `www.`, and at any port"
+    return ascii_host(one).removeprefix('www.') == ascii_host(other).removeprefix('www.')
+
+
+def is_other_server(known: MoodleURL, other: MoodleURL) -> bool:
+    """
+    Whether somebody else can answer there. Neither the scheme nor `www.` matters. Something else can answer at a
+    special port of the same host, and at the normal one the owner of the host.
+    """
+    return not is_same_host(known, other) or port_of(other) not in (None, port_of(known))
+
+
 def is_same_account(one: MoodleURL, user_id: Any, other: MoodleURL, other_user_id: Any) -> bool:
     "A user id that was written into the config by hand can be a text."
     return user_id is not None and str(user_id) == str(other_user_id) and is_same_moodle(one, other)

@@ -141,6 +141,10 @@ msgid "Moodle wants something from you first, for example a new password."
 msgstr "Moodle möchte erst etwas von dir, zum Beispiel ein neues Passwort."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle wants to go on without encryption"
+msgstr "Moodle will ohne Verschlüsselung weitermachen"
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL could not connect to the server."
 msgstr "Moodle-DL konnte den Server nicht erreichen."
 
@@ -225,12 +229,23 @@ msgid "Open Moodle-DL and choose \"Log in again\", or run {command}."
 msgstr "Öffne Moodle-DL und wähle \"Neu anmelden\", oder starte {command}."
 
 #: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Open Moodle-DL, choose \"Log in again\" and check the address, or run {command}."
+msgstr "Öffne Moodle-DL, wähle \"Neu anmelden\" und prüfe die Adresse, oder führe {command} aus."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Open the course on Moodle"
 msgstr "Kurs auf Moodle öffnen"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Open the post on Moodle"
 msgstr "Beitrag auf Moodle öffnen"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Others in the same network could read your login. Nothing was sent, so Moodle-DL finds no new files."
+msgstr ""
+"Andere im selben Netzwerk könnten deine Anmeldung mitlesen. Es wurde nichts gesendet, deshalb findet Moodle-DL keine "
+"neuen Dateien."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
@@ -381,6 +396,17 @@ msgstr "Du musst nichts tun."
 #: moodle_dl/notifications/message_builder.py
 msgid "Your Moodle does not answer programs like the Moodle app at the moment."
 msgstr "Dein Moodle antwortet Programmen wie der Moodle-App gerade nicht."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Your Moodle has probably moved"
+msgstr "Dein Moodle ist wahrscheinlich umgezogen"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files."
+msgstr ""
+"Dein Moodle ist jetzt wahrscheinlich unter {host}. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine "
+"neuen Dateien."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format

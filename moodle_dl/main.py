@@ -29,13 +29,13 @@ from moodle_dl.cli import (
 )
 from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync, report_failed_run, sync
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback, shorten_addresses
-from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.logging_setup import (
     add_log_file,
     log_environment,
@@ -133,8 +133,8 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
     try:
         try:
             _run_once(session, notify_services)
-        except ExpiredLoginError:
-            if not MoodleWizard(config, opts).log_in_again():
+        except LoginNeededError as error:
+            if not MoodleWizard(config, opts).log_in_again(error):
                 raise
             _run_once(session, notify_services)
     except SystemExit:

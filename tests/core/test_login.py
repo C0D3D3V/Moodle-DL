@@ -5,7 +5,6 @@ import json
 import logging
 
 import pytest
-import requests
 
 from moodle_dl.core.login import (
     OldCookiesError,
@@ -19,6 +18,7 @@ from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import parse_address
 from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import Account, CoreHandler
+from moodle_dl.moodle.login_guard import UnencryptedMoodleError
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from tests.conftest import load_configured, make_opts, write_config
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, moodle_error
@@ -166,7 +166,7 @@ def test_the_token_is_not_led_from_https_to_http(session, workdir, https_moodle,
     site.domain = https_moodle.domain
     site.__post_init__()
 
-    with pytest.raises((ValueError, requests.RequestException), match='without encryption'):
+    with pytest.raises(UnencryptedMoodleError):
         log_in_with_token(session, site, TOKEN)
 
     assert fake_moodle.requests == []
@@ -539,7 +539,7 @@ def test_a_password_login_saves_the_account(session, workdir):
 ACCOUNTS = {
     'the same': ({'userid': 7}, False),
     'somebody else': ({'userid': 9}, True),
-    'another moodle': ({'userid': 7, 'moodle_domain': 'other.example'}, True),
+    'another moodle': ({'userid': 7, 'moodle_domain': '127.0.0.1:1'}, True),
     'not known': ({}, False),
 }
 

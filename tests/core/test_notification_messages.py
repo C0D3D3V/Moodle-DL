@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError, PartlyDownloadedActivityError
-from moodle_dl.failures import DownloadFailureKind, RunFailureKind
+from moodle_dl.failures import DownloadFailureKind, MovedMoodleError, RunFailureKind, UnencryptedMoodleError
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.main import get_parser
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
@@ -344,6 +344,13 @@ def test_only_an_expired_login_names_the_button_for_it(send, language, button, o
     assert [other_way in text for text in texts] == [False, False, True]
 
 
+@pytest.mark.parametrize(('language', 'button'), [('en', '"Log in again"'), ('de', '"Neu anmelden"')])
+def test_a_moodle_that_has_moved_is_named_with_the_way_on(send, language, button):
+    text = send('mail', 'error', MovedMoodleError('learn.example'), language=language).text
+
+    assert all(part in text for part in ('learn.example', button, 'moodle-dl --new-token'))
+
+
 def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send):
     assert set(_REASONS) == set(DownloadFailureKind)
     assert set(_RUN_FAILURES) == set(RunFailureKind)
@@ -366,6 +373,18 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
             RequestRejectedError('x', 'invalidtoken'),
             'Moodle-DL needs you to log in again',
             'Moodle-DL: Bitte melde dich neu an',
+            False,
+        ),
+        (
+            MovedMoodleError('learn.example'),
+            'Your Moodle has probably moved',
+            'Dein Moodle ist wahrscheinlich umgezogen',
+            False,
+        ),
+        (
+            UnencryptedMoodleError('http://m.example/?key=1'),
+            'Moodle wants to go on without encryption',
+            'Moodle will ohne Verschlüsselung weitermachen',
             False,
         ),
         (BadStatusError(500, 'x'), 'Moodle has a problem at the moment', 'Moodle hat gerade ein Problem', True),

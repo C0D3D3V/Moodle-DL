@@ -26,7 +26,7 @@ from moodle_dl.core.site_check import FoundMoodle, SiteCheck, SiteCheckError, Si
 from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem
 from moodle_dl.core.web_login import WebAnswerProblem, start_web_login
 from moodle_dl.database import StateRecorder
-from moodle_dl.failures import LoginFailureKind
+from moodle_dl.failures import ExpiredLoginError, LoginFailureKind
 from moodle_dl.file_lock import LeftoverFile
 from moodle_dl.gui import desktop_window, gui_settings
 from moodle_dl.gui import updates as gui_updates
@@ -270,7 +270,7 @@ class _FirstUse:
         page = self.window.login_page
         if self.camera.wants('login-again'):
             page._begin_anew(is_login_again=True)
-            page.saved_moodle_step = SavedMoodleStep('moodle.nordhaven.example', is_encrypted=True)
+            page.saved_moodle_step = SavedMoodleStep(ExpiredLoginError(), 'moodle.nordhaven.example', is_encrypted=True)
             page._show_new_view(page.saved_moodle_step)
             self.camera.take(self.window, 'login-again-checking')
             self.show_ways()
@@ -325,7 +325,7 @@ class _FirstUse:
             self.camera.wait_until(page.fetch_again_btn.isVisible, 'the refused courses')
             self.camera.take(self.window, 'courses-failed')
         if self.camera.wants('courses-login-expired'):
-            page._on_login_expired()
+            page._on_login_expired(ExpiredLoginError())
             self.camera.take(self.window, 'courses-login-expired')
             page._on_fetch_error('')
         with self.site.waiting():
@@ -491,7 +491,7 @@ class _FirstUse:
         if self.camera.wants('update-offered'):
             self.look_at_the_offer_after_a_failed_video()
         if self.camera.wants('download-login-expired'):
-            self.page._on_login_expired()
+            self.page._on_login_expired(ExpiredLoginError())
             self.page._on_notify_done()
             self.camera.take(self.window, 'download-login-expired')
             self.page.expired_login_message.clear()
@@ -506,7 +506,7 @@ class _FirstUse:
             self._wait_for_the_end_of_the_run()
             self.camera.take(self.window, 'scan-failed')
             self.page._phase = Phase.SCANNING
-            self.page._on_login_expired()
+            self.page._on_login_expired(ExpiredLoginError())
             self.camera.take(self.window, 'scan-login-expired')
         with self._another_run():
             self._wait_until_no_scan_runs()

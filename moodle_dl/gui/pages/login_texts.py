@@ -70,7 +70,10 @@ def _explain_problem_of_moodle() -> str:
 
 
 def explain_failed_login(kind: LoginFailureKind, details: str) -> str:
-    "All kinds but WRONG_PASSWORD, whose advice depends on what else is on the page, and NOT_SAVED."
+    """
+    All kinds but WRONG_PASSWORD, whose advice depends on what else is on the page, and NOT_SAVED.
+    @param details: A technical text, or for MOVED the new host
+    """
     kinds = LoginFailureKind
     if kind is kinds.NOT_CONFIRMED:
         return QCoreApplication.translate(
@@ -92,6 +95,10 @@ def explain_failed_login(kind: LoginFailureKind, details: str) -> str:
         )
     if kind is kinds.UNENCRYPTED:
         return explain_missing_encryption()
+    if kind is kinds.MOVED:
+        return QCoreApplication.translate(
+            'Login', 'Your Moodle is now probably at {}. Nothing was sent there. Check the address.'
+        ).format(details)
     if kind is kinds.CONNECTION:
         text = QCoreApplication.translate(
             'Login', 'Moodle can not be reached. Check the address and your internet connection.'

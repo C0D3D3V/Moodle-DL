@@ -11,6 +11,7 @@ from moodle_dl.censoring import register_secret
 from moodle_dl.core.moved_folder import find_misc_files_folder
 from moodle_dl.core.public_settings import LONGEST_NAME, plain_text
 from moodle_dl.core.session import Session
+from moodle_dl.core.site_check import SiteCheckError, find_moodle
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import RefusedTokenError, is_fault_of_one_function
 from moodle_dl.moodle.cookie_file import remove_cookies_of
@@ -87,7 +88,10 @@ def check_token(session: Session, site: MoodleURL, token: str, private_token: st
 
 
 def is_of_another_account(session: Session, login: CheckedLogin) -> bool:
-    "False if the config does not know whose the login before was."
+    """
+    False if the config does not know whose the login before was. Asks the saved address, without a login, if only the
+    address is another one: the Moodle can have moved.
+    """
     saved_user_id = session.config.get_property_or('userid')
     try:
         saved_site = session.config.get_moodle_URL()
@@ -95,7 +99,22 @@ def is_of_another_account(session: Session, login: CheckedLogin) -> bool:
         return False
     if saved_user_id is None:
         return False
-    return not is_same_account(saved_site, saved_user_id, login.site, login.user_id)
+    if is_same_account(saved_site, saved_user_id, login.site, login.user_id):
+        return False
+    if str(saved_user_id) != str(login.user_id) or not login.is_account_confirmed:
+        return True
+    # Another Moodle can have a user with the same id. But it does not know the random token of this one.
+    has_same_token = session.config.get_property_or('token') == login.token
+    return not has_same_token and not _leads_to(session, saved_site, login.site)
+
+
+def _leads_to(session: Session, saved_site: MoodleURL, new_site: MoodleURL) -> bool:
+    "Whether the server at the saved address itself says that its Moodle is at the new one now"
+    try:
+        found = find_moodle(session, saved_site.url_base, allow_http=saved_site.use_http)
+    except SiteCheckError:
+        return False
+    return is_same_moodle(found.site_check.site, new_site)
 
 
 def save_checked_login(session: Session, login: CheckedLogin) -> None:
@@ -151,7 +170,6 @@ def _remove_late_cookies(session: Session, moodles: tuple[MoodleURL, ...]) -> No
 
 def _check_login(session: Session, site: MoodleURL, token: str, private_token: str | None) -> CheckedLogin:
     client = RequestHelper(session.config, session.opts, site, token)
-    client.keeps_encryption = True
     try:
         account = CoreHandler(client).fetch_account()
         return CheckedLogin(

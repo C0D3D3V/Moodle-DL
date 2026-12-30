@@ -12,7 +12,7 @@ from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import CheckStoppedError, SiteCheckError, find_moodle
 from moodle_dl.core.web_login import WebAnswerError
 from moodle_dl.error_text import describe_error
-from moodle_dl.failures import LoginFailureKind, classify_failed_login
+from moodle_dl.failures import LoginFailureKind, MovedMoodleError, classify_failed_login
 from moodle_dl.gui.browser_check import find_browser_fault
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.types import MoodleDlOpts
@@ -51,7 +51,7 @@ class _LoginEndingWorker(AsyncWorker):
     login_successful = Signal()
     # Nothing was saved. With the OldCookiesError
     old_cookies_left = Signal(object)
-    # Nothing was saved. With the LoginFailureKind and a technical text
+    # Nothing was saved. With the LoginFailureKind and the details for explain_failed_login()
     login_failed = Signal(object, str)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
@@ -69,7 +69,7 @@ class _LoginEndingWorker(AsyncWorker):
             logging.info('The login failed: %s', kind.name)
             if kind is LoginFailureKind.OTHER:
                 logging.warning('%s: %s', type(error).__name__, describe_error(error))
-            self.login_failed.emit(kind, describe_error(error))
+            self.login_failed.emit(kind, error.host if isinstance(error, MovedMoodleError) else describe_error(error))
 
     def _log_in(self, session: Session) -> None:
         raise NotImplementedError

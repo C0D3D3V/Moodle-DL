@@ -6,6 +6,7 @@ from yt_dlp import YoutubeDL
 from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.postprocessor import FFmpegPostProcessor
 
+from moodle_dl.moodle.login_guard import RefusedRedirectError
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 
 
@@ -61,6 +62,6 @@ class GuardedYoutubeDL(YoutubeDL):
     def _check(self, url: str):
         try:
             self._guard.check(url)
-        except MoodlePageRefusedError as err:
+        except (MoodlePageRefusedError, RefusedRedirectError) as err:
             # Only a RequestError stops yt-dlp from trying the request again with its next client.
             raise RequestError(str(err)) from err

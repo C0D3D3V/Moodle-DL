@@ -12,6 +12,7 @@ from PySide6.QtCore import QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
@@ -20,13 +21,12 @@ from moodle_dl.core.sync import (
     OutdatedPlanError,
     SyncPlan,
     download,
-    find_expired_login,
+    find_needed_login,
     plan_sync,
     report_failed_run,
     send_news,
 )
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
-from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.types import Course, MoodleDlOpts
 
 
@@ -122,7 +122,7 @@ class FetchCoursesWorker(AsyncWorker):
     """Fetches the list of courses available to the user."""
 
     courses_fetched = Signal(list)
-    login_expired = Signal()
+    login_expired = Signal(object)  # emits the LoginNeededError
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
         super().__init__()
@@ -133,9 +133,9 @@ class FetchCoursesWorker(AsyncWorker):
         try:
             courses = fetch_courses(Session(self.opts, self.config))
             self.courses_fetched.emit([{'id': course.id, 'fullname': course.fullname} for course in courses])
-        except ExpiredLoginError as e:
+        except LoginNeededError as e:
             logging.error('%s', describe_error(e))
-            self.login_expired.emit()
+            self.login_expired.emit(e)
         except (ConnectionError, ValueError, RuntimeError) as e:
             self.error_occurred.emit(describe_error(e))
         except Exception as e:
@@ -152,7 +152,7 @@ class FetchWorker(AsyncWorker):
     moved_folder_followed = Signal()
     # The user has to decide first, so nothing was done. Emits the Move.
     move_is_unclear = Signal(object)
-    login_expired = Signal()
+    login_expired = Signal(object)  # emits the LoginNeededError
 
     def __init__(
         self, config: ConfigHelper, opts: MoodleDlOpts, uses_files_here: bool = False, keeps_old_paths: bool = False
@@ -180,9 +180,9 @@ class FetchWorker(AsyncWorker):
             self.folder_is_busy.emit(e)
         except RunStoppedError:
             logging.debug('The scan was stopped')
-        except ExpiredLoginError as e:
+        except LoginNeededError as e:
             logging.error('%s', describe_error(e))
-            self.login_expired.emit()
+            self.login_expired.emit(e)
         else:
             # Without the lock, because the user can start the download at once.
             self.fetch_finished.emit(plan.courses, plan)
@@ -221,7 +221,7 @@ class DownloadWorker(AsyncWorker):
     download_started = Signal(object)  # emits the DownloadService instance
     download_finished = Signal(list)  # emits list of failed task descriptions
     # Before download_finished, whose list then has only the failures with another reason
-    login_expired = Signal()
+    login_expired = Signal(object)  # emits the LoginNeededError
     # Also if they could not be sent
     notify_finished = Signal()
     # In both cases nothing was done. The first one emits the RunLockedError.
@@ -240,17 +240,17 @@ class DownloadWorker(AsyncWorker):
         session = Session(self.opts, self.config)
         try:
             with run_lock(session):
-                expired_login, failed_tasks = find_expired_login(
+                needed_login, failed_tasks = find_needed_login(
                     session, await download(session, self.plan, self.control)
                 )
-                if expired_login is not None:
-                    logging.error('%s', describe_error(expired_login))
-                    self.login_expired.emit()
+                if needed_login is not None:
+                    logging.error('%s', describe_error(needed_login))
+                    self.login_expired.emit(needed_login)
                 self.download_finished.emit(
                     [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
                 )
                 if not self._was_left:
-                    self._send_news(failed_tasks, expired_login)
+                    self._send_news(failed_tasks, needed_login)
         except RunLockedError as e:
             self.folder_is_busy.emit(e)
         except OutdatedPlanError:
@@ -262,14 +262,14 @@ class DownloadWorker(AsyncWorker):
         else:
             self.notify_finished.emit()
 
-    def _send_news(self, failed_tasks: list, expired_login: ExpiredLoginError | None) -> None:
+    def _send_news(self, failed_tasks: list, needed_login: LoginNeededError | None) -> None:
         from moodle_dl.notifications import get_all_notify_services
 
         try:
             services = get_all_notify_services(self.config)
             send_news(services, self.plan.database, failed_tasks)
-            if expired_login is not None:
-                report_failed_run(services, expired_login)
+            if needed_login is not None:
+                report_failed_run(services, needed_login)
         except Exception as e:
             # The page has shown the result of the download already.
             logging.error('The notifications could not be sent: %s', describe_error_with_type(e))

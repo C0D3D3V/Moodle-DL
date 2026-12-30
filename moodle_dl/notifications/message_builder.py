@@ -9,6 +9,7 @@ from typing import Any
 from moodle_dl.failures import (
     DownloadFailure,
     DownloadFailureKind,
+    MovedMoodleError,
     RunFailureKind,
     classify_failed_run,
     describe_for_a_bug_report,
@@ -37,6 +38,7 @@ _UNWANTED_CHARACTERS = re.compile(
 
 _COMMAND_FOR_A_NEW_LOGIN = 'moodle-dl --new-token'
 _LOGIN_IS_REFUSED = N_('Moodle no longer accepts your login, so Moodle-DL finds no new files.')
+_LOG_IN_AND_CHECK_THE_ADDRESS = N_('Open Moodle-DL, choose "Log in again" and check the address, or run {command}.')
 _LOG_IN_AGAIN = N_('Open Moodle-DL and choose "Log in again", or run {command}.')
 _LOG_OUT_AND_IN = N_('Log out and in again in the program, or run {command}.')
 _MOODLE_WANTS_SOMETHING = N_('Moodle wants something from you first, for example a new password.')
@@ -131,6 +133,16 @@ _NEED_THE_USER = frozenset(
 # Title, what happened, what to do
 _RUN_FAILURES = {
     RunFailureKind.LOGIN: (N_('Moodle-DL needs you to log in again'), _LOGIN_IS_REFUSED, _LOG_IN_AGAIN),
+    RunFailureKind.MOVED: (
+        N_('Your Moodle has probably moved'),
+        N_('Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files.'),
+        _LOG_IN_AND_CHECK_THE_ADDRESS,
+    ),
+    RunFailureKind.UNENCRYPTED: (
+        N_('Moodle wants to go on without encryption'),
+        N_('Others in the same network could read your login. Nothing was sent, so Moodle-DL finds no new files.'),
+        _LOG_IN_AND_CHECK_THE_ADDRESS,
+    ),
     RunFailureKind.BROWSER: (N_('Moodle is waiting for you in the browser'), _MOODLE_WANTS_SOMETHING, _OPEN_MOODLE),
     RunFailureKind.CONNECTION: (
         N_('Moodle cannot be reached'),
@@ -466,7 +478,12 @@ class MessageBuilder:
     def build_error(self, error: BaseException, folder: str, log_path: str = '') -> Message:
         "@param log_path: Empty if this run writes no log file"
         kind = classify_failed_run(error)
-        values = {'folder': one_line(folder), 'command': _COMMAND_FOR_A_NEW_LOGIN, 'url': BUG_TRACKER}
+        values = {
+            'folder': one_line(folder),
+            'command': _COMMAND_FOR_A_NEW_LOGIN,
+            'url': BUG_TRACKER,
+            'host': error.host if isinstance(error, MovedMoodleError) else '',
+        }
         title, text, advice = (self._gettext(part).format(**values) for part in _RUN_FAILURES[kind])
         has_technical_text = kind in _WITH_TECHNICAL_TEXT
         return self._create_message(

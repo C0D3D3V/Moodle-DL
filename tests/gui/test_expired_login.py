@@ -14,12 +14,14 @@ from moodle_dl.core.site_check import SiteCheckKind  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages import download_page as download_page_module  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
+from moodle_dl.gui.widgets.forms import TextLabel  # noqa: E402
 from moodle_dl.gui.workers import DownloadWorker  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import add_course_with_two_files, moodle_error  # noqa: E402
 from tests.gui.helpers import WAIT_MS, enter_password, let_qt_finish, shot, wait_for_the_login  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, pages_that_scroll_sideways  # noqa: E402
 from tests.gui.test_login_ways import fail_check, fill_the_disk  # noqa: E402
+from tests.moved_moodle import many_names  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -345,3 +347,122 @@ def test_the_message_fits_into_a_small_window(request, qtbot, site, language, fo
     shot(window, f'scan-login-expired-{language}-{font}')
 
     assert problems + cut_off_texts(window) + pages_that_scroll_sideways(window) == []
+
+
+# --- The Moodle leads to another address ---
+
+OLD, NEW, UNENCRYPTED = (
+    'https://moodle.uni.example:{https_port}',
+    'https://learn.uni.example:{https_port}',
+    'http://moodle.uni.example:{http_port}',
+)
+
+
+@pytest.fixture
+def names(monkeypatch):
+    with many_names(monkeypatch) as names:
+        for template in (OLD, NEW, UNENCRYPTED):
+            add_course_with_two_files(names.add_moodle(names.address(template)), b'%PDF-1.4 x')
+        yield names
+
+
+@pytest.fixture
+def open_window_of_the_old_address(qtbot, workdir, names, monkeypatch):
+    told = []
+    monkeypatch.setattr(download_page_module, 'tell', lambda _page, title, *_, **__: told.append(title))
+
+    def open_it(target: str = '') -> MainWindow:
+        old = names.site_of[names.address(OLD)]
+        if target:
+            names.target_of = {names.address(OLD): names.address(target)}
+        write_config(workdir, old, use_http=False, userid=old.user_id, max_parallel_downloads=1)
+        window = MainWindow(make_opts(workdir, '--skip-cert-verify'))
+        window.told = told
+        qtbot.addWidget(window)
+        window.resize(800, 600)
+        window.show()
+        wait_for_the_end(window, qtbot)
+        return window
+
+    return open_it
+
+
+def test_a_moodle_that_has_moved_is_named_and_a_login_there_goes_on(
+    open_window_of_the_old_address, qtbot, names, workdir
+):
+    window = open_window_of_the_old_address(NEW)
+    page, login = window.download_page, window.login_page
+    new = names.site_of[names.address(NEW)]
+    message = page.expired_login_message.text()
+    requests_before = list(new.requests)
+
+    page.expired_login_message.new_login_btn.click()
+    wait_for_the_login(login, qtbot)
+    reason = [label.text() for label in login.ways_step.findChildren(TextLabel)]
+    warning = login.ways_step.address_warning.text()
+    # No question whether it is another account: the test would wait for an answer.
+    enter_password(login, new.username, new.password)
+    qtbot.waitUntil(lambda: page._phase == Phase.PREVIEW and not page._workers.is_running, timeout=WAIT_MS)
+
+    moved = f'Your Moodle is now probably at {new.domain}. Nothing was sent there.'
+    assert message == f'{moved} Log in again and check the address, then the scan continues.'
+    assert f'{moved} Your files and settings stay.' in reason
+    assert new.domain in warning
+    assert requests_before == []
+    assert page._preview_model.rowCount() == 2
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['moodle_domain'] == new.domain
+
+
+def test_a_redirect_of_the_files_is_told_once(open_window_of_the_old_address, qtbot, names):
+    window = open_window_of_the_old_address()
+    page = window.download_page
+    names.target_of = {names.address(OLD): names.address(NEW)}
+    names.is_led = lambda path: 'pluginfile' in path
+
+    page.start_btn.click()
+    wait_for_the_end(window, qtbot)
+
+    assert page.expired_login_message.text().endswith('then a new scan finds the files that failed.')
+    assert 'probably at learn.uni.example' in page.expired_login_message.text()
+    assert window.told == []
+    assert names.received_at(names.address(NEW)) == []
+
+
+@pytest.mark.parametrize('font', ['normal', 'large'])
+@pytest.mark.parametrize('language', ['english', 'german'])
+@pytest.mark.parametrize('target', [NEW, UNENCRYPTED], ids=['moved', 'unencrypted'])
+def test_the_message_about_the_address_fits_into_a_small_window(request, qtbot, language, font, target):
+    if language == 'german':
+        request.getfixturevalue('german')
+    if font == 'large':
+        request.getfixturevalue('large_font')
+    window = request.getfixturevalue('open_window_of_the_old_address')(target)
+    name = f'{"moved" if target == NEW else "unencrypted"}-{language}-{font}'
+    problems = cut_off_texts(window) + pages_that_scroll_sideways(window)
+    shot(window, f'scan-{name}')
+
+    window.download_page.expired_login_message.new_login_btn.click()
+    wait_for_the_login(window.login_page, qtbot)
+    shot(window, f'login-{name}')
+
+    assert problems + cut_off_texts(window) + pages_that_scroll_sideways(window) == []
+
+
+def test_a_login_that_would_go_elsewhere_names_the_address(open_window_of_the_old_address, qtbot, names):
+    "The check of the address does not see it, because only the login itself is led away."
+    window = open_window_of_the_old_address()
+    names.site_of[names.address(OLD)].expire_login()
+    window.download_page.scan_btn.click()
+    wait_for_the_end(window, qtbot)
+    window.download_page.expired_login_message.new_login_btn.click()
+    wait_for_the_login(window.login_page, qtbot)
+    names.target_of = {names.address(OLD): names.address(NEW)}
+    names.is_led = lambda path: path == '/login/token.php'
+
+    enter_password(window.login_page, 'student', 'correct horse')
+    wait_for_the_login(window.login_page, qtbot)
+
+    host = names.address(NEW).partition('://')[2]
+    texts = [label.text() for label in window.login_page.ways_step.findChildren(TextLabel)]
+    assert f'Your Moodle is now probably at {host}. Nothing was sent there. Check the address.' in texts
+    assert names.received_at(names.address(NEW)) == []

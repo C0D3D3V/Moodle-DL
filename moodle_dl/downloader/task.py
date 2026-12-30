@@ -49,6 +49,7 @@ from moodle_dl.moodle.error_answers import (
     has_date_of_error,
     is_saved_error_answer,
 )
+from moodle_dl.moodle.login_guard import TokenGuard
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError, find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
@@ -59,6 +60,7 @@ from moodle_dl.types import (
     DownloadSkippedError,
     File,
     HeadInfo,
+    MoodleURL,
     MovedFile,
     TaskState,
     TaskStatus,
@@ -1157,8 +1159,19 @@ class Task:
     def _page_guard(self, sends_cookies_to: Callable[[str], bool]) -> MoodlePageGuard:
         mod = self.file.view_logging_mod
         return MoodlePageGuard(
-            self.opts.moodle_url, sends_cookies_to, mod if mod in self.opts.view_logging_mods else None
+            self.opts.moodle_url,
+            sends_cookies_to,
+            mod if mod in self.opts.view_logging_mods else None,
+            TokenGuard(self.opts.token, self._sites_that_get_the_token()),
         )
+
+    def _sites_that_get_the_token(self) -> list[MoodleURL]:
+        "A Moodle with several names can list its files under another one than the saved."
+        sites = [self.opts.moodle_url]
+        address = urlparse.urlparse(str(self.file.content_fileurl))
+        if self.sends_token and address.netloc:
+            sites.append(MoodleURL(address.scheme == 'http', address.netloc, '/'))
+        return sites
 
     def _open_session(self) -> contextlib.AbstractAsyncContextManager[HttpSession]:
         cookie_jar = self.get_cookie_jar()

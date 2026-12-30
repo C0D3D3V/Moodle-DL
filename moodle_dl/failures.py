@@ -31,6 +31,7 @@ from moodle_dl.moodle.error_answers import (
     UNKNOWN_TOKEN,
     MoodleErrorAnswer,
 )
+from moodle_dl.moodle.login_guard import LoginNeededError, MovedMoodleError, UnencryptedMoodleError
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
     BusyMoodleError,
@@ -38,7 +39,6 @@ from moodle_dl.moodle.request_helper import (
     RequestHelper,
     RequestRejectedError,
     RetryableRequestError,
-    UnencryptedMoodleError,
 )
 from moodle_dl.version import __version__
 
@@ -95,6 +95,8 @@ class LoginFailureKind(Enum):
     REFUSED_TOKEN = auto()
     # It would have gone on without encryption.
     UNENCRYPTED = auto()
+    # It would have gone on at another server.
+    MOVED = auto()
     # The Moodle let the user in, but the files of the program can not be changed.
     NOT_SAVED = auto()
     OTHER = auto()
@@ -120,6 +122,9 @@ _KINDS_OF_REFUSED_LOGINS = {
 
 class RunFailureKind(Enum):
     LOGIN = auto()
+    # The Moodle leads to another server, or away from encryption. Both need a new login.
+    MOVED = auto()
+    UNENCRYPTED = auto()
     BROWSER = auto()
     CONNECTION = auto()
     # It answered, but could not do its work.
@@ -212,6 +217,10 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     kinds = RunFailureKind
     if isinstance(error, ExpiredLoginError):
         return kinds.LOGIN
+    if isinstance(error, MovedMoodleError):
+        return kinds.MOVED
+    if isinstance(error, UnencryptedMoodleError):
+        return kinds.UNENCRYPTED
     if isinstance(error, NoWebServiceError):
         return kinds.APP_ACCESS
     if isinstance(error, BadStatusError):
@@ -253,8 +262,8 @@ class RefusedTokenError(ValueError):
         super().__init__('Moodle does not accept this token. It may have expired. Log in another way to get a new one.')
 
 
-class ExpiredLoginError(Exception):
-    "The Moodle does not accept the saved login any more. Files, settings and the saved login stay."
+class ExpiredLoginError(LoginNeededError):
+    "The Moodle does not accept the saved login any more."
 
     def __init__(self) -> None:
         super().__init__('Your login has expired. Log in again with `moodle-dl --new-token`.')
@@ -266,6 +275,8 @@ def classify_failed_login(error: BaseException) -> LoginFailureKind:
         return kinds.REFUSED_TOKEN
     if isinstance(error, UnencryptedMoodleError):
         return kinds.UNENCRYPTED
+    if isinstance(error, MovedMoodleError):
+        return kinds.MOVED
     passes = classify_failed_run(error) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
     if isinstance(error, RequestRejectedError):
         # It comes from the answer of a server, so it can have any type.

@@ -6,6 +6,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.login import log_out
 from moodle_dl.core.moved_folder import UnreadableDatabaseError, find_move
 from moodle_dl.core.session import Session
@@ -244,11 +245,11 @@ class MainWindow(QMainWindow):
         self.download_page.log_out()
         self.config_page.forget_courses()
 
-    def ask_for_new_login(self) -> None:
-        "The saved login has expired. It stays until the new one is saved, and the pages keep what they show."
+    def ask_for_new_login(self, reason: LoginNeededError) -> None:
+        "The saved login stays until the new one is saved, and the pages keep what they show."
         self._set_logged_in(False)
         self._navigate(self.PAGE_LOGIN)
-        self.login_page.log_in_again()
+        self.login_page.log_in_again(reason)
 
     def _on_back_to_files(self) -> None:
         "Without a scan, which would only fail again and replace the list."

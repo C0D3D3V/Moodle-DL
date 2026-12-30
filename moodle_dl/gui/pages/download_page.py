@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QStackedWidget, Q
 
 from moodle_dl.bundled_tools import is_ffmpeg_missing
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
@@ -614,7 +615,7 @@ class DownloadPage(QWidget):
         self._show_scan_error(error_msg, self._is_full_scan)
         self._is_full_scan = False
 
-    def _on_login_expired(self) -> None:
+    def _on_login_expired(self, reason: LoginNeededError) -> None:
         "Of a scan, or of a download whose result is shown next"
         had_focus = any(widget.hasFocus() for widget in (self.panel, *self._run_buttons))
         self.login_message.clear()
@@ -622,9 +623,9 @@ class DownloadPage(QWidget):
             self.unsetCursor()
             self._phase = Phase.IDLE
             self._show_scan_without_login()
-            self.expired_login_message.show_before_a_scan()
+            self.expired_login_message.show_before_a_scan(reason)
         else:
-            self.expired_login_message.show_after_a_download()
+            self.expired_login_message.show_after_a_download(reason)
         if had_focus:
             self.expired_login_message.new_login_btn.setFocus()
 

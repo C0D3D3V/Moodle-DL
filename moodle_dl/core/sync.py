@@ -14,8 +14,8 @@ from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error
-from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
+from moodle_dl.moodle.login_guard import LoginNeededError, RefusedRedirectError
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.notifications.notification_service import NotificationService
@@ -45,7 +45,7 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     Downloads nothing. With `full_sync` in the options of the session it reads everything again.
     @param keep_always_skipped: Also list the files in always_skip_files, for a preview that can restore them
     @raise RunStoppedError: The user has stopped it
-    @raise ExpiredLoginError: The Moodle does not know the saved login any more
+    @raise LoginNeededError: The Moodle does not know the saved login any more, or it leads to another server
     """
     with control.scan():
         logging.debug('Checking for changes for the configured Moodle-Account....')
@@ -73,31 +73,34 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
     return [task for task in service.get_failed_tasks() if not task.status.skip_requested]
 
 
-def find_expired_login(session: Session, failed_downloads: list[Task]) -> tuple[ExpiredLoginError | None, list[Task]]:
+def find_needed_login(session: Session, failed_downloads: list[Task]) -> tuple[LoginNeededError | None, list[Task]]:
     """
     Call it after a download, because the files that come after the end of a login only fail.
-    @return: The error for report_failed_run(), and the failed downloads that the end of the login does not explain
+    @return: The error for report_failed_run(), and the failed downloads that it does not explain
     """
-    refused = [
-        task
-        for task in failed_downloads
-        if task.sends_token
-        and isinstance(task.status.error, MoodleErrorAnswer)
-        and task.status.error.code in (UNKNOWN_TOKEN, REFUSED_ACCESS)
-    ]
+    refused = [task for task in failed_downloads if task.sends_token and _is_refused(task.status.error)]
     if not refused:
         return None, failed_downloads
     others = [task for task in failed_downloads if task not in refused]
     if refused[0].opts.token != session.config.get_token():
         # The user has logged in again during the download, and it went on with the old token.
         return None, others
+    redirects = [task.status.error for task in refused if isinstance(task.status.error, RefusedRedirectError)]
+    if redirects:
+        return redirects[0], others
     try:
         MoodleService(session.config, session.opts).check_that_login_is_valid()
-    except ExpiredLoginError as error:
+    except LoginNeededError as error:
         return error, others
     except (RequestRejectedError, ConnectionError) as error:
         logging.debug('Moodle does not say whether the login is still valid: %s', describe_error(error))
     return None, failed_downloads
+
+
+def _is_refused(error: Exception | None) -> bool:
+    if isinstance(error, MoodleErrorAnswer):
+        return error.code in (UNKNOWN_TOKEN, REFUSED_ACCESS)
+    return isinstance(error, RefusedRedirectError)
 
 
 def send_news(services: list[NotificationService], database: StateRecorder, failed_downloads: list[Task]) -> bool:
@@ -121,15 +124,15 @@ def sync(session: Session, control: RunControl, services: list[NotificationServi
     Blocks until its end, and must not be called inside an event loop. The caller hands an error to report_failed_run().
     @return: The failed downloads
     @raise RunStoppedError: The user has stopped it before the download. Later, a stop ends it early without an error.
-    @raise ExpiredLoginError: Also after a part of the files has arrived, and after the news about them were sent
+    @raise LoginNeededError: Also after a part of the files has arrived, and after the news about them were sent
     """
     plan = asyncio.run(plan_sync(session, control))
     failed_downloads = asyncio.run(download(session, plan, control))
-    expired_login, failed_downloads = find_expired_login(session, failed_downloads)
+    needed_login, failed_downloads = find_needed_login(session, failed_downloads)
     control.enter(RunPhase.NOTIFYING)
     has_changes = send_news(services, plan.database, failed_downloads)
-    if expired_login is not None:
-        raise expired_login
+    if needed_login is not None:
+        raise needed_login
     if not has_changes and not any(course.files for course in plan.courses):
         logging.info('No changes found for the configured Moodle-Account.')
     return failed_downloads

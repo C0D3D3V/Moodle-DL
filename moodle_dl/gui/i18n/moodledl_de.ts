@@ -942,8 +942,16 @@
         <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann geht der Scan weiter.</translation>
     </message>
     <message>
+        <source>Log in again and check the address, then the scan continues.</source>
+        <translation>Melde dich neu an und prüfe die Adresse, dann geht der Scan weiter.</translation>
+    </message>
+    <message>
         <source>Your login has expired. Log in again, then a new scan finds the files that failed.</source>
         <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
+    </message>
+    <message>
+        <source>Log in again and check the address, then a new scan finds the files that failed.</source>
+        <translation>Melde dich neu an und prüfe die Adresse, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
     </message>
 </context>
 <context>
@@ -1321,12 +1329,24 @@
         <translation>Moodle nimmt dieses Token nicht an. Vielleicht ist es abgelaufen. Melde dich auf einem anderen Weg an, dann bekommst du ein neues.</translation>
     </message>
     <message>
+        <source>Your Moodle is now probably at {}. Nothing was sent there. Check the address.</source>
+        <translation>Dein Moodle ist jetzt wahrscheinlich unter {}. Dorthin wurde nichts gesendet. Prüfe die Adresse.</translation>
+    </message>
+    <message>
         <source>Moodle can not be reached. Check the address and your internet connection.</source>
         <translation>Moodle ist nicht erreichbar. Prüfe die Adresse und deine Internetverbindung.</translation>
     </message>
     <message>
         <source>The login did not work: {}</source>
         <translation>Die Anmeldung hat nicht geklappt: {}</translation>
+    </message>
+    <message>
+        <source>Your Moodle is now probably at {}. Nothing was sent there.</source>
+        <translation>Dein Moodle ist jetzt wahrscheinlich unter {}. Dorthin wurde nichts gesendet.</translation>
+    </message>
+    <message>
+        <source>Your Moodle leads to an address without encryption. Others in the same network could read your login. Nothing was sent there.</source>
+        <translation>Dein Moodle führt zu einer Adresse ohne Verschlüsselung. Andere im selben Netzwerk könnten deine Anmeldung mitlesen. Dorthin wurde nichts gesendet.</translation>
     </message>
 </context>
 <context>
@@ -2802,6 +2822,10 @@ auf deinem Computer</translation>
     <message>
         <source>Log in to Moodle</source>
         <translation>In Moodle anmelden</translation>
+    </message>
+    <message>
+        <source>Your files and settings stay.</source>
+        <translation>Deine Dateien und Einstellungen bleiben.</translation>
     </message>
     <message>
         <source>Your login has expired. That is normal after some weeks. Your files and settings stay.</source>

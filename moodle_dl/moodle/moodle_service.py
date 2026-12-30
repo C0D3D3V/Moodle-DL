@@ -36,6 +36,7 @@ from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.same_named_events import separate_same_named_events
 from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
 from moodle_dl.moodle.saved_posts import SavedPosts
+from moodle_dl.moodle.site_address import use_saved_addresses
 from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
@@ -222,6 +223,7 @@ class MoodleService:
         )
 
         logging.debug('Checking for changes...')
+        use_saved_addresses(courses, database, moodle_url)
         use_places_of_saved_posts(courses, database, self.opts.full_sync)
         separate_same_named_events(courses, database)
         database.restore_reappeared_activities(

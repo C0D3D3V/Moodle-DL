@@ -11,10 +11,9 @@ from moodle_dl.core.courses import (
     is_course_chosen,
     is_section_chosen,
 )
-from moodle_dl.core.errors import RequestRejectedError
+from moodle_dl.core.errors import LoginNeededError, RequestRejectedError
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
-from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
 from moodle_dl.utils import Log
 
@@ -38,7 +37,7 @@ class ConfigWizard:
         try:
             courses = fetch_courses(self.session)
 
-        except (ExpiredLoginError, RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
+        except (LoginNeededError, RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
             Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')
             sys.exit(1)
 
@@ -100,7 +99,7 @@ class ConfigWizard:
             courses = fetch_courses(self.session)
             all_visible_courses = fetch_all_visible_courses(self.session)
 
-        except (ExpiredLoginError, RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
+        except (LoginNeededError, RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
             Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')
             sys.exit(1)
 

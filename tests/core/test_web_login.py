@@ -21,9 +21,9 @@ from moodle_dl.core.web_login import (
     check_web_answer,
     start_web_login,
 )
+from moodle_dl.moodle.login_guard import UnencryptedMoodleError
 from moodle_dl.moodle.request_helper import (
     RequestHelper,
-    UnencryptedMoodleError,
 )
 from moodle_dl.types import MoodleURL
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN

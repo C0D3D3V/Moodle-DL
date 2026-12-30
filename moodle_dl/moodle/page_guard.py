@@ -5,6 +5,7 @@ from urllib.parse import SplitResult, unquote, urlsplit
 
 from yarl import URL
 
+from moodle_dl.moodle.login_guard import TokenGuard
 from moodle_dl.types import MoodleURL
 
 # Top level directories of Moodle 4.5 and 5.x. Plugins always live inside one of them.
@@ -70,17 +71,22 @@ class MoodlePageGuard:
         moodle_url: MoodleURL,
         sends_cookies_to: Callable[[str], bool] = lambda url: False,
         opted_in_mod: str | None = None,
+        token_guard: TokenGuard | None = None,
     ):
         """
         @param sends_cookies_to: Whether the client would send cookies to a URL. Asked only for pages of other sites
         @param opted_in_mod: The activity type (modname) whose own pages may be opened
+        @param token_guard: Is asked first, for clients whose addresses can have the token
         """
         self._site = urlsplit(moodle_url.url_base)
         self._sends_cookies_to = sends_cookies_to
         self._opted_in_mod = opted_in_mod
+        self._token_guard = token_guard
 
     def check(self, url: str) -> None:
-        "Raise MoodlePageRefusedError if the URL must not be requested."
+        "Raise MoodlePageRefusedError, or RefusedRedirectError of the token guard, if the URL must not be requested."
+        if self._token_guard is not None:
+            self._token_guard.check(url)
         try:
             parts = urlsplit(url)
             path_on_site = _path_on_site(parts, self._site)

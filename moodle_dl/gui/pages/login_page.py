@@ -7,6 +7,7 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.login import CheckedLogin, OldCookiesError, check_password, check_token
 from moodle_dl.core.login_ways import LoginWay, may_refuse_the_built_in_browser
 from moodle_dl.core.public_settings import IdentityProvider
@@ -48,8 +49,9 @@ class LoginPage(QWidget):
         self.opts = opts
         self._can_switch_folder = can_switch_folder
         self._workers = WorkerSlot(self)
-        # The login of this folder has expired, and its files are still there.
+        # The login of this folder does not help any more, and its files are still there.
         self.is_login_again = False
+        self._reason: LoginNeededError | None = None
         # The user agreed to log in as somebody else than before.
         self.has_account_changed = False
         # What the user has chosen in the second step
@@ -96,16 +98,17 @@ class LoginPage(QWidget):
         self._begin_anew(is_login_again=False)
         self.address_step.show_logged_out()
 
-    def log_in_again(self) -> None:
+    def log_in_again(self, reason: LoginNeededError) -> None:
         "The old login stays until the new one is saved."
         self._begin_anew(is_login_again=True)
+        self._reason = reason
         address = self._read_saved_address()
         self.address_step.show_address(address)
         try:
             host = name_host(address)
         except SiteCheckError:
             return
-        step = SavedMoodleStep(host, is_encrypted=not address.startswith('http://'))
+        step = SavedMoodleStep(reason, host, is_encrypted=not address.startswith('http://'))
         step.back_to_files_wanted.connect(self._go_back_to_files)
         self.saved_moodle_step = step
         self._show_new_view(step)
@@ -186,7 +189,7 @@ class LoginPage(QWidget):
     def _show_ways(self, found: FoundMoodle, news: str = '') -> None:
         self.address_step.show_checking(False)
         self._forget_visit()
-        step = WaysStep(found, self.is_login_again, news)
+        step = WaysStep(found, self._reason if self.is_login_again else None, news)
         step.other_address_wanted.connect(self._on_other_address)
         step.back_to_files_wanted.connect(self._go_back_to_files)
         step.password_entered.connect(self._on_password_entered)

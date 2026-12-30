@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
 
+from moodle_dl.core.errors import LoginNeededError, RefusedRedirectError
 from moodle_dl.core.login_ways import LoginWay, LoginWays, find_login_ways
 from moodle_dl.core.site_check import FoundMoodle, SiteCheck
 from moodle_dl.failures import LoginFailureKind
@@ -14,6 +15,7 @@ from moodle_dl.gui.open_link import open_link
 from moodle_dl.gui.pages.login_texts import explain_failed_login
 from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
+from moodle_dl.gui.widgets.expired_login import explain_other_address
 from moodle_dl.gui.widgets.forms import (
     GAP_BELOW_A_LABEL,
     ElidedButton,
@@ -29,15 +31,16 @@ from moodle_dl.gui.widgets.welcome_frame import WelcomeFrame
 
 class _LoginFrame(WelcomeFrame):
     """
-    The headline, and below the content the way back to the files if the login has only expired. Add a widget to the
+    The headline, and below the content the way back to the files if somebody logs in again. Add a widget to the
     page before you show it. Without a parent it opens as a window of its own.
     """
 
     back_to_files_wanted = Signal()
 
-    def __init__(self, is_login_again: bool) -> None:
+    def __init__(self, reason: LoginNeededError | None) -> None:
+        "@param reason: Of a login again"
         super().__init__()
-        self._is_login_again = is_login_again
+        self._is_login_again = is_login_again = reason is not None
         form = self.form.content
         form.addStretch()
         headline = self.tr('Log in again') if is_login_again else self.tr('Log in to Moodle')
@@ -45,10 +48,11 @@ class _LoginFrame(WelcomeFrame):
         if is_login_again:
             expired = Message()
             form.addWidget(expired)
-            expired.show_text(
-                self.tr('Your login has expired. That is normal after some weeks. Your files and settings stay.'),
-                'info',
-            )
+            if isinstance(reason, RefusedRedirectError):
+                text = f'{explain_other_address(reason)} ' + self.tr('Your files and settings stay.')
+            else:
+                text = self.tr('Your login has expired. That is normal after some weeks. Your files and settings stay.')
+            expired.show_text(text, 'info')
         self.back_to_files_btn: QPushButton | None = None
 
     def _add_end(self) -> None:
@@ -63,10 +67,10 @@ class _LoginFrame(WelcomeFrame):
 
 
 class SavedMoodleStep(_LoginFrame):
-    "While the Moodle of an expired login is asked for its ways."
+    "While the Moodle of the saved login is asked for its ways."
 
-    def __init__(self, host: str, is_encrypted: bool) -> None:
-        super().__init__(is_login_again=True)
+    def __init__(self, reason: LoginNeededError, host: str, is_encrypted: bool) -> None:
+        super().__init__(reason)
         self.form.content.addWidget(MoodleCard(host, host, is_encrypted))
         self.message = Message()
         self.form.content.addWidget(self.message)
@@ -86,9 +90,12 @@ class WaysStep(_LoginFrame):
     password_entered = Signal(str, str)
     token_wanted = Signal()
 
-    def __init__(self, found: FoundMoodle, is_login_again: bool = False, news: str = '') -> None:
-        "@param news: What has just happened, shown above everything else"
-        super().__init__(is_login_again)
+    def __init__(self, found: FoundMoodle, reason: LoginNeededError | None = None, news: str = '') -> None:
+        """
+        @param reason: Of a login again
+        @param news: What has just happened, shown above everything else
+        """
+        super().__init__(reason)
         self.found = found
         self._ways: LoginWays = find_login_ways(found.site_check)
         # In the order of the page
