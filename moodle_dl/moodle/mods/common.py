@@ -6,12 +6,18 @@ from collections.abc import Callable
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.file_naming import FileNaming
+from moodle_dl.moodle.error_answers import CODES_OF_HIDDEN_CONTENT
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
-from moodle_dl.moodle.request_helper import RequestHelper
+from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import get_nested, run_with_final_message
+
+
+def path_starts_with(beginning: str, file: File) -> bool:
+    # On Windows, the path was stored with backslashes.
+    return file.content_filepath.replace('\\', '/').startswith(beginning)
 
 
 class MoodleMod(metaclass=ABCMeta):
@@ -125,7 +131,7 @@ class MoodleMod(metaclass=ABCMeta):
         """
         Fetches the mod entries for all courses
         @return: Dictionary of all course modules of that mod type, indexed by course id, then course module id.
-            If something of a module could not be read, call add_unread_part() for it.
+            If something of a module could not be read, call add_unread_part() or add_refused_part() for it.
         """
 
     @staticmethod
@@ -135,6 +141,16 @@ class MoodleMod(metaclass=ABCMeta):
         result. Name only what the refused call would have listed, because Moodle can refuse it for good.
         """
         module.setdefault('unread_parts', []).append(contains)
+
+    @classmethod
+    def add_refused_part(cls, module: dict, error: RequestRejectedError, contains: Callable[[File], bool]):
+        """
+        Like add_unread_part(), but the files count as deleted if Moodle hides exactly this content from the student.
+        Every other refusal, also an unknown one, says nothing about the content.
+        """
+        logging.debug('Moodle refused a part of the %s %r: %s', cls.MOD_NAME, module.get('name', ''), error)
+        if error.error_code not in CODES_OF_HIDDEN_CONTENT:
+            cls.add_unread_part(module, contains)
 
     @staticmethod
     def set_props_of_file(file_dict: dict, **props):

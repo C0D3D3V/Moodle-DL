@@ -9,18 +9,13 @@ from moodle_dl.moodle.answer_fields import (
     get_text,
     select_files,
 )
-from moodle_dl.moodle.mods.common import MoodleMod
+from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.remembered_answers import ActivityNotReadError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File
 
 # ASSIGN_GRADING_STATUS_NOT_GRADED and ASSIGN_MARKING_WORKFLOW_STATE_NOTMARKED, mod/assign/locallib.php, Moodle v4.5.0
 STATES_WITHOUT_GRADE = (None, '', 'notgraded', 'notmarked')
-
-
-def _is_in_folder(folder: str, file: File) -> bool:
-    # On Windows, the path was stored with backslashes.
-    return file.content_filepath.replace('\\', '/').startswith(folder)
 
 
 class AssignMod(MoodleMod):
@@ -46,7 +41,7 @@ class AssignMod(MoodleMod):
     def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
         # A file of the intro can lie in a folder with the same name.
         is_from_submission = stored_file.content_type != 'assign_file' and any(
-            _is_in_folder(folder, stored_file) for folder in ('/submissions/', '/all_submissions/')
+            path_starts_with(folder, stored_file) for folder in ('/submissions/', '/all_submissions/')
         )
         return not config.get_download_submissions() and cls._is_from_this_activity(stored_file) and is_from_submission
 
@@ -151,7 +146,7 @@ class AssignMod(MoodleMod):
                 assignment_ids = {assignment.get('assignmentid') for assignment in assignments_with_all_submissions}
                 for module in modules.values():
                     if module['id'] in assignment_ids:
-                        self.add_unread_part(module, partial(_is_in_folder, '/all_submissions/'))
+                        self.add_unread_part(module, partial(path_starts_with, '/all_submissions/'))
                 continue
 
             for assignment in assignments_with_all_submissions:
@@ -226,7 +221,7 @@ class AssignMod(MoodleMod):
             )
         except ActivityNotReadError as err:
             logging.warning('The submission of assignment "%s" could not be loaded: %s', assign.get('name', ''), err)
-            self.add_unread_part(assign, partial(_is_in_folder, '/submissions/'))
+            self.add_unread_part(assign, partial(path_starts_with, '/submissions/'))
             return
         assign['files'] += self._get_files_of_submission(submission)
 
