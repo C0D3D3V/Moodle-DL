@@ -49,6 +49,5 @@ found nowhere else. More than about eight lines belong in the guide.
 
 - **All options (T-027):** the pattern of the notifications. A list at the left with at most about seven entries, usual options first, a button for the rare ones that is open if one
   of them was changed, a search over names, sentences and keys. Group, default and texts come from the schema of the config, not from the page.
-- **Login (T-025):** address first, then only the ways that this Moodle offers. No question that the program can answer itself.
 - **Library (T-029):** an entry between Download and Courses, newest files first. Opening a file is the main action of a row.
 - **Unsaved changes (T-088):** keep them, and show "Not saved yet" beside Save. No window that asks.

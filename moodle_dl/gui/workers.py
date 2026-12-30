@@ -8,34 +8,25 @@ import time
 from collections.abc import Callable
 from typing import ClassVar
 
-from PySide6.QtCore import QCoreApplication, QThread, Signal
+from PySide6.QtCore import QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
-from moodle_dl.core.errors import RequestRejectedError, UnencryptedMoodleError
-from moodle_dl.core.login import (
-    CheckedLogin,
-    OldCookiesError,
-    RefusedTokenError,
-    log_in_with_password,
-    save_checked_login,
-    save_login,
-)
 from moodle_dl.core.moved_folder import MoveKind, find_move, follow
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
-from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, check_site
-from moodle_dl.core.sync import OutdatedPlanError, SyncPlan, download, plan_sync, send_news
-from moodle_dl.core.web_login import (
-    WebAnswerError,
-    WebLogin,
-    log_in_with_web_answer,
-    start_web_login,
+from moodle_dl.core.sync import (
+    OutdatedPlanError,
+    SyncPlan,
+    download,
+    find_expired_login,
+    plan_sync,
+    report_failed_run,
+    send_news,
 )
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
-from moodle_dl.failures import LoginFailureKind, classify_failed_login
-from moodle_dl.gui.browser_check import find_browser_fault
+from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.types import Course, MoodleDlOpts
 
 
@@ -127,209 +118,11 @@ class AsyncWorker(QThread):
         raise NotImplementedError
 
 
-def explain_missing_encryption() -> str:
-    return QCoreApplication.translate(
-        'Login',
-        'Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could read'
-        ' your password.',
-    )
-
-
-def explain_refused_token() -> str:
-    return QCoreApplication.translate(
-        'Login', 'Moodle does not accept this token. It may have expired. Log in another way to get a new one.'
-    )
-
-
-def explain_failed_login(error: Exception) -> str:
-    if isinstance(error, UnencryptedMoodleError):
-        return explain_missing_encryption()
-    if isinstance(error, RefusedTokenError):
-        return explain_refused_token()
-    if isinstance(error, (RequestRejectedError, RuntimeError, ValueError)):
-        return describe_error(error)
-    return describe_error_with_type(error)
-
-
-_SIGNALS_OF_A_FAILED_CHECK = {
-    SiteCheckKind.NOT_REACHABLE: 'connection_failed',
-    SiteCheckKind.CERTIFICATE: 'connection_failed',
-    SiteCheckKind.NO_MOODLE: 'apps_refused',
-    SiteCheckKind.APPS_OFF: 'apps_refused',
-    SiteCheckKind.MAINTENANCE: 'moodle_has_problem',
-    SiteCheckKind.SERVER_PROBLEM: 'moodle_has_problem',
-}
-
-
-class _WorkerOfALogin(AsyncWorker):
-    "Asks an address that is perhaps no Moodle, and tells the kinds of failures apart."
-
-    # The user has to decide about the address first. With the SiteCheckError
-    decision_needed = Signal(object)
-    # Nothing was saved. With the OldCookiesError
-    old_cookies_left = Signal(object)
-    login_rejected = Signal()
-    connection_failed = Signal(str)
-    apps_refused = Signal(str)
-    moodle_has_problem = Signal(str)
-    encryption_missing = Signal()
-    login_failed = Signal(str)
-
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, address: str, allow_http: bool) -> None:
-        "The last two as check_site() takes them"
-        super().__init__()
-        self.config = config
-        self.opts = opts
-        self.address = address
-        self.allow_http = allow_http
-
-    async def do_work(self) -> None:
-        try:
-            session = Session(self.opts, self.config)
-            await self._log_in(session, check_site(session, self.address, allow_http=self.allow_http))
-        except SiteCheckError as e:
-            if e.kind in _SIGNALS_OF_A_FAILED_CHECK:
-                logging.info('No login at this address: %s', e.kind.name)
-                getattr(self, _SIGNALS_OF_A_FAILED_CHECK[e.kind]).emit(e.details)
-            else:
-                self.decision_needed.emit(e)
-        except OldCookiesError as e:
-            self.old_cookies_left.emit(e)
-        except Exception as e:
-            self._report(e)
-
-    async def _log_in(self, session: Session, site_check: SiteCheck) -> None:
-        raise NotImplementedError
-
-    def _report(self, error: Exception) -> None:
-        kind = classify_failed_login(error)
-        if kind is LoginFailureKind.WRONG_PASSWORD:
-            self.login_rejected.emit()
-        elif kind is LoginFailureKind.CONNECTION:
-            self.connection_failed.emit(describe_error(error))
-        elif kind is LoginFailureKind.APP_ACCESS:
-            self.apps_refused.emit(describe_error(error))
-        elif kind is LoginFailureKind.MOODLE_PROBLEM:
-            self.moodle_has_problem.emit(describe_error(error))
-        elif isinstance(error, UnencryptedMoodleError):
-            self.encryption_missing.emit()
-        else:
-            self.login_failed.emit(explain_failed_login(error))
-
-
-class LoginWorker(_WorkerOfALogin):
-    """Performs username/password login to obtain a Moodle token."""
-
-    login_successful = Signal()
-
-    def __init__(
-        self, config: ConfigHelper, opts: MoodleDlOpts, address: str, allow_http: bool, username: str, password: str
-    ) -> None:
-        super().__init__(config, opts, address, allow_http)
-        self.username = username
-        self.password = password
-
-    async def _log_in(self, session: Session, site_check: SiteCheck) -> None:
-        log_in_with_password(session, site_check.site, self.username, self.password)
-        self.login_successful.emit()
-
-
-class TokenLoginWorker(_WorkerOfALogin):
-    login_successful = Signal()
-
-    def __init__(
-        self,
-        config: ConfigHelper,
-        opts: MoodleDlOpts,
-        address: str,
-        allow_http: bool,
-        token: str,
-        private_token: str | None,
-    ) -> None:
-        super().__init__(config, opts, address, allow_http)
-        self.token = token
-        self.private_token = private_token
-
-    async def _log_in(self, session: Session, site_check: SiteCheck) -> None:
-        save_login(session, site_check.site, self.token, self.private_token)
-        self.login_successful.emit()
-
-
-class StartWebLoginWorker(_WorkerOfALogin):
-    "Prepares the login on a web page, and finds out whether the built-in browser can show it, if it is wanted."
-
-    # With the WebLogin, and with the BrowserFault or None
-    web_login_started = Signal(object, object)
-
-    def __init__(
-        self, config: ConfigHelper, opts: MoodleDlOpts, address: str, allow_http: bool, wants_built_in_browser: bool
-    ) -> None:
-        super().__init__(config, opts, address, allow_http)
-        self.wants_built_in_browser = wants_built_in_browser
-
-    async def _log_in(self, _session: Session, site_check: SiteCheck) -> None:
-        web_login = start_web_login(site_check)
-        fault = await find_browser_fault() if self.wants_built_in_browser else None
-        self.web_login_started.emit(web_login, fault)
-
-
-class SSOTokenWorker(AsyncWorker):
-    "Checks and saves the answer of the login on a web page."
-
-    login_successful = Signal()
-    # With the WebAnswerProblem. Nothing was saved.
-    answer_refused = Signal(object)
-    # Nothing was saved. With the OldCookiesError
-    old_cookies_left = Signal(object)
-    login_failed = Signal(str)
-
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, web_login: WebLogin, answer: str) -> None:
-        super().__init__()
-        self.config = config
-        self.opts = opts
-        self.web_login = web_login
-        self.answer = answer
-
-    async def do_work(self) -> None:
-        try:
-            log_in_with_web_answer(Session(self.opts, self.config), self.web_login, self.answer)
-            self.login_successful.emit()
-        except WebAnswerError as e:
-            self.answer_refused.emit(e.problem)
-        except OldCookiesError as e:
-            self.old_cookies_left.emit(e)
-        except Exception as e:
-            self.login_failed.emit(explain_failed_login(e))
-
-
-class SaveLoginWorker(AsyncWorker):
-    "Tries once more to save a login that has already worked."
-
-    login_successful = Signal()
-    # With the OldCookiesError
-    old_cookies_left = Signal(object)
-    login_failed = Signal(str)
-
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, login: CheckedLogin) -> None:
-        super().__init__()
-        self.config = config
-        self.opts = opts
-        self.login = login
-
-    async def do_work(self) -> None:
-        try:
-            save_checked_login(Session(self.opts, self.config), self.login)
-            self.login_successful.emit()
-        except OldCookiesError as e:
-            self.old_cookies_left.emit(e)
-        except Exception as e:
-            self.login_failed.emit(explain_failed_login(e))
-
-
 class FetchCoursesWorker(AsyncWorker):
     """Fetches the list of courses available to the user."""
 
     courses_fetched = Signal(list)
+    login_expired = Signal()
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
         super().__init__()
@@ -340,6 +133,9 @@ class FetchCoursesWorker(AsyncWorker):
         try:
             courses = fetch_courses(Session(self.opts, self.config))
             self.courses_fetched.emit([{'id': course.id, 'fullname': course.fullname} for course in courses])
+        except ExpiredLoginError as e:
+            logging.error('%s', describe_error(e))
+            self.login_expired.emit()
         except (ConnectionError, ValueError, RuntimeError) as e:
             self.error_occurred.emit(describe_error(e))
         except Exception as e:
@@ -356,6 +152,7 @@ class FetchWorker(AsyncWorker):
     moved_folder_followed = Signal()
     # The user has to decide first, so nothing was done. Emits the Move.
     move_is_unclear = Signal(object)
+    login_expired = Signal()
 
     def __init__(
         self, config: ConfigHelper, opts: MoodleDlOpts, uses_files_here: bool = False, keeps_old_paths: bool = False
@@ -383,6 +180,9 @@ class FetchWorker(AsyncWorker):
             self.folder_is_busy.emit(e)
         except RunStoppedError:
             logging.debug('The scan was stopped')
+        except ExpiredLoginError as e:
+            logging.error('%s', describe_error(e))
+            self.login_expired.emit()
         else:
             # Without the lock, because the user can start the download at once.
             self.fetch_finished.emit(plan.courses, plan)
@@ -418,6 +218,8 @@ class DownloadWorker(AsyncWorker):
 
     download_started = Signal(object)  # emits the DownloadService instance
     download_finished = Signal(list)  # emits list of failed task descriptions
+    # Before download_finished, whose list then has only the failures with another reason
+    login_expired = Signal()
     # Also if they could not be sent
     notify_finished = Signal()
     # In both cases nothing was done. The first one emits the RunLockedError.
@@ -436,12 +238,17 @@ class DownloadWorker(AsyncWorker):
         session = Session(self.opts, self.config)
         try:
             with run_lock(session):
-                failed_tasks = await download(session, self.plan, self.control)
+                expired_login, failed_tasks = find_expired_login(
+                    session, await download(session, self.plan, self.control)
+                )
+                if expired_login is not None:
+                    logging.error('%s', describe_error(expired_login))
+                    self.login_expired.emit()
                 self.download_finished.emit(
                     [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
                 )
                 if not self._was_left:
-                    self._send_news(failed_tasks)
+                    self._send_news(failed_tasks, expired_login)
         except RunLockedError as e:
             self.folder_is_busy.emit(e)
         except OutdatedPlanError:
@@ -453,11 +260,14 @@ class DownloadWorker(AsyncWorker):
         else:
             self.notify_finished.emit()
 
-    def _send_news(self, failed_tasks: list) -> None:
+    def _send_news(self, failed_tasks: list, expired_login: ExpiredLoginError | None) -> None:
         from moodle_dl.notifications import get_all_notify_services
 
         try:
-            send_news(get_all_notify_services(self.config), self.plan.database, failed_tasks)
+            services = get_all_notify_services(self.config)
+            send_news(services, self.plan.database, failed_tasks)
+            if expired_login is not None:
+                report_failed_run(services, expired_login)
         except Exception as e:
             # The page has shown the result of the download already.
             logging.error('The notifications could not be sent: %s', describe_error_with_type(e))

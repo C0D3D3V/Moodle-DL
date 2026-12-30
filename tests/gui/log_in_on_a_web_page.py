@@ -13,7 +13,7 @@ import os
 import signal
 import sys
 
-from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER, accept_http
+from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER, choose_way
 
 os.environ.update(ENVIRONMENT_OF_THE_BROWSER)
 
@@ -22,6 +22,7 @@ import logging  # noqa: E402
 from PySide6.QtCore import QStandardPaths, QTimer, QUrl  # noqa: E402
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
+from moodle_dl.core.login_ways import LoginWay  # noqa: E402
 from moodle_dl.gui import browser_check, web_login_view  # noqa: E402
 from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
 from tests.conftest import make_opts  # noqa: E402
@@ -53,9 +54,8 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
     page = LoginPage(ConfigHelper(opts), opts)
     page.resize(800, 600)
     page.show()
-    page.url_input.setText(address)
-    accept_http(page)
-    page.login_methods['sso'].radio.click()
+    page.address_step.url_input.setText(address)
+    page.address_step._address_with_accepted_http = address
 
     # What the browser said, in its order, and the last message that the user saw
     events = []
@@ -167,7 +167,14 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
     page.login_successful.connect(lambda: end('logged in', 0))
     page.login_failed.connect(lambda text: end(f'failed: {text}', 4))
     QTimer.singleShot(LIMIT_SECONDS * 1000, lambda: end('no end', 5))
-    page.sso_open_btn.click()
+    show_ways = page._show_ways
+
+    def show_ways_and_open_the_login_page(*found) -> None:
+        show_ways(*found)
+        choose_way(page, LoginWay.LOGIN_PAGE)
+
+    page._show_ways = show_ways_and_open_the_login_page
+    page.address_step.continue_btn.click()
     return app.exec()
 
 

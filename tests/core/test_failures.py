@@ -20,6 +20,7 @@ from moodle_dl.downloader.errors import (
 )
 from moodle_dl.failures import (
     DownloadFailureKind,
+    ExpiredLoginError,
     LoginFailureKind,
     RunFailureKind,
     classify_failed_download,
@@ -99,6 +100,7 @@ def not_connected() -> aiohttp.ClientConnectorError:
         (file_in_use(), 'FILE_IN_USE', ''),
         (MoodleErrorAnswer('a page'), 'WEB_PAGE', ''),
         (MoodleErrorAnswer('x', 'invalidtoken'), 'LOGIN', 'invalidtoken'),
+        (MoodleErrorAnswer('x', 'accessexception'), 'REFUSED', 'accessexception'),
         (MoodleErrorAnswer('x', 'sitepolicynotagreed'), 'BROWSER', 'sitepolicynotagreed'),
         (MoodleErrorAnswer('x', 'sitemaintenance', 503), 'MAINTENANCE', 'sitemaintenance'),
         (MoodleErrorAnswer('x', 'nopermissions'), 'REFUSED', 'nopermissions'),
@@ -137,7 +139,9 @@ def test_the_text_of_an_error_is_only_kept_if_its_kind_says_nothing(error, text)
 @pytest.mark.parametrize(
     ('error', 'kind'),
     [
+        (ExpiredLoginError(), 'LOGIN'),
         (RequestRejectedError('x', 'invalidtoken'), 'LOGIN'),
+        (RequestRejectedError('x', 'accessexception'), 'APP_ACCESS'),
         (RequestRejectedError('x', 'passwordisexpired'), 'BROWSER'),
         (RequestRejectedError('x', 'upgraderunning'), 'MAINTENANCE'),
         (RequestRejectedError('x', ['a', 'list']), 'UNEXPECTED'),
@@ -165,7 +169,12 @@ def test_kind_of_a_failed_run(error, kind):
     ('error', 'kind'),
     [
         (RequestRejectedError('any text', 'invalidlogin'), LoginFailureKind.WRONG_PASSWORD),
-        (RequestRejectedError('any text', 'enablewsdescription'), LoginFailureKind.OTHER),
+        (RequestRejectedError('any text', 'usernotconfirmed'), LoginFailureKind.NOT_CONFIRMED),
+        (RequestRejectedError('any text', 'passwordisexpired'), LoginFailureKind.PASSWORD_TO_CHANGE),
+        (RequestRejectedError('any text', 'cannotcreatetoken'), LoginFailureKind.ACCOUNT_REFUSED),
+        (RequestRejectedError('any text', 'enablewsdescription'), LoginFailureKind.APP_ACCESS),
+        (RequestRejectedError('any text', 'sitemaintenance'), LoginFailureKind.MOODLE_PROBLEM),
+        (RequestRejectedError('any text', ['x']), LoginFailureKind.OTHER),
         (BadStatusError(403, 'http://moodle.invalid'), LoginFailureKind.APP_ACCESS),
         (NoWebServiceError(), LoginFailureKind.APP_ACCESS),
         (BadStatusError(429, 'http://moodle.invalid'), LoginFailureKind.MOODLE_PROBLEM),
@@ -173,7 +182,7 @@ def test_kind_of_a_failed_run(error, kind):
         (BadStatusError(503, 'http://moodle.invalid'), LoginFailureKind.MOODLE_PROBLEM),
         (ConnectionError('any text'), LoginFailureKind.CONNECTION),
         (RuntimeError('any text'), LoginFailureKind.OTHER),
-        (PermissionError(errno.EACCES, 'any text'), LoginFailureKind.OTHER),
+        (PermissionError(errno.EACCES, 'any text'), LoginFailureKind.NOT_SAVED),
     ],
 )
 def test_kind_of_a_failed_login(error, kind):

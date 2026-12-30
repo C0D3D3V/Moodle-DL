@@ -1,18 +1,21 @@
 """
-Each way to log in ends with save_login(). A way with a browser in between is in web_login.py, and nothing is saved
-before its last step. After an error the old login is still complete.
+Each way to log in ends with save_checked_login(). A way with a browser in between is in web_login.py, and nothing is
+saved before its last step. After an error the old login is still complete.
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.core.moved_folder import find_misc_files_folder
+from moodle_dl.core.public_settings import LONGEST_NAME, plain_text
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
-from moodle_dl.failures import RunFailureKind, classify_failed_run, is_fault_of_one_function
+from moodle_dl.failures import RefusedTokenError, is_fault_of_one_function
 from moodle_dl.moodle.cookie_file import remove_cookies_of
 from moodle_dl.moodle.core_handler import CoreHandler
+from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
 from moodle_dl.moodle.hosts import is_same_account, is_same_moodle
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import (
@@ -23,10 +26,7 @@ from moodle_dl.moodle.request_helper import (
 )
 from moodle_dl.types import MoodleURL
 
-
-class RefusedTokenError(ValueError):
-    def __init__(self) -> None:
-        super().__init__('Moodle does not accept this token. It may have expired. Log in another way to get a new one.')
+TOKEN = re.compile('[A-Za-z0-9]{32}')
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,8 @@ class CheckedLogin:
     version_of_the_moodle: int
     # False if the Moodle could not tell it, and the user id is the one of the config
     is_account_confirmed: bool
+    # One line, empty if the Moodle does not tell it
+    full_name: str = ''
 
 
 class OldCookiesError(Exception):
@@ -54,21 +56,26 @@ class OldCookiesError(Exception):
         self.details = describe_error(error)
 
 
-def log_in_with_password(session: Session, site: MoodleURL, username: str, password: str) -> None:
-    "Raises the errors of the request, see classify_failed_login(). Moodle answers an empty name like a wrong one."
+def check_password(session: Session, site: MoodleURL, username: str, password: str) -> CheckedLogin:
+    """
+    Saves nothing. Moodle answers an empty name like a wrong one. Raises the errors of the request, see
+    classify_failed_login().
+    """
     _check_site(site)
     _check_text('username', username)
     _check_text('password', password)
     token, private_token = MoodleService(session.config, session.opts).obtain_login_token(username, password, site)
-    save_login(session, site, token, private_token)
+    return check_token(session, site, token, private_token)
 
 
-def save_login(session: Session, site: MoodleURL, token: str, private_token: str | None = None) -> None:
+def is_complete_token(token: str) -> bool:
+    return TOKEN.fullmatch(token) is not None
+
+
+def check_token(session: Session, site: MoodleURL, token: str, private_token: str | None = None) -> CheckedLogin:
     """
-    Asks the Moodle first whose token it is, and then saves everything in one write. Without a private token the saved
-    one stays only if it belongs to the same token: Moodle does not send it again to a browser that is logged in.
-    @raise RefusedTokenError: Nothing is saved.
-    @raise OldCookiesError: Nothing is saved, and save_checked_login() can try it again.
+    Asks the Moodle whose token it is, and saves nothing.
+    @raise RefusedTokenError: The Moodle does not know it.
     """
     _check_site(site)
     if not isinstance(token, str) or not token:
@@ -76,12 +83,26 @@ def save_login(session: Session, site: MoodleURL, token: str, private_token: str
     if private_token is not None:
         _check_text('private_token', private_token)
     register_secret(token)
-    save_checked_login(session, _check_login(session, site, token, private_token))
+    return _check_login(session, site, token, private_token)
+
+
+def is_of_another_account(session: Session, login: CheckedLogin) -> bool:
+    "False if the config does not know whose the login before was."
+    saved_user_id = session.config.get_property_or('userid')
+    try:
+        saved_site = session.config.get_moodle_URL()
+    except ValueError:
+        return False
+    if saved_user_id is None:
+        return False
+    return not is_same_account(saved_site, saved_user_id, login.site, login.user_id)
 
 
 def save_checked_login(session: Session, login: CheckedLogin) -> None:
     """
-    If the account is another one than before, its cookies are removed first, so that no file is loaded with it.
+    If the account is another one than before, its cookies are removed first, so that no file is loaded with it. Without
+    a private token the saved one stays only if it belongs to the same token: Moodle does not send it again to a browser
+    that is logged in.
     @raise OldCookiesError: Nothing is saved.
     """
     moodles_to_leave = _find_moodles_of_another_account(session, login)
@@ -132,10 +153,18 @@ def _check_login(session: Session, site: MoodleURL, token: str, private_token: s
     client = RequestHelper(session.config, session.opts, site, token)
     client.keeps_encryption = True
     try:
-        user_id, version = CoreHandler(client).fetch_userid_and_version()
-        return CheckedLogin(site, token, private_token, user_id, version, is_account_confirmed=True)
+        account = CoreHandler(client).fetch_account()
+        return CheckedLogin(
+            site,
+            token,
+            private_token,
+            account.user_id,
+            account.version_of_the_moodle,
+            is_account_confirmed=True,
+            full_name=plain_text(account.full_name, LONGEST_NAME),
+        )
     except (RequestRejectedError, NoWebServiceError, BadStatusError) as error:
-        if classify_failed_run(error) is RunFailureKind.LOGIN:
+        if isinstance(error, RequestRejectedError) and error.error_code in (UNKNOWN_TOKEN, REFUSED_ACCESS):
             raise RefusedTokenError from None
         user_id, version = _get_account_of(session, site)
         if user_id is None or not is_fault_of_one_function(error):

@@ -63,6 +63,12 @@ dev = [
     "import-linter>=2.0",
     "pytest-xdist>=3.6.0",
     "babel>=2.16.0",
+    "pyyaml>=6.0.2",
+]
+# Builds and tries the packages for Windows, macOS and Linux (docs/development.md section 9).
+packaging = [
+    "pyinstaller>=6.22.3",
+    "werkzeug>=3.1.0",
 ]
 
 [tool.hatch.version]

@@ -466,10 +466,6 @@ QToolButton[kind="info"]:hover { background: $soft; }
 QToolButton[kind="info"]:focus { border-color: $focus; }
 QFrame[kind="explanation"] { background: $info_background; border: 1px solid $edge; border-left: 3px solid $info; }
 
-QFrame[kind="choice"] { background: $surface; border: 1px solid $control; border-radius: 8px; margin: 1px; }
-QFrame[kind="chosen"] { background: $soft; border: 2px solid $accent; border-radius: 8px; }
-QFrame[kind="choice"] QRadioButton, QFrame[kind="chosen"] QRadioButton { font-weight: bold; }
-
 QFrame#welcome { background: $welcome; border-right: 1px solid $edge; }
 QFrame#welcome QLabel { color: $on_welcome; }
 

@@ -1,6 +1,6 @@
 # User guide
 
-Start with the [README](../../README.md) for the installation. Then choose your way:
+Start with [Install Moodle-DL](install.md): the file for Windows, Mac or Linux, its updates and its removal, pip and Docker. Then choose your way:
 
 - **With windows and buttons:** [Moodle-DL with the graphical interface](gui.md), a guide with pictures from the first login on.
 - **On the command line:** `moodle-dl --init` asks for everything it needs, see
@@ -18,7 +18,7 @@ The pages below explain single topics and the options in `config.json`. They app
 
 ## Login
 
-- [Log in on the page of your university (SSO) on the command line](token-from-moodle-app.md)
+- [Log in: every way in the window and on the command line, and what to do if it does not work](login.md)
 
 ## External content
 

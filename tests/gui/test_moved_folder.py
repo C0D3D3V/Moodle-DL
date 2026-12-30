@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
+from moodle_dl.core.login import check_password, save_checked_login  # noqa: E402
 from moodle_dl.core.moved_folder import MoveKind, find_move  # noqa: E402
 from moodle_dl.core.run_lock import run_lock  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
@@ -153,6 +154,23 @@ def test_move_is_still_said_after_a_scan_that_failed(archive, tmp_path, open_win
     wait_for_the_scan(qtbot, page)
 
     assert page.panel.details.text().endswith(FOLLOWED)
+
+
+def test_move_is_still_said_after_a_login_that_had_expired(archive, tmp_path, open_window, qtbot, fake_moodle):
+    new = archive.rename(tmp_path / 'new')
+    fake_moodle.expire_login()
+    window = open_window(new)
+    page = window.download_page
+    qtbot.waitUntil(lambda: page.expired_login_message.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
+
+    session = open_session(new)
+    save_checked_login(session, check_password(session, session.config.get_moodle_URL(), 'student', 'correct horse'))
+    window.login_page.is_login_again = True
+    window._on_login_success()
+    wait_for_the_scan(qtbot, page)
+
+    assert page.panel.details.text().endswith(FOLLOWED)
+    assert saved_paths(new) == files_in(new)
 
 
 def test_copy_is_not_scanned_before_the_answer(archive, tmp_path, open_window, qtbot, answers):

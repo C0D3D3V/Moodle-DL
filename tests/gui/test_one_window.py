@@ -271,7 +271,11 @@ def double_click(tmp_path, monkeypatch):
 
     start.events = events
     start.profile = profile
-    return start
+    yield start
+    errors = profile / 'errors.txt'
+    if errors.exists():
+        # pytest shows it if the test fails.
+        print(f'Events: {events()}\nOutput of the programs:\n{errors.read_text(encoding="utf-8")}')
 
 
 def test_the_garbage_collector_does_not_delete_the_open_window(tmp_path):

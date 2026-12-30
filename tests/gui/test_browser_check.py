@@ -10,10 +10,11 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from moodle_dl.gui import browser_check, workers  # noqa: E402
+from moodle_dl.core.login_ways import LoginWay  # noqa: E402
+from moodle_dl.gui import browser_check, login_workers  # noqa: E402
 from moodle_dl.gui.browser_check import BrowserFault, find_browser_fault  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
-from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER, WAIT_MS, accept_http  # noqa: E402
+from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER, WAIT_MS, choose_way, open_ways  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -136,15 +137,13 @@ def test_the_reason_why_the_browser_can_not_be_loaded_stands_in_the_log(monkeypa
 
 
 def test_closing_the_window_ends_a_check_that_hangs(window, qtbot, fake_moodle, monkeypatch, use_program):
-    monkeypatch.setattr(workers, 'find_browser_fault', find_browser_fault)
+    monkeypatch.setattr(login_workers, 'find_browser_fault', find_browser_fault)
     monkeypatch.setattr(browser_check, 'LIMIT_SECONDS', 600)
     processes = use_program('import time; time.sleep(600)')
     main_window = window()
     page = main_window.login_page
-    page.url_input.setText(fake_moodle.base_url)
-    accept_http(page)
-    page.login_methods['sso'].radio.click()
-    page.sso_open_btn.click()
+    open_ways(page, qtbot, fake_moodle.base_url)
+    choose_way(page, LoginWay.LOGIN_PAGE)
     qtbot.waitUntil(lambda: bool(processes), timeout=WAIT_MS)
 
     main_window.close()
@@ -168,6 +167,33 @@ def test_a_check_whose_window_hangs_ends_without_moodle_dl():
         env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
         capture_output=True,
         timeout=2 * WAIT_MS / 1000,
+        check=False,
+    )
+
+    assert ended.returncode == 1
+
+
+def test_the_check_opens_the_login_page_of_a_moodle(https_moodle):
+    https_moodle.web_login.type_of_login = 3
+
+    ended = subprocess.run(
+        [*browser_check._check_command(), https_moodle.base_url],
+        env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
+        capture_output=True,
+        timeout=browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF + WAIT_MS / 1000,
+        check=False,
+    )
+
+    assert ended.returncode == 0, ended.stderr
+    assert 'GET /login/index.php' in https_moodle.requests
+
+
+def test_the_check_fails_if_no_moodle_answers():
+    ended = subprocess.run(
+        [*browser_check._check_command(), 'https://127.0.0.1:1/'],
+        env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
+        capture_output=True,
+        timeout=browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF + WAIT_MS / 1000,
         check=False,
     )
 

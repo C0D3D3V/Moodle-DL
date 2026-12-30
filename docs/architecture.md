@@ -67,8 +67,8 @@ moodle_dl/
                               chat_formatter.py and mail_formatter.py write it, remote_service.py keeps it
                               short, and patient_request.py waits for a chat that is too busy
   core/                   L3  what the front ends call: Session (session.py), which Moodle is behind an address (site_check.py,
-                              and public_settings.py reads what it offers), each way to log in and the logout (login.py,
-                              and web_login.py for a login in a browser), courses and sections (courses.py), a sync
+                              and public_settings.py reads what it offers, login_ways.py names the ways to offer), each way to
+                              log in and the logout (login.py, and web_login.py for a login in a browser), courses and sections (courses.py), a sync
                               (sync.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
                               skipping files of a scan (skipping.py), missing files and outdated copies (archive.py), the
                               errors of Moodle that a front end tells apart (errors.py), and what a folder is that the
@@ -141,7 +141,15 @@ and after that `gui/start_error.py` shows it.
    as soon as one remote channel worked, so that a broken channel never makes the others repeat a message. A retry per channel needs the state
    per channel in the database.
 
-The GUI calls the same three functions, because the user chooses the files between scan and download. Each worker in
+**A login that expires** ends a run with an `ExpiredLoginError`, before or in the middle of it. Moodle answers an expired token once
+with `accessexception` and then with `invalidtoken`, but `accessexception` also stands for a closed function or for apps that are switched
+off. So `MoodleService.check_that_login_is_valid()` asks once more, and only `invalidtoken` counts as expired. A scan asks also if a module
+took such a refusal for a missing right, because its files would count as deleted otherwise. After a download, `find_expired_login()`
+separates the files that failed because of it, and the news about the others are still sent. In a terminal, `main.py` offers a new
+login once and runs again. The question ends after two minutes without a key, because a console can be one that nobody sees and the run holds
+the lock. The pages Download and Courses offer the login with a button. Without a terminal, nobody is asked.
+
+The GUI calls the same functions, because the user chooses the files between scan and download. Each worker in
 `gui/workers.py` (`FetchWorker` for the scan, `DownloadWorker` for the download and the news) is a `QThread` with its own
 event loop that hands the results to the page as signals.
 
@@ -311,10 +319,14 @@ window or a pasted link in the GUI, a pasted link in the CLI, URLs in MCP, a web
 mode). Ticket T-025.
 
 How it works today: `check_site()` finds the Moodle and what it offers, with at most 6 requests and nothing secret. It
-raises a `SiteCheckError` for the two decisions of the user, a Moodle without encryption and one with another address, so
-a front end can not forget to ask. Every way to log in ends in `save_login()`, which asks the Moodle whose token it is and
-then saves address, token, user and version in one write. A run asks for user and version again, and the saved ones only
-help if exactly this function of the Moodle fails.
+raises a `SiteCheckError` for the two decisions of the user, a Moodle without encryption and one with another address,
+so a front end can not forget to ask. `find_moodle()` is for a front end that shows the found Moodle first: it follows
+the other address and says that it did. A consent to a connection without encryption counts only for an address where
+https leads to no Moodle. `find_login_ways()` (`core/login_ways.py`) says which ways to offer, in which order. A way to
+log in first checks and saves nothing (`check_password()`, `check_token()`, `check_web_answer()`), which asks the Moodle
+whose token it is. Then the front end asks the user if `is_of_another_account()`, and `save_checked_login()` saves
+address, token, user and version in one write. A run asks for user and version again, and the saved ones only help if
+exactly this function of the Moodle fails.
 
 A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle
 (`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. At the same name with or without `www.` only the cookies that

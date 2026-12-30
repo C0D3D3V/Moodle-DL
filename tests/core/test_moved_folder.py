@@ -6,6 +6,7 @@ import os
 import shutil
 import sqlite3
 import sys
+from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 
 import pytest
@@ -15,7 +16,7 @@ from moodle_dl.cli import moved_folder as cli_moved_folder
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.archive import delete_old_files, forget_files, load_missing_files, load_old_files
 from moodle_dl.core.folder_choice import FolderKind, choose_folder
-from moodle_dl.core.login import log_out
+from moodle_dl.core.login import check_password, log_out, save_checked_login
 from moodle_dl.core.moved_folder import MoveKind, _address_of, find_move, follow
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
@@ -637,17 +638,25 @@ def test_downloads_in_a_folder_inside_are_followed_again_and_again(archive, tmp_
     assert find_move(open_session(copy)).kind is MoveKind.TWO_PLACES
 
 
-def test_logout_in_a_copy_leaves_the_cookies_of_the_first_folder(archive, tmp_path):
-    change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+def log_in_with_another_account(session: Session) -> bool:
+    account = check_password(session, session.config.get_moodle_URL(), 'student', 'correct horse')
+    save_checked_login(session, replace(account, user_id=account.user_id + 1))
+    return True
+
+
+@pytest.mark.parametrize('change_login', [log_out, log_in_with_another_account])
+def test_login_of_a_copy_leaves_the_first_folder_alone(archive, tmp_path, change_login):
+    change_config(archive, download_path=str(archive), misc_files_path=str(archive), userid=7, token='old')
     domain = json.loads((archive / 'config.json').read_text(encoding='utf-8'))['moodle_domain'].split(':')[0]
     line = f'{domain}\tFALSE\t/\tFALSE\t4102444800\tMoodleSession\tabc\n'
     (archive / 'Cookies.txt').write_text(f'# Netscape HTTP Cookie File\n{line}', encoding='utf-8')
     copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
     before = content_of(archive)
 
-    assert log_out(open_session(copy))
+    assert change_login(open_session(copy))
 
     assert content_of(archive) == before
+    assert open_session(copy).config.get_property_or('token') != 'old'
     cookies = copy / 'Cookies.txt'
     assert not cookies.exists() or 'MoodleSession' not in cookies.read_text(encoding='utf-8')
 

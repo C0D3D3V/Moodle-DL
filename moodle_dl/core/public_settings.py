@@ -16,7 +16,7 @@ LAUNCH_PAGE = 'admin/tool/mobile/launch.php'
 _LAUNCH_PAGE_OF_A_SITE = re.compile(r'[\w.-]+(/[\w.-]+)*/tool/mobile/launch\.php')
 _PROVIDERS_ARE_OFF = 'NoDelegate_IdentityProviders'
 _PROVIDER_IS_OFF = 'NoDelegate_IdentityProvider_'
-_LONGEST_NAME = 80
+LONGEST_NAME = 80
 _LONGEST_MAINTENANCE_TEXT = 200
 
 
@@ -50,12 +50,12 @@ def is_under_maintenance(config: dict[str, Any]) -> bool:
 
 
 def read_maintenance_text(config: dict[str, Any]) -> str:
-    return _plain_text(config.get('maintenancemessage'), _LONGEST_MAINTENANCE_TEXT)
+    return plain_text(config.get('maintenancemessage'), _LONGEST_MAINTENANCE_TEXT)
 
 
 def read_site_name(config: dict[str, Any]) -> str:
     "Empty if it has nothing that can be shown"
-    return _plain_text(config.get('sitename'), _LONGEST_NAME)
+    return plain_text(config.get('sitename'), LONGEST_NAME)
 
 
 def read_forgotten_password_url(config: dict[str, Any]) -> str:
@@ -82,7 +82,7 @@ def read_providers(config: dict[str, Any], wwwroot: str) -> tuple[tuple[Identity
             continue
         oauth_id = _read_oauth_id(address)
         is_disabled = _PROVIDERS_ARE_OFF in disabled_features or _PROVIDER_IS_OFF + oauth_id in disabled_features
-        name = _plain_text(entry.get('name'), _LONGEST_NAME)
+        name = plain_text(entry.get('name'), LONGEST_NAME)
         if re.fullmatch('[0-9]{1,18}', oauth_id) and name and not is_disabled:
             providers.append(IdentityProvider(name, int(oauth_id)))
     return tuple(providers), has_others
@@ -108,7 +108,7 @@ def find_launch_page(launch_address: Any, wwwroot: str) -> str:
     return LAUNCH_PAGE
 
 
-def _plain_text(value: Any, longest: int) -> str:
+def plain_text(value: Any, longest: int) -> str:
     "One line. Signs that nobody sees are left out, because some of them turn the text around them."
     if not isinstance(value, str):
         return ''

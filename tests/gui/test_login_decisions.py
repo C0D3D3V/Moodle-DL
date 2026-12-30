@@ -1,4 +1,4 @@
-"""What the login page asks about the address before anything secret is sent, and a logout that fails."""
+"""What the login page asks before anything secret is sent or saved, and a logout that fails."""
 
 import json
 import logging
@@ -8,17 +8,24 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QDialog  # noqa: E402
+from PySide6.QtWidgets import QDialog, QPlainTextEdit  # noqa: E402
 
-from moodle_dl.config import ConfigHelper  # noqa: E402
-from moodle_dl.gui.pages import login_in_built_in_browser  # noqa: E402
-from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
-from tests.conftest import make_opts, write_config  # noqa: E402
+from moodle_dl.core.login_ways import LoginWay  # noqa: E402
+from tests.conftest import write_config  # noqa: E402
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN  # noqa: E402
 from tests.fake_web_login import PUBLIC_CONFIG  # noqa: E402
-from tests.gui.fake_browser import FakeWebLoginView  # noqa: E402
-from tests.gui.helpers import WAIT_MS, accept_http, answer_for, let_qt_finish, pieces_in, shot  # noqa: E402
-from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
+from tests.gui.helpers import (  # noqa: E402
+    WAIT_MS,
+    answer_for,
+    choose_way,
+    enter_password,
+    let_qt_finish,
+    open_built_in_browser,
+    open_ways,
+    pieces_in,
+    shot,
+    wait_for_the_login,
+)
 
 pytestmark = pytest.mark.gui
 
@@ -28,192 +35,163 @@ ONLY_HTTP = (
     ' Nothing has been sent yet.'
 )
 OTHER_ADDRESS = (
-    'This Moodle has another address than the one you entered: {}. Go on only if you know it.'
-    ' Nothing has been sent yet.'
+    'This Moodle has another address than the one you entered: {}. The connection there is not encrypted.'
+    ' Go on only if you know this address.'
 )
 ASK_FOR_THE_SETTINGS = f'GET {PUBLIC_CONFIG}'
 ASK_FOR_A_TOKEN = 'POST /login/token.php'
 ASK_FOR_THE_ACCOUNT = 'POST /webservice/rest/server.php'
 
 
-@pytest.fixture
-def page(qtbot, workdir, fake_moodle, monkeypatch):
-    monkeypatch.setattr(login_in_built_in_browser, 'WebLoginView', FakeWebLoginView)
-    opts = make_opts(workdir)
-    new_page = LoginPage(ConfigHelper(opts), opts)
-    qtbot.addWidget(new_page)
-    new_page.resize(800, 600)
-    new_page.show()
-    new_page.url_input.setText(fake_moodle.base_url)
-    new_page.username_input.setText('student')
-    new_page.password_input.setText(PASSWORD)
-    new_page.token_input.setText(TOKEN)
-    return new_page
+def enter_token(page, _qtbot) -> None:
+    choose_way(page, LoginWay.TOKEN)
+    page.token_login.token_input.setText(TOKEN)
+    page.token_login.login_btn.click()
 
 
-def is_browser_open(page) -> bool:
-    return page.built_in_browser.web_view is not None
+def enter_answer(page, qtbot) -> None:
+    view = open_built_in_browser(page, qtbot)
+    view.answer_received.emit(answer_for(view.web_login))
 
 
-# The card of the way, its button, the requests after the decision and the sign of its end
-WAYS = {
-    'password': ('normal', 'login_btn', [ASK_FOR_A_TOKEN, ASK_FOR_THE_ACCOUNT], lambda page: page.config.is_present()),
-    'token': ('token', 'token_login_btn', [ASK_FOR_THE_ACCOUNT], lambda page: page.config.is_present()),
-    'login page': ('sso', 'sso_open_btn', [], is_browser_open),
-    'normal browser': ('sso', 'normal_browser_btn', [], lambda page: page.normal_browser is not None),
+# How to log in, and what is sent then
+LOGINS = {
+    'password': (lambda page, _: enter_password(page, 'student', PASSWORD), [ASK_FOR_A_TOKEN, ASK_FOR_THE_ACCOUNT]),
+    'token': (enter_token, [ASK_FOR_THE_ACCOUNT]),
+    'login page': (enter_answer, [ASK_FOR_THE_ACCOUNT]),
 }
 
 
-def press(page, way: str) -> None:
-    card, pressed, _, _ = WAYS[way]
-    page.login_methods[card].radio.click()
-    getattr(page, pressed).click()
-
-
 def wait_for_question(page, qtbot) -> None:
-    qtbot.waitUntil(lambda: page._answers.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
+    qtbot.waitUntil(
+        lambda: page.address_step.accept_http_btn.isVisible() and not page._workers.is_running, timeout=WAIT_MS
+    )
 
 
 def names_of(requests: list[str]) -> list[str]:
     return [request.partition('?')[0] for request in requests]
 
 
-@pytest.mark.parametrize('way', WAYS)
-def test_only_the_button_goes_on_without_encryption(page, qtbot, fake_moodle, way):
-    press(page, way)
-    wait_for_question(page, qtbot)
-    question = page.address_status.text(), page.address_status.level
-    focused = page.window().focusWidget()
+def go_on_without_encryption(page, qtbot) -> None:
+    page.address_step.accept_http_btn.click()
+    qtbot.waitUntil(lambda: page.ways_step is not None and not page._workers.is_running, timeout=WAIT_MS)
 
-    # Pressing the same button or Enter again only asks again.
-    qtbot.keyClick(page.url_input, Qt.Key.Key_Return)
-    wait_for_question(page, qtbot)
-    getattr(page, WAYS[way][1]).click()
-    wait_for_question(page, qtbot)
+
+@pytest.mark.parametrize(('log_in', 'sent'), LOGINS.values(), ids=LOGINS)
+def test_only_the_button_goes_on_without_encryption(login_page, qtbot, fake_moodle, log_in, sent):
+    step = login_page.address_step
+    step.url_input.setText(fake_moodle.base_url)
+    step.continue_btn.click()
+    wait_for_question(login_page, qtbot)
+    question = step.message.text(), step.message.level
+    focused = login_page.window().focusWidget()
+
+    # Enter or the same button again only ask again.
+    qtbot.keyClick(step.url_input, Qt.Key.Key_Return)
+    wait_for_question(login_page, qtbot)
+    step.continue_btn.click()
+    wait_for_question(login_page, qtbot)
     before = names_of(fake_moodle.requests)
+    go_on_without_encryption(login_page, qtbot)
+    check = names_of(fake_moodle.requests)[len(before) :]
     fake_moodle.requests.clear()
-    page.accept_http_btn.click()
-    qtbot.waitUntil(lambda: WAYS[way][3](page) and not page._workers.is_running, timeout=WAIT_MS)
+    with qtbot.waitSignal(login_page.login_successful, timeout=WAIT_MS):
+        log_in(login_page, qtbot)
 
     assert question == (ONLY_HTTP, 'warning')
-    assert focused is page.url_input
+    assert focused is step.url_input
     assert before == [ASK_FOR_THE_SETTINGS] * 3
-    assert names_of(fake_moodle.requests) == [ASK_FOR_THE_SETTINGS, *WAYS[way][2]]
-    assert page._answers.isHidden()
+    # Once more without the consent, and then with it
+    assert check == [ASK_FOR_THE_SETTINGS] * 2
+    assert names_of(fake_moodle.requests) == sent
 
 
-@pytest.mark.parametrize('way', WAYS)
-def test_another_address_is_used_only_after_its_button(page, qtbot, fake_moodle, way):
+def test_another_address_without_encryption_is_seen_before_anything_secret_is_sent(login_page, qtbot, fake_moodle):
     typed = fake_moodle.base_url.replace('127.0.0.1', 'localhost')
-    page.url_input.setText(typed)
-    press(page, way)
-    wait_for_question(page, qtbot)
-    question, address = page.address_status.text(), page.url_input.text()
-    could_accept_http = page.accept_http_btn.isVisible()
-    page.use_address_btn.click()
-    real_address = page.url_input.text()
-    wait_for_question(page, qtbot)
-    second_question = page.address_status.text()
-    before = names_of(fake_moodle.requests)
+    step = login_page.address_step
+    step.url_input.setText(typed)
 
-    page.accept_http_btn.click()
-    qtbot.waitUntil(lambda: WAYS[way][3](page) and not page._workers.is_running, timeout=WAIT_MS)
+    step.continue_btn.click()
+    wait_for_question(login_page, qtbot)
+    question = step.message.text()
+    go_on_without_encryption(login_page, qtbot)
+    warning = login_page.ways_step.address_warning.text()
+    login_page.ways_step.other_address_btn.click()
+    typed_again = step.url_input.selectedText()
+    step.continue_btn.click()
+    wait_for_question(login_page, qtbot)
 
-    assert (question, address, could_accept_http) == (OTHER_ADDRESS.format(fake_moodle.domain), typed, False)
-    assert (second_question, real_address) == (ONLY_HTTP, fake_moodle.base_url)
-    assert set(before) == {ASK_FOR_THE_SETTINGS}
-
-
-@pytest.mark.parametrize('change', ['address', 'way'])
-def test_a_change_takes_the_question_away(page, qtbot, change):
-    press(page, 'password')
-    wait_for_question(page, qtbot)
-
-    if change == 'address':
-        page.url_input.setText('moodle.invalid')
-    else:
-        page.login_methods['token'].radio.click()
-
-    assert page._answers.isHidden()
-    assert page.address_status.isHidden()
+    assert question == step.message.text() == ONLY_HTTP
+    assert warning == OTHER_ADDRESS.format(fake_moodle.domain)
+    assert typed_again == typed
+    assert set(names_of(fake_moodle.requests)) == {ASK_FOR_THE_SETTINGS}
 
 
-def test_the_consent_counts_only_for_its_address(page, qtbot, fake_moodle):
-    page.password_input.setText('wrong')
-    press(page, 'password')
-    wait_for_question(page, qtbot)
-    page.accept_http_btn.click()
-    qtbot.waitUntil(lambda: page.normal_status.level == 'error', timeout=WAIT_MS)
-    # A wrong password needs no second question.
-    page.login_btn.click()
-    assert not page.login_btn.isEnabled()
-    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
-    was_asked_again = page._answers.isVisible()
+def test_a_change_of_the_address_takes_the_question_away(login_page, qtbot, fake_moodle):
+    step = login_page.address_step
+    step.url_input.setText(fake_moodle.base_url)
+    step.continue_btn.click()
+    wait_for_question(login_page, qtbot)
 
-    page.url_input.setText(fake_moodle.base_url + 'my/')
-    page.login_btn.click()
-    wait_for_question(page, qtbot)
+    step.url_input.setText('moodle.invalid')
 
-    assert not was_asked_again
-    assert fake_moodle.requests.count(ASK_FOR_A_TOKEN) == 2
+    assert step.accept_http_btn.isHidden()
+    assert step.message.isHidden()
 
 
-def test_after_a_logout_the_page_asks_again(page, qtbot, fake_moodle):
-    press(page, 'password')
-    wait_for_question(page, qtbot)
-    with qtbot.waitSignal(page.login_successful, timeout=WAIT_MS):
-        page.accept_http_btn.click()
-    page.show_logged_out()
-    page.password_input.setText(PASSWORD)
+def test_the_consent_counts_only_for_its_address(login_page, qtbot, fake_moodle):
+    step = login_page.address_step
+    step.url_input.setText(fake_moodle.base_url)
+    step.continue_btn.click()
+    wait_for_question(login_page, qtbot)
+    go_on_without_encryption(login_page, qtbot)
+    for _ in range(2):
+        # A wrong password needs no second question.
+        enter_password(login_page, 'student', 'wrong')
+        wait_for_the_login(login_page, qtbot)
+    login_page.ways_step.other_address_btn.click()
+
+    step.url_input.setText(fake_moodle.base_url + 'my/')
+    step.continue_btn.click()
+    wait_for_question(login_page, qtbot)
+
+    assert names_of(fake_moodle.requests).count(ASK_FOR_A_TOKEN) == 2
+
+
+def test_after_a_logout_the_page_asks_again(login_page, qtbot, fake_moodle):
+    open_ways(login_page, qtbot, fake_moodle.base_url)
+    with qtbot.waitSignal(login_page.login_successful, timeout=WAIT_MS):
+        enter_password(login_page, 'student', PASSWORD)
     fake_moodle.requests.clear()
 
-    page.login_btn.click()
-    wait_for_question(page, qtbot)
+    login_page.show_logged_out()
+    sent_by_itself = list(fake_moodle.requests)
+    login_page.address_step.continue_btn.click()
+    wait_for_question(login_page, qtbot)
 
+    assert sent_by_itself == []
     assert names_of(fake_moodle.requests) == [ASK_FOR_THE_SETTINGS]
-
-
-@pytest.mark.parametrize('way', WAYS)
-def test_the_address_can_not_be_changed_during_the_check(page, qtbot, way):
-    press(page, way)
-    could_change = not page.url_input.isReadOnly()
-    wait_for_question(page, qtbot)
-
-    assert not could_change
-    assert not page.url_input.isReadOnly()
 
 
 # --- Cookies of another account that can not be deleted ---
 
 
-def enter_answer(page, qtbot) -> None:
-    press(page, 'login page')
-    qtbot.waitUntil(lambda: is_browser_open(page), timeout=WAIT_MS)
-    page.built_in_browser.web_view.answer_received.emit(answer_for(page.built_in_browser.web_view.web_login))
-
-
-LOGINS = {
-    'password': lambda page, _qtbot: press(page, 'password'),
-    'token': lambda page, _qtbot: press(page, 'token'),
-    'login page': enter_answer,
-}
-
-
 @pytest.fixture
-def page_of_somebody_else(page, workdir, fake_moodle):
+def page_of_somebody_else(login_page, qtbot, workdir, fake_moodle):
     write_config(workdir, fake_moodle, token='tokenofsomebodyelse', userid=9)
-    page.config.load()
-    accept_http(page)
-    return page
+    login_page.config.load()
+    open_ways(login_page, qtbot, fake_moodle.base_url)
+    return login_page
 
 
-@pytest.mark.parametrize('log_in', LOGINS.values(), ids=LOGINS)
+@pytest.mark.parametrize('way', LOGINS)
 @pytest.mark.parametrize('tries_again', [True, False])
 def test_a_login_waits_for_the_cookies_of_somebody_else(
-    page_of_somebody_else, qtbot, workdir, fake_moodle, monkeypatch, log_in, tries_again
+    page_of_somebody_else, qtbot, workdir, fake_moodle, monkeypatch, way, tries_again
 ):
     page = page_of_somebody_else
     before = (workdir / 'config.json').read_bytes()
+    ways_step = page.ways_step
     successes, shown = [], []
     page.login_successful.connect(lambda: successes.append(True))
 
@@ -221,7 +199,9 @@ def test_a_login_waits_for_the_cookies_of_somebody_else(
         raise PermissionError(13, 'Permission denied', 'Cookies.txt')
 
     def answer(dialog):
-        shown.append((dialog.accessibleName(), dialog.details.toPlainText()))
+        if dialog.accessibleName() == 'This is another account':
+            return QDialog.DialogCode.Accepted
+        shown.append((dialog.accessibleName(), dialog.findChild(QPlainTextEdit).toPlainText()))
         shot(dialog, 'login-old-cookies')
         fake_moodle.requests.clear()
         if len(shown) == 2:
@@ -231,7 +211,7 @@ def test_a_login_waits_for_the_cookies_of_somebody_else(
     monkeypatch.setattr(QDialog, 'exec', answer)
     with pytest.MonkeyPatch.context() as failure:
         failure.setattr('moodle_dl.core.login.remove_cookies_of', fail)
-        log_in(page, qtbot)
+        LOGINS[way][0](page, qtbot)
         qtbot.waitUntil(lambda: bool(shown) and not page._workers.is_running, timeout=WAIT_MS)
         let_qt_finish()
 
@@ -240,45 +220,17 @@ def test_a_login_waits_for_the_cookies_of_somebody_else(
     assert successes == [True] * tries_again
     # Nobody has to type or to open the browser once more.
     assert fake_moodle.requests == []
-    assert page._views.currentIndex() == 0
     if tries_again:
         assert page.config.get_token() == TOKEN
-    else:
-        assert (workdir / 'config.json').read_bytes() == before
-        assert page.login_btn.isEnabled()
-        assert page.token_login_btn.isEnabled()
-        assert page.sso_open_btn.isEnabled()
-        assert (page.username_input.text(), page.password_input.text()) == ('student', PASSWORD)
-
-
-def test_the_next_tab_leads_to_the_button(page, qtbot):
-    press(page, 'password')
-    wait_for_question(page, qtbot)
-
-    # The icon with the explanation belongs to the field.
-    qtbot.keyClick(page.url_input, Qt.Key.Key_Tab)
-
-    assert page.window().focusWidget() is page.accept_http_btn
-
-
-@pytest.mark.parametrize('font', ['normal', 'large'])
-@pytest.mark.parametrize('kind', ['only-http', 'other-address'])
-def test_german_question_is_in_sight(request, german, messages_are_followed_long, qtbot, fake_moodle, font, kind):
-    if font == 'large':
-        request.getfixturevalue('large_font')
-    page = request.getfixturevalue('page')
-    if kind == 'other-address':
-        page.url_input.setText(fake_moodle.base_url.replace('127.0.0.1', 'localhost'))
-
-    press(page, 'password')
-    wait_for_question(page, qtbot)
-
-    answer = page.accept_http_btn if kind == 'only-http' else page.use_address_btn
-    controls = (page.url_input, page.address_status, answer)
-    qtbot.waitUntil(lambda: all(is_in_sight(control) for control in controls), timeout=WAIT_MS)
-    shot(page, f'login-{kind}-{font}')
-    assert answer.text() == ('Ohne Verschlüsselung weiter' if kind == 'only-http' else 'Diese Adresse verwenden')
-    assert cut_off_texts(page) + pages_that_scroll_sideways(page) == []
+        return
+    assert (workdir / 'config.json').read_bytes() == before
+    assert page.ways_step is ways_step
+    assert all(way_btn.isEnabled() for way_btn in ways_step.way_buttons)
+    if way == 'password':
+        assert (ways_step.username_input.text(), ways_step.password_input.text()) == ('student', PASSWORD)
+    elif way == 'token':
+        assert page.token_login.token_input.text() == TOKEN
+        assert page.token_login.login_btn.isEnabled()
 
 
 # --- A logout that fails ---
@@ -336,7 +288,7 @@ def test_a_logout_that_fails_can_be_tried_again(logged_in, workdir, monkeypatch,
     if tries_again:
         assert not {'token', 'privatetoken', 'userid', 'version'} & set(saved)
         assert 'MoodleSession' not in (workdir / 'Cookies.txt').read_text(encoding='utf-8')
-        assert logged_in.login_page.logged_out_message.text() == 'You are logged out.'
+        assert logged_in.login_page.address_step.logged_out_message.text() == 'You are logged out.'
     else:
         assert saved == before
     let_qt_finish()

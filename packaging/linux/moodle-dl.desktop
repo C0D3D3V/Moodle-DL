@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Moodle-DL
+Comment=Download the content of your Moodle courses
+Comment[de]=Die Inhalte deiner Moodle-Kurse herunterladen
+Exec=moodle-dl
+Icon=moodle-dl
+Categories=Education;
+Terminal=false

@@ -1,0 +1,243 @@
+name: Packages
+
+# Builds and tries the packages for Windows, macOS and Linux. The files are at the bottom of the page of a run.
+# Only a release that the maintainer publishes gets them attached (docs/development.md section 10).
+on:
+  release:
+    types: [published]
+  schedule:
+    # So that somebody notices when a new runner or a missing download breaks the build.
+    - cron: "41 4 * * 3"
+  pull_request:
+    paths:
+      - packaging/**
+      - .github/workflows/packages.yml
+      - pyproject.toml
+      - uv.lock
+      - moodle_dl/bundled_tools.py
+      - moodle_dl/gui/browser_check.py
+      - moodle_dl/main.py
+      - moodle_dl/packaged_program.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.14.0"
+  # The runners have a Python of their own, with other libraries than packaging/sources.py names.
+  UV_PYTHON_PREFERENCE: only-managed
+  RUN: uv run --frozen --python 3.13 --no-dev --all-extras --group packaging python
+  DAYS_THAT_A_PACKAGE_STAYS: 14
+
+jobs:
+  ffmpeg:
+    name: ffmpeg for Linux and Windows
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # Nobody checks what comes out of a cache, so a release and its weekly trial build everything anew.
+        if: github.event_name == 'pull_request'
+        id: built-before
+        with:
+          path: build/packages/tools
+          key: ffmpeg-${{ hashFiles('packaging/build_ffmpeg.py', 'packaging/sources.py', 'packaging/linux/ffmpeg.Dockerfile') }}
+      - if: steps.built-before.outputs.cache-hit != 'true'
+        run: |
+          docker build --quiet --tag moodle-dl-ffmpeg - < packaging/linux/ffmpeg.Dockerfile
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo" --workdir /repo moodle-dl-ffmpeg \
+            python3 packaging/build_ffmpeg.py linux windows
+      # Without the archive the files would lose the right to be started.
+      - run: tar --create --file ffmpeg.tar --directory build/packages tools
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg
+          path: ffmpeg.tar
+          # The second try of a failed job needs it too.
+          retention-days: ${{ env.DAYS_THAT_A_PACKAGE_STAYS }}
+          overwrite: true
+
+  linux:
+    name: AppImage for Linux
+    needs: ffmpeg
+    timeout-minutes: 30
+    # Its rules for the sandbox of the browser are those of most students.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg
+      - run: mkdir -p build/packages && tar --extract --file ffmpeg.tar --directory build/packages
+      - run: packaging/linux/build.sh
+        id: build
+      - run: packaging/linux/smoke_test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Also a package that fails the test, so that somebody can look at it.
+        if: ${{ !cancelled() }}
+        with:
+          path: dist/Moodle-DL-Linux-x86_64.AppImage
+          archive: false
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: ${{ env.DAYS_THAT_A_PACKAGE_STAYS }}
+      - name: The AppImage mounts itself, as on the computer of a student
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          command -v fusermount3 || { sudo apt-get update && sudo apt-get install --yes fuse3; }
+          dist/Moodle-DL-Linux-x86_64.AppImage --version
+      - name: Built-in browser with its sandbox on this Ubuntu (only for information)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libasound2-dev libegl1 libgbm1 libgl1 libwayland-server0 \
+            libx11-xcb1 libxcb-dri3-0
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 \
+            dist/Moodle-DL-Linux-x86_64.AppImage --check-built-in-browser
+
+  windows:
+    name: Setup for Windows
+    needs: ffmpeg
+    timeout-minutes: 45
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: ${{ github.event_name == 'pull_request' }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg
+      - run: mkdir -p build/packages && tar --extract --file ffmpeg.tar --directory build/packages
+        shell: bash
+      - run: ${{ env.RUN }} packaging/build.py
+      - run: ${{ env.RUN }} packaging/smoke_test.py dist/Moodle-DL-Windows-Setup.exe
+        env:
+          # This computer has no graphics card.
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          path: dist/Moodle-DL-Windows-Setup.exe
+          archive: false
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: ${{ env.DAYS_THAT_A_PACKAGE_STAYS }}
+
+  macos:
+    # Runners are scarce, so no other package waits for this one.
+    name: dmg for macOS
+    timeout-minutes: 45
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: ${{ github.event_name == 'pull_request' }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # Nobody checks what comes out of a cache, so a release and its weekly trial build everything anew.
+        if: github.event_name == 'pull_request'
+        id: built-before
+        with:
+          path: build/packages/tools
+          key: ffmpeg-macos-${{ hashFiles('packaging/build_ffmpeg.py', 'packaging/sources.py') }}
+      - if: steps.built-before.outputs.cache-hit != 'true'
+        run: ${{ env.RUN }} packaging/build_ffmpeg.py macos
+      - run: ${{ env.RUN }} packaging/build.py
+      - run: ${{ env.RUN }} packaging/smoke_test.py dist/Moodle-DL-macOS.dmg
+        env:
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          path: dist/Moodle-DL-macOS.dmg
+          archive: false
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: ${{ env.DAYS_THAT_A_PACKAGE_STAYS }}
+
+  release-files:
+    name: Files of a release (only shown, except for a release)
+    needs: [linux, windows, macos]
+    # Also if a system has failed, so that the others get their package.
+    if: ${{ !cancelled() }}
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A failed job leaves its package behind too, so its result decides.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.linux.result == 'success'
+        with:
+          name: Moodle-DL-Linux-x86_64.AppImage
+          path: release-files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.windows.result == 'success'
+        with:
+          name: Moodle-DL-Windows-Setup.exe
+          path: release-files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.macos.result == 'success'
+        with:
+          name: Moodle-DL-macOS.dmg
+          path: release-files
+      - run: |
+          mkdir -p release-files
+          python3 packaging/release_files.py collect release-files | tee --append "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'release'
+        with:
+          name: release-files
+          path: release-files
+          compression-level: 0
+          overwrite: true
+          retention-days: ${{ env.DAYS_THAT_A_PACKAGE_STAYS }}
+
+  attach:
+    name: Attach the files to the release
+    needs: release-files
+    # Without !cancelled(), a failed system would skip this job, although only its package is missing.
+    if: ${{ !cancelled() && github.event_name == 'release' && needs.release-files.result == 'success' }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    # The only job that may write. It builds nothing and installs nothing.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-files/Moodle-DL-*
+      - run: python3 packaging/release_files.py attach release-files "$TAG"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

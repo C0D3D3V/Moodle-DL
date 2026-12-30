@@ -1,6 +1,8 @@
 """Building blocks of the pages: headings, fields with a label above them, options with an explanation."""
 
-from PySide6.QtCore import QEvent, QObject, QRect, Qt
+import html
+
+from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt
 from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -12,7 +14,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QRadioButton,
     QSizePolicy,
     QStyle,
     QStyleOptionButton,
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.gui.accessibility import show_full_text
-from moodle_dl.gui.icon_loader import button_icon_size, set_icon, set_label_icon
+from moodle_dl.gui.icon_loader import set_icon, set_label_icon
 from moodle_dl.gui.theme import (
     FONT_FACTORS,
     SPACE,
@@ -42,8 +43,6 @@ from moodle_dl.gui.widgets.adaptive import FieldLayout, LabelBesideAnIcon, TextL
 from moodle_dl.gui.widgets.info import Explanation, InfoButton
 from moodle_dl.gui.widgets.painting import paint_icon
 
-# Fusion leaves it between the icon and the text.
-GAP_BEHIND_A_RADIO_ICON = 4
 GAP_BELOW_A_LABEL = 3
 
 
@@ -156,11 +155,10 @@ def lines_field(example: str) -> QTextEdit:
     return lines
 
 
-def option(widget: QAbstractButton, explanation: str, more: str = '', icon_width: int = 0) -> QVBoxLayout:
+def option(widget: QAbstractButton, explanation: str, more: str = '') -> QVBoxLayout:
     """
     A check box or radio button with one short sentence below it. `more` is opened with an icon behind the name of the
     option, so nothing that has a consequence may stand only there. The option already needs its object name then.
-    Between the tick and the name can be an icon of the width `icon_width`.
     """
     layout = QVBoxLayout()
     layout.setSpacing(0)
@@ -175,7 +173,7 @@ def option(widget: QAbstractButton, explanation: str, more: str = '', icon_width
     else:
         layout.addWidget(widget)
     text = text_label(explanation, 'help')
-    text.setContentsMargins(option_indent() + icon_width, 0, 0, 0)
+    text.setContentsMargins(option_indent(), 0, 0, 0)
     widget.setAccessibleDescription(explanation)
     layout.addWidget(text)
     if more:
@@ -248,29 +246,6 @@ class ChoiceGroup(QButtonGroup):
                 radio.setFocusPolicy(Qt.FocusPolicy.StrongFocus if radio is chosen else Qt.FocusPolicy.ClickFocus)
 
 
-class ChoiceCard(QFrame):
-    "One of several ways, with a sentence that helps to choose. A click anywhere on the card chooses it."
-
-    def __init__(self, icon: str, name: str, explanation: str, question: str) -> None:
-        super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE, SPACE_SMALL, SPACE, SPACE_SMALL)
-        self.radio = QRadioButton(name)
-        set_icon(self.radio, icon, 'accent', color_role_when_checked='accent')
-        layout.addLayout(
-            option(self.radio, explanation, icon_width=button_icon_size().width() + GAP_BEHIND_A_RADIO_ICON), 1
-        )
-        self.radio.setAccessibleDescription(f'{question} {explanation}')
-        self.set_chosen(False)
-
-    def set_chosen(self, is_chosen: bool) -> None:
-        set_kind(self, 'chosen' if is_chosen else 'choice')
-
-    def mousePressEvent(self, _event) -> None:
-        self.radio.setChecked(True)
-        self.radio.setFocus()
-
-
 class SearchField(QLineEdit):
     "With a magnifier. An action of QLineEdit would have an icon that does not grow with the font."
 
@@ -311,6 +286,48 @@ class ElidedCheckBox(QCheckBox):
         self.initStyleOption(style_option)
         if event.reason() != Qt.FocusReason.MouseFocusReason and self._shortened_text(style_option) != self.text():
             show_full_text(self, self.rect(), self.text())
+
+
+class ElidedButton(QPushButton):
+    "For a name that comes from elsewhere. It is shortened with dots, and the tooltip shows all of it."
+
+    def __init__(self, name: str, text: str, icon: str, kind: str = '', is_large: bool = False) -> None:
+        super().__init__()
+        self.setObjectName(name)
+        self.setAutoDefault(False)
+        # It can be narrower than its text.
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        # Qt reads a tooltip as HTML if it looks like that.
+        self.setToolTip(f'<span>{html.escape(text)}</span>')
+        if is_large:
+            self.setProperty('scale', 'large')
+        set_button_look(self, icon, kind)
+        self.set_text(text)
+
+    def set_text(self, text: str) -> None:
+        "Otherwise Qt makes a shortcut of `&`."
+        self.setText(text.replace('&', '&&'))
+
+    def _full_text(self) -> str:
+        return self.text().replace('&&', '&')
+
+    def minimumSizeHint(self) -> QSize:
+        letters = 8 * self.fontMetrics().averageCharWidth()
+        whole = super().minimumSizeHint()
+        return QSize(min(whole.width(), letters + self._width_beside_the_text()), whole.height())
+
+    def _width_beside_the_text(self) -> int:
+        return self.sizeHint().width() - self.fontMetrics().horizontalAdvance(self._full_text())
+
+    def paintEvent(self, _event) -> None:
+        painter = QStylePainter(self)
+        style_option = QStyleOptionButton()
+        self.initStyleOption(style_option)
+        if self.width() < self.sizeHint().width():
+            room = max(0, self.width() - self._width_beside_the_text())
+            shortened = self.fontMetrics().elidedText(self._full_text(), Qt.TextElideMode.ElideRight, room)
+            style_option.text = shortened.replace('&', '&&')
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, style_option)
 
 
 class WheelScrollsThePage(QObject):

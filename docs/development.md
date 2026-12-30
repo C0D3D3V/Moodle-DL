@@ -191,8 +191,70 @@ After each change of the GUI:
      folder of the session.
    - It stays private. Variants that were rejected leave the texts now.
 
-## 9. Releasing
+## 9. Packages
 
-Releases are cut by the maintainer: a GitHub release triggers `python-publish.yml` (PyPI) and
-`docker-publish.yml` (GHCR). The version lives in `moodle_dl/version.py`. Before a release, the macOS job of the
-released commit on `main` must be green.
+`packaging/` builds what students download: an AppImage for Linux, a setup program for Windows and a dmg for macOS.
+Each has the window, the command line, Python, the built-in browser, a small ffmpeg and quickjs. The workflow
+`.github/workflows/packages.yml` builds and tries all three when a pull request changes something about packages, and once
+a week on `main`, so that a broken build is noticed. The files are at the bottom of the page of the run for 14 days. The job
+"Files of a release" prints what a release would get. Only a release gets it attached (section 10).
+
+```sh
+packaging/linux/build.sh                  # needs Docker, about 6 minutes the first time, writes to dist/
+packaging/linux/smoke_test.sh             # tries it in a container without Python
+packaging/linux/smoke_test.sh debian:13-slim
+```
+
+On Windows and macOS, `packaging/build.py` and `packaging/smoke_test.py` do the same after ffmpeg was built, see the
+workflow for the commands. A package can only be built on its own system, except ffmpeg for Windows, which Linux builds.
+
+- **A foreign file** (ffmpeg, quickjs, the AppImage runtime) stands with its version and checksum in
+  `packaging/sources.py`. For a new ffmpeg, check the signature of ffmpeg.org first.
+- **ffmpeg** has only what yt-dlp needs to join and repair recordings, and must stay LGPL. The build stops otherwise.
+- **The Linux package** is built on Ubuntu 22.04, so it needs glibc 2.35 or later. Libraries that belong to the
+  graphics of a desktop stay outside, because the driver needs its own versions (`FROM_THE_DESKTOP` in
+  `moodle_dl.spec`). If Qt needs a new library, the build names it, and it goes into `linux/package.Dockerfile`.
+- **The Windows package** takes libraries only from the Python packages and the Python of uv. `build.py` gives PyInstaller
+  a PATH without other programs, and the check of the licences stops the build for any other library, also for a C++ runtime
+  of Microsoft. The C runtime (`ucrtbase.dll`, `api-ms-win-*.dll`) is a part of Windows 10 and 11 and stays outside.
+- **Licence texts** are collected from what is really in the package (`packaging/licences.py`). A file that belongs to
+  nothing with a known licence stops the build, and the message names it. Code inside of a finished file, such as
+  OpenSSL in the Python, can not be found that way: it stands in `packaging/sources.py`.
+- **After an update of PySide6**, run `uv run python packaging/collect_licences_of_qt.py`. After an update of uv, which
+  brings another Python, change `RELEASE_OF_PYTHON` and `PARTS_OF_PYTHON`. The build stops until both fit.
+- **Update and removal on Windows** wait until Moodle-DL has ended, also a run of the task planner. The programs create
+  two named mutexes for this, and `setup.iss` names them in `AppMutex`.
+- **No signature:** Windows and macOS warn before the first start. On a Mac the app has the free ad hoc signature, so
+  nothing in it may change after the build.
+
+## 10. Releasing
+
+Only the maintainer releases. A release on GitHub starts three workflows: `python-publish.yml` (PyPI), `docker-publish.yml` (GHCR)
+and `packages.yml` (the packages for students).
+
+1. Check that the jobs of the commit on `main` are green, above all the macOS job, and that the last weekly run of "Packages" is green.
+2. Check that `moodle_dl/version.py` has the new version. The packages and PyPI take it from there, not from the tag.
+3. On GitHub, open **Releases**, **Draft a new release**, create the tag (the version, for example `2.4.0`) on `main`, and write the text. Link
+   [the installation guide](user/install.md) and [the form for problems](https://github.com/C0D3D3V/Moodle-DL/issues/new?template=installation.yml) in it. Then press
+   **Publish release** at once. PyPI and Docker start when a release is created, and GitHub may not start them for one that was saved as a draft
+   before. So look under **Actions** whether all three have started.
+   A pre-release gets the packages too, and also goes to PyPI and Docker, but the links to the latest release skip it.
+4. After about 15 minutes, longer if GitHub has no free Mac, look at the page of the release. Until then the links to the latest release lead to a page
+   without packages. In the end it has:
+   - `Moodle-DL-Windows-Setup.exe`, `Moodle-DL-macOS.dmg` and `Moodle-DL-Linux-x86_64.AppImage`. The names never change, so the links in the guide stay right.
+   - The source of ffmpeg, which its licence asks for, and `SHA256SUMS`.
+
+   The attestations of the packages are not files. They are under **Actions**, **Attestations**.
+
+If something is missing, open **Actions**, **Packages** and the run of the release:
+
+- **One system has failed:** the others are attached, and the job "Files of a release" names the missing one. Press **Re-run failed jobs**. It adds the missing
+  package and completes `SHA256SUMS`. This works for 14 days, as long as the files of the other systems are kept.
+- **It fails again:** the reason is probably in the source code, and a second try takes the same code. Repair it on `main` and make a new release.
+- **"Attach the files to the release" has failed:** press **Re-run failed jobs** too. Nothing is built again.
+- **An attached package turns out to be broken:** delete it on the page of the release, so that nobody downloads it, and make a new release.
+
+A package that failed its smoke test is never attached. It is only at the bottom of the page of the run, so that somebody can look at it.
+A release takes nothing from a cache. Only the job "Attach the files to the release" may write, and it builds nothing. The setting "immutable releases" of the
+repository must stay off, because the files come after the publishing. GitHub turns the weekly run off if nothing happened in the repository
+for 60 days, and shows a button to turn it on again.

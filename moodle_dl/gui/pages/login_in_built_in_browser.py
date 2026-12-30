@@ -4,12 +4,12 @@ from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
 
 from moodle_dl.core.web_login import WebLogin
 from moodle_dl.gui.browser_check import WebLoginView
+from moodle_dl.gui.pages.login_texts import explain_missing_encryption
 from moodle_dl.gui.pages.text_for_support import copy_text_for_support
 from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import button, set_button_look
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.workers import explain_missing_encryption
 
 
 class BuiltInBrowserLogin(QWidget):

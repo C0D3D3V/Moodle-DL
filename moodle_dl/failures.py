@@ -26,8 +26,9 @@ from moodle_dl.downloader.errors import (
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.error_answers import (
     CODES_FOR_THE_BROWSER,
-    CODES_OF_A_REFUSED_LOGIN,
     CODES_OF_MAINTENANCE,
+    REFUSED_ACCESS,
+    UNKNOWN_TOKEN,
     MoodleErrorAnswer,
 )
 from moodle_dl.moodle.request_helper import (
@@ -37,6 +38,7 @@ from moodle_dl.moodle.request_helper import (
     RequestHelper,
     RequestRejectedError,
     RetryableRequestError,
+    UnencryptedMoodleError,
 )
 from moodle_dl.version import __version__
 
@@ -46,7 +48,7 @@ _FULL_DISK = (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC))
 _NOT_WRITABLE = (errno.EACCES, errno.EPERM, errno.EROFS)
 # ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION
 _FILE_IN_USE_ON_WINDOWS = (32, 33)
-_CODES_OF_REFUSED_FILES = frozenset({'noguest', 'nopermissions', 'requireloginerror'})
+_CODES_OF_REFUSED_FILES = frozenset({REFUSED_ACCESS, 'noguest', 'nopermissions', 'requireloginerror'})
 _CONNECTION_ERRORS = (ConnectionError, TimeoutError, RequestException, aiohttp.ClientError)
 
 
@@ -79,12 +81,41 @@ class DownloadFailureKind(Enum):
 class LoginFailureKind(Enum):
     # The user name or the password is wrong.
     WRONG_PASSWORD = auto()
+    # The user has not opened the link in the first mail of the Moodle yet.
+    NOT_CONFIRMED = auto()
+    # The Moodle wants a new password first, which only its web pages can take.
+    PASSWORD_TO_CHANGE = auto()
+    # The Moodle lets apps in, but not this account.
+    ACCOUNT_REFUSED = auto()
     CONNECTION = auto()
     # A server answered, but not as a Moodle that lets apps in.
     APP_ACCESS = auto()
     # It passes by itself.
     MOODLE_PROBLEM = auto()
+    REFUSED_TOKEN = auto()
+    # It would have gone on without encryption.
+    UNENCRYPTED = auto()
+    # The Moodle let the user in, but the files of the program can not be changed.
+    NOT_SAVED = auto()
     OTHER = auto()
+
+
+# Those of login/token.php and of the check for a new token in Moodle 4.5 and 5.3
+_KINDS_OF_REFUSED_LOGINS = {
+    'invalidlogin': LoginFailureKind.WRONG_PASSWORD,
+    'usernotconfirmed': LoginFailureKind.NOT_CONFIRMED,
+    'forcepasswordchangenotice': LoginFailureKind.PASSWORD_TO_CHANGE,
+    'passwordisexpired': LoginFailureKind.PASSWORD_TO_CHANGE,
+    'restoredaccountresetpassword': LoginFailureKind.PASSWORD_TO_CHANGE,
+    'cannotcreatetoken': LoginFailureKind.ACCOUNT_REFUSED,
+    'invalidiptoken': LoginFailureKind.ACCOUNT_REFUSED,
+    'missingrequiredcapability': LoginFailureKind.ACCOUNT_REFUSED,
+    'nocapabilitytousethisservice': LoginFailureKind.ACCOUNT_REFUSED,
+    'noguest': LoginFailureKind.ACCOUNT_REFUSED,
+    'usernotallowed': LoginFailureKind.ACCOUNT_REFUSED,
+    'enablewsdescription': LoginFailureKind.APP_ACCESS,
+    'servicenotavailable': LoginFailureKind.APP_ACCESS,
+}
 
 
 class RunFailureKind(Enum):
@@ -146,7 +177,7 @@ def _kind_of_failed_download(error: BaseException | None) -> tuple[DownloadFailu
 def _kind_of_error_answer(error: MoodleErrorAnswer) -> tuple[DownloadFailureKind, str]:
     kinds = DownloadFailureKind
     for codes, kind in (
-        (CODES_OF_A_REFUSED_LOGIN, kinds.LOGIN),
+        ((UNKNOWN_TOKEN,), kinds.LOGIN),
         (CODES_FOR_THE_BROWSER, kinds.BROWSER),
         (CODES_OF_MAINTENANCE, kinds.MAINTENANCE),
         (_CODES_OF_REFUSED_FILES, kinds.REFUSED),
@@ -179,6 +210,8 @@ def _kind_of_status(status: int) -> tuple[DownloadFailureKind, str]:
 
 def classify_failed_run(error: BaseException) -> RunFailureKind:
     kinds = RunFailureKind
+    if isinstance(error, ExpiredLoginError):
+        return kinds.LOGIN
     if isinstance(error, NoWebServiceError):
         return kinds.APP_ACCESS
     if isinstance(error, BadStatusError):
@@ -186,7 +219,8 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     # It comes from the answer of a server, so it can have any type.
     code = str(error.error_code) if isinstance(error, RequestRejectedError) else ''
     for codes, kind in (
-        (CODES_OF_A_REFUSED_LOGIN, kinds.LOGIN),
+        ((UNKNOWN_TOKEN,), kinds.LOGIN),
+        ((REFUSED_ACCESS,), kinds.APP_ACCESS),
         (CODES_FOR_THE_BROWSER, kinds.BROWSER),
         (CODES_OF_MAINTENANCE, kinds.MAINTENANCE),
     ):
@@ -214,14 +248,33 @@ def is_fault_of_one_function(error: BaseException) -> bool:
     ) not in (kinds.LOGIN, kinds.BROWSER, kinds.MAINTENANCE)
 
 
+class RefusedTokenError(ValueError):
+    def __init__(self) -> None:
+        super().__init__('Moodle does not accept this token. It may have expired. Log in another way to get a new one.')
+
+
+class ExpiredLoginError(Exception):
+    "The Moodle does not accept the saved login any more. Files, settings and the saved login stay."
+
+    def __init__(self) -> None:
+        super().__init__('Your login has expired. Log in again with `moodle-dl --new-token`.')
+
+
 def classify_failed_login(error: BaseException) -> LoginFailureKind:
     kinds = LoginFailureKind
+    if isinstance(error, RefusedTokenError):
+        return kinds.REFUSED_TOKEN
+    if isinstance(error, UnencryptedMoodleError):
+        return kinds.UNENCRYPTED
+    passes = classify_failed_run(error) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
     if isinstance(error, RequestRejectedError):
-        return kinds.WRONG_PASSWORD if error.error_code == 'invalidlogin' else kinds.OTHER
+        # It comes from the answer of a server, so it can have any type.
+        return kinds.MOODLE_PROBLEM if passes else _KINDS_OF_REFUSED_LOGINS.get(str(error.error_code), kinds.OTHER)
     if isinstance(error, (BadStatusError, NoWebServiceError)):
-        passes = classify_failed_run(error) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
         return kinds.MOODLE_PROBLEM if passes else kinds.APP_ACCESS
-    return kinds.CONNECTION if isinstance(error, ConnectionError) else kinds.OTHER
+    if isinstance(error, ConnectionError):
+        return kinds.CONNECTION
+    return kinds.NOT_SAVED if isinstance(error, OSError) else kinds.OTHER
 
 
 def _kind_of_run_with_status(status: int) -> RunFailureKind:

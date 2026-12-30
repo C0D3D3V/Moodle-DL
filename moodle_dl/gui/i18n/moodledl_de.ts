@@ -2,6 +2,69 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="de_DE">
 <context>
+    <name>AddressStep</name>
+    <message>
+        <source>Address of your Moodle</source>
+        <translation>Adresse deines Moodle</translation>
+    </message>
+    <message>
+        <source>Open your Moodle in the browser and copy the address from there.</source>
+        <translation>Öffne dein Moodle im Browser und kopiere dort die Adresse.</translation>
+    </message>
+    <message>
+        <source>Any page of your Moodle will do, for example the page of a course. The program finds the start page by itself. The address often contains the word moodle and the name of your university.</source>
+        <translation>Jede Seite deines Moodle ist richtig, zum Beispiel die eines Kurses. Das Programm findet die Startseite selbst. Oft stehen in der Adresse das Wort moodle und der Name deiner Hochschule.</translation>
+    </message>
+    <message>
+        <source>Back to my files</source>
+        <translation>Zurück zu meinen Dateien</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Weiter</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Continue without encryption</source>
+        <translation>Ohne Verschlüsselung weiter</translation>
+    </message>
+    <message>
+        <source>Copy a text for the support</source>
+        <translation>Text für den Support kopieren</translation>
+    </message>
+    <message>
+        <source>Switch folder...</source>
+        <translation>Ordner wechseln...</translation>
+    </message>
+    <message>
+        <source>Folder: {}</source>
+        <translation>Ordner: {}</translation>
+    </message>
+    <message>
+        <source>Log in again</source>
+        <translation>Neu anmelden</translation>
+    </message>
+    <message>
+        <source>Log in to Moodle</source>
+        <translation>In Moodle anmelden</translation>
+    </message>
+    <message>
+        <source>You are logged out.</source>
+        <translation>Du bist abgemeldet.</translation>
+    </message>
+    <message>
+        <source>Looking for your Moodle...</source>
+        <translation>Dein Moodle wird gesucht...</translation>
+    </message>
+    <message>
+        <source>Enter the address of your Moodle.</source>
+        <translation>Gib die Adresse deines Moodle ein.</translation>
+    </message>
+</context>
+<context>
     <name>AsyncWorker</name>
     <message>
         <source>The work was stopped before it was done.</source>
@@ -744,6 +807,10 @@
         <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, {} alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
     </message>
     <message>
+        <source>You are logged in again.</source>
+        <translation>Du bist wieder angemeldet.</translation>
+    </message>
+    <message>
         <source>Keep waiting</source>
         <translation>Weiter warten</translation>
     </message>
@@ -862,6 +929,21 @@
     <message>
         <source>Keep downloading</source>
         <translation>Weiter herunterladen</translation>
+    </message>
+</context>
+<context>
+    <name>ExpiredLoginMessage</name>
+    <message>
+        <source>Log in again</source>
+        <translation>Neu anmelden</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then the scan continues.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann geht der Scan weiter.</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then a new scan finds the files that failed.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
     </message>
 </context>
 <context>
@@ -1171,6 +1253,10 @@
 <context>
     <name>Login</name>
     <message>
+        <source>Hello, I would like to use Moodle with an app, but our Moodle ({}) does not allow it. Could you turn on the web services for mobile devices? In Moodle it is under Site administration &gt; Advanced features &gt; &quot;Enable web services for mobile devices&quot;. Thank you.</source>
+        <translation>Hallo, ich möchte Moodle mit einer App nutzen, aber unser Moodle ({}) lässt das nicht zu. Könnten Sie das einschalten? In Moodle steht es unter Website-Administration &gt; Zusatzoptionen &gt; &quot;Webservice für mobile Endgeräte aktivieren&quot;. Vielen Dank.</translation>
+    </message>
+    <message>
         <source>Hello, I would like to use our Moodle ({}) with an app, but the login in the browser does not come back to the app. Could you set &quot;Type of login&quot; to &quot;Via a browser window&quot;? In Moodle it is in the site administration under &quot;Mobile app&quot;, &quot;Mobile authentication&quot;. Then it also works with a second factor. Thank you.</source>
         <translation>Hallo, ich möchte unser Moodle ({}) mit einer App nutzen, aber die Anmeldung im Browser führt nicht zur App zurück. Könnten Sie die Einstellung &quot;Anmeldung&quot; auf &quot;Im Browser (für SSO)&quot; stellen? In Moodle steht sie in der Website-Administration unter &quot;Mobile App&quot;, &quot;Mobile Authentifizierung&quot;. Dann klappt es auch mit einem zweiten Faktor. Vielen Dank.</translation>
     </message>
@@ -1183,99 +1269,99 @@
         <translation>Moodle-DL hat diese Anmeldung gestoppt, weil sie ohne Verschlüsselung weitergehen würde. Andere im selben Netz könnten dein Passwort lesen.</translation>
     </message>
     <message>
-        <source>Moodle does not accept this token. It may have expired. Log in another way to get a new one.</source>
-        <translation>Moodle nimmt dieses Token nicht an. Vielleicht ist es abgelaufen. Melde dich auf einem anderen Weg an, dann bekommst du ein neues.</translation>
-    </message>
-</context>
-<context>
-    <name>LoginPage</name>
-    <message>
-        <source>Log in to Moodle</source>
-        <translation>In Moodle anmelden</translation>
-    </message>
-    <message>
-        <source>Address of your Moodle</source>
-        <translation>Adresse deines Moodle</translation>
-    </message>
-    <message>
-        <source>Copy it from your browser.</source>
-        <translation>Kopiere sie aus deinem Browser.</translation>
-    </message>
-    <message>
-        <source>How do you log in to Moodle?</source>
-        <translation>Wie meldest du dich in Moodle an?</translation>
-    </message>
-    <message>
-        <source>Login page of my university</source>
-        <translation>Anmeldeseite meiner Hochschule</translation>
-    </message>
-    <message>
-        <source>User name and password</source>
-        <translation>Benutzername und Passwort</translation>
-    </message>
-    <message>
-        <source>If you type them directly into Moodle.</source>
-        <translation>Wenn du sie direkt in Moodle eingibst.</translation>
-    </message>
-    <message>
-        <source>If your browser leads you to a page of your university when you log in (SSO).</source>
-        <translation>Wenn dein Browser dich beim Anmelden zu einer Seite deiner Hochschule führt (SSO).</translation>
-    </message>
-    <message>
-        <source>Token</source>
-        <translation>Token</translation>
-    </message>
-    <message>
-        <source>For experts who already have a Moodle token.</source>
-        <translation>Für Erfahrene, die schon ein Moodle-Token haben.</translation>
-    </message>
-    <message>
-        <source>Continue without encryption</source>
-        <translation>Ohne Verschlüsselung weiter</translation>
-    </message>
-    <message>
-        <source>Use this address</source>
-        <translation>Diese Adresse verwenden</translation>
-    </message>
-    <message>
-        <source>User name</source>
-        <translation>Benutzername</translation>
-    </message>
-    <message>
-        <source>Password</source>
-        <translation>Passwort</translation>
-    </message>
-    <message>
-        <source>Log in</source>
-        <translation>Anmelden</translation>
-    </message>
-    <message>
-        <source>Open the login page</source>
-        <translation>Anmeldeseite öffnen</translation>
-    </message>
-    <message>
-        <source>Log in with my normal browser</source>
-        <translation>Mit meinem normalen Browser anmelden</translation>
-    </message>
-    <message>
-        <source>Paste your Moodle token here</source>
-        <translation>Moodle-Token hier einfügen</translation>
-    </message>
-    <message>
-        <source>Private token</source>
-        <translation>Privates Token</translation>
-    </message>
-    <message>
-        <source>Save token</source>
-        <translation>Token speichern</translation>
+        <source>This Moodle is under maintenance. Try again later.</source>
+        <translation>Dieses Moodle wird gerade gewartet. Versuche es später noch einmal.</translation>
     </message>
     <message>
         <source>This Moodle does not encrypt the connection. Others in the same network could read your password. Nothing has been sent yet.</source>
         <translation>Dieses Moodle verschlüsselt die Verbindung nicht. Andere im selben Netz könnten dein Passwort lesen. Es wurde noch nichts gesendet.</translation>
     </message>
     <message>
-        <source>This Moodle has another address than the one you entered: {}. Go on only if you know it. Nothing has been sent yet.</source>
-        <translation>Dieses Moodle hat eine andere Adresse als die eingegebene: {}. Mach nur weiter, wenn du sie kennst. Es wurde noch nichts gesendet.</translation>
+        <source>This is not an address of a Moodle. Copy it from your browser.</source>
+        <translation>Das ist keine Adresse eines Moodle. Kopiere sie aus deinem Browser.</translation>
+    </message>
+    <message>
+        <source>This is a key to your account and not an address. Show it to nobody. Enter the address of your Moodle here.</source>
+        <translation>Das ist ein Schlüssel zu deinem Konto und keine Adresse. Zeige ihn niemandem. Gib hier die Adresse deines Moodle ein.</translation>
+    </message>
+    <message>
+        <source>Nothing answers at this address. Check the address and your internet connection. Some Moodles answer only in the network of the university or with its VPN.</source>
+        <translation>Unter dieser Adresse antwortet niemand. Prüfe die Adresse und deine Internetverbindung. Manche Moodles antworten nur im Netz der Hochschule oder mit ihrem VPN.</translation>
+    </message>
+    <message>
+        <source>The connection to this Moodle is not safe: its certificate is not valid. Nothing was sent. Check the address, and the date and time of your computer. If your browser warns too, wait until the university has repaired it.</source>
+        <translation>Die Verbindung zu diesem Moodle ist nicht sicher: Sein Zertifikat ist nicht gültig. Es wurde nichts gesendet. Prüfe die Adresse sowie Datum und Uhrzeit deines Computers. Wenn dein Browser auch warnt, warte, bis die Hochschule es repariert hat.</translation>
+    </message>
+    <message>
+        <source>A website answers at this address, but it is not a Moodle. Open a course in your browser and copy the address from there.</source>
+        <translation>Unter dieser Adresse antwortet eine Website, aber kein Moodle. Öffne im Browser einen Kurs und kopiere dort die Adresse.</translation>
+    </message>
+    <message>
+        <source>This Moodle does not let apps in, so Moodle-DL can not log in either. Only the university can change that.</source>
+        <translation>Dieses Moodle lässt keine Apps zu, deshalb kann sich auch Moodle-DL nicht anmelden. Das kann nur die Hochschule ändern.</translation>
+    </message>
+    <message>
+        <source>Moodle has a problem at the moment. Try again later.</source>
+        <translation>Moodle hat gerade ein Problem. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Your account is not confirmed yet. Open the mail that Moodle sent you and click the link in it.</source>
+        <translation>Dein Konto ist noch nicht bestätigt. Öffne die Mail, die Moodle dir geschickt hat, und klicke den Link darin an.</translation>
+    </message>
+    <message>
+        <source>Moodle wants you to change your password. Do that in the browser, then log in here with the new one.</source>
+        <translation>Moodle möchte, dass du dein Passwort änderst. Mach das im Browser und melde dich dann hier mit dem neuen an.</translation>
+    </message>
+    <message>
+        <source>Your account may not log in with apps. Ask the support of your university.</source>
+        <translation>Dein Konto darf sich nicht mit Apps anmelden. Frage den Support deiner Hochschule.</translation>
+    </message>
+    <message>
+        <source>Moodle does not accept this token. It may have expired. Log in another way to get a new one.</source>
+        <translation>Moodle nimmt dieses Token nicht an. Vielleicht ist es abgelaufen. Melde dich auf einem anderen Weg an, dann bekommst du ein neues.</translation>
+    </message>
+    <message>
+        <source>Moodle can not be reached. Check the address and your internet connection.</source>
+        <translation>Moodle ist nicht erreichbar. Prüfe die Adresse und deine Internetverbindung.</translation>
+    </message>
+    <message>
+        <source>The login did not work: {}</source>
+        <translation>Die Anmeldung hat nicht geklappt: {}</translation>
+    </message>
+</context>
+<context>
+    <name>LoginPage</name>
+    <message>
+        <source>This is another account</source>
+        <translation>Das ist ein anderes Konto</translation>
+    </message>
+    <message>
+        <source>Use this account</source>
+        <translation>Dieses Konto verwenden</translation>
+    </message>
+    <message>
+        <source>Do not log in</source>
+        <translation>Nicht anmelden</translation>
+    </message>
+    <message>
+        <source>Nothing was changed.</source>
+        <translation>Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>The folder {} belongs to another account, with its files and its choice of courses. Both would be mixed.</source>
+        <translation>Der Ordner {} gehört zu einem anderen Konto, mit seinen Dateien und seiner Auswahl der Kurse. Beides würde sich vermischen.</translation>
+    </message>
+    <message>
+        <source>You are now {}.</source>
+        <translation>Du bist jetzt {}.</translation>
+    </message>
+    <message>
+        <source>For a second account, go back to your files and switch the folder in the settings.</source>
+        <translation>Für ein zweites Konto geh zurück zu deinen Dateien und wechsle in den Einstellungen den Ordner.</translation>
+    </message>
+    <message>
+        <source>For a second account, start Moodle-DL with another folder.</source>
+        <translation>Für ein zweites Konto starte Moodle-DL mit einem anderen Ordner.</translation>
     </message>
     <message>
         <source>You are not logged in yet</source>
@@ -1302,78 +1388,8 @@
         <translation>Die Antwort von Moodle ist nicht vollständig. Öffne die Anmeldeseite noch einmal.</translation>
     </message>
     <message>
-        <source>You are logged out.</source>
-        <translation>Du bist abgemeldet.</translation>
-    </message>
-    <message>
-        <source>Folder: {}</source>
-        <translation>Ordner: {}</translation>
-    </message>
-    <message>
-        <source>Switch folder...</source>
-        <translation>Ordner wechseln...</translation>
-    </message>
-    <message>
-        <source>Enter the address of your Moodle.</source>
-        <translation>Gib die Adresse deines Moodle ein.</translation>
-    </message>
-    <message>
-        <source>This is not an address of a Moodle. Copy it from your browser.</source>
-        <translation>Das ist keine Adresse eines Moodle. Kopiere sie aus deinem Browser.</translation>
-    </message>
-    <message>
-        <source>Enter your user name and your password.</source>
-        <translation>Gib deinen Benutzernamen und dein Passwort ein.</translation>
-    </message>
-    <message>
-        <source>Logging in...</source>
-        <translation>Anmeldung läuft...</translation>
-    </message>
-    <message>
-        <source>Moodle does not know this combination of user name and password. If you normally see a page of your university, choose that way above.</source>
-        <translation>Moodle kennt diese Kombination aus Benutzername und Passwort nicht. Wenn du sonst eine Seite deiner Hochschule siehst, wähle oben diesen Weg.</translation>
-    </message>
-    <message>
-        <source>Moodle can not be reached. Check the address and your internet connection.
-{}</source>
-        <translation>Moodle ist nicht erreichbar. Prüfe die Adresse und deine Internetverbindung.
-{}</translation>
-    </message>
-    <message>
-        <source>This address does not answer like a Moodle that allows apps. Check the address.
-{}</source>
-        <translation>Unter dieser Adresse antwortet kein Moodle, das Apps erlaubt. Prüfe die Adresse.
-{}</translation>
-    </message>
-    <message>
-        <source>Moodle has a problem at the moment. Try again later.
-{}</source>
-        <translation>Moodle hat gerade ein Problem. Versuche es später noch einmal.
-{}</translation>
-    </message>
-    <message>
-        <source>Enter a token.</source>
-        <translation>Gib ein Token ein.</translation>
-    </message>
-    <message>
-        <source>Saving...</source>
-        <translation>Wird gespeichert...</translation>
-    </message>
-    <message>
-        <source>The token could not be saved: {}</source>
-        <translation>Das Token konnte nicht gespeichert werden: {}</translation>
-    </message>
-    <message>
         <source>Opening...</source>
         <translation>Wird geöffnet...</translation>
-    </message>
-    <message>
-        <source>The login did not work: {}</source>
-        <translation>Die Anmeldung hat nicht geklappt: {}</translation>
-    </message>
-    <message>
-        <source>Optional</source>
-        <translation>Optional</translation>
     </message>
 </context>
 <context>
@@ -1564,6 +1580,13 @@
     </message>
 </context>
 <context>
+    <name>MoodleCard</name>
+    <message>
+        <source>{}, not encrypted</source>
+        <translation>{}, nicht verschlüsselt</translation>
+    </message>
+</context>
+<context>
     <name>MovedFolder</name>
     <message>
         <source>Your files are in two places</source>
@@ -1637,10 +1660,6 @@
         <translation>Moodle öffnen</translation>
     </message>
     <message>
-        <source>Log in there as usual. If you are already logged in, log out in Moodle first and begin again at 1.</source>
-        <translation>Melde dich dort an wie immer. Wenn du schon angemeldet bist, melde dich in Moodle zuerst ab und beginne wieder bei 1.</translation>
-    </message>
-    <message>
         <source>Log in there as usual.</source>
         <translation>Melde dich dort an wie immer.</translation>
     </message>
@@ -1671,6 +1690,22 @@
     <message>
         <source>If no link appears, log out in Moodle and begin again at 1, within 15 minutes. If it still does not appear, your Moodle does not offer this way.</source>
         <translation>Wenn kein Link erscheint, melde dich in Moodle ab und beginne wieder bei 1, innerhalb von 15 Minuten. Wenn er dann immer noch fehlt, bietet dein Moodle diesen Weg nicht an.</translation>
+    </message>
+    <message>
+        <source>Google often refuses the login in this window. Log in with your normal browser.</source>
+        <translation>Google lehnt die Anmeldung in diesem Fenster oft ab. Melde dich mit deinem normalen Browser an.</translation>
+    </message>
+    <message>
+        <source>Log in there as usual. If you are already logged in, log out first and begin again at 1.</source>
+        <translation>Melde dich dort an wie immer. Wenn du schon angemeldet bist, melde dich zuerst ab und beginne wieder bei 1.</translation>
+    </message>
+    <message>
+        <source>Open the page to log out</source>
+        <translation>Seite zum Abmelden öffnen</translation>
+    </message>
+    <message>
+        <source>Your browser did not open. Open your Moodle there yourself, log out and begin again at 1.</source>
+        <translation>Dein Browser hat sich nicht geöffnet. Öffne dein Moodle dort selbst, melde dich ab und beginne wieder bei 1.</translation>
     </message>
     <message>
         <source>Copy the link</source>
@@ -1878,6 +1913,13 @@
     <message>
         <source>Shortcut: {}</source>
         <translation>Tastenkürzel: {}</translation>
+    </message>
+</context>
+<context>
+    <name>SavedMoodleStep</name>
+    <message>
+        <source>Looking for your Moodle...</source>
+        <translation>Dein Moodle wird gesucht...</translation>
     </message>
 </context>
 <context>
@@ -2318,6 +2360,192 @@
     </message>
 </context>
 <context>
+    <name>TokenLogin</name>
+    <message>
+        <source>Back</source>
+        <translation>Zurück</translation>
+    </message>
+    <message>
+        <source>Log in with a token</source>
+        <translation>Mit einem Token anmelden</translation>
+    </message>
+    <message>
+        <source>Paste your Moodle token here</source>
+        <translation>Moodle-Token hier einfügen</translation>
+    </message>
+    <message>
+        <source>32 letters and digits. Whoever has it can get into your account.</source>
+        <translation>32 Buchstaben und Ziffern. Wer es hat, kommt in dein Konto.</translation>
+    </message>
+    <message>
+        <source>Token</source>
+        <translation>Token</translation>
+    </message>
+    <message>
+        <source>Optional. 64 letters and digits. Some files and videos need it.</source>
+        <translation>Optional. 64 Buchstaben und Ziffern. Manche Dateien und Videos brauchen es.</translation>
+    </message>
+    <message>
+        <source>Private token</source>
+        <translation>Privates Token</translation>
+    </message>
+    <message>
+        <source>Log in</source>
+        <translation>Anmelden</translation>
+    </message>
+    <message>
+        <source>Enter a token.</source>
+        <translation>Gib ein Token ein.</translation>
+    </message>
+    <message>
+        <source>This token is not complete. It has 32 letters and digits.</source>
+        <translation>Dieses Token ist nicht vollständig. Es hat 32 Buchstaben und Ziffern.</translation>
+    </message>
+    <message>
+        <source>Logging in...</source>
+        <translation>Anmeldung läuft...</translation>
+    </message>
+</context>
+<context>
+    <name>WaysStep</name>
+    <message>
+        <source>Other address</source>
+        <translation>Andere Adresse</translation>
+    </message>
+    <message>
+        <source>This Moodle does not say how you can log in. Try what you do in the browser.</source>
+        <translation>Dieses Moodle verrät nicht, wie man sich anmeldet. Versuche es so, wie du es im Browser machst.</translation>
+    </message>
+    <message>
+        <source>This Moodle has another address than the one you entered: {}. The connection there is not encrypted. Go on only if you know this address.</source>
+        <translation>Dieses Moodle hat eine andere Adresse als die eingegebene: {}. Die Verbindung dorthin ist nicht verschlüsselt. Mach nur weiter, wenn du diese Adresse kennst.</translation>
+    </message>
+    <message>
+        <source>This Moodle has another address than the one you entered: {}. Go on only if you know it.</source>
+        <translation>Dieses Moodle hat eine andere Adresse als die eingegebene: {}. Mach nur weiter, wenn du sie kennst.</translation>
+    </message>
+    <message>
+        <source>What do you click in the browser when you log in?</source>
+        <translation>Was klickst du im Browser an, wenn du dich anmeldest?</translation>
+    </message>
+    <message>
+        <source>Log in with {}</source>
+        <translation>Mit {} anmelden</translation>
+    </message>
+    <message>
+        <source>You log in on the page of your university. Then Moodle-DL continues by itself.</source>
+        <translation>Du meldest dich auf der Seite deiner Hochschule an. Danach macht Moodle-DL von selbst weiter.</translation>
+    </message>
+    <message>
+        <source>Open the login page</source>
+        <translation>Anmeldeseite öffnen</translation>
+    </message>
+    <message>
+        <source>Log in with my normal browser</source>
+        <translation>Mit meinem normalen Browser anmelden</translation>
+    </message>
+    <message>
+        <source>Or enter your user name for Moodle</source>
+        <translation>Oder gib deinen Benutzernamen für Moodle ein</translation>
+    </message>
+    <message>
+        <source>User name</source>
+        <translation>Benutzername</translation>
+    </message>
+    <message>
+        <source>It goes only to this Moodle and is not saved.</source>
+        <translation>Es geht nur an dieses Moodle und wird nicht gespeichert.</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Passwort</translation>
+    </message>
+    <message>
+        <source>Log in</source>
+        <translation>Anmelden</translation>
+    </message>
+    <message>
+        <source>Forgot your password?</source>
+        <translation>Passwort vergessen?</translation>
+    </message>
+    <message>
+        <source>Open Moodle</source>
+        <translation>Moodle öffnen</translation>
+    </message>
+    <message>
+        <source>Other ways to log in</source>
+        <translation>Andere Wege zur Anmeldung</translation>
+    </message>
+    <message>
+        <source>Login page of this Moodle</source>
+        <translation>Anmeldeseite dieses Moodle</translation>
+    </message>
+    <message>
+        <source>If you log in on a page of your university in the browser.</source>
+        <translation>Wenn du dich im Browser auf einer Seite deiner Hochschule anmeldest.</translation>
+    </message>
+    <message>
+        <source>If the login does not work in this window.</source>
+        <translation>Wenn die Anmeldung in diesem Fenster nicht klappt.</translation>
+    </message>
+    <message>
+        <source>User name and password</source>
+        <translation>Benutzername und Passwort</translation>
+    </message>
+    <message>
+        <source>If you have a password for Moodle itself.</source>
+        <translation>Wenn du ein eigenes Passwort für Moodle hast.</translation>
+    </message>
+    <message>
+        <source>With a token</source>
+        <translation>Mit einem Token</translation>
+    </message>
+    <message>
+        <source>Only if you already have a key for the Moodle app.</source>
+        <translation>Nur wenn du schon einen Schlüssel für die Moodle-App hast.</translation>
+    </message>
+    <message>
+        <source>Found: {}, {}.</source>
+        <translation>Gefunden: {}, {}.</translation>
+    </message>
+    <message>
+        <source>Other ways to log in, open</source>
+        <translation>Andere Wege zur Anmeldung, offen</translation>
+    </message>
+    <message>
+        <source>Other ways to log in, closed</source>
+        <translation>Andere Wege zur Anmeldung, geschlossen</translation>
+    </message>
+    <message>
+        <source>Opened</source>
+        <translation>Geöffnet</translation>
+    </message>
+    <message>
+        <source>Closed</source>
+        <translation>Geschlossen</translation>
+    </message>
+    <message>
+        <source>Enter your user name and your password.</source>
+        <translation>Gib deinen Benutzernamen und dein Passwort ein.</translation>
+    </message>
+    <message>
+        <source>Logging in...</source>
+        <translation>Anmeldung läuft...</translation>
+    </message>
+    <message>
+        <source>Your browser did not open. Open your Moodle there yourself to change your password.</source>
+        <translation>Dein Browser hat sich nicht geöffnet. Öffne dein Moodle dort selbst, um dein Passwort zu ändern.</translation>
+    </message>
+    <message>
+        <source>Moodle does not know this combination of user name and password. If you normally log in on a page of your university, open &quot;Other ways to log in&quot;.</source>
+        <translation>Moodle kennt diese Kombination aus Benutzername und Passwort nicht. Wenn du dich sonst auf einer Seite deiner Hochschule anmeldest, öffne &quot;Andere Wege zur Anmeldung&quot;.</translation>
+    </message>
+    <message>
+        <source>Moodle does not know this combination of user name and password. If you normally log in on a page of your university, use the button above.</source>
+        <translation>Moodle kennt diese Kombination aus Benutzername und Passwort nicht. Wenn du dich sonst auf einer Seite deiner Hochschule anmeldest, nimm den Knopf oben.</translation>
+    </message>
+</context>
+<context>
     <name>WelcomeFrame</name>
     <message>
         <source>Your course files,
@@ -2363,6 +2591,25 @@ auf deinem Computer</translation>
     <message>
         <source>Address of the recipient (JID)</source>
         <translation>Adresse des Empfängers (JID)</translation>
+    </message>
+</context>
+<context>
+    <name>_LoginFrame</name>
+    <message>
+        <source>Log in again</source>
+        <translation>Neu anmelden</translation>
+    </message>
+    <message>
+        <source>Log in to Moodle</source>
+        <translation>In Moodle anmelden</translation>
+    </message>
+    <message>
+        <source>Your login has expired. That is normal after some weeks. Your files and settings stay.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Das ist nach einigen Wochen normal. Deine Dateien und Einstellungen bleiben.</translation>
+    </message>
+    <message>
+        <source>Back to my files</source>
+        <translation>Zurück zu meinen Dateien</translation>
     </message>
 </context>
 </TS>
