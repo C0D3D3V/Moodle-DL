@@ -77,13 +77,18 @@ def _check_origin(folder: Path) -> None:
 
 
 def _find_web_clients(guard: MoodlePageGuard) -> list[str]:
-    "All that yt-dlp could choose for a page, also one that no version had before. Raises TrialError if there is none"
+    """
+    All that yt-dlp could choose for a page, also one that no version had before. Raises TrialError if there is none, or
+    one that can not be tried, because the servers of the trial have no certificate.
+    """
+    clients = []
     with _create_youtube_dl(guard) as ydl:
-        clients = [
-            name
-            for name, client in ydl._request_director.handlers.items()
-            if client._SUPPORTED_URL_SCHEMES is None or 'http' in client._SUPPORTED_URL_SCHEMES
-        ]
+        for name, client in ydl._request_director.handlers.items():
+            schemes = client._SUPPORTED_URL_SCHEMES
+            if schemes is None or 'http' in schemes:
+                clients.append(name)
+            elif 'https' in schemes:
+                raise TrialError(f'{name} can not be tried, because it opens only https')
     if not clients:
         raise TrialError('yt-dlp has no client for web pages')
     return clients

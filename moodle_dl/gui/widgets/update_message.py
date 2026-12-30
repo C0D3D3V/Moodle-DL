@@ -33,10 +33,7 @@ class UpdateMessage(Message):
             advice = self.tr('Websites with videos change often. Then an update for videos often helps.')
             text = f'{self._count_failed_videos()} {advice}'
         elif step is Step.NOTHING_NEWER:
-            text = self.tr(
-                'There is no newer update for videos. So there is another reason. Maybe the video was deleted or needs'
-                ' a login.'
-            )
+            text = self._describe_another_reason()
         else:
             text, level = self._updates.describe_step()
             if step is Step.INSTALLED:
@@ -44,6 +41,17 @@ class UpdateMessage(Message):
         if text != self.text():
             self.show_text(text, level, is_announced=self.parentWidget().isVisible())
         self.buttons.show(step is Step.NONE, text)
+
+    def _describe_another_reason(self) -> str:
+        if self._failed_videos == 1:
+            return self.tr(
+                'There is no newer update for videos. So there is another reason. Maybe the video was deleted or needs'
+                ' a login.'
+            )
+        return self.tr(
+            'There is no newer update for videos. So there is another reason. Maybe the videos were deleted or need a'
+            ' login.'
+        )
 
     def _count_failed_videos(self) -> str:
         if self._failed_videos == 1:

@@ -27,6 +27,7 @@ AVAILABLE_LANGUAGES = [(SYSTEM_LANGUAGE, 'System default'), *LANGUAGES.items()]
 
 # QTranslator instances must outlive this function call, otherwise Qt drops them.
 _translators = []
+_locale_of_the_texts = QLocale(DEFAULT_LANGUAGE)
 
 
 def load_language_choice(opts: MoodleDlOpts) -> str:
@@ -49,6 +50,11 @@ def size_text(size_bytes: int) -> str:
     return QLocale().formattedDataSize(size_bytes, 1, QLocale.DataSizeFormat.DataSizeTraditionalFormat)
 
 
+def locale_of_the_texts() -> QLocale:
+    "For names such as those of the months. QLocale() is that of the system, which can have no translation."
+    return _locale_of_the_texts
+
+
 def key_text(key: str) -> str:
     "How the system names a key: Ctrl+A is written with the sign of the Cmd key on a Mac."
     return QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
@@ -60,6 +66,7 @@ def install_translators(app, language_choice: str) -> None:
     Must be called after the :class:`QApplication` exists. Only widgets that are
     created afterwards get the new language.
     """
+    global _locale_of_the_texts
     for translator in _translators:
         app.removeTranslator(translator)
     _translators.clear()
@@ -68,6 +75,7 @@ def install_translators(app, language_choice: str) -> None:
     # Numbers are written as in the region of the user, for example Austria.
     QLocale.setDefault(QLocale.system() if is_system else QLocale(language_choice))
     locale = QLocale(language_of_system() if is_system else language_choice)
+    _locale_of_the_texts = locale
 
     # Qt's own catalog translates standard dialog buttons (OK/Cancel/Yes/No, ...).
     qt_translator = QTranslator(app)

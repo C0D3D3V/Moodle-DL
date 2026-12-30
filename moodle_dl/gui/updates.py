@@ -5,7 +5,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from enum import Enum, auto
 
-from PySide6.QtCore import QCoreApplication, QDate, QLocale, QObject, Signal
+from PySide6.QtCore import QCoreApplication, QDate, QObject, Signal
 
 from moodle_dl.core.updates import (
     NewProgram,
@@ -17,10 +17,11 @@ from moodle_dl.core.updates import (
     installed_version_for_videos,
 )
 from moodle_dl.gui.gui_settings import open_gui_settings
+from moodle_dl.gui.i18n import locale_of_the_texts
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.packaged_program import is_packaged
-from moodle_dl.part_for_videos import folder_of_updates, version_numbers
+from moodle_dl.part_for_videos import folder_of_updates, version_numbers, version_that_failed_at_the_start
 from moodle_dl.version import __version__
 
 BETWEEN_TWO_LOOKS = timedelta(days=7)
@@ -97,6 +98,22 @@ class Updates(QObject):
         self._settings = open_gui_settings()
         self._look = WorkerSlot(self)
         self._installation = WorkerSlot(self)
+        # Remembered, because asking for it reads the whole update.
+        self.version_for_videos = ''
+        self._read_version_for_videos()
+        self._remember_failed_start()
+
+    def _read_version_for_videos(self) -> None:
+        if self.can_update_videos:
+            self.version_for_videos = installed_version_for_videos()
+
+    def _remember_failed_start(self) -> None:
+        "As after a failed trial, only the settings offer this version again."
+        version = version_that_failed_at_the_start()
+        if version:
+            self._save('videos/failed_version', version)
+            if version_numbers(version) > version_numbers(self._load('videos/version')):
+                self._save('videos/version', version)
 
     @property
     def is_weekly_look_wanted(self) -> bool:
@@ -116,10 +133,6 @@ class Updates(QObject):
         version = self._load('videos/version')
         is_newer = version_numbers(version) > version_numbers(self.version_for_videos)
         return version if self.can_update_videos and is_newer else None
-
-    @property
-    def version_for_videos(self) -> str:
-        return installed_version_for_videos()
 
     @property
     def program_looked_at(self) -> datetime | None:
@@ -175,6 +188,8 @@ class Updates(QObject):
             self.changed.emit()
 
     def _start_to_look(self, is_program_wanted: bool, is_videos_wanted: bool, is_asked_by_user: bool) -> None:
+        self._read_version_for_videos()
+
         def end(has_every_answer: bool) -> None:
             self.is_looking = False
             if is_asked_by_user:
@@ -223,6 +238,7 @@ class Updates(QObject):
         self.changed.emit()
 
     def _on_installed(self, version: str | None) -> None:
+        self._read_version_for_videos()
         self._remember_videos(None)
         self.step = Step.NOTHING_NEWER if version is None else Step.INSTALLED
         self.changed.emit()
@@ -314,6 +330,6 @@ def date_text(time: datetime) -> str:
 
 
 def _date_text(date: QDate) -> str:
-    # The order of the parts, and dots or commas. The names of the months come from Qt.
+    # The order of the parts, and dots or commas. The names of the months come from Qt, in the language of the texts.
     pattern = QCoreApplication.translate('Updates', 'd MMMM yyyy')
-    return QLocale().toString(date, pattern)
+    return locale_of_the_texts().toString(date, pattern)

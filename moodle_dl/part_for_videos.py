@@ -26,7 +26,10 @@ INSTALLED_FILE = 'installed.json'
 _FOLDER_NAME = 'update-for-videos'
 _FINISHED_VERSION = re.compile(r'\d{1,9}(\.\d{1,9}){1,4}')
 _MODULES = ('yt_dlp', 'yt_dlp_ejs')
-# Why the start of this process has not used it
+# Everything of yt-dlp that a start needs. The window loads the rest of Moodle-DL later, but nothing more of yt-dlp.
+_LOADED_AT_THE_START = (*_MODULES, 'moodle_dl.main')
+# The start of this process could not load it.
+_failed_update = None
 _error_of_the_update = ''
 _NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
 
@@ -75,29 +78,40 @@ def use_part_for_videos() -> None:
 
 
 def _load_or_forget(update: InstalledUpdate) -> None:
-    "Afterwards the included part can still be loaded, so an update never stops the program from starting."
-    global _error_of_the_update
+    """
+    Afterwards the included part can still be loaded, so an update never stops the program from starting. For this,
+    Moodle-DL is loaded here too, and once more if the update fails.
+    """
+    global _error_of_the_update, _failed_update
+    loaded_before = set(sys.modules)
     folder = folder_of_updates()
     wheels = [str(folder / update.folder / name) for name in update.checksums]
     sys.path[:0] = wheels
     try:
-        for name in _MODULES:
+        for name in _LOADED_AT_THE_START:
             importlib.import_module(name)
         check_version(update.version)
     except KeyboardInterrupt:
         raise
     except BaseException as error:
-        _error_of_the_update = f'yt-dlp {update.version} can not be loaded, {type(error).__name__}: {error}'
-        del sys.path[: len(wheels)]
-        for name in [name for name in sys.modules if name.partition('.')[0] in _MODULES]:
-            del sys.modules[name]
-        with contextlib.suppress(OSError):
-            (folder / INSTALLED_FILE).unlink()
+        sys.path[:] = [path for path in sys.path if path not in wheels]
+        for name in set(sys.modules) - loaded_before:
+            if name.partition('.')[0] in (*_MODULES, 'moodle_dl'):
+                del sys.modules[name]
+        _failed_update = update
+        with contextlib.suppress(Exception):
+            # Another window can have installed a newer one meanwhile.
+            if load_installed_update() == update:
+                (folder / INSTALLED_FILE).unlink()
+        _error_of_the_update = f'yt-dlp {update.version} can not be loaded, {type(error).__name__}'
+        # The update can have an error of its own that can not be described.
+        with contextlib.suppress(BaseException):
+            _error_of_the_update += f': {error}'
 
 
 def check_version(expected: str) -> None:
     "Raises ValueError if this process uses another one."
-    if version_numbers(version_in_use() or '') != version_numbers(expected):
+    if version_numbers(version_in_use()) != version_numbers(expected):
         raise ValueError(f'its version is {version_in_use()}, not {expected}')
 
 
@@ -113,19 +127,27 @@ def log_unusable_update() -> None:
 
 
 def version_in_use() -> str:
-    "Without an import of yt_dlp"
-    return metadata.version('yt-dlp')
+    "Without an import of yt_dlp. Empty if a copy without its metadata is installed."
+    try:
+        return metadata.version('yt-dlp') or ''
+    except metadata.PackageNotFoundError:
+        return ''
+
+
+def version_that_failed_at_the_start() -> str:
+    return _failed_update.version if _failed_update else ''
 
 
 def find_usable_update() -> InstalledUpdate | None:
     """
     Raises OSError or ValueError if it is damaged, or if somebody else could have changed it. Windows is not asked who
     may write there, and neither are access lists nor the folders above it.
-    @return: None if there is none, or if the part that this process uses is at least as new
+    @return: None if there is none, if this process could not load it, or if the part that it uses is at least as new
     """
     update = load_installed_update()
     if (
         update is None
+        or update == _failed_update
         or update.version_of_moodle_dl != __version__
         or version_numbers(update.version) <= version_numbers(version_in_use())
     ):

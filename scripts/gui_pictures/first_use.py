@@ -628,15 +628,15 @@ class _FirstUse:
         page = self.window.settings_page
         section = page.updates_section
 
-        def take(name: str, window: MainWindow = self.window, is_about_videos: bool = False) -> None:
+        def take(name: str, window: MainWindow = self.window, shown_part: str = '') -> None:
             shown_page = window.settings_page
 
             def scroll_to_the_section() -> None:
                 scroll_area = shown_page.findChild(QWidget, 'settings_scroll_area')
                 top_of_the_section = shown_page.updates_section.mapTo(scroll_area.widget(), QPoint(0, 0)).y()
                 scroll_area.verticalScrollBar().setValue(top_of_the_section)
-                if is_about_videos:
-                    scroll_area.ensureWidgetVisible(shown_page.updates_section.videos_card)
+                if shown_part:
+                    scroll_area.ensureWidgetVisible(getattr(shown_page.updates_section, shown_part))
 
             window.updates.changed.emit()
             self.camera.take(window, name, scroll_to_the_section)
@@ -648,24 +648,29 @@ class _FirstUse:
         updates._remember_program(NewProgram(NEW_VERSION, 'Moodle-DL-Windows-Setup.exe'))
         updates._remember_videos(NEW_VERSION_FOR_VIDEOS)
         take('updates-new')
+        updates.is_looking = True
+        section._show_that_it_looks()
+        take('updates-looking', shown_part='look_message')
+        updates.is_looking = False
         updates.has_look_failed = True
         section._show_result_of_look()
-        take('updates-look-failed')
+        take('updates-look-failed', shown_part='look_message')
         updates.has_look_failed = False
         section._on_remind()
-        take('updates-remind-me')
+        take('updates-remind-me', shown_part='look_message')
         section.look_message.clear()
         updates._save('quiet_since', '')
         updates.step = Step.RUNNING
-        take('updates-running', is_about_videos=True)
+        take('updates-running', shown_part='videos_card')
         for name, problem in (
             ('updates-not-reached', UpdateProblem.NOT_REACHED),
+            ('updates-not-saved', UpdateProblem.NOT_SAVED),
             ('updates-does-not-work', UpdateProblem.DOES_NOT_WORK),
         ):
             updates._on_failed(UpdateError(problem, '', NEW_VERSION_FOR_VIDEOS))
-            take(name, is_about_videos=True)
+            take(name, shown_part='videos_card')
         updates.step = Step.INSTALLED
-        take('updates-installed', is_about_videos=True)
+        take('updates-installed', shown_part='videos_card')
         self._forget_updates()
         with unittest.mock.patch.object(gui_updates, 'is_packaged', return_value=False):
             window_of_pip = MainWindow(self.opts)

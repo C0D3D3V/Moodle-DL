@@ -17,6 +17,7 @@ import moodle_dl
 from moodle_dl import part_for_videos
 from moodle_dl.core import updates
 from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem
+from moodle_dl.logging_setup import log_environment
 from moodle_dl.packaged_program import TRY_UPDATE_OPTION
 from moodle_dl.part_for_videos import INSTALLED_FILE, folder_of_updates, load_installed_update, version_in_use
 from tests.conftest import write_config
@@ -172,18 +173,98 @@ def test_with_a_damaged_update_the_included_part_downloads_videos(index, workdir
     assert install() == NEW_VERSION
 
 
-@pytest.mark.parametrize(
-    'error', ['raise ImportError("not here")', 'raise SystemExit(3)', 'metadata = None; metadata()']
-)
-def test_an_update_that_fails_only_in_a_normal_start_is_forgotten(index, workdir, fake_moodle, error):
-    changes = {'yt_dlp/YoutubeDL.py': lambda code: only_in_a_normal_start(error) + code}
+_ERROR_WITHOUT_A_TEXT = """
+class NoText(Exception):
+    def __str__(self):
+        raise SystemExit(4)
+raise NoText
+"""
+
+
+def install_one_that_fails_in_a_normal_start(index, error: str, file: str = 'YoutubeDL.py') -> None:
+    changes = {f'yt_dlp/{file}': lambda code: f'{code}\n{only_in_a_normal_start(error)}'}
     index.add_yt_dlp(content=make_yt_dlp(NEW_VERSION, changes=changes))
     assert install() == NEW_VERSION
+
+
+def print_after_the_start(code: str, prepare: str = '') -> str:
+    "What this code prints in a process that has chosen the part for videos, as a package does"
+    script = (
+        f'import sys\nsys.path.append(sys.argv.pop(1))\n{prepare}\nfrom moodle_dl import part_for_videos\n'
+        f'part_for_videos.use_part_for_videos()\n{code}'
+    )
+    command = [sys.executable, '-P', '-c', script, START_LIKE_A_PACKAGE[-1]]
+    return subprocess.run(command, capture_output=True, text=True, timeout=LIMIT_SECONDS, check=True).stdout.strip()
+
+
+@pytest.mark.parametrize(
+    ('error', 'file'),
+    [
+        ('raise ImportError("not here")', 'YoutubeDL.py'),
+        ('raise SystemExit(3)', 'YoutubeDL.py'),
+        ('metadata = None; metadata()', 'YoutubeDL.py'),
+        (_ERROR_WITHOUT_A_TEXT, 'YoutubeDL.py'),
+        ('raise ImportError("not here")', 'extractor/kaltura.py'),
+        # Only Moodle-DL notices that this is missing.
+        ('del KalturaIE', 'extractor/kaltura.py'),
+    ],
+)
+def test_an_update_that_fails_only_in_a_normal_start_is_forgotten(index, workdir, fake_moodle, error, file):
+    install_one_that_fails_in_a_normal_start(index, error, file)
 
     output = download_a_video(workdir, fake_moodle)
 
     assert f'yt-dlp version: {version_in_use()}' in output
     assert load_installed_update() is None
+
+
+def test_nothing_of_a_forgotten_update_is_loaded_later(index):
+    install_one_that_fails_in_a_normal_start(index, 'sys.path.insert(0, "somewhere"); raise ImportError')
+
+    files = print_after_the_start('import yt_dlp, yt_dlp_ejs; print(yt_dlp.__file__, yt_dlp_ejs.__file__)')
+
+    assert str(folder_of_updates()) not in files
+
+
+def test_an_update_that_can_not_be_forgotten_does_not_count_as_installed(index):
+    install_one_that_fails_in_a_normal_start(index, 'raise ImportError')
+    keep_the_list = 'import pathlib\ndef fail(_path): raise PermissionError\npathlib.Path.unlink = fail'
+
+    versions = print_after_the_start(
+        'from moodle_dl.core.updates import installed_version_for_videos\n'
+        'print(installed_version_for_videos(), part_for_videos.version_that_failed_at_the_start())',
+        prepare=keep_the_list,
+    )
+
+    assert load_installed_update().version == NEW_VERSION
+    assert versions.split() == [version_in_use(), NEW_VERSION]
+
+
+def test_forgetting_an_update_keeps_a_newer_one_that_came_meanwhile(index):
+    list_of_files = folder_of_updates() / INSTALLED_FILE
+    another_window = f"""
+import pathlib
+file = pathlib.Path({str(list_of_files)!r})
+file.write_text(file.read_text().replace('"{NEW_VERSION}"', '"{NEWER_VERSION}"'))
+raise ImportError
+"""
+    install_one_that_fails_in_a_normal_start(index, another_window)
+
+    print_after_the_start('')
+
+    assert load_installed_update().version == NEWER_VERSION
+
+
+def test_a_yt_dlp_without_its_metadata_stops_no_run(monkeypatch, caplog):
+    def fail(_name):
+        raise part_for_videos.metadata.PackageNotFoundError
+
+    monkeypatch.setattr(part_for_videos.metadata, 'version', fail)
+    caplog.set_level(logging.DEBUG)
+
+    log_environment({})
+
+    assert 'yt-dlp version: unknown' in caplog.text
 
 
 def test_an_update_may_ask_for_the_output_that_a_window_has_not(index):
@@ -297,6 +378,9 @@ BROKEN_YT_DLP = {
     'it can not be loaded': {'changes': {'yt_dlp/YoutubeDL.py': _raise_on_import}},
     'the guard does not hold': {'changes': {'yt_dlp/cookies.py': _follow_redirects_without_the_guard}},
     'a new client avoids the guard': {'changes': {'yt_dlp/__init__.py': lambda code: code + _NEW_CLIENT}},
+    'a new client can not be tried': {
+        'changes': {'yt_dlp/__init__.py': lambda code: code + _NEW_CLIENT.replace("('http', 'https')", "('https',)")}
+    },
     'it does not name its version': {'version_in_metadata': ''},
     'it brings another module': {'more_files': {'json.py': 'raise SystemExit(0)'}},
 }
@@ -337,6 +421,8 @@ def test_after_a_failed_update_videos_come_with_the_version_from_before(
                 index.errors[f'yt_dlp-{NEWER_VERSION}'] = 503
             failure = failure_of_the_installation()
         assert (failure.problem, failure.version) == (problem, NEWER_VERSION)
+        if fault == 'a new client can not be tried':
+            assert 'opens only https' in str(failure)
         if fault in ('the guard does not hold', 'a new client avoids the guard'):
             assert 'was not stopped from opening' in str(failure) or 'logs a view' in str(failure)
 

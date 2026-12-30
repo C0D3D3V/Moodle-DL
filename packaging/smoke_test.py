@@ -34,10 +34,16 @@ from werkzeug.wrappers import Request, Response
 sys.path.insert(1, str(ROOT))
 
 from moodle_dl.packaged_program import TRY_UPDATE_OPTION  # noqa: E402
-from moodle_dl.part_for_videos import folder_of_updates  # noqa: E402
+from moodle_dl.part_for_videos import INSTALLED_FILE, folder_of_updates  # noqa: E402
 from moodle_dl.version import __version__  # noqa: E402
 from tests.fake_moodle import TOKEN, FakeMoodle, resource_module, section  # noqa: E402
-from tests.fake_updates import NEW_VERSION, NEWER_VERSION, FakeUpdates, make_yt_dlp  # noqa: E402
+from tests.fake_updates import (  # noqa: E402
+    NEW_VERSION,
+    NEWER_VERSION,
+    FakeUpdates,
+    make_yt_dlp,
+    only_in_a_normal_start,
+)
 
 VIDEO_FOLDER = Path(__file__).resolve().parent / 'video'
 # Valid for 127.0.0.1, but nobody has signed it.
@@ -46,6 +52,8 @@ PDF = b'%PDF-1.4 exercise sheet\n'
 # A slow computer is no failure.
 LIMIT_SECONDS = 180
 
+# Older than the others of this test, which come after it
+VERSION_THAT_FAILS_AT_THE_START = '2098.1.1'
 # The update leaves a file with the name of the program that uses it, beside its wheel.
 # Some libraries ask for the output, which the window has not on Windows.
 TELL_WHO_USES_THE_UPDATE = """
@@ -297,6 +305,21 @@ def try_update_for_videos(programs: Programs, environment: dict[str, str], folde
         with zipfile.ZipFile(installer / 'installer.whl', 'w') as wheel:
             wheel.writestr('yt_dlp/__init__.py', INSTALL_UPDATE.format(addresses=index.addresses(), result=str(result)))
         install = [*programs.window, TRY_UPDATE_OPTION, str(installer)]
+
+        failure = only_in_a_normal_start('raise ImportError("fails at the start")')
+        changes = {'yt_dlp/extractor/kaltura.py': lambda code: failure + code}
+        index.add_yt_dlp(VERSION_THAT_FAILS_AT_THE_START, make_yt_dlp(VERSION_THAT_FAILS_AT_THE_START, changes=changes))
+        starts = {
+            'command line': lambda: run([*programs.command_line, '--version'], environment),
+            'window': lambda: try_window(programs, environment),
+        }
+        for name, start_program in starts.items():
+            run(install, environment)
+            is_installed = result.read_text(encoding='utf-8') == VERSION_THAT_FAILS_AT_THE_START
+            check(is_installed and (updates / INSTALLED_FILE).exists(), 'its trial does not notice that it will fail')
+            for _ in range(2):
+                start_program()
+                check(not (updates / INSTALLED_FILE).exists(), f'the {name} starts and has forgotten the update')
 
         changes = {'yt_dlp/__init__.py': lambda code: code + TELL_WHO_USES_THE_UPDATE}
         index.add_yt_dlp(NEW_VERSION, make_yt_dlp(NEW_VERSION, changes=changes))

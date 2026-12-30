@@ -100,10 +100,10 @@ also gets a newer yt-dlp from PyPI:
   never used. An update gets a folder of its own, because another run can still use the one before.
 - Before that, the command line of the package starts itself in a trial (`--try-update-for-videos`): the wheels load, a video of a local server arrives, and
   **every client** of yt-dlp for web pages is refused a page of Moodle that logs a view, also after a redirect. One client that gets around `page_guard.py`
-  is enough to refuse the update.
+  is enough to refuse the update, and so is one that opens only https and can not be tried.
 - The start scripts in `packaging/` call `use_part_for_videos()` before anything imports `yt_dlp`. It checks the SHA-256, puts the wheels first in `sys.path` and
-  imports them. Whatever goes wrong there leads to the included yt-dlp, and an update that can not be loaded is forgotten. An update counts only for
-  the version of Moodle-DL that tried it.
+  imports them and `moodle_dl.main`, so everything of yt-dlp that a start needs. Whatever goes wrong there leads to the included yt-dlp, and an update that
+  can not be loaded is forgotten. An update counts only for the version of Moodle-DL that tried it.
 - pip and Docker never look for or use such an update. The command line never looks for one.
 
 **Without a console.** On Windows such a program has no `sys.stdout` and no `sys.stderr`. `main()` and the start scripts replace them, and the

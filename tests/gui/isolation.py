@@ -15,6 +15,7 @@ def remove_translators(app) -> None:
     for translator in i18n._translators:
         app.removeTranslator(translator)
     i18n._translators.clear()
+    i18n._locale_of_the_texts = i18n.QLocale(i18n.DEFAULT_LANGUAGE)
 
 
 @contextlib.contextmanager

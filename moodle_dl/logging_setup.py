@@ -119,7 +119,7 @@ def set_log_verbosity(opts: MoodleDlOpts) -> None:
 def log_environment(yt_dlp_options: dict[str, Any]) -> None:
     logging.debug('moodle-dl version: %s', __version__)
     logging.debug('python version: %s', '.'.join(map(str, sys.version_info[:3])))
-    logging.debug('yt-dlp version: %s', version_in_use())
+    logging.debug('yt-dlp version: %s', version_in_use() or 'unknown')
     if is_packaged():
         log_unusable_update()
     ffmpeg = find_ffmpeg(yt_dlp_options)

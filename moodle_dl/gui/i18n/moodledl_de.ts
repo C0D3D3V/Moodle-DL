@@ -2472,6 +2472,10 @@
         <translation>Dann sucht es wieder nach neuen Dateien und findet auch die fehlenden Videos.</translation>
     </message>
     <message>
+        <source>There is no newer update for videos. So there is another reason. Maybe the videos were deleted or need a login.</source>
+        <translation>Es gibt kein neueres Update für Videos. Es liegt also an etwas anderem. Vielleicht wurden die Videos gelöscht oder brauchen eine Anmeldung.</translation>
+    </message>
+    <message>
         <source>1 video could not be downloaded.</source>
         <translation>1 Video konnte nicht heruntergeladen werden.</translation>
     </message>

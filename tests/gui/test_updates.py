@@ -14,6 +14,8 @@ import pytest
 
 pytest.importorskip('PySide6')
 
+from PySide6.QtCore import QLocale, Qt  # noqa: E402
+
 import moodle_dl  # noqa: E402
 from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem  # noqa: E402
 from moodle_dl.gui import main_window as main_window_module  # noqa: E402
@@ -21,10 +23,13 @@ from moodle_dl.gui import restart, updates  # noqa: E402
 from moodle_dl.gui.dialogs.moved_folder import MoveAnswer  # noqa: E402
 from moodle_dl.gui.folder_memory import FolderMemory  # noqa: E402
 from moodle_dl.gui.gui_settings import open_gui_settings  # noqa: E402
+from moodle_dl.gui.i18n import install_translators  # noqa: E402
 from moodle_dl.gui.pages import download_page  # noqa: E402
 from moodle_dl.gui.updates import Step  # noqa: E402
 from moodle_dl.gui.widgets import updates_section  # noqa: E402
+from moodle_dl.part_for_videos import folder_of_updates  # noqa: E402
 from tests.conftest import write_config  # noqa: E402
+from tests.core.test_updates import index, install, server  # noqa: E402, F401
 from tests.gui.helpers import WAIT_MS, add_course, let_qt_finish, shot  # noqa: E402
 from tests.gui.isolation import with_an_own_profile  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
@@ -259,7 +264,11 @@ def test_the_card_says_how_to_update_on_this_system(
 
 
 def test_with_pip_nothing_speaks_of_an_update_for_videos(open_window, websites, qtbot, monkeypatch):
+    def fail():
+        raise AssertionError('yt-dlp can be there without its metadata')
+
     monkeypatch.setattr(updates, 'is_packaged', lambda: False)
+    monkeypatch.setattr(updates, 'installed_version_for_videos', fail)
     websites.videos = NEW
     main_window = open_window()
     section = settings_of(main_window)
@@ -289,6 +298,127 @@ def test_a_look_that_fails_keeps_what_is_known(open_window, websites, qtbot):
     assert main_window.focusWidget() is section.look_btn
 
 
+@pytest.fixture
+def slow_answer(websites, monkeypatch):
+    "The websites answer when this event is set."
+    may_answer = threading.Event()
+
+    async def fetch_program():
+        import asyncio
+
+        assert await asyncio.to_thread(may_answer.wait, WAIT_MS / 1000)
+        return await websites.fetch_program()
+
+    monkeypatch.setattr(updates, 'fetch_new_program', fetch_program)
+    yield may_answer
+    may_answer.set()
+
+
+def test_while_it_looks_the_message_has_the_focus(open_window, websites, qtbot, slow_answer):
+    main_window = open_window()
+    section = settings_of(main_window)
+    section.look_btn.setFocus()
+
+    for _ in range(2):
+        qtbot.keyClick(main_window.focusWidget(), Qt.Key.Key_Space)
+
+    assert main_window.focusWidget() is section.look_message
+    assert section.look_message.text() == 'Looking for updates...'
+    assert section.weekly_look.isChecked()
+    shot(main_window, 'updates-looking')
+    with qtbot.waitSignal(main_window.updates.look_finished, timeout=WAIT_MS):
+        slow_answer.set()
+    assert main_window.focusWidget() is section.look_btn
+
+
+def test_whoever_moves_on_while_it_looks_keeps_the_focus(open_window, websites, qtbot, slow_answer):
+    main_window = open_window()
+    section = settings_of(main_window)
+    section.look_btn.click()
+    section.weekly_look.setFocus()
+
+    with qtbot.waitSignal(main_window.updates.look_finished, timeout=WAIT_MS):
+        slow_answer.set()
+
+    assert main_window.focusWidget() is section.weekly_look
+
+
+def test_whoever_comes_back_during_the_look_sees_that_it_runs(open_window, websites, qtbot, slow_answer):
+    main_window = open_window()
+    settings_of(main_window).look_btn.click()
+    main_window.act_download.trigger()
+
+    section = settings_of(main_window)
+
+    assert section.look_message.isVisible()
+    assert section.look_message.text() == 'Looking for updates...'
+    main_window.settings_page._scroll.ensureWidgetVisible(section.look_message)
+    shot(main_window, 'updates-looking-returned')
+    with qtbot.waitSignal(main_window.updates.look_finished, timeout=WAIT_MS):
+        slow_answer.set()
+    assert section.look_message.isHidden()
+
+
+def test_a_look_that_failed_in_the_meantime_is_told_once(open_window, websites, qtbot, slow_answer):
+    main_window = open_window()
+    websites.is_reachable = False
+    settings_of(main_window).look_btn.click()
+    main_window.act_download.trigger()
+    with qtbot.waitSignal(main_window.updates.look_finished, timeout=WAIT_MS):
+        slow_answer.set()
+
+    section = settings_of(main_window)
+
+    assert section.look_message.isVisible()
+    assert 'could not look for all updates' in section.look_message.text()
+    main_window.act_download.trigger()
+    assert settings_of(main_window).look_message.isHidden()
+
+
+def test_an_update_that_failed_at_the_start_is_only_offered_in_the_settings(open_window, websites, qtbot, monkeypatch):
+    monkeypatch.setattr(updates, 'version_that_failed_at_the_start', lambda: NEW)
+    websites.videos = NEW
+    main_window = open_window()
+    assert not main_window.updates.can_help_after_a_failed_video()
+
+    look(main_window, qtbot)
+
+    assert not has_hint(main_window)
+    assert not settings_of(main_window).update_buttons.get_btn.isHidden()
+    websites.videos = NEWER
+    look(main_window, qtbot)
+    assert has_hint(main_window)
+
+
+def test_the_installed_update_is_not_read_for_each_question(open_window, websites, qtbot, monkeypatch):
+    main_window = open_window()
+
+    def fail():
+        raise AssertionError('The whole update was read')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(updates, 'installed_version_for_videos', fail)
+        settings_of(main_window)
+        main_window.updates.changed.emit()
+        fail_a_video(main_window)
+
+    websites.installed = NEW
+    look(main_window, qtbot)
+    assert main_window.updates.version_for_videos == NEW
+
+
+def test_the_months_have_the_language_of_the_texts(qapp, german, monkeypatch):
+    assert updates.date_of_version(NEW) == '12. Dezember 2026'
+    french = QLocale('fr_FR')
+    monkeypatch.setattr(QLocale, 'system', lambda: french)
+    default = QLocale()
+    try:
+        install_translators(qapp, 'system')
+        assert updates.date_of_version(NEW) == '12 December 2026'
+    finally:
+        QLocale.setDefault(default)
+
+
 def test_the_update_runs_once_and_both_places_show_it(open_window, websites, qtbot):
     websites.videos = NEW
     main_window = open_window()
@@ -313,15 +443,19 @@ def test_the_update_runs_once_and_both_places_show_it(open_window, websites, qtb
     assert not has_hint(main_window)
 
 
-def test_without_a_newer_update_there_is_another_reason(open_window, websites, qtbot):
+@pytest.mark.parametrize(
+    ('videos', 'reason'), [(1, 'Maybe the video was deleted'), (2, 'Maybe the videos were deleted')]
+)
+def test_without_a_newer_update_there_is_another_reason(open_window, websites, qtbot, videos, reason):
     main_window = open_window()
-    fail_a_video(main_window)
+    fail_a_video(main_window, videos)
     message = main_window.download_page.update_message
     message.buttons.get_btn.click()
 
     qtbot.waitUntil(lambda: main_window.updates.step is Step.NOTHING_NEWER, timeout=WAIT_MS)
 
     assert 'There is no newer update for videos.' in message.text()
+    assert reason in message.text()
     assert message.buttons.first() is None
     main_window.download_page.scan_btn.click()
     assert message.isHidden()
@@ -499,8 +633,10 @@ from moodle_dl.main import start_window_program
 signs = Path({signs!r})
 
 def write_down(name, content):
-    (signs / 'unfinished').write_text(json.dumps(content))
-    os.replace(signs / 'unfinished', signs / name)
+    # Beside the folder, whose entries the test counts
+    unfinished = signs.with_name(f'unfinished {{os.getpid()}}')
+    unfinished.write_text(json.dumps(content))
+    os.replace(unfinished, signs / name)
 
 def create_app(opts):
     created = create_app_of_moodle_dl(opts)
@@ -559,6 +695,53 @@ def test_after_the_restart_there_is_one_new_window_with_the_same_folder(fake_moo
     }
     assert second[1:] == first[1:]
     assert second[1:4] == [['--verbose'], str(started_in), str(workdir)]
+
+
+# As the start scripts of a package do. At the end it tells which parts of yt-dlp were loaded after the choice.
+TELLS_WHAT_IS_LOADED_LATER = """
+import sys
+sys.path.append({repository!r})
+from moodle_dl.part_for_videos import use_part_for_videos
+use_part_for_videos()
+loaded_before = set(sys.modules)
+{prepare}
+from PySide6.QtCore import QTimer
+from moodle_dl import main
+from moodle_dl.gui import app
+
+def create_app(opts):
+    created = create_app_of_moodle_dl(opts)
+    QTimer.singleShot(0, created[1].close)
+    return created
+
+create_app_of_moodle_dl, app.create_app = app.create_app, create_app
+try:
+    main.{start}()
+finally:
+    later = [name for name in set(sys.modules) - loaded_before if name.startswith('yt_dlp')]
+    Path({result!r}).write_text(f'{{sys.modules["yt_dlp"].__file__}}\\n{{later}}')
+"""
+
+
+@pytest.mark.parametrize('start', ['main', 'start_window_program'])
+def test_a_start_loads_nothing_of_an_update_that_could_still_fail(request, fake_moodle, workdir, tmp_path, start):
+    request.getfixturevalue('index').add_yt_dlp()
+    install()
+    add_course(fake_moodle)
+    write_config(workdir, fake_moodle)
+    result = tmp_path / 'result'
+    repository = str(Path(moodle_dl.__file__).resolve().parent.parent)
+    program = TELLS_WHAT_IS_LOADED_LATER.format(
+        repository=repository, prepare=with_an_own_profile(tmp_path), start=start, result=str(result)
+    )
+
+    command = [sys.executable, '-P', '-c', program, '--path', str(workdir)]
+    finished = subprocess.run(command, capture_output=True, text=True, timeout=4 * LIMIT_SECONDS, check=False)
+
+    assert finished.returncode == 0, finished.stdout + finished.stderr
+    used, later = result.read_text().splitlines()
+    assert used.startswith(str(folder_of_updates()))
+    assert later == '[]'
 
 
 def test_an_update_that_ends_during_the_question_about_a_moved_folder_starts_nothing(

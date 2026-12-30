@@ -1,6 +1,7 @@
 import sys
 
-from PySide6.QtWidgets import QCheckBox, QPushButton, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QCheckBox, QPushButton
 
 from moodle_dl.core.updates import PAGE_OF_THE_RELEASE
 from moodle_dl.gui.accessibility import announce
@@ -40,7 +41,7 @@ class UpdatesSection(Section):
         # Whether the entry in the navigation is there
         self._is_hint_shown = False
         self._shown_step = updates.step
-        self._focused_while_looking: QWidget | None = None
+        self._has_unseen_failure = False
         self._build_program_card()
         self._build_videos_card()
         self._build_look()
@@ -114,7 +115,13 @@ class UpdatesSection(Section):
 
     def open_page(self) -> None:
         "The page of the settings is shown."
-        self.look_message.clear()
+        if self._updates.is_looking:
+            self._show_that_it_looks()
+        elif self._has_unseen_failure:
+            self._show_failed_look()
+        else:
+            self.look_message.clear()
+        self._has_unseen_failure = False
         self.weekly_look.setChecked(self._updates.is_weekly_look_wanted)
         self.show_state()
 
@@ -204,26 +211,34 @@ class UpdatesSection(Section):
                 announce(self.videos_card, text)
 
     def _on_look(self) -> None:
+        self._show_that_it_looks()
+        # Before the button is hidden, because Qt would give the focus to the next control.
+        self.look_message.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.look_message.setFocus()
         self._updates.look_now()
+
+    def _show_that_it_looks(self) -> None:
         self.look_message.show_text(self.tr('Looking for updates...'))
-        # Qt has given it to the next control, because the button is hidden now.
-        self._focused_while_looking = self.window().focusWidget()
+
+    def _show_failed_look(self) -> None:
+        self.look_message.show_text(
+            self.tr('Moodle-DL could not look for all updates. Check your internet connection and try again.'),
+            'error',
+            is_announced=self.isVisible(),
+        )
 
     def _show_result_of_look(self) -> None:
+        if self.isVisible() and self.window().focusWidget() is self.look_message:
+            self.look_btn.setFocus()
+        self.look_message.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._has_unseen_failure = self._updates.has_look_failed and not self.isVisible()
         if self._updates.has_look_failed:
-            self.look_message.show_text(
-                self.tr('Moodle-DL could not look for all updates. Check your internet connection and try again.'),
-                'error',
-                is_announced=self.isVisible(),
-            )
+            self._show_failed_look()
         else:
             self.look_message.clear()
             if self.isVisible():
                 cards = [card for card in (self.program_card, self.videos_card) if not card.isHidden()]
                 announce(self, ' '.join(f'{card.accessibleName()}: {card.text()}' for card in cards))
-        if self.isVisible() and self.window().focusWidget() is self._focused_while_looking:
-            self.look_btn.setFocus()
-        self._focused_while_looking = None
 
     def _on_remind(self) -> None:
         self.look_btn.setFocus()

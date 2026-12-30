@@ -13,22 +13,24 @@ Linux, not with pip or Docker.
 2. Moodle-DL downloads the update and tries it out. This can take a minute.
 3. Click **Restart Moodle-DL**. After the start it looks for files again, and also finds the videos that were missing.
 
-If the update does not arrive or does not work, nothing changes: Moodle-DL goes on with the part it had before.
+If the update does not arrive or does not work, nothing changes: Moodle-DL goes on with the part it had before. If the update only fails at the next start,
+Moodle-DL goes on with the part that came with it.
 
 ## Update of Moodle-DL
 
 Click **Open download page** and download the file that the window names. Then close Moodle-DL and follow the steps for your system:
 [Windows](install.md#update), [Mac](install.md#update-1) or [Linux](install.md#update-2). Your course files, your settings and your login stay.
 
-- **With pip:** `pip install -U "moodle-dl[gui]"`. This also updates the part for videos, which is called yt-dlp. In between you can update only that
-  part with `pip install -U "yt-dlp[default]"`.
+- **With pip:** `pip install -U "moodle-dl[gui]" "yt-dlp[default]"`. The second name is the part for videos. pip updates it only if you name it too. In
+  between you can update only that part with `pip install -U "yt-dlp[default]"`.
 - **With Docker:** get the new code with `git pull` and build the image again, see [Run with Docker](docker.md).
 
-## What is asked of the internet
+## What Moodle-DL asks on the internet
 
 Once a week, when you open the window, Moodle-DL asks github.com for a new version of itself and pypi.org for a new part for videos. With pip it only asks
-github.com. These websites see your internet address, as every website does. They learn nothing about you, your Moodle or your courses, and not which version
-you have. The first look comes one week after the first start. The command line never asks.
+github.com. If a website does not answer, Moodle-DL asks again at the next start of the window. If you click **Get update**, the files of the update come
+from files.pythonhosted.org, which belongs to pypi.org. These websites see your internet address, as every website does. They learn nothing about you, your
+Moodle or your courses, and not which version you have. The first look comes one week after the first start. The command line never asks.
 
 **Switch it off:** in the settings, turn off **Look for updates once a week** and click **Save settings**. **Look for updates now** still works whenever you
 want. If you only want some rest, click **Remind me in 4 weeks**.

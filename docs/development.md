@@ -225,7 +225,7 @@ workflow for the commands. A package can only be built on its own system, except
 - **Update and removal on Windows** wait until Moodle-DL has ended, also a run of the task planner. The programs create
   two named mutexes for this, and `setup.iss` names them in `AppMutex`.
 - **Updates for videos:** the smoke test also installs a yt-dlp with a newer version from an index on this computer (`tests/fake_updates.py`), and damages it
-  afterwards. It asks neither pypi.org nor GitHub. How it works is in [architecture.md](architecture.md) section 1.1.
+  afterwards. Another one fails only in a normal start, and both programs have to forget it. It asks neither pypi.org nor GitHub. How it works is in [architecture.md](architecture.md) section 1.1.
 - **No signature:** Windows and macOS warn before the first start. On a Mac the app has the free ad hoc signature, so
   nothing in it may change after the build.
 
