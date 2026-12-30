@@ -443,6 +443,7 @@ def test_the_message_about_the_address_fits_into_a_small_window(request, qtbot, 
 
     window.download_page.expired_login_message.new_login_btn.click()
     wait_for_the_login(window.login_page, qtbot)
+    let_qt_finish()
     shot(window, f'login-{name}')
 
     assert problems + cut_off_texts(window) + pages_that_scroll_sideways(window) == []
