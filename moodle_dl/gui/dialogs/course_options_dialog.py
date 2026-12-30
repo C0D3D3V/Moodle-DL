@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
@@ -156,7 +158,8 @@ class CourseOptionsDialog(QDialog):
         changes = {'create_directory_structure': self.cb_create_dir.isChecked()}
         typed_name = self.custom_name_input.text()
         if typed_name != self._loaded_name:
-            changes['overwrite_name_with'] = own_name_from(typed_name, self.course_name)
+            with suppress(ValueError):  # An unusable name changes nothing.
+                changes['overwrite_name_with'] = own_name_from(typed_name, self.course_name)
         if self._section_checkboxes:
             chosen_ids = [section_id for section_id, cb in self._section_checkboxes.items() if cb.isChecked()]
             changes['excluded_sections'] = exclude_sections(

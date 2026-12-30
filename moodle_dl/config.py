@@ -52,11 +52,16 @@ def default_options_of_course(fullname: str) -> dict:
 def own_name_from(typed_name: str, fullname: str) -> str | None:
     """
     @param fullname: Course.fullname from a list of courses. Some characters of the name in Moodle are replaced there.
-    @return: The new overwrite_name_with, None if the course keeps the name in Moodle
+    @return: The new overwrite_name_with, None for the name in Moodle, also if nothing was typed
+    @raise ValueError: No folder can have this name, for example "..."
     """
     name = typed_name.strip()
     name_of_folder = NAMING_IN_LISTS.to_valid_name(name, is_file=False)
-    return name if name_of_folder and fullname not in (name, name_of_folder) else None
+    if not name or fullname in (name, name_of_folder):
+        return None
+    if not name_of_folder:
+        raise ValueError('This name can not be used for a folder.')
+    return name
 
 
 def _is_course_id(value: Any) -> bool:

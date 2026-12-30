@@ -319,7 +319,7 @@ class ConfigWizard:
     def _ask_for_name_of(self, course: Course, own_name: str | None) -> str | None:
         "@return: The new own name, None for the name in Moodle"
         name = self.config.get_name_of_course(course.id, course.fullname)
-        has_own_name = name != course.fullname
+        has_own_name = self.config.get_own_name_of_course(course.id) is not None
 
         Log.blue('Do you want to change the name of this course? Its folder is named after it.')
         Log.info(f'Name now: {name}')
@@ -337,7 +337,10 @@ class ConfigWizard:
             return None
         if choice == enter_another:
             new_name = input('New name [leave blank to keep the name]:   ').strip()
-            return own_name_from(new_name, course.fullname) if new_name else own_name
+            try:
+                return own_name_from(new_name, course.fullname) if new_name else own_name
+            except ValueError as error:
+                Log.error(f'{error} The name stays.')
         return own_name
 
     def _ask_for_excluded_sections_of(self, course: Course, excluded_sections: list[int]) -> list[int]:

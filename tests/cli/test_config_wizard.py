@@ -258,6 +258,7 @@ OWN_NAME = {'overwrite_name_with': 'Algebra', 'excluded_sections': [5]}
         (KEEP_NAME, 'never asked', 'Algebra'),
         (ENTER_ANOTHER_NAME, '', 'Algebra'),
         (ENTER_ANOTHER_NAME, '  ', 'Algebra'),
+        (ENTER_ANOTHER_NAME, ' ... ', 'Algebra'),
         (ENTER_ANOTHER_NAME, ' LA one ', 'LA one'),
         (ENTER_ANOTHER_NAME, 'Linear Algebra', None),
         (GO_BACK_TO_THE_NAME_IN_MOODLE, 'never asked', None),
@@ -285,11 +286,24 @@ def test_course_without_an_own_name_stays_without_one(change_first_course, capsy
     assert 'Go back to the name in Moodle' not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    ('typed_name', 'fullname'), [('.', 'Analysis'), (' ... ', 'Analysis'), ('A &amp; B', 'A &amp; B')]
-)
-def test_a_name_without_a_folder_and_the_shown_name_are_no_own_names(typed_name, fullname):
-    assert own_name_from(typed_name, fullname) is None
+def test_an_own_name_like_the_one_in_moodle_can_be_removed(change_first_course):
+    pinned = {**OWN_NAME, 'overwrite_name_with': 'Linear Algebra'}
+    keep_sections = [DOWN, ENTER]
+
+    saved = change_first_course(pinned, GO_BACK_TO_THE_NAME_IN_MOODLE + [ENTER] + keep_sections)
+
+    assert saved == {**OWN_NAME, 'overwrite_name_with': None}
+
+
+@pytest.mark.parametrize('typed_name', ['', 'A &amp; B'])
+def test_no_name_and_the_shown_name_are_no_own_names(typed_name):
+    assert own_name_from(typed_name, 'A &amp; B') is None
+
+
+@pytest.mark.parametrize('typed_name', ['.', ' ... '])
+def test_a_name_that_no_folder_can_have_is_refused(typed_name):
+    with pytest.raises(ValueError, match='folder'):
+        own_name_from(typed_name, 'Analysis')
 
 
 def test_the_name_in_moodle_can_be_typed_with_its_own_characters(change_first_course, fake_moodle):

@@ -65,6 +65,13 @@ def test_empty_name_gives_the_course_its_own_name_back(dialog, workdir):
     assert saved_options(workdir)['101'] == {**STORED_OPTIONS, 'overwrite_name_with': None}
 
 
+def test_a_name_that_no_folder_can_have_changes_nothing(dialog, workdir):
+    dialog.custom_name_input.setText(' ... ')
+    dialog._on_save()
+
+    assert saved_options(workdir)['101'] == STORED_OPTIONS
+
+
 def test_an_own_name_like_the_one_in_moodle_stays_until_the_user_changes_it(qtbot, fake_moodle, workdir):
     pinned = {**STORED_OPTIONS, 'overwrite_name_with': 'Linear Algebra'}
     config, opts = load_configured(workdir, fake_moodle, options_of_courses={'101': pinned})
