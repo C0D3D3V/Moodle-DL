@@ -355,17 +355,25 @@ class ConfigHelper:
 
     def is_choice_of_courses_readable(self) -> bool:
         "Whether the mode and its list say which courses the user has chosen"
-        is_mode_known = self.get_property_or('course_filter_mode') in (None, *_LIST_OF_MODE)
-        return is_mode_known and self._read_course_ids(self._key_of_saved_choice()) is not None
+        return self._is_saved_mode_known() and self._read_course_ids(self._key_of_saved_choice()) is not None
 
     def check_choice_of_courses(self) -> None:
-        "@raise ValueError: Nobody knows which courses the user wants, because the list of the saved mode is unreadable"
-        key = self._key_of_saved_choice()
-        if self._read_course_ids(key) is None:
-            raise ValueError(
-                f'{key} in config.json must be a list of course ids, for example [101, 102]. Nothing was downloaded.'
-                ' Correct the list, or choose your courses again, in the window or with `moodle-dl --config`.'
+        "@raise ValueError: Nobody knows which courses the user wants, because the mode or its list is unreadable"
+        if self.is_choice_of_courses_readable():
+            return
+        if self._is_saved_mode_known():
+            problem = (
+                f'{self._key_of_saved_choice()} in config.json must be a list of course ids, for example [101, 102].'
             )
+        else:
+            problem = f'course_filter_mode in config.json {_ALLOWED_MODES}.'
+        raise ValueError(
+            f'{problem} Nothing was downloaded. Correct the setting, or choose your courses again, in the window or'
+            ' with `moodle-dl --config`.'
+        )
+
+    def _is_saved_mode_known(self) -> bool:
+        return self.get_property_or('course_filter_mode') in (None, *_LIST_OF_MODE)
 
     def _key_of_saved_choice(self) -> str:
         return _LIST_OF_MODE[self.get_course_filter_mode()]

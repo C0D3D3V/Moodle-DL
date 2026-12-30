@@ -89,7 +89,7 @@ def test_an_unreadable_list_is_named_and_replaced(save, caplog, mode, key, liste
 
 
 @pytest.mark.parametrize('unknown_mode', [None, 'Blacklist', 7, ['whitelist']], ids=str)
-def test_an_unknown_mode_counts_as_a_blacklist(save, unknown_mode):
+def test_a_new_choice_replaces_an_unknown_mode_and_keeps_the_courses_that_were_left_out(save, unknown_mode):
     saved = save('blacklist', course_filter_mode=unknown_mode, dont_download_course_ids=[HIDDEN, 102])
 
     assert saved == {'course_filter_mode': 'blacklist', 'dont_download_course_ids': [HIDDEN, 102]}
@@ -108,23 +108,52 @@ def test_an_unknown_mode_is_reported_once_and_refused_as_a_new_one(workdir, fake
     ('mode', 'key'), [('whitelist', 'download_course_ids'), ('blacklist', 'dont_download_course_ids')]
 )
 @pytest.mark.parametrize('unreadable', [202, [202, None]], ids=str)
-def test_a_run_with_an_unreadable_choice_ends_before_any_request(
-    workdir, fake_moodle, messenger, mode, key, unreadable
-):
+def test_a_run_with_an_unreadable_list_ends_before_any_request(workdir, fake_moodle, messenger, mode, key, unreadable):
+    options = {'course_filter_mode': mode, key: unreadable}
+
+    assert_run_ends_before_any_request(
+        workdir, fake_moodle, messenger, options, f'{key} in config.json must be a list of course ids'
+    )
+
+
+@pytest.mark.parametrize('unknown_mode', ['Whitelist', '', 7, ['whitelist']], ids=str)
+def test_a_run_with_an_unknown_mode_ends_before_any_request(workdir, fake_moodle, messenger, unknown_mode):
+    options = {'course_filter_mode': unknown_mode, 'download_course_ids': [101]}
+
+    assert_run_ends_before_any_request(
+        workdir, fake_moodle, messenger, options, 'course_filter_mode in config.json must be "whitelist" or "blacklist"'
+    )
+
+
+def assert_run_ends_before_any_request(workdir, fake_moodle, messenger, options, problem):
     add_course_with_two_files(fake_moodle, b'notes')
     telegram = {'token': '1:fake', 'chat_id': '42', 'send_error_msg': True}
-    write_config(workdir, fake_moodle, course_filter_mode=mode, telegram=telegram, language='en', **{key: unreadable})
+    write_config(workdir, fake_moodle, telegram=telegram, language='en', **options)
 
     result = run_cli('--path', str(workdir), prepare=messenger.redirect_telegram)
 
     shown = result.stdout + result.stderr
     assert result.returncode == 1
-    assert f'Exception: {key} in config.json must be a list of course ids' in shown
+    assert f'Exception: {problem}' in shown
     assert 'It is ignored' not in shown
+    assert '"blacklist" is used' not in shown
     assert 'choose your courses again' in shown
     assert fake_moodle.requests == []
     [(_path, body)] = messenger.received
-    assert key in body['text']
+    assert problem.split()[0] in body['text']
+
+
+@pytest.mark.parametrize('mode', [None, 'missing'])
+def test_a_run_without_a_mode_leaves_out_the_courses_of_the_blacklist(workdir, fake_moodle, mode):
+    add_course_with_two_files(fake_moodle, b'notes')
+    config, opts = load_configured(workdir, fake_moodle, course_filter_mode=None, dont_download_course_ids=[202])
+    if mode == 'missing':
+        config.remove_property('course_filter_mode')
+
+    config.check_choice_of_courses()
+    sync(config, opts)
+
+    assert not (workdir / 'Analysis').exists()
 
 
 def test_ids_can_be_written_as_text(workdir, fake_moodle):

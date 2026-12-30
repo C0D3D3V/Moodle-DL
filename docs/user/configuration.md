@@ -53,8 +53,9 @@ If Moodle-DL is killed while it saves, a file like `config.json.4711.tmp` can st
 
 ## If the choice of courses cannot be read
 
-`download_course_ids` (with `"course_filter_mode": "whitelist"`) or `dont_download_course_ids` (with `"blacklist"`, or without a mode) must be a
-list of course ids, for example `[101, 102]`. If the list of your mode is something else, a sync ends with an error before it downloads anything.
+`course_filter_mode` must be `"whitelist"` or `"blacklist"`, in small letters. With `"whitelist"`, only the courses in `download_course_ids` are
+downloaded. With `"blacklist"`, or without a mode, all courses except the ones in `dont_download_course_ids` are. The list of your mode must hold course
+ids, for example `[101, 102]`. If the mode or its list is something else, a sync ends with an error before it downloads anything.
 
 ## Settings that also exist as a command line flag
 
