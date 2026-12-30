@@ -157,7 +157,7 @@ before.
 | "This is not the right link" or "This is not the answer of a login." | You copied the address of the page. Copy the one of the link on it. |
 | No link at the end, but your courses | Log out in Moodle and try once more from the first step. Moodle 4.1 and 4.2 can not come back to this page with their default settings. Then use user name and password, or ask the support to set the type of login of the Moodle app to "via a browser window". |
 | The error "Plugin not enabled or configured" comes again after you logged in | Probably your Moodle asks for [a second factor](#a-second-factor). |
-| "Your Moodle is now probably at ..." | Your Moodle leads to another address. Nothing was sent there. If you know the address, for example from the website of your university, log in again and confirm it. Your files stay, and nothing arrives twice. If you do not know it, wait or ask the support. |
+| "Your Moodle is now probably at ..." | Your Moodle leads to another address. Nothing was sent there. If you know the address, for example from the website of your university, log in again and confirm it. Your files stay. If you do not know it, wait or ask the support. |
 | "... leads to an address without encryption" | The same, but the new address has no https. Log in again to decide about it. |
 | "Moodle-DL stopped this login, because it would go on without encryption." | The login goes on at an address without https. In the window, **Continue without encryption** above the login page goes on anyway. |
 | "Your browser did not open." | Open the address yourself. **Copy address** gives it to you. To change your password, open your Moodle in the browser. |

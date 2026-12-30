@@ -110,8 +110,6 @@ class File:
             self.notified = False
 
         self.hash = file_hash
-        # The text of the hash, None for an entry of the database
-        self.hash_input = None
 
         # For text label
         self.text_content = None

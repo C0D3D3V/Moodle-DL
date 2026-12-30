@@ -44,7 +44,6 @@ moodle_dl/
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
     login_guard.py            token, password and autologin key go only to the server that the user knows
-    site_address.py           compares texts and links as if a Moodle that has moved had stayed
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
                               which posts a forum discussion had when it was read
     view_logging.py           opt in and "only once" for activities whose page logs a view
@@ -131,7 +130,6 @@ and after that `gui/start_error.py` shows it.
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
-   - `use_saved_addresses()` gives texts and links that only have a new address of the Moodle the values of the archive;
    - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
      those whose entry has the instance id of the forum;
    - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
@@ -172,10 +170,8 @@ and the way from https to http do not. That holds for every status, because 301 
 Downloads have the token in their address, and a server can repeat the whole address in a redirect, so `page_guard.py` asks the same rule for
 each address that contains the token. The first address of a file may also be on the host that Moodle itself lists.
 
-**After a login at a new address,** files are compared without the site. `site_address.py` compares texts and links with the address that the
-archive has, and `AnswerStore` also finds the answers of the old address. No row is rewritten. `is_of_another_account()` takes an equal user id
-at another address for the same account only with evidence: the same token, or a saved address that leads to the new one. Cookies are kept only
-with the same token.
+**After a login at a new address,** `is_of_another_account()` takes an equal user id there for the same account only with evidence: the
+same token, or a saved address that leads to the new one. Cookies are kept only with the same token.
 
 The GUI calls the same functions, because the user chooses the files between scan and download. Each worker in
 `gui/workers.py` (`FetchWorker` for the scan, `DownloadWorker` for the download and the news) is a `QThread` with its own
