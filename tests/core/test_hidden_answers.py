@@ -23,7 +23,7 @@ from moodle_dl.moodle.saved_placeholders import replace_saved_placeholders
 from tests.conftest import changed_files, load_configured
 from tests.fake_forum import CREATED, names
 from tests.fake_moodle import moodle_error
-from tests.fake_question_forum import READING, QuestionForum, make_placeholder
+from tests.fake_question_forum import READING, STUDENT_ID, QuestionForum, make_placeholder
 
 LISTING = 'mod_forum_get_forum_discussions'
 DAY = 24 * 60 * 60
@@ -78,7 +78,7 @@ def forget_notes(configured):
 
 
 def end_wait(monkeypatch):
-    monkeypatch.setattr('moodle_dl.moodle.known_discussions.MAX_WAIT_AFTER_OWN_ANSWER_SECONDS', 0)
+    monkeypatch.setattr('moodle_dl.moodle.known_discussions.MAX_WAIT_SECONDS', 0)
 
 
 def current_texts(configured):
@@ -238,15 +238,22 @@ def test_own_answer_that_is_written_while_the_sync_reads_does_not_end_the_search
     assert has_answer(workdir)
 
 
-@pytest.fixture
-def old_archive(fake_moodle, configured, now):
-    "A version without notes made it. The oldest of 25 questions has a missing answer, which is visible now."
+def shorten_notes(configured):
+    "Like the versions that do not know hidden answers write them"
+    store = AnswerStore(StateRecorder(*configured).db_file, configured[0].get_moodle_URL().url_base, STUDENT_ID)
+    note = store.load(601, 'known_discussions').answer
+    store.save(601, 'known_discussions', {key: entry[:2] for key, entry in note.items()}, 0, True)
+
+
+@pytest.fixture(params=[forget_notes, shorten_notes])
+def old_archive(request, fake_moodle, configured, now):
+    "The oldest of 25 questions has a missing answer, which is visible now."
     forum = QuestionForum(fake_moodle, 25)
     answer_question(forum, now - 30 * DAY)
     for number in range(2, 26):
         forum.modified[number] = forum.written[number] = now - 100 - number
     sync(*configured)
-    forget_notes(configured)
+    request.param(configured)
     forum.answers_are_visible_in.add(1)
     return forum
 
@@ -374,6 +381,47 @@ def refuse_discussion(site, number):
     read = site.ws[READING]
     site.ws[READING] = lambda form: moodle_error('x', 'x') if form['discussionid'] == str(number) else read(form)
     return lambda: site.ws.update({READING: read})
+
+
+@pytest.mark.parametrize('refused', ['page', 'discussion'])
+def test_one_failure_after_the_type_of_the_forum_changed_costs_no_old_answer(
+    workdir, fake_moodle, configured, now, monkeypatch, refused
+):
+    forum = QuestionForum(fake_moodle, 45)
+    forum.add_answer(1, OTHER, CREATED)
+    sync(*configured)
+    forum.type = 'general'
+
+    with monkeypatch.context() as patch:
+        if refused == 'page':
+            refuse_pages_from(patch, 3, ConnectionError('x'))
+        else:
+            patch.setitem(fake_moodle.ws, READING, moodle_error('x', 'x'))
+        sync(*configured)
+    assert not has_answer(workdir)
+    sync(*configured)
+
+    assert has_answer(workdir)
+    assert count_requests(fake_moodle, configured) == (1, 0)
+
+
+def test_note_that_can_not_be_loaded_once_is_not_replaced(workdir, fake_moodle, configured, now, monkeypatch):
+    forum = QuestionForum(fake_moodle, 3)
+    answer_question(forum, now - 100)
+    sync(*configured)
+    forum.add_discussion(4, now - 50)
+
+    def refuse(*_args):
+        raise sqlite3.OperationalError('database is locked')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AnswerStore, 'load', refuse)
+        sync(*configured)
+    forum.answers_are_visible_in.add(1)
+    sync(*configured)
+
+    assert '4.pdf' in names(workdir)
+    assert has_answer(workdir)
 
 
 def test_discussion_that_is_refused_for_good_is_not_asked_for_for_ever(fake_moodle, configured, now, monkeypatch):

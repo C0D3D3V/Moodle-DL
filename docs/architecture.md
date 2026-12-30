@@ -301,7 +301,7 @@ goes on in the normal browser.
   student has answered there, each sync reads the discussion again until nothing is hidden, but at most until seven days after the own answer. Without an own
   answer it is not read, because the own answer raises the time of the discussion. Then also the time of hidden answers is no reason to read it, otherwise a student who
   never answers would cost one request per question in each sync. An error of a page that is read only for a waiting discussion ends only this
-  search. The next syncs repeat it until the seven days are over. Answers that older versions missed are left to the full sync, which also notes what is still hidden.
+  search. The next syncs repeat it until seven days after the first failure. Answers that older versions missed are left to the full sync, which also notes what is still hidden.
 - **Full sync:** only the user starts it, nothing searches old archives by itself. It is the normal sync without the last timestamps, so a kind of file that
   older versions forgot needs no search and no tables of its own. Submissions and lessons are left out, because reading them again can log a view.
 - **A page that logs a view** gets its database entry before it is opened, so that no later run opens it again by itself, also after a failed download.

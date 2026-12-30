@@ -247,8 +247,8 @@ class ForumMod(MoodleMod):
         server_time = pages[0].server_time if pages else None
         posts_of_discussions = await self._load_posts(discussions, partial(self._fetch_posts_unless_broken, forum))
         known = await self._load_known_forum(forum)
-        known.forget(known.discussions.keys() - {discussion.discussion_id for discussion in discussions})
-        await self._remember_discussions(forum, known, posts_of_discussions, server_time)
+        unlisted_ids = known.discussions.keys() - {discussion.discussion_id for discussion in discussions}
+        await self._remember_discussions(forum, known, posts_of_discussions, unlisted_ids, server_time)
         posts = [post for _, posts in posts_of_discussions for post in posts or []]
         times_of_skipped_discussions = [
             discussion.time_modified for discussion, posts in posts_of_discussions if posts is None
@@ -326,7 +326,9 @@ class ForumMod(MoodleMod):
         "Adds the posts of new and changed discussions to the forum dict, and those that the archive lacks"
         known = await self._load_known_forum(forum)
         try:
-            newest_discussions, other_discussions, server_time = await self._find_discussions_to_read(forum, known)
+            newest_discussions, other_discussions, unlisted_ids, server_time = await self._find_discussions_to_read(
+                forum, known
+            )
         except MalformedAnswerError as err:
             logging.warning('The forum %r is left for the next sync: %s', forum.get('name', ''), describe_error(err))
             return
@@ -336,7 +338,7 @@ class ForumMod(MoodleMod):
         posts_of_discussions += await self._load_posts(
             other_discussions, partial(self._fetch_posts_unless_broken, forum)
         )
-        await self._remember_discussions(forum, known, posts_of_discussions, server_time)
+        await self._remember_discussions(forum, known, posts_of_discussions, unlisted_ids, server_time)
 
         time_of_last_reading = self._get_time_of_last_reading(forum)
         for discussion, posts in posts_of_discussions:
@@ -351,13 +353,13 @@ class ForumMod(MoodleMod):
 
     async def _find_discussions_to_read(
         self, forum: dict, known: KnownForum
-    ) -> tuple[list[Discussion], list[Discussion], int | None]:
+    ) -> tuple[list[Discussion], list[Discussion], set[int], int | None]:
         """
         Finds the discussions that are newer than the last saved post, or of which the archive lacks a post. Reads the
         list until another one was listed at this place before. All below it was listed then too. It reads on only for
-        discussions that wait for hidden answers, and an error there ends only this search. Forgets those that Moodle
-        does not list any more.
-        @return: Those at the top, before the first old one, all others, and the time of the server in Unix seconds
+        discussions that wait for hidden answers, and an error there ends only this search.
+        @return: Those at the top, before the first old one, all others, the ids of waiting ones that Moodle does not
+            list any more, and the time of the server in Unix seconds
         """
         time_of_last_reading = self._get_time_of_last_reading(forum)
         newest, others = [], []
@@ -385,7 +387,6 @@ class ForumMod(MoodleMod):
                         is_end = True
                 if not page.is_full or (is_end and not ids_to_find):
                     break
-            known.forget(ids_to_find)
         except (RequestRejectedError, ConnectionError) as err:
             if not is_end:
                 raise
@@ -394,7 +395,8 @@ class ForumMod(MoodleMod):
                 forum.get('name', ''),
                 describe_error(err),
             )
-        return newest, others, server_time
+            ids_to_find.clear()
+        return newest, others, ids_to_find, server_time
 
     def _has_news(self, forum: dict, discussion: Discussion, known: KnownForum) -> bool:
         if self._lacks_posts(forum, discussion, known):
@@ -448,9 +450,13 @@ class ForumMod(MoodleMod):
         forum: dict,
         known: KnownForum,
         posts_of_discussions: Iterable[tuple[Discussion, list[ForumPost] | None]],
+        unlisted_ids: Iterable[int],
         server_time: int | None,
     ) -> None:
-        "Without it, a discussion whose last post the student can not see would be read in each sync."
+        """
+        Without it, a discussion whose last post the student can not see would be read in each sync. Also forgets
+        discussions that are not listed any more, or that Moodle refuses for too long.
+        """
         unread_ids = known.get_waiting_ids(self.saved_posts)
         for discussion, posts in posts_of_discussions:
             if posts is None:
@@ -460,14 +466,14 @@ class ForumMod(MoodleMod):
             times = [post.time for post in visible_posts if not post.has_start_time_of_discussion]
             known.remember(
                 discussion.discussion_id,
-                max([discussion.time_of_last_post, *times]),
-                [post.post_id for post in visible_posts],
-                self._has_hidden_answers(discussion, posts),
+                includes_posts_until=max([discussion.time_of_last_post, *times]),
+                post_ids=[post.post_id for post in visible_posts],
+                has_hidden_answers=self._has_hidden_answers(discussion, posts),
                 time_of_own_answer=min((post.time for post in posts if post.is_own and post.time > 0), default=None),
                 server_time=server_time,
             )
-        known.forget_if_wait_is_over(unread_ids, server_time)
-        if known.is_changed:
+        known.forget_lost(unlisted_ids, unread_ids, server_time)
+        if known.must_be_saved:
             await self.remembered_answers.save_note(forum.get('_cmid', 0), NAME_OF_NOTE, known.to_note())
 
     @staticmethod
