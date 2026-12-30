@@ -97,7 +97,7 @@ class MoodleWizard:
         if not _is_terminal():
             return False
         if isinstance(reason, RefusedRedirectError):
-            Log.warning(f'{describe_error(reason)} Your files and settings stay.')
+            Log.warning(f'{reason.explanation} Your files and settings stay.')
         else:
             Log.warning('Your login has expired. That is normal after some weeks. Your files and settings stay.')
         question = f'Log in again now? This question waits {_MINUTES_TO_ANSWER} minutes.'
@@ -220,7 +220,9 @@ class MoodleWizard:
     def _explain_failure(error: Exception) -> str:
         if isinstance(error, RequestRejectedError):
             return f'Login Failed! ({describe_error(error)}) Please try again.'
-        if isinstance(error, (RefusedRedirectError, RefusedTokenError, ConnectionError)):
+        if isinstance(error, RefusedRedirectError):
+            return f'{error.explanation} Check the address.'
+        if isinstance(error, (RefusedTokenError, ConnectionError)):
             return describe_error(error)
         return f'Error while communicating with the Moodle System! ({describe_error(error)}) Please try again.'
 

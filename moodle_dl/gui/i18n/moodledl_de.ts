@@ -932,29 +932,6 @@
     </message>
 </context>
 <context>
-    <name>ExpiredLoginMessage</name>
-    <message>
-        <source>Log in again</source>
-        <translation>Neu anmelden</translation>
-    </message>
-    <message>
-        <source>Your login has expired. Log in again, then the scan continues.</source>
-        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann geht der Scan weiter.</translation>
-    </message>
-    <message>
-        <source>Log in again and check the address, then the scan continues.</source>
-        <translation>Melde dich neu an und prüfe die Adresse, dann geht der Scan weiter.</translation>
-    </message>
-    <message>
-        <source>Your login has expired. Log in again, then a new scan finds the files that failed.</source>
-        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
-    </message>
-    <message>
-        <source>Log in again and check the address, then a new scan finds the files that failed.</source>
-        <translation>Melde dich neu an und prüfe die Adresse, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
-    </message>
-</context>
-<context>
     <name>FfmpegHint</name>
     <message>
         <source>How to install ffmpeg</source>
@@ -1313,6 +1290,10 @@
         <translation>Moodle hat gerade ein Problem. Versuche es später noch einmal.</translation>
     </message>
     <message>
+        <source>Your Moodle leads to {} at the moment. Nothing was sent there.</source>
+        <translation>Dein Moodle führt gerade zu {}. Dorthin wurde nichts gesendet.</translation>
+    </message>
+    <message>
         <source>Your account is not confirmed yet. Open the mail that Moodle sent you and click the link in it.</source>
         <translation>Dein Konto ist noch nicht bestätigt. Öffne die Mail, die Moodle dir geschickt hat, und klicke den Link darin an.</translation>
     </message>
@@ -1329,8 +1310,8 @@
         <translation>Moodle nimmt dieses Token nicht an. Vielleicht ist es abgelaufen. Melde dich auf einem anderen Weg an, dann bekommst du ein neues.</translation>
     </message>
     <message>
-        <source>Your Moodle is now probably at {}. Nothing was sent there. Check the address.</source>
-        <translation>Dein Moodle ist jetzt wahrscheinlich unter {}. Dorthin wurde nichts gesendet. Prüfe die Adresse.</translation>
+        <source>Check the address.</source>
+        <translation>Prüfe die Adresse.</translation>
     </message>
     <message>
         <source>Moodle can not be reached. Check the address and your internet connection.</source>
@@ -1347,6 +1328,33 @@
     <message>
         <source>Your Moodle leads to an address without encryption. Others in the same network could read your login. Nothing was sent there.</source>
         <translation>Dein Moodle führt zu einer Adresse ohne Verschlüsselung. Andere im selben Netzwerk könnten deine Anmeldung mitlesen. Dorthin wurde nichts gesendet.</translation>
+    </message>
+</context>
+<context>
+    <name>LoginNeededMessage</name>
+    <message>
+        <source>Log in again</source>
+        <translation>Neu anmelden</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then the scan continues.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann geht der Scan weiter.</translation>
+    </message>
+    <message>
+        <source>Log in again and check the address, then the scan continues.</source>
+        <translation>Melde dich neu an und prüfe die Adresse, dann geht der Scan weiter.</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then a new scan finds the files that failed.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
+    </message>
+    <message>
+        <source>Log in again and check the address, then a new scan finds the files that failed.</source>
+        <translation>Melde dich neu an und prüfe die Adresse, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
+    </message>
+    <message>
+        <source>If it stays like that, log in again and check the address.</source>
+        <translation>Wenn das so bleibt, melde dich neu an und prüfe die Adresse.</translation>
     </message>
 </context>
 <context>
@@ -2635,6 +2643,10 @@
     <message>
         <source>This Moodle does not say how you can log in. Try what you do in the browser.</source>
         <translation>Dieses Moodle verrät nicht, wie man sich anmeldet. Versuche es so, wie du es im Browser machst.</translation>
+    </message>
+    <message>
+        <source>Go on only if you know this address.</source>
+        <translation>Mach nur weiter, wenn du diese Adresse kennst.</translation>
     </message>
     <message>
         <source>This Moodle has another address than the one you entered: {}. The connection there is not encrypted. Go on only if you know this address.</source>

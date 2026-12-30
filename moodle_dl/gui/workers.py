@@ -122,7 +122,7 @@ class FetchCoursesWorker(AsyncWorker):
     """Fetches the list of courses available to the user."""
 
     courses_fetched = Signal(list)
-    login_expired = Signal(object)  # emits the LoginNeededError
+    login_needed = Signal(object)  # emits the LoginNeededError
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
         super().__init__()
@@ -135,7 +135,7 @@ class FetchCoursesWorker(AsyncWorker):
             self.courses_fetched.emit([{'id': course.id, 'fullname': course.fullname} for course in courses])
         except LoginNeededError as e:
             logging.error('%s', describe_error(e))
-            self.login_expired.emit(e)
+            self.login_needed.emit(e)
         except (ConnectionError, ValueError, RuntimeError) as e:
             self.error_occurred.emit(describe_error(e))
         except Exception as e:
@@ -152,7 +152,7 @@ class FetchWorker(AsyncWorker):
     moved_folder_followed = Signal()
     # The user has to decide first, so nothing was done. Emits the Move.
     move_is_unclear = Signal(object)
-    login_expired = Signal(object)  # emits the LoginNeededError
+    login_needed = Signal(object)  # emits the LoginNeededError
 
     def __init__(
         self, config: ConfigHelper, opts: MoodleDlOpts, uses_files_here: bool = False, keeps_old_paths: bool = False
@@ -182,7 +182,7 @@ class FetchWorker(AsyncWorker):
             logging.debug('The scan was stopped')
         except LoginNeededError as e:
             logging.error('%s', describe_error(e))
-            self.login_expired.emit(e)
+            self.login_needed.emit(e)
         else:
             # Without the lock, because the user can start the download at once.
             self.fetch_finished.emit(plan.courses, plan)
@@ -221,7 +221,7 @@ class DownloadWorker(AsyncWorker):
     download_started = Signal(object)  # emits the DownloadService instance
     download_finished = Signal(list)  # emits list of failed task descriptions
     # Before download_finished, whose list then has only the failures with another reason
-    login_expired = Signal(object)  # emits the LoginNeededError
+    login_needed = Signal(object)  # emits the LoginNeededError
     # Also if they could not be sent
     notify_finished = Signal()
     # In both cases nothing was done. The first one emits the RunLockedError.
@@ -245,7 +245,7 @@ class DownloadWorker(AsyncWorker):
                 )
                 if needed_login is not None:
                     logging.error('%s', describe_error(needed_login))
-                    self.login_expired.emit(needed_login)
+                    self.login_needed.emit(needed_login)
                 self.download_finished.emit(
                     [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
                 )

@@ -237,6 +237,8 @@ def test_after_a_move_the_login_confirms_the_address_and_the_run_goes_on(monkeyp
     assert f'Your Moodle is now probably at {new.domain}. Nothing was sent there.' in output
     assert f'another address than the one you entered: {new.domain}' in output
     assert 'Your login has expired' not in output
+    # The question does the same.
+    assert 'moodle-dl --new-token' not in output.partition('another address')[0]
     assert saved_files(workdir) == {'done.pdf', 'stalled.pdf'}
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['moodle_domain'] == new.domain
 

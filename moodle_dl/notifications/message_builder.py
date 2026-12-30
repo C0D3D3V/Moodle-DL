@@ -77,6 +77,11 @@ _REASONS = {
     DownloadFailureKind.LOGIN: _LOGIN_IS_REFUSED,
     DownloadFailureKind.BROWSER: _MOODLE_WANTS_SOMETHING,
     DownloadFailureKind.MAINTENANCE: N_('Moodle is under maintenance.'),
+    DownloadFailureKind.ELSEWHERE: N_('The file leads to another server. Nothing was sent there.'),
+    DownloadFailureKind.UNENCRYPTED: N_(
+        'The file is at a server without encryption. Others in the same network could read your login, so nothing was'
+        ' sent there.'
+    ),
     DownloadFailureKind.OTHER: N_('The reason is not known.'),
 }
 
@@ -85,6 +90,8 @@ _ADVICE = {
     DownloadFailureKind.REFUSED: (_OPEN_THE_FILE, ''),
     DownloadFailureKind.BAD_STATUS: (_OPEN_THE_FILE, ''),
     DownloadFailureKind.WEB_PAGE: (_OPEN_THE_FILE, ''),
+    DownloadFailureKind.ELSEWHERE: (_OPEN_THE_FILE, ''),
+    DownloadFailureKind.UNENCRYPTED: (_OPEN_THE_FILE, ''),
     DownloadFailureKind.VIDEO: (
         N_('If it never works, run {command} once. Then Moodle-DL stops trying.'),
         'moodle-dl --ignore-ytdl-errors',
@@ -137,6 +144,14 @@ _RUN_FAILURES = {
         N_('Your Moodle has probably moved'),
         N_('Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files.'),
         _LOG_IN_AND_CHECK_THE_ADDRESS,
+    ),
+    RunFailureKind.MOVED_FOR_NOW: (
+        N_('Moodle leads to another address at the moment'),
+        N_('Your Moodle leads to {host} at the moment. Nothing was sent there, so Moodle-DL finds no new files.'),
+        N_(
+            'Moodle-DL tries again next time. If it stays like that, open Moodle-DL, choose "Log in again" and check'
+            ' the address, or run {command}.'
+        ),
     ),
     RunFailureKind.UNENCRYPTED: (
         N_('Moodle wants to go on without encryption'),

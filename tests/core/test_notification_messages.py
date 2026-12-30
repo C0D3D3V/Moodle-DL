@@ -382,6 +382,12 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
             False,
         ),
         (
+            MovedMoodleError('learn.example', is_temporary=True),
+            'Moodle leads to another address at the moment',
+            'Moodle führt gerade zu einer anderen Adresse',
+            False,
+        ),
+        (
             UnencryptedMoodleError('http://m.example/?key=1'),
             'Moodle wants to go on without encryption',
             'Moodle will ohne Verschlüsselung weitermachen',

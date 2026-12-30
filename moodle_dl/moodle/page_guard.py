@@ -84,7 +84,10 @@ class MoodlePageGuard:
         self._token_guard = token_guard
 
     def check(self, url: str) -> None:
-        "Raise MoodlePageRefusedError, or RefusedRedirectError of the token guard, if the URL must not be requested."
+        """
+        Raise MoodlePageRefusedError, or RefusedFileError or InvalidURL of the token guard, if the URL must not be
+        requested.
+        """
         if self._token_guard is not None:
             self._token_guard.check(url)
         try:
@@ -106,6 +109,9 @@ class MoodlePageGuard:
                 f'{parts.scheme}://{parts.netloc.rpartition("@")[2]}{parts.path} was not opened,'
                 ' because Moodle could log a view or complete the activity'
             )
+
+    def is_token_in(self, text: str) -> bool:
+        return self._token_guard is not None and self._token_guard.is_token_in(text)
 
     def _is_page_of_site(self, path: str) -> bool:
         segments = path.split('/')

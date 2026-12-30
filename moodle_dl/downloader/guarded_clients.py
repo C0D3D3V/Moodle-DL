@@ -1,12 +1,16 @@
 import functools
+from collections.abc import MutableMapping
 from urllib.parse import urljoin
 
 import aiohttp
+from requests.exceptions import InvalidURL
 from yt_dlp import YoutubeDL
+from yt_dlp.downloader import HttpFD, get_suitable_downloader
 from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.postprocessor import FFmpegPostProcessor
+from yt_dlp.utils import DownloadError
 
-from moodle_dl.moodle.login_guard import RefusedRedirectError
+from moodle_dl.moodle.login_guard import RefusedFileError
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 
 
@@ -40,8 +44,39 @@ class GuardedYoutubeDL(YoutubeDL):
         return super().download(url_list)
 
     def urlopen(self, req):
-        self._check(req if isinstance(req, str) else getattr(req, 'url', None) or req.full_url)
+        if isinstance(req, str):
+            self._check(req)
+        else:
+            self._check(getattr(req, 'url', None) or req.full_url)
+            self._remove_token_from(req.headers)
         return super().urlopen(req)
+
+    def process_info(self, info_dict):
+        # Can be written into the video, by a program whose arguments every user of the computer can see.
+        for key in ('webpage_url', 'original_url'):
+            if self._guard.is_token_in(str(info_dict.get(key) or '')):
+                info_dict[key] = self._without_token(info_dict[key])
+        return super().process_info(info_dict)
+
+    def dl(self, name, info, subtitle=False, test=False):
+        "Starts each download, also those of ffmpeg, which gets the headers and the address as arguments."
+        parts = (info, *(info.get('requested_formats') or ()))
+        for part in parts:
+            if part.get('http_headers'):
+                self._remove_token_from(part['http_headers'])
+        if any(self._guard.is_token_in(part.get('url') or '') for part in parts):
+            if get_suitable_downloader(info, self.params, to_stdout=name == '-') is not HttpFD:
+                raise DownloadError('This kind of video can not be loaded from Moodle without showing the token')
+        return super().dl(name, info, subtitle, test)
+
+    def _remove_token_from(self, headers: MutableMapping[str, str]) -> None:
+        for name, value in list(headers.items()):
+            if self._guard.is_token_in(str(value)):
+                headers[name] = self._without_token(str(value))
+
+    def _without_token(self, address: str) -> str:
+        address = address.partition('?')[0]
+        return '' if self._guard.is_token_in(address) else address
 
     @functools.cached_property
     def cookiejar(self):
@@ -62,6 +97,6 @@ class GuardedYoutubeDL(YoutubeDL):
     def _check(self, url: str):
         try:
             self._guard.check(url)
-        except (MoodlePageRefusedError, RefusedRedirectError) as err:
+        except (MoodlePageRefusedError, RefusedFileError, InvalidURL) as err:
             # Only a RequestError stops yt-dlp from trying the request again with its next client.
             raise RequestError(str(err)) from err

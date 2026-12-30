@@ -38,7 +38,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   Moodle reports a change.
 - **Missing:** a check of the web service functions (T-004). Several functions typed `read` in
   `db/services.php` also log views, so a check by type alone is not enough. A view free LTI launch (T-062).
-- **Limit:** redirects inside yt-dlp's optional `curl_cffi` client are not checked, only the first URL.
+- **Limit:** redirects inside yt-dlp's optional `curl_cffi` client are not checked, only the first URL. For some streams yt-dlp starts
+  ffmpeg, which follows redirects by itself. It gets headers and cookies as arguments, which every user of the computer can see (never the token).
+- **Limit:** if a server puts the token into a redirect in another form than plain or percent encoded, for example base64, it is not recognised.
 - **Evidence:** `moodle_dl/moodle/page_guard.py`, `moodle_dl/moodle/remembered_answers.py`,
   `tests/core/test_view_logging.py`, `tests/core/test_remembered_answers.py`.
 
@@ -72,6 +74,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   server sends no `Date` or a wrong one, a full sync can miss a post that is written while it runs. An event that is added for a date before the last change of a saved one is not found either. A run in another time zone
   saves each event again, because its name contains the local time.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
+  Files that a Moodle with https lists at another host with http are refused in every run, and no option allows them.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

@@ -3,6 +3,7 @@
 import re
 import socket
 import ssl
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,12 +25,24 @@ def parse(address: str) -> MoodleURL:
     return MoodleURL(scheme == 'http', domain, '/')
 
 
+class Website:
+    "No Moodle. It gives its files to everybody."
+
+    def __init__(self, **files: tuple[bytes, str]) -> None:
+        "@param files: By their name without a folder. The content and its type"
+        self.files = files
+
+    def handle(self, request: Request) -> Response:
+        content, content_type = self.files.get(request.path.lstrip('/'), (b'', 'text/plain'))
+        return Response(content, content_type=content_type)
+
+
 class Names:
     "Every name that ends with `.example`, at one port for http and one for https"
 
     def __init__(self, http: HTTPServer, https: HTTPServer):
         self._ports = {'http_port': http.port, 'https_port': https.port}
-        self.site_of: dict[str, FakeMoodle] = {}
+        self.site_of: dict[str, FakeMoodle | Website] = {}
         self.target_of: dict[str, str] = {}
         self.status = 308
         # Which requests for a file or a page lead elsewhere too, by their path
@@ -53,6 +66,57 @@ class Names:
 
     def received_at(self, address: str) -> list[str]:
         return [text for here, text in self.received if here == address]
+
+
+class RawRedirect:
+    "A server that sends its address byte by byte, because werkzeug repairs strange ones. It answers every request."
+
+    def __init__(self) -> None:
+        self._socket = socket.create_server(('127.0.0.1', 0))
+        self.port = self._socket.getsockname()[1]
+        self.location = b''
+        self.status = 308
+        self.received: list[bytes] = []
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                connection, _ = self._socket.accept()
+            except OSError:
+                return
+            with connection:
+                connection.settimeout(5)
+                try:
+                    self.received.append(self._read(connection))
+                    is_first = len(self.received) == 1
+                    connection.sendall(self._redirect() if is_first else b'HTTP/1.1 404 X\r\nContent-Length: 0\r\n\r\n')
+                except OSError:
+                    continue
+
+    @staticmethod
+    def _read(connection: socket.socket) -> bytes:
+        data = b''
+        while b'\r\n\r\n' not in data:
+            part = connection.recv(65536)
+            if not part:
+                return data
+            data += part
+        length = re.search(rb'(?i)content-length: (\d+)', data)
+        while length and len(data.partition(b'\r\n\r\n')[2]) < int(length[1]):
+            data += connection.recv(65536)
+        return data
+
+    def _redirect(self) -> bytes:
+        head = f'HTTP/1.1 {self.status} X\r\nContent-Length: 0\r\nConnection: close\r\nLocation: '
+        return head.encode() + self.location + b'\r\n\r\n'
+
+    def close(self) -> None:
+        # Wakes the thread up, unlike close() alone.
+        self._socket.shutdown(socket.SHUT_RDWR)
+        self._socket.close()
+        self._thread.join(5)
 
 
 @contextmanager

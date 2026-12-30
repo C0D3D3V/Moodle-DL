@@ -9,6 +9,7 @@ from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.downloader.stored_paths import StoredPaths
 from moodle_dl.downloader.task import Task
 from moodle_dl.http_connections import HttpConnections, cancel_and_wait
+from moodle_dl.moodle.cookie_file import keep_cookies_encrypted
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.pending_files import note_files_listed_only_once
 from moodle_dl.types import Course, DlEvent, DownloadStatus, MoodleDlOpts, TaskState
@@ -41,6 +42,8 @@ class DownloadService:
 
     def gen_all_tasks(self) -> list:
         dl_options = self.config.get_download_options(self.opts)
+        if dl_options.cookies_text is not None:
+            dl_options.cookies_text = keep_cookies_encrypted(dl_options.cookies_text, dl_options.moodle_url)
         thread_pool = ThreadPoolExecutor(max_workers=self.opts.max_parallel_yt_dlp)
         stored_paths = StoredPaths(self.database)
         all_tasks = []

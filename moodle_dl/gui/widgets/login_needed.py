@@ -1,25 +1,13 @@
-from PySide6.QtCore import QCoreApplication, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget
 
-from moodle_dl.failures import ExpiredLoginError, LoginNeededError, MovedMoodleError
+from moodle_dl.failures import ExpiredLoginError, LoginNeededError
+from moodle_dl.gui.pages.login_texts import explain_other_address, is_only_for_now
 from moodle_dl.gui.widgets.forms import button
 from moodle_dl.gui.widgets.message import Message
 
 
-def explain_other_address(reason: LoginNeededError) -> str:
-    "Why the login did not go where the Moodle leads to. Without what to do next"
-    if isinstance(reason, MovedMoodleError):
-        return QCoreApplication.translate('Login', 'Your Moodle is now probably at {}. Nothing was sent there.').format(
-            reason.host
-        )
-    return QCoreApplication.translate(
-        'Login',
-        'Your Moodle leads to an address without encryption. Others in the same network could read your login. Nothing'
-        ' was sent there.',
-    )
-
-
-class ExpiredLoginMessage(Message):
+class LoginNeededMessage(Message):
     "The way to a new login. After it, the page Download scans."
 
     # With the LoginNeededError
@@ -36,17 +24,23 @@ class ExpiredLoginMessage(Message):
         if isinstance(reason, ExpiredLoginError):
             text = self.tr('Your login has expired. Log in again, then the scan continues.')
         else:
-            way_on = self.tr('Log in again and check the address, then the scan continues.')
-            text = f'{explain_other_address(reason)} {way_on}'
+            text = self._explain_with(reason, self.tr('Log in again and check the address, then the scan continues.'))
         self._show(reason, text)
 
     def show_after_a_download(self, reason: LoginNeededError) -> None:
         if isinstance(reason, ExpiredLoginError):
             text = self.tr('Your login has expired. Log in again, then a new scan finds the files that failed.')
         else:
-            way_on = self.tr('Log in again and check the address, then a new scan finds the files that failed.')
-            text = f'{explain_other_address(reason)} {way_on}'
+            text = self._explain_with(
+                reason,
+                self.tr('Log in again and check the address, then a new scan finds the files that failed.'),
+            )
         self._show(reason, text)
+
+    def _explain_with(self, reason: LoginNeededError, way_on: str) -> str:
+        if is_only_for_now(reason):
+            way_on = self.tr('If it stays like that, log in again and check the address.')
+        return f'{explain_other_address(reason)} {way_on}'
 
     def _show(self, reason: LoginNeededError, text: str) -> None:
         self._reason = reason

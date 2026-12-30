@@ -1,13 +1,20 @@
 "Token and password go only to the server that the user knows. A server can lead a request to any other one."
 
+import re
 from collections.abc import Collection
 from urllib.parse import unquote, urlsplit
 
 import requests
 from requests.exceptions import InvalidURL
+from requests.utils import requote_uri
 
 from moodle_dl.moodle.hosts import ascii_host, host_and_port, is_other_server, is_same_host
 from moodle_dl.types import MoodleURL
+
+_BEFORE_THE_PATH = re.compile(r'[^/?#]*(//[^/?#]*)?')
+_ENCODED_LETTERS_OUTSIDE_OF_ASCII = re.compile(r'(%[89A-Fa-f][0-9A-Fa-f])+')
+# An address can be a parameter of an address, and then it is encoded once more.
+_MOST_ENCODINGS = 5
 
 
 class LoginNeededError(Exception):
@@ -17,15 +24,29 @@ class LoginNeededError(Exception):
 class RefusedRedirectError(LoginNeededError):
     "Raised before anything is sent there. Its text has no path and no query, because both can hold a token."
 
+    def __init__(self, explanation: str, advice: str) -> None:
+        super().__init__(f'{explanation} {advice}')
+        self.explanation = explanation
+
 
 class MovedMoodleError(RefusedRedirectError):
-    def __init__(self, host: str) -> None:
-        "@param host: Where the server leads to, with the port if it is a special one"
-        super().__init__(
-            f'Your Moodle is now probably at {host}. Nothing was sent there. Check the address, then log in again with'
-            ' `moodle-dl --new-token`.'
-        )
+    def __init__(self, host: str, is_temporary: bool = False) -> None:
+        """
+        @param host: Where the server leads to, with the port if it is a special one
+        @param is_temporary: The server itself says that it is not for good.
+        """
+        if is_temporary:
+            super().__init__(
+                f'Your Moodle leads to {host} at the moment. Nothing was sent there.',
+                'If it stays like that, check the address and log in again with `moodle-dl --new-token`.',
+            )
+        else:
+            super().__init__(
+                f'Your Moodle is now probably at {host}. Nothing was sent there.',
+                'Check the address, then log in again with `moodle-dl --new-token`.',
+            )
         self.host = host
+        self.is_temporary = is_temporary
 
 
 class UnencryptedMoodleError(RefusedRedirectError):
@@ -35,35 +56,65 @@ class UnencryptedMoodleError(RefusedRedirectError):
         "@param address: Where the server leads to. It is not in the text."
         super().__init__(
             'Moodle-DL stopped, because your Moodle leads to an address without encryption. Others in the same network'
-            ' could read your login. Nothing was sent there. To decide about it, log in again with'
-            ' `moodle-dl --new-token`.'
+            ' could read your login. Nothing was sent there.',
+            'To decide about it, log in again with `moodle-dl --new-token`.',
         )
         self.address = address
 
 
-def check_that_login_may_go_to(address: str, known_site: MoodleURL) -> None:
+class RefusedFileError(Exception):
+    "The token or the cookies would have gone with the request for a file. It costs only this file."
+
+    def __init__(self, text: str, is_led: bool) -> None:
+        "@param is_led: By a redirect, so that the whole Moodle can have moved. Otherwise Moodle lists the file there."
+        super().__init__(text)
+        self.is_led = is_led
+
+
+class FileElsewhereError(RefusedFileError):
+    def __init__(self, host: str) -> None:
+        super().__init__(f'The file leads to {host}. Nothing was sent there.', is_led=True)
+
+
+class UnencryptedFileError(RefusedFileError):
+    def __init__(self, host: str, is_led: bool) -> None:
+        super().__init__(
+            f'The file is at {host} without encryption. Others in the same network could read your login, so nothing'
+            ' was sent there.',
+            is_led,
+        )
+
+
+def check_that_login_may_go_to(address: str, known_site: MoodleURL, is_temporary: bool = False) -> None:
     """
     Compare with the address that the user knows and not with the last redirect, otherwise small steps lead anywhere.
     @raise RefusedRedirectError: It is another server, or it would be the first step without encryption.
     @raise InvalidURL: Nobody knows which server that is.
     """
-    try:
-        # Libraries read a strange address in different ways. This is how it would be sent.
-        parts = urlsplit(requests.Request('GET', address).prepare().url)
-        target = MoodleURL(parts.scheme == 'http', parts.netloc, '/')
-        if parts.scheme not in ('http', 'https'):
-            # No client sends a request there.
-            return
-        if not ascii_host(target):
-            raise InvalidURL()
-        gives_up_encryption = target.use_http and not known_site.use_http and is_same_host(known_site, target)
-        if not gives_up_encryption and is_other_server(known_site, target):
-            raise MovedMoodleError(host_and_port(target))
-    except (requests.RequestException, ValueError):
-        # Its text would repeat the address.
-        raise InvalidURL() from None
-    if gives_up_encryption:
+    target = _find_server(address)
+    if target is None:
+        return
+    if _gives_up_encryption(known_site, target):
         raise UnencryptedMoodleError(address)
+    if is_other_server(known_site, target):
+        raise MovedMoodleError(host_and_port(target), is_temporary)
+
+
+def find_address_for_secrets(listed_address: str, known_site: MoodleURL) -> str:
+    """
+    The only place that decides about files that Moodle lists without encryption.
+    @param listed_address: Of a file that is asked for with the token or the cookies
+    @return: Where it is asked for
+    @raise UnencryptedFileError: It is at another server without encryption, although the known one has it.
+    """
+    parts = urlsplit(listed_address)
+    if parts.scheme != 'http' or known_site.use_http:
+        return listed_address
+    listed_site = MoodleURL(True, parts.netloc, '/')
+    if not is_same_host(known_site, listed_site):
+        raise UnencryptedFileError(host_and_port(listed_site), is_led=False)
+    # The web service answers there in the same run.
+    return parts._replace(scheme='https', netloc=known_site.domain).geturl()
 
 
 class TokenGuard:
@@ -74,15 +125,64 @@ class TokenGuard:
         self._token = token
         self._known_sites = known_sites
 
+    def is_token_in(self, text: str) -> bool:
+        "Plain or percent encoded. In any other form, for example base64, it is not found."
+        if not self._token:
+            return False
+        for _ in range(_MOST_ENCODINGS):
+            if self._token in text:
+                return True
+            text = unquote(text)
+        return self._token in text
+
     def check(self, url: str) -> None:
-        "@raise RefusedRedirectError: The address has the token and leads to another server."
-        if not self._token or self._token not in unquote(url):
+        """
+        @raise RefusedFileError: The address has the token and leads to another server.
+        @raise InvalidURL: It has the token, and nobody knows which server that is.
+        """
+        if not self.is_token_in(url):
             return
-        refusals = []
+        target = _find_server(url)
+        if target is None:
+            return
+        gives_up_encryption = False
         for site in self._known_sites:
-            try:
-                check_that_login_may_go_to(url, site)
+            if _gives_up_encryption(site, target):
+                gives_up_encryption = True
+            elif not is_other_server(site, target):
                 return
-            except RefusedRedirectError as error:
-                refusals.append(error)
-        raise refusals[0]
+        if gives_up_encryption:
+            raise UnencryptedFileError(host_and_port(target), is_led=True)
+        raise FileElsewhereError(host_and_port(target))
+
+
+def _find_server(address: str) -> MoodleURL | None:
+    """
+    @return: None if no client sends a request there
+    @raise InvalidURL: Nobody knows which server that is.
+    """
+    # Libraries end the host at different places there.
+    if '\\' in _BEFORE_THE_PATH.match(address)[0]:
+        raise InvalidURL()
+    try:
+        # requests encodes the address of a redirect before it sends it. That can move the end of the host.
+        encoded = requote_uri(address)
+        end_of_host = _BEFORE_THE_PATH.match(encoded).end()
+        # A name with such letters is meant, not one with percent signs.
+        host = _ENCODED_LETTERS_OUTSIDE_OF_ASCII.sub(lambda match: unquote(match[0]), encoded[:end_of_host])
+        parts = urlsplit(requests.Request('GET', host + encoded[end_of_host:]).prepare().url)
+        target = MoodleURL(parts.scheme == 'http', parts.netloc, '/')
+        if parts.scheme not in ('http', 'https'):
+            return None
+        if not ascii_host(target):
+            raise InvalidURL()
+        # Reads the port, which can be no number.
+        host_and_port(target)
+    except (requests.RequestException, ValueError):
+        # Its text would repeat the address.
+        raise InvalidURL() from None
+    return target
+
+
+def _gives_up_encryption(known_site: MoodleURL, target: MoodleURL) -> bool:
+    return target.use_http and not known_site.use_http and is_same_host(known_site, target)

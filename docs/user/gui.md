@@ -180,6 +180,9 @@ If files could not be downloaded, a window lists them with the reason. After tha
 Press **Scan again** and start the download once more. Often the connection was only lost for a moment. If the same file fails again and again, open it in the browser. If that does not
 work either, tell your teacher. Hold the mouse over the word **Failed** to read the reason again.
 
+**"The file is at ... without encryption"** or **"The file leads to ..."**: to load it, Moodle-DL would have to send your login to another server, or over a connection that
+others in the same network can read. So it sent nothing. Open the file in the browser. Every run tries it again, in case the university has repaired it.
+
 If a video from another website failed, the page can offer an update that often helps. [More about updates](updates.md).
 
 If the scan itself does not work, check your internet connection. If it keeps happening, log out and log in again.
@@ -187,6 +190,7 @@ If the scan itself does not work, check your internet connection. If it keeps ha
 If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
 
 If your Moodle has moved, the page names the address where it probably is now. **Log in again** shows it once more, and you go on only if you know it.
+If the page says that your Moodle leads there "at the moment", try again later first.
 
 ### Full scan
 

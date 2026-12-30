@@ -15,7 +15,7 @@ from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
-from moodle_dl.moodle.login_guard import LoginNeededError, RefusedRedirectError
+from moodle_dl.moodle.login_guard import LoginNeededError, RefusedFileError, RefusedRedirectError
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.notifications.notification_service import NotificationService
@@ -78,29 +78,35 @@ def find_needed_login(session: Session, failed_downloads: list[Task]) -> tuple[L
     Call it after a download, because the files that come after the end of a login only fail.
     @return: The error for report_failed_run(), and the failed downloads that it does not explain
     """
-    refused = [task for task in failed_downloads if task.sends_token and _is_refused(task.status.error)]
-    if not refused:
+    with_token = [task for task in failed_downloads if task.sends_token]
+    refused = [task for task in with_token if _is_refused_by_moodle(task.status.error)]
+    led_away = [task for task in with_token if _is_led_away(task.status.error)]
+    if not refused and not led_away:
         return None, failed_downloads
-    others = [task for task in failed_downloads if task not in refused]
-    if refused[0].opts.token != session.config.get_token():
+    if with_token[0].opts.token != session.config.get_token():
         # The user has logged in again during the download, and it went on with the old token.
-        return None, others
-    redirects = [task.status.error for task in refused if isinstance(task.status.error, RefusedRedirectError)]
-    if redirects:
-        return redirects[0], others
+        return None, _without(failed_downloads, refused + led_away)
     try:
         MoodleService(session.config, session.opts).check_that_login_is_valid()
+    except RefusedRedirectError as error:
+        return error, _without(failed_downloads, led_away)
     except LoginNeededError as error:
-        return error, others
+        return error, _without(failed_downloads, refused)
     except (RequestRejectedError, ConnectionError) as error:
         logging.debug('Moodle does not say whether the login is still valid: %s', describe_error(error))
     return None, failed_downloads
 
 
-def _is_refused(error: Exception | None) -> bool:
-    if isinstance(error, MoodleErrorAnswer):
-        return error.code in (UNKNOWN_TOKEN, REFUSED_ACCESS)
-    return isinstance(error, RefusedRedirectError)
+def _is_refused_by_moodle(error: Exception | None) -> bool:
+    return isinstance(error, MoodleErrorAnswer) and error.code in (UNKNOWN_TOKEN, REFUSED_ACCESS)
+
+
+def _is_led_away(error: Exception | None) -> bool:
+    return isinstance(error, RefusedFileError) and error.is_led
+
+
+def _without(tasks: list[Task], explained: list[Task]) -> list[Task]:
+    return [task for task in tasks if task not in explained]
 
 
 def send_news(services: list[NotificationService], database: StateRecorder, failed_downloads: list[Task]) -> bool:

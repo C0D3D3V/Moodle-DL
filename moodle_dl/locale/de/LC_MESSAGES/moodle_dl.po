@@ -129,6 +129,10 @@ msgid "Moodle is waiting for you in the browser"
 msgstr "Moodle wartet im Browser auf dich"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle leads to another address at the moment"
+msgstr "Moodle führt gerade zu einer anderen Adresse"
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle no longer accepts your login, so Moodle-DL finds no new files."
 msgstr "Moodle nimmt deine Anmeldung nicht mehr an. Moodle-DL findet deshalb keine neuen Dateien."
 
@@ -179,6 +183,15 @@ msgstr "Moodle-DL wurde unerwartet beendet"
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL tries again next time."
 msgstr "Moodle-DL versucht es beim nächsten Mal erneut."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid ""
+"Moodle-DL tries again next time. If it stays like that, open Moodle-DL, choose \"Log in again\" and check the "
+"address, or run {command}."
+msgstr ""
+"Moodle-DL versucht es beim nächsten Mal wieder. Wenn das so bleibt, öffne Moodle-DL, wähle \"Neu anmelden\" und prüfe"
+" die Adresse, oder führe {command} aus."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL tries again next time. You do not have to do anything."
@@ -305,6 +318,14 @@ msgid "The disk with the folder {folder} is full. Moodle-DL stopped."
 msgstr "Die Festplatte mit dem Ordner {folder} ist voll. Moodle-DL hat angehalten."
 
 #: moodle_dl/notifications/message_builder.py
+msgid ""
+"The file is at a server without encryption. Others in the same network could read your login, so nothing was sent "
+"there."
+msgstr ""
+"Die Datei liegt auf einem Server ohne Verschlüsselung. Andere im selben Netzwerk könnten deine Anmeldung mitlesen, "
+"deshalb wurde dorthin nichts gesendet."
+
+#: moodle_dl/notifications/message_builder.py
 #, python-brace-format
 msgid "The file is not on the server any more (error {status})."
 msgstr "Die Datei ist nicht mehr auf dem Server (Fehler {status})."
@@ -312,6 +333,10 @@ msgstr "Die Datei ist nicht mehr auf dem Server (Fehler {status})."
 #: moodle_dl/notifications/message_builder.py
 msgid "The file is open in another program."
 msgstr "Die Datei ist in einem anderen Programm geöffnet."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The file leads to another server. Nothing was sent there."
+msgstr "Die Datei führt zu einem anderen Server. Dorthin wurde nichts gesendet."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "The file opens only in a logged in browser, and Moodle-DL has no private token."
@@ -407,6 +432,11 @@ msgid "Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-
 msgstr ""
 "Dein Moodle ist jetzt wahrscheinlich unter {host}. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine "
 "neuen Dateien."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Your Moodle leads to {host} at the moment. Nothing was sent there, so Moodle-DL finds no new files."
+msgstr "Dein Moodle führt gerade zu {host}. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine neuen Dateien."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format

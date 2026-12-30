@@ -166,9 +166,16 @@ the lock. The pages Download and Courses offer the login with a button. Without 
 
 **A redirect to another server** ends a run or a login in the same way, with a `RefusedRedirectError` before anything is sent.
 `login_guard.py` compares each redirect with the saved address: `www.` more or less and http to https go on, and every other host, another port
-and the way from https to http do not. That holds for every status, because 301 to 303 drop the token and would look like an expired login.
+and the way from https to http do not. That holds for every status. After 301 and 302 the clients would send a GET without the token, which
+looks like an expired login, so an allowed redirect of them keeps the content of the request.
 Downloads have the token in their address, and a server can repeat the whole address in a redirect, so `page_guard.py` asks the same rule for
-each address that contains the token. The first address of a file may also be on the host that Moodle itself lists.
+each address that contains the token. Such a file only fails itself (`RefusedFileError`). `find_needed_login()` then asks the web service,
+and the run ends only if that leads away too.
+
+**The address of a file** may also be on another host that Moodle itself lists. `find_address_for_secrets()` is the only place that decides about
+files that a Moodle with https lists with http: on its own host they are asked for with https, on another host they fail before anything is sent.
+For a Moodle with https, `keep_cookies_encrypted()` marks its cookies as `Secure` in each run. `GuardedYoutubeDL` takes the token out of all
+headers, because yt-dlp names the page of a video to the server of the video and to ffmpeg.
 
 **After a login at a new address,** `is_of_another_account()` takes an equal user id there for the same account only with evidence: the
 same token, or a saved address that leads to the new one. Cookies are kept only with the same token.

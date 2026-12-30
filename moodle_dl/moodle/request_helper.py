@@ -52,6 +52,30 @@ _MOST_BYTES_WITHOUT_LOGIN = 1_000_000
 _SECRET_FIELDS_OF_REQUESTS = frozenset({'key'})
 
 
+_TEMPORARY_REDIRECTS = (HTTPStatus.FOUND, HTTPStatus.SEE_OTHER, HTTPStatus.TEMPORARY_REDIRECT)
+
+
+def _keep_body(status: int) -> int:
+    """
+    Both clients go on after 301 and 302 with a GET without the token, and Moodle would take the login for expired.
+    They look at the status after the check of the redirect.
+    """
+    keeps_body = {
+        HTTPStatus.MOVED_PERMANENTLY: HTTPStatus.PERMANENT_REDIRECT,
+        HTTPStatus.FOUND: HTTPStatus.TEMPORARY_REDIRECT,
+    }
+    return int(keeps_body.get(status, status))
+
+
+def _read_target(response: requests.Response) -> str:
+    "Reads the letters of the address like requests when it follows the redirect."
+    try:
+        return requests.Session().get_redirect_target(response) or ''
+    except ValueError:
+        # Its text would repeat the address.
+        raise InvalidURL() from None
+
+
 def _join(address: str, target: str) -> str:
     try:
         return urllib.parse.urljoin(address, target)
@@ -471,15 +495,17 @@ class RequestHelper:
     def _check_redirect_of_login(self, response: requests.Response, **_) -> None:
         "Runs before a redirect is followed, also one that would drop the body: the user has to know where it leads."
         if response.is_redirect:
-            address = _join(response.url, response.headers['Location'])
-            check_that_login_may_go_to(address, self.moodle_url)
+            address = _join(response.url, _read_target(response))
+            check_that_login_may_go_to(address, self.moodle_url, response.status_code in _TEMPORARY_REDIRECTS)
+            response.status_code = _keep_body(response.status_code)
 
     async def _check_redirect_of_call(self, _session, _context, params: aiohttp.TraceRequestRedirectParams) -> None:
         "Like _check_redirect_of_login()"
         headers = params.response.headers
         # aiohttp follows both.
         address = _join(str(params.response.url), headers.get('Location') or headers.get('URI') or '')
-        check_that_login_may_go_to(address, self.moodle_url)
+        check_that_login_may_go_to(address, self.moodle_url, params.response.status in _TEMPORARY_REDIRECTS)
+        params.response.status = _keep_body(params.response.status)
 
     def _refuse_to_give_up_encryption(self, response: requests.Response, **_) -> None:
         "Runs before a redirect is followed."

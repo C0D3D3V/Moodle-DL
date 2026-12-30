@@ -9,13 +9,12 @@ from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
 from moodle_dl.core.errors import LoginNeededError, RefusedRedirectError
 from moodle_dl.core.login_ways import LoginWay, LoginWays, find_login_ways
 from moodle_dl.core.site_check import FoundMoodle, SiteCheck
-from moodle_dl.failures import LoginFailureKind
+from moodle_dl.failures import LoginFailureKind, MovedMoodleError
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.open_link import open_link
-from moodle_dl.gui.pages.login_texts import explain_failed_login
+from moodle_dl.gui.pages.login_texts import explain_failed_login, explain_other_address
 from moodle_dl.gui.theme import SPACE
 from moodle_dl.gui.widgets.adaptive import FlowRow
-from moodle_dl.gui.widgets.expired_login import explain_other_address
 from moodle_dl.gui.widgets.forms import (
     GAP_BELOW_A_LABEL,
     ElidedButton,
@@ -37,8 +36,11 @@ class _LoginFrame(WelcomeFrame):
 
     back_to_files_wanted = Signal()
 
-    def __init__(self, reason: LoginNeededError | None) -> None:
-        "@param reason: Of a login again"
+    def __init__(self, reason: LoginNeededError | None, is_address_below: bool = False) -> None:
+        """
+        @param reason: Of a login again
+        @param is_address_below: The page itself says where the Moodle is now.
+        """
         super().__init__()
         self._is_login_again = is_login_again = reason is not None
         form = self.form.content
@@ -46,13 +48,15 @@ class _LoginFrame(WelcomeFrame):
         headline = self.tr('Log in again') if is_login_again else self.tr('Log in to Moodle')
         form.addWidget(text_label(headline, 'headline'))
         if is_login_again:
-            expired = Message()
-            form.addWidget(expired)
-            if isinstance(reason, RefusedRedirectError):
+            why = Message()
+            form.addWidget(why)
+            if is_address_below:
+                text = self.tr('Your files and settings stay.')
+            elif isinstance(reason, RefusedRedirectError):
                 text = f'{explain_other_address(reason)} ' + self.tr('Your files and settings stay.')
             else:
                 text = self.tr('Your login has expired. That is normal after some weeks. Your files and settings stay.')
-            expired.show_text(text, 'info')
+            why.show_text(text, 'info')
         self.back_to_files_btn: QPushButton | None = None
 
     def _add_end(self) -> None:
@@ -95,7 +99,12 @@ class WaysStep(_LoginFrame):
         @param reason: Of a login again
         @param news: What has just happened, shown above everything else
         """
-        super().__init__(reason)
+        # A login at an address without encryption needs the longer warning.
+        self._new_address_text = ''
+        if isinstance(reason, MovedMoodleError) and not found.site_check.site.use_http:
+            if found.is_at_another_address and reason.host == found.site_check.host:
+                self._new_address_text = explain_other_address(reason)
+        super().__init__(reason, is_address_below=self._new_address_text != '')
         self.found = found
         self._ways: LoginWays = find_login_ways(found.site_check)
         # In the order of the page
@@ -148,6 +157,8 @@ class WaysStep(_LoginFrame):
             )
 
     def _warn_of_other_address(self) -> str:
+        if self._new_address_text:
+            return f'{self._new_address_text} ' + self.tr('Go on only if you know this address.')
         if self._site_check.site.use_http:
             text = self.tr(
                 'This Moodle has another address than the one you entered: {}. The connection there is not encrypted.'
@@ -437,7 +448,7 @@ class WaysStep(_LoginFrame):
         for message in self._message_of.values():
             message.clear()
 
-    def show_failed_password(self, kind: LoginFailureKind, details: str) -> None:
+    def show_failed_password(self, kind: LoginFailureKind, error: Exception) -> None:
         self.show_running(None)
         if kind is LoginFailureKind.WRONG_PASSWORD:
             self._show_problem(self.password_message, self._explain_wrong_password(), self.password_input)
@@ -445,7 +456,7 @@ class WaysStep(_LoginFrame):
         needs_the_browser = kind is LoginFailureKind.PASSWORD_TO_CHANGE
         self.open_moodle_btn.setVisible(needs_the_browser)
         focused = self.open_moodle_btn if needs_the_browser else self.login_btn
-        self.show_failure(self.login_btn, kind, details, focused)
+        self.show_failure(self.login_btn, kind, error, focused)
 
     def _explain_wrong_password(self) -> str:
         if self._ways.usual[0] is LoginWay.PASSWORD:
@@ -459,14 +470,14 @@ class WaysStep(_LoginFrame):
         )
 
     def show_failure(
-        self, pressed: QPushButton, kind: LoginFailureKind, details: str, focused: QWidget | None = None
+        self, pressed: QPushButton, kind: LoginFailureKind, error: Exception, focused: QWidget | None = None
     ) -> None:
         self.show_running(None)
         message = self._message_of[pressed]
         if kind is LoginFailureKind.NOT_SAVED:
-            message.show_failed_save(details)
+            message.show_failed_save(error)
         else:
-            message.show_text(explain_failed_login(kind, details), 'error')
+            message.show_text(explain_failed_login(kind, error), 'error')
         self._follow(message, focused or pressed)
 
     def show_problem(self, pressed: QPushButton, text: str) -> None:

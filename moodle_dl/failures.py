@@ -31,7 +31,13 @@ from moodle_dl.moodle.error_answers import (
     UNKNOWN_TOKEN,
     MoodleErrorAnswer,
 )
-from moodle_dl.moodle.login_guard import LoginNeededError, MovedMoodleError, UnencryptedMoodleError
+from moodle_dl.moodle.login_guard import (
+    FileElsewhereError,
+    LoginNeededError,
+    MovedMoodleError,
+    UnencryptedFileError,
+    UnencryptedMoodleError,
+)
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
     BusyMoodleError,
@@ -75,6 +81,10 @@ class DownloadFailureKind(Enum):
     LOGIN = auto()
     BROWSER = auto()
     MAINTENANCE = auto()
+    # The request would have taken the token or the cookies to another server, or over a connection that anybody can
+    # read.
+    ELSEWHERE = auto()
+    UNENCRYPTED = auto()
     OTHER = auto()
 
 
@@ -124,6 +134,8 @@ class RunFailureKind(Enum):
     LOGIN = auto()
     # The Moodle leads to another server, or away from encryption. Both need a new login.
     MOVED = auto()
+    # The server says that it is not for good.
+    MOVED_FOR_NOW = auto()
     UNENCRYPTED = auto()
     BROWSER = auto()
     CONNECTION = auto()
@@ -165,6 +177,8 @@ def _kind_of_failed_download(error: BaseException | None) -> tuple[DownloadFailu
         (PartlyDownloadedActivityError, kinds.PARTLY),
         (OpenedOnlyOnceError, kinds.ONCE_ONLY),
         (VideoDownloadError, kinds.VIDEO),
+        (FileElsewhereError, kinds.ELSEWHERE),
+        (UnencryptedFileError, kinds.UNENCRYPTED),
         (TimeoutError, kinds.TIMEOUT),
         ((aiohttp.ClientConnectorError, ConnectionRefusedError), kinds.NOT_CONNECTED),
         ((aiohttp.ClientConnectionError, aiohttp.ClientPayloadError), kinds.INTERRUPTED),
@@ -218,7 +232,7 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     if isinstance(error, ExpiredLoginError):
         return kinds.LOGIN
     if isinstance(error, MovedMoodleError):
-        return kinds.MOVED
+        return kinds.MOVED_FOR_NOW if error.is_temporary else kinds.MOVED
     if isinstance(error, UnencryptedMoodleError):
         return kinds.UNENCRYPTED
     if isinstance(error, NoWebServiceError):

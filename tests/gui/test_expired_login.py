@@ -63,7 +63,7 @@ def wait_for_the_end(window, qtbot) -> None:
 
 
 def log_in_again(window, qtbot, site) -> None:
-    window.download_page.expired_login_message.new_login_btn.click()
+    window.download_page.login_needed_message.new_login_btn.click()
     wait_for_the_login(window.login_page, qtbot)
     enter_password(window.login_page, site.username, site.password)
 
@@ -77,12 +77,12 @@ def test_a_scan_with_an_expired_login_leads_to_a_new_one_and_goes_on(open_window
     window = open_window()
     page = window.download_page
     shown = (
-        page.expired_login_message.text(),
-        page.expired_login_message.level,
-        page.expired_login_message.new_login_btn.isVisible(),
+        page.login_needed_message.text(),
+        page.login_needed_message.level,
+        page.login_needed_message.new_login_btn.isVisible(),
     )
     headline = page.panel.headline.text()
-    kinds = page.expired_login_message.new_login_btn.property('kind'), page.scan_btn.property('kind')
+    kinds = page.login_needed_message.new_login_btn.property('kind'), page.scan_btn.property('kind')
 
     log_in_again(window, qtbot, site)
     qtbot.waitUntil(lambda: page._phase == Phase.PREVIEW and not page._workers.is_running, timeout=WAIT_MS)
@@ -92,7 +92,7 @@ def test_a_scan_with_an_expired_login_leads_to_a_new_one_and_goes_on(open_window
     assert kinds == ('primary', '')
     assert window.stack.currentIndex() == MainWindow.PAGE_DOWNLOAD
     assert page.login_message.text() == 'You are logged in again.'
-    assert page.expired_login_message.isHidden()
+    assert page.login_needed_message.isHidden()
     assert page._preview_model.rowCount() == 2
 
 
@@ -108,7 +108,7 @@ def test_the_button_gets_the_focus_only_from_the_run(open_window, qtbot, site, w
     page.scan_btn.click()
     wait_for_the_end(window, qtbot)
 
-    assert window.focusWidget() is (page.expired_login_message.new_login_btn if was_focused else entry)
+    assert window.focusWidget() is (page.login_needed_message.new_login_btn if was_focused else entry)
     assert before is (page.scan_btn if was_focused else entry)
 
 
@@ -137,7 +137,7 @@ def test_a_download_with_an_expired_login_keeps_what_arrived_and_goes_on(open_wi
     page.start_btn.click()
     wait_for_the_end(window, qtbot)
     first_files, rows = saved_files(workdir), page._task_model.rowCount()
-    message, kind = page.expired_login_message.text(), page.scan_btn.property('kind')
+    message, kind = page.login_needed_message.text(), page.scan_btn.property('kind')
     details = page.panel.details.text()
     log_in_again(window, qtbot, site)
     qtbot.waitUntil(lambda: page._phase == Phase.PREVIEW and not page._workers.is_running, timeout=WAIT_MS)
@@ -167,7 +167,7 @@ def test_a_login_while_the_news_are_sent_starts_the_scan(open_window, qtbot, sit
     site.expires_before = 'stalled.pdf'
     page.start_btn.click()
     try:
-        qtbot.waitUntil(lambda: is_sending.is_set() and page.expired_login_message.isVisible(), timeout=WAIT_MS)
+        qtbot.waitUntil(lambda: is_sending.is_set() and page.login_needed_message.isVisible(), timeout=WAIT_MS)
         log_in_again(window, qtbot, site)
         qtbot.waitUntil(lambda: page.login_message.isVisible(), timeout=WAIT_MS)
     finally:
@@ -190,7 +190,7 @@ def test_the_page_courses_leads_to_the_new_login_too(open_window, qtbot, site, a
     else:
         site.expire_login()
         window.act_config.trigger()
-    message = courses.expired_login_message
+    message = courses.login_needed_message
     qtbot.waitUntil(message.isVisible, timeout=WAIT_MS)
     text, rows = message.text(), len(courses._course_rows)
     main_buttons = [
@@ -237,8 +237,8 @@ def test_a_login_from_the_courses_during_a_download_leads_to_a_scan(open_window,
         qtbot.waitUntil(has_begun.is_set, timeout=WAIT_MS)
         site.expire_login()
         window.act_config.trigger()
-        qtbot.waitUntil(courses.expired_login_message.isVisible, timeout=WAIT_MS)
-        courses.expired_login_message.new_login_btn.click()
+        qtbot.waitUntil(courses.login_needed_message.isVisible, timeout=WAIT_MS)
+        courses.login_needed_message.new_login_btn.click()
         wait_for_the_login(window.login_page, qtbot)
         enter_password(window.login_page, site.username, site.password)
         qtbot.waitUntil(download.login_message.isVisible, timeout=WAIT_MS)
@@ -255,7 +255,7 @@ def test_a_login_from_the_courses_during_a_download_leads_to_a_scan(open_window,
     assert window.told == []
     assert reported == [([], None)]
     assert download.login_message.text() == 'You are logged in again.'
-    assert download.expired_login_message.isHidden()
+    assert download.login_needed_message.isHidden()
 
 
 @pytest.mark.parametrize('code', ['sitemaintenance', 'sitepolicynotagreed', 'accessexception'])
@@ -266,8 +266,8 @@ def test_another_problem_offers_no_new_login(open_window, site, code):
     page = open_window().download_page
 
     assert page.panel.headline.text() == 'The scan did not work'
-    assert page.expired_login_message.isHidden()
-    assert not page.expired_login_message.new_login_btn.isVisible()
+    assert page.login_needed_message.isHidden()
+    assert not page.login_needed_message.new_login_btn.isVisible()
 
 
 def test_back_from_the_login_during_a_check_leaves_everything_usable(open_window, qtbot, site, monkeypatch, workdir):
@@ -277,7 +277,7 @@ def test_back_from_the_login_during_a_check_leaves_everything_usable(open_window
     login = window.login_page
     with monkeypatch.context() as patch:
         fail_check(patch, SiteCheckKind.NOT_REACHABLE)
-        window.download_page.expired_login_message.new_login_btn.click()
+        window.download_page.login_needed_message.new_login_btn.click()
         wait_for_the_login(login, qtbot)
     login.address_step.continue_btn.click()
     qtbot.keyClick(window.focusWidget(), Qt.Key.Key_Escape)
@@ -286,7 +286,7 @@ def test_back_from_the_login_during_a_check_leaves_everything_usable(open_window
 
     page = window.download_page
     assert window.stack.currentIndex() == MainWindow.PAGE_DOWNLOAD
-    assert page.expired_login_message.text() == EXPIRED
+    assert page.login_needed_message.text() == EXPIRED
     assert (workdir / 'config.json').read_bytes() == before
     log_in_again(window, qtbot, site)
     qtbot.waitUntil(lambda: page._phase == Phase.PREVIEW and not page._workers.is_running, timeout=WAIT_MS)
@@ -322,7 +322,7 @@ def test_another_account_leads_to_the_courses_and_forgets_the_list(
     expected = MainWindow.PAGE_DOWNLOAD if is_same_account else MainWindow.PAGE_CONFIG
     assert window.stack.currentIndex() == expected
     assert page._task_model.rowCount() == 0
-    assert page.expired_login_message.isHidden()
+    assert page.login_needed_message.isHidden()
     for slot in (page._workers, window.config_page._workers):
         qtbot.waitUntil(lambda slot=slot: not slot.is_running, timeout=WAIT_MS)
 
@@ -393,10 +393,10 @@ def test_a_moodle_that_has_moved_is_named_and_a_login_there_goes_on(
     window = open_window_of_the_old_address(NEW)
     page, login = window.download_page, window.login_page
     new = names.site_of[names.address(NEW)]
-    message = page.expired_login_message.text()
+    message = page.login_needed_message.text()
     requests_before = list(new.requests)
 
-    page.expired_login_message.new_login_btn.click()
+    page.login_needed_message.new_login_btn.click()
     wait_for_the_login(login, qtbot)
     reason = [label.text() for label in login.ways_step.findChildren(TextLabel)]
     warning = login.ways_step.address_warning.text()
@@ -406,14 +406,16 @@ def test_a_moodle_that_has_moved_is_named_and_a_login_there_goes_on(
 
     moved = f'Your Moodle is now probably at {new.domain}. Nothing was sent there.'
     assert message == f'{moved} Log in again and check the address, then the scan continues.'
-    assert f'{moved} Your files and settings stay.' in reason
-    assert new.domain in warning
+    # The page names the address once.
+    assert 'Your files and settings stay.' in reason
+    assert warning == f'{moved} Go on only if you know this address.'
+    assert [text for text in reason if new.domain in text] == [new.domain, warning]
     assert requests_before == []
     assert page._preview_model.rowCount() == 2
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['moodle_domain'] == new.domain
 
 
-def test_a_redirect_of_the_files_is_told_once(open_window_of_the_old_address, qtbot, names):
+def test_files_that_lead_elsewhere_are_failed_files(open_window_of_the_old_address, qtbot, names):
     window = open_window_of_the_old_address()
     page = window.download_page
     names.target_of = {names.address(OLD): names.address(NEW)}
@@ -422,31 +424,62 @@ def test_a_redirect_of_the_files_is_told_once(open_window_of_the_old_address, qt
     page.start_btn.click()
     wait_for_the_end(window, qtbot)
 
-    assert page.expired_login_message.text().endswith('then a new scan finds the files that failed.')
-    assert 'probably at learn.uni.example' in page.expired_login_message.text()
+    assert page.login_needed_message.isHidden()
+    assert len(window.told) == 1
+    assert names.received_at(names.address(NEW)) == []
+
+
+def test_a_move_during_the_download_is_told_once(open_window_of_the_old_address, qtbot, names):
+    window = open_window_of_the_old_address()
+    page = window.download_page
+    names.target_of = {names.address(OLD): names.address(NEW)}
+
+    page.start_btn.click()
+    wait_for_the_end(window, qtbot)
+
+    assert page.login_needed_message.text().endswith('then a new scan finds the files that failed.')
+    assert 'probably at learn.uni.example' in page.login_needed_message.text()
     assert window.told == []
     assert names.received_at(names.address(NEW)) == []
 
 
 @pytest.mark.parametrize('font', ['normal', 'large'])
 @pytest.mark.parametrize('language', ['english', 'german'])
-@pytest.mark.parametrize('target', [NEW, UNENCRYPTED], ids=['moved', 'unencrypted'])
-def test_the_message_about_the_address_fits_into_a_small_window(request, qtbot, language, font, target):
+@pytest.mark.parametrize(
+    ('state', 'target', 'status'),
+    [('moved', NEW, 308), ('moved-for-now', NEW, 302), ('unencrypted', UNENCRYPTED, 308)],
+)
+def test_the_message_about_the_address_fits_into_a_small_window(
+    request, qtbot, names, language, font, state, target, status
+):
+    names.status = status
     if language == 'german':
         request.getfixturevalue('german')
     if font == 'large':
         request.getfixturevalue('large_font')
     window = request.getfixturevalue('open_window_of_the_old_address')(target)
-    name = f'{"moved" if target == NEW else "unencrypted"}-{language}-{font}'
+    name = f'{state}-{language}-{font}'
     problems = cut_off_texts(window) + pages_that_scroll_sideways(window)
     shot(window, f'scan-{name}')
 
-    window.download_page.expired_login_message.new_login_btn.click()
+    window.download_page.login_needed_message.new_login_btn.click()
     wait_for_the_login(window.login_page, qtbot)
     let_qt_finish()
     shot(window, f'login-{name}')
 
     assert problems + cut_off_texts(window) + pages_that_scroll_sideways(window) == []
+
+
+def test_a_redirect_that_is_not_for_good_does_not_ask_for_a_login_at_once(open_window_of_the_old_address, names):
+    names.status = 302
+
+    window = open_window_of_the_old_address(NEW)
+
+    host = names.address(NEW).partition('://')[2]
+    assert window.download_page.login_needed_message.text() == (
+        f'Your Moodle leads to {host} at the moment. Nothing was sent there. If it stays like that, log in again and'
+        ' check the address.'
+    )
 
 
 def test_a_login_that_would_go_elsewhere_names_the_address(open_window_of_the_old_address, qtbot, names):
@@ -455,7 +488,7 @@ def test_a_login_that_would_go_elsewhere_names_the_address(open_window_of_the_ol
     names.site_of[names.address(OLD)].expire_login()
     window.download_page.scan_btn.click()
     wait_for_the_end(window, qtbot)
-    window.download_page.expired_login_message.new_login_btn.click()
+    window.download_page.login_needed_message.new_login_btn.click()
     wait_for_the_login(window.login_page, qtbot)
     names.target_of = {names.address(OLD): names.address(NEW)}
     names.is_led = lambda path: path == '/login/token.php'

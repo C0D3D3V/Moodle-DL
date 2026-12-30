@@ -149,7 +149,7 @@ class MainWindow(QMainWindow):
         self.login_page.back_to_files_wanted.connect(self._on_back_to_files)
         self.login_page.login_failed.connect(lambda error: logging.error('Login failed: %s', error))
         for page in (self.download_page, self.config_page):
-            page.expired_login_message.new_login_wanted.connect(self.ask_for_new_login)
+            page.login_needed_message.new_login_wanted.connect(self.ask_for_new_login)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
         self.config_page.config_saved.connect(self._show_hint_about_updates)
@@ -233,7 +233,7 @@ class MainWindow(QMainWindow):
         if self.login_page.is_login_again and not self.login_page.has_account_changed:
             self._set_logged_in(True)
             self._show_page(self.PAGE_DOWNLOAD)
-            self.config_page.expired_login_message.clear()
+            self.config_page.login_needed_message.clear()
             self.download_page.scan_after_login()
             return
         if self.login_page.is_login_again:
