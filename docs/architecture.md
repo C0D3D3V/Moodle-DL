@@ -286,7 +286,7 @@ goes on in the normal browser.
 - **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
   `add_unread_part()`. Its files stay as they are until Moodle sends them again. In quizzes and workshops a teacher can hide a single part for good, and
   that counts as deleted. `add_refused_part()` tells the two apart by a short list of error codes, so an unknown error never deletes anything.
-- **A size or a time that is no usable number** counts as unknown (`get_whole_number()` in `answer_fields.py`), and the file is saved like any other.
+- **A size or a time that is no usable number** counts as unknown (`get_file_size()` and `get_file_time()` in `answer_fields.py`), and the file is saved like any other.
 - **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An

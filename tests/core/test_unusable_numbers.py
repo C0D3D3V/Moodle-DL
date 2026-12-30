@@ -72,9 +72,22 @@ def test_the_file_is_downloaded_once(workdir, fake_moodle, add_activity, field, 
     assert expected <= {path.name for path in workdir.rglob('*.pdf')}
 
 
-def test_a_number_as_text_is_used(workdir, fake_moodle):
-    add_resource(fake_moodle, 'filesize', str(len(PDF)))
+@pytest.mark.parametrize('size', ['10', 10.5, True])
+def test_a_size_that_is_no_whole_number_is_unknown(workdir, fake_moodle, size):
+    add_resource(fake_moodle, 'filesize', size)
+
+    changes, failed = sync(*load_configured(workdir, fake_moodle))
+
+    assert failed == []
+    assert {file.content_filename: file.content_filesize for file in changed_files(changes)} == {
+        'odd.pdf': 0,
+        'good.pdf': len(PDF),
+    }
+
+
+def test_a_time_as_text_is_used(workdir, fake_moodle):
+    add_resource(fake_moodle, 'timemodified', '1700000000')
 
     changes, _ = sync(*load_configured(workdir, fake_moodle))
 
-    assert {file.content_filesize for file in changed_files(changes)} == {len(PDF)}
+    assert {file.content_timemodified for file in changed_files(changes)} == {1, 1_700_000_000}

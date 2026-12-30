@@ -35,10 +35,17 @@ def get_number(answer: Mapping, key: str) -> int | float | None:
     return _get(answer, key, (int, float), None, is_null_allowed=True)
 
 
-def get_whole_number(answer: Mapping, key: str) -> int:
-    "@return: 0 for everything that is no usable number, because a size or a time can be unknown"
+def get_file_size(file: Mapping) -> int:
+    "@return: 0 for an unknown size, also if Moodle sends no whole number"
+    size = file.get('filesize')
+    is_whole_number = isinstance(size, int) and not isinstance(size, bool)
+    return size if is_whole_number and abs(size) <= _LARGEST_NUMBER_IN_DATABASE else 0
+
+
+def get_file_time(file: Mapping) -> int:
+    "@return: Unix seconds, 0 for an unknown time, also if Moodle sends no number"
     try:
-        number = int(answer.get(key))
+        number = int(file.get('timemodified'))
     except (TypeError, ValueError, OverflowError):
         return 0
     return number if abs(number) <= _LARGEST_NUMBER_IN_DATABASE else 0
@@ -50,8 +57,8 @@ def select_files(answer: Mapping, key: str) -> list[dict]:
     for file in get_objects(answer, key):
         fields = {name: get_text(file, name) for name in ('filename', 'filepath', 'fileurl')}
         fields['isexternalfile'] = get_number(file, 'isexternalfile')
-        for name in ('filesize', 'timemodified'):
-            fields[name] = get_whole_number(file, name) if file.get(name) is not None else None
+        for name, get_usable_value in (('filesize', get_file_size), ('timemodified', get_file_time)):
+            fields[name] = get_usable_value(file) if file.get(name) is not None else None
         result.append({name: value for name, value in fields.items() if value is not None})
     return result
 
