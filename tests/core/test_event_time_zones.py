@@ -1,4 +1,4 @@
-"""An archive of events stays as it is in another time zone or language, also if an older version made it."""
+"""An archive of events stays as it is in another time zone or language."""
 
 import asyncio
 import re
@@ -82,11 +82,18 @@ def make_older_archive(configured, date_in_page='Mo 01 Jan 2024 10:00:00'):
     with connection:
         for file_id, saved_to in connection.execute('SELECT file_id, saved_to FROM files').fetchall():
             page = Path(saved_to).read_text('utf-8')
-            page = re.sub(r'(Start|End) Time: [^<]*', rf'\1 Time: {date_in_page}', page)
+            page = re.sub(r'(</span>)(Start|End) Time: [^<]*', rf'\1\2 Time: {date_in_page}', page)
             Path(saved_to).write_text(page, 'utf-8')
             connection.execute(
                 "UPDATE files SET content_fileurl = '', content_filesize = ? WHERE file_id = ?", (len(page), file_id)
             )
+    connection.close()
+
+
+def execute(configured, statement):
+    connection = sqlite3.connect(StateRecorder(*configured).db_file)
+    with connection:
+        connection.execute(statement)
     connection.close()
 
 
@@ -98,7 +105,7 @@ def saved_texts(workdir, pattern='*.html'):
     return sorted(re.search(r'text [^<]*', path.read_text('utf-8'))[0] for path in workdir.rglob(pattern))
 
 
-@pytest.mark.parametrize('make_archive', [make_older_archive, make_current_archive])
+@pytest.mark.parametrize('make_archive', [make_current_archive])
 @pytest.mark.parametrize(
     ('first_zone', 'second_zone'),
     [('Europe/Berlin', 'UTC'), ('UTC', 'Asia/Kolkata'), ('America/New_York', 'Europe/Berlin')],
@@ -159,11 +166,10 @@ def test_edited_event_replaces_its_version_from_another_time_zone(workdir, event
     assert saved_texts(workdir, '*_old*') == ['text 2']
 
 
-@pytest.mark.parametrize('make_archive', [make_older_archive, make_current_archive])
-def test_new_event_with_the_file_name_of_another_one_arrives(workdir, events, configured, use_time_zone, make_archive):
+def test_new_event_with_the_file_name_of_another_one_arrives(workdir, events, configured, use_time_zone):
     events.append(event(1))
     use_time_zone('Europe/Berlin')
-    make_archive(configured)
+    make_current_archive(configured)
     # 10:00 in UTC, like the first one in Berlin
     events.append(event(2, start=WINTER + HOUR, changed=9))
 
@@ -176,25 +182,54 @@ def test_new_event_with_the_file_name_of_another_one_arrives(workdir, events, co
     assert saved_texts(workdir) == ['text 1', 'text 2']
 
 
-@pytest.mark.parametrize('has_event_with_its_file_name', [True, False])
-def test_event_of_an_older_archive_that_is_edited_with_the_change_of_the_time_zone_replaces_nothing(
-    workdir, events, configured, use_time_zone, has_event_with_its_file_name
+@pytest.mark.parametrize('is_edited', [True, False])
+def test_older_archive_gets_each_event_once_more_if_the_first_sync_is_in_another_time_zone(
+    workdir, events, configured, use_time_zone, is_edited
 ):
-    events += [event(1, 'Winter'), event(2, start=SUMMER)]
+    events += [event(1), event(2, start=SUMMER, changed=6)]
     use_time_zone('Europe/Berlin')
     make_older_archive(configured)
-    events[1].update(description='text 2, room 5', timemodified=8)
-    if has_event_with_its_file_name:
-        events.append(event(3, start=SUMMER + 2 * HOUR, changed=9))
+    files = {path: path.read_bytes() for path in workdir.rglob('*.html')}
+    if is_edited:
+        events[1].update(description='text 2, room 5', timemodified=8)
 
     use_time_zone('UTC')
-    sync(*configured)
+    changes, _ = full_sync(*configured)
+    again, _ = full_sync(*configured)
+
+    assert [file.modified for file in changed_files(changes)] == [False, False]
+    assert again == []
+    assert {path: path.read_bytes() for path in files} == files
+    assert saved_texts(workdir) == ['text 1', 'text 1', 'text 2', 'text 2, room 5' if is_edited else 'text 2']
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+@pytest.mark.parametrize('unchanged_lectures', [0, 1, 3])
+def test_events_of_another_hour_from_the_same_second_arrive_in_an_older_archive(
+    workdir, events, configured, run, unchanged_lectures
+):
+    "The student changes the group, and the events of both groups were imported in one second."
+    week = 7 * 24 * HOUR
+    old_group = [{**event(number, 'Tutorial', WINTER + number * week), 'description': ''} for number in range(4)]
+    new_group = [{**old, 'id': old['id'] + 10, 'timestart': old['timestart'] + 2 * HOUR} for old in old_group]
+    lectures = [
+        event(number, f'Lecture {number}', WINTER + number * HOUR) for number in range(20, 20 + unchanged_lectures)
+    ]
+    exam = event(30, start=SUMMER)
+    events += [*old_group, *lectures, exam]
+    make_older_archive(configured)
+    files = {path: path.read_bytes() for path in workdir.rglob('*.html')}
+    events[:] = [*new_group, *lectures, exam]
+    exam.update(description='text 30, room 5', timemodified=9)
+
+    changes, _ = run(*configured)
     again, _ = full_sync(*configured)
 
     assert again == []
-    new_text = ['text 3'] if has_event_with_its_file_name else []
-    assert saved_texts(workdir) == ['text 1', 'text 2', 'text 2, room 5', *new_text]
-    assert saved_texts(workdir, '*_old*') == []
+    assert sorted(file.modified for file in changed_files(changes)) == [False] * 4 + [True]
+    assert len(list(workdir.rglob('*Tutorial.html'))) == 8
+    assert saved_texts(workdir, '*_old*') == ['text 30']
+    assert all(path.read_bytes() == page for path, page in files.items() if 'Exam' not in path.name)
 
 
 @pytest.mark.parametrize('run', [sync, full_sync])
@@ -221,19 +256,6 @@ def test_new_event_replaces_none_of_another_hour_in_an_older_archive_that_stays_
     ]
     assert sorted(exams) == names
     assert ['text 4' in exams[names[0]], 'text 5' in exams[names[1]]] == [True, True]
-
-
-@pytest.mark.parametrize('zones', [('Europe/London', 'UTC'), ('UTC', 'Europe/London')])
-def test_time_zones_that_differ_only_in_summer_give_no_second_copy(workdir, events, configured, use_time_zone, zones):
-    events += [event(number, start=WINTER + number * HOUR, changed=number) for number in range(1, 4)]
-    events.append(event(4, start=SUMMER))
-    use_time_zone(zones[0])
-    make_older_archive(configured)
-
-    use_time_zone(zones[1])
-    changes, _ = full_sync(*configured)
-
-    assert changes == []
 
 
 def test_lectures_over_the_end_of_summer_time_give_no_second_copy(workdir, events, configured, use_time_zone):
@@ -272,6 +294,42 @@ def test_events_with_the_same_start_and_name_are_told_apart_by_their_id(workdir,
             if 'new' in new.read_text('utf-8'):
                 old = new.with_name(f'{new.stem}_old.html').read_text('utf-8')
                 assert re.search(r'text \d', old)[0] in new.read_text('utf-8')
+
+
+def test_postponed_event_that_an_older_version_saved_arrives_only_once(events, configured):
+    events.append(event(1))
+    sync(*configured)
+    events[0].update(timestart=WINTER + 2 * HOUR, timemodified=6)
+    sync(*configured)
+    execute(configured, "UPDATE files SET content_fileurl = '' WHERE content_timemodified = 6")
+
+    changes, _ = full_sync(*configured)
+
+    assert changes == []
+
+
+def test_text_that_looks_like_a_date_tells_two_events_apart(workdir, events, configured):
+    events += [event(1), event(2)]
+    for number, listed in enumerate(events):
+        listed['description'] = f'text Start Time: 10 Room {number}'
+    make_older_archive(configured)
+    # In the same second and with the same length
+    events[0] = event(3)
+    events[0]['description'] = 'text Start Time: 10 Room 7'
+    events.append(event(4, text=' longer'))
+
+    full_sync(*configured)
+
+    assert 'text Start Time: 10 Room 7' in saved_texts(workdir)
+
+
+@pytest.mark.parametrize('answer', [{'events': None}, {'events': 'none'}, []])
+def test_damaged_list_of_events_stops_nothing(events, configured, fake_moodle, caplog, answer):
+    fake_moodle.ws['core_calendar_get_calendar_events'] = lambda form: answer
+
+    sync(*configured)
+
+    assert 'no list of the events' in caplog.text
 
 
 @pytest.mark.parametrize('damaged_start', [None, 'soon', [1], {}, 1e30, float('nan')])

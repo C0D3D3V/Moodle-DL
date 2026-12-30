@@ -6,19 +6,17 @@ from datetime import datetime
 from moodle_dl.moodle.moodle_constants import moodle_event_footer, moodle_event_header
 from moodle_dl.types import File
 
-_START = 'Start Time: '
-_END = 'End Time: '
+_CLOCK = '&#9201;'
 _BEGIN_OF_EVENT = '<div class="event-title">'
-_DATES = re.compile(f'({_START}|{_END})[^<]*')
 _TAG = re.compile(r'<[^>]*>')
 
 
 def build_event_page(name: str, start: int, end: int, description: str | None, modulename: str | None) -> str:
     "@param start: Unix seconds, like end"
     page = moodle_event_header + f'{_BEGIN_OF_EVENT}<span class="icon">&#128197;</span>{name}</div>'
-    page += _build_attribute('&#9201;', _START + _format_date(start))
+    page += _build_attribute(_CLOCK, 'Start Time: ' + _format_date(start))
     if end != start:
-        page += _build_attribute('&#9201;', _END + _format_date(end))
+        page += _build_attribute(_CLOCK, 'End Time: ' + _format_date(end))
     if description is not None and description != '':
         page += _build_attribute('&#128196;', description)
     if modulename is not None:
@@ -33,6 +31,10 @@ def _format_date(timestamp: int) -> str:
 
 def _build_attribute(icon: str, text: str) -> str:
     return f'<div class="attribute"><span class="icon">{icon}</span>{text}</div>'
+
+
+# Only in the attributes with a clock, because a description can contain the same words.
+_DATES = re.compile(re.escape(_build_attribute(_CLOCK, 'X')).replace('X', '(?:Start|End) Time: [^<]*'))
 
 
 class EventPages:
@@ -51,11 +53,6 @@ class EventPages:
         "@return: The page without its links, because those of a saved page can lead to other saved files"
         page = self.load_without_dates(event)
         return None if page is None else _TAG.sub('', page)
-
-    def have_different_words(self, event: File, saved_event: File) -> bool:
-        "@return: False if one of them has no page"
-        words, saved_words = self.load_words(event), self.load_words(saved_event)
-        return None not in (words, saved_words) and words != saved_words
 
 
 def _load_without_dates(event: File) -> str | None:

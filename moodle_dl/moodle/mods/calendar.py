@@ -2,8 +2,8 @@ import logging
 from datetime import datetime
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.event_addresses import build_event_address
 from moodle_dl.moodle.event_pages import build_event_page
-from moodle_dl.moodle.event_starts import build_event_address
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.moodle_constants import course_events_module_id
 from moodle_dl.types import SECTION_ID_OF_EVENTS, Course, File
@@ -39,9 +39,11 @@ class CalendarMod(MoodleMod):
             'events': self.get_data_for_mod_entries_endpoint(courses),
         }
 
-        events = (await self.client.async_post('core_calendar_get_calendar_events', calendar_req_data)).get(
-            'events', []
-        )
+        answer = await self.client.async_post('core_calendar_get_calendar_events', calendar_req_data)
+        events = answer.get('events') if isinstance(answer, dict) else None
+        if not isinstance(events, list):
+            logging.warning('Moodle sent no list of the events of the calendar')
+            events = []
 
         for course_id, event_files in self._build_event_files(events).items():
             if course_id not in core_contents:
@@ -72,7 +74,8 @@ class CalendarMod(MoodleMod):
         files_of_course = {}
         for event in events:
             try:
-                files_of_course.setdefault(event.get('courseid', 0), []).append(self._build_event_file(event))
+                event_file = self._build_event_file(event)
+                files_of_course.setdefault(event.get('courseid', 0), []).append(event_file)
             except (AttributeError, TypeError, ValueError, OverflowError, OSError) as err:
                 name = event.get('name') if isinstance(event, dict) else event
                 logging.warning('Skipped the damaged event %.100r of the calendar: %r', name, err)

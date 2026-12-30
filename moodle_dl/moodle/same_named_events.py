@@ -7,14 +7,8 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.event_addresses import name_as_today, name_on_this_computer, parse_event_id
 from moodle_dl.moodle.event_pages import EventPages
-from moodle_dl.moodle.event_starts import (
-    find_starts,
-    name_as_today,
-    name_without_time,
-    parse_event_id,
-    parse_start_minute,
-)
 from moodle_dl.types import Course, File
 
 
@@ -30,29 +24,22 @@ def separate_same_named_events(courses: list[Course], database: StateRecorder) -
         return
     saved_events = _load_saved_events(database)
     pages = EventPages()
-    starts = find_starts(listed_events, saved_events, pages)
 
     missing_events = []
     for course in courses:
-        saved_of_event = _group(
-            [entry for entry in saved_events[course.id] if entry in starts],
-            lambda entry: (starts[entry], name_without_time(entry)),
-        )
+        saved_of_name = _group(saved_events[course.id], name_on_this_computer)
         uses_of_names = Counter(name_as_today(entry) for entry in saved_events[course.id])
         listed_names = Counter(name_as_today(event) for event in listed_events[course.id])
         kept_events = set()
-        listed_of_event = _group(
-            listed_events[course.id], lambda event: (parse_start_minute(event), name_without_time(event))
-        )
-        for key, listed in listed_of_event.items():
-            saved = saved_of_event.get(key, [])
+        for name, listed in _group(listed_events[course.id], name_on_this_computer).items():
+            saved = saved_of_name.get(name, [])
             _take_unchanged(listed, saved, pages)
             edited = _take_pairs(listed, saved, lambda event: parse_event_id(event) or event)
             if len(listed) == len(saved) == 1 and name_as_today(listed[0]) == name_as_today(saved[0]):
                 edited.append((listed.pop(), saved.pop()))
             for event, entry in edited:
-                name = name_as_today(event)
-                if name == name_as_today(entry) and uses_of_names[name] == listed_names[name] == 1:
+                file_name = name_as_today(event)
+                if file_name == name_as_today(entry) and uses_of_names[file_name] == listed_names[file_name] == 1:
                     # The comparison finds the entry by its name.
                     kept_events.add(event)
                 else:
@@ -97,8 +84,7 @@ def _make_new_version(event: File, entry: File) -> None:
 def _take_unchanged(listed: list[File], saved: list[File], pages: EventPages) -> None:
     "Remove the listed events that a saved one explains, and the saved ones that explain one."
     _take_pairs(listed, saved, lambda event: (parse_event_id(event) or event, event.content_timemodified))
-    for load in (pages.load_without_dates, pages.load_words):
-        _take_pairs(listed, saved, lambda event, load=load: (event.content_timemodified, load(event)))
+    _take_pairs_with_same_words(listed, saved, pages)
 
     # Without an id, the size and the time have to do.
     entries_without_id = [entry for entry in saved if parse_event_id(entry) is None]
@@ -109,6 +95,13 @@ def _take_unchanged(listed: list[File], saved: list[File], pages: EventPages) ->
         # event that was changed at the same time.
         _take_pairs(listed, entries_without_id, lambda event: event.content_timemodified, only_if_equally_many=True)
     saved += entries_without_id
+
+
+def _take_pairs_with_same_words(listed: list[File], saved: list[File], pages: EventPages) -> list[tuple[File, File]]:
+    pairs = []
+    for load in (pages.load_without_dates, pages.load_words):
+        pairs += _take_pairs(listed, saved, lambda event, load=load: (event.content_timemodified, load(event)))
+    return pairs
 
 
 def _take_pairs(
