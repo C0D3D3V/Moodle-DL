@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-12-28
+> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-12-30
 
 Section 1 describes the code as it is. Section 2 describes where it is going; tickets refer to it.
 
@@ -214,7 +214,9 @@ goes on in the normal browser.
   move detection (#186) are hard today.
 - `File.module_id` is the course module id. Activities that are not on the course page have the section id -3. Entries of
   them with the section id -1 have the instance id and stay as they are, see `File.has_instance_id`. To match an entry with
-  a listed file, compare `File.activity_key`, because the number alone can mean two activities.
+  a listed file, compare `File.activity_key`, because the number alone can mean two activities. Correcting them would need a translation of
+  the database, the notes and the skip entries for a rare case. So texts and pages of these activities are saved once more under the right
+  id, and an old entry that nothing matches is not reported as deleted, because Moodle most likely still has the file.
 - `Course` holds the files and the per course options (`overwrite_name_with`,
   `create_directory_structure`, excluded sections).
 - The config is a free form JSON object; defaults live in the getters of `ConfigHelper` and in
@@ -234,10 +236,18 @@ goes on in the normal browser.
 
 - **Same file or another one** (`file_comparison.py`): the path in the course decides. If several files of an activity share it, like the
   pictures of an intro and of a page, the address on Moodle decides. A file that is gone from its path has moved to the place with the same address,
-  then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one.
+  then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one. In doubt it is
+  downloaded again: a second copy costs little, but a wrong match hides a new file for good, and files that arrive together often have the same
+  time. If several entries name one path, nothing tells whose file is there, so it is neither moved nor renamed.
 - **Names** (`file_naming.py`): `FileNaming` makes the names of files and folders. It carries the option `restricted_filenames` and has no default. The
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
-  brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are.
+  brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such
+  files and folders are not renamed: the comparison accepts the longer name, and new files go into the existing folder (`existing_folders.py`).
+- **Events with the same time and name** (`same_named_events.py`) are separate files, because the archive has no id of an event. If nothing tells which
+  one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
+- **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has
+  none of its own. If Moodle does not have it, or it is above `max_file_size`, no notification says so, because old courses contain many dead
+  pictures. If an activity lists it later, it arrives a second time, because the listed one has a size and a time and can be newer.
 - **What could not be read is not deleted:** if Moodle refuses a call or leaves something out, the provider names that part with
   `add_unread_part()`. Its files stay as they are until Moodle sends them again.
 - **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
@@ -245,12 +255,32 @@ goes on in the normal browser.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An
   older entry in `always_skip_files` has no type, and a description and a file can share it, so restoring removes it only if the file has no entry of its own.
 - **Forums** (`mods/forum.py`): a normal sync reads the list of discussions until one that lacks nothing was at its place before the last saved post.
+  The time of the last saved post alone does not tell where the news end, because pinned and starred discussions come first in every order. Skipping
+  the pinned ones is not enough: scheduled discussions and posts that are written during a run would be missed.
   A note in `remembered_answers` keeps which posts a discussion had, because Moodle also raises its time for posts that the student can not see. A
-  full sync leaves out posts that were written after Moodle sent the list, and the next sync brings them.
+  full sync leaves out posts that were written after Moodle sent the list (its `Date`), and the next sync brings them. A normal sync must not do that, because it
+  would lose scheduled discussions.
+- **Full sync:** only the user starts it, nothing searches old archives by itself. It is the normal sync without the last timestamps, so a kind of file that
+  older versions forgot needs no search and no tables of its own. Submissions and lessons are left out, because reading them again can log a view.
 - **A page that logs a view** gets its database entry before it is opened, so that no later run opens it again by itself, also after a failed download.
 - **Links in saved pages** (`local_links.py`): `moves_with_outdated_links` keeps the moves that a page still lacks, and
-  `documents_with_updated_links` up to which move a page is current. So no link follows a move twice.
+  `documents_with_updated_links` up to which move a page is current. So no link follows a move twice. A file is matched by its address on Moodle, never by
+  its name, because a wrong picture is worse than a dead address. This happens at the end of a run, because the final names are not known before.
 - **Line ends:** content of Moodle is written with `newline=''`, so an archive is the same on every system.
+
+### 1.6 Rules of the downloads
+
+- **10 files at the same time, of every size** (`max_parallel_downloads`): a small file mostly waits for the answer of the server, and large ones are limited by the
+  line. Neither a lower limit for large files nor a number that adapts itself was faster in measurements.
+- **Connections are shared, sessions are not** (`http_connections.py`): each call and each file has its own cookies. A server that mixes up its answers must
+  not put the content of one file into another. So HEAD requests, links and files without a known size always use a new connection, because nothing else would
+  show the mix up, and a file with another size than Moodle lists is loaded once more on a new one.
+- **Which errors stop the other files** (`download_service.py`): one that Moodle checks before it looks at the file (token, account, maintenance) does so at once. A missing
+  database connection can pass in seconds, so it does so only after three failures in a row. A status 503 without an error of Moodle never does, because a cache or
+  firewall can send it for single files in every run, and all files behind them would never arrive.
+- **External programs** (`external_program.py`) start in a new folder, and their files move to the target folder afterwards. Comparing the target folder before and after would
+  not work, because other downloads write there too. Nothing tells a program that hangs from one that works silently, so Moodle-DL reports it and the user
+  ends it. A wrong entry in the option fails its links, otherwise they would be stored as downloaded.
 
 ## 2. Target
 

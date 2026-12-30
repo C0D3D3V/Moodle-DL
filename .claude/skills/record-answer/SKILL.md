@@ -21,7 +21,7 @@ grep -rn "<key words of the question>" plan/ docs/ AGENTS.md CLAUDE.md ROADMAP.m
 ```
 
 Usually: the ticket's "Questions for the maintainer", STATUS.md "Open questions for the maintainer", the
-ticket's Direction and Acceptance, sometimes the document of the topic, `docs/decisions.md`, `docs/gaps.md`, `docs/roadmap.md`,
+ticket's Direction and Acceptance, sometimes the document of the topic, `docs/gaps.md`, `docs/roadmap.md`,
 `plan/research/` and other tickets that depend on the same question. Read the hits in full, not only the
 line.
 
@@ -35,9 +35,7 @@ line.
   unblocks a ticket, move it up in "Next tickets" or remove it from "Blockers".
 - **Other tickets** that depended on the same answer: adapt them the same way.
 - **The document of the topic** (docs/README.md), if the answer outlives the ticket: how it is now and why, in a few
-  sentences, without history. `docs/user/` only if a user needs it.
-- **docs/decisions.md:** the exception, only for a rejected way that somebody would otherwise build again or undo, in at
-  most five sentences. The file goes away in the long run.
+  sentences, without history. A rejected way only if somebody would otherwise build it again. `docs/user/` only if a user needs it.
 - **AGENTS.md:** only if the maintainer explicitly changes a rule. Then the user reviews the diff.
 - **log/devlog.md:** one line: date, question, answer, files changed.
 
