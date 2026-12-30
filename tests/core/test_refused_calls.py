@@ -3,9 +3,12 @@
 import logging
 import sqlite3
 from contextlib import closing
+from pathlib import PureWindowsPath
+from types import SimpleNamespace
 
 import pytest
 
+from moodle_dl.moodle.mods import common
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
 
@@ -22,6 +25,7 @@ GENERAL_REFUSALS = {
     'upgrade': moodle_error('upgraderunning', 'Later'),
     'closed function': moodle_error('accessexception', 'Access control exception'),
     'database': moodle_error('dmlreadexception', 'Error reading from database'),
+    'access rule of a quiz': moodle_error('attempterror', 'Error trying to access attempt'),
     'crash of the server': {'exception': 'TypeError', 'message': 'Unsupported operand types'},
 }
 # What the student sees of the activities without the refused call
@@ -109,13 +113,27 @@ def test_a_general_refusal_deletes_nothing(site, configured, function, refusal):
     assert names_in_archive(configured, deleted=False) == before
 
 
+@pytest.mark.parametrize('function', [SUBMISSIONS, ASSESSMENTS, SUBMISSION])
+def test_a_refusal_deletes_no_file_in_a_subfolder_on_windows(site, configured, function, monkeypatch):
+    windows_paths = SimpleNamespace(make_path=lambda *parts: str(PureWindowsPath(*parts)))
+    monkeypatch.setattr(common, 'PT', windows_paths)
+    own, foreign = site.ws[SUBMISSIONS]['submissions'][0], site.ws[SUBMISSION]['submission']
+    for submission in (own, foreign):
+        submission['contentfiles'][0]['filepath'] = '/sub/'
+    sync(*configured)
+    site.ws[function] = GENERAL_REFUSALS['closed function']
+
+    sync(*configured)
+
+    assert names_in_archive(configured, deleted=True) == set()
+
+
 @pytest.mark.parametrize(
     ('function', 'code'),
     [
         (REVIEW, 'noreview'),
         (REVIEW, 'noreviewattempt'),
         (REVIEW, 'nopermissions'),
-        (SUMMARY, 'attempterror'),
         (SUBMISSIONS, 'notingroup'),
         (ASSESSMENTS, 'exampleneedassessed'),
         (ASSESSMENTS, 'exampleneedsubmission'),

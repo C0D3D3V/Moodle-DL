@@ -15,6 +15,11 @@ from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import get_nested, run_with_final_message
 
 
+def path_starts_with(beginning: str, file: File) -> bool:
+    # On Windows, the path was stored with backslashes.
+    return file.content_filepath.replace('\\', '/').startswith(beginning)
+
+
 class MoodleMod(metaclass=ABCMeta):
     """
     Common class for a Moodle module endpoint
