@@ -7,7 +7,7 @@ import readchar
 
 from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.cli.prompts import Cutie
-from moodle_dl.config import default_options_of_course
+from moodle_dl.config import default_options_of_course, own_name_from
 from moodle_dl.types import VIEW_LOGGING_WARNING
 from tests.fake_moodle import section
 
@@ -270,6 +270,13 @@ def test_course_without_an_own_name_stays_without_one(change_first_course, capsy
 
     assert saved is None
     assert 'Go back to the name in Moodle' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ('typed_name', 'fullname'), [('.', 'Analysis'), (' ... ', 'Analysis'), ('A &amp; B', 'A &amp; B')]
+)
+def test_a_name_without_a_folder_and_the_shown_name_are_no_own_names(typed_name, fullname):
+    assert own_name_from(typed_name, fullname) is None
 
 
 def test_the_name_in_moodle_can_be_typed_with_its_own_characters(change_first_course, fake_moodle):

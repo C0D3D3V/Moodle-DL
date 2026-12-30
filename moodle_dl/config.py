@@ -55,8 +55,8 @@ def own_name_from(typed_name: str, fullname: str) -> str | None:
     @return: The new overwrite_name_with, None if the course keeps the name in Moodle
     """
     name = typed_name.strip()
-    is_name_in_moodle = NAMING_IN_LISTS.to_valid_name(name, is_file=False) == fullname
-    return name if name and not is_name_in_moodle else None
+    name_of_folder = NAMING_IN_LISTS.to_valid_name(name, is_file=False)
+    return name if name_of_folder and fullname not in (name, name_of_folder) else None
 
 
 def problem_of_yt_dlp_options(options: Any) -> str | None:
@@ -397,8 +397,11 @@ class ConfigHelper:
 
     def get_name_of_course(self, course_id: int, fullname: str) -> str:
         # return the name the user gave the course, or else its name on Moodle
+        return self.get_own_name_of_course(course_id) or fullname
+
+    def get_own_name_of_course(self, course_id: int) -> str | None:
         own_name = self.get_options_of_course(course_id).get('overwrite_name_with')
-        return own_name if isinstance(own_name, str) and own_name.strip() else fullname
+        return own_name if isinstance(own_name, str) and own_name.strip() else None
 
     def get_excluded_sections(self, course_id: int) -> list[int]:
         # return the ids of the sections of a course that should not be downloaded
