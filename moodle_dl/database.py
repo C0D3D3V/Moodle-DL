@@ -739,6 +739,15 @@ class StateRecorder:
             cursor.execute("SELECT * FROM files WHERE module_modname = 'forum' AND content_type = 'description';")
             return [File.fromRow(row) for row in cursor.fetchall()]
 
+    def get_current_forum_texts_without_time(self) -> list[File]:
+        with self._transaction() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute(
+                """SELECT * FROM files WHERE module_modname = 'forum' AND content_type = 'description'
+                AND content_timemodified = 0 AND deleted = 0 AND modified = 0 AND moved = 0;"""
+            )
+            return [File.fromRow(row) for row in cursor.fetchall()]
+
     def get_last_timestamp_per_mod_module(self) -> dict[str, dict[int, int]]:
         """
         Returns a dict per mod of timestamps per course module id

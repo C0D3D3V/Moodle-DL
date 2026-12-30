@@ -16,7 +16,7 @@ def parse_post_id(filename: str) -> int | None:
     return int(match[1]) if match is not None else None
 
 
-def is_placeholder(file: File) -> bool:
+def is_saved_placeholder(file: File) -> bool:
     """
     Whether this entry is the text that Moodle sent instead of a deleted or hidden post. Versions before 2.3.12 saved it
     like a post.

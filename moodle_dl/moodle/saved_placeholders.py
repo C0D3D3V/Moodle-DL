@@ -6,7 +6,7 @@ import sqlite3
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.pending_files import are_of_same_activity
-from moodle_dl.moodle.saved_posts import is_placeholder, parse_post_id
+from moodle_dl.moodle.saved_posts import is_saved_placeholder, parse_post_id
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
@@ -17,10 +17,10 @@ def replace_saved_placeholders(database: StateRecorder) -> None:
     stands for its deletion and stays.
     """
     try:
-        texts = database.get_all_saved_texts_of_forums()
-        placeholders = [file for file in texts if _is_current(file) and is_placeholder(file)]
+        placeholders = [file for file in database.get_current_forum_texts_without_time() if is_saved_placeholder(file)]
         if not placeholders:
             return
+        texts = database.get_all_saved_texts_of_forums()
         paths = [PT.absolute_path(entry.saved_to) for entry in database.get_current_entries()]
         posts = [file for file in texts if file.content_timemodified > 0]
         for placeholder in placeholders:
@@ -61,5 +61,12 @@ def _replace(database: StateRecorder, placeholder: File, post: File, is_path_sha
         database.store_as_old_version(placeholder, post)
     except sqlite3.Error:
         if is_renamed:
-            os.rename(placeholder.saved_to, old_path)
+            _give_name_back(placeholder.saved_to, old_path)
         raise
+
+
+def _give_name_back(path: str, old_path: str) -> None:
+    try:
+        os.rename(path, old_path)
+    except OSError as err:
+        logging.warning('The placeholder %r keeps the name %r: %s', old_path, path, err)

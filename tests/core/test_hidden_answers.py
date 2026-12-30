@@ -1,6 +1,7 @@
 """Answers in question and answer forums arrive when Moodle shows them, and waiting for them costs few requests."""
 
 import asyncio
+import os
 import sqlite3
 import time
 from dataclasses import replace
@@ -8,12 +9,17 @@ from pathlib import Path
 
 import pytest
 
+from moodle_dl.answer_store import AnswerStore
 from moodle_dl.core.archive import load_old_files
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.answer_fields import MalformedAnswerError
+from moodle_dl.moodle.known_discussions import MAX_FAILED_SEARCHES
+from moodle_dl.moodle.mods.forum import ForumMod
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.moodle.saved_placeholders import replace_saved_placeholders
 from tests.conftest import changed_files, load_configured
 from tests.fake_forum import CREATED, names
@@ -248,13 +254,164 @@ def test_answers_that_an_older_version_never_got_arrive_once(workdir, fake_moodl
 
 def test_deleted_discussion_is_not_searched_for_ever(fake_moodle, configured, now):
     forum = QuestionForum(fake_moodle, 25)
-    answer_question(forum, now)
+    answer_question(forum, now - 100)
     sync(*configured)
     del forum.subjects[1]
-    forum.add_discussion(26, now + 1)
+    forum.add_discussion(26, now - 50)
 
     assert count_requests(fake_moodle, configured) == (3, 1)
     assert count_requests(fake_moodle, configured) == (1, 0)
+
+
+@pytest.fixture
+def forum_with_deep_answer(fake_moodle, now):
+    "The student has answered the last of 45 questions, so it is on the fifth page."
+    forum = QuestionForum(fake_moodle, 45)
+    for number in range(2, 46):
+        forum.modified[number] = forum.written[number] = now - 1000 - number
+    answer_question(forum, now - 5000)
+    return forum
+
+
+def refuse_pages_from(monkeypatch, first_page, error):
+    fetch = ForumMod._fetch_page_of_discussions
+
+    async def refuse(self, forum, page_num, *args):
+        if page_num >= first_page:
+            raise error
+        return await fetch(self, forum, page_num, *args)
+
+    monkeypatch.setattr(ForumMod, '_fetch_page_of_discussions', refuse)
+
+
+@pytest.mark.parametrize('is_first_search', [True, False], ids=['first search', 'waiting'])
+@pytest.mark.parametrize(
+    'error',
+    [RequestRejectedError('x'), MalformedAnswerError('x'), ConnectionError('x')],
+    ids=lambda err: type(err).__name__,
+)
+def test_refused_page_costs_only_the_search_for_hidden_answers(
+    workdir, fake_moodle, configured, now, monkeypatch, forum_with_deep_answer, error, is_first_search
+):
+    forum = forum_with_deep_answer
+    sync(*configured)
+    if is_first_search:
+        forget_notes(configured)
+    forum.answers_are_visible_in.add(1)
+    forum.add_discussion(46, now - 20)
+
+    with monkeypatch.context() as patch:
+        refuse_pages_from(patch, 3, error)
+        sync(*configured)
+    assert '46.pdf' in names(workdir)
+    assert not has_answer(workdir)
+
+    sync(*configured)
+    assert has_answer(workdir)
+    assert count_requests(fake_moodle, configured) == (1, 0)
+
+
+@pytest.mark.parametrize('is_first_search', [True, False], ids=['first search', 'waiting'])
+def test_page_that_is_refused_for_good_is_not_asked_for_for_ever(
+    fake_moodle, configured, monkeypatch, forum_with_deep_answer, is_first_search
+):
+    sync(*configured)
+    if is_first_search:
+        forget_notes(configured)
+    refuse_pages_from(monkeypatch, 3, RequestRejectedError('x'))
+
+    pages = [count_requests(fake_moodle, configured)[0] for _ in range(MAX_FAILED_SEARCHES + 1)]
+
+    assert pages == [3] * MAX_FAILED_SEARCHES + [1]
+
+
+def test_refused_page_above_the_known_discussions_is_reported(
+    fake_moodle, configured, now, monkeypatch, forum_with_deep_answer
+):
+    sync(*configured)
+    for number in range(46, 60):
+        forum_with_deep_answer.add_discussion(number, now - 100 + number)
+    refuse_pages_from(monkeypatch, 1, RequestRejectedError('refused'))
+
+    with pytest.raises(RequestRejectedError, match='refused'):
+        sync(*configured)
+
+
+def refuse_discussion(site, number):
+    "@return: A function that ends it"
+    read = site.ws[READING]
+    site.ws[READING] = lambda form: moodle_error('x', 'x') if form['discussionid'] == str(number) else read(form)
+    return lambda: site.ws.update({READING: read})
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_discussion_that_fails_in_the_first_search_is_searched_again(workdir, fake_moodle, configured, now, run):
+    forum = QuestionForum(fake_moodle, 25)
+    answer_question(forum, now - 30 * DAY)
+    for number in range(2, 26):
+        forum.modified[number] = forum.written[number] = now - 10 - number
+    sync(*configured)
+    forget_notes(configured)
+    forum.answers_are_visible_in.add(1)
+
+    stop_refusing = refuse_discussion(fake_moodle, 1)
+    run(*configured)
+    stop_refusing()
+    sync(*configured)
+
+    assert has_answer(workdir)
+    assert count_requests(fake_moodle, configured) == (1, 0)
+
+
+def test_discussion_that_always_fails_does_not_end_the_wait_for_others(workdir, fake_moodle, configured, now):
+    forum = QuestionForum(fake_moodle, 3)
+    answer_question(forum, now - 100)
+    forum.add_answer(2, 80, now - DAY)
+    forum.add_own_answer(2, 81, now - 90)
+    sync(*configured)
+    refuse_discussion(fake_moodle, 2)
+    for _ in range(MAX_FAILED_SEARCHES):
+        sync(*configured)
+
+    assert count_requests(fake_moodle, configured)[1] == 1
+    forum.answers_are_visible_in.add(1)
+    sync(*configured)
+
+    assert has_answer(workdir)
+    assert count_requests(fake_moodle, configured) == (1, 0)
+
+
+def test_full_sync_that_can_not_read_a_waiting_discussion_does_not_forget_it(workdir, fake_moodle, configured, now):
+    forum = QuestionForum(fake_moodle, 3)
+    answer_question(forum, now - 100)
+    sync(*configured)
+
+    stop_refusing = refuse_discussion(fake_moodle, 1)
+    full_sync(*configured)
+    stop_refusing()
+    forum.answers_are_visible_in.add(1)
+    sync(*configured)
+
+    assert has_answer(workdir)
+
+
+def test_note_that_is_not_saved_once_costs_no_answer(workdir, fake_moodle, configured, now, monkeypatch):
+    forum = QuestionForum(fake_moodle, 3)
+    forum.add_answer(1, OTHER, now - DAY)
+    sync(*configured)
+    forum.add_own_answer(1, OWN, now - 100)
+
+    def refuse(*_args):
+        raise sqlite3.OperationalError('database is locked')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AnswerStore, 'save', refuse)
+        sync(*configured)
+    sync(*configured)
+    forum.answers_are_visible_in.add(1)
+    sync(*configured)
+
+    assert has_answer(workdir)
 
 
 def test_discussion_that_fails_while_it_is_waited_for_is_tried_again(workdir, fake_moodle, configured, now):
@@ -273,13 +430,19 @@ def test_discussion_that_fails_while_it_is_waited_for_is_tried_again(workdir, fa
 
 
 @pytest.mark.parametrize(
-    'note', ['[]', '{"discussions": 5}', '{"discussions": {"x": "visible soon", "1": 7, "2": ["x"]}}', 'broken']
+    'note',
+    [
+        '[]',
+        '{"is_searched": 5, "failed_searches": "x"}',
+        '{"is_searched": true, "x": [1, [1], "none"], "1": [1, [1], "x"], "2": [1, [1], ["none"], 7]}',
+        'broken',
+    ],
 )
 def test_damaged_note_does_not_stop_the_sync(fake_moodle, configured, now, note):
     forum = QuestionForum(fake_moodle, 2)
     answer_question(forum, now)
     sync(*configured)
-    execute(configured, f"UPDATE remembered_answers SET answer = '{note}' WHERE request = 'hidden_answers'")
+    execute(configured, f"UPDATE remembered_answers SET answer = '{note}' WHERE request = 'known_discussions'")
 
     failed = sync(*configured)
 
@@ -353,6 +516,20 @@ def test_saved_placeholder_becomes_an_old_version_when_the_answer_arrives(workdi
     assert count_requests(fake_moodle, configured) == (1, 0)
 
 
+def test_message_names_the_answer_as_new_and_not_as_a_change(workdir, fake_moodle, configured, now, monkeypatch):
+    forum, _path = make_archive_with_placeholder(fake_moodle, configured, workdir, now)
+    forum.answers_are_visible_in.add(1)
+    monkeypatch.setattr(StateRecorder, 'notified', lambda *_args: None)
+
+    sync(*configured)
+
+    news = changed_files(StateRecorder(*configured).changes_to_notify())
+    texts = [file for file in news if file.content_type == 'description']
+    assert [(file.content_filename, bool(file.modified)) for file in texts] == [
+        (f'[{OTHER}] Robin response to [1]', False)
+    ]
+
+
 def test_placeholder_beside_a_saved_answer_becomes_an_old_version(workdir, fake_moodle, configured, now):
     forum, path = make_archive_with_placeholder(fake_moodle, configured, workdir, now)
     forum.answers_are_visible_in.add(1)
@@ -423,3 +600,36 @@ def test_placeholder_keeps_its_name_if_the_database_refuses_the_change(
     assert failed == []
     assert path.exists()
     assert not list(workdir.rglob('*_old*'))
+
+
+def test_run_goes_on_if_a_placeholder_can_not_get_its_name_back(
+    workdir, fake_moodle, configured, now, monkeypatch, caplog
+):
+    forum, path = make_archive_with_placeholder(fake_moodle, configured, workdir, now)
+    forum.answers_are_visible_in.add(1)
+    rename = os.rename
+
+    def refuse(*_args):
+        raise sqlite3.OperationalError('database is locked')
+
+    def rename_only_from_placeholder(source, target):
+        if source != str(path):
+            raise PermissionError('in use')
+        rename(source, target)
+
+    monkeypatch.setattr(StateRecorder, 'store_as_old_version', refuse)
+    monkeypatch.setattr('moodle_dl.moodle.saved_placeholders.os.rename', rename_only_from_placeholder)
+
+    failed = sync(*configured)
+
+    assert failed == []
+    assert 'keeps the name' in caplog.text
+
+
+def test_texts_of_forums_are_not_loaded_to_find_no_placeholder(fake_moodle, configured, monkeypatch):
+    QuestionForum(fake_moodle, 2)
+    sync(*configured)
+
+    monkeypatch.delattr(StateRecorder, 'get_all_saved_texts_of_forums')
+
+    replace_saved_placeholders(StateRecorder(*configured))
