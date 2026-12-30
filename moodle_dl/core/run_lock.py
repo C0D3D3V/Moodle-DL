@@ -8,6 +8,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
+from moodle_dl.core.moved_folder import find_misc_files_folder
 from moodle_dl.core.session import Session
 from moodle_dl.file_lock import FileLock, LeftoverFile
 
@@ -32,7 +33,7 @@ class RunLockedError(Exception):
 @contextlib.contextmanager
 def run_lock(session: Session) -> Iterator[None]:
     "@raise RunLockedError: At once, it does not wait"
-    lock = FileLock(Path(session.config.get_misc_files_path()) / 'running.lock')
+    lock = FileLock(find_misc_files_folder(session) / 'running.lock')
     if not lock.try_acquire():
         raise RunLockedError(lock.path, lock.leftover, lock.is_of_another_user)
     try:

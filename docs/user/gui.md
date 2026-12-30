@@ -53,8 +53,20 @@ If you start with `--path`, or with `moodle-dl --gui` in a terminal, that folder
 Moodle-DL says so if it can not find your folder at the start. It has deleted nothing.
 
 - **It is on a USB drive or an external disk:** connect it and press **Try again**.
-- **You have moved or renamed it:** undo that for now, because Moodle-DL finds your files only in the old place.
+- **You have moved or renamed it:** press **Other folder...** and choose it in its new place. See the next part.
 - **You do not know where your files are:** the page names the folder you used last. While the program is open, you find it in the settings under **Folders**.
+
+### Moving your folder
+
+Close Moodle-DL, move or rename the whole folder, and choose it at the next start. A USB drive with another letter is the same. Moodle-DL notices by itself that your files are in
+another place now, and says so once. Nothing is downloaded twice, and your files are not changed. Sometimes it asks first, and changes nothing before you answer:
+
+- **Your files are in two places:** you have copied the folder. **Use this folder** goes on with the copy that you have opened, and the other one stays as it is. Before you
+  answer, Moodle-DL does not scan.
+- **Many files are not in this folder:** if you have moved only a part, move the rest too and press **Check again**. **Go on with these** uses the files that are here.
+
+If you have chosen another place for your downloads or for the database in the settings, Moodle-DL never changes that by itself, because the drive could just not be connected. If you
+have moved such a folder, choose its new place in the settings under **Folders**.
 
 ## Log in
 

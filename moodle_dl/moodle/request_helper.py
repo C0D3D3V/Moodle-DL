@@ -89,7 +89,9 @@ class RequestHelper:
 
         self.log_responses_to = None
         if opts.log_responses:
-            self.log_responses_to = PT.make_path(config.get_misc_files_path(), 'responses.log')
+            self.log_responses_to = PT.make_path(
+                config.folder_of_responses_log or config.get_misc_files_path(), 'responses.log'
+            )
             with open(self.log_responses_to, 'w', encoding='utf-8') as response_log_file:
                 response_log_file.write('JSON Log:\n\n')
 

@@ -4,7 +4,7 @@ import logging
 import os
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from sqlite3 import Error
 from typing import NamedTuple
@@ -594,9 +594,6 @@ class StateRecorder:
 
             if same_course_in_current is None:
                 # stroed_course does not exist anymore!
-
-                # maybe it would be better
-                # to not notify about this changes?
                 for stored_file in stored_course.files:
                     stored_file.deleted = True
                     stored_file.notified = False
@@ -691,8 +688,6 @@ class StateRecorder:
         # all changes are stored inside changed_courses,
         # as a list of changed courses
         changed_courses = []
-
-        # this is kind of bad code ... maybe someone can fix it
 
         # we need to check if there are files stored that
         # are no longer exists on Moodle => deleted
@@ -855,6 +850,32 @@ class StateRecorder:
             self.move_file(file, course_id, course_fullname, moved_file)
         else:
             self.new_file(file, course_id, course_fullname)
+
+    def correct_paths(self, new_paths: Mapping[str, str], relocate: Callable[[str], str]):
+        """
+        For files that lie somewhere else now, all or none. Everything else about them stays.
+        @param relocate: Gives the new path for one of a file that has moved since, or the same path
+        """
+        with self._transaction() as cursor:
+            cursor.execute('BEGIN IMMEDIATE;')
+            cursor.execute("SELECT saved_to, file_id FROM files WHERE saved_to != '';")
+            cursor.executemany(
+                'UPDATE files SET saved_to = ? WHERE file_id = ?;',
+                [(new_paths[old_path], file_id) for old_path, file_id in cursor.fetchall() if old_path in new_paths],
+            )
+            cursor.execute('SELECT old_path, new_path, move_id FROM moves_with_outdated_links;')
+            cursor.executemany(
+                'UPDATE moves_with_outdated_links SET old_path = ?, new_path = ? WHERE move_id = ?;',
+                [
+                    (relocate(old_path), relocate(new_path), move_id)
+                    for old_path, new_path, move_id in cursor.fetchall()
+                ],
+            )
+            cursor.execute('SELECT saved_to FROM documents_with_updated_links;')
+            cursor.executemany(
+                'UPDATE OR REPLACE documents_with_updated_links SET saved_to = ? WHERE saved_to = ?;',
+                [(new_paths[old_path], old_path) for (old_path,) in cursor.fetchall() if old_path in new_paths],
+            )
 
     @staticmethod
     def _remember_outdated_links(cursor: sqlite3.Cursor, moved_file: MovedFile | None):

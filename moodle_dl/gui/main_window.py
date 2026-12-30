@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
@@ -6,6 +7,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWi
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.login import log_out
+from moodle_dl.core.moved_folder import UnreadableDatabaseError, find_move
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
 from moodle_dl.gui.dialogs import run_dialog
@@ -359,6 +361,8 @@ class MainWindow(QMainWindow):
         return None
 
     def _on_missing_files(self) -> None:
+        if self._asks_about_the_moved_folder():
+            return
         from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog
 
         dialog = MissingFilesDialog(self.config, self.opts, self)
@@ -368,7 +372,25 @@ class MainWindow(QMainWindow):
         if self.stack.currentIndex() == self.PAGE_DOWNLOAD:
             self.download_page.scan_if_outdated()
 
+    def _asks_about_the_moved_folder(self) -> bool:
+        "Until the user has decided, the paths can lead to files of the other folder."
+        try:
+            move = find_move(Session(self.opts, self.config))
+            if move is None or move.can_wait and self.download_page.keeps_old_paths:
+                return False
+        except UnreadableDatabaseError as error:
+            logging.debug('No files are listed: %s', error)
+        except sqlite3.Error:
+            # The dialog reports it.
+            return False
+        # The scan corrects the paths, asks, or says that the database can not be read.
+        self.download_page.invalidate()
+        self._navigate(self.PAGE_DOWNLOAD)
+        return True
+
     def _on_old_files(self) -> None:
+        if self._asks_about_the_moved_folder():
+            return
         from moodle_dl.gui.dialogs.old_files_dialog import OldFilesDialog
 
         run_dialog(OldFilesDialog(self.config, self.opts, self))

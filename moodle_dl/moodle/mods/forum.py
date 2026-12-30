@@ -467,9 +467,8 @@ class ForumMod(MoodleMod):
                 post_user_fullname = (post.get('author') or {}).get('fullname') or 'Unknown'
                 post_modified = post.get('timecreated') or 0
                 for post_file in post_files:
-                    # New return structure uses url instead of fileurl
+                    # This function names the address url, not fileurl, and it can lack /webservice/.
                     post_file['fileurl'] = post_file.get('url', '')
-                    # And also do return normal URLs instead of webservice URLs
                     if post_file['fileurl'].find('/webservice/') < 0:
                         post_file['fileurl'] = post_file['fileurl'].replace(
                             '/pluginfile.php/', '/webservice/pluginfile.php/'

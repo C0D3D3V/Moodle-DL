@@ -1,4 +1,5 @@
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.moved_folder import find_misc_files_folder
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
@@ -17,6 +18,8 @@ class Session:
         self.config = config
         self._login: tuple[MoodleURL, str] | None = None
         self._connected: tuple[CoreHandler, int] | None = None
+        if opts.log_responses:
+            config.folder_of_responses_log = str(find_misc_files_folder(self))
 
     def load_config(self) -> bool:
         """

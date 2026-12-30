@@ -76,6 +76,25 @@ def confirm(
     return run_dialog(dialog)
 
 
+def choose(parent: QWidget, title: str, text: str, keep: str, actions: dict[str, str]) -> str | None:
+    """
+    @param actions: The texts of the buttons by their names, the last one is the way on.
+    @return: The name of the pressed button, None for `keep`, which is the default, also for Escape
+    """
+    dialog = _MessageDialog(parent, title, text, '', 'info', 'info')
+    pressed = []
+    dialog.add_button('keep', keep, '', True, dialog.reject)
+    for name, action in actions.items():
+        kind = 'primary' if name == list(actions)[-1] else ''
+
+        def press(_checked: bool = False, name: str = name) -> None:
+            pressed.append(name)
+            dialog.accept()
+
+        dialog.add_button(name, action, kind, False, press)
+    return pressed[0] if run_dialog(dialog) and pressed else None
+
+
 def offer_to_try_again(parent: QWidget, title: str, text: str, details: str, keep: str, action: str, icon: str) -> bool:
     "After a failure. `keep` is the default, also for Escape."
     dialog = _MessageDialog(parent, title, text, details, 'triangle-alert', 'warning')

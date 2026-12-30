@@ -1,10 +1,12 @@
 import math
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.moved_folder import save_places
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.updates import Updates
@@ -48,6 +50,7 @@ class SettingsPage(QWidget):
         self.opts = opts
         self._updates = updates
         self._loaded_max_file_size_mb = 0
+        self._shown_paths = '', ''
 
         self._setup_ui()
         self._setup_shortcuts()
@@ -154,6 +157,7 @@ class SettingsPage(QWidget):
             self.tr(
                 'Each folder has its own login, courses and files. So a second folder is right for a second account.'
                 ' Switching moves nothing: your files stay where they are, and you can switch back at any time.'
+                ' If you want to move this folder, close Moodle-DL, move it, and choose it at the next start.'
             ),
         )
         card = FolderCard()
@@ -279,6 +283,7 @@ class SettingsPage(QWidget):
         self.updates_section.open_page()
         self.download_path_input.setText(self.config.get_download_path())
         self.misc_path_input.setText(self.config.get_misc_files_path())
+        self._remember_shown_paths()
 
         lang_index = self.lang_combo.findData(self.config.get_language_choice())
         self.lang_combo.setCurrentIndex(lang_index if lang_index >= 0 else 0)
@@ -350,6 +355,7 @@ class SettingsPage(QWidget):
         # For this computer and not for this folder, so it is not in config.json.
         self._updates.set_weekly_look(self.updates_section.weekly_look.isChecked())
         self._loaded_max_file_size_mb = self.spin_max_file_size.value()
+        self._remember_shown_paths()
         use_changed_run_options(self.opts, self.config, changed_run_options)
         set_log_verbosity(self.opts)
         self._show_flags_of_this_session()
@@ -360,18 +366,29 @@ class SettingsPage(QWidget):
         self.save_bar.message.show_text(text, 'success')
         self.config_saved.emit()
 
+    def _remember_shown_paths(self) -> None:
+        self._shown_paths = self.download_path_input.text(), self.misc_path_input.text()
+
+    def _read_path(self, key: str, path: str, shown_path: str) -> str:
+        if path and path != shown_path.strip():
+            return path
+        # A scan can have corrected it after the page was opened.
+        return str(self.config.get_property_or(key, ''))
+
     def _save_all(self) -> set[str]:
         "@return: The names of the run options that changed"
         self.config.set_property('language', self.lang_combo.currentData())
 
         # Save paths
-        dl_path = self.download_path_input.text().strip()
-        if dl_path:
-            self.config.set_property('download_path', dl_path)
-
-        misc_path = self.misc_path_input.text().strip()
-        if misc_path:
-            self.config.set_property('misc_files_path', misc_path)
+        shown_download_path, shown_misc_path = self._shown_paths
+        save_places(
+            self.config,
+            Path(self.opts.path),
+            misc_files_path=self._read_path('misc_files_path', self.misc_path_input.text().strip(), shown_misc_path),
+            download_path=self._read_path(
+                'download_path', self.download_path_input.text().strip(), shown_download_path
+            ),
+        )
 
         changed_run_options = save_run_options(
             self.config,

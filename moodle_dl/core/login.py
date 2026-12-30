@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass, field
 
 from moodle_dl.censoring import register_secret
+from moodle_dl.core.moved_folder import find_misc_files_folder
 from moodle_dl.core.public_settings import LONGEST_NAME, plain_text
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
@@ -131,8 +132,10 @@ def _find_moodles_of_another_account(session: Session, login: CheckedLogin) -> t
 
 
 def _remove_cookies(session: Session, moodles: tuple[MoodleURL, ...]) -> None:
+    # In a copy, config.json can still name the first folder, and its login stays.
+    folder = str(find_misc_files_folder(session))
     for moodle in moodles:
-        remove_cookies_of(moodle, session.config.get_misc_files_path())
+        remove_cookies_of(moodle, folder)
 
 
 def _remove_late_cookies(session: Session, moodles: tuple[MoodleURL, ...]) -> None:

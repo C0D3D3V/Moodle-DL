@@ -18,8 +18,10 @@ import moodle_dl  # noqa: E402
 from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem  # noqa: E402
 from moodle_dl.gui import main_window as main_window_module  # noqa: E402
 from moodle_dl.gui import restart, updates  # noqa: E402
+from moodle_dl.gui.dialogs.moved_folder import MoveAnswer  # noqa: E402
 from moodle_dl.gui.folder_memory import FolderMemory  # noqa: E402
 from moodle_dl.gui.gui_settings import open_gui_settings  # noqa: E402
+from moodle_dl.gui.pages import download_page  # noqa: E402
 from moodle_dl.gui.updates import Step  # noqa: E402
 from moodle_dl.gui.widgets import updates_section  # noqa: E402
 from tests.conftest import write_config  # noqa: E402
@@ -557,6 +559,32 @@ def test_after_the_restart_there_is_one_new_window_with_the_same_folder(fake_moo
     }
     assert second[1:] == first[1:]
     assert second[1:4] == [['--verbose'], str(started_in), str(workdir)]
+
+
+def test_an_update_that_ends_during_the_question_about_a_moved_folder_starts_nothing(
+    open_window, websites, restarts, monkeypatch, fake_moodle, qtbot
+):
+    websites.videos = NEW
+    main_window = open_window()
+    page = main_window.download_page
+    fail_a_video(main_window)
+    websites.may_install.clear()
+    page.update_message.buttons.get_btn.click()
+    requests_before = len(fake_moodle.requests)
+
+    def answer_after_the_update(*_):
+        websites.may_install.set()
+        qtbot.waitUntil(lambda: main_window.updates.step is Step.INSTALLED, timeout=WAIT_MS)
+        assert not page._workers.is_running
+        return MoveAnswer.NOT_NOW
+
+    monkeypatch.setattr(download_page, 'ask_about_move', answer_after_the_update)
+
+    page._on_move_unclear(SimpleNamespace(can_wait=False))
+
+    assert restarts == []
+    assert len(fake_moodle.requests) == requests_before
+    assert page.update_message.buttons.restart_btn.isVisible()
 
 
 @pytest.mark.usefixtures('german')

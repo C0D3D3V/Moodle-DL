@@ -270,8 +270,7 @@ class AssignMod(MoodleMod):
         last_attempt = submission['lastattempt']
         last_submission = last_attempt['submission']
         last_team_submission = last_attempt['teamsubmission']
-        # We could also extract previous attempts, but for now we are only interested in last attempt
-        # Multiple attempts on assignments are very raw and therefore not implemented yet
+        # Earlier attempts are not read.
 
         # get teachers feedback
         feedback = submission['feedback']
