@@ -8,14 +8,14 @@ and the same time of change.
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
 from moodle_dl.file_naming import NAMING_IN_LISTS
-from moodle_dl.moodle.event_pages import have_different_words
+from moodle_dl.moodle.event_pages import have_different_words, load_words
 from moodle_dl.types import File, MoodleURL
 
 _LOCAL_TIME_IN_NAME = re.compile(r'(\d{4})\.(\d\d)\.(\d\d)\D(\d\d)\D(\d\d)')
@@ -24,6 +24,7 @@ _SAME_NAME = 'same name'
 _SMALLEST_UTC_OFFSET = -12 * 60
 _LARGEST_UTC_OFFSET = 14 * 60
 _UNIT_OF_UTC_OFFSETS = 15
+_SUMMER_TIME = 60
 
 
 def build_event_address(moodle_url: MoodleURL, start: int, event_id: int | None) -> str:
@@ -74,7 +75,8 @@ def find_starts(listed: Mapping[int, list[File]], saved: Mapping[int, list[File]
     starts = {}
     for course in courses:
         course.match_unchanged_events(offsets)
-        course.match_edited_events(offsets)
+        # Without an unchanged event as evidence, the entries are from this time zone.
+        course.match_edited_events([offset for offset in offsets if votes[offset] > 0] or [_SAME_NAME])
         starts.update(course.starts)
     return starts
 
@@ -83,9 +85,14 @@ class _Candidate(NamedTuple):
     "A listed event that an older entry can stand for"
 
     event: File
-    # Minutes that the clock was ahead of UTC when the entry was saved, or _SAME_NAME
-    offset: int | str
+    # Minutes that the clock was ahead of UTC if the entry is this event, None if its name holds no time
+    utc_offset: int | None
+    has_same_name: bool
     is_unchanged: bool
+
+    @property
+    def offset(self) -> int | str:
+        return _SAME_NAME if self.has_same_name else self.utc_offset
 
 
 class _EventsOfCourse:
@@ -138,29 +145,38 @@ class _EventsOfCourse:
             for entry, candidates in self._candidates_of:
                 if id(entry) in self.starts:
                     continue
-                for event, offset_of_event, is_unchanged in candidates:
+                for candidate in candidates:
+                    event = candidate.event
                     if (
-                        is_unchanged
-                        and offset_of_event == offset
+                        candidate.is_unchanged
+                        and candidate.offset == offset
                         and id(event) not in self._explained_events
                         and (can_trust_name or not have_different_words(event, entry))
                     ):
                         self._assign(entry, parse_start(event), event)
                         break
 
-    def match_edited_events(self, offsets: Iterable[int | str]) -> None:
+    def match_edited_events(self, offsets: list[int | str]) -> None:
         for offset in offsets:
-            for entry, candidates in self._candidates_of:
-                if id(entry) in self.starts:
-                    continue
-                events = [
-                    candidate.event
-                    for candidate in candidates
-                    if candidate.offset == offset and self._can_be_edited(candidate.event, entry)
-                ]
-                if events:
-                    event = min(events, key=lambda event: id(event) in self._explained_events)
-                    self._assign(entry, parse_start(event), None)
+            self._match_edited_events(lambda candidate, offset=offset: candidate.offset == offset)
+        # The unchanged events can all be from winter and the edited one from summer.
+        offsets_in_other_season = {
+            offset + change for offset in offsets if offset != _SAME_NAME for change in (-_SUMMER_TIME, _SUMMER_TIME)
+        }
+        self._match_edited_events(lambda candidate: candidate.utc_offset in offsets_in_other_season, is_guess=True)
+
+    def _match_edited_events(self, has_offset: Callable[[_Candidate], bool], is_guess: bool = False) -> None:
+        for entry, candidates in self._candidates_of:
+            if id(entry) in self.starts or (is_guess and _is_second_copy(entry, candidates)):
+                continue
+            events = [
+                candidate.event
+                for candidate in candidates
+                if has_offset(candidate) and self._can_be_edited(candidate.event, entry)
+            ]
+            if events and not (is_guess and len({parse_start(event) for event in events}) > 1):
+                event = min(events, key=lambda event: id(event) in self._explained_events)
+                self._assign(entry, parse_start(event), None)
 
     def _can_be_edited(self, event: File, entry: File) -> bool:
         name = name_as_today(entry)
@@ -179,15 +195,20 @@ def _find_candidates(entry: File, listed: list[File]) -> Iterator[_Candidate]:
     name = name_as_today(entry)
     local_minute = _parse_local_minute(entry)
     for event in listed:
-        if name_as_today(event) == name:
-            offset = _SAME_NAME
-        elif local_minute is not None:
-            offset = local_minute - parse_start(event) // 60
-            if not _SMALLEST_UTC_OFFSET <= offset <= _LARGEST_UTC_OFFSET or offset % _UNIT_OF_UTC_OFFSETS != 0:
-                continue
-        else:
-            continue
-        yield _Candidate(event, offset, event.content_timemodified == entry.content_timemodified)
+        has_same_name = name_as_today(event) == name
+        utc_offset = None if local_minute is None else local_minute - parse_start(event) // 60
+        if has_same_name or (utc_offset is not None and _is_possible(utc_offset)):
+            is_unchanged = event.content_timemodified == entry.content_timemodified
+            yield _Candidate(event, utc_offset, has_same_name, is_unchanged)
+
+
+def _is_second_copy(entry: File, candidates: list[_Candidate]) -> bool:
+    "Whether the archive has the event under two names, because it was used in two time zones"
+    return any(candidate.is_unchanged and load_words(candidate.event) == load_words(entry) for candidate in candidates)
+
+
+def _is_possible(utc_offset: int) -> bool:
+    return _SMALLEST_UTC_OFFSET <= utc_offset <= _LARGEST_UTC_OFFSET and utc_offset % _UNIT_OF_UTC_OFFSETS == 0
 
 
 def _parse_local_minute(entry: File) -> int | None:

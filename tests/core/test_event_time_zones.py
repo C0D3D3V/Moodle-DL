@@ -168,6 +168,28 @@ def test_new_event_with_the_file_name_of_another_one_arrives(workdir, events, co
     assert saved_texts(workdir) == ['text 1', 'text 2']
 
 
+@pytest.mark.parametrize('has_event_with_its_file_name', [True, False])
+def test_event_that_is_edited_in_the_other_season_replaces_only_its_own_version(
+    workdir, events, configured, use_time_zone, has_event_with_its_file_name
+):
+    events += [event(1, 'Winter'), event(2, start=SUMMER)]
+    use_time_zone('Europe/Berlin')
+    make_older_archive(configured)
+    events[1].update(description='text 2, room 5', timemodified=8)
+    if has_event_with_its_file_name:
+        events.append(event(3, start=SUMMER + 2 * HOUR, changed=9))
+
+    use_time_zone('UTC')
+    sync(*configured)
+    again, _ = full_sync(*configured)
+
+    assert again == []
+    new_text = ['text 3'] if has_event_with_its_file_name else []
+    assert saved_texts(workdir) == ['text 1', 'text 2', 'text 2, room 5', *new_text]
+    # Two events can be the edited one, so none replaces the saved one.
+    assert saved_texts(workdir, '*_old*') == ([] if has_event_with_its_file_name else ['text 2'])
+
+
 def test_event_that_is_edited_while_one_with_its_file_name_is_new_keeps_both(
     workdir, events, configured, use_time_zone
 ):
