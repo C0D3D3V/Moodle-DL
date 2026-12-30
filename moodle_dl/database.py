@@ -455,6 +455,14 @@ class StateRecorder:
             )
             self._add_older_versions(cursor, link)
 
+    def store_addresses_of_events(self, addresses: list[tuple[File, str]]):
+        "@param addresses: Pairs of an entry of an older version, which has none, and the address of its event"
+        with self._transaction() as cursor:
+            cursor.executemany(
+                'UPDATE files SET content_fileurl = ? WHERE file_id = ?;',
+                [(address, entry.file_id) for entry, address in addresses],
+            )
+
     def store_new_path(self, file: File):
         with self._transaction() as cursor:
             cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))

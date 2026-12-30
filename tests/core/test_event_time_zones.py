@@ -101,11 +101,24 @@ def make_current_archive(configured):
     sync(*configured)
 
 
+def make_recognised_archive(configured):
+    make_older_archive(configured)
+    full_sync(*configured)
+
+
+def load_entries(configured):
+    connection = sqlite3.connect(StateRecorder(*configured).db_file)
+    connection.row_factory = sqlite3.Row
+    entries = [dict(row) for row in connection.execute('SELECT * FROM files ORDER BY file_id')]
+    connection.close()
+    return entries
+
+
 def saved_texts(workdir, pattern='*.html'):
     return sorted(re.search(r'text [^<]*', path.read_text('utf-8'))[0] for path in workdir.rglob(pattern))
 
 
-@pytest.mark.parametrize('make_archive', [make_current_archive])
+@pytest.mark.parametrize('make_archive', [make_current_archive, make_recognised_archive])
 @pytest.mark.parametrize(
     ('first_zone', 'second_zone'),
     [('Europe/Berlin', 'UTC'), ('UTC', 'Asia/Kolkata'), ('America/New_York', 'Europe/Berlin')],
@@ -180,6 +193,64 @@ def test_new_event_with_the_file_name_of_another_one_arrives(workdir, events, co
     assert [file.modified for file in changed_files(changes)] == [False]
     assert again == []
     assert saved_texts(workdir) == ['text 1', 'text 2']
+
+
+@pytest.mark.parametrize('date_in_page', ['Mo 01 Jan 2024 10:00:00', 'Montag, 1. Januar 2024 10:00:00'])
+def test_older_archive_needs_one_sync_to_know_its_events_in_each_time_zone(
+    workdir, events, configured, use_time_zone, date_in_page
+):
+    events += [event(1), event(2, start=WINTER + HOUR, changed=6), event(3, 'Twice'), event(4, 'Twice', changed=6)]
+    use_time_zone('Europe/Berlin')
+    make_older_archive(configured, date_in_page)
+    entries = load_entries(configured)
+
+    changes, _ = full_sync(*configured)
+
+    # Only the address is new, so an older version still sees what it saved.
+    assert changes == []
+    assert [{**entry, 'content_fileurl': ''} for entry in load_entries(configured)] == entries
+    for number, edited in enumerate(events, 1):
+        edited.update(description=f'text {number}, room 5', timemodified=10 + number)
+    use_time_zone('UTC')
+    changes, _ = sync(*configured)
+    again, _ = full_sync(*configured)
+    assert [file.modified for file in changed_files(changes)] == [True] * 4
+    assert again == []
+    for old in workdir.rglob('*_old.html'):
+        text = re.search(r'text \d', old.read_text('utf-8'))[0]
+        assert f'{text}, room 5' in old.with_name(old.name.replace('_old', '')).read_text('utf-8')
+
+
+@pytest.mark.parametrize('has_page', [True, False])
+def test_entry_whose_text_moodle_does_not_confirm_gets_no_address(workdir, events, configured, has_page):
+    events.append(event(1))
+    make_older_archive(configured)
+    if has_page:
+        # In the same second, so only the page tells that it is another text.
+        events[0].update(description='text 1, room 5')
+    else:
+        next(workdir.rglob('*.html')).unlink()
+
+    changes, _ = full_sync(*configured)
+
+    assert changes == []
+    assert [entry['content_fileurl'] for entry in load_entries(configured)] == ['']
+
+
+def test_database_that_refuses_the_addresses_stops_no_sync(events, configured, caplog):
+    events.append(event(1))
+    make_older_archive(configured)
+    execute(
+        configured,
+        "CREATE TRIGGER refuse BEFORE UPDATE OF content_fileurl ON files BEGIN SELECT load_extension('locked'); END",
+    )
+
+    full_sync(*configured)
+
+    assert 'Could not note the addresses of 1 saved events' in caplog.text
+    execute(configured, 'DROP TRIGGER refuse')
+    full_sync(*configured)
+    assert 'time=' in load_entries(configured)[0]['content_fileurl']
 
 
 @pytest.mark.parametrize('is_edited', [True, False])

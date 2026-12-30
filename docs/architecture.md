@@ -283,7 +283,8 @@ goes on in the normal browser.
 - **Events with the same time and name** (`same_named_events.py`) are separate files. If nothing tells which
   one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
 - **An event is recognised by its start, its name and its id** (`event_addresses.py`), not by its file name, which holds the local time. The start and the id are
-  part of its address in `content_fileurl`. An entry up to 2.3.13 has no address, so its file name decides. Nothing guesses its time zone, because
+  part of its address in `content_fileurl`. An entry up to 2.3.13 has no address, so its file name decides, and it
+  gets the address once its page has the words of the event. Nothing guesses its time zone, because
   a wrong guess hides an event that Moodle shows, and a second copy is harmless. An event keeps the file name that it has. The dates in the page have a
   fixed format (`event_pages.py`), because the length of the page counts as its size, and the comparison with a saved page leaves them out.
 - **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has
