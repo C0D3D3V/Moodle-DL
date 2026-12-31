@@ -373,6 +373,11 @@ class Task:
             logging.error('[%d] yt-dlp Error: %s', self.task_id, msg)
             self.task.status.yt_dlp_failed_with_error = True
 
+    def _end_skipped_video(self) -> None:
+        if self.status.skip_requested:
+            self.status.yt_dlp_was_skipped = True
+            raise DownloadCancelled
+
     def yt_hook(self, data: dict):
         """
         @param data: a dictionary with the entries
@@ -396,8 +401,8 @@ class Task:
         """
         if data['status'] == 'error':
             return
-        if data['status'] == 'downloading' and self.status.skip_requested:
-            raise DownloadCancelled
+        if data['status'] == 'downloading':
+            self._end_skipped_video()
 
         tmp_file_name = data.get('tmpfilename')
         if tmp_file_name is None or tmp_file_name == '':
@@ -554,7 +559,7 @@ class Task:
                 logging.warning('[%d] Head request for external file failed with unexpected error', self.task_id)
                 raise head_err from None
 
-    def _create_youtube_dl(self) -> GuardedYoutubeDL:
+    def _create_youtube_dl(self, before_first_request: Callable[[], None] = lambda: None) -> GuardedYoutubeDL:
         if problem := problem_of_yt_dlp_options(self.opts.yt_dlp_options):
             raise ValueError(problem)
         # We try to limit the filename to < 250 chars
@@ -588,7 +593,8 @@ class Task:
         ydl = GuardedYoutubeDL(
             with_paths_of_tools(ydl_opts),
             self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None),
-            is_skipped=lambda: self.status.skip_requested,
+            check_skip=self._end_skipped_video,
+            before_first_request=before_first_request,
         )
         add_additional_extractors(ydl)
 
@@ -610,16 +616,21 @@ class Task:
         # We restart yt-dlp, so we need to reset the return code
         self.status.yt_dlp_failed_with_error = False
         self.status.yt_dlp_used_generic_extractor = False
+        self.status.yt_dlp_was_skipped = False
         ydl._download_retcode = 0  # pylint: disable=protected-access
         try:
             loop = asyncio.get_running_loop()
-            return await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
+            is_successful = await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
         except DownloadCancelled:
             raise DownloadSkippedError() from None
         except Exception as yt_err:
             logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
             self.status.yt_dlp_failed_with_error = True
             return False
+        # With break_per_url in its options, yt-dlp reports a success.
+        if self.status.yt_dlp_was_skipped:
+            raise DownloadSkippedError()
+        return is_successful
 
     async def download_using_yt_dlp(self, dl_url: str, infos: HeadInfo):
         """
@@ -704,7 +715,8 @@ class Task:
     async def _download_activity_that_logs_view(self):
         """
         Download an activity the user opted in to. Its page is opened by exactly one run of yt-dlp, never by a head
-        request or a second password, and the database knows about it before.
+        request or a second password, and the database knows about it directly before. So a skip before the first
+        request does not use up the only try.
         """
         if self.opts.cookies_text is None:
             raise MissingCookiesError(self.MISSING_COOKIES)
@@ -712,11 +724,10 @@ class Task:
         url = self.file.content_fileurl
         # Empty until yt_hook_after_move reports a finished file
         self.file.saved_to = ''
-        ydl = self._create_youtube_dl()
+        ydl = self._create_youtube_dl(before_first_request=lambda: self.callback(DlEvent.WILL_LOG_VIEW, self))
         password = self._video_passwords_of(urlparse.urlsplit(url).hostname)[0]
 
         async with self._free_thread():
-            self.callback(DlEvent.WILL_LOG_VIEW, self)
             is_successful = await self._run_yt_dlp(ydl, url, password)
         if not is_successful:
             if self.file.saved_to == '':
@@ -1141,15 +1152,16 @@ class Task:
             is_logged_later = dl_err is self.status.refusal_of_all_files or (
                 isinstance(dl_err, MoodleErrorAnswer) and dl_err.concerns_all_files
             )
-            is_failure = not is_logged_later and not isinstance(dl_err, DownloadSkippedError)
-            log_level = logging.ERROR if is_failure else logging.INFO
-            logging.log(
-                log_level,
-                '[%d] Error while trying to download file %r: %s',
-                self.task_id,
-                self.filename,
-                describe_error_with_type(dl_err),
-            )
+            if isinstance(dl_err, DownloadSkippedError):
+                logging.info('[%d] Download of %r skipped by user', self.task_id, self.filename)
+            else:
+                logging.log(
+                    logging.INFO if is_logged_later else logging.ERROR,
+                    '[%d] Error while trying to download file %r: %s',
+                    self.task_id,
+                    self.filename,
+                    describe_error_with_type(dl_err),
+                )
 
             if os.path.isfile(self.file.saved_to):
                 file_size = 0

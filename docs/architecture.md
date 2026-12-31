@@ -217,10 +217,13 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
-A scan ends at once while it waits for Moodle, else after the current step (reading the cookies, comparing, writing to the database).
+A scan ends at once while it waits for Moodle, else after the current step (comparing, writing to the database). The cookies are the exception: they are
+written to a file, so a stop waits until they are fetched, for several minutes if Moodle does not answer then.
 The answer to a request that logs a view is still remembered if it comes within three seconds, so that the next scan does not ask again.
 A file ends at once while it waits for a server. yt-dlp waits in a thread that nobody can interrupt, so it looks at the wish with each
 request and each piece of data, after 20 seconds without data at the latest, unless `socket_timeout` in `yt_dlp_options` says otherwise.
+ffmpeg, which joins, converts or loads a video for yt-dlp, and the move of a file to another drive are not interrupted.
+An activity whose page logs a view counts as opened directly before the first request, so a skip before it does not use up the only try.
 Ctrl+C is different: it ends the process, and the next run sends the news. The numbers of a download change too often for
 events, so who shows them reads `RunControl.download.status` at an interval of his own.
 

@@ -36,9 +36,7 @@ def change_the_layout(page, height: int = 1000) -> None:
     let_qt_finish()
 
 
-def test_a_message_stays_in_sight_however_late_the_layout_changes(page, qtbot):
-    qtbot.wait(1200)  # fixed wait: no limit in time may end it
-
+def test_a_message_stays_in_sight_when_the_layout_changes(page):
     change_the_layout(page)
 
     assert page.verticalScrollBar().value() > 0

@@ -153,7 +153,8 @@ Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a sca
 <img src="https://github.com/user-attachments/assets/1a51ea8c-bdb5-4692-8bd2-e7e107342fe0" width="800" alt="A running download: 3 of 8 files are done, 35.1 MB of 64.2 MB. Files in the list are Done, Downloading with a progress bar and a button Skip, or Waiting.">
 
 While it runs, you can use the other pages. **Skip** next to a file leaves out only this file, for example a large video. **Cancel all** stops everything after a
-question. Both work at once, only a video can need up to 20 seconds. In both cases the next scan finds the missing files again. If you close the window, the download stops too.
+question. Both work at once, with two exceptions: a video can need up to 20 seconds, or longer
+while its parts are joined or converted, and a file that is just moved to another drive is moved to the end. In both cases the next scan finds the missing files again. If you close the window, the download stops too.
 
 Moodle-DL works in a folder only once at a time. If a run in the background is busy, the window waits and goes on by itself.
 On some network drives it can look after a crash as if Moodle-DL was still running. Then the window also offers **Go on anyway...**.

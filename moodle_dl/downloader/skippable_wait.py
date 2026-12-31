@@ -27,7 +27,8 @@ class SkippableWait:
     async def wait_for(self, waiting: Awaitable[T]) -> T:
         """
         Not for work in a thread or with a file, because that would go on alone.
-        @raise DownloadSkippedError: Also if the user has skipped it before
+        @raise DownloadSkippedError: Only if it has to wait. A result that is already there is returned, so whoever goes
+        on with it looks at the wish himself
         """
         # Set before the wish is looked at, so that none gets lost between the two.
         self._loop = asyncio.get_running_loop()

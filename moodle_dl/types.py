@@ -420,6 +420,7 @@ class TaskStatus:
     external_total_size: int = field(init=False, default=0)
     error: Any = field(init=False, default=None)
     yt_dlp_failed_with_error: bool = field(init=False, default=False)
+    yt_dlp_was_skipped: bool = field(init=False, default=False)
     yt_dlp_used_generic_extractor: bool = field(init=False, default=False)
     yt_dlp_current_file: str = field(init=False, default=None)
     yt_dlp_total_size_per_file: dict[str, int] = field(init=False, default_factory=dict)
