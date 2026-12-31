@@ -96,8 +96,9 @@ Check every point and note only real findings.
   not silently taken.
 - The ticket is a guide, not a contract. A detail that is literally in the ticket but contradicts the
   project goal, AGENTS.md or the rest of the ticket is a finding against the ticket, not against the code.
-- Scope beyond the ticket is fine when it serves the goal and is recorded in the ticket log. Unrelated
-  work that should have become its own ticket (plan/execution-plan.md section 4 rule 5) is a finding.
+- Scope beyond the ticket is fine when it fits the topic, serves the goal and is recorded in the ticket
+  log. Unrelated work in the branch without the maintainer's ok (plan/execution-plan.md section 4 rule 5)
+  is a finding.
 
 ### Project goal and plan
 
@@ -211,7 +212,7 @@ to the end, top to bottom, like someone looking for a bug. Findings are:
   aligned; the finding says which side and why. Two patterns side by side do not stay.
 
 Every finding of this part names the change (what goes where, what it is called afterwards), the gain,
-the rough effort (small, medium, own ticket) and whether it belongs to this ticket.
+the rough effort (small, medium, large) and whether it belongs to this ticket.
 
 ### Docs and plan
 
@@ -236,12 +237,12 @@ In English, plain ASCII punctuation, no dashes.
    - **Important:** architecture, tests or docs not according to the rules, clearly worse maintainability,
      duplicate code, unverified Moodle behaviour the ticket depends on.
    - **Note:** smaller improvements, and refactoring around the ticket that does not belong to it. Larger
-     items become a proposal for a new ticket.
+     items become a proposal; say whether they fit the topic of this ticket.
 
    Every finding with `file:line`, the broken requirement or rule with its source, and a concrete fix.
 4. **Structure and readability** as its own section: one paragraph on how the code reads for someone who
    does not know the project, what is cut well and where they stumble. Below it the maintainability
-   findings, ordered by gain, each with change, effort and "this ticket" or "own ticket". The section is
+   findings, ordered by gain, each with change, effort and "this ticket" or "proposal". The section is
    always there, even if it only says the structure holds.
 5. **Questions** for the maintainer, when a requirement is unclear or ticket and docs contradict each other.
 6. **Not checked:** what the review did not read or run, and in a split review, which findings are not

@@ -55,8 +55,9 @@ Rules for findings:
 - A false positive that remains gets the narrowest exception at the spot, with the reason in one short
   comment. An exception for whole files or rule families needs the maintainer.
 - A real problem that does not belong to the ticket and needs more than a few lines is not fixed on the
-  side. It becomes a new ticket (plan/execution-plan.md section 4 rule 5), or with `--orchestrated` a
-  proposal in the report.
+  side. It becomes a proposal in the report, and without `--orchestrated` also under "Open questions for
+  the maintainer" in `plan/STATUS.md`. A new ticket is only created after the maintainer's ok
+  (plan/execution-plan.md section 4 rule 5).
 
 After each fix, rerun the affected gate until everything is green. Commit green steps.
 
@@ -102,7 +103,7 @@ Then work through the findings:
 - Fix **Blocker** and **Important**, then rerun the gates from step 2.
 - If a finding is wrong from this session's point of view, do not skip it silently. Put it with your
   reason into the ticket log and the report.
-- Fix **Notes** only when they are small and belong to the ticket; larger ones become new tickets.
+- Fix **Notes** only when they are small and belong to the ticket; larger ones become proposals in the report.
 
 If the review had Blocker or Important findings, or the fixes bring new logic, start the review once more, again
 with a fresh subagent, which reviews only the changes since the last reviewed commit. At most two review rounds.
@@ -151,6 +152,6 @@ Short, plain ASCII, no dashes:
 1. Result of every gate, with the number of fixed findings and every new exception with place and reason.
 2. Requirements table from the review: implemented, partial, missing.
 3. Review findings: fixed, open with reason, rejected with reason.
-4. New tickets created, or proposals with `--orchestrated`.
+4. Proposals for follow up work. A new ticket only after the maintainer's ok.
 5. What changed in plan and docs.
 6. Merged into `main` (commit), or the branch that stays open and why.
