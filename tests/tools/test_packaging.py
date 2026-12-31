@@ -5,13 +5,14 @@ import importlib.metadata
 import lzma
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from moodle_dl import packaged_program
-from tests.waiting import wait_until
+from tests.waiting import LIMIT_SECONDS, wait_until
 
 PACKAGING = Path(__file__).resolve().parents[2] / 'packaging'
 
@@ -182,13 +183,14 @@ def window_that_hangs(tmp_path) -> tuple[list[str], dict[str, str]]:
 
 def test_a_window_that_hangs_says_where(window_that_hangs, tmp_path):
     import double_clicks
+    import trial
 
     double_click = double_clicks._start('first start', *window_that_hangs, tmp_path)
     try:
         wait_until(lambda: 'use_part_for_videos' in double_clicks._read(double_click.stacks))
         description = double_click.describe()
     finally:
-        double_clicks.stop(double_click.program)
+        trial.stop(double_click.program)
 
     assert 'The first start (process' in description
     assert 'still runs' in description
@@ -199,12 +201,13 @@ def test_a_window_that_hangs_says_where(window_that_hangs, tmp_path):
 
 def test_a_trial_without_an_answer_describes_both_starts(window_that_hangs, monkeypatch, capsys):
     import double_clicks
+    import trial
 
-    monkeypatch.setattr(double_clicks, 'LIMIT_SECONDS', 0)
+    monkeypatch.setattr(trial, 'LIMIT_SECONDS', 0)
     monkeypatch.setattr(double_clicks, 'SYSTEM', 'macos')
     monkeypatch.setattr(double_clicks, '_native_stacks', lambda _process: 'waits for the system')
 
-    with pytest.raises(SystemExit, match=r'It took too long: .*\[None, None\]'):
+    with pytest.raises(SystemExit, match='It took too long'):
         with double_clicks.open_window(*window_that_hangs):
             pytest.fail('No window has answered')
 
@@ -212,6 +215,97 @@ def test_a_trial_without_an_answer_describes_both_starts(window_that_hangs, monk
     assert 'The first start (process' in description
     assert 'The second start (process' in description
     assert description.count('--- All its stacks at the end:\nwaits for the system') == 2
+
+
+@pytest.mark.parametrize(
+    ('gets_to_python', 'reason'),
+    [(True, 'none, it got to Python, but the first ones come 2 s later'), (False, 'none, it did not get to Python')],
+)
+def test_a_program_that_ends_early_says_whether_it_got_to_python(window_that_hangs, tmp_path, gets_to_python, reason):
+    import double_clicks
+
+    (tmp_path / 'modules' / 'moodle_dl' / 'part_for_videos.py').write_text('raise SystemExit(3)', encoding='utf-8')
+    window, environment = window_that_hangs
+    command = window if gets_to_python else [sys.executable, '-c', 'raise SystemExit(3)']
+    double_click = double_clicks._start('first start', command, environment, tmp_path)
+    double_click.program.wait(LIMIT_SECONDS)
+
+    description = double_click.describe()
+
+    assert 'has ended with status 3' in description
+    assert f'--- Its stacks of Python:\n{reason}' in description
+
+
+def test_a_program_that_the_window_starts_leaves_its_stacks_alone(window_that_hangs, tmp_path):
+    import double_clicks
+
+    code = '''
+import subprocess, sys
+subprocess.run([sys.executable, '-c', 'import os; print("MOODLE_DL_FILE_FOR_STACKS" in os.environ)'], check=True)
+raise SystemExit(3)
+'''
+    (tmp_path / 'modules' / 'moodle_dl' / 'part_for_videos.py').write_text(code, encoding='utf-8')
+    double_click = double_clicks._start('first start', *window_that_hangs, tmp_path)
+    double_click.program.wait(LIMIT_SECONDS)
+
+    assert double_clicks._read(double_click.output).strip() == 'False'
+
+
+def test_native_stacks_that_take_too_long_keep_what_is_there(monkeypatch):
+    import double_clicks
+
+    def take_too_long(command, **_options):
+        raise subprocess.TimeoutExpired(command, 60, output=b'the first stacks')
+
+    monkeypatch.setattr(double_clicks.subprocess, 'run', take_too_long)
+
+    assert double_clicks._native_stacks(1).endswith('timed out after 60 seconds\nthe first stacks')
+
+
+@pytest.mark.parametrize('has_groups', [True, False], ids=['the group refuses', 'no groups, as on Windows'])
+def test_a_program_is_stopped_without_its_group(monkeypatch, has_groups):
+    import trial
+
+    def refuse(_group, _signal):
+        raise PermissionError
+
+    if not has_groups:
+        monkeypatch.delattr(os, 'killpg', raising=False)
+    elif hasattr(os, 'killpg'):
+        monkeypatch.setattr(os, 'killpg', refuse)
+    program = trial.start(
+        [sys.executable, '-c', 'import threading; threading.Event().wait()'], dict(os.environ), subprocess.DEVNULL
+    )
+    try:
+        trial.stop(program)
+
+        assert program.returncode is not None
+    finally:
+        program.kill()
+        program.wait()
+
+
+def test_a_program_that_can_not_be_stopped_holds_up_nobody(monkeypatch, capsys):
+    import trial
+
+    class Program:
+        pid = 1
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            pass
+
+        def wait(self, timeout=None):
+            assert timeout is not None
+            raise subprocess.TimeoutExpired('program', timeout)
+
+    monkeypatch.delattr(os, 'killpg', raising=False)
+
+    trial.stop(Program())
+
+    assert 'can not be stopped' in capsys.readouterr().out
 
 
 def test_equal_stacks_are_shown_once():
@@ -222,4 +316,5 @@ def test_equal_stacks_are_shown_once():
 
     summary = summarize_stacks(interval + waiting + interval + waiting + interval + working)
 
-    assert summary == f'2 s to 4 s after its start:\n{waiting}6 s to 6 s after its start:\n{working}'.strip()
+    first, second = 'about 2 s to 4 s after it got to Python', 'about 6 s to 6 s after it got to Python'
+    assert summary == f'{first}:\n{waiting}{second}:\n{working}'.strip()

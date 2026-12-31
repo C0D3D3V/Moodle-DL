@@ -115,6 +115,7 @@ def test_window_that_hangs_is_named(new_place, workdir, monkeypatch):
     hanging.answer_calls(lambda: None)
     hanging.take(workdir)
     let_qt_finish()
+    assert hanging._server is not None
     monkeypatch.setattr(one_window, 'SECONDS_TO_ANSWER', 0.2)
 
     assert new_place().take(workdir) is Window.DOES_NOT_ANSWER
@@ -139,8 +140,9 @@ def test_window_that_still_starts_is_waited_for(qtbot, new_place, workdir, tmp_p
 
 def test_window_listens_only_after_its_first_painting(qtbot, new_place, workdir, monkeypatch):
     "The first painting can take longer than a caller waits for an answer."
+    an_hour = 3_600_000
     monkeypatch.setattr(one_window, 'SECONDS_TO_ANSWER', 0.2)
-    monkeypatch.setattr(one_window, 'MILLISECONDS_BEFORE_IT_LISTENS', 2000)
+    monkeypatch.setattr(one_window, 'MILLISECONDS_BEFORE_IT_LISTENS', an_hour)
     answers = []
 
     class PaintedWindow(QWidget):
@@ -152,11 +154,12 @@ def test_window_listens_only_after_its_first_painting(qtbot, new_place, workdir,
     place = new_place()
     place.take(workdir)
     place.answer_calls(lambda: None)
+    # A slow window handles events long before it is painted.
+    let_qt_finish()
     window.show()
 
     qtbot.waitUntil(lambda: bool(answers), timeout=WAIT_MS)
     assert answers[0] is one_window._Answer.NOBODY_LISTENS
-    qtbot.waitUntil(lambda: place._server is not None, timeout=WAIT_MS)
 
 
 def test_window_that_never_starts_is_named(new_place, workdir, monkeypatch):

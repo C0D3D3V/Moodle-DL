@@ -26,8 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
-from double_clicks import LIMIT_SECONDS, open_window, start, stop
+from double_clicks import open_window
 from sources import ROOT, SYSTEM
+from trial import LIMIT_SECONDS, check, start, stop, wait_until
 from werkzeug.serving import make_server
 from werkzeug.wrappers import Request, Response
 
@@ -408,20 +409,6 @@ def run(command: list[str], environment: dict[str, str] | None = None, expected_
     if status != expected_status:
         raise SystemExit(f'{text}\nStatus: {status}')
     return text
-
-
-def wait_until(is_true) -> None:
-    deadline = time.monotonic() + LIMIT_SECONDS
-    while not is_true():
-        if time.monotonic() > deadline:
-            raise SystemExit('It took too long')
-        time.sleep(0.2)
-
-
-def check(is_right: bool, what: str) -> None:
-    if not is_right:
-        raise SystemExit(f'Not true: {what}')
-    print(f'ok: {what}', flush=True)
 
 
 if __name__ == '__main__':
