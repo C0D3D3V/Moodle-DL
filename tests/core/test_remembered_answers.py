@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -12,10 +13,13 @@ from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.mods.assign import AssignMod
+from moodle_dl.moodle.mods.lesson import LessonMod
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import TOKEN, moodle_error, section
+from tests.waiting import LIMIT_SECONDS, wait_until_async
 
 ASSIGNMENT, LESSON = 501, 502
 SUBMISSION_STATUS = 'mod_assign_get_submission_status'
@@ -1176,16 +1180,60 @@ def test_remembered_answers_do_not_hold_the_token(config_and_opts, site):
     assert changed_files(changes) == []
 
 
-def test_a_stop_lets_the_running_requests_finish_and_no_activity_is_asked_twice(config_and_opts, site):
-    config, opts = config_and_opts
-    opts.max_parallel_api_calls = 1
-    more_ids = range(10, 20)
-    for number in more_ids:
+def add_assignments(site, ids):
+    for number in ids:
         assignment = {'id': number, 'cmid': 500 + number, 'name': f'Report {number}', 'intro': ''}
         site.ws['mod_assign_get_assignments']['courses'][0]['assignments'].append(assignment)
         site.course_contents[101][0]['modules'].append(
             {'id': 500 + number, 'name': assignment['name'], 'modname': 'assign'}
         )
+
+
+def asked_assignments(site):
+    return [call['assignid'] for call in site.calls_of(SUBMISSION_STATUS)]
+
+
+@pytest.mark.parametrize('failing_part', ['another kind', 'another activity'])
+def test_an_error_that_ends_the_scan_starts_no_more_requests(config_and_opts, site, monkeypatch, failing_part):
+    config, opts = config_and_opts
+    opts.max_parallel_api_calls = 1
+    # Enough that some are still looked up in the database when the error comes
+    add_assignments(site, range(10, 160))
+    status = site.ws[SUBMISSION_STATUS]
+    is_asked, has_failed = threading.Event(), threading.Event()
+
+    def answer_after_the_error(_form):
+        is_asked.set()
+        assert has_failed.wait(LIMIT_SECONDS)
+        return status
+
+    async def fail_during_the_request(*_args, **_options):
+        await wait_until_async(is_asked.is_set)
+        has_failed.set()
+        raise ConnectionError('Moodle is gone')
+
+    site.ws[SUBMISSION_STATUS] = answer_after_the_error
+    if failing_part == 'another kind':
+        monkeypatch.setattr(LessonMod, 'fetch_mod_entries', fail_during_the_request)
+    else:
+        load = AssignMod.load_submissions
+
+        async def load_or_fail(mod, assign):
+            await (fail_during_the_request() if assign['id'] == 19 else load(mod, assign))
+
+        monkeypatch.setattr(AssignMod, 'load_submissions', load_or_fail)
+    with pytest.raises(ConnectionError, match='Moodle is gone'):
+        asyncio.run(plan_sync(Session(opts, config), RunControl()))
+
+    # The second one can be on its way when the error arrives.
+    assert len(asked_assignments(site)) <= 2
+
+
+def test_a_stop_lets_the_running_requests_finish_and_no_activity_is_asked_twice(config_and_opts, site):
+    config, opts = config_and_opts
+    opts.max_parallel_api_calls = 1
+    more_ids = range(10, 20)
+    add_assignments(site, more_ids)
     status = site.ws[SUBMISSION_STATUS]
     control = RunControl()
 
@@ -1193,16 +1241,13 @@ def test_a_stop_lets_the_running_requests_finish_and_no_activity_is_asked_twice(
         control.request_stop()
         return status
 
-    def asked_assignments():
-        return [call['assignid'] for call in site.calls if call['wsfunction'] == SUBMISSION_STATUS]
-
     site.ws[SUBMISSION_STATUS] = stop_before_the_answer
     session = Session(opts, config)
     with pytest.raises(RunStoppedError):
         asyncio.run(plan_sync(session, control))
-    asked_before_the_stop = asked_assignments()
+    asked_before_the_stop = asked_assignments(site)
     site.ws[SUBMISSION_STATUS] = status
     asyncio.run(plan_sync(session, RunControl()))
 
     assert 0 < len(asked_before_the_stop) < len(more_ids)
-    assert sorted(asked_assignments()) == sorted(['3', *map(str, more_ids)])
+    assert sorted(asked_assignments(site)) == sorted(['3', *map(str, more_ids)])

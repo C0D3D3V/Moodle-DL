@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.censoring import censor_nested, censor_registered
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.activity_updates import fetch_activity_updates
 from moodle_dl.moodle.request_helper import (
     CALL_TIMEOUT_SECONDS,
@@ -78,7 +79,7 @@ class RememberedAnswers:
             since_of_activity = {module_id: times[module_id] for module_id in module_ids if module_id in times}
             if since_of_activity:
                 checks.append(self._fetch_changes_of_course(course_id, since_of_activity, relevant_areas))
-        await asyncio.gather(*checks)
+        await gather_or_cancel(*checks)
 
     async def _fetch_changes_of_course(
         self, course_id: int, since_of_activity: Mapping[int, int], relevant_areas: Collection[str]

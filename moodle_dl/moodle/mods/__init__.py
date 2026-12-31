@@ -1,8 +1,8 @@
-import asyncio
 import logging
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.file_naming import FileNaming
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.mods.assign import AssignMod
 from moodle_dl.moodle.mods.book import BookMod
 from moodle_dl.moodle.mods.calendar import CalendarMod
@@ -81,7 +81,7 @@ async def fetch_mods_files(
     mods_to_fetch: list[MoodleMod], courses_to_load: list[Course], core_contents: dict[int, list[dict]]
 ) -> dict[str, dict]:
     "@return: Dictionary of all fetched files, indexed by mod name, then by courses, then module id"
-    mods_results = await asyncio.gather(
+    mods_results = await gather_or_cancel(
         *[mod.fetch_mod_entries(courses_to_load, core_contents) for mod in mods_to_fetch]
     )
     result = {}
