@@ -106,7 +106,9 @@ def test_a_file_that_stands_still_ends_at_once(
     assert service.status.bytes_downloaded == 0
     assert files_below(workdir) == []
     assert "Download of 'notes.pdf' skipped by user" in caplog.text
-    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+    # The test server reports a closed connection, even of the test before, whenever it notices it.
+    errors = [record for record in caplog.records if record.levelno >= logging.ERROR and record.name != 'werkzeug']
+    assert errors == []
     # After the end nothing happens.
     task.request_skip()
 

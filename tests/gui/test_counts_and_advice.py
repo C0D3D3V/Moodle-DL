@@ -9,6 +9,7 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
 
+from moodle_dl.core.run_control import RunControl  # noqa: E402
 from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError  # noqa: E402
 from moodle_dl.downloader.task import Task  # noqa: E402
 from moodle_dl.failures import DownloadFailureKind  # noqa: E402
@@ -129,6 +130,20 @@ def moved_file(fake_moodle, workdir) -> Path:
     return path
 
 
+@pytest.fixture
+def started_downloads(monkeypatch) -> list:
+    "The page forgets a download at its end, and a short one can start and end while Qt handles one round of events."
+    downloads = []
+    start_download = RunControl.start_download
+
+    def note_and_start(control, download):
+        downloads.append(download)
+        start_download(control, download)
+
+    monkeypatch.setattr(RunControl, 'start_download', note_and_start)
+    return downloads
+
+
 def open_list(window, qtbot):
     main_window = window()
     main_window.resize(800, 600)
@@ -143,7 +158,7 @@ def add_two_new_files(site) -> None:
 
 @pytest.mark.parametrize('is_copy_there', [True, False])
 def test_a_moved_file_counts_with_its_size_only_if_it_is_downloaded(
-    moved_file, fake_moodle, window, qtbot, is_copy_there
+    moved_file, fake_moodle, window, qtbot, started_downloads, is_copy_there
 ):
     add_two_new_files(fake_moodle)
     if not is_copy_there:
@@ -152,9 +167,8 @@ def test_a_moved_file_counts_with_its_size_only_if_it_is_downloaded(
     headline, details = page.panel.headline.text(), page.stats_label.text()
 
     page.start_btn.click()
-    qtbot.waitUntil(lambda: page._download_service is not None, timeout=WAIT_MS)
-    status = page._download_service.status
     wait_for_the_end_of_the_download(qtbot, page)
+    [status] = [download.status for download in started_downloads]
 
     assert headline == '3 files to download'
     size = 3000 if is_copy_there else 8000
@@ -199,7 +213,7 @@ def test_the_sentence_above_moved_files_never_speaks_of_a_download(moved_file, f
     assert with_one == '1 file is ticked. Choose: skip it only this time, or always. Otherwise it is moved.'
 
 
-def test_the_courses_stand_in_the_order_of_the_page_courses(fake_moodle, workdir, window, qtbot):
+def test_the_courses_stand_in_the_order_of_the_page_courses(fake_moodle, workdir, window, qtbot, started_downloads):
     fake_moodle.ws['core_enrol_get_users_courses'] = []
     fake_moodle.add_course(1, 'Zoology', [section(1, 'Intro', [slides(fake_moodle, 10, 'known.pdf', 10)])])
     fake_moodle.add_course(2, 'Algebra', [section(2, 'Intro', [slides(fake_moodle, 20, 'changed.pdf', 10)])])
@@ -213,8 +227,9 @@ def test_the_courses_stand_in_the_order_of_the_page_courses(fake_moodle, workdir
     page = open_list(window, qtbot)
     names = [file.content_filename for _, file in page._preview_model.entries()]
     page.start_btn.click()
-    qtbot.waitUntil(lambda: page._download_service is not None, timeout=WAIT_MS)
-    names_in_the_download = [task.file.content_filename for task in page._download_service.all_tasks]
     wait_for_the_end_of_the_download(qtbot, page)
+    names_in_the_download = [
+        task.file.content_filename for download in started_downloads for task in download.all_tasks
+    ]
 
     assert names == names_in_the_download == ['new.pdf', 'changed.pdf', 'new-too.pdf']

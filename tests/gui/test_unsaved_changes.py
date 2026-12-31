@@ -367,7 +367,10 @@ def go_to_discord(page, qtbot, way: str) -> None:
 
 
 @pytest.mark.parametrize('way', ['mouse', 'arrow key', 'narrow window'])
-def test_from_one_channel_to_another_there_is_one_question(window, answers, qtbot, workdir, way):
+def test_from_one_channel_to_another_there_is_one_question(request, window, answers, qtbot, workdir, way):
+    if way == 'narrow window':
+        # With the narrow letters of Windows, 640 pixels alone still have room for the list.
+        request.getfixturevalue('large_font')
     window.resize(640 if way == 'narrow window' else 1080, 600)
     let_qt_finish()
     page = change_a_channel(window, qtbot)
