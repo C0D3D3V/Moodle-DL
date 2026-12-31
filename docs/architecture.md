@@ -261,6 +261,10 @@ goes on in the normal browser.
   `run_options.py`. A sync never writes `config.json`, so a flag of one run is never saved. The GUI saves the language of the system at its
   start, because cron does not know it. A paused channel lies in `paused_notifications` and has no flag, so no sender has to check one,
   and an older version sends nothing there either.
+- The choice of courses and of sections is saved only for what Moodle offered. An id that was not offered, for example of a hidden
+  course, stays in its list. If the user changes between whitelist and blacklist, the list of courses starts anew with the offered ones.
+  If the mode is unknown or its list can not be read, a sync ends before the first request, because it could bring courses that the user left out.
+  The window keeps both until the user changes the choice. A missing mode means blacklist.
 
 ### 1.4 Known structural debt
 
