@@ -1,26 +1,21 @@
-from datetime import datetime
+import logging
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.event_addresses import build_event_address
+from moodle_dl.moodle.event_pages import EventPageBuilder, measure_event_page
 from moodle_dl.moodle.mods.common import MoodleMod
-from moodle_dl.moodle.moodle_constants import (
-    course_events_module_id,
-    moodle_event_footer,
-    moodle_event_header,
-)
+from moodle_dl.moodle.moodle_constants import course_events_module_id
+from moodle_dl.moodle.site_time_zone import fetch_site_time_zone
 from moodle_dl.types import SECTION_ID_OF_EVENTS, Course, File
-
-# TODO: should we use locale.setlocale(locale.LC_TIME, "") to set localized version of Date format
-# or should we use https://babel.pocoo.org/en/latest/dates.html
-# babel.dates.format_datetime(datetime_obj) is enough to use local setting,
-# but we could also use user language settings of moodle,
-# we can pass it to format_datetime by defining locale='user_lang' as extra argument
-# We can also use babel.dates.format_timedelta(time_delta) to print the time delta into the date file
 
 
 class CalendarMod(MoodleMod):
     MOD_NAME = 'calendar'
     MOD_PLURAL_NAME = 'events'
     MOD_MIN_VERSION = 2013051400  # 2.5
+    IS_ACTIVITY_TYPE = False
     READ_AFTER_CHANGE = 'calendars'
 
     def is_switched_on(self) -> bool:
@@ -47,60 +42,16 @@ class CalendarMod(MoodleMod):
             'events': self.get_data_for_mod_entries_endpoint(courses),
         }
 
-        events = (await self.client.async_post('core_calendar_get_calendar_events', calendar_req_data)).get(
-            'events', []
-        )
+        answer = await self.client.async_post('core_calendar_get_calendar_events', calendar_req_data)
+        events = answer.get('events') if isinstance(answer, dict) else None
+        if not isinstance(events, list):
+            logging.warning('Moodle sent no list of the events of the calendar')
+            events = []
+        if not events:
+            return result
 
-        events_per_course = self.sort_by_courseid(events)
-
-        for course_id, events in events_per_course.items():
-            event_files = []
-            for event in events:
-                event_name = event.get('name', 'unnamed event')
-                event_description = event.get('description', None)
-
-                event_modulename = event.get('modulename', None)
-                event_timestart = event.get('timestart', 0)
-                event_timeduration = event.get('timeduration', 0)
-
-                event_filename = self.naming.to_valid_name(
-                    f'{datetime.fromtimestamp(event_timestart).strftime("%Y.%m.%d %H:%M")} {event_name}', is_file=False
-                )
-                event_content = moodle_event_header
-                event_content += f'<div class="event-title"><span class="icon">&#128197;</span>{event_name}</div>'
-                event_content += (
-                    '<div class="attribute"><span class="icon">&#9201;</span>'
-                    + f'Start Time: {datetime.fromtimestamp(event_timestart).strftime("%c")}</div>'
-                )
-                if event_timeduration != 0:
-                    event_timeend = event_timestart + event_timeduration
-                    event_content += (
-                        '<div class="attribute"><span class="icon">&#9201;</span>'
-                        + f'End Time: {datetime.fromtimestamp(event_timeend).strftime("%c")}</div>'
-                    )
-                if event_description is not None and event_description != '':
-                    event_content += (
-                        '<div class="attribute"><span class="icon">&#128196;</span>' + f'{event_description}</div>'
-                    )
-                if event_modulename is not None:
-                    event_content += (
-                        '<div class="attribute"><span class="icon">&#128218;</span>'
-                        f'Module Type: {event_modulename}</div>'
-                    )
-
-                event_content += moodle_event_footer
-
-                event_files.append(
-                    {
-                        'filename': event_filename,
-                        'filepath': '/',
-                        'html': event_content,
-                        'type': 'html',
-                        'timemodified': event.get('timemodified', 0),
-                        'filesize': len(event_content),
-                        'no_search_for_urls': True,
-                    }
-                )
+        time_zone = await fetch_site_time_zone(self.client, self.version, self.remembered_answers)
+        for course_id, event_files in self._build_event_files(events, time_zone).items():
             if course_id not in core_contents:
                 core_contents[course_id] = []
             core_contents[course_id].append(
@@ -124,12 +75,39 @@ class CalendarMod(MoodleMod):
 
         return result
 
-    @staticmethod
-    def sort_by_courseid(events):
-        sorted_dict = {}
+    def _build_event_files(self, events: list[dict], time_zone: ZoneInfo | None) -> dict[int, list[dict]]:
+        """
+        @param time_zone: None for that of this computer
+        @return: The files of each course, in the form that ResultBuilder expects
+        """
+        pages = EventPageBuilder(self.config.get_language())
+        files_of_course = {}
         for event in events:
-            course_id = event.get('courseid', 0)
-            if course_id not in sorted_dict:
-                sorted_dict[course_id] = []
-            sorted_dict[course_id].append(event)
-        return sorted_dict
+            try:
+                event_file = self._build_event_file(event, pages, time_zone)
+                files_of_course.setdefault(event.get('courseid', 0), []).append(event_file)
+            except (AttributeError, TypeError, ValueError, OverflowError, OSError) as err:
+                name = event.get('name') if isinstance(event, dict) else event
+                logging.warning('Skipped the damaged event %.100r of the calendar: %r', name, err)
+        return files_of_course
+
+    def _build_event_file(self, event: dict, pages: EventPageBuilder, time_zone: ZoneInfo | None) -> dict:
+        name = event.get('name', 'unnamed event')
+        start = int(event.get('timestart', 0))
+        end = start + int(event.get('timeduration') or 0)
+        event_id = event.get('id')
+        # The conversion from UTC also works on Windows for times near 1970.
+        local_start, local_end = (datetime.fromtimestamp(time, UTC).astimezone(time_zone) for time in (start, end))
+        description, modulename = event.get('description'), event.get('modulename')
+        return {
+            'filename': self.naming.to_valid_name(f'{local_start.strftime("%Y.%m.%d %H:%M")} {name}', is_file=False),
+            'filepath': '/',
+            'fileurl': build_event_address(self.client.moodle_url, start, event_id)
+            if isinstance(event_id, int)
+            else '',
+            'html': pages.build(name, local_start, local_end, description, modulename),
+            'type': 'html',
+            'timemodified': int(event.get('timemodified') or 0),
+            'filesize': measure_event_page(name, start, end, description, modulename),
+            'no_search_for_urls': True,
+        }

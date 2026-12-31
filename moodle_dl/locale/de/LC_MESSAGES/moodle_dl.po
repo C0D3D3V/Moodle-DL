@@ -15,6 +15,28 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
+#: moodle_dl/moodle/event_pages.py
+#, python-brace-format
+msgid "Activity: {name}"
+msgstr "Aktivität: {name}"
+
+#: moodle_dl/moodle/event_pages.py
+#, python-brace-format
+msgid "All day: {date}"
+msgstr "Ganztägig: {date}"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "April"
+msgstr "April"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "August"
+msgstr "August"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "Calendar event"
+msgstr "Termin"
+
 #: moodle_dl/notifications/message_builder.py
 msgctxt "state of a file"
 msgid "Changed"
@@ -38,6 +60,10 @@ msgstr "Prüfe die Rechte des Ordners {folder} und der Dateien darin."
 msgid "Close it in the other program."
 msgstr "Schließe sie im anderen Programm."
 
+#: moodle_dl/moodle/event_pages.py
+msgid "December"
+msgstr "Dezember"
+
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
 msgid "Deleted in {course}: {name}"
@@ -53,6 +79,15 @@ msgstr "Auf Moodle gelöscht"
 msgid "Download failed: {name}"
 msgstr "Download fehlgeschlagen: {name}"
 
+#: moodle_dl/moodle/event_pages.py
+#, python-brace-format
+msgid "End: {time}"
+msgstr "Ende: {time}"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "February"
+msgstr "Februar"
+
 #: moodle_dl/notifications/message_builder.py
 msgid "Free up space, then start Moodle-DL again."
 msgstr "Schaffe Platz und starte Moodle-DL dann erneut."
@@ -60,6 +95,10 @@ msgstr "Schaffe Platz und starte Moodle-DL dann erneut."
 #: moodle_dl/notifications/message_builder.py
 msgid "Free up space, then start Moodle-DL again. It continues where it stopped."
 msgstr "Schaffe Platz und starte Moodle-DL dann erneut. Es macht dort weiter, wo es aufgehört hat."
+
+#: moodle_dl/moodle/event_pages.py
+msgid "Friday"
+msgstr "Freitag"
 
 #: moodle_dl/notifications/message_builder.py
 msgid ""
@@ -95,6 +134,18 @@ msgstr ""
 msgid "It works. You get a message here when Moodle-DL finds something new."
 msgstr "Es klappt. Du bekommst hier eine Nachricht, wenn Moodle-DL etwas Neues findet."
 
+#: moodle_dl/moodle/event_pages.py
+msgid "January"
+msgstr "Januar"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "July"
+msgstr "Juli"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "June"
+msgstr "Juni"
+
 #: moodle_dl/notifications/message_builder.py
 msgid "Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again."
 msgstr "Melde dich im Browser in Moodle an und mach, was dort steht. Dann läuft auch Moodle-DL wieder."
@@ -103,6 +154,18 @@ msgstr "Melde dich im Browser in Moodle an und mach, was dort steht. Dann läuft
 #, python-brace-format
 msgid "Log out and in again in the program, or run {command}."
 msgstr "Melde dich im Programm ab und wieder an, oder starte {command}."
+
+#: moodle_dl/moodle/event_pages.py
+msgid "March"
+msgstr "März"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "May"
+msgstr "Mai"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "Monday"
+msgstr "Montag"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle cannot be reached"
@@ -236,6 +299,14 @@ msgstr ""
 "Nicht alle Videos der Aktivität konnten heruntergeladen werden. Moodle-DL öffnet sie nur einmal, weil Lehrende jeden "
 "Aufruf sehen."
 
+#: moodle_dl/moodle/event_pages.py
+msgid "November"
+msgstr "November"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "October"
+msgstr "Oktober"
+
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
 msgid "Open Moodle-DL and choose \"Log in again\", or run {command}."
@@ -279,9 +350,26 @@ msgstr "Umbenannt"
 msgid "Renamed in {course}: {name}"
 msgstr "Umbenannt in {course}: {name}"
 
+#: moodle_dl/moodle/event_pages.py
+msgid "Saturday"
+msgstr "Samstag"
+
 #: moodle_dl/notifications/message_builder.py
 msgid "Sent by Moodle-DL on your computer. Moodle-DL is an independent project and not part of Moodle."
 msgstr "Gesendet von Moodle-DL auf deinem Computer. Moodle-DL ist ein unabhängiges Projekt und kein Teil von Moodle."
+
+#: moodle_dl/moodle/event_pages.py
+msgid "September"
+msgstr "September"
+
+#: moodle_dl/moodle/event_pages.py
+#, python-brace-format
+msgid "Start: {time}"
+msgstr "Beginn: {time}"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "Sunday"
+msgstr "Sonntag"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Technical text:"
@@ -392,6 +480,10 @@ msgstr "Das Video konnte nicht heruntergeladen werden."
 msgid "There is no space left on the disk."
 msgstr "Auf der Festplatte ist kein Platz mehr."
 
+#: moodle_dl/moodle/event_pages.py
+msgid "Thursday"
+msgstr "Donnerstag"
+
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
 msgid "To try again, choose it in the program under Missing files or run {command}."
@@ -409,6 +501,14 @@ msgstr ""
 #: moodle_dl/notifications/message_builder.py
 msgid "Try to open the file on Moodle in your browser. If that does not work either, ask your teacher."
 msgstr "Öffne die Datei auf Moodle im Browser. Wenn das auch nicht geht, frag deine Lehrperson."
+
+#: moodle_dl/moodle/event_pages.py
+msgid "Tuesday"
+msgstr "Dienstag"
+
+#: moodle_dl/moodle/event_pages.py
+msgid "Wednesday"
+msgstr "Mittwoch"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "What you can do"
@@ -567,4 +667,9 @@ msgid "{summary} in {n} course"
 msgid_plural "{summary} in {n} courses"
 msgstr[0] "{summary} in {n} Kurs"
 msgstr[1] "{summary} in {n} Kursen"
+
+#: moodle_dl/moodle/event_pages.py
+#, python-brace-format
+msgid "{weekday}, {day} {month} {year}"
+msgstr "{weekday}, {day}. {month} {year}"
 

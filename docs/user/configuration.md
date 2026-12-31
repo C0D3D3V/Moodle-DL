@@ -16,7 +16,7 @@ These keys apply to all channels (Telegram, Discord, mail, ntfy and XMPP). In th
 
 | Key | Values | Default | What it does |
 |---|---|---|---|
-| `language` | `"system"`, `"en"`, `"de"` | `"system"` | The language of the GUI and of the notifications. Every other language gives English |
+| `language` | `"system"`, `"en"`, `"de"` | `"system"` | The language of the GUI, of the notifications and of the saved pages of calendar events. Events that are already saved keep their language. Every other language gives English |
 | `system_language` | `"en"`, `"de"` | written by Moodle-DL | The language that the GUI or the wizard last used for `"system"`. Runs of cron or Docker do not know the language of your computer, so they use this one. Without it, they use the language of their environment, or else English |
 | `complete_lists_in_notifications` | `true`, `false` | `false` | With `false`, a long list ends with "and 12 more" and a run sends one message about new files. With `true`, every file is named, in as many messages as it takes |
 | `complete_texts_in_notifications` | `true`, `false` | `false` | With `false`, the text of a post, description or page is only sent if it is the only news, up to 1500 characters (ntfy 500). With `true`, these texts are always sent, and only cut after 300,000 characters, about 100 pages |
@@ -336,7 +336,7 @@ The following snippet provides the above config file with comments for each opti
     "download_lessons": true, # can be true or false, default false. Determines whether lessons are being downloaded: of each lesson you have started, the pages you have reached. The grade also needs "download_descriptions". Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
     "download_all_lesson_pages": false, # can be true or false, default false. Only has an effect if "download_lessons" is true. Example: you started a lesson with 10 pages and stopped at page 4. With false, only the pages you have reached are saved, and the others follow as you go on. With true, the whole lesson is saved. Teachers then also see views of pages you never opened, the activity may count as completed, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way. See cookies.md
     "download_forums": true,
-    "download_quizzes": true,
+    "download_quizzes": true, # can be true or false, default false. Determines whether your quiz attempts are being downloaded. An attempt arrives after it is finished, and only if the teacher allows you to review it.
     "download_workshops": true,
     "download_books": true,
     "download_calendars": true,
