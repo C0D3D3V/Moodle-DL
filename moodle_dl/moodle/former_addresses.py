@@ -119,11 +119,13 @@ class FormerAddresses:
         current_addresses: set[str],
         moodles: Mapping[Hashable, _KnownMoodle],
         listed_modules: Mapping[int, _ListedModule],
+        shared_paths: Container[str],
         is_first_run_here: bool,
     ):
         """
         @param current_addresses: Without a slash at the end. A Moodle can name itself in another way than config.json.
         @param moodles: By their names, only this Moodle and what it was before
+        @param shared_paths: See _Archive.find_shared_paths()
         @param is_first_run_here: Whether the last run was at another address
         """
         self.moodle_url = moodle_url
@@ -131,6 +133,7 @@ class FormerAddresses:
         self.is_first_run_here = is_first_run_here
         self._moodles = moodles
         self._listed_modules = listed_modules
+        self._shared_paths = shared_paths
 
     @cached_property
     def addresses(self) -> list[str]:
@@ -187,8 +190,10 @@ class FormerAddresses:
             return moodle is not None
         if file := parse_pluginfile_url(link):
             context_id = file.path.split('/')[0]
-            return (_to_id(context_id) or _LARGEST_ID) <= moodle.last_context_id or (
-                context_id in self._listed_context_ids
+            return (
+                (_to_id(context_id) or _LARGEST_ID) <= moodle.last_context_id
+                or context_id in self._listed_context_ids
+                or file.path in self._shared_paths
             )
         module_id = _find_module_id(link, path)
         # Nobody knows it for other pages, like a discussion.
@@ -251,11 +256,13 @@ def find_former_addresses(
             # Texts do not tell where they come from, so only the last run is known.
             has_texts = last_name in (None, other)
             relations[name][other] = archive.compare_newer_activities(moodle, other, has_texts)
+    known = _follow(relations, refuted, name, archive.current_names)
     return FormerAddresses(
         moodle_url,
         archive.current_addresses,
-        _follow(relations, refuted, name, archive.current_names),
+        known,
         archive.listed_modules,
+        archive.find_shared_paths(known, last_name),
         is_first_run_here=last_name != name,
     )
 
@@ -266,6 +273,7 @@ class _Archive:
     def __init__(self, moodle_url: MoodleURL, core_contents: Mapping[int, list[dict]], stored_courses: list[Course]):
         self.name_of_this_moodle = name_of_address(moodle_url.url_for_links)
         self.listed_modules, listed_files = _read_contents(core_contents)
+        self._listed_course_ids = core_contents.keys()
         self.current_addresses = {moodle_url.url_for_links.rstrip('/')}
         self.current_addresses.update(site_of(address, file) for address, file, _ in listed_files)
         self.current_names = {name_of_address(address) for address in self.current_addresses}
@@ -284,10 +292,11 @@ class _Archive:
         for entry in self.entries:
             if entry.address is None:
                 continue
-            is_listed = _key_of_entry(entry) in self._keys_of_listed_files
-            found[entry.name_of_moodle] |= _KnownMoodle(
-                frozenset({entry.address}), entry.file.module_id if is_listed else 0
-            )
+            moodle = _KnownMoodle(frozenset({entry.address}))
+            if _key_of_entry(entry) in self._keys_of_listed_files:
+                context_id = _to_id(entry.activity.context_id or '') or 0
+                moodle = replace(moodle, last_module_id=entry.file.module_id, last_context_id=context_id)
+            found[entry.name_of_moodle] |= moodle
         return found
 
     def compare_newer_activities(self, moodle: _KnownMoodle, name: Hashable, has_texts: bool) -> _KnownMoodle:
@@ -308,20 +317,9 @@ class _Archive:
                 last_module_id = module_id
             elif not any(self._can_be_same(activity, module) for activity in activities):
                 break
-        context_ids = [
-            _to_id(entry.moodle_file.path.split('/')[0]) or 0
-            for entry in self.entries
-            if entry.moodle_file is not None
-            and entry.moodle_file.path.split('/')[1] == f'mod_{entry.modname}'
-            # An unchanged file keeps the address where it was found first.
-            and (has_texts or entry.name_of_moodle == name)
-            and isinstance(entry.file.module_id, int)
-            and entry.file.module_id <= last_module_id
-        ]
         return replace(
             moodle,
             last_module_id=last_module_id,
-            last_context_id=max([moodle.last_context_id, *context_ids]),
             not_listed=frozenset(activity for activity in not_listed if activity.module_id > last_module_id),
         )
 
@@ -335,6 +333,34 @@ class _Archive:
             if is_from_there and isinstance(entry.file.module_id, int):
                 activities_by_id[entry.file.module_id].add(entry.activity)
         return activities_by_id
+
+    def find_shared_paths(self, known: Mapping[Hashable, _KnownMoodle], last_name: Hashable | None) -> set[str]:
+        """
+        @param known: This Moodle and what it was before
+        @param last_name: Of the Moodle of the last run
+        @return: The paths of the files that the archive has from what is the same in this Moodle. A text can keep the
+            old address of a file that belongs to a course or to anything else, and that no activity lists.
+        """
+        last_course_ids = {name: self._find_last_shared_course_id(moodle) for name, moodle in known.items()}
+        paths = set()
+        for entry in self.entries:
+            if entry.moodle_file is None or entry.course_id not in self._listed_course_ids:
+                continue
+            # The last run has seen it too, but an unchanged file keeps the address where it was found first.
+            for name in known.keys() & {entry.name_of_moodle, last_name}:
+                module_id = entry.file.module_id
+                is_of_activity = isinstance(module_id, int) and module_id > 0
+                if (is_of_activity and module_id <= known[name].last_module_id) or (
+                    not is_of_activity and entry.course_id <= last_course_ids[name]
+                ):
+                    paths.add(entry.moodle_file.path)
+        return paths
+
+    def _find_last_shared_course_id(self, moodle: _KnownMoodle) -> int:
+        "Moodle also counts courses up, so each one before that of a shared activity is shared."
+        return max(
+            (module.course_id for id_, module in self.listed_modules.items() if id_ <= moodle.last_module_id), default=0
+        )
 
     def find_refuted(self, known: Mapping[Hashable, _KnownMoodle]) -> set[Hashable]:
         """

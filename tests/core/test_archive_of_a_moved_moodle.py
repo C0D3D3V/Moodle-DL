@@ -18,6 +18,7 @@ from tests.moved_moodle import many_names
 
 HTTP, HTTPS = 'http://moodle.uni.example:{http_port}', 'https://moodle.uni.example:{https_port}'
 NEW = 'http://learn.uni.example:{http_port}'
+NEWEST = 'http://campus.uni.example:{http_port}'
 MOVES = {
     'another name': (HTTP, NEW),
     'a much longer name': (HTTP, 'http://learning.management.new-uni.example:{http_port}'),
@@ -195,6 +196,28 @@ def test_texts_that_keep_the_old_address_bring_nothing(workdir, renamed):
     assert (describe(changes), failed) == ([], [])
 
 
+@pytest.mark.parametrize('path', ['9000/course/section/21/pic2.png', '9000/block_html/content/pic2.png'])
+@pytest.mark.parametrize('place', ['section', 'label'])
+def test_a_picture_that_no_activity_lists_is_not_deleted_if_its_text_keeps_the_old_address(workdir, names, path, place):
+    first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
+
+    def show_picture(site):
+        address = fill(site).add_file(path, b'picture').replace(site.base_url, first.base_url)
+        section_or_label = (
+            site.course_contents[101][0] if place == 'section' else site.course_contents[101][0]['modules'][1]
+        )
+        section_or_label['summary' if place == 'section' else 'description'] = f'<img src="{address}">'
+
+    for site in (first, second, third):
+        show_picture(site)
+    changes, _ = sync(*configure(workdir, first))
+    assert ('embedded_file', 'pic2.png', False, False) in describe(changes)
+
+    for site in (second, second, third, first):
+        changes, failed = sync(*configure(workdir, site))
+        assert (describe(changes), failed) == ([], [])
+
+
 def test_what_changes_after_the_move_arrives_once(workdir, move):
     old, new = move
     sync(*configure(workdir, old))
@@ -293,9 +316,6 @@ def test_a_skipped_link_that_the_user_restores_is_asked_for_at_the_new_address(w
 
 
 # --- Several moves ---
-
-
-NEWEST = 'http://campus.uni.example:{http_port}'
 
 
 @pytest.mark.parametrize('second', [NEW, HTTPS], ids=['another name', 'encryption'])

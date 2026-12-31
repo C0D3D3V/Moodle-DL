@@ -84,6 +84,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   After a move of the Moodle, texts and links arrive once more and answers of submissions and lessons are read again if no file of a resource, folder or book in the archive proves
   that it is the same Moodle. Files of forums that failed before the move then need a full sync. With such a file, this is only so for activities that are newer than the last one that is the same at both
   addresses, and that got another name during the move or left nothing in the archive, for example a new assignment without a description and without anything handed in. Each logs one view, once.
+  Without such a proof, a picture in a text that keeps the old address is also reported as deleted, and a link to it arrives. The file on the disk stays.
+  If a folder also has texts of a third Moodle, one of them can end the search for what is the same too early. Then newer submissions and lessons log one view.
   A link in a text that still has the old address, and that leads to such an activity outside of the synced courses, can arrive once as a shortcut.
   A university can also copy its Moodle and use both. What was read of an activity from before the copy then counts at both. A change that was made only in the copy, before the same activity was read at the original,
   is missed until the activity changes again, and after a sync of both by turns each one can show the state of the other. The same holds for a newer activity that by chance has the same id, course, type

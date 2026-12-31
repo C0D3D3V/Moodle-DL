@@ -344,7 +344,8 @@ goes on in the normal browser.
   the last activity with the same id, course, type and name is the same, also what has got another name. The search stops at the first id with another type, course or context of its files. Nothing newer counts, so
   new activities of a copied Moodle are not mixed up. A type that the Moodle does not list now does not stop it, because older versions stored types that are none. Only a file of an activity below the border that can not
   be the same refutes the whole address: then it is another Moodle.
-  `moved_addresses.py` then only writes addresses. In a text, an address that leads to something else here stays an external link.
+  `moved_addresses.py` then only writes addresses. In a text, an address that leads to something else here stays an external link. A file
+  counts if its context is old enough or listed, or if the archive has it from an activity or a course that is the same, for example a picture of a section.
 - **What is proven about former addresses** stands in a note in `remembered_answers`, because the files can change later and a Moodle can move back or once more. A Moodle also knows what its former
   addresses have noted, but only what is the same in all of them. The note that was used last tells where the last run was. Texts do not tell where they come from, so they are only compared in the first run
   after a change of the address. Activities that Moodle does not list then, because they or their course are hidden, stand in the note with id, course, type and name, and are compared when they appear.

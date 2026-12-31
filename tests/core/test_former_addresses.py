@@ -483,6 +483,32 @@ def test_a_file_of_the_original_in_a_text_of_the_copy_is_no_proof():
     assert not addresses.is_same_activity(OLD_SITE, 600)
 
 
+@pytest.mark.parametrize(
+    ('address', 'course_id', 'module_id', 'is_the_same'),
+    [
+        (OLD_SITE, 101, 0, True),
+        (OLD_SITE, 99, 0, True),
+        # Only the original has the course or the activity of the text.
+        (OLD_SITE, 102, 0, False),
+        (OLD_SITE, 101, 700, False),
+        ('http://third.example/', 101, 0, False),
+    ],
+)
+def test_a_file_in_a_text_is_the_same_here_only_if_its_course_and_activity_are(
+    address, course_id, module_id, is_the_same
+):
+    path = '9000/course/section/21/pic.png'
+    picture = resource(address, module_id, path, course_id=course_id)
+    picture.module_modname, picture.content_type = 'embedded-section_summary', EMBEDDED_FILE_TYPE
+    archive = [course([resource(OLD_SITE)]), course([picture], course_id)]
+    listed = listing(activity(610)) | {id_: [section(21, 'Week 1', [])] for id_ in (99, 102)}
+
+    addresses = MovedAddresses(find_former_addresses(parse(NEW_SITE), listed, archive, {}))
+
+    moved_to = NEW_SITE if is_the_same else OLD_SITE
+    assert addresses.to_current_address(f'{OLD_SITE}pluginfile.php/{path}') == f'{moved_to}pluginfile.php/{path}'
+
+
 def test_after_a_copy_a_move_of_the_copy_is_a_plain_move():
     archive = [course([resource(OLD_SITE), activity(600, 'Of the original')])]
     of_copy = activity(600, 'Of the copy', 'quiz')
