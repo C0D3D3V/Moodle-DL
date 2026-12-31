@@ -157,6 +157,8 @@ def _demo(
             for window in windows:
                 window.close()
             AsyncWorker.wait_for_running(SECONDS_FOR_A_STEP)
+            # Otherwise Qt writes them when the process ends, and makes the removed folder again.
+            gui_settings.QSettings().sync()
 
 
 class _FirstUse:

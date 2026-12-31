@@ -2,9 +2,11 @@
 
 import ast
 import hashlib
+import itertools
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -30,9 +32,12 @@ UPLOADS = json.loads((SCRIPTS / 'gui_pictures' / 'uploads.json').read_text(encod
 PICTURE_TYPES = {'.png', '.jpg', '.jpeg', '.gif', '.webp'}
 
 
-def test_script_makes_exactly_the_uploaded_pictures(tmp_path):
+def test_script_makes_exactly_the_uploaded_pictures_and_leaves_nothing_else(tmp_path):
+    out, temporary_files = tmp_path / 'out', tmp_path / 'tmp'
+    temporary_files.mkdir()
     result = subprocess.run(
-        [sys.executable, str(SCRIPTS / 'make_gui_pictures.py'), '--draft', '--out', str(tmp_path)],
+        [sys.executable, str(SCRIPTS / 'make_gui_pictures.py'), '--draft', '--out', str(out)],
+        env={**os.environ, 'TMPDIR': str(temporary_files)},
         capture_output=True,
         text=True,
         timeout=240,
@@ -40,8 +45,10 @@ def test_script_makes_exactly_the_uploaded_pictures(tmp_path):
     )
 
     assert result.returncode == 0, result.stderr
-    assert {path.name for path in tmp_path.iterdir()} == set(UPLOADS)
-    assert not [path.name for path in tmp_path.iterdir() if QImage(str(path)).isNull()]
+    assert {path.name for path in out.iterdir()} == set(UPLOADS)
+    assert not [path.name for path in out.iterdir() if QImage(str(path)).isNull()]
+    # On Windows, a file can still be open when the folder is removed.
+    assert sys.platform == 'win32' or list(temporary_files.iterdir()) == []
 
 
 COLLECT_GARBAGE_WHILE_THE_STYLE_CHANGES = """
@@ -264,46 +271,154 @@ def test_a_page_stands_for_its_states_and_a_state_for_itself(make_page_pictures)
     assert states == {'focus-button', 'focus-list', 'focus-dialog', 'no-new-files'}
 
 
-def test_new_pictures_replace_the_old_ones_and_the_changed_states_are_named(make_page_pictures, tmp_path):
-    made, out = tmp_path / 'made', tmp_path / 'out'
-    for folder, name, content in (
-        (made, 'en/same/wide-light.png', 'same'),
-        (out, 'en/same/wide-light.png', 'same'),
-        (made, 'en/other/wide-light.png', 'new'),
-        (out, 'en/other/wide-light.png', 'old'),
-        (made, 'de/first/wide-light.png', 'first'),
-        (out, 'en/of-another-page/wide-light.png', 'stays'),
-    ):
+def write_files(folder: Path, files: dict[str, str]) -> None:
+    for name, content in files.items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_text(content, encoding='utf-8')
 
-    changed = make_page_pictures.replace_pictures(made, out)
 
-    assert changed == ['de/first', 'en/other']
-    assert (out / 'en/other/wide-light.png').read_text(encoding='utf-8') == 'new'
-    assert (out / 'en/of-another-page/wide-light.png').exists()
+def texts_in(folder: Path) -> dict[str, str]:
+    return {
+        path.relative_to(folder).as_posix(): path.read_text(encoding='utf-8')
+        for path in folder.rglob('*')
+        if path.is_file() and path.name != 'pictures.json'
+    }
 
 
-def test_a_picture_that_a_state_does_not_have_any_more_goes(make_page_pictures, tmp_path):
-    made, out = tmp_path / 'made', tmp_path / 'out'
-    for path in (
-        made / 'en/now-a-dialog/dialog-light.png',
-        out / 'en/now-a-dialog/dialog-light.png',
-        out / 'en/now-a-dialog/wide-light.png',
-        out / 'en/now-a-dialog/of-the-user.png',
-        out / 'en/of-another-page/wide-light.png',
-    ):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('picture', encoding='utf-8')
+@pytest.fixture
+def replace_pictures(make_page_pictures, tmp_path):
+    "Puts these files into the folder `out`, as if the script had just made them."
+    number_of_runs = itertools.count()
 
-    changed = make_page_pictures.replace_pictures(made, out)
+    def replace(files: dict[str, str]) -> list[str]:
+        made = tmp_path / f'made-{next(number_of_runs)}'
+        write_files(made, files)
+        return make_page_pictures.replace_pictures(made, tmp_path / 'out')
 
-    assert changed == ['en/now-a-dialog']
-    assert sorted(path.relative_to(out / 'en').as_posix() for path in out.rglob('*.png')) == [
-        'now-a-dialog/dialog-light.png',
-        'now-a-dialog/of-the-user.png',
-        'of-another-page/wide-light.png',
-    ]
+    return replace
+
+
+def test_new_pictures_replace_the_old_ones_and_the_changed_states_are_named(replace_pictures, tmp_path):
+    replace_pictures({'en/courses/wide-light.png': 'same', 'en/settings/wide-light.png': 'old'})
+    replace_pictures({'en/login/wide-light.png': 'stays'})
+
+    changed = replace_pictures(
+        {
+            'en/courses/wide-light.png': 'same',
+            'en/settings/wide-light.png': 'new',
+            'de/settings/wide-light.png': 'first',
+        }
+    )
+
+    assert changed == ['de/settings', 'en/settings']
+    assert texts_in(tmp_path / 'out') == {
+        'en/courses/wide-light.png': 'same',
+        'en/settings/wide-light.png': 'new',
+        'de/settings/wide-light.png': 'first',
+        'en/login/wide-light.png': 'stays',
+    }
+
+
+def test_pictures_go_if_their_state_has_them_no_more_or_was_renamed(replace_pictures, tmp_path):
+    replace_pictures(
+        {
+            'en/settings/wide-light.png': 'page',
+            'en/old-name/wide-light.png': 'renamed',
+            'en/login/wide-light.png': 'stays',
+        }
+    )
+    of_the_user = {'en/settings/wide-dark.png': 'mine', 'en/old-name/wide-dark.png': 'mine'}
+    write_files(tmp_path / 'out', of_the_user)
+
+    changed = replace_pictures({'en/settings/dialog-light.png': 'dialog'})
+
+    assert changed == ['en/settings']
+    assert texts_in(tmp_path / 'out') == {
+        'en/settings/dialog-light.png': 'dialog',
+        'en/login/wide-light.png': 'stays',
+        **of_the_user,
+    }
+
+
+def test_pictures_are_never_written_into_a_folder_of_somebody_else(replace_pictures, tmp_path):
+    of_the_user = {'en/settings/wide-dark.png': 'mine'}
+    write_files(tmp_path / 'out', of_the_user)
+
+    with pytest.raises(SystemExit, match='did not make'):
+        replace_pictures({'en/settings/wide-light.png': 'new'})
+
+    assert texts_in(tmp_path / 'out') == of_the_user
+
+
+@pytest.mark.parametrize('name', ['en/settings/wide-light.png', 'en/settings/wide-dark.png'], ids=['changed', 'added'])
+def test_a_picture_that_somebody_else_put_in_the_way_stays(replace_pictures, tmp_path, name):
+    replace_pictures({'en/settings/wide-light.png': 'old'})
+    write_files(tmp_path / 'out', {name: 'mine'})
+    before = texts_in(tmp_path / 'out')
+
+    with pytest.raises(SystemExit, match=name):
+        replace_pictures({'en/settings/wide-light.png': 'new', 'en/settings/wide-dark.png': 'new'})
+
+    assert texts_in(tmp_path / 'out') == before
+
+
+def make_link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError:
+        pytest.skip('This user of Windows can not make links')
+
+
+def test_nothing_is_written_or_removed_in_a_folder_behind_a_link(replace_pictures, tmp_path):
+    replace_pictures({'en/settings/wide-light.png': 'old'})
+    other_folder = tmp_path / 'other'
+    (tmp_path / 'out' / 'en' / 'settings').rename(other_folder)
+    make_link(tmp_path / 'out' / 'en' / 'settings', other_folder)
+
+    with pytest.raises(SystemExit, match='en/settings/wide-light.png'):
+        replace_pictures({'en/settings/dialog-light.png': 'new'})
+
+    assert texts_in(other_folder) == {'wide-light.png': 'old'}
+
+
+def test_a_link_in_place_of_a_picture_is_replaced_and_not_followed(replace_pictures, tmp_path):
+    replace_pictures({'en/settings/wide-light.png': 'old'})
+    photo, picture = tmp_path / 'photo.png', tmp_path / 'out' / 'en' / 'settings' / 'wide-light.png'
+    photo.write_text('photo', encoding='utf-8')
+    picture.unlink()
+    make_link(picture, photo)
+
+    replace_pictures({'en/settings/wide-light.png': 'new'})
+
+    assert not picture.is_symlink()
+    assert (picture.read_text(encoding='utf-8'), photo.read_text(encoding='utf-8')) == ('new', 'photo')
+
+
+START_OF_A_WAY = """
+import sys
+
+sys.path.insert(0, {scripts!r})
+import make_page_pictures
+
+
+def tell_what_is_loaded():
+    print('PySide6.QtWidgets' in sys.modules)
+    raise SystemExit
+
+
+make_page_pictures.end_together_with_the_parent = tell_what_is_loaded
+sys.argv = ['make_page_pictures.py', 'focus', '--way', 'en', 'light', {home!r}]
+make_page_pictures.main()
+"""
+
+
+def test_a_way_reads_from_standard_input_only_after_qt_is_loaded(tmp_path):
+    "On Windows it can hang otherwise, which no other test would notice."
+    code = START_OF_A_WAY.format(scripts=str(SCRIPTS), home=str(tmp_path))
+
+    result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60, check=False)
+
+    assert result.stdout == 'True\n', result.stderr
 
 
 # Takes the place of a way through the program. Its connection ends when it ends.
@@ -539,7 +654,7 @@ def test_after_an_interruption_the_files_that_are_missing_count_as_changed(
     (made / 'pictures' / 'b.webp').write_text('new', encoding='utf-8')
     (made / 'pictures' / 'c.webp').write_text('c', encoding='utf-8')
     with monkeypatch.context() as patch:
-        patch.setattr(make_design_page.shutil, 'copyfile', lambda *_: 1 / 0)
+        patch.setattr(shutil, 'copyfile', lambda *_: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             make_design_page.replace_page(made, out)
     capsys.readouterr()

@@ -5,15 +5,14 @@
     uv run python scripts/make_page_pictures.py                      # lists all pages and states
 
 The pictures come from the real window, on its way through a first use of an invented Moodle site on this computer. They
-are named <language>/<state>/<size>-<theme>.png and replace those of an earlier run. At the end the script names the
-states that look different from then. Needs the font Noto Sans, but no network and no display. The settings of the user
-are neither read nor changed.
+are named <language>/<state>/<size>-<theme>.png and replace those of an earlier run, but no other files. At the end the
+script names the states that look different from then. Needs the font Noto Sans, but no network and no display. The
+settings of the user are neither read nor changed.
 """
 
 import argparse
 import faulthandler
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -21,13 +20,15 @@ import tempfile
 import threading
 import time
 from collections.abc import Collection
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from gui_pictures import LANGUAGES, LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, THEMES
-from gui_pictures.states import pages_with_states, states_of
+from gui_pictures import LANGUAGES, LARGE_FONT, THEMES
+from gui_pictures.own_files import read_own_files, replace_own_files
+from gui_pictures.states import all_states, pages_with_states, states_of
 from make_gui_pictures import ROOT, leave_the_profile_of_the_user
 
 PICTURE_FOLDER = ROOT / 'ui-shots' / 'pages'
+LIST_OF_THE_PICTURES = 'pictures.json'
 SECONDS_FOR_ONE_WAY = 900
 SECONDS_BETWEEN_LOOKS = 0.05
 
@@ -104,35 +105,33 @@ def clean_up_when_stopped() -> None:
 
 
 def _go_one_way(arguments: argparse.Namespace) -> None:
-    end_together_with_the_parent()
     faulthandler.dump_traceback_later(SECONDS_FOR_ONE_WAY, exit=True)
     language, look, home = arguments.way
     leave_the_profile_of_the_user(Path(home))
     from gui_pictures.first_use import make_pictures_of_pages
 
+    # Only now: on Windows, a library can hang while it is loaded if a thread already reads from standard input.
+    end_together_with_the_parent()
     states = states_of(arguments.names)
     make_pictures_of_pages(arguments.out, Path(home), language, look, any_font=arguments.draft, states=states)
 
 
 def replace_pictures(made: Path, out: Path) -> list[str]:
     """
-    The pictures of an earlier run go, also those that a state does not have any more.
+    The pictures of an earlier run go if their state was made again without them, or if there is no such state any more.
     @return: The states that had other pictures before or none, as <language>/<state>.
     """
-    changed = set()
-    for picture in sorted(made.rglob('*.png')):
-        name = picture.relative_to(made)
-        if not (out / name).is_file() or (out / name).read_bytes() != picture.read_bytes():
-            changed.add(name.parent.as_posix())
-        (out / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(picture, out / name)
-    names = [f'{size}-{theme}.png' for size in (*PAGE_SIZES, SIZE_OF_DIALOGS, LARGE_FONT) for theme in THEMES]
-    for state in {picture.parent.relative_to(made) for picture in made.rglob('*.png')}:
-        for name in names:
-            if (out / state / name).is_file() and not (made / state / name).is_file():
-                (out / state / name).unlink()
-                changed.add(state.as_posix())
-    return sorted(changed)
+    before = read_own_files(out, LIST_OF_THE_PICTURES)
+    states = {picture.parent.relative_to(made).as_posix() for picture in made.rglob('*.png')}
+    known_states = all_states()
+
+    def is_outdated(name: str) -> bool:
+        state = PurePosixPath(name).parent
+        return state.as_posix() in states or state.name not in known_states
+
+    now, gone = replace_own_files(made, out, LIST_OF_THE_PICTURES, before, is_outdated)
+    changed = [name for name, digest in now.items() if before.get(name) != digest]
+    return sorted(states & {PurePosixPath(name).parent.as_posix() for name in (*changed, *gone)})
 
 
 def main() -> None:
@@ -158,6 +157,8 @@ def main() -> None:
         _go_one_way(arguments)
         return
     clean_up_when_stopped()
+    # Before the long part, so that a wrong folder is found at once.
+    read_own_files(arguments.out, LIST_OF_THE_PICTURES)
     with tempfile.TemporaryDirectory(prefix='moodle-dl-pages-', ignore_cleanup_errors=True) as folder:
         take_pictures(states, Path(folder), arguments.draft)
         changed = replace_pictures(Path(folder), arguments.out)

@@ -217,9 +217,7 @@ Then, per ticket:
 5. `git fetch --prune origin`: GitHub deletes the merged branch on `origin` by itself. Look at the CI run of `main`
    (`gh run list --branch main --limit 3`); a red run is handled like a red gate in point 2. macOS is optional: it is mostly
    not available and no reason to wait, but a red run that ran is looked at.
-6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`. The design book is not made for a single merge,
-   but once at the end of a run that changed the GUI: make it on `main` and publish the new version (docs/development.md section 8, with the slug and the
-   steps).
+6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`. The design book is not made for a single merge (step 8).
 
 Only then the next merge.
 
@@ -251,6 +249,10 @@ When an agent stops because of the limit, note its ticket and state and continue
 the reset instead of starting a new one.
 
 ### 8. Report
+
+If the run changed the GUI, make the design book once before the report, on `main` with `uv run python scripts/make_design_page.py`. Only make it, do not publish
+it: an artifact holds at most 512 files, and the book has 556. That stays so until the maintainer has decided about the design guide (docs/development.md
+section 8). It goes into `ui-shots/new-design`; never write into `ui-shots/design`, which holds the last complete book.
 
 At the end, and when the user asks: what the orchestrator did on GitHub (comments, closed pull requests)
 and what is left for the user there, the table from step 3, fixes checked only by the orchestrator,
