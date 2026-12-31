@@ -2,9 +2,13 @@ import asyncio
 import contextlib
 from collections.abc import Callable, Iterator
 from enum import Enum, auto
+from typing import TypeVar
 
+from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
+
+T = TypeVar('T')
 
 
 class RunPhase(Enum):
@@ -48,6 +52,26 @@ class RunControl:
 
     @contextlib.contextmanager
     def scan(self) -> Iterator[None]:
+        "See _ending_after_a_stop()"
+        with self._ending_after_a_stop():
+            self.enter(RunPhase.SCANNING)
+            yield
+
+    async def ask(self, question: Callable[[], T]) -> T:
+        """
+        For a blocking request between two phases. It must change nothing, see wait_for_blocking_call().
+        @raise RunStoppedError: The user has stopped the run, now or before.
+        """
+
+        async def wait_for_answer() -> T:
+            with self._ending_after_a_stop():
+                return await wait_for_blocking_call(question)
+
+        # A task of its own, because a late stop can still cancel it.
+        return await asyncio.create_task(wait_for_answer())
+
+    @contextlib.contextmanager
+    def _ending_after_a_stop(self) -> Iterator[None]:
         """
         After a stop, the block ends with a RunStoppedError, whatever else happened in it. The task has to end after it,
         because a late stop can still cancel the task.
@@ -71,7 +95,6 @@ class RunControl:
         self._stop_work = stop
         try:
             self._raise_if_stopped()
-            self.enter(RunPhase.SCANNING)
             yield
             self._raise_if_stopped()
         except (Exception, asyncio.CancelledError) as error:

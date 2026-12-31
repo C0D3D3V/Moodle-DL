@@ -341,9 +341,8 @@ class DownloadWorker(_RunWorker):
         session = Session(self.opts, self.config)
         try:
             with run_lock(session):
-                needed_login, failed_tasks = find_needed_login(
-                    session, await download(session, self.plan, self.control)
-                )
+                failed_tasks = await download(session, self.plan, self.control)
+                needed_login, failed_tasks = await find_needed_login(session, failed_tasks, self.control)
                 if needed_login is not None:
                     logging.error('%s', describe_error(needed_login))
                     self.login_needed.emit(needed_login)
