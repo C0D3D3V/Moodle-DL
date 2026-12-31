@@ -221,8 +221,11 @@ def test_open_attempts_belong_to_the_quizzes_and_say_their_risk(window, qtbot, f
     quizzes.setChecked(False)
     is_grey_with_its_tick = open_attempts.isChecked() and not open_attempts.isEnabled()
     quizzes.setChecked(True)
-    page.findChild(InfoButton, 'info_download_open_quiz_attempts').click()
-    page.options_scroll.ensureWidgetVisible(open_attempts, 0, 200)
+    info_button = page.findChild(InfoButton, 'info_download_open_quiz_attempts')
+    # Like a click with the mouse
+    info_button.setFocus()
+    info_button.click()
+    let_qt_finish()
     shot(main_window, 'courses-open-attempts')
     qtbot.mouseClick(page.save_btn, Qt.MouseButton.LeftButton)
 

@@ -172,7 +172,16 @@ from `timeclose` and `timelimit` of the quiz, which include the exceptions of th
 - the state is `inprogress`, and the quiz has `hasquestions`,
 - `timecheckstate` is exactly this end. After a deleted exception it is not, and then the call would also correct the field, so that the task of Moodle ends the
   attempt earlier,
-- the end is more than ten minutes away by the clock of the server, or all three values say that there is none (`timecheckstate` null, the others 0).
+- the end is more than ten minutes away by the clock of the server, or all three values say that there is none (`timecheckstate` null, the others 0),
+- `activerulenames` of `mod_quiz_get_quiz_access_information` has only rules that come with Moodle. A plugin can set another end, and once a teacher saves the quiz,
+  `timecheckstate` does not show it any more. This function touches no attempt, and it logs nothing for a quiz that the student may open,
+- all this was asked within the last two minutes, measured again when the connection for the call is open.
+
+The call is sent once: on a new connection, without a repetition and without following a redirect. A kept connection can be dead, for example after the computer
+slept, and then a request is sent again without a look.
+
+A quiz without `hasquestions` can not be opened now: it is closed, not open yet, allowed only in the network of the university (`quizaccess_ipaddress`), or needs the Safe
+Exam Browser. The list does not say which of them it is, so all open attempts of its course are left out.
 
 `mod_quiz_get_attempt_access_information` tells the end as Moodle computes it, but it also calls `handle_if_time_expired()`, so it is no help.
 What stays is a change by a teacher between the lists and the call. Tried on 4.5.17 and 5.3.2: an end in the past, set in this moment, hands the attempt in.

@@ -333,6 +333,11 @@ class ConfigWizard:
         choices = [None, True, False]
         print('')
         Log.warning(OPEN_ATTEMPTS_WARNING)
+        if not self.config.get_download_quizzes():
+            Log.info(
+                'Moodle-DL downloads no quizzes at the moment. This choice has no effect until you also download'
+                + ' quizzes. You are asked about them later.'
+            )
         Log.blue('Do you want to download open quiz attempts of this course?')
         selected = Cutie.select(
             options=[f'As for all courses (now: {now})', 'Yes, in this course', 'No, not in this course'],

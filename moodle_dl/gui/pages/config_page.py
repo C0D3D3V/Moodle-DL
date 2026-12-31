@@ -245,9 +245,10 @@ class ConfigPage(QWidget):
                 ' Moodle-DL avoids this, but can not rule it out.'
             ),
             more=self.tr(
-                'Each scan then also saves the questions and your answers so far. Moodle-DL leaves out attempts with'
-                ' less than ten minutes left. But a teacher can change the time just before a scan. An attempt that is'
-                ' handed in stays handed in, and depending on the quiz, Moodle can also mark it as never handed in.'
+                'Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with'
+                ' less than ten minutes left, and all open attempts of a course while you can not open one of its'
+                ' quizzes. But a teacher can change the time during a scan. An attempt that is handed in stays handed'
+                ' in, and depending on the quiz, Moodle can also mark it as never handed in.'
             ),
         )
         open_attempts.setContentsMargins(option_indent(), 0, 0, 0)

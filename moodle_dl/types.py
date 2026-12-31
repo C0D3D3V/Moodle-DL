@@ -299,14 +299,22 @@ class UnreadPart:
     # None for all activities of this type in the course
     module_id: int | None
     contains: Callable[[File], bool]
+    # The part counts as unread only if the archive has such a file of the activity. None means always.
+    only_if_stored: Callable[[File], bool] | None = None
 
     def covers(self, file: File) -> bool:
-        return (
-            (self.module_id is None or file.activity_key == ('module', self.module_id))
-            # The modname of links has a prefix, for example cookie_mod-description-assign
-            and file.module_modname.endswith(self.module_modname)
-            and self.contains(file)
+        return self._is_of_same_activity(file) and self.contains(file)
+
+    def counts_with(self, stored_files: list[File]) -> bool:
+        return self.only_if_stored is None or any(
+            self._is_of_same_activity(file) and self.only_if_stored(file) for file in stored_files
         )
+
+    def _is_of_same_activity(self, file: File) -> bool:
+        if self.module_id is not None and file.activity_key != ('module', self.module_id):
+            return False
+        # The modname of links has a prefix, for example cookie_mod-description-assign
+        return file.module_modname.endswith(self.module_modname)
 
 
 class Course:
@@ -327,6 +335,10 @@ class Course:
 
     def is_unread(self, stored_file: File) -> bool:
         return any(part.covers(stored_file) for part in self.unread_parts)
+
+    def drop_unread_parts_that_do_not_count(self, stored_files: list[File]) -> None:
+        "Call it before is_unread(), see UnreadPart.only_if_stored."
+        self.unread_parts = [part for part in self.unread_parts if part.counts_with(stored_files)]
 
     def __str__(self):
         message = 'Course ('

@@ -5,6 +5,7 @@ from tests.fake_moodle import FakeMoodle
 REVIEW = 'mod_quiz_get_attempt_review'
 # Can hand in the attempt of the student
 SUMMARY = 'mod_quiz_get_attempt_summary'
+RULES = 'mod_quiz_get_quiz_access_information'
 
 
 def answered_question(site: FakeMoodle, attempt_id: int, *names: str, slot: int = 1, step: int = 9) -> dict:
@@ -53,6 +54,7 @@ def add_quiz(site: FakeMoodle, *attempts: dict, **fields) -> None:
         ]
     }
     site.ws['mod_quiz_get_user_attempts'] = {'attempts': list(attempts), 'warnings': []}
+    site.ws[RULES] = {'activerulenames': ['quizaccess_openclosedate'], 'preventaccessreasons': [], 'warnings': []}
 
 
 def attempt(attempt_id: int, state: str, **fields) -> dict:

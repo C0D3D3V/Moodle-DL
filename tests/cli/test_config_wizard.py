@@ -407,3 +407,14 @@ def test_open_quiz_attempts_of_one_course(change_first_course, capsys, saved, ke
     output = capsys.readouterr().out
     assert OPEN_ATTEMPTS_WARNING in output
     assert 'As for all courses (now: no)' in output
+
+
+@pytest.mark.parametrize('has_quizzes', [True, False])
+def test_the_choice_for_one_course_says_that_it_needs_quizzes(configured, capsys, monkeypatch, has_quizzes):
+    config, opts = configured
+    config.set_property('download_quizzes', has_quizzes)
+    monkeypatch.setattr(readchar, 'readkey', lambda: readchar.key.ENTER)
+
+    ConfigWizard(config, opts)._ask_for_open_attempts_of(None)
+
+    assert ('downloads no quizzes at the moment' in capsys.readouterr().out) is not has_quizzes

@@ -7,15 +7,13 @@ from moodle_dl.moodle.activity_updates import FIRST_VERSION_WITH_UPDATES
 from moodle_dl.moodle.answer_fields import get_objects, get_text, select_files
 from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
-from moodle_dl.moodle.open_attempts import AttemptNotReadError, OpenAttemptReader
+from moodle_dl.moodle.open_attempts import OPEN_STATE, AttemptNotReadError, OpenAttemptReader
 from moodle_dl.moodle.pluginfile import build_download_url
 from moodle_dl.moodle.quiz_list import QuizList
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, File
 
 _STATES_WITH_REVIEW = ('finished', 'abandoned')
-# Only through OpenAttemptReader: the call for such an attempt can hand it in.
-_OPEN_STATE = 'inprogress'
 
 
 class QuizMod(MoodleMod):
@@ -41,11 +39,7 @@ class QuizMod(MoodleMod):
 
     @classmethod
     def is_page_of_open_attempt(cls, stored_file: File) -> bool:
-        return (
-            cls._is_from_this_activity(stored_file)
-            and stored_file.content_type == 'html'
-            and re.search(rf'attempt[ _]\d+[ _]{_OPEN_STATE}\)?$', stored_file.content_filename) is not None
-        )
+        return cls._is_from_this_activity(stored_file) and _is_page_of_open_attempt(r'\d+', stored_file)
 
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
@@ -60,9 +54,15 @@ class QuizMod(MoodleMod):
         for course_id, visible_quizzes in on_course_pages.items():
             listed_quizzes = quizzes_of_courses.get(course_id, [])
             # Reading an open attempt needs the current list, which logs a refused access to any quiz of the course.
-            reads_open_attempts = self.config.should_download_open_quiz_attempts_of(course_id) and all(
-                quiz['hasquestions'] is not None for quiz in listed_quizzes
-            )
+            closed_quizzes = [quiz['name'] for quiz in listed_quizzes if quiz['hasquestions'] is None]
+            is_wanted = self.config.should_download_open_quiz_attempts_of(course_id)
+            reads_open_attempts = is_wanted and not closed_quizzes
+            if is_wanted and closed_quizzes:
+                logging.info(
+                    'Open quiz attempts of course %d are left out, because these quizzes can not be opened now: %s',
+                    course_id,
+                    ', '.join(map(repr, closed_quizzes)),
+                )
             for quiz in listed_quizzes:
                 self.add_module(
                     result,
@@ -139,7 +139,8 @@ class QuizMod(MoodleMod):
         "@raise AttemptNotReadError: Its state or its end does not allow it, or the user does not want it"
         if state in _STATES_WITH_REVIEW:
             return await self.client.async_post('mod_quiz_get_attempt_review', {'attemptid': attempt_id})
-        if state == _OPEN_STATE and quiz.get('reads_open_attempts', False):
+        # Only through OpenAttemptReader: the call for such an attempt can hand it in.
+        if state == OPEN_STATE and quiz.get('reads_open_attempts', False):
             reader = OpenAttemptReader(self.client, self.user_id, self._get_list_function())
             return await reader.fetch(quiz['course_id'], quiz['id'], attempt_id)
         raise AttemptNotReadError(f'its state is {state}, and open attempts are not read in this course')
@@ -159,7 +160,10 @@ class QuizMod(MoodleMod):
             self.add_unread_part(quiz, partial(_can_be_from_attempt, attempt_id))
             return []
         except RequestRejectedError as err:
-            self.add_refused_part(quiz, err, partial(_can_be_from_attempt, attempt_id))
+            contains = partial(_can_be_from_attempt, attempt_id)
+            self.add_refused_part(quiz, err, contains)
+            # Many reviews open only after the quiz is closed. Until then, what was saved of the open attempt stays.
+            self.add_unread_part(quiz, contains, only_if_stored=partial(_is_page_of_open_attempt, str(attempt_id)))
             return []
 
         result = []
@@ -184,7 +188,7 @@ class QuizMod(MoodleMod):
                 # The name changes with the state, also back if a teacher opens an attempt again.
                 'former_filenames': [
                     self._build_page_name(quiz_name, attempt_id, state)
-                    for state in (_OPEN_STATE, *_STATES_WITH_REVIEW)
+                    for state in (OPEN_STATE, *_STATES_WITH_REVIEW)
                     if state != attempt_state
                 ],
                 'filepath': '/',
@@ -240,6 +244,12 @@ def _is_off_course_page(file: File) -> bool:
 
 def _is_not_from_attempt(file: File) -> bool:
     return not _is_from_attempt(file)
+
+
+def _is_page_of_open_attempt(attempt_id: str, file: File) -> bool:
+    "@param attempt_id: A regular expression"
+    name = rf'attempt[ _]{attempt_id}[ _]{OPEN_STATE}\)?$'
+    return file.content_type == 'html' and re.search(name, file.content_filename) is not None
 
 
 def _can_be_from_attempt(attempt_id: int, file: File) -> bool:

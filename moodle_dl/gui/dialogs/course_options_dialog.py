@@ -115,7 +115,17 @@ class CourseOptionsDialog(QDialog):
             ' Moodle-DL avoids this, but can not rule it out.'
         )
         choice = field(
-            'download_open_quiz_attempts', self.tr('Save open quiz attempts'), self.open_attempts_choice, risk
+            'download_open_quiz_attempts',
+            self.tr('Save open quiz attempts'),
+            self.open_attempts_choice,
+            risk,
+            # The same words as on the page What to download
+            more=self.tr(
+                'Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with'
+                ' less than ten minutes left, and all open attempts of a course while you can not open one of its'
+                ' quizzes. But a teacher can change the time during a scan. An attempt that is handed in stays handed'
+                ' in, and depending on the quiz, Moodle can also mark it as never handed in.'
+            ),
         )
         self.no_quizzes_message = Message()
         choice.addSpacing(SPACE_SMALL)

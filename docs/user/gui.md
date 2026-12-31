@@ -119,14 +119,18 @@ The files, folders and text pages that your teachers put into a course are alway
 
 ### Open quiz attempts
 
-With **Quizzes**, an attempt is saved after it is finished. With **Also open attempts** below it, each scan also saves attempts you have not handed in yet, with the
+With **Quizzes**, an attempt is saved after it is finished. With **Also open attempts** below it, each scan also reads attempts you have not handed in yet, with the
 questions and your answers so far.
 
 **This has a risk:** if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. An attempt that is handed in stays handed in. Moodle-DL looks at the
 time right before it reads an attempt, but it can not rule this out: a teacher can change the time in the same moment.
 
-Left out are attempts with less than ten minutes left and exams with the Safe Exam Browser. While a course has a quiz that you can not open (not open yet, already closed, or
-with the Safe Exam Browser), all its open attempts are left out.
+Left out are attempts with less than ten minutes left and exams with the Safe Exam Browser. While a course has a quiz that you can not open (not open yet, already closed, allowed
+only in the network of the university, or with the Safe Exam Browser), all its open attempts are left out. Otherwise Moodle could write "access prevented" with your
+name into the log that teachers read, see [exams with the Safe Exam Browser](cookies.md#exams-with-the-safe-exam-browser).
+
+While you work on a quiz, each download that finds new saved answers keeps the page from before as an [outdated copy](#outdated-copies). With
+[runs in the background](periodic-runs.md) every hour, that can be one more copy each hour. You can delete them under **Outdated copies**.
 
 Do not turn it on for all courses if you need it only for one. Use the [options of the course](#options-of-a-course) that needs it.
 

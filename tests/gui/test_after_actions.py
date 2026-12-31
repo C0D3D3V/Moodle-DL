@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QLabel  # noqa: E402
 from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
-from moodle_dl.gui.widgets.info import InfoButton  # noqa: E402
+from moodle_dl.gui.widgets.info import Explanation, InfoButton  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 
@@ -276,9 +276,13 @@ def test_the_option_for_open_attempts_fits_with_its_explanation(small_german_win
     page.tabs.setCurrentWidget(page.options_tab)
     page.opt_quizzes.setChecked(True)
 
-    page.findChild(InfoButton, 'info_download_open_quiz_attempts').click()
+    info_button = page.findChild(InfoButton, 'info_download_open_quiz_attempts')
+    # Like a click with the mouse
+    info_button.setFocus()
+    info_button.click()
     let_qt_finish()
-    page.options_scroll.ensureWidgetVisible(page.opt_open_attempts)
+    explanation = next(text for text in page.findChildren(Explanation) if text.isVisible())
+    assert is_in_sight(explanation.label)
     shot(small_german_window, f"open-attempts-{small_german_window.name_of_the_font}")
 
     assert page.opt_open_attempts.text() == 'Auch offene Versuche'
@@ -292,7 +296,18 @@ def test_the_choice_for_open_attempts_fits_into_the_options_of_a_course(small_ge
     dialog.show()
     let_qt_finish()
     shot(dialog, f"course-options-open-attempts-{small_german_window.name_of_the_font}")
+    info_button = dialog.findChild(InfoButton, 'info_download_open_quiz_attempts')
+    # Like a click with the mouse
+    info_button.setFocus()
+    info_button.click()
+    let_qt_finish()
+    explanation = dialog.findChild(Explanation)
+    assert is_in_sight(explanation.label)
+    shot(dialog, f"course-options-open-attempts-info-{small_german_window.name_of_the_font}")
 
     assert dialog.no_quizzes_message.isVisible()
+    page = small_german_window.config_page
+    # Both explain the same risk.
+    assert explanation.label.text() in [text.label.text() for text in page.findChildren(Explanation)]
     assert cut_off_texts(dialog) == []
     assert pages_that_scroll_sideways(dialog) == []

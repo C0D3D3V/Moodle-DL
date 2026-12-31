@@ -244,13 +244,15 @@ class RequestHelper:
         data: dict[str, str] = None,
         timeout: int = CALL_TIMEOUT_SECONDS,
         on_start: Callable[[], None] = lambda: None,
-        max_tries: int | None = None,
+        is_sent_only_once: bool = False,
     ) -> tuple[dict, int | None]:
         """
         Like async_post(), and also returns when the server answered (Unix seconds of its own clock), None if the
         server does not say it.
         @param on_start: Is called when the request is sent. Before that, it can wait for other requests. If it
             raises an exception, nothing is sent.
+        @param is_sent_only_once: For a call that could change something. It is never repeated and follows no redirect.
+            on_start is called a second time when the connection is open, right before the first byte is sent.
         """
 
         if self.token is None:
@@ -262,9 +264,16 @@ class RequestHelper:
         url = self._get_REST_POST_URL(self.url_base, function)
 
         error_ctr = 0
-        max_tries = max_tries or self.MAX_RETRIES
+        max_tries = 1 if is_sent_only_once else self.MAX_RETRIES
         trace_config = aiohttp.TraceConfig()
         trace_config.on_request_redirect.append(self._check_redirect_of_call)
+        if is_sent_only_once:
+
+            async def check_again(*_) -> None:
+                on_start()
+
+            # Despite its name, aiohttp calls it before it sends the headers.
+            trace_config.on_request_headers_sent.append(check_again)
         async with (
             self.connections.open_session(trace_configs=[trace_config]) as session,
             self.connections.request_slots,
@@ -279,6 +288,9 @@ class RequestHelper:
                         headers=self.RQ_HEADER,
                         timeout=timeout,
                         raise_for_status=True,
+                        # HttpSession sends a request again if its kept connection was dead.
+                        on_new_connection=is_sent_only_once,
+                        allow_redirects=not is_sent_only_once,
                     ) as resp:
                         resp_json = replace_lone_surrogates(await resp.json())
                         server_time = self._parse_server_time(resp.headers.get('Date'))
@@ -318,7 +330,9 @@ class RequestHelper:
     @staticmethod
     def _parse_server_time(date_header: str | None) -> int | None:
         try:
-            return int(parsedate_to_datetime(date_header).timestamp())
+            date = parsedate_to_datetime(date_header)
+            # Python would read a time without a zone in the zone of this computer.
+            return int(date.timestamp()) if date.tzinfo is not None else None
         except (TypeError, ValueError, OverflowError):
             return None
 

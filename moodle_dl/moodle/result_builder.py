@@ -433,10 +433,10 @@ class ResultBuilder:
     @staticmethod
     def _get_unread_parts(fetched_mods: dict[str, dict]) -> list[UnreadPart]:
         return [
-            UnreadPart(mod_name, module_id, contains)
+            UnreadPart(mod_name, module_id, contains, only_if_stored)
             for mod_name, modules in fetched_mods.items()
             for module_id, module in modules.items()
-            for contains in module.get('unread_parts', [])
+            for contains, only_if_stored in module.get('unread_parts', [])
         ]
 
     def add_files_to_courses(

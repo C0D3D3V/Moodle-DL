@@ -65,8 +65,8 @@ start or finish attempts, mark activities as viewed or completed, change prefere
   such a quiz is asked only if it is new, if a quiz is new, changed or gone, and in a full sync (`moodle_dl/moodle/quiz_list.py`).
 - **An exception that the maintainer allowed: open quiz attempts.** With `download_open_quiz_attempts`, off by default, also for
   existing configs, `mod_quiz_get_attempt_summary` is called for an open attempt. If its time were over, Moodle would hand it in. So
-  only `moodle_dl/moodle/open_attempts.py` calls it, never twice for one look, and only after all checks of `find_reason_against_reading()`
-  with fresh lists and the time of the server. What is missing or odd means no call. The risk that stays, a teacher who changes
+  only `moodle_dl/moodle/open_attempts.py` calls it, never twice for one look (no repetition, no kept connection, no redirect), and only after all checks of
+  `find_reason_against_reading()` with fresh lists and the time of the server. What is missing or odd means no call. The risk that stays, a teacher who changes
   the time in this moment, stands beside the option everywhere.
 - `tests/core/test_sync.py::test_sync_only_calls_read_only_web_service_functions` enforces this for the
   sync path; extend its scenario when you add a content provider.

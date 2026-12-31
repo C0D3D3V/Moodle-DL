@@ -321,6 +321,7 @@ def dialog(request, qtbot, window_with_courses):
             [
                 'overwrite_name_with',
                 'create_directory_structure',
+                'info_download_open_quiz_attempts',
                 'download_open_quiz_attempts',
                 'section_31',
                 'load_sections',
