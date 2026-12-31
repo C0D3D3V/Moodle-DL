@@ -201,6 +201,7 @@ def test_a_trial_without_an_answer_describes_both_starts(window_that_hangs, monk
     import double_clicks
 
     monkeypatch.setattr(double_clicks, 'LIMIT_SECONDS', 0)
+    monkeypatch.setattr(double_clicks, 'SYSTEM', 'macos')
     monkeypatch.setattr(double_clicks, '_native_stacks', lambda _process: 'waits for the system')
 
     with pytest.raises(SystemExit, match=r'It took too long: .*\[None, None\]'):
@@ -210,6 +211,7 @@ def test_a_trial_without_an_answer_describes_both_starts(window_that_hangs, monk
     description = capsys.readouterr().out
     assert 'The first start (process' in description
     assert 'The second start (process' in description
+    assert description.count('--- All its stacks at the end:\nwaits for the system') == 2
 
 
 def test_equal_stacks_are_shown_once():

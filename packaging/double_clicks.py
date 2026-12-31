@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -94,9 +95,12 @@ def _wait_until_one_ends(double_clicks: list[_DoubleClick]) -> None:
 def _look_at_native_stacks(double_clicks: list[_DoubleClick], moment: str) -> None:
     if SYSTEM != 'macos':
         return
-    for double_click in double_clicks:
-        if double_click.program.poll() is None:
-            double_click.native_stacks[moment] = _native_stacks(double_click.program.pid)
+    running = [double_click for double_click in double_clicks if double_click.program.poll() is None]
+    # At the same time, because sample needs up to half a minute for one of them.
+    with ThreadPoolExecutor() as pool:
+        looks = pool.map(lambda double_click: _native_stacks(double_click.program.pid), running)
+        for double_click, stacks in zip(running, looks, strict=True):
+            double_click.native_stacks[moment] = stacks
 
 
 def _native_stacks(process: int) -> str:
