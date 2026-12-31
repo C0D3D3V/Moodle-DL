@@ -34,7 +34,7 @@ use this skill for the small tickets without dependencies.
 5. **New tickets only with the user's ok.** Agents and reviewers only propose follow up work. The orchestrator decides:
    - It fits the topic of a ticket of the run, and nothing speaks against it: it is done there, without a question. The ticket gets it
      in "Direction" and "Acceptance", and the user reads it in the next status message.
-   - It fits, but something speaks against it (it holds up a merge, needs a review of its own, changes defaults, config or database): the
+   - It fits, but something speaks against it (it is too big, holds up a merge, needs a review of its own, changes defaults, config or database): the
      orchestrator asks the user, with a recommendation.
    - It fits no ticket of the run: the orchestrator asks the user whether it becomes a ticket, joins an open one or is dropped. Such
      questions are collected. Until the answer, the proposal stands under "Open questions for the maintainer" in `plan/STATUS.md`.
@@ -226,7 +226,7 @@ Only then the next merge.
 
 When the user asks for more work while the run is going (a bug, an issue, a dependency alert):
 
-1. If it fits the topic of a running ticket, pass it to that implementer. Otherwise ask the user whether it becomes a ticket of its own
+1. If it fits the topic of a running ticket and nothing speaks against it (rule 5), pass it to that implementer. Otherwise ask the user whether it becomes a ticket of its own
    (rule 5), unless the user already said so; then write the file and add it to `plan/ticket-index.md`.
 2. Compare the files it will touch with the running tickets (step 1). If it overlaps, it waits for that
    merge; otherwise it starts like any other ticket (step 2).
@@ -280,5 +280,5 @@ branches under AGENTS.md section 6 rule 7; implementers and reviewers never do.
 
 - **Partial ticket:** if a ticket cannot be finished, its branch stays unmerged with green commits, the
   ticket log says what is missing, and STATUS.md names the branch.
-- **Flaky test:** rerun once. If it repeats, it is not repaired in the running ticket, unless that one caused it or fits the topic (rule 5).
+- **Flaky test:** rerun once. If it repeats, it is repaired in the running ticket only if that ticket caused it or the test fits its topic. Otherwise rule 5 applies.
 - **Gate red on `main` from another merge:** stop all merges until it is green again.

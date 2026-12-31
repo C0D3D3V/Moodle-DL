@@ -110,6 +110,7 @@ Don't block on choices you can make yourself:
   - spending money, publishing, releasing, anything on GitHub beyond the pushes AGENTS.md section 6
     allows;
   - destructive git operations (anything [AGENTS.md](../AGENTS.md) section 6 rule 6 lists);
+  - a new ticket. Work that fits the topic of the running ticket is done there, if nothing speaks against it;
   - anything AGENTS.md leaves unclear.
 
 ## 7. Definition of Done

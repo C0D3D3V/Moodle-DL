@@ -55,7 +55,8 @@ Rules for findings:
 - A false positive that remains gets the narrowest exception at the spot, with the reason in one short
   comment. An exception for whole files or rule families needs the maintainer.
 - A real problem that does not belong to the ticket and needs more than a few lines is not fixed on the
-  side. It becomes a proposal in the report; a new ticket is only created after the maintainer's ok
+  side. It becomes a proposal in the report, and without `--orchestrated` also under "Open questions for
+  the maintainer" in `plan/STATUS.md`. A new ticket is only created after the maintainer's ok
   (plan/execution-plan.md section 4 rule 5).
 
 After each fix, rerun the affected gate until everything is green. Commit green steps.
