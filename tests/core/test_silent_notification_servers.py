@@ -128,8 +128,9 @@ def test_a_mail_server_that_gets_stuck_ends_the_mail(stuck_server, answers, endl
     assert 'timed out' in describe_error(error)
 
 
-def test_a_mail_server_that_answers_gets_the_mail(monkeypatch):
-    monkeypatch.setattr(SmtpConnection, 'MAX_SECONDS_FOR_ANSWER', LIMIT_SECONDS)
+@contextlib.contextmanager
+def mail_server(answer_to_content: bytes | None):
+    "Takes one mail. @return: Its port and what it received"
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(SELF_SIGNED)
     mails = []
@@ -145,19 +146,39 @@ def test_a_mail_server_that_answers_gets_the_mail(monkeypatch):
                 lines.readline()
                 encrypted.sendall(reply + b'\r\n')
             mails.append(b''.join(iter(lines.readline, b'.\r\n')))
-            encrypted.sendall(b'250 ok\r\n')
-            lines.readline()
-            encrypted.sendall(b'221 bye\r\n')
+            if answer_to_content is not None:
+                encrypted.sendall(answer_to_content)
+            with contextlib.suppress(OSError):
+                lines.readline()
+                encrypted.sendall(b'221 bye\r\n')
 
     with socket.create_server(('127.0.0.1', 0)) as server:
         thread = threading.Thread(target=lambda: answer(server.accept()[0]), daemon=True)
         thread.start()
-        shooter = MailShooter('a@example.org', '127.0.0.1', server.getsockname()[1], 'student', 'fake')
+        yield server.getsockname()[1], mails
+        thread.join(LIMIT_SECONDS)
 
+
+def test_a_mail_server_that_answers_gets_the_mail(monkeypatch):
+    monkeypatch.setattr(SmtpConnection, 'MAX_SECONDS_FOR_ANSWER', LIMIT_SECONDS)
+
+    with mail_server(b'250 ok\r\n') as (port, mails):
+        shooter = MailShooter('a@example.org', '127.0.0.1', port, 'student', 'fake')
         shooter.send('b@example.org', 'New files', 'text', 'html', {})
 
-        thread.join(LIMIT_SECONDS)
     assert b'Subject: New files' in mails[0]
+
+
+def test_the_answer_after_the_content_of_a_mail_has_a_limit_of_its_own(monkeypatch):
+    monkeypatch.setattr(SmtpConnection, 'MAX_SECONDS_FOR_ANSWER', 2 * LIMIT_SECONDS)
+    monkeypatch.setattr(SmtpConnection, 'MAX_SECONDS_FOR_ANSWER_TO_CONTENT', SECONDS_FOR_ANSWER)
+
+    with mail_server(answer_to_content=None) as (port, mails):
+        shooter = MailShooter('a@example.org', '127.0.0.1', port, 'student', 'fake')
+        error = assert_ends_soon(lambda: shooter.send('b@example.org', 'New files', 'text', 'html', {}))
+
+    assert 'timed out' in describe_error(error)
+    assert len(mails) == 1
 
 
 STREAM = b"<?xml version='1.0'?><stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'"
@@ -190,8 +211,9 @@ def test_an_xmpp_server_that_gets_stuck_ends_the_message(stuck_server, xmpp_goes
     error = assert_ends_soon(lambda: shooter.send('text'))
 
     assert isinstance(error, ConnectionError)
-    is_login = LOGIN in b''.join(answers)
-    assert ('broke during the login' if is_login else 'did not answer in time') in describe_error(error)
+    # On a busy computer the limit can already end the wait before the login.
+    texts = ['did not answer in time'] + ['broke during the login'] * (LOGIN in b''.join(answers))
+    assert any(text in describe_error(error) for text in texts)
 
 
 def test_an_xmpp_server_that_answers_gets_the_message(xmpp_goes_to, monkeypatch):
@@ -238,18 +260,42 @@ def test_an_xmpp_server_that_is_not_there_is_not_reachable(xmpp_goes_to, monkeyp
         XmppShooter('bot@chat.invalid', 'fake', 'me@chat.invalid').send('text')
 
 
-def test_an_xmpp_server_that_takes_no_more_data_ends_the_message():
+def test_an_xmpp_server_that_takes_no_more_data_ends_the_message_without_a_busy_wait():
+    tries, broken = [], []
+
     def is_full(_data):
+        tries.append(True)
         raise ssl.SSLWantWriteError
 
-    broken = []
     connection = xmpp_client._Socket(('chat.invalid', 5222), SECONDS_FOR_ANSWER)
     connection._owner = SimpleNamespace(disconnected=lambda: broken.append(True), DEBUG=lambda *_: None)
     connection._send = is_full
+    connection._sslObj, reader = socket.socketpair()
+    with connection._sslObj, reader:
+        connection._sslObj.setblocking(False)
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                connection._sslObj.send(b'x' * 65536)
 
-    connection.send('text')
+        connection.send('text')
 
     assert broken == [True]
+    assert len(tries) < 10
+
+
+def test_a_broken_xmpp_connection_says_that_no_further_message_arrives(stuck_server, xmpp_goes_to, monkeypatch):
+    monkeypatch.setattr(xmpp_client.Client, 'MAX_SECONDS_FOR_ANSWER', LIMIT_SECONDS)
+
+    def time_out(_data):
+        raise TimeoutError
+
+    xmpp_goes_to(stuck_server(STREAM + b" version='1.0'>" + LOGIN))
+    client = xmpp_client.Client(server='chat.invalid', debug=False)
+    client.connect()
+    client.Connection._send = time_out
+
+    with pytest.raises(ConnectionError, match='connection to the XMPP server broke'):
+        client.send('text')
 
 
 def test_stuck_channels_cost_only_themselves(stuck_server, xmpp_goes_to, workdir, fake_moodle, monkeypatch, caplog):

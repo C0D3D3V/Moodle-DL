@@ -1,7 +1,9 @@
 """The client of the library with an end of the wait, because the library itself waits for a server without a limit."""
 
 import contextlib
+import select
 import socket
+import ssl
 import time
 from collections.abc import Iterator
 
@@ -14,19 +16,29 @@ class ServerTimeoutError(ConnectionError):
         super().__init__('The XMPP server did not answer in time')
 
 
+class NotReachableError(ConnectionError):
+    def __init__(self):
+        super().__init__('XMPP server is not reachable')
+
+
 # The library looks at this name.
 class Client(xmpp.Client):
     # For the connection, for the start of the conversation and for the login
     MAX_SECONDS_FOR_ANSWER = 60
 
-    def connect(self):
-        "@return: Empty if the server can not be reached"
+    def connect(self) -> None:
+        "@raise ConnectionError: The server can not be reached, or does not answer in time"
         with self._limited_wait():
-            return super().connect(transport=_Socket((self.Server, self.Port), self.MAX_SECONDS_FOR_ANSWER))
+            if not super().connect(transport=_Socket((self.Server, self.Port), self.MAX_SECONDS_FOR_ANSWER)):
+                raise NotReachableError
 
     def auth(self, user: str, password: str, resource: str):
         with self._limited_wait():
             return super().auth(user, password, resource)
+
+    def DisconnectHandler(self):
+        "Of the library, which raises an error that does not say that the connection is the reason."
+        raise ConnectionError('The connection to the XMPP server broke')
 
     @contextlib.contextmanager
     def _limited_wait(self) -> Iterator[None]:
@@ -64,7 +76,7 @@ class _Socket(TCPsocket):
         except TimeoutError:
             raise
         except OSError as error:
-            raise ConnectionError('XMPP server is not reachable') from error
+            raise NotReachableError from error
         self._send, self._recv = self._sock.sendall, self._sock.recv
         return 'ok'
 
@@ -74,6 +86,10 @@ class _Socket(TCPsocket):
 
     def check_pending(self, ex, direction, action):
         "With encryption, the library tries to send again without a break until this is false."
-        if direction == 'sending' and time.monotonic() >= self._end_of_sending:
-            return False
+        if direction == 'sending':
+            seconds_left = self._end_of_sending - time.monotonic()
+            if seconds_left <= 0:
+                return False
+            if isinstance(ex, ssl.SSLWantWriteError):
+                select.select([], [self._sslObj], [], seconds_left)
         return super().check_pending(ex, direction, action)

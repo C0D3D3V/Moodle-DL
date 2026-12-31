@@ -18,8 +18,7 @@ class XmppShooter:
 
     def send(self, message):
         if not self.is_connected:
-            if not self.connection.connect():
-                raise ConnectionError('XMPP server is not reachable')
+            self.connection.connect()
             with describe_failed_login('XMPP server'):
                 way = self.connection.auth(
                     user=self.jid.getNode(), password=self.password, resource=self.jid.getResource()
