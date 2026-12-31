@@ -38,6 +38,12 @@ def short_limits(monkeypatch):
     monkeypatch.setattr(xmpp_client.Client, 'MAX_SECONDS_FOR_ANSWER', SECONDS_FOR_ANSWER)
 
 
+@pytest.fixture(autouse=True)
+def known_name_of_this_computer(monkeypatch):
+    "smtplib asks the system for it after the greeting, which can take more than half a minute on macOS."
+    monkeypatch.setattr(socket, 'getfqdn', lambda _name='': 'computer.example.org')
+
+
 class StuckServer:
     "Sends the first answers, each after something arrived, and then the last one without an end."
 
