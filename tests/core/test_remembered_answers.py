@@ -516,7 +516,9 @@ def test_answers_are_removed_when_their_activity_is_gone_for_a_year(config_and_o
     sync(config, opts)
 
     with sqlite3.connect(db_file) as conn:
-        assert conn.execute('SELECT DISTINCT module_id FROM remembered_answers').fetchall() == [(LESSON,)]
+        remaining_ids = {row[0] for row in conn.execute('SELECT module_id FROM remembered_answers')}
+    assert LESSON in remaining_ids
+    assert ASSIGNMENT not in remaining_ids
 
 
 def test_connection_error_of_the_check_does_not_stop_the_sync(config_and_opts, site, monkeypatch):
@@ -557,14 +559,6 @@ def test_error_of_the_store_does_not_stop_the_sync(config_and_opts, site, monkey
     site.calls.clear()
     sync(*config_and_opts)
     assert len(calls_that_log_a_view(site)) == 2
-
-
-def test_without_the_options_no_table_is_created(workdir, site):
-    config, opts = load_configured(workdir, site)
-
-    sync(config, opts)
-
-    assert not AnswerStore(StateRecorder(config, opts).db_file, '', 0).exists()
 
 
 def refuse_pages(site, *page_ids):

@@ -58,6 +58,8 @@ def test_a_login_that_expires_during_a_scan_ends_it_and_no_file_counts_as_delete
     run()
     before = entries(workdir)
     assert len(before) == 3
+    # Otherwise the list of quizzes is not asked for.
+    site.report_change(QUIZ['coursemodule'], 'configuration')
     site.expires_before = function
 
     with pytest.raises(ExpiredLoginError):

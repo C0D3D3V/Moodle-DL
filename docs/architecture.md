@@ -48,6 +48,7 @@ moodle_dl/
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
                               which posts a forum discussion had when it was read
+    quiz_list.py              asks for the lists of quizzes, only after a change if Moodle logs an entry for it
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     event_pages.py            the page of a calendar event, in the language of the user
@@ -129,7 +130,7 @@ and after that `gui/start_error.py` shows it.
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
      switched off and using the last known timestamp per module to load only newer content; submissions and
-     lesson pages come from `remembered_answers.py` unless Moodle reports a change;
+     lesson pages come from `remembered_answers.py` unless Moodle reports a change, and the list of quizzes from `quiz_list.py`;
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
@@ -308,6 +309,11 @@ goes on in the normal browser.
   missing there, so a function that a new Moodle removed is noticed. A type of activity without any function is left out quietly if no course has such an
   activity. Where Moodle replaced a function, `offers()` chooses, like the Moodle app does.
 - **An open quiz attempt is not read**, because the call for it can hand it in ([quizzes.md](moodle-api/quizzes.md)). It arrives when it is finished.
+- **The list of quizzes of a course with an exam is asked for only after a change** (`quiz_list.py`), because Moodle logs "access prevented" for each quiz with the
+  Safe Exam Browser in it. The same check leaves out the field `hasquestions`, so a course in which every quiz has it can cause no entry. All these courses are asked in
+  each sync, in one call. For the others a note keeps the last list, and they are asked again if the quizzes on the course page are others than before, or if Moodle reports a
+  change of the settings or of a file of the introduction. If Moodle can not say what changed, the note is used. Versions before 3.2 can never say it, but do not know the
+  Safe Exam Browser either, so they are asked every time. A refused list costs only the quizzes.
 - **A size or a time that is no usable number** counts as unknown (`get_file_size()` and `get_file_time()` in `answer_fields.py`), and the file is saved like any other.
 - **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.

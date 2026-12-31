@@ -103,12 +103,6 @@ class AnswerStore:
                 'DELETE FROM remembered_answers WHERE last_used < ?;', (int(time.time()) - days * SECONDS_PER_DAY,)
             )
 
-    def exists(self) -> bool:
-        "Whether this database has the table."
-        with transaction(self.db_file) as cursor:
-            cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'remembered_answers';")
-            return cursor.fetchone() is not None
-
     def _transaction(self) -> AbstractContextManager[Cursor]:
         if not self._has_table:
             self._create_table()
