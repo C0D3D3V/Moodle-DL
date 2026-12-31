@@ -90,6 +90,7 @@ After the login you see the page **Courses** with all your courses.
 - A ticked course is downloaded. At the first time, all courses are ticked. Untick the ones you do not want.
 - Many courses? Type a part of the name into **Find a course**. **Tick all** and **Tick none** then change only the courses you see.
 - **When a new course appears in Moodle** you choose **Leave it out until I tick it**, or **Download it too**. At the first time, the second answer is chosen.
+- A course that Moodle does not list for a while, for example because a teacher has hidden it, keeps your choice until it comes back, as long as you do not change the answer about new courses.
 - Press **Save** at the bottom right. Moodle-DL uses your choice only after you saved it. If you forget it, Moodle-DL asks when you leave the page.
 
 ### Options of a course

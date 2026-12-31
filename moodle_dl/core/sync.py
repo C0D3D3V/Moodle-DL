@@ -22,6 +22,7 @@ from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.moodle.saved_placeholders import replace_saved_placeholders
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.notifications.notifier import (
     notify_about_error,
@@ -52,8 +53,10 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     @param keep_always_skipped: Also list the files in always_skip_files, for a preview that can restore them
     @raise RunStoppedError: The user has stopped it
     @raise ExpiredLoginError: The Moodle does not know the saved login any more
+    @raise ValueError: The choice of courses in config.json can not be read. Moodle was not asked for anything.
     """
     with control.scan():
+        session.config.check_choice_of_courses()
         logging.debug('Checking for changes for the configured Moodle-Account....')
         database = session.open_database()
         moodle = MoodleService(session.config, session.opts)
@@ -95,6 +98,8 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
     service = service_class(plan.courses, session.config, session.opts, plan.database)
     control.start_download(service)
     await service.run()
+    if not session.opts.without_downloading_files:
+        replace_saved_placeholders(plan.database)
     return [task for task in service.get_failed_tasks() if not task.status.skip_requested]
 
 

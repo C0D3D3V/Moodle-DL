@@ -209,18 +209,21 @@ class RememberedAnswers:
             logging.warning('An answer for "%s" is not remembered and is fetched again: %s', activity_name, err)
         return Reading(selection, is_up_to_date=True)
 
-    async def load_note(self, module_id: int, name: str) -> dict:
-        "@return: What save_note() stored under this name, empty if there is nothing"
+    async def load_note(self, module_id: int, name: str) -> dict | None:
+        "@return: What save_note() stored under this name, empty if there is nothing, None if it can not be loaded"
         self._used_answers.add((module_id, name))
         try:
             stored = await self._run_in_store(self.store.load, module_id, name)
         except sqlite3.Error as err:
             logging.warning('What is known about activity %d can not be loaded: %s', module_id, err)
-            return {}
+            return None
         return (stored.answer if stored is not None else None) or {}
 
     async def save_note(self, module_id: int, name: str, note: dict) -> None:
-        "Store what answers of Moodle told about an activity. It may get lost, so it must only save requests."
+        """
+        Store what answers of Moodle told about an activity. Do not call it if load_note() returned None, because it
+        replaces what is stored. A note can get lost, so a full sync must find everything without it.
+        """
         self._used_answers.add((module_id, name))
         try:
             # The last argument keeps notes out of AnswerStore.load_times(), so changes are not asked for them.

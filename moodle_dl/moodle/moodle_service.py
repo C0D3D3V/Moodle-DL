@@ -97,9 +97,23 @@ class MoodleService:
             ):
                 courses.append(course)
 
-        public_courses_list = core_handler.fetch_courses_info(download_public_course_ids, naming)
-        courses.extend(public_courses_list)
-        return courses
+        return courses + self._fetch_public_courses(core_handler, download_public_course_ids, naming)
+
+    def _fetch_public_courses(
+        self, core_handler: CoreHandler, course_ids: list[int], naming: FileNaming
+    ) -> list[Course]:
+        "@return: Empty if Moodle refuses or damages the list. filter_courses() keeps the files of a missing course."
+        try:
+            with self.recognising_expired_login():
+                return core_handler.fetch_courses_info(course_ids, naming)
+        except Exception as error:
+            if not isinstance(error, RuntimeError) and not is_fault_of_one_function(error):
+                raise
+            logging.error(
+                'The public courses are left out of this run, and their files stay as they are: %s',
+                describe_error(error),
+            )
+            return []
 
     def connect(self) -> tuple[CoreHandler, int]:
         """
@@ -336,7 +350,10 @@ class MoodleService:
                         not_online = False
                         break
                 if not_online:
-                    logging.warning('The Moodle course with id %d is no longer available online.', course.id)
+                    logging.warning(
+                        'The course with id %d is not in the list of courses of this run. Its files stay as they are.',
+                        course.id,
+                    )
                     continue
 
             course_files = []

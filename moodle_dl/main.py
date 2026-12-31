@@ -4,6 +4,8 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import NoReturn
 
 import requests  # noqa: F401 pylint: disable=unused-import
@@ -67,8 +69,30 @@ from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import check_debug
 from moodle_dl.version import __version__
 
+_STOPPED_AFTER_SAVED_STEPS = 'Stopped. Completed settings are saved.'
+
 
 def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
+    with _ending_if_stopped(_STOPPED_AFTER_SAVED_STEPS if opts.config else 'Stopped.'):
+        was_wizard_chosen = _run_chosen_wizard(config, opts)
+    if not was_wizard_chosen:
+        run_main(config, opts)
+
+
+@contextmanager
+def _ending_if_stopped(message: str) -> Iterator[None]:
+    "Around the questions of a wizard, for Ctrl+C and Ctrl+D"
+    try:
+        yield
+    except (KeyboardInterrupt, EOFError):
+        # The cursor still stands behind the question.
+        print('')
+        logging.warning(message)
+        sys.exit(1)
+
+
+def _run_chosen_wizard(config: ConfigHelper, opts: MoodleDlOpts) -> bool:
+    "@return: False if the options ask for no wizard"
     if opts.add_all_visible_courses:
         ConfigWizard(config, opts).interactively_add_all_visible_courses()
     elif opts.change_notification_mail:
@@ -92,7 +116,8 @@ def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
     elif opts.logout:
         MoodleWizard(config, opts).log_out()
     else:
-        run_main(config, opts)
+        return False
+    return True
 
 
 def connect_sentry(config: ConfigHelper) -> bool:
@@ -664,7 +689,8 @@ def _run_program(args, asks_for_folder: bool):
         _open_window(opts)
 
     if opts.init:
-        init_config(config, opts)
+        with _ending_if_stopped(_STOPPED_AFTER_SAVED_STEPS):
+            init_config(config, opts)
         sys.exit(0)
     if config_error is not None:
         logging.error('Error: %s', config_error)
@@ -682,6 +708,9 @@ def _run_program(args, asks_for_folder: bool):
                 raise
             choose_task(config, opts)
             logging.info('All done. Exiting..')
+    except SystemExit:
+        # Who ends the program has said why.
+        raise
     except BaseException as base_err:  # pylint: disable=broad-except
         if opts.verbose or check_debug():
             logging.error(describe_traceback(base_err), extra={'exception': base_err})

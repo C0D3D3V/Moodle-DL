@@ -65,6 +65,41 @@ def test_empty_name_gives_the_course_its_own_name_back(dialog, workdir):
     assert saved_options(workdir)['101'] == {**STORED_OPTIONS, 'overwrite_name_with': None}
 
 
+def test_a_name_that_no_folder_can_have_changes_nothing(dialog, workdir):
+    dialog.custom_name_input.setText(' ... ')
+    dialog._on_save()
+
+    assert saved_options(workdir)['101'] == STORED_OPTIONS
+
+
+def test_an_own_name_like_the_one_in_moodle_stays_until_the_user_changes_it(qtbot, fake_moodle, workdir):
+    pinned = {**STORED_OPTIONS, 'overwrite_name_with': 'Linear Algebra'}
+    config, opts = load_configured(workdir, fake_moodle, options_of_courses={'101': pinned})
+    options_dialog = CourseOptionsDialog(config, opts, 101, 'Linear Algebra')
+    qtbot.addWidget(options_dialog)
+
+    options_dialog.cb_create_dir.setChecked(False)
+    options_dialog._on_save()
+
+    assert saved_options(workdir)['101'] == {**pinned, 'create_directory_structure': False}
+
+
+def test_an_own_name_of_a_wrong_type_does_not_keep_the_dialog_closed(qtbot, fake_moodle, workdir):
+    config, opts = load_configured(workdir, fake_moodle, options_of_courses={'101': {'overwrite_name_with': 7}})
+
+    options_dialog = CourseOptionsDialog(config, opts, 101, 'Linear Algebra')
+    qtbot.addWidget(options_dialog)
+
+    assert options_dialog.custom_name_input.text() == ''
+
+
+def test_the_typed_name_in_moodle_is_no_own_name(dialog, workdir):
+    dialog.custom_name_input.setText(' Linear Algebra ')
+    dialog._on_save()
+
+    assert saved_options(workdir)['101'] == {**STORED_OPTIONS, 'overwrite_name_with': None}
+
+
 @pytest.mark.parametrize('wrong_type', [7, 'all', {'12': True}], ids=str)
 def test_excluded_sections_of_a_wrong_type_do_not_keep_the_dialog_closed(
     qtbot, fake_moodle, workdir, caplog, wrong_type
