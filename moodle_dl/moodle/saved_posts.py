@@ -16,6 +16,21 @@ def parse_post_id(filename: str) -> int | None:
     return int(match[1]) if match is not None else None
 
 
+def is_saved_placeholder(file: File) -> bool:
+    """
+    Whether this entry is the text that Moodle sent instead of a deleted or hidden post. Versions before 2.3.12 saved it
+    like a post.
+    """
+    return (
+        file.module_modname == 'forum'
+        and file.content_type == 'description'
+        and file.content_timemodified == 0
+        # The intro of the forum lies in the root.
+        and file.content_filepath != '/'
+        and parse_post_id(file.content_filename) is not None
+    )
+
+
 class SavedPosts:
     "Ids of posts and discussions are unique on a Moodle site, so a discussion that moved to another forum stays known."
 

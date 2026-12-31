@@ -18,6 +18,7 @@ from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.moodle.saved_placeholders import replace_saved_placeholders
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.notifications.notifier import (
     notify_about_error,
@@ -70,6 +71,8 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
     service = service_class(plan.courses, session.config, session.opts, plan.database)
     control.start_download(service)
     await service.run()
+    if not session.opts.without_downloading_files:
+        replace_saved_placeholders(plan.database)
     return [task for task in service.get_failed_tasks() if not task.status.skip_requested]
 
 

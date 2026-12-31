@@ -97,12 +97,12 @@ class _ListedFiles:
     def take(self, course_id: int, noted_file: File) -> File | None:
         files = self._files_of_key.get((course_id, *_key(noted_file)), [])
         for position, file in enumerate(files):
-            if _are_of_same_activity(file, noted_file):
+            if are_of_same_activity(file, noted_file):
                 return files.pop(position)
         return None
 
 
-def _are_of_same_activity(file: File, noted_file: File) -> bool:
+def are_of_same_activity(file: File, noted_file: File) -> bool:
     if noted_file.has_instance_id:
         # Moodle lists the file with the course module id now, so only the type and the name of the activity are left.
         return (file.module_modname, file.module_name) == (noted_file.module_modname, noted_file.module_name)

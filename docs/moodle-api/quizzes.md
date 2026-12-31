@@ -151,4 +151,8 @@ To get a list of all questions in the attempt there are two functions. `mod_quiz
 > [Returns](https://github.com/moodle/moodle/blob/e746dc75af1f537e56b366b6368ae3f33482687f/mod/quiz/classes/external.php#L1490)   
 
 
+If the student may not see an attempt, the error code is `noreview`, `noreviewattempt` or `nopermissions` (4.5, `mod/quiz/classes/external.php` and
+`check_review_capability()` in `mod/quiz/classes/quiz_attempt.php`). `attempterror` only says that an access rule of the quiz refuses at
+the moment, for example because of the network or the Safe Exam Browser, so a saved page stays.
+
 To finally download all quizzes you need to merge all questions into one HTML file and add a stylesheed (https://your.moodle/theme/styles.php/boost/-1/all)

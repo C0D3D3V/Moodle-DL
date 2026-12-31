@@ -303,16 +303,10 @@ DAMAGED_ANSWERS = [
     {'posts': [reply(1, urls={'view': ['x']})]},
     *[{'posts': [reply(1, message=value)]} for value in (5, {'x': 1}, ['x'])],
     *[{'posts': [reply(1, timecreated=value)]} for value in ('x', ['x'], float('nan'), float('inf'), 2**70)],
-    *[
-        {'posts': [reply(1, attachments=[{'filename': 'a.pdf', 'url': 'x', key: value}])]}
-        for key in ('filesize', 'timemodified')
-        for value in (float('nan'), 2**70)
-    ],
     {'posts': [reply(1, attachments=5)]},
     {'posts': [reply(1, attachments=[{'filename': 'a.pdf'}])]},
     {'posts': [reply(1, attachments=[{'url': 'x'}])]},
     {'posts': [reply(1, attachments=[{'filename': 5, 'url': 'x'}])]},
-    {'posts': [reply(1, attachments=[{'filename': 'a.pdf', 'url': 'x', 'filesize': 'x'}])]},
 ]
 
 
@@ -332,6 +326,28 @@ def test_broken_discussion_costs_only_itself(workdir, fake_moodle, configured, c
     assert first == [name for name in complete(forum) if name not in ('2.pdf', '2.png')]
     assert "'Task 2' in the forum 'Questions' is skipped" in caplog.text
     assert names(workdir) == complete(forum)
+
+
+@pytest.mark.parametrize(
+    ('field', 'value'),
+    [
+        *[(field, value) for field in ('filesize', 'timemodified') for value in (float('nan'), 2**70)],
+        ('filesize', 'x'),
+    ],
+)
+def test_an_attachment_with_an_unusable_number_does_not_cost_its_discussion(
+    workdir, fake_moodle, configured, field, value
+):
+    forum = Forum(fake_moodle, 2)
+    make_old_archive(fake_moodle, configured)
+    change_posts(forum, lambda _n, post: {**post, 'attachments': [{**post['attachments'][0], field: value}]})
+
+    _, failed = full_sync(*configured)
+    changes, _ = full_sync(*configured)
+
+    assert failed == []
+    assert names(workdir) == complete(forum)
+    assert changes == []
 
 
 def test_discussion_that_fails_once_is_not_skipped(workdir, fake_moodle, configured):
