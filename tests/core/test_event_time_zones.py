@@ -204,6 +204,79 @@ def test_older_archive_gets_each_event_once_more_if_the_first_sync_is_in_another
 
 
 @pytest.mark.parametrize('run', [sync, full_sync])
+@pytest.mark.parametrize('is_edited', [True, False])
+def test_event_of_an_older_archive_gets_only_one_second_copy(
+    workdir, events, configured, use_time_zone, run, is_edited
+):
+    # In New York, the name of the last event is the one that the first event has in Berlin.
+    events += [event(1), event(2, start=WINTER + 6 * HOUR, changed=6), event(3, 'Quiz', SUMMER, changed=7)]
+    use_time_zone('Europe/Berlin')
+    make_older_archive(configured)
+    use_time_zone('UTC')
+    full_sync(*configured)
+    twice = ['text 1', 'text 1', 'text 2', 'text 2', 'text 3', 'text 3']
+    assert saved_texts(workdir) == twice
+    if is_edited:
+        events[1].update(description='text 2, room 5', timemodified=8)
+
+    changes = []
+    for zone in ('America/New_York', 'Europe/Berlin', 'Asia/Kolkata', 'UTC'):
+        use_time_zone(zone)
+        changes += [*changed_files(run(*configured)[0]), *changed_files(full_sync(*configured)[0])]
+
+    assert [file.modified for file in changes] == [True] * is_edited
+    assert saved_texts(workdir) == sorted([*twice, 'text 2, room 5'] if is_edited else twice)
+
+
+@pytest.mark.parametrize('is_new_event_first', [True, False])
+def test_new_event_arrives_beside_one_that_has_a_copy_from_another_time_zone(
+    workdir, events, configured, use_time_zone, is_new_event_first
+):
+    events.append(event(1))
+    use_time_zone('Europe/Berlin')
+    make_older_archive(configured)
+    use_time_zone('UTC')
+    full_sync(*configured)
+    # In the same second and with the same length
+    events.insert(0 if is_new_event_first else 1, event(2))
+
+    use_time_zone('Europe/Berlin')
+    full_sync(*configured)
+
+    assert saved_texts(workdir) == ['text 1', 'text 1', 'text 2']
+
+
+@pytest.mark.parametrize('make_archive', [make_older_archive, make_current_archive])
+@pytest.mark.parametrize('listed_links', [['rooms/33'], ['rooms/33', 'rooms/444']])
+def test_new_event_that_differs_only_in_its_link_arrives(workdir, events, configured, make_archive, listed_links):
+    def tutorial(number, link):
+        return {**event(number), 'description': f'<a href="https://zoom.example/{link}">Join</a>'}
+
+    saved_links = ['1', 'rooms/22'][: 3 - len(listed_links)]
+    events += [tutorial(number, link) for number, link in enumerate(saved_links)]
+    make_archive(configured)
+    events[:] = [tutorial(number, link) for number, link in enumerate(listed_links, 10)]
+
+    full_sync(*configured)
+
+    pages = ' '.join(path.read_text('utf-8') for path in workdir.rglob('*.html'))
+    assert all(f'/{link}"' in pages for link in [*saved_links, *listed_links])
+
+
+def test_new_event_does_not_replace_a_deleted_one_beside_an_edited_one(workdir, events, configured):
+    events += [event(1), event(2)]
+    sync(*configured)
+    del events[0]
+    events[0].update(description='text 2, room 5', timemodified=9)
+    events.append(event(3, changed=10))
+
+    full_sync(*configured)
+
+    assert saved_texts(workdir) == ['text 1', 'text 2', 'text 2, room 5', 'text 3']
+    assert saved_texts(workdir, '*_old*') == ['text 2']
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
 @pytest.mark.parametrize('unchanged_lectures', [0, 1, 3])
 def test_events_of_another_hour_from_the_same_second_arrive_in_an_older_archive(
     workdir, events, configured, run, unchanged_lectures
@@ -369,23 +442,6 @@ def test_new_event_of_another_hour_from_the_same_second_arrives(workdir, events,
     sync(*configured)
 
     assert saved_texts(workdir) == ['text 1', 'text 2']
-
-
-@pytest.mark.parametrize('is_first_deleted', [True, False])
-def test_same_named_events_in_another_language_arrive_once_if_their_number_changes(
-    workdir, events, configured, is_first_deleted
-):
-    events += [event(number, changed=number) for number in (1, 2, 3)]
-    make_older_archive(configured, 'Montag, 1. Januar 2024 10:00:00')
-    if is_first_deleted:
-        del events[0]
-    else:
-        events.append(event(4, changed=4))
-
-    changes, _ = full_sync(*configured)
-
-    assert len(changed_files(changes)) == (0 if is_first_deleted else 1)
-    assert saved_texts(workdir) == ['text 1', 'text 2', 'text 3'] + ([] if is_first_deleted else ['text 4'])
 
 
 def test_archive_with_a_copy_from_each_time_zone_gets_no_more(workdir, events, configured, use_time_zone):

@@ -70,6 +70,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   the rest. It also finds an edit that was made during a run that saved a newer post, and a discussion that became visible without a new time, and maybe scheduled
   discussions before Moodle 3.7 (not checked). If the
   server sends no `Date` or a wrong one, a full sync can miss a post that is written while it runs. An event that is added for a date before the last change of a saved one is not found either.
+  Events that version 2.3.13 or older saved arrive a second time, once, after a change of the time zone.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 

@@ -3,9 +3,8 @@ from datetime import datetime
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.event_addresses import build_event_address
-from moodle_dl.moodle.event_pages import build_event_page
 from moodle_dl.moodle.mods.common import MoodleMod
-from moodle_dl.moodle.moodle_constants import course_events_module_id
+from moodle_dl.moodle.moodle_constants import course_events_module_id, moodle_event_footer, moodle_event_header
 from moodle_dl.types import SECTION_ID_OF_EVENTS, Course, File
 
 
@@ -86,18 +85,40 @@ class CalendarMod(MoodleMod):
         start = int(event.get('timestart', 0))
         end = start + int(event.get('timeduration') or 0)
         event_id = event.get('id')
-        page = build_event_page(name, start, end, event.get('description'), event.get('modulename'))
+        page = _build_event_page(name, start, end, event.get('description'), event.get('modulename'))
         return {
             'filename': self.naming.to_valid_name(
                 f'{datetime.fromtimestamp(start).strftime("%Y.%m.%d %H:%M")} {name}', is_file=False
             ),
             'filepath': '/',
-            'fileurl': build_event_address(
-                self.client.moodle_url, start, event_id if isinstance(event_id, int) else None
-            ),
+            'fileurl': build_event_address(self.client.moodle_url, start, event_id)
+            if isinstance(event_id, int)
+            else '',
             'html': page,
             'type': 'html',
             'timemodified': int(event.get('timemodified') or 0),
             'filesize': len(page),
             'no_search_for_urls': True,
         }
+
+
+def _build_event_page(name: str, start: int, end: int, description: str | None, modulename: str | None) -> str:
+    "@param start: Unix seconds, like end"
+    page = moodle_event_header + f'<div class="event-title"><span class="icon">&#128197;</span>{name}</div>'
+    page += _build_attribute('&#9201;', 'Start Time: ' + _format_date(start))
+    if end != start:
+        page += _build_attribute('&#9201;', 'End Time: ' + _format_date(end))
+    if description is not None and description != '':
+        page += _build_attribute('&#128196;', description)
+    if modulename is not None:
+        page += _build_attribute('&#128218;', f'Module Type: {modulename}')
+    return page + moodle_event_footer
+
+
+def _format_date(timestamp: int) -> str:
+    # The length of the page counts as its size, and ctime() has the same in every language and time zone.
+    return datetime.fromtimestamp(timestamp).ctime()
+
+
+def _build_attribute(icon: str, text: str) -> str:
+    return f'<div class="attribute"><span class="icon">{icon}</span>{text}</div>'
