@@ -44,10 +44,6 @@ moodle_dl/
     same_named_events.py      keeps events with the same time and name apart
     event_addresses.py        the address of an event, with its start and id
     html_addresses.py         finds the addresses in the tags of a text
-    former_addresses.py       decides which other addresses in the archive are former ones of this Moodle, and whose answers are used again
-    question_to_old_address.py asks an address of the archive whether the Moodle was there
-    moved_addresses.py        writes the addresses of a moved Moodle in the way of today, or as they were before
-    saved_addresses.py        compares the texts and links of a moved Moodle as if it had stayed
     unfinished_html.py        ends what a page starts and never ends, before it is converted
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
@@ -143,7 +139,6 @@ and after that `gui/start_error.py` shows it.
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
-   - `use_saved_addresses()` gives texts and links that only have another address of the Moodle the values of the archive;
    - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
      those whose entry has the instance id of the forum;
    - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
@@ -189,8 +184,7 @@ address of a server or a plain relative one. requests then gets the checked addr
 text again, because they offer no public way to replace it.
 Downloads have the token in their address, and a server can repeat the whole address in a redirect, so `page_guard.py` asks the same rule for
 each address that contains the token. Such a file only fails itself (`RefusedFileError`). `find_needed_login()` then asks the web service,
-and the run ends only if that leads away too. After a stop it asks nothing, and a stop also ends the question (`RunControl.ask()`), because a
-silent Moodle would hold the window for minutes.
+and the run ends only if that leads away too.
 
 **The address of a file** may also be on another host that Moodle itself lists. `find_address_for_secrets()` is the only place that decides about
 files that a Moodle with https lists with http: on its own host they are asked for with https, on another host they fail before anything is sent.
@@ -343,19 +337,6 @@ goes on in the normal browser.
   counts. Python has no time zone files on Windows, so `tzdata` (Apache-2.0) is a dependency there, and a part of the package for Windows.
 - **The page of an event** (`event_pages.py`) is in the language of the config, never in that of the process. `measure_event_page()` gives the size of its entry, which
   is the same in every language, so another language is no change.
-- **A Moodle that has moved** (`former_addresses.py`). A folder can also have files of other Moodles, and a university can copy its Moodle and use both. So an address of the archive is a former one only if the Moodle still lists a file from there with the
-  same course, activity, path, size and time. What that allows depends on what a mistake would cost:
-  - **Texts, links and files** are compared as if the Moodle had stayed, except if another Moodle answers at the old address. If nobody answers there, that is allowed too: a text is only known if it is equal apart from the address.
-  - **Answers** (everything in `remembered_answers`: submissions, lessons, the list of quizzes, notes) are used only if the old address itself names or leads to that of today. A wrong decision would show the submission of a copy in place of the own one, and nothing would say so.
-    In every other case the present Moodle is asked, as after a login at a Moodle that is new for the archive. That logs one view for each activity, once.
-- **The answers are copied to the address of today** in the run in which the old address was asked, and the old rows stay. After that every run knows only its own answers. An own answer is replaced only after a move back, by a newer one. Nothing is copied from an address if one of its activities
-  has another type, course or context here, because Moodle never changes them, and no activity that the archive has only with another name, unless a file proves that it is older than any copy. This matters if a copy was given up and leads to its original.
-- **The question to an old address** (`question_to_old_address.py`) goes only to an address with such a file, or to one whose notes name such an address, once after each change of the address. It asks for `tool_mobile_get_public_config`, which every Moodle tells everybody, and for the
-  target of the login page if the Moodle there says that it has another name. No token, cookie, user name (also not from `~/.netrc`) or address of today is sent, and nothing that logs a view. Up to four redirects are followed, wherever they lead. Three answers:
-  it names or leads to the address of today, a Moodle there names itself (two Moodles, that stays so in both directions), or anything else, also a Moodle under maintenance. The question ends after 15 seconds or with a stop of the run.
-- **Notes about former addresses** stand in `remembered_answers` too, one for each address of a run. They have only what the servers have answered, so a preview or a stopped run can write them. The last one tells where the last run was.
-- **No stored row gets the new address,** except if the file itself changes. Links have their saved address only during the comparison, so nothing is asked for at the old one with a token or cookies.
-  An archive that never moved asks nobody and pays only for two searches in the database.
 - **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has
   none of its own. If Moodle does not have it, or it is above `max_file_size`, no notification says so, because old courses contain many dead
   pictures. If an activity lists it later, it arrives a second time, because the listed one has a size and a time and can be newer.

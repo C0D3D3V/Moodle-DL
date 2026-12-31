@@ -4,7 +4,6 @@ import logging
 import mimetypes
 import re
 import urllib.parse as urlparse
-from collections.abc import Callable
 
 from moodle_dl.moodle.answer_fields import get_file_size, get_file_time
 from moodle_dl.moodle.html_addresses import decode_address, find_addresses
@@ -20,30 +19,16 @@ from moodle_dl.types import (
     UnreadPart,
 )
 
-_MAX_LINK_NAME_LENGTH = 254
-
-
-def shorten_link_name(url: str) -> str:
-    return url[:_MAX_LINK_NAME_LENGTH]
-
 
 class ResultBuilder:
     """
     Combines all fetched mod files and core course files to one result based on File objects
     """
 
-    def __init__(
-        self,
-        moodle_url: MoodleURL,
-        version: int,
-        mod_plurals: dict,
-        to_current_address: Callable[[str], str] = lambda address: address,
-    ):
-        "@param to_current_address: For an address in a text, see MovedAddresses"
+    def __init__(self, moodle_url: MoodleURL, version: int, mod_plurals: dict):
         self.version = version
         self.moodle_url = moodle_url
         self.mod_plurals = mod_plurals
-        self._to_current_address = to_current_address
 
     def get_files_in_sections(self, course_sections: list[dict], fetched_mods: dict[str, dict]) -> list[File]:
         """
@@ -204,10 +189,6 @@ class ResultBuilder:
 
         return description
 
-    @classmethod
-    def hash_text(cls, text: str) -> str:
-        return hashlib.sha1(cls.filter_changing_attributes(text).encode('utf-8')).hexdigest()
-
     def _find_all_urls(self, content_html: str, has_optional_text: bool, **location) -> list[File]:
         """
         Create an entry for every file of Moodle and every link in a text.
@@ -231,7 +212,6 @@ class ResultBuilder:
                 continue
             if address.startswith('/') and not address.startswith('//'):
                 address = urlparse.urljoin(self.moodle_url.url_for_links, address)
-            address = self._to_current_address(address)
 
             download_url = build_download_url(self.moodle_url, address)
             if download_url is not None:
@@ -278,7 +258,9 @@ class ResultBuilder:
 
                 fist_guess_filename = f'embedded_{media_type} ({short_data_hash}){file_extension_guess}'
             else:
-                fist_guess_filename = shorten_link_name(url)
+                fist_guess_filename = url
+                if len(fist_guess_filename) > 254:
+                    fist_guess_filename = fist_guess_filename[:254]
 
             result.append(
                 File(
@@ -359,10 +341,12 @@ class ResultBuilder:
             if location['module_modname'].startswith('index_mod') and content_filename.endswith('.html'):
                 content_filename = location['module_name']
 
-            file_hash = hash_input = None
+            file_hash = None
             if content_type in ('description', 'html') and not content.get('no_hash', False):
-                hash_input = content.get('hash_input', content_description)
-                file_hash = self.hash_text(hash_input)
+                hashable_description = self.filter_changing_attributes(content.get('hash_input', content_description))
+                m = hashlib.sha1()
+                m.update(hashable_description.encode('utf-8'))
+                file_hash = m.hexdigest()
 
             new_file = File(
                 **location,
@@ -375,7 +359,6 @@ class ResultBuilder:
                 content_isexternalfile=content.get('isexternalfile', False),
                 file_hash=file_hash,
             )
-            new_file.hash_input = hash_input
             new_file.oldest_omitted_part = content.get('oldest_omitted_part')
             new_file.ignores_time = content.get('ignores_time', False)
 
@@ -415,6 +398,11 @@ class ResultBuilder:
         files = []
         content_filepath = '/'
 
+        m = hashlib.sha1()
+        hashable_description = self.filter_changing_attributes(module_description)
+        m.update(hashable_description.encode('utf-8'))
+        hash_description = m.hexdigest()
+
         if location['module_modname'].startswith(('url', 'index_mod')):
             location['module_modname'] = 'url_description'
 
@@ -427,9 +415,9 @@ class ResultBuilder:
             content_timemodified=0,
             content_type='description',
             content_isexternalfile=False,
-            file_hash=self.hash_text(module_description),
+            file_hash=hash_description,
         )
-        description.text_content = description.hash_input = module_description
+        description.text_content = module_description
         files.append(description)
 
         files += self._find_all_urls(

@@ -1,7 +1,5 @@
 "Which server an address belongs to, however it is written."
 
-from collections.abc import Hashable
-from functools import lru_cache
 from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urlsplit
@@ -44,7 +42,7 @@ def host_and_port(moodle_url: MoodleURL) -> str:
 def is_same_moodle(one: MoodleURL, other: MoodleURL) -> bool:
     "Neither the scheme nor `www.` makes it another one. An address with a port that is no number is never the same."
     try:
-        return name_of(one) == name_of(other)
+        return _name_of(one) == _name_of(other)
     except ValueError:
         return False
 
@@ -67,30 +65,8 @@ def is_same_account(one: MoodleURL, user_id: Any, other: MoodleURL, other_user_i
     return user_id is not None and str(user_id) == str(other_user_id) and is_same_moodle(one, other)
 
 
-def name_of(moodle_url: MoodleURL) -> tuple[str, int | None, str]:
-    """
-    Equal for all addresses of one Moodle, see is_same_moodle()
-    @raise ValueError: The port is no number
-    """
+def _name_of(moodle_url: MoodleURL) -> tuple[str, int | None, str]:
     return _comparable_host(moodle_url), port_of(moodle_url), moodle_url.path
-
-
-def parse_site(address: str) -> MoodleURL:
-    "@param address: Of the front page of a Moodle"
-    scheme, _, site = address.partition('://')
-    domain, _, path = site.partition('/')
-    return MoodleURL(scheme.lower() == 'http', domain, f'/{path.strip("/")}/' if path.strip('/') else '/')
-
-
-@lru_cache(maxsize=1000)
-def name_of_address(address: str) -> Hashable | None:
-    "@return: Like name_of(), None if there can be no such address"
-    try:
-        name = name_of(parse_site(address))
-    except ValueError:
-        return None
-    host = name[0]
-    return name if host else None
 
 
 def _comparable_host(moodle_url: MoodleURL) -> str:

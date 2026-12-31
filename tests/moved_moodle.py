@@ -1,6 +1,5 @@
 "One server that answers for many names, so that a Moodle can lead to another one."
 
-import json
 import re
 import socket
 import ssl
@@ -17,7 +16,6 @@ from werkzeug.utils import redirect
 
 from moodle_dl.types import MoodleURL
 from tests.fake_moodle import FakeMoodle
-from tests.fake_web_login import PUBLIC_CONFIG
 
 CERTIFICATE = Path(__file__).parent / 'fixtures' / 'self_signed_localhost.pem'
 
@@ -49,10 +47,6 @@ class Names:
         self.status = 308
         # Which requests for a file or a page lead elsewhere too, by their path
         self.is_led: Callable[[str], bool] = lambda _path: True
-        # What a server tells everybody about its Moodle, by its address
-        self.public_config_of: dict[str, dict | Response | Callable[[], Response]] = {}
-        # Whether the servers without such an answer tell what a running Moodle does
-        self.are_running = True
         # The address of the server, and everything that arrived there
         self.received: list[tuple[str, str]] = []
 
@@ -63,25 +57,12 @@ class Names:
         self.site_of[address] = FakeMoodle(base_url=f'{address}/')
         return self.site_of[address]
 
-    def let_run(self, *sites: FakeMoodle) -> None:
-        "Each of them tells everybody that it is a Moodle of its own."
-        self.public_config_of |= {site.base_url.rstrip('/'): {'wwwroot': site.base_url.rstrip('/')} for site in sites}
-
     def handle(self, request: Request) -> Response:
         here = f'{request.scheme}://{request.host}'
         self.received.append((here, f'{request.full_path}\n{request.headers}\n{request.get_data(as_text=True)}'))
         if here in self.target_of and self.is_led(request.path):
             return redirect(self.target_of[here] + request.full_path.rstrip('?'), self.status)
-        if request.path == PUBLIC_CONFIG and (here in self.public_config_of or not self.are_running):
-            return self._describe(self.public_config_of.get(here, Response('Broken', status=502)))
         return self.site_of[here].handle(request)
-
-    @staticmethod
-    def _describe(answer: dict | Response | Callable[[], Response]) -> Response:
-        if isinstance(answer, dict):
-            is_error = 'errorcode' in answer
-            return Response(json.dumps(answer if is_error else [{'error': False, 'data': answer}]))
-        return answer if isinstance(answer, Response) else answer()
 
     def received_at(self, address: str) -> list[str]:
         return [text for here, text in self.received if here == address]

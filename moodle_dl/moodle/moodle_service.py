@@ -1,11 +1,9 @@
 import asyncio
 import logging
 import re
-import sqlite3
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
-from functools import partial
 from urllib.parse import unquote, urlparse, urlsplit
 
 from moodle_dl.answer_store import AnswerStore
@@ -20,8 +18,6 @@ from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler, NoAccountError
 from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
-from moodle_dl.moodle.former_addresses import FormerAddresses, find_former_addresses
-from moodle_dl.moodle.hosts import name_of_address
 from moodle_dl.moodle.mods import (
     ALL_MODS,
     fetch_mods_files,
@@ -29,10 +25,8 @@ from moodle_dl.moodle.mods import (
     get_mod_plurals,
     log_extent_of_full_sync,
 )
-from moodle_dl.moodle.moved_addresses import MovedAddresses
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.moodle.places_of_saved_posts import use_places_of_saved_posts
-from moodle_dl.moodle.question_to_old_address import ask_old_address
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
@@ -42,7 +36,6 @@ from moodle_dl.moodle.request_helper import (
 )
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.same_named_events import separate_same_named_events
-from moodle_dl.moodle.saved_addresses import use_saved_addresses
 from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
 from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.moodle.view_logging import (
@@ -223,8 +216,8 @@ class MoodleService:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
-        again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, of
-        always skipped files, see pending_files.py, and of former addresses of the Moodle, see former_addresses.py.
+        again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, and of
+        always skipped files, see pending_files.py.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @param connection: What connect() has returned, if it was already called
         @return: List with detected changes between the new and old state
@@ -254,9 +247,9 @@ class MoodleService:
 
         async with request_helper.connections:
             core_contents = await core_handler.async_load_core_contents(courses)
-            answer_store = AnswerStore(database.db_file, moodle_url.url_base, user_id)
-            moved_addresses = await self._follow_a_move(core_contents, database, moodle_url, answer_store)
-            remembered_answers = RememberedAnswers(request_helper, version, answer_store)
+            remembered_answers = RememberedAnswers(
+                request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
+            )
             mods = get_all_mods(
                 request_helper,
                 version,
@@ -281,25 +274,21 @@ class MoodleService:
 
         await _let_a_stop_take_effect()
         logging.debug('Combine API results...')
-        ResultBuilder(moodle_url, version, get_mod_plurals(), moved_addresses.to_current_address).add_files_to_courses(
+        ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
 
         await _let_a_stop_take_effect()
         logging.debug('Checking for changes...')
-        always_skip_files = self.config.get_always_skip_files()
-        links_with_saved_address = use_saved_addresses(courses, database, moved_addresses, always_skip_files)
         use_places_of_saved_posts(courses, database, self.opts.full_sync)
         separate_same_named_events(courses, database)
         database.restore_reappeared_activities(
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
         changes = database.changes_of_new_version(courses)
-        for link, current_address in links_with_saved_address:
-            link.content_fileurl = current_address
         if not self.opts.without_downloading_files:
-            changes = add_files_with_saved_error(changes, courses, database, moodle_url, moved_addresses)
-        changes = add_pending_files(changes, courses, database, self.config, moodle_url, moved_addresses)
+            changes = add_files_with_saved_error(changes, courses, database, moodle_url)
+        changes = add_pending_files(changes, courses, database, self.config, moodle_url)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(
@@ -307,7 +296,8 @@ class MoodleService:
         )
         if view_logging_mods:
             log_activities_without_file(database, {course.id for course in courses}, view_logging_mods)
-        changes = settle_embedded_files(changes, database, moodle_url, always_skip_files, moved_addresses)
+        always_skip_files = self.config.get_always_skip_files()
+        changes = settle_embedded_files(changes, database, moodle_url, always_skip_files)
         # The user can stop skipping them at any time.
         note_files_listed_only_once(
             ((course.id, file) for course in changes for file in find_always_skipped_files(course, always_skip_files)),
@@ -317,51 +307,6 @@ class MoodleService:
             changes = remove_always_skipped_files(changes, always_skip_files)
 
         return _in_the_order_of_moodle(changes, courses)
-
-    async def _follow_a_move(
-        self,
-        core_contents: dict[int, list[dict]],
-        database: StateRecorder,
-        moodle_url: MoodleURL,
-        answer_store: AnswerStore,
-    ) -> MovedAddresses:
-        "Copy the answers of the former addresses of the Moodle to that of today, see former_addresses.py"
-        unknown = MovedAddresses(FormerAddresses(moodle_url, {moodle_url.url_for_links.rstrip('/')}))
-        try:
-            sites = answer_store.load_other_sites()
-            if not sites and not database.has_moodle_files_outside_of(moodle_url.url_for_links):
-                # Most archives. Reading all entries takes a noticeable time.
-                return unknown
-            notes = answer_store.load_note_of_each_site()
-        except sqlite3.Error as err:
-            logging.warning('What is known about former addresses of the Moodle can not be loaded: %s', err)
-            return unknown
-        found = await find_former_addresses(
-            moodle_url,
-            core_contents,
-            database.get_stored_files(),
-            notes,
-            partial(ask_old_address, self.config, self.opts),
-        )
-        moved_addresses = MovedAddresses(found)
-        try:
-            count = answer_store.copy_from_other_sites(
-                [site for site in sites if name_of_address(site) in found.sources_of_answers],
-                [site for site in sites if name_of_address(site) in found.sources_of_newer_answers],
-                found.renamed_ids,
-                moved_addresses.to_current_answer,
-            )
-            # Only after the copy, because the note says that this address was asked.
-            answer_store.save_note_of_site(found.note)
-        except sqlite3.Error as err:
-            logging.warning('The answers of the former address of the Moodle can not be used: %s', err)
-        else:
-            if count:
-                logging.info(
-                    'The old address of your Moodle leads to the new one. What was read there of submissions and'
-                    ' lessons is used again, so your teachers see no new view.'
-                )
-        return moved_addresses
 
     def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"

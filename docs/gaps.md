@@ -81,13 +81,6 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
-  After a move of the Moodle, submissions, lessons and lists of quizzes are read again, which logs one view for each, once, if the old address does not lead to the new one in the first sync there, for example because it is switched off, or if no file of a resource, folder or
-  book in the archive proves that it is the same Moodle. The same holds for an activity that was renamed at any time and is newer than the last such file, and for all of them if a text of another Moodle in the folder belongs to an activity with the same id.
-  Texts and links with the address then arrive once more only if there is no such file, or if the old Moodle still runs at its address or did so before. A picture in a text that keeps the old address is then also reported as deleted, and a link to it
-  arrives. The file on the disk stays. Files of forums that failed before the move then need a full sync.
-  If a copy of a Moodle was given up and its address leads to the original, or the other way round, an answer from there can be used for an activity with the same id, type, course and name that was never read here, or that left no trace in the archive. That needs an original and a copy that
-  never ran at the same time in a sync, and it lasts until the activity changes. If nobody answers at the address of the original, a link that the copy has in the same course with the same id does not arrive. A folder of its own for each Moodle avoids both.
-  A page that a post links and that failed at a Moodle that is not proven to be the same is never asked for again, but each run counts it in a warning, also after a full sync.
   Files that a Moodle with https lists at another host with http are refused in every run, unless the user allows the server by name (`send_token_unencrypted_to`).
   If Moodle lists a file at another host, an error that this host sends with status 200 is saved as the file, until the next run loads the real one.
   `check_downloaded_answer()` looks only at the saved Moodle, because such an error can end the whole run, and another server must not be able to do that.

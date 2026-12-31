@@ -60,10 +60,6 @@ _SECRET_FIELDS_OF_REQUESTS = frozenset({'key'})
 _TEMPORARY_REDIRECTS = (HTTPStatus.FOUND, HTTPStatus.SEE_OTHER, HTTPStatus.TEMPORARY_REDIRECT)
 
 
-def _add_no_login(request: requests.PreparedRequest, *_) -> requests.PreparedRequest:
-    return request
-
-
 def _keep_body(status: int) -> int:
     """
     Both clients go on after 301 and 302 with a GET without the token, and Moodle would take the login for expired.
@@ -115,8 +111,6 @@ class RequestHelper:
         self.url_base = moodle_url.url_base
         # Whether a question without a login may be led from https to http
         self.may_be_unencrypted = moodle_url.use_http
-        # Whether such a question sends the user name and password that the user has in ~/.netrc for a server
-        self.uses_saved_logins = True
         # Of the last question without a login: how many requests it took, and where the last redirect led to
         self.sent_requests = 0
         # The caller of a function can treat this answer like one missing part, see check_that_login_is_valid().
@@ -482,9 +476,6 @@ class RequestHelper:
         session = SslHelper.custom_requests_session(
             self.opts.skip_cert_verify, self.opts.allow_insecure_ssl, self.opts.use_all_ciphers
         )
-        if not self.uses_saved_logins:
-            # requests looks into the file only without these two, the second one is for redirects.
-            session.auth = session.rebuild_auth = _add_no_login
         # requests also counts a redirect that it does not follow.
         session.max_redirects = max(1, most_redirects)
         try:

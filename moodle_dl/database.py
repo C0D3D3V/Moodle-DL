@@ -299,17 +299,6 @@ class StateRecorder:
         conn.close()
         return stored_courses
 
-    def has_moodle_files_outside_of(self, address: str) -> bool:
-        "@param address: Of a Moodle, with a slash at the end"
-        with self._transaction() as cursor:
-            cursor.execute(
-                """SELECT 1 FROM files WHERE content_fileurl LIKE '%pluginfile.php%'
-                AND lower(substr(content_fileurl, 1, length(:address))) != lower(:address)
-                AND deleted = 0 AND modified = 0 AND moved = 0 LIMIT 1;""",
-                {'address': address},
-            )
-            return cursor.fetchone() is not None
-
     def get_deleted_moodle_files_on_disk(self) -> list[Course]:
         """
         Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk. If a current
