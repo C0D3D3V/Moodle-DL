@@ -320,8 +320,13 @@ class ForumMod(MoodleMod):
         selected_attachments = select_files({'attachments': attachments}, 'attachments')
         if not all(file.get('filename') and file.get('fileurl') for file in selected_attachments):
             raise MalformedAnswerError('An attachment in the answer of Moodle has no name or no address.')
+        time_value = text.get('timemodified')
+        if isinstance(time_value, str) and time_value.isdecimal() and len(time_value) < 19:
+            time_value = int(time_value)
+        else:
+            time_value = get_number(text, 'timemodified')
         # Not true for NaN either
-        if not abs(get_number(text, 'timemodified') or 0) <= LARGEST_NUMBER_IN_DATABASE:
+        if not abs(time_value or 0) <= LARGEST_NUMBER_IN_DATABASE:
             raise MalformedAnswerError('A time in the answer of Moodle is no usable number.')
         return [text, *({**file, 'type': 'forum_file'} for file in selected_attachments)]
 
@@ -336,10 +341,9 @@ class ForumMod(MoodleMod):
             logging.warning('The forum %r is left for the next sync: %s', forum.get('name', ''), describe_error(err))
             return
 
-        posts_of_discussions = await self._load_posts(newest_discussions, self.fetch_posts)
         # The next sync finds them again, so a broken one does not have to end this run.
-        posts_of_discussions += await self._load_posts(
-            other_discussions, partial(self._fetch_posts_unless_broken, forum)
+        posts_of_discussions = await self._load_posts(
+            [*newest_discussions, *other_discussions], partial(self._fetch_posts_unless_broken, forum)
         )
         await self._remember_discussions(forum, known, posts_of_discussions, unlisted_ids, server_time)
 

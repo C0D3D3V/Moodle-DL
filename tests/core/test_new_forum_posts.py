@@ -390,6 +390,24 @@ def test_broken_discussion_below_a_pinned_one_does_not_end_the_run(fake_moodle, 
     assert sync_ids(configured) == [3]
 
 
+def test_broken_newest_discussion_is_skipped_without_aborting_the_sync(fake_moodle, configured, caplog):
+    Forum(fake_moodle, 3)
+    read = fake_moodle.ws[READING]
+    message = (
+        'Coding error detected, it must be fixed by a programmer: '
+        r'Exporter class is missing required related data: (mod_forum\local\exporters\post) '
+        r'author => mod_forum\local\entities\author'
+    )
+    fake_moodle.ws[READING] = lambda form: (
+        moodle_error('codingerror', message) if form['discussionid'] == '2' else read(form)
+    )
+
+    first = sync_ids(configured)
+
+    assert first == [1, 3]
+    assert "The discussion 'Task 2' in the forum 'Questions' is skipped" in caplog.text
+
+
 def test_warning_about_a_broken_discussion_names_the_sync_that_tries_it_again(fake_moodle, configured, caplog):
     forum = Forum(fake_moodle, 2)
     forum.pinned = {1}
