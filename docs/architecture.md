@@ -51,6 +51,7 @@ moodle_dl/
     login_guard.py            token, password and autologin key go only to the server that the user knows
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
                               which posts a forum discussion had when it was read
+    open_attempts.py          reads open quiz attempts, only with their option and only if their time is not over
     quiz_list.py              asks for the lists of quizzes, only after a change if Moodle logs an entry for it
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
@@ -343,7 +344,8 @@ goes on in the normal browser.
 - **The site tells which functions it offers** (`functions` of `core_webservice_get_site_info`). `RequestHelper` logs the first call of each function that is
   missing there, so a function that a new Moodle removed is noticed. A type of activity without any function is left out quietly if no course has such an
   activity. Where Moodle replaced a function, `offers()` chooses, like the Moodle app does.
-- **An open quiz attempt is not read**, because the call for it can hand it in ([quizzes.md](moodle-api/quizzes.md)). It arrives when it is finished.
+- **An open quiz attempt is not read by default**, because the call for it can hand it in ([quizzes.md](moodle-api/quizzes.md)). It arrives when it is finished. With
+  `download_open_quiz_attempts`, `open_attempts.py` reads it: `find_reason_against_reading()` holds all checks, and it gets lists that were read right before the call.
 - **The list of quizzes of a course with an exam is asked for only after a change** (`quiz_list.py`), because Moodle logs "access prevented" for each quiz with the
   Safe Exam Browser in it. The same check leaves out the field `hasquestions`, so a course in which every quiz has it can cause no entry. All these courses are asked in
   each sync, in one call. For the others a note keeps the last list, and they are asked again if the quizzes on the course page are others than before, or if Moodle reports a

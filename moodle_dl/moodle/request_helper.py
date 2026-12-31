@@ -244,11 +244,13 @@ class RequestHelper:
         data: dict[str, str] = None,
         timeout: int = CALL_TIMEOUT_SECONDS,
         on_start: Callable[[], None] = lambda: None,
+        max_tries: int = MAX_RETRIES,
     ) -> tuple[dict, int | None]:
         """
         Like async_post(), and also returns when the server answered (Unix seconds of its own clock), None if the
         server does not say it.
-        @param on_start: Is called when the request is sent. Before that, it can wait for other requests.
+        @param on_start: Is called when the request is sent. Before that, it can wait for other requests. If it
+            raises an exception, nothing is sent.
         """
 
         if self.token is None:
@@ -267,7 +269,7 @@ class RequestHelper:
             self.connections.request_slots,
         ):
             on_start()
-            while error_ctr < self.MAX_RETRIES:
+            while error_ctr < max_tries:
                 try:
                     async with session.request(
                         'POST',
@@ -295,7 +297,7 @@ class RequestHelper:
                         raise BadStatusError(req_err.status, url) from None
 
                     error_ctr += 1
-                    if error_ctr < self.MAX_RETRIES:
+                    if error_ctr < max_tries:
                         logging.debug(
                             "The %sth connection error occurred, retrying. %s", error_ctr, describe_error(req_err)
                         )

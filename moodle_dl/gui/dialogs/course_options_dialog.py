@@ -2,11 +2,21 @@ from contextlib import suppress
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from moodle_dl.config import ConfigHelper, exclude_sections, own_name_from
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM, SPACE_SMALL, set_kind
-from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, text_label
+from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, WheelScrollsThePage, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.row_keys import RowKeys
@@ -57,6 +67,8 @@ class CourseOptionsDialog(QDialog):
         self.cb_create_dir.setChecked(True)
         scroll.content.addWidget(self.cb_create_dir)
 
+        self._add_open_attempts(scroll)
+
         section_choice = Section(self.tr('Sections'))
         self.sections_hint = text_label('', 'help')
         section_choice.content.addWidget(self.sections_hint)
@@ -86,8 +98,43 @@ class CourseOptionsDialog(QDialog):
         buttons.addWidget(self.save_btn)
         layout.addLayout(buttons)
 
+    def _add_open_attempts(self, scroll: PageScroll) -> None:
+        self.open_attempts_choice = QComboBox()
+        if self.config.get_download_open_quiz_attempts():
+            as_for_all = self.tr('As for all courses (now: yes)')
+        else:
+            as_for_all = self.tr('As for all courses (now: no)')
+        self.open_attempts_choice.addItem(as_for_all, None)
+        self.open_attempts_choice.addItem(self.tr('Yes, in this course'), True)
+        self.open_attempts_choice.addItem(self.tr('No, not in this course'), False)
+        self.open_attempts_choice.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.open_attempts_choice.installEventFilter(WheelScrollsThePage(self))
+        # The same words as OPEN_ATTEMPTS_WARNING
+        risk = self.tr(
+            'Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.'
+            ' Moodle-DL avoids this, but can not rule it out.'
+        )
+        choice = field(
+            'download_open_quiz_attempts', self.tr('Save open quiz attempts'), self.open_attempts_choice, risk
+        )
+        self.no_quizzes_message = Message()
+        choice.addSpacing(SPACE_SMALL)
+        choice.addWidget(self.no_quizzes_message)
+        scroll.content.addLayout(choice)
+        if self.config.get_download_quizzes():
+            self.no_quizzes_message.clear()
+        else:
+            no_quizzes = self.tr(
+                'Moodle-DL saves no quizzes at the moment. For that, tick Quizzes under What to download.'
+            )
+            self.no_quizzes_message.show_text(no_quizzes, 'info', is_announced=False)
+            # Nothing is read out loud when the window opens.
+            self.open_attempts_choice.setAccessibleDescription(f'{risk} {no_quizzes}')
+
     def _load_options(self) -> None:
         """Load existing per-course options from config."""
+        own_choice = self.config.get_own_choice_of_open_quiz_attempts(self.course_id)
+        self.open_attempts_choice.setCurrentIndex(self.open_attempts_choice.findData(own_choice))
         course_opts = self.config.get_options_of_course(self.course_id)
         self.custom_name_input.setText(self.config.get_own_name_of_course(self.course_id) or '')
         self._loaded_name = self.custom_name_input.text()
@@ -146,7 +193,7 @@ class CourseOptionsDialog(QDialog):
             columns.addWidget(id_label)
             self.sections_list_layout.addWidget(row)
             self._section_checkboxes[section_id] = cb
-        self._section_keys.set_rows([[cb] for cb in self._section_checkboxes.values()], after=self.cb_create_dir)
+        self._section_keys.set_rows([[cb] for cb in self._section_checkboxes.values()], after=self.open_attempts_choice)
 
     def _on_sections_error(self, error_msg: str) -> None:
         self.load_sections_btn.setEnabled(True)
@@ -165,8 +212,14 @@ class CourseOptionsDialog(QDialog):
             changes['excluded_sections'] = exclude_sections(
                 self.config.get_excluded_sections(self.course_id), list(self._section_checkboxes), chosen_ids
             )
+        removed_keys = []
+        open_attempts = self.open_attempts_choice.currentData()
+        if open_attempts is None:
+            removed_keys.append('download_open_quiz_attempts')
+        else:
+            changes['download_open_quiz_attempts'] = open_attempts
         try:
-            self.config.update_options_of_course(self.course_id, changes)
+            self.config.update_options_of_course(self.course_id, changes, removed_keys)
         except OSError as error:
             self.sections_status.show_failed_save(error)
             bring_into_sight(self.sections_status)

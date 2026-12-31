@@ -23,8 +23,9 @@ from moodle_dl.core.login_ways import LoginWay  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
+from moodle_dl.gui.widgets.info import InfoButton  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
-from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
+from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, File  # noqa: E402
 from tests.conftest import changed_files, load_configured, make_opts, write_config  # noqa: E402
 from tests.fake_moodle import TOKEN, section  # noqa: E402
 from tests.fake_web_login import make_answer  # noqa: E402
@@ -202,6 +203,35 @@ def test_submissions_and_lessons_are_labelled_as_logging_a_view(window, qtbot, f
     assert saved['download_submissions'] is True
     assert saved['download_lessons'] is True
     assert saved['download_all_lesson_pages'] is True
+
+
+def test_open_attempts_belong_to_the_quizzes_and_say_their_risk(window, qtbot, fake_moodle, workdir):
+    add_course(fake_moodle)
+    write_config(workdir, fake_moodle, download_course_ids=[303], course_filter_mode='whitelist')
+    main_window = window()
+    main_window.act_config.trigger()
+    page = main_window.config_page
+    qtbot.waitUntil(lambda: 303 in page._course_checkboxes, timeout=WAIT_MS)
+    page.tabs.setCurrentWidget(page.options_tab)
+    quizzes, open_attempts = page.opt_quizzes, page.opt_open_attempts
+    was_enabled, was_ticked = open_attempts.isEnabled(), open_attempts.isChecked()
+
+    quizzes.setChecked(True)
+    open_attempts.setChecked(True)
+    quizzes.setChecked(False)
+    is_grey_with_its_tick = open_attempts.isChecked() and not open_attempts.isEnabled()
+    quizzes.setChecked(True)
+    page.findChild(InfoButton, 'info_download_open_quiz_attempts').click()
+    page.options_scroll.ensureWidgetVisible(open_attempts, 0, 200)
+    shot(main_window, 'courses-open-attempts')
+    qtbot.mouseClick(page.save_btn, Qt.MouseButton.LeftButton)
+
+    assert (was_enabled, was_ticked) == (False, False)
+    assert is_grey_with_its_tick
+    assert open_attempts.accessibleDescription() == OPEN_ATTEMPTS_WARNING
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['download_quizzes'] is True
+    assert saved['download_open_quiz_attempts'] is True
 
 
 def test_activity_whose_download_failed_is_listed_under_missing_files(qtbot, fake_moodle, workdir):

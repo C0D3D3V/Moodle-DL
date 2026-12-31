@@ -35,13 +35,33 @@ def answered_question(site: FakeMoodle, attempt_id: int, *names: str, slot: int 
     }
 
 
-def add_quiz(site: FakeMoodle, *attempts: dict) -> None:
+def add_quiz(site: FakeMoodle, *attempts: dict, **fields) -> None:
     "The quiz has the course module id 602 and is in the course 101."
     site.ws['mod_quiz_get_quizzes_by_courses'] = {
-        'quizzes': [{'id': 2, 'course': 101, 'coursemodule': 602, 'name': 'Quiz', 'intro': ''}]
+        'quizzes': [
+            {
+                'id': 2,
+                'course': 101,
+                'coursemodule': 602,
+                'name': 'Quiz',
+                'intro': '',
+                'timeclose': 0,
+                'timelimit': 0,
+                'hasquestions': 1,
+                **fields,
+            }
+        ]
     }
     site.ws['mod_quiz_get_user_attempts'] = {'attempts': list(attempts), 'warnings': []}
 
 
-def attempt(attempt_id: int, state: str) -> dict:
-    return {'id': attempt_id, 'quiz': 2, 'state': state, 'timemodified': 1_790_000_000, 'timecheckstate': None}
+def attempt(attempt_id: int, state: str, **fields) -> dict:
+    return {
+        'id': attempt_id,
+        'quiz': 2,
+        'state': state,
+        'timestart': 1_789_990_000,
+        'timemodified': 1_790_000_000,
+        'timecheckstate': None,
+        **fields,
+    }

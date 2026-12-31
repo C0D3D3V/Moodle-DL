@@ -102,6 +102,7 @@ After the login you see the page **Courses** with all your courses.
 
 - **Own folder name:** a shorter or clearer name for the folder of the course.
 - **Create a folder for each section:** without the tick, the files of all sections are saved in one folder.
+- **Save open quiz attempts:** yes or no for this course, or the same as for all courses. Read [the risk](#open-quiz-attempts) first.
 - **Sections:** press **Load sections**, then untick the sections you do not want, for example an old archive.
 
 This window has its own **Save**.
@@ -115,6 +116,19 @@ The second tab of the page **Courses** is **What to download**. It applies to al
 The files, folders and text pages that your teachers put into a course are always downloaded. Here you choose what you want in addition. At the beginning nothing is ticked.
 **Descriptions** and **Forums** are a good start. **Linked files** can be large, because videos on other websites belong to it too
 ([more about linked files](linked-files.md)). If the page says that ffmpeg is missing, [install it](ffmpeg.md) for videos in full quality. Do not forget to press **Save**.
+
+### Open quiz attempts
+
+With **Quizzes**, an attempt is saved after it is finished. With **Also open attempts** below it, each scan also saves attempts you have not handed in yet, with the
+questions and your answers so far.
+
+**This has a risk:** if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. An attempt that is handed in stays handed in. Moodle-DL looks at the
+time right before it reads an attempt, but it can not rule this out: a teacher can change the time in the same moment.
+
+Left out are attempts with less than ten minutes left and exams with the Safe Exam Browser. While a course has a quiz that you can not open (not open yet, already closed, or
+with the Safe Exam Browser), all its open attempts are left out.
+
+Do not turn it on for all courses if you need it only for one. Use the [options of the course](#options-of-a-course) that needs it.
 
 ### What "Teachers see a view" means
 
@@ -320,7 +334,7 @@ window, the page names on the left become icons. Hold the mouse over an icon to 
 ## What is not there
 
 - **You can not open files from the program.** Open them in your folder. Every course has a folder of its own.
-- **What to download is the same for all courses.** For a single course you can only leave out sections or the whole course.
+- **What to download is the same for all courses.** For a single course you can only leave out sections or the whole course, and choose whether open quiz attempts are saved.
 - **It does not run by itself.** You start it, or you set up [runs in the background](periodic-runs.md). They use the same settings and the same files.
 - **Courses you are not enrolled in** are not in the list, see [public courses](public-courses.md).
 - **Rare options** are only in the file `config.json`, see [all options](configuration.md).

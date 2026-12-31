@@ -4,7 +4,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from http.cookiejar import LoadError
 from pathlib import Path
 from typing import Any
@@ -280,6 +280,10 @@ class ConfigHelper:
         # return a stored boolean if quizzes should be downloaded
         return self.get_property_or('download_quizzes', False)
 
+    def get_download_open_quiz_attempts(self) -> bool:
+        # Moodle can change such an attempt, so only true may switch it on.
+        return self.get_property_or('download_open_quiz_attempts', False) is True
+
     def get_download_lessons(self) -> bool:
         # return a stored boolean if lessons should be downloaded
         return self.get_property_or('download_lessons', False)
@@ -426,6 +430,16 @@ class ConfigHelper:
         except ValueError:
             raise ValueError('Not yet configured!') from None
 
+    def get_own_choice_of_open_quiz_attempts(self, course_id: int) -> bool | None:
+        # return what the user chose for this course, None if it follows the choice for all courses
+        options = self.get_options_of_course(course_id)
+        return options['download_open_quiz_attempts'] is True if 'download_open_quiz_attempts' in options else None
+
+    def should_download_open_quiz_attempts_of(self, course_id: int) -> bool:
+        own_choice = self.get_own_choice_of_open_quiz_attempts(course_id)
+        is_wanted = self.get_download_open_quiz_attempts() if own_choice is None else own_choice
+        return self.get_download_quizzes() is True and is_wanted
+
     def get_options_of_courses(self) -> dict:
         # return a stored dictionary of options for courses
         options_of_courses = self.get_property_or('options_of_courses', {})
@@ -439,11 +453,13 @@ class ConfigHelper:
         options = self.get_options_of_courses().get(str(course_id))
         return dict(options) if isinstance(options, dict) else {}
 
-    def update_options_of_course(self, course_id: int, changes: dict):
-        # keeps the options of the course that are not in changes, and the options of all other courses
+    def update_options_of_course(self, course_id: int, changes: dict, removed_keys: Collection[str] = ()):
+        # keeps the options of the course that are in neither of them, and the options of all other courses
         with self._lock:
             all_options = self.get_options_of_courses()
             options = {**self.get_options_of_course(course_id), **changes}
+            for key in removed_keys:
+                options.pop(key, None)
             self._save(
                 {**self._whole_config, 'options_of_courses': {**all_options, str(course_id): options}},
                 self.get_property_or('options_of_courses'),

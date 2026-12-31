@@ -20,7 +20,7 @@ from moodle_dl.core.courses import (
 from moodle_dl.core.errors import LoginNeededError, RequestRejectedError
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
-from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
+from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
 from moodle_dl.utils import Log
 
 _FAILURES_OF_A_REQUEST = (LoginNeededError, RequestRejectedError, ValueError, RuntimeError, ConnectionError)
@@ -251,6 +251,7 @@ class ConfigWizard:
             + ' - A different name for the course\n'
             + ' - If a directory structure should be created for the course'
             + ' [create_directory_structure (cfs)]\n'
+            + ' - Whether open quiz attempts should be downloaded\n'
             + ' - Which of the sections should be downloaded (default all).'
         )
         print('')
@@ -294,7 +295,8 @@ class ConfigWizard:
 
     def _change_settings_of(self, course: Course):
         """
-        Asks for the name of the course, whether it gets a directory structure, and for its sections.
+        Asks for the name of the course, whether it gets a directory structure, for its open quiz attempts, and for its
+        sections.
         """
         saved_options = self.config.get_options_of_course(course.id)
         defaults = default_options_of_course(course.fullname)
@@ -309,11 +311,34 @@ class ConfigWizard:
                 Log.blue_str('Should a directory structure be created for this course?'),
                 default_is_yes=old_options['create_directory_structure'],
             ),
-            'excluded_sections': self._ask_for_excluded_sections_of(course, old_options['excluded_sections']),
         }
+        old_open_attempts = self.config.get_own_choice_of_open_quiz_attempts(course.id)
+        open_attempts = self._ask_for_open_attempts_of(old_open_attempts)
+        answers['excluded_sections'] = self._ask_for_excluded_sections_of(course, old_options['excluded_sections'])
         changes = {key: answer for key, answer in answers.items() if answer != old_options[key]}
-        if changes:
-            self.config.update_options_of_course(course.id, changes if saved_options else {**defaults, **changes})
+        removed_keys = []
+        if open_attempts != old_open_attempts:
+            if open_attempts is None:
+                removed_keys.append('download_open_quiz_attempts')
+            else:
+                changes['download_open_quiz_attempts'] = open_attempts
+        if changes or removed_keys:
+            self.config.update_options_of_course(
+                course.id, changes if saved_options else {**defaults, **changes}, removed_keys
+            )
+
+    def _ask_for_open_attempts_of(self, old_choice: bool | None) -> bool | None:
+        "@return: None if the course follows the choice for all courses"
+        now = 'yes' if self.config.get_download_open_quiz_attempts() else 'no'
+        choices = [None, True, False]
+        print('')
+        Log.warning(OPEN_ATTEMPTS_WARNING)
+        Log.blue('Do you want to download open quiz attempts of this course?')
+        selected = Cutie.select(
+            options=[f'As for all courses (now: {now})', 'Yes, in this course', 'No, not in this course'],
+            selected_index=choices.index(old_choice),
+        )
+        return choices[selected]
 
     def _ask_for_name_of(self, course: Course, own_name: str | None) -> str | None:
         "@return: The new own name, None for the name in Moodle"
@@ -438,10 +463,7 @@ class ConfigWizard:
         download_quizzes = self.config.get_download_quizzes()
 
         self.section_seperator()
-        Log.info(
-            'Quizzes are tests that a student must complete in a course and are graded on.'
-            + ' Only attempts that are finished will be downloaded.'
-        )
+        Log.info('Quizzes are tests that a student must complete in a course and are graded on.')
         print('')
 
         download_quizzes = Cutie.prompt_yes_or_no(
@@ -449,6 +471,28 @@ class ConfigWizard:
         )
 
         self.config.set_property('download_quizzes', download_quizzes)
+        if download_quizzes:
+            self._select_should_download_open_quiz_attempts()
+
+    def _select_should_download_open_quiz_attempts(self):
+        """
+        Asks the user if quiz attempts should be downloaded that are still open
+        """
+        print('')
+        Log.info(
+            'By default, an attempt is downloaded after it is finished. You can also save attempts that are still open,'
+            + ' with the questions and your answers so far. They are then read every time Moodle-DL runs.'
+        )
+        Log.warning(OPEN_ATTEMPTS_WARNING)
+        print('')
+
+        self.config.set_property(
+            'download_open_quiz_attempts',
+            Cutie.prompt_yes_or_no(
+                Log.blue_str('Do you want to download attempts that are still open?'),
+                default_is_yes=self.config.get_download_open_quiz_attempts(),
+            ),
+        )
 
     def _select_should_download_lessons(self):
         """

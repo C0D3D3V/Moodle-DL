@@ -18,6 +18,12 @@ VIEW_LOGGING_MODS = {
 # The label of every option whose downloads log a view.
 VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
 
+# The hint beside the option for open quiz attempts, the same in all front ends
+OPEN_ATTEMPTS_WARNING = (
+    'Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.'
+    ' Moodle-DL avoids this, but can not rule it out.'
+)
+
 # Section ids that are not from Moodle. An entry with SECTION_ID_WITH_INSTANCE_ID can also be from Moodle, see
 # File.has_instance_id.
 SECTION_ID_WITH_INSTANCE_ID = -1
@@ -121,6 +127,8 @@ class File:
         self.oldest_omitted_part = None
         # Whether another time with the same text is no change
         self.ignores_time = False
+        # Under these names, the archive can hold an earlier version of the file
+        self.former_filenames = ()
         # An embedded file belongs to a text that is saved only if the user wants descriptions
         self.has_optional_text = False
         # Moodle did not list the file, so it can be gone. Then this is no failure.

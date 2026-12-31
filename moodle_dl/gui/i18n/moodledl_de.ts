@@ -346,6 +346,10 @@
         <translation>Tests</translation>
     </message>
     <message>
+        <source>Also open attempts</source>
+        <translation>Auch offene Versuche</translation>
+    </message>
+    <message>
         <source>Databases</source>
         <translation>Datenbanken</translation>
     </message>
@@ -400,6 +404,14 @@
     <message>
         <source>Activities</source>
         <translation>Aktivitäten</translation>
+    </message>
+    <message>
+        <source>Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. Moodle-DL avoids this, but can not rule it out.</source>
+        <translation>Risiko: Ist die Zeit eines Versuchs um, kann Moodle ihn abgeben, weil Moodle-DL ihn liest. Moodle-DL vermeidet das, kann es aber nicht ausschließen.</translation>
+    </message>
+    <message>
+        <source>Each scan then also saves the questions and your answers so far. Moodle-DL leaves out attempts with less than ten minutes left. But a teacher can change the time just before a scan. An attempt that is handed in stays handed in, and depending on the quiz, Moodle can also mark it as never handed in.</source>
+        <translation>Jeder Scan speichert dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind. Lehrende können die Zeit aber kurz vor einem Scan ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
     </message>
     <message>
         <source>Teachers see a view, and the activity may count as completed</source>
@@ -563,6 +575,34 @@
     <message>
         <source>Save</source>
         <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>As for all courses (now: yes)</source>
+        <translation>Wie bei allen Kursen (jetzt: ja)</translation>
+    </message>
+    <message>
+        <source>As for all courses (now: no)</source>
+        <translation>Wie bei allen Kursen (jetzt: nein)</translation>
+    </message>
+    <message>
+        <source>Yes, in this course</source>
+        <translation>Ja, in diesem Kurs</translation>
+    </message>
+    <message>
+        <source>No, not in this course</source>
+        <translation>Nein, nicht in diesem Kurs</translation>
+    </message>
+    <message>
+        <source>Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. Moodle-DL avoids this, but can not rule it out.</source>
+        <translation>Risiko: Ist die Zeit eines Versuchs um, kann Moodle ihn abgeben, weil Moodle-DL ihn liest. Moodle-DL vermeidet das, kann es aber nicht ausschließen.</translation>
+    </message>
+    <message>
+        <source>Save open quiz attempts</source>
+        <translation>Offene Testversuche speichern</translation>
+    </message>
+    <message>
+        <source>Moodle-DL saves no quizzes at the moment. For that, tick Quizzes under What to download.</source>
+        <translation>Moodle-DL speichert gerade keine Tests. Kreuze dafür unter Welche Inhalte Tests an.</translation>
     </message>
     <message>
         <source>Left out now: {}. Load the sections to change that.</source>

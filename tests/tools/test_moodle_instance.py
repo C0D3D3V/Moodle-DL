@@ -467,6 +467,7 @@ def test_every_content_option_of_moodle_dl_is_known():
         'download_linked_files',
         'download_also_with_cookie',
         'download_all_lesson_pages',
+        'download_open_quiz_attempts',
     }
 
     assert options - not_a_content_kind == set(moodle_instance.CONTENT_OPTIONS)

@@ -59,17 +59,27 @@ class _FilesAtSamePath:
         positions_of_paths: dict[tuple, list[int]] = {}
         # Only these can have a stored name that is another one, see files_have_same_path
         positions_of_cut_names: dict[str, list[int]] = {}
+        positions_of_former_paths: dict[tuple, int] = {}
+        stored_paths = {
+            (str(file.module_id), str(file.content_filepath), str(file.content_filename)) for file in stored_files
+        }
         for position, file in enumerate(current_files):
             # str(), because Moodle can send values of any type
             path = (str(file.module_id), str(file.content_filepath), str(file.content_filename))
             positions_of_paths.setdefault(path, []).append(position)
             if any(PT.ELLIPSIS in name for name in path):
                 positions_of_cut_names.setdefault(path[0], []).append(position)
+            if path not in stored_paths:
+                for name in file.former_filenames:
+                    # An entry has only one successor.
+                    positions_of_former_paths.setdefault((*path[:2], name), position)
 
         result = {}
         for stored_file in stored_files:
             path = (str(stored_file.module_id), str(stored_file.content_filepath), str(stored_file.content_filename))
             positions = {*positions_of_paths.get(path, []), *positions_of_cut_names.get(path[0], [])}
+            if path not in positions_of_paths and path in positions_of_former_paths:
+                positions.add(positions_of_former_paths[path])
             result[id(stored_file)] = [
                 current_files[position]
                 for position in sorted(positions)
@@ -295,7 +305,10 @@ def files_have_same_path(current_file: File, stored_file: File) -> bool:
         current_file.activity_key == stored_file.activity_key
         and current_file.section_name == stored_file.section_name
         and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
-        and _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+        and (
+            _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+            or stored_file.content_filename in current_file.former_filenames
+        )
         and files_have_same_type(current_file, stored_file)
         and (current_file.content_type != 'description' or current_file.module_name == stored_file.module_name)
     ):
