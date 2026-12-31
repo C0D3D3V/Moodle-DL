@@ -29,7 +29,7 @@ For every agent that changes code in a run of the `orchestrate` skill. The brief
 ## Work
 
 - The ticket is a guide: if something serves the project goal and the plan, it may grow, also by a refactoring that makes the touched code
-  clearer. Record the deviation in the ticket log. Everything unrelated is only a proposal in your report.
+  clearer. Record the deviation in the ticket log. Everything unrelated is only a proposal in your report; say which ticket it fits.
 - Groups: if the brief names several tickets, each gets commits of its own with its number, and its own Decision, log and acceptance boxes in its
   ticket file. If one gets stuck, report it and go on with the others.
 - Every step reads your whole context again. Bundle commands, run slow independent ones at the same time, read parts of files, and send long output
