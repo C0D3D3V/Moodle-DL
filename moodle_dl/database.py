@@ -77,11 +77,115 @@ class StateRecorder:
         self.db_file = PT.make_path(config.get_misc_files_path(), 'moodle_state.db')
 
         try:
-            conn = sqlite3.connect(self.db_file)
+            with transaction(self.db_file) as cursor:
+                # Python begins a transaction only before a change of rows, so each statement would wait for the disk.
+                cursor.execute('BEGIN;')
+                self._create_or_update_tables(cursor)
+        except Error as error:
+            raise RuntimeError(f'Could not create database! Error: {error}') from error
 
-            c = conn.cursor()
+    @staticmethod
+    def _create_or_update_tables(c: sqlite3.Cursor) -> None:
+        "Never commit in between: the program can end at any moment, and half of an update can not be repeated."
+        sql_create_index_table = """ CREATE TABLE IF NOT EXISTS files (
+        course_id integer NOT NULL,
+        course_fullname integer NOT NULL,
+        module_id integer NOT NULL,
+        section_name text NOT NULL,
+        module_name text NOT NULL,
+        content_filepath text NOT NULL,
+        content_filename text NOT NULL,
+        content_fileurl text NOT NULL,
+        content_filesize integer NOT NULL,
+        content_timemodified integer NOT NULL,
+        module_modname text NOT NULL,
+        content_type text NOT NULL,
+        content_isexternalfile text NOT NULL,
+        saved_to text NOT NULL,
+        time_stamp integer NOT NULL,
+        modified integer DEFAULT 0 NOT NULL,
+        deleted integer DEFAULT 0 NOT NULL,
+        notified integer DEFAULT 0 NOT NULL
+        );
+        """
 
-            sql_create_index_table = """ CREATE TABLE IF NOT EXISTS files (
+        # Create two indices for a faster search.
+        sql_create_index = """
+        CREATE INDEX IF NOT EXISTS idx_module_id
+        ON files (module_id);
+        """
+
+        sql_create_index2 = """
+        CREATE INDEX IF NOT EXISTS idx_course_id
+        ON files (course_id);
+        """
+
+        # Relative addresses in saved documents lead to the old path until LocalLinks has updated them.
+        sql_create_outdated_links_table = """
+        CREATE TABLE IF NOT EXISTS moves_with_outdated_links (
+        move_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        old_path text NOT NULL,
+        new_path text NOT NULL
+        );
+        """
+
+        # A document can be updated before a move is forgotten, when a run is interrupted or another one fails.
+        sql_create_updated_documents_table = """
+        CREATE TABLE IF NOT EXISTS documents_with_updated_links (
+        saved_to text PRIMARY KEY,
+        move_id integer NOT NULL
+        );
+        """
+
+        c.execute(sql_create_index_table)
+        c.execute(sql_create_index)
+        c.execute(sql_create_index2)
+        c.execute(sql_create_outdated_links_table)
+        c.execute(sql_create_updated_documents_table)
+
+        current_version = c.execute('pragma user_version').fetchone()[0]
+
+        # Update Table
+        if current_version == 0:
+            # Add Hash Column
+            sql_create_hash_column = """ALTER TABLE files
+            ADD COLUMN hash text NULL;
+            """
+            c.execute(sql_create_hash_column)
+            c.execute("PRAGMA user_version = 1;")
+            current_version = 1
+
+        if current_version == 1:
+            # Add moved Column
+            sql_create_moved_column = """ALTER TABLE files
+            ADD COLUMN moved integer DEFAULT 0 NOT NULL;
+            """
+            c.execute(sql_create_moved_column)
+
+            c.execute('PRAGMA user_version = 2;')
+            current_version = 2
+
+        if current_version == 2:
+            # Modified gets a new meaning
+            sql_remove_modified_entries = """UPDATE files
+                SET modified = 0
+                WHERE modified = 1;
+            """
+            c.execute(sql_remove_modified_entries)
+
+            c.execute('PRAGMA user_version = 3;')
+            current_version = 3
+
+        if current_version == 3:
+            # Add file_id Column
+            sql_create_new_files_table_1 = """
+            ALTER TABLE files
+            RENAME TO old_files;
+            """
+
+            sql_create_new_files_table_2 = """
+            CREATE TABLE IF NOT EXISTS files (
+            file_id INTEGER PRIMARY KEY AUTOINCREMENT,
             course_id integer NOT NULL,
             course_fullname integer NOT NULL,
             module_id integer NOT NULL,
@@ -96,161 +200,48 @@ class StateRecorder:
             content_type text NOT NULL,
             content_isexternalfile text NOT NULL,
             saved_to text NOT NULL,
+            hash text NULL,
             time_stamp integer NOT NULL,
+            old_file_id integer NULL,
             modified integer DEFAULT 0 NOT NULL,
+            moved integer DEFAULT 0 NOT NULL,
             deleted integer DEFAULT 0 NOT NULL,
             notified integer DEFAULT 0 NOT NULL
-            );
+            );"""
+
+            sql_create_new_files_table_3 = """
+            INSERT INTO files
+            (course_id, course_fullname, module_id, section_name,
+             module_name, content_filepath, content_filename,
+             content_fileurl, content_filesize, content_timemodified,
+             module_modname, content_type, content_isexternalfile,
+             saved_to, time_stamp, modified, deleted, notified, hash,
+             moved)
+            SELECT * FROM old_files
             """
 
-            # Create two indices for a faster search.
-            sql_create_index = """
-            CREATE INDEX IF NOT EXISTS idx_module_id
-            ON files (module_id);
+            sql_create_new_files_table_4 = """
+            DROP TABLE old_files;
             """
+            c.execute(sql_create_new_files_table_1)
+            c.execute(sql_create_new_files_table_2)
+            c.execute(sql_create_new_files_table_3)
+            c.execute(sql_create_new_files_table_4)
 
-            sql_create_index2 = """
-            CREATE INDEX IF NOT EXISTS idx_course_id
-            ON files (course_id);
+            c.execute('PRAGMA user_version = 4;')
+            current_version = 4
+
+        if current_version == 4:
+            # Add section_id Column
+            sql_create_section_id_column = """ALTER TABLE files
+            ADD COLUMN section_id integer DEFAULT 0 NOT NULL;
             """
+            c.execute(sql_create_section_id_column)
 
-            # Relative addresses in saved documents lead to the old path until LocalLinks has updated them.
-            sql_create_outdated_links_table = """
-            CREATE TABLE IF NOT EXISTS moves_with_outdated_links (
-            move_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            old_path text NOT NULL,
-            new_path text NOT NULL
-            );
-            """
+            c.execute('PRAGMA user_version = 5;')
+            current_version = 5
 
-            # A document can be updated before a move is forgotten, when a run is interrupted or another one fails.
-            sql_create_updated_documents_table = """
-            CREATE TABLE IF NOT EXISTS documents_with_updated_links (
-            saved_to text PRIMARY KEY,
-            move_id integer NOT NULL
-            );
-            """
-
-            c.execute(sql_create_index_table)
-            c.execute(sql_create_index)
-            c.execute(sql_create_index2)
-            c.execute(sql_create_outdated_links_table)
-            c.execute(sql_create_updated_documents_table)
-
-            conn.commit()
-
-            current_version = c.execute('pragma user_version').fetchone()[0]
-
-            # Update Table
-            if current_version == 0:
-                # Add Hash Column
-                sql_create_hash_column = """ALTER TABLE files
-                ADD COLUMN hash text NULL;
-                """
-                c.execute(sql_create_hash_column)
-                c.execute("PRAGMA user_version = 1;")
-                current_version = 1
-                conn.commit()
-
-            if current_version == 1:
-                # Add moved Column
-                sql_create_moved_column = """ALTER TABLE files
-                ADD COLUMN moved integer DEFAULT 0 NOT NULL;
-                """
-                c.execute(sql_create_moved_column)
-
-                c.execute('PRAGMA user_version = 2;')
-                current_version = 2
-                conn.commit()
-
-            if current_version == 2:
-                # Modified gets a new meaning
-                sql_remove_modified_entries = """UPDATE files
-                    SET modified = 0
-                    WHERE modified = 1;
-                """
-                c.execute(sql_remove_modified_entries)
-
-                c.execute('PRAGMA user_version = 3;')
-                current_version = 3
-
-                conn.commit()
-
-            if current_version == 3:
-                # Add file_id Column
-                sql_create_new_files_table_1 = """
-                ALTER TABLE files
-                RENAME TO old_files;
-                """
-
-                sql_create_new_files_table_2 = """
-                CREATE TABLE IF NOT EXISTS files (
-                file_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                course_id integer NOT NULL,
-                course_fullname integer NOT NULL,
-                module_id integer NOT NULL,
-                section_name text NOT NULL,
-                module_name text NOT NULL,
-                content_filepath text NOT NULL,
-                content_filename text NOT NULL,
-                content_fileurl text NOT NULL,
-                content_filesize integer NOT NULL,
-                content_timemodified integer NOT NULL,
-                module_modname text NOT NULL,
-                content_type text NOT NULL,
-                content_isexternalfile text NOT NULL,
-                saved_to text NOT NULL,
-                hash text NULL,
-                time_stamp integer NOT NULL,
-                old_file_id integer NULL,
-                modified integer DEFAULT 0 NOT NULL,
-                moved integer DEFAULT 0 NOT NULL,
-                deleted integer DEFAULT 0 NOT NULL,
-                notified integer DEFAULT 0 NOT NULL
-                );"""
-
-                sql_create_new_files_table_3 = """
-                INSERT INTO files
-                (course_id, course_fullname, module_id, section_name,
-                 module_name, content_filepath, content_filename,
-                 content_fileurl, content_filesize, content_timemodified,
-                 module_modname, content_type, content_isexternalfile,
-                 saved_to, time_stamp, modified, deleted, notified, hash,
-                 moved)
-                SELECT * FROM old_files
-                """
-
-                sql_create_new_files_table_4 = """
-                DROP TABLE old_files;
-                """
-                c.execute(sql_create_new_files_table_1)
-                c.execute(sql_create_new_files_table_2)
-                c.execute(sql_create_new_files_table_3)
-                c.execute(sql_create_new_files_table_4)
-
-                c.execute('PRAGMA user_version = 4;')
-                current_version = 4
-
-                conn.commit()
-
-            if current_version == 4:
-                # Add section_id Column
-                sql_create_section_id_column = """ALTER TABLE files
-                ADD COLUMN section_id integer DEFAULT 0 NOT NULL;
-                """
-                c.execute(sql_create_section_id_column)
-
-                c.execute('PRAGMA user_version = 5;')
-                current_version = 5
-                conn.commit()
-
-            conn.commit()
-            logging.debug('Database Version: %s', str(current_version))
-
-            conn.close()
-
-        except Error as error:
-            raise RuntimeError(f'Could not create database! Error: {error}') from error
+        logging.debug('Database Version: %s', str(current_version))
 
     def get_stored_files(self, naming: FileNaming | None = None) -> list[Course]:
         "@param naming: For the names of the courses, None for that of the config"
