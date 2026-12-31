@@ -88,24 +88,29 @@ def check_token(session: Session, site: MoodleURL, token: str, private_token: st
 
 
 def is_of_another_account(session: Session, login: CheckedLogin) -> bool:
+    "False if nobody knows it, see _is_of_the_same_account()."
+    return _is_of_the_same_account(session, login) is False
+
+
+def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | None:
     """
-    False if the config does not know whose the login before was. Asks the saved address, without a login, if only the
-    address is another one: the Moodle can have moved.
+    Asks the saved address, without a login, if only the address is another one: the Moodle can have moved.
+    @return: None if nobody knows it: a log out removes the user, and a Moodle can be unable to confirm the account.
     """
     saved_user_id = session.config.get_property_or('userid')
+    has_same_token = session.config.get_property_or('token') == login.token
     try:
         saved_site = session.config.get_moodle_URL()
     except ValueError:
-        return False
+        return None
     if saved_user_id is None:
-        return False
+        return True if has_same_token else None
     if is_same_account(saved_site, saved_user_id, login.site, login.user_id):
-        return False
+        return True if has_same_token or login.is_account_confirmed else None
     if str(saved_user_id) != str(login.user_id) or not login.is_account_confirmed:
-        return True
+        return False
     # Another Moodle can have a user with the same id. But it does not know the random token of this one.
-    has_same_token = session.config.get_property_or('token') == login.token
-    return not has_same_token and not _leads_to(session, saved_site, login.site)
+    return has_same_token or _leads_to(session, saved_site, login.site)
 
 
 def _leads_to(session: Session, saved_site: MoodleURL, new_site: MoodleURL) -> bool:
@@ -121,16 +126,39 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
     """
     If the account is another one than before, its cookies are removed first, so that no file is loaded with it. Without
     a private token the saved one stays only if it belongs to the same token: Moodle does not send it again to a browser
-    that is logged in.
+    that is logged in. Servers without encryption that somebody else has allowed get no token of this account.
     @raise OldCookiesError: Nothing is saved.
     """
     moodles_to_leave = _find_moodles_of_another_account(session, login)
+    has_foreign_permissions = _has_permissions_of_somebody_else(session, login)
     try:
         _remove_cookies(session, moodles_to_leave)
     except OSError as error:
         raise OldCookiesError(login, error) from None
-    session.config.save_login(login.site, login.token, login.private_token, login.user_id, login.version_of_the_moodle)
+    with session.config.in_one_write():
+        session.config.save_login(
+            login.site, login.token, login.private_token, login.user_id, login.version_of_the_moodle
+        )
+        if has_foreign_permissions:
+            session.config.withdraw_servers_allowed_without_encryption()
+    if has_foreign_permissions:
+        session.opts.send_token_unencrypted_to = []
+        logging.warning(
+            'No server without encryption is allowed any more to get the key to your account, because another account'
+            ' can have allowed it.'
+        )
     _remove_late_cookies(session, moodles_to_leave)
+
+
+def _has_permissions_of_somebody_else(session: Session, login: CheckedLogin) -> bool:
+    "Also if nobody knows whose they are. Before the first login, they are of the user who logs in now."
+    has_permissions = (
+        session.config.get_property_or('send_token_unencrypted_to') or session.opts.send_token_unencrypted_to
+    )
+    was_somebody_logged_in = any(
+        session.config.get_property_or(name) is not None for name in ('moodle_domain', 'token', 'userid')
+    )
+    return bool(has_permissions) and was_somebody_logged_in and _is_of_the_same_account(session, login) is not True
 
 
 def _find_moodles_of_another_account(session: Session, login: CheckedLogin) -> tuple[MoodleURL, ...]:

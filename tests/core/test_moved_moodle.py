@@ -43,6 +43,7 @@ def test_the_same_user_at_the_new_address_is_no_other_account(names, moved_sessi
     row = 'learn.uni.example\tFALSE\t/\tFALSE\t0\tMoodleSession\tx\n'
     cookies.write_text('# Netscape HTTP Cookie File\n' + row, encoding='utf-8')
 
+    session.config.set_property('send_token_unencrypted_to', ['files.uni.example'])
     login = check_token(session, parse(moved.base_url), token)
     names.received.clear()
 
@@ -51,6 +52,7 @@ def test_the_same_user_at_the_new_address_is_no_other_account(names, moved_sessi
     assert not any(token in text for _, text in names.received)
     assert (names.received == []) is (token == TOKEN)
     save_checked_login(session, login)
+    assert session.config.get_servers_allowed_without_encryption() == ['files.uni.example']
     # Nobody can prove whose cookies they are, and new ones cost nothing.
     assert ('MoodleSession' in cookies.read_text(encoding='utf-8')) is (token == TOKEN)
     assert run_sync(session, RunControl(), []) == []

@@ -18,6 +18,7 @@ from moodle_dl.language import (
     find_supported_language,
     language_of_environment,
 )
+from moodle_dl.moodle.login_guard import NoServerError, read_unencrypted_server
 from moodle_dl.private_file import create_private_file, replace_private_file
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
@@ -487,6 +488,37 @@ class ConfigHelper:
         # return a list of black listed domains that should not be downloaded
         return self.get_property_or('download_domains_blacklist', [])
 
+    def get_servers_allowed_without_encryption(self) -> list[str]:
+        # return the servers that get the token without encryption, none if one of them is unreadable
+        servers, is_damaged = self._read_unencrypted_servers()
+        if not is_damaged:
+            return servers
+        self._report_once(
+            'send_token_unencrypted_to in config.json must be a list of servers, for example ["files.uni.example"].'
+            ' It is ignored.'
+        )
+        return []
+
+    def is_list_of_unencrypted_servers_damaged(self) -> bool:
+        return self._read_unencrypted_servers()[1]
+
+    def get_servers_of_a_damaged_list(self) -> list[str]:
+        "Not allowed now, but again after allow_servers_without_encryption()"
+        servers, is_damaged = self._read_unencrypted_servers()
+        return servers if is_damaged else []
+
+    def _read_unencrypted_servers(self) -> tuple[list[str], bool]:
+        "@return: The readable entries, and whether anything else is there"
+        saved = self.get_property_or('send_token_unencrypted_to', [])
+        is_damaged = not isinstance(saved, list)
+        servers = []
+        for entry in [saved] if is_damaged else saved:
+            try:
+                servers.append(read_unencrypted_server(entry if isinstance(entry, str) else ''))
+            except NoServerError:
+                is_damaged = True
+        return list(dict.fromkeys(servers)), is_damaged
+
     def load_cookies_text(self) -> str | None:
         "Return the readable part of the cookie file, if there is one. Censors its values in all logs."
         cookies_path = PT.get_cookies_path(self.get_misc_files_path())
@@ -720,6 +752,9 @@ class ConfigHelper:
             download_path=self.get_download_path(),
             global_opts=opts,
             max_file_size=self.get_max_file_size(),
+            servers_allowed_without_encryption=frozenset(
+                [*self.get_servers_allowed_without_encryption(), *opts.send_token_unencrypted_to]
+            ),
         )
 
     def get_restricted_filenames(self) -> dict:
@@ -742,6 +777,22 @@ class ConfigHelper:
         return self.get_property_or('misc_files_path', self.opts.path)
 
     # ---------------------------- SETTERS ------------------------------------
+
+    def set_servers_allowed_without_encryption(self, servers: list[str]):
+        "@raise NoServerError: Nothing is saved."
+        read_servers = list(dict.fromkeys(map(read_unencrypted_server, servers)))
+        saved_servers, is_damaged = self._read_unencrypted_servers()
+        # Without a change, the file keeps what somebody wrote by hand.
+        if is_damaged or read_servers != saved_servers:
+            self.set_property('send_token_unencrypted_to', read_servers)
+
+    def allow_servers_without_encryption(self, servers: list[str]):
+        "In addition to the readable ones of the saved list. @raise NoServerError: Nothing is saved."
+        with self._lock:
+            self.set_servers_allowed_without_encryption([*self._read_unencrypted_servers()[0], *servers])
+
+    def withdraw_servers_allowed_without_encryption(self):
+        self.remove_property('send_token_unencrypted_to')
 
     def save_login(
         self, moodle_url: MoodleURL, moodle_token: str, moodle_privatetoken: str | None, userid: int, version: int

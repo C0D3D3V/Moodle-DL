@@ -37,6 +37,7 @@ class DownloadService:
         # Seconds of time.monotonic()
         self._last_counted_failure = 0.0
         self._refusal_of_all_files: MoodleErrorAnswer | None = None
+        self._unencrypted_servers_with_token: set[str] = set()
         self._connections = HttpConnections(opts.max_parallel_downloads, opts)
         self.all_tasks = self.gen_all_tasks()
 
@@ -102,10 +103,21 @@ class DownloadService:
                 self.database.start_logged_view(task.file, task.course.id, task.course.fullname)
             elif event == DlEvent.PARTLY_FINISHED:
                 self.database.finish_logged_view(task.file)
+            elif event == DlEvent.SENDS_TOKEN_UNENCRYPTED:
+                self._warn_once_about(extra_args['server'])
             elif event == DlEvent.TOTAL_SIZE:
                 self.status.bytes_to_download += extra_args['content_length']
             elif event == DlEvent.TOTAL_SIZE_UPDATE:
                 self.status.bytes_to_download += extra_args['content_length_diff']
+
+    def _warn_once_about(self, unencrypted_server: str) -> None:
+        if unencrypted_server not in self._unencrypted_servers_with_token:
+            self._unencrypted_servers_with_token.add(unencrypted_server)
+            logging.warning(
+                'The key to your account is sent to %s without encryption, because send_token_unencrypted_to allows'
+                ' it.',
+                unencrypted_server,
+            )
 
     def _is_moodle_overloaded(self) -> bool:
         return self._counts_overloads and self._failures_in_a_row >= self.MAX_FAILURES_IN_A_ROW

@@ -1,12 +1,15 @@
 import math
+import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import save_places
+from moodle_dl.core.unencrypted_servers import LOOKS_LIKE_A_TOKEN, NoServerError
+from moodle_dl.error_text import UNREADABLE_ADDRESS, shorten_addresses
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.unsaved_changes import describe_loss, values_of_controls
@@ -28,6 +31,7 @@ from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
+from moodle_dl.gui.widgets.unencrypted_message import name_servers
 from moodle_dl.gui.widgets.updates_section import UpdatesSection
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
@@ -39,6 +43,23 @@ from moodle_dl.run_options import (
     use_changed_run_options,
 )
 from moodle_dl.utils import PathTools
+
+_SCHEME = r'\A([a-z][a-z0-9+.\-]*://)?'
+_BEFORE_THE_LAST_AT = re.compile(rf'{_SCHEME}.*@', re.IGNORECASE)
+
+
+def _without_secrets(line: str) -> str:
+    """
+    For a message, which is also read out loud. Before an @ can stand a password, and a line can be a token.
+    @return: Empty if nobody can tell which part is the server
+    """
+    shown = shorten_addresses(_BEFORE_THE_LAST_AT.sub(r'\1', line))
+    if UNREADABLE_ADDRESS in shown:
+        return ''
+    if '@' in line:
+        # Only now, because shorten_addresses() takes away what stands before an @.
+        shown = re.sub(_SCHEME, r'\1...@', shown, flags=re.IGNORECASE)
+    return LOOKS_LIKE_A_TOKEN.sub('...', shown)
 
 
 class SettingsPage(QWidget):
@@ -271,9 +292,31 @@ class SettingsPage(QWidget):
             ('skip_cert_verify', self.cb_skip_cert, self.tr('Dangerous: others in your network could read your data.')),
             ('verbose', self.cb_verbose, self.tr('Helps to find the cause of a problem.')),
         ):
+            if checkbox is self.cb_verbose:
+                section.content.addLayout(self._build_unencrypted_servers())
             checkbox.setObjectName(config_key)
             section.content.addLayout(option(checkbox, explanation))
         return section
+
+    def _build_unencrypted_servers(self) -> QVBoxLayout:
+        self.unencrypted_servers_input = lines_field('files.uni.example')
+        self.damaged_servers_message = Message()
+        self.damaged_servers_message.setObjectName('damaged_servers_message')
+        help_text = self.tr(
+            'Dangerous: the key to your account is sent there, and others in the same network could read it. One'
+            ' server per line. Empty means none.'
+        )
+        self.damaged_servers_message.text_changed.connect(
+            lambda text: self.unencrypted_servers_input.setAccessibleDescription(f'{help_text} {text}'.strip())
+        )
+        layout = field(
+            'send_token_unencrypted_to',
+            self.tr('Servers without encryption'),
+            self.unencrypted_servers_input,
+            help_text,
+        )
+        layout.addWidget(self.damaged_servers_message)
+        return layout
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""
@@ -291,7 +334,12 @@ class SettingsPage(QWidget):
         return values_of_controls(self) != self._saved_values
 
     def describe_unsaved_changes(self, is_closing: bool) -> str:
-        return describe_loss(self.tr('Settings'))
+        text = describe_loss(self.tr('Settings'))
+        is_list_kept = self.unencrypted_servers_input.toPlainText().strip()
+        if is_list_kept or not self.config.is_list_of_unencrypted_servers_damaged():
+            return text
+        removal = self.tr('Saving also removes the damaged list of servers without encryption.')
+        return f'{text} {removal} {self._name_servers_of_a_damaged_list()}'.strip()
 
     def discard_changes(self) -> None:
         "Shows what is saved."
@@ -335,7 +383,44 @@ class SettingsPage(QWidget):
         self.domain_whitelist_input.setPlainText('\n'.join(whitelist) if whitelist else '')
         blacklist = self.config.get_download_domains_blacklist()
         self.domain_blacklist_input.setPlainText('\n'.join(blacklist) if blacklist else '')
+        self._show_unencrypted_servers()
         self._saved_values = values_of_controls(self)
+
+    def _show_unencrypted_servers(self) -> None:
+        servers = '\n'.join(self.config.get_servers_allowed_without_encryption())
+        if servers != self.unencrypted_servers_input.toPlainText():
+            self.unencrypted_servers_input.setPlainText(servers)
+        if self.config.is_list_of_unencrypted_servers_damaged():
+            text = self.tr(
+                'The saved list is damaged, so no server is allowed. Write the servers into the field again and save.'
+                ' Saving the empty field removes the list.'
+            )
+            self.damaged_servers_message.show_text(
+                f'{text} {self._name_servers_of_a_damaged_list()}'.strip(), 'warning', is_announced=False
+            )
+        else:
+            self.damaged_servers_message.clear()
+
+    def _name_servers_of_a_damaged_list(self) -> str:
+        servers = self.config.get_servers_of_a_damaged_list()
+        return self.tr('It has: {}.').format(name_servers(servers)) if servers else ''
+
+    def _describe_lost_servers(self, damaged_list: list[str]) -> str:
+        "@param damaged_list: Its readable servers, before it was saved anew"
+        allowed = self.config.get_servers_allowed_without_encryption()
+        lost = [server for server in damaged_list if server not in allowed]
+        if allowed and not lost:
+            return ''
+        if allowed:
+            sentences = [self.tr('The damaged list of servers without encryption was replaced.')]
+        else:
+            sentences = [
+                self.tr('The damaged list of servers without encryption was removed, so no server is allowed any more.')
+            ]
+        if lost:
+            sentences.append(self.tr('It also had: {}.').format(name_servers(lost)))
+        sentences.append(self.tr('To allow a server again, write it under "Servers without encryption" and save.'))
+        return ' '.join(sentences)
 
     def show_updates(self) -> None:
         button_of_a_card = self.updates_section.first_button()
@@ -363,12 +448,16 @@ class SettingsPage(QWidget):
 
     def _on_save(self) -> None:
         has_new_language = self.lang_combo.currentData() != self.config.get_language_choice()
+        was_damaged = self.config.is_list_of_unencrypted_servers_damaged()
+        damaged_list = self.config.get_servers_of_a_damaged_list()
         if not self.save():
             return
         if has_new_language:
             text = self.tr('Settings saved. Restart Moodle-DL to see the new language.')
         else:
             text = self.tr('Settings saved.')
+        if was_damaged:
+            text = f'{text} {self._describe_lost_servers(damaged_list)}'.strip()
         self.save_bar.message.show_text(text, 'success')
 
     def save(self) -> bool:
@@ -378,6 +467,10 @@ class SettingsPage(QWidget):
         except OSError as error:
             self.save_bar.message.show_failed_save(error)
             return False
+        except NoServerError as error:
+            self._show_wrong_server(error)
+            return False
+        self._show_unencrypted_servers()
         # For this computer and not for this folder, so it is not in config.json.
         self._updates.set_weekly_look(self.updates_section.weekly_look.isChecked())
         self._loaded_max_file_size_mb = self.spin_max_file_size.value()
@@ -388,6 +481,30 @@ class SettingsPage(QWidget):
         self._saved_values = values_of_controls(self)
         self.config_saved.emit()
         return True
+
+    def _show_wrong_server(self, error: NoServerError) -> None:
+        self._go_to_line(error.given)
+        self.unencrypted_servers_input.setFocus()
+        line = _without_secrets(error.given.strip())
+        if not line:
+            text = self.tr('This line is not a server. Write it like files.uni.example, one per line.')
+        elif error.is_encrypted:
+            text = self.tr(
+                '"{line}" begins with https and needs no permission. For files without encryption, write only the'
+                ' server, like files.uni.example.'
+            )
+        else:
+            text = self.tr('"{line}" is not a server. Write it like files.uni.example, one per line.')
+        self.save_bar.message.show_text(text.format(line=line), 'error')
+
+    def _go_to_line(self, line: str) -> None:
+        "A screen reader reads the line with the cursor."
+        block = self.unencrypted_servers_input.document().begin()
+        while block.isValid():
+            if block.text() == line:
+                self.unencrypted_servers_input.setTextCursor(QTextCursor(block))
+                return
+            block = block.next()
 
     def _remember_shown_paths(self) -> None:
         self._shown_paths = self.download_path_input.text(), self.misc_path_input.text()
@@ -449,5 +566,8 @@ class SettingsPage(QWidget):
         bl_text = self.domain_blacklist_input.toPlainText().strip()
         blacklist = [d.strip() for d in bl_text.splitlines() if d.strip()] if bl_text else []
         self.config.set_property('download_domains_blacklist', blacklist)
+
+        lines = self.unencrypted_servers_input.toPlainText().splitlines()
+        self.config.set_servers_allowed_without_encryption([line for line in lines if line.strip()])
 
         return changed_run_options

@@ -37,6 +37,7 @@ from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync, report_failed_run, sync
+from moodle_dl.core.unencrypted_servers import NoServerError, read_unencrypted_server
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback, shorten_addresses
 from moodle_dl.logging_setup import (
     add_log_file,
@@ -61,6 +62,7 @@ from moodle_dl.packaged_program import (
     tell_setup_that_moodle_dl_runs,
 )
 from moodle_dl.run_options import (
+    FLAG_FOR_UNENCRYPTED_SERVERS,
     RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
 )
@@ -210,6 +212,13 @@ def _positive_int(value: str) -> int:
     if number < 1:
         raise argparse.ArgumentTypeError(f'{value!r} is not a whole number above 0')
     return number
+
+
+def _unencrypted_server(value: str) -> str:
+    try:
+        return read_unencrypted_server(value)
+    except NoServerError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def _add_number(parser: argparse.ArgumentParser, short_flag: str, long_flag: str, dest: str, help_text: str):
@@ -536,6 +545,21 @@ def get_parser():
         '--skip-cert-verify',
         dest='skip_cert_verify',
         help_text='Don\'t verify TLS certificates. This option should only be used in non production environments.',
+    )
+
+    parser.add_argument(
+        FLAG_FOR_UNENCRYPTED_SERVERS,
+        dest='send_token_unencrypted_to',
+        default=[],
+        action='append',
+        type=_unencrypted_server,
+        metavar='SERVER',
+        help=(
+            'Also load files that your Moodle lists at SERVER, for example files.uni.example, although this server has'
+            + ' no encryption. Dangerous: the key to your account (the token) is sent there, and others in the same'
+            + ' network could read it. Can be given several times. To allow a server for good, use'
+            + ' send_token_unencrypted_to in config.json.'
+        ),
     )
 
     _add_switch(

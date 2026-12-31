@@ -47,9 +47,10 @@ from moodle_dl.gui.updates import Step
 from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.sqlite_transaction import transaction
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.types import MoodleDlOpts, TaskState
 from tests.conftest import make_opts
 from tests.gui.fake_browser import FakeWebLoginView
 
@@ -537,6 +538,19 @@ class _FirstUse:
             self.camera.take(self.window, 'download-login-expired')
             self.page.login_needed_message.clear()
             self.page._on_notify_done()
+        if self.camera.wants('server-without-encryption'):
+            self._look_at_a_server_without_encryption()
+
+    def _look_at_a_server_without_encryption(self) -> None:
+        server = 'files.uni.example'
+        [task] = [task for task in self.page._task_model._tasks if task.status.state is TaskState.FAILED]
+        refusal = UnencryptedFileError(server, is_led=False, server_to_allow=server)
+        with unittest.mock.patch.object(task.status, 'error', refusal):
+            self.page._on_notify_done()
+            self.camera.take(self.window, 'server-without-encryption')
+            self.camera.take_dialog(self.page.unencrypted_message.allow_btn.click, 'allow-unencrypted-server')
+        self.page.unencrypted_message.clear()
+        self.page._on_notify_done()
 
     def look_at_states_without_files(self) -> None:
         if not self.camera.wants('scan-failed'):
@@ -800,6 +814,14 @@ class _FirstUse:
         page.misc_path_input.setText(self.window.config.get_misc_files_path())
         page.save_btn.click()
         self.camera.take(self.window, 'settings-end', lambda: scroll_bar.setValue(scroll_bar.maximum()))
+        page.unencrypted_servers_input.setPlainText('files.uni.example\nhttps://moodle.uni.example')
+        page.save_btn.click()
+        self.camera.take(
+            self.window,
+            'settings-wrong-server',
+            lambda: scroll_bar.setValue(scroll_bar.maximum()),
+            focused=page.unencrypted_servers_input,
+        )
         scroll_bar.setValue(0)
         self._leave_out_the_invented_folder(self.window)
         self.opts.command_line_options['verbose'] = True

@@ -76,6 +76,7 @@
     "scan-moved-for-now": "Moodle leads elsewhere at the moment",
     "scan-unencrypted": "Moodle without encryption",
     "download-login-expired": "Login expired, download",
+    "server-without-encryption": "File at a server without encryption",
     "waiting-to-scan": "Scan waits",
     "waiting-without-locks": "Scan waits, perhaps for nobody",
     "waiting-for-another-user": "Scan waits for another user",
@@ -116,6 +117,7 @@
     "updates-installed": "Update for videos is there",
     "updates-pip": "Updates with pip",
     "settings-end": "End, saved",
+    "settings-wrong-server": "A line is no server",
     "settings-flags": "Started with a flag"
   },
   "notifications": {
@@ -138,6 +140,7 @@
     "failed-files": "Failed files",
     "cancel-downloads": "Cancel all?",
     "go-on-anyway": "Go on anyway?",
+    "allow-unencrypted-server": "Send the key without encryption?",
     "files-in-two-places": "Files in two places",
     "many-files-not-here": "Many files are not here",
     "full-scan": "Full scan?",
