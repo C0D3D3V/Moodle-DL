@@ -193,9 +193,14 @@ right before the call (`moodle_dl/moodle/quiz_rules.py`, read in 4.5 and main):
 
 For an exam, the answer usually is the error `invalidresponse` and not the names: `preventaccessreasons` then holds the button that downloads the browser, and HTML does not fit
 its declared type (4.5.17 and 5.3.2). The entries are logged all the same, so this error counts as an exam. If the site shows no such button, the names arrive.
+A rule of a plugin that puts HTML into its reason causes the same error, so its quiz counts as an exam too. Then its opening date is not noticed, and the open attempts of the
+course stay left out until the quiz changes or a full sync. This costs no entry.
 
 The question itself logs two entries for an exam, one in `describe_rules()` and one in `prevent_access()`. So it is asked once and the answer is noted until
-`core_course_check_updates` reports a change of this quiz, and after the first exam of a course no other quiz of it is asked. While Moodle can not say whether a blocked quiz changed, the course is left out.
+`core_course_check_updates` reports a change of this quiz, and after the first exam of a course no other quiz of it is asked.
+If the question fails without an answer of Moodle (HTTP error, no JSON, lost connection, busy), the entries can be logged all the same. So this is noted with the time of the server,
+and the open attempts of the course are left out. It is asked again after a change of the course, and otherwise at most once a day, also with full syncs. Without a time of the server
+nothing is asked, because then no attempt can be read anyway. While Moodle can not say whether a blocked quiz changed, the course is left out.
 If all rules log nothing, the list is read in each sync. This also shows a quiz that opened by its date and extra time for one student, which `core_course_check_updates` does not report.
 Entries for one exam (tried on 4.5.17 and 5.3.2):
 
@@ -204,7 +209,9 @@ Entries for one exam (tried on 4.5.17 and 5.3.2):
 | first sync, or the exam changed | 1 | 3, and 1 for each further exam of the course |
 | another quiz of the course is new, changed or gone | 1 | 1 |
 | the exam that was asked about is gone, and the course has another one | 1 for the other one | 3 for the other one |
-| an opening or closing date passes | 0 | 0, but 1 when a quiz blocked by a plugin opens |
+| an opening or closing date passes | 0 | 0, but 1 when a quiz blocked by a plugin opens, and 3 if the course also has an exam that was not asked about because of this quiz |
+| the quiz with the plugin loses this rule, and the course has such an exam | 1 | 3 |
+| the question failed without an answer | | 2 more after each change of the course, otherwise 2 at most once a day |
 | full sync | 1 | 1 |
 | nothing changed | 0 | 0 |
 | the option is switched on later | | 2 |

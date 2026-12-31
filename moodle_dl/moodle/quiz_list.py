@@ -10,6 +10,7 @@ from collections.abc import Collection, Mapping
 from typing import NamedTuple
 
 from moodle_dl.censoring import censor_nested, censor_registered
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.activity_updates import FIRST_VERSION_WITH_UPDATES, ActivityUpdates, fetch_activity_updates
 from moodle_dl.moodle.answer_fields import get_number, get_objects, get_text, select_files
 from moodle_dl.moodle.quiz_rules import (
@@ -88,15 +89,19 @@ class QuizList:
         to_ask = [course_id for course_id in course_ids if plans[course_id].must_ask]
 
         answer = await self._ask(to_ask) if to_ask else _Answer({}, {}, None)
+        listed = list(answer.quizzes)
+        updated = await gather_or_cancel(
+            *[self._update_note(id_, notes[id_], plans[id_], answer, visible_ids_of_courses[id_]) for id_ in listed]
+        )
+        rules_of_listed = dict(zip(listed, updated, strict=True))
         result = {}
-        for course_id, visible_ids in visible_ids_of_courses.items():
+        for course_id in course_ids:
             note, plan = notes[course_id], plans[course_id]
             if course_id in answer.quizzes:
                 quizzes = answer.quizzes[course_id]
-                rules = await self._update_rules(quizzes, plan, answer)
-                await self._save_note(course_id, note, quizzes, visible_ids, answer.server_time, rules)
+                rules = rules_of_listed[course_id]
             elif note:
-                quizzes = _get_quizzes_that_are_not_gone(note, visible_ids)
+                quizzes = _get_quizzes_that_are_not_gone(note, visible_ids_of_courses[course_id])
                 rules = plan.rules
             else:
                 continue
@@ -125,17 +130,26 @@ class QuizList:
         }
         updates = await self._fetch_updates(course_id, since_of_quiz)
         changed = _find_changed_in_the_list(updates)
-        rules = {module_id: found for module_id, found in rules.items() if module_id not in changed}
-        must_ask = ask_for_all or bool(changed) or set(note['visible_ids']) != set(visible_ids)
+        is_changed = bool(changed) or set(note['visible_ids']) != set(visible_ids)
+        rules = {
+            module_id: found
+            for module_id, found in rules.items()
+            if module_id not in changed and not found.can_be_asked_again(updates.server_time, is_changed)
+        }
+        must_ask = ask_for_all or is_changed
         if updates.unknown:
             return _Plan(must_ask, rules, can_use_rules=False)
         if ask_for_all:
-            # A full sync looks at everything again that logs nothing.
-            rules = {module_id: found for module_id, found in rules.items() if found.is_for_the_exam_browser}
+            # A full sync looks at everything again that logs nothing. A failed question can have logged something.
+            rules = {
+                module_id: found
+                for module_id, found in rules.items()
+                if found.is_for_the_exam_browser or found.failed_at is not None
+            }
         elif not must_ask:
             quizzes = note['quizzes']
             known = rules
-            rules = await ask_for_missing_rules(self.client, quizzes, known, noted_until)
+            rules = await ask_for_missing_rules(self.client, quizzes, known, noted_until, updates.server_time)
             must_ask = not find_quizzes_that_can_log(quizzes, rules) or any(
                 found.can_open_until(updates.server_time) for found in rules.values()
             )
@@ -143,11 +157,20 @@ class QuizList:
                 await self.notes.save_note(course_id, NAME_OF_NOTE, {**note, 'rules': rules_to_note(rules)})
         return _Plan(must_ask, rules, can_use_rules=True)
 
+    async def _update_note(
+        self, course_id: int, old_note: dict | None, plan: _Plan, answer: _Answer, visible_ids: Collection[int]
+    ) -> Mapping[int, RulesOfQuiz]:
+        "Saves the rules without waiting for other courses. After a stop, they would be asked again and log more."
+        quizzes = answer.quizzes[course_id]
+        rules = await self._update_rules(quizzes, plan, answer)
+        await self._save_note(course_id, old_note, quizzes, visible_ids, answer.server_time, rules)
+        return rules
+
     async def _update_rules(self, quizzes: list[dict], plan: _Plan, answer: _Answer) -> Mapping[int, RulesOfQuiz]:
         rules = plan.rules
         if plan.can_use_rules:
             until = includes_changes_until(answer.server_time)
-            rules = await ask_for_missing_rules(self.client, quizzes, rules, until)
+            rules = await ask_for_missing_rules(self.client, quizzes, rules, until, answer.server_time)
         return {
             module_id: found._replace(opens_at=_get_future_opening(module_id, answer))
             for module_id, found in rules.items()

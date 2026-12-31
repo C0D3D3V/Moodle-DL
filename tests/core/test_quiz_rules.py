@@ -6,10 +6,12 @@ its rules.
 
 import json
 import sqlite3
+import threading
 from contextlib import closing
 from dataclasses import replace
 
 import pytest
+from werkzeug import Response
 
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.moodle.request_helper import RequestHelper
@@ -307,6 +309,141 @@ def test_without_a_usable_answer_the_course_is_left_out_and_not_asked_again(site
 
     site.fake.ws[RULES] = good_answer
     assert scans.run(full_sync=True) == (True, 0)
+
+
+FAILURES = {
+    'error of the server': lambda: Response('Fatal error', status=500),
+    'overloaded server': lambda: Response('Try later', status=503),
+    'no JSON': lambda: Response('<html>Blocked</html>', content_type='text/html'),
+    'damaged JSON': lambda: Response('Notice: {', content_type='application/json'),
+    'busy': lambda: moodle_error('ex_unabletolock', 'Try later'),
+}
+
+
+@pytest.fixture(params=FAILURES.values(), ids=FAILURES.keys())
+def failure(request):
+    return request.param
+
+
+def fail_after_the_entries(site, failure):
+    "@return: What answers again"
+    answer = site.fake.ws[RULES]
+
+    def fail(form):
+        answer(form)
+        return failure()
+
+    site.fake.ws[RULES] = fail
+    return answer
+
+
+def test_a_failed_question_is_repeated_once_a_day(site, scans, failure):
+    site.add(EXAM, EXAM_BROWSER)
+    fail_after_the_entries(site, failure)
+
+    assert scans.run() == (False, 3)
+    for _ in range(2):
+        for _ in range(3):
+            site.pass_time(HOUR)
+            assert scans.run() == (False, 0)
+        site.pass_time(21 * HOUR)
+        assert scans.run() == (False, 2)
+    site.pass_time(HOUR)
+    assert scans.run(full_sync=True) == (False, 1)
+
+
+def test_a_failed_question_is_repeated_after_a_change_of_the_course(site, scans, failure):
+    site.add(EXAM, EXAM_BROWSER)
+    fail_after_the_entries(site, failure)
+    scans.run()
+    site.pass_time(HOUR)
+
+    site.change(OPEN)
+
+    assert scans.run() == (False, 3)
+    site.pass_time(HOUR)
+    assert scans.run() == (False, 0)
+
+
+def test_a_question_that_failed_once_does_not_switch_the_option_off_for_good(site, scans, failure):
+    site.add(OTHER, timeclose=1_700_000_000)
+    good_answer = fail_after_the_entries(site, failure)
+    assert scans.run() == (False, 0)
+    site.fake.ws[RULES] = good_answer
+
+    site.pass_time(23 * HOUR)
+    assert scans.run() == (False, 0)
+    assert scans.asked_quizzes() == []
+    site.pass_time(HOUR)
+    assert scans.run() == (True, 0)
+
+
+def test_a_failed_question_is_not_repeated_when_the_quiz_opens_by_its_date(site, scans, failure):
+    site.add(EXAM, EXAM_BROWSER, timeopen=site.now + HOUR)
+    fail_after_the_entries(site, failure)
+    scans.run()
+
+    site.pass_time(2 * HOUR)
+
+    assert scans.run() == (False, 0)
+
+
+def test_a_clock_of_the_server_that_was_wrong_does_not_switch_the_option_off_for_good(site, scans, failure):
+    site.add(OTHER, timeclose=1_700_000_000)
+    right_time, site.now = site.now, site.now + 1000 * 24 * HOUR
+    good_answer = fail_after_the_entries(site, failure)
+    scans.run()
+
+    site.fake.ws[RULES], site.now = good_answer, right_time
+
+    assert scans.run() == (True, 0)
+
+
+def test_without_a_time_of_the_server_no_rules_are_asked(site, scans, monkeypatch):
+    "No attempt can be read then, and a change would count as new in each scan of a day."
+    monkeypatch.setattr(RequestHelper, '_parse_server_time', staticmethod(lambda _header: None))
+    site.add(EXAM, EXAM_BROWSER)
+
+    assert scans.run() == (False, 1)
+    for _ in range(2):
+        assert scans.run() == (False, 0)
+        assert scans.asked_quizzes() == []
+
+
+def test_the_rules_of_several_courses_are_asked_at_the_same_time(site, scans):
+    second_course, second_quiz = 102, 802
+    site.add(OTHER, timeclose=1_700_000_000)
+    site.fake.add_course(
+        second_course,
+        'Algebra',
+        [section(12, 'Week 1', [{'id': second_quiz, 'name': 'Quiz', 'modname': 'quiz', 'instance': second_quiz}])],
+    )
+    get_list = site.fake.ws[LIST]
+    closed_quiz = {'id': second_quiz, 'course': second_course, 'coursemodule': second_quiz, 'name': 'Quiz'}
+    site.fake.ws[LIST] = lambda form: {'quizzes': [*get_list(form)['quizzes'], closed_quiz]}
+    both_are_asked = threading.Barrier(2)
+
+    def answer_when_both_are_asked(form):
+        if form['quizid'] in (str(OTHER), str(second_quiz)):
+            # Without the other question it breaks, and the course would be left out.
+            both_are_asked.wait(timeout=20)
+        return {'activerulenames': [DATE]}
+
+    site.fake.ws[RULES] = answer_when_both_are_asked
+
+    assert scans.run() == (True, 0)
+    assert not both_are_asked.broken
+
+
+def test_an_exam_behind_a_quiz_with_a_plugin_is_asked_when_that_quiz_opens(site, scans):
+    site.add(OTHER, PLUGIN, timeopen=site.now + HOUR)
+    site.add(EXAM, EXAM_BROWSER)
+    assert scans.run() == (False, 1)
+    site.pass_time(2 * HOUR)
+
+    assert scans.run() == (False, 3)
+    site.pass_time(HOUR)
+    assert scans.run() == (False, 0)
 
 
 def test_a_full_scan_does_not_ask_about_a_known_exam_again(site, scans):

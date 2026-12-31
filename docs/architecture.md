@@ -355,7 +355,8 @@ goes on in the normal browser.
   each sync, in one call. For the others a note keeps the last list, and they are asked again if the quizzes on the course page are others than before, or if Moodle reports a
   change of the settings or of a file of the introduction. If Moodle can not say what changed, the note is used. Versions before 3.2 can never say it, but do not know the
   Safe Exam Browser either, so they are asked every time. A refused list costs only the quizzes.
-- **With `download_open_quiz_attempts`, `quiz_rules.py` finds out which rules block a quiz,** and the note keeps them until the quiz changes. If none of them logs anything,
+- **With `download_open_quiz_attempts`, `quiz_rules.py` finds out which rules block a quiz,** and the note keeps them until the quiz changes. A question that failed
+  is noted too and repeated after a change of the course, or after a day by the clock of the server, because Moodle can log its entries and then fail. If none of them logs anything,
   the course is asked in each sync and its open attempts are read. With the Safe Exam Browser or an unknown rule they are left out, because the look right before each call would log an entry.
 - **A size or a time that is no usable number** counts as unknown (`get_file_size()` and `get_file_time()` in `answer_fields.py`), and the file is saved like any other.
 - **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
