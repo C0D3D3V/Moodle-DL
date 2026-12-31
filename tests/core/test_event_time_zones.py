@@ -559,6 +559,25 @@ def test_failed_call_does_not_change_the_time_zone(workdir, events, configured, 
     ]
 
 
+@pytest.mark.parametrize('note', ['{"name": ["x"]}', '{"name": "Nowhere/City"}', '{"na', '[]'])
+def test_damaged_note_of_the_time_zone_is_replaced(workdir, events, configured, fake_moodle, tell_time_zone, note):
+    events.append(event(1))
+    tell_time_zone('Asia/Kolkata')
+    sync(*configured)
+    execute(configured, f"UPDATE remembered_answers SET answer = '{note}'")
+    answer = fake_moodle.ws.pop('tool_mobile_get_config')
+
+    without_answer, _ = sync(*configured)
+    fake_moodle.ws['tool_mobile_get_config'] = answer
+    sync(*configured)
+    del fake_moodle.ws['tool_mobile_get_config']
+    events.append(event(2, 'Second', changed=6))
+    sync(*configured)
+
+    assert without_answer == []
+    assert [path.name for path in workdir.rglob('*Second.html')] == ['2024.01.01 14_30 Second.html']
+
+
 def test_new_time_zone_of_the_moodle_counts_for_new_events(workdir, events, configured, tell_time_zone):
     events.append(event(1))
     tell_time_zone('Asia/Kolkata')

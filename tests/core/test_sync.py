@@ -109,9 +109,16 @@ def add_assignment_with_feedback_and_lesson(site):
 
 def test_sync_only_calls_read_only_web_service_functions(workdir, fake_moodle):
     config, opts = load_configured(
-        workdir, fake_moodle, download_submissions=True, download_lessons=True, download_quizzes=True
+        workdir,
+        fake_moodle,
+        download_submissions=True,
+        download_lessons=True,
+        download_quizzes=True,
+        download_calendars=True,
     )
     add_lecture_course(fake_moodle)
+    event = {'id': 1, 'name': 'Exam', 'courseid': 101, 'timestart': 1_800_000_000, 'timemodified': 5}
+    fake_moodle.ws['core_calendar_get_calendar_events'] = {'events': [event]}
     add_assignment_with_feedback_and_lesson(fake_moodle)
     fake_moodle.course_contents[101][0]['modules'].append({'id': 602, 'name': 'Quiz', 'modname': 'quiz'})
     add_quiz(fake_moodle, attempt(2, 'finished'), attempt(3, 'inprogress'))
@@ -126,7 +133,7 @@ def test_sync_only_calls_read_only_web_service_functions(workdir, fake_moodle):
     called = {*first_calls, *second_calls}
     writing = {name for name in called if '_view_' in name or name.split('_')[-1] in {'view', 'submit', 'save'}}
     assert writing == set()
-    assert REVIEW in called
+    assert {REVIEW, 'core_calendar_get_calendar_events', 'tool_mobile_get_config'} <= called
     assert SUMMARY not in called
     allowed_once = {'mod_assign_get_submission_status', 'mod_lesson_get_page_data'}
     assert allowed_once <= set(first_calls)

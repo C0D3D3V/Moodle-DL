@@ -36,7 +36,7 @@ them, and the server of your university has to answer them all.
   not tell its time zone, the time of the computer counts.
 - Saved events keep their names, also if they have the time of another time zone. If such an event is edited later, its file keeps the name with the
   old time, and the page shows the time of your Moodle. Events that version 2.3.13 or older saved in another time zone than that of your Moodle arrive
-  one more time, but only once. Later edits go to the copy, and the first file keeps the old text.
+  one more time, but only once, and your notifications name them. This happens above all in Docker, where the time was UTC. Later edits go to the copy, and the first file keeps the old text.
 - If you stop the run while it reads, the next full sync starts again from the beginning. Once the downloads have started, a
   normal run fetches the rest.
 - Submissions and lessons are not read again, because Moodle could log a view that your teacher sees. They are still read after a
