@@ -6,6 +6,7 @@ import threading
 import weakref
 
 import pytest
+from pytest_httpserver import HTTPServer
 from werkzeug import Response
 
 pytest.importorskip('PySide6')
@@ -16,7 +17,7 @@ from PySide6.QtCore import QObject, Qt  # noqa: E402
 from moodle_dl.gui.worker_slot import WorkerSlot  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
 from tests.conftest import run_cli, write_config  # noqa: E402
-from tests.fake_moodle import FakeMoodle  # noqa: E402
+from tests.fake_moodle import FakeMoodle, resource_module, section  # noqa: E402
 from tests.gui.helpers import WAIT_MS, add_course  # noqa: E402
 from tests.gui.isolation import with_an_own_profile  # noqa: E402
 from tests.waiting import LIMIT_SECONDS, wait_until  # noqa: E402
@@ -69,8 +70,33 @@ MainWindow.show = show_and_close_during_the_download
 """
 
 
+CLOSE_WHILE_YT_DLP_HANGS = """
+import threading
+from PySide6.QtCore import QTimer
+import moodle_dl.gui
+from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL
+from moodle_dl.gui.main_window import MainWindow
+moodle_dl.gui.SECONDS_FOR_WORKERS_AT_EXIT = 0
+hangs = threading.Event()
+GuardedYoutubeDL.download = lambda *_: (hangs.set(), threading.Event().wait())
+show = MainWindow.show
+def show_and_close_when_it_hangs(window):
+    show(window)
+    timer = QTimer(window)
+    def next_step():
+        if window.download_page.start_btn.isEnabled():
+            window.download_page.start_btn.click()
+        elif hangs.is_set():
+            timer.stop()
+            window.close()
+    timer.timeout.connect(next_step)
+    timer.start(50)
+MainWindow.show = show_and_close_when_it_hangs
+"""
+
+
 def run_gui(workdir, prepare: str):
-    return run_cli('--path', str(workdir), '--gui', prepare=with_an_own_profile(workdir.parent) + prepare)
+    return run_cli('--path', str(workdir), '--gui', '--verbose', prepare=with_an_own_profile(workdir.parent) + prepare)
 
 
 def test_a_worker_whose_owner_is_gone_runs_to_its_end(qtbot):
@@ -169,16 +195,19 @@ def test_closing_the_window_while_moodle_answers_slowly_is_no_crash(
     program_has_ended.set()
 
     assert result.returncode == 0, result.stderr
-    assert ('did not end in time' in result.stderr + result.stdout) == (seconds_for_workers == 0)
+    output = result.stderr + result.stdout
+    assert ('FetchCoursesWorker did not end in time' in output) == (seconds_for_workers == 0)
+    # Where it waits, for whoever reads the log
+    assert ('in fetch_courses' in output) == (seconds_for_workers == 0)
 
 
 @pytest.mark.parametrize(
-    ('seconds_between_chunks', 'seconds_for_workers'),
-    [(0.1, 60), (WAIT_MS / 1000, 0.5)],
+    'seconds_between_chunks',
+    [0.1, WAIT_MS / 1000],
     ids=['slow download', 'stalled download'],
 )
 def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_nothing(
-    fake_moodle, workdir, monkeypatch, seconds_between_chunks, seconds_for_workers
+    fake_moodle, workdir, monkeypatch, seconds_between_chunks
 ):
     add_course(fake_moodle)
     write_config(workdir, fake_moodle)
@@ -194,14 +223,29 @@ def test_closing_the_window_during_a_download_leaves_no_broken_file_and_asks_not
         return Response(chunks(), content_type='application/pdf', headers={'Content-Length': str(300 * 70_000)})
 
     monkeypatch.setattr(FakeMoodle, '_handle_file', answer_in_chunks)
-    prepare = CLOSE_WHILE_A_FILE_IS_DOWNLOADED.format(seconds_for_workers=seconds_for_workers)
+    prepare = CLOSE_WHILE_A_FILE_IS_DOWNLOADED.format(seconds_for_workers=WAIT_MS / 1000)
 
     result = run_gui(workdir, prepare)
     program_has_ended.set()
 
     assert result.returncode == 0, result.stderr
     assert 'MESSAGE BOX' not in result.stdout
-    assert ('did not end in time' in result.stderr + result.stdout) == (seconds_for_workers < 1)
+    assert 'did not end in time' not in result.stderr + result.stdout
+    assert [path for path in (workdir / 'Databases').rglob('*') if path.is_file()] == []
+
+
+def test_the_program_ends_although_a_video_hangs_in_yt_dlp(fake_moodle, workdir):
+    write_config(workdir, fake_moodle, download_linked_files=True)
+    with HTTPServer(host='127.0.0.1') as video_site:
+        video_site.expect_request('/lecture').respond_with_data('<html></html>', content_type='text/html')
+        module = resource_module(9, 'Lecture', video_site.url_for('/lecture'), 'Lecture', 0, 1)
+        module['modname'] = module['contents'][0]['type'] = 'url'
+        fake_moodle.add_course(303, 'Databases', [section(31, 'Intro', [module])])
+
+        result = run_gui(workdir, CLOSE_WHILE_YT_DLP_HANGS)
+
+    assert result.returncode == 0, result.stderr
+    assert 'did not end in time' in result.stderr + result.stdout
     assert [path for path in (workdir / 'Databases').rglob('*') if path.is_file()] == []
 
 

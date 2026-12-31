@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
@@ -9,6 +8,7 @@ from typing import NamedTuple
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.answer_fields import (
     LARGEST_NUMBER_IN_DATABASE,
     MalformedAnswerError,
@@ -427,7 +427,7 @@ class ForumMod(MoodleMod):
         "@return: Each discussion with what fetch() returned for it"
         total = len(discussions)
         digits = len(str(total))
-        posts = await asyncio.gather(
+        posts = await gather_or_cancel(
             *(
                 run_with_final_message(
                     fetch,

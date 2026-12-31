@@ -12,7 +12,7 @@ import time
 import urllib
 import urllib.parse as urlparse
 import urllib.request
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import unquote
 from io import StringIO
@@ -37,6 +37,7 @@ from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
+from moodle_dl.downloader.skippable_wait import SkippableWait
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.error_text import describe_error_with_type, describe_traceback
 from moodle_dl.http_connections import HttpConnections, HttpSession
@@ -116,6 +117,7 @@ class Task:
         course: Course,
         options: DownloadOptions,
         thread_pool: ThreadPoolExecutor,
+        thread_slots: asyncio.Semaphore,
         callback: Callable[[], None],
         stored_paths: StoredPaths,
         connections: HttpConnections,
@@ -126,6 +128,7 @@ class Task:
         self.course = course
         self.opts = options
         self.thread_pool = thread_pool
+        self._thread_slots = thread_slots
         self.callback = callback
         self._connections = connections
         self._is_moodle_overloaded = is_moodle_overloaded
@@ -133,6 +136,7 @@ class Task:
         self.destination = self.gen_path(options.download_path, course, file)
         self.filename = course.naming.to_valid_name(self.file.content_filename, is_file=True)
         self.status = TaskStatus()
+        self._skippable = SkippableWait(self.status)
 
         # Only these files may be deleted when the task fails. All others belong to the student or to other tasks.
         self._created_files: set[str] = set()
@@ -149,6 +153,21 @@ class Task:
             if self._has_name_from_moodle()
             else None,
         )
+
+    def request_skip(self) -> None:
+        "From any thread. A download that waits for a server ends at once, yt-dlp with its next request or data."
+        self._skippable.request_skip()
+
+    @contextlib.asynccontextmanager
+    async def _free_thread(self) -> AsyncIterator[None]:
+        "A job that waits in the thread pool could not be skipped."
+        await self._skippable.wait_for(self._thread_slots.acquire())
+        try:
+            if self.status.skip_requested:
+                raise DownloadSkippedError()
+            yield
+        finally:
+            self._thread_slots.release()
 
     @property
     def moved_file(self) -> MovedFile | None:
@@ -355,6 +374,11 @@ class Task:
             logging.error('[%d] yt-dlp Error: %s', self.task_id, msg)
             self.task.status.yt_dlp_failed_with_error = True
 
+    def _end_skipped_video(self) -> None:
+        if self.status.skip_requested:
+            self.status.yt_dlp_was_skipped = True
+            raise DownloadCancelled
+
     def yt_hook(self, data: dict):
         """
         @param data: a dictionary with the entries
@@ -378,8 +402,8 @@ class Task:
         """
         if data['status'] == 'error':
             return
-        if data['status'] == 'downloading' and self.status.skip_requested:
-            raise DownloadCancelled
+        if data['status'] == 'downloading':
+            self._end_skipped_video()
 
         tmp_file_name = data.get('tmpfilename')
         if tmp_file_name is None or tmp_file_name == '':
@@ -536,7 +560,7 @@ class Task:
                 logging.warning('[%d] Head request for external file failed with unexpected error', self.task_id)
                 raise head_err from None
 
-    def _create_youtube_dl(self) -> GuardedYoutubeDL:
+    def _create_youtube_dl(self, before_first_request: Callable[[], None] = lambda: None) -> GuardedYoutubeDL:
         if problem := problem_of_yt_dlp_options(self.opts.yt_dlp_options):
             raise ValueError(problem)
         # We try to limit the filename to < 250 chars
@@ -570,6 +594,8 @@ class Task:
         ydl = GuardedYoutubeDL(
             with_paths_of_tools(ydl_opts),
             self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None),
+            check_skip=self._end_skipped_video,
+            before_first_request=before_first_request,
         )
         add_additional_extractors(ydl)
 
@@ -591,16 +617,21 @@ class Task:
         # We restart yt-dlp, so we need to reset the return code
         self.status.yt_dlp_failed_with_error = False
         self.status.yt_dlp_used_generic_extractor = False
+        self.status.yt_dlp_was_skipped = False
         ydl._download_retcode = 0  # pylint: disable=protected-access
         try:
             loop = asyncio.get_running_loop()
-            return await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
+            is_successful = await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
         except DownloadCancelled:
             raise DownloadSkippedError() from None
         except Exception as yt_err:
             logging.error('[%d] yt-dlp failed! Error: %s', self.task_id, yt_err)
             self.status.yt_dlp_failed_with_error = True
             return False
+        # With break_per_url in its options, yt-dlp reports a success.
+        if self.status.yt_dlp_was_skipped:
+            raise DownloadSkippedError()
+        return is_successful
 
     async def download_using_yt_dlp(self, dl_url: str, infos: HeadInfo):
         """
@@ -608,7 +639,9 @@ class Task:
         """
         ydl = self._create_youtube_dl()
         for password in self._video_passwords_of(infos.host):
-            if await self._run_yt_dlp(ydl, dl_url, password):
+            async with self._free_thread():
+                is_successful = await self._run_yt_dlp(ydl, dl_url, password)
+            if is_successful:
                 if self.file.module_name == 'index_mod-page':
                     # We want to download legacy moodle pages
                     return False
@@ -632,9 +665,10 @@ class Task:
         program = ExternalProgram(
             external_dl_cmd, dl_url, self.course.naming, _TaskLog(logging.getLogger(), {'task_id': self.task_id})
         )
-        async with program.run_in_new_folder(
-            self.destination, self.thread_pool, lambda: self.status.skip_requested
-        ) as result:
+        async with (
+            self._free_thread(),
+            program.run_in_new_folder(self.destination, self.thread_pool, lambda: self.status.skip_requested) as result,
+        ):
             await self._keep_result_of_program(result)
 
     async def _keep_result_of_program(self, result: ProgramResult) -> None:
@@ -682,7 +716,8 @@ class Task:
     async def _download_activity_that_logs_view(self):
         """
         Download an activity the user opted in to. Its page is opened by exactly one run of yt-dlp, never by a head
-        request or a second password, and the database knows about it before.
+        request or a second password, and the database knows about it directly before. So a skip before the first
+        request does not use up the only try.
         """
         if self.opts.cookies_text is None:
             raise MissingCookiesError(self.MISSING_COOKIES)
@@ -690,11 +725,12 @@ class Task:
         url = self._address_for_secrets()
         # Empty until yt_hook_after_move reports a finished file
         self.file.saved_to = ''
-        ydl = self._create_youtube_dl()
+        ydl = self._create_youtube_dl(before_first_request=lambda: self.callback(DlEvent.WILL_LOG_VIEW, self))
         password = self._video_passwords_of(urlparse.urlsplit(url).hostname)[0]
 
-        self.callback(DlEvent.WILL_LOG_VIEW, self)
-        if not await self._run_yt_dlp(ydl, url, password):
+        async with self._free_thread():
+            is_successful = await self._run_yt_dlp(ydl, url, password)
+        if not is_successful:
             if self.file.saved_to == '':
                 raise OpenedOnlyOnceError(f'yt-dlp could not download the activity. {RETRY_ADVICE}')
             self.callback(DlEvent.PARTLY_FINISHED, self)
@@ -826,7 +862,7 @@ class Task:
             raise MissingCookiesError(self.MISSING_COOKIES)
 
         try:
-            infos = await self.get_head_infos(url_to_download)
+            infos = await self._skippable.wait_for(self.get_head_infos(url_to_download))
         except MoodlePageRefusedError as err:
             # Like a broken link: there is nothing to download, and a later run would not change that.
             logging.warning('[%d] Link in %r skipped: %s', self.task_id, self.file.module_name, err)
@@ -1119,14 +1155,16 @@ class Task:
             is_logged_later = dl_err is self.status.refusal_of_all_files or (
                 isinstance(dl_err, MoodleErrorAnswer) and dl_err.concerns_all_files
             )
-            log_level = logging.INFO if is_logged_later else logging.ERROR
-            logging.log(
-                log_level,
-                '[%d] Error while trying to download file %r: %s',
-                self.task_id,
-                self.filename,
-                describe_error_with_type(dl_err),
-            )
+            if isinstance(dl_err, DownloadSkippedError):
+                logging.info('[%d] Download of %r skipped by user', self.task_id, self.filename)
+            else:
+                logging.log(
+                    logging.INFO if is_logged_later else logging.ERROR,
+                    '[%d] Error while trying to download file %r: %s',
+                    self.task_id,
+                    self.filename,
+                    describe_error_with_type(dl_err),
+                )
 
             if os.path.isfile(self.file.saved_to):
                 file_size = 0
@@ -1248,15 +1286,17 @@ class Task:
                         elif not can_continue_on_fail and 'Range' in headers:
                             del headers['Range']
 
-                        async with session.request(
+                        request = session.request(
                             "GET",
                             dl_url,
                             on_new_connection=on_new_connection,
                             headers=headers,
                             timeout=timeout,
-                        ) as resp:
+                        )
+                        async with contextlib.AsyncExitStack() as open_answer:
+                            resp = await self._skippable.wait_for(open_answer.enter_async_context(request))
                             if resp.status not in self.RETRYABLE_STATUSES:
-                                await check_status_of_answer(resp, self.opts.moodle_url)
+                                await self._skippable.wait_for(check_status_of_answer(resp, self.opts.moodle_url))
                             resp.raise_for_status()
                             content_length = int(resp.headers.get("Content-Length", 0))
                             if 0 < max_size <= content_length:
@@ -1280,10 +1320,9 @@ class Task:
 
                             if file_obj is None:
                                 file_obj = await open_files.enter_async_context(aiofiles.open(dest_path, "wb"))
-                            async for chunk in resp.content.iter_chunked(self.opts.global_opts.download_chunk_size):
+                            chunks = resp.content.iter_chunked(self.opts.global_opts.download_chunk_size)
+                            while (chunk := await self._skippable.wait_for(anext(chunks, None))) is not None:
                                 if self.status.skip_requested:
-                                    logging.info('[%d] Download skipped by user', self.task_id)
-                                    self.report_received_bytes(-total_bytes_received)
                                     raise DownloadSkippedError()
                                 bytes_received = len(chunk)
                                 total_bytes_received += bytes_received
@@ -1326,7 +1365,9 @@ class Task:
                             # What arrived is not the start of the file.
                             can_continue_on_fail = False
                         elif done_tries == 0 and total_bytes_received > 0 and not isinstance(err, OtherSizeError):
-                            can_continue_on_fail = await self.check_range_download_opt(dl_url, session)
+                            can_continue_on_fail = await self._skippable.wait_for(
+                                self.check_range_download_opt(dl_url, session)
+                            )
 
                         if not isinstance(err, OtherSizeError):
                             # That happens only once, because the session uses only new connections afterwards.
@@ -1357,9 +1398,8 @@ class Task:
                                 '[%d] Download error occurred: %s', self.task_id, describe_error_with_type(err)
                             )
                             if not isinstance(err, OtherSizeError):
-                                await asyncio.sleep(
-                                    self.SECONDS_BEFORE_RETRIES[done_tries - 1] if is_error_answer else 1
-                                )
+                                seconds = self.SECONDS_BEFORE_RETRIES[done_tries - 1] if is_error_answer else 1
+                                await self._skippable.wait_for(asyncio.sleep(seconds))
                             continue
 
                         # No more tries

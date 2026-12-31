@@ -1,6 +1,6 @@
 import logging
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -15,8 +15,9 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.gui.dialogs import run_dialog
-from moodle_dl.gui.dialogs.confirm import tell
+from moodle_dl.gui.pages.chosen_courses_texts import describe_courses_not_listed
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_SMALL, WIDEST_FORM, set_kind
+from moodle_dl.gui.unsaved_changes import describe_loss, values_of_controls
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.course_row import CourseRow
 from moodle_dl.gui.widgets.empty_state import EmptyState
@@ -61,7 +62,10 @@ class ConfigPage(QWidget):
         self._course_checkboxes: dict[int, QCheckBox] = {}
         self._course_rows: dict[int, CourseRow] = {}
         self._courses_loaded = False
-        self._loaded_choice: tuple[str, list[int]] | None = None
+        # What the page showed when it was loaded or saved last
+        self._saved_options: list = []
+        self._saved_ticks: dict[int, bool] = {}
+        self._is_blacklist_saved = False
 
         self._setup_ui()
         self._setup_shortcuts()
@@ -142,6 +146,9 @@ class ConfigPage(QWidget):
         self.course_list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         layout.addWidget(self.course_scroll, 1)
 
+        self.no_course_message = Message()
+        layout.addWidget(self.no_course_message)
+
         self.radio_whitelist = QRadioButton(self.tr('Leave it out until I tick it'))
         self.radio_blacklist = QRadioButton(self.tr('Download it too'))
         self.radio_whitelist.setObjectName('leave_out_new_courses')
@@ -158,6 +165,7 @@ class ConfigPage(QWidget):
             radio.setEnabled(False)
             answers.add(radio)
         layout.addWidget(answers)
+        self.radio_whitelist.toggled.connect(lambda: self._show_if_no_course_is_ticked(is_announced=False))
         return tab
 
     def _build_options_tab(self) -> QWidget:
@@ -297,10 +305,74 @@ class ConfigPage(QWidget):
         """Called when this page becomes visible."""
         self.save_bar.message.clear()
         close_explanations(self)
-        self._load_current_options()
-        self._show_ffmpeg_hint(is_announced=False)
+        self.discard_changes()
         if not self._courses_loaded:
             self._on_fetch_courses()
+
+    def discard_changes(self) -> None:
+        "Shows what is saved, without asking Moodle."
+        self._load_current_options()
+        self._saved_options = values_of_controls(self.options_tab)
+        self._show_ffmpeg_hint(is_announced=False)
+        if self._course_checkboxes:
+            self._load_saved_courses(list(self._course_checkboxes))
+            self._show_choice_of_courses(self._saved_ticks, self._is_blacklist_saved)
+            self._show_number_of_chosen_courses()
+            self._show_if_no_course_is_ticked(is_announced=False)
+
+    def show_course_choice(self) -> None:
+        self.tabs.setCurrentIndex(0)
+        self.tabs.tabBar().setFocus()
+
+    def has_unsaved_changes(self) -> bool:
+        return (
+            values_of_controls(self.options_tab) != self._saved_options
+            or bool(self._unsaved_ticks())
+            or self._is_answer_unsaved()
+        )
+
+    def _unsaved_ticks(self) -> dict[int, bool]:
+        return {
+            course_id: checkbox.isChecked()
+            for course_id, checkbox in self._course_checkboxes.items()
+            if checkbox.isChecked() != self._saved_ticks[course_id]
+        }
+
+    def _is_answer_unsaved(self) -> bool:
+        return bool(self._course_checkboxes) and self.radio_blacklist.isChecked() != self._is_blacklist_saved
+
+    def describe_unsaved_changes(self, is_closing: bool) -> str:
+        name = self.tr('Courses')
+        leaves_out_a_course = not all(checkbox.isChecked() for checkbox in self._course_checkboxes.values())
+        scans_all = (
+            self.config.is_choice_of_courses_readable()
+            and self.config.get_course_filter_mode() == 'blacklist'
+            and not self.config.get_dont_download_course_ids()
+        )
+        if is_closing or not leaves_out_a_course or not scans_all:
+            return describe_loss(name)
+        return self.tr(
+            'Not saved yet: {}. Without saving, your changes are lost, and Moodle-DL scans all your courses.'
+        ).format(name)
+
+    def _load_saved_courses(self, course_ids: list[int]) -> None:
+        download_ids = set(self.config.get_download_course_ids())
+        dont_download_ids = set(self.config.get_dont_download_course_ids())
+        self._is_blacklist_saved = self.config.get_course_filter_mode() == 'blacklist'
+        # Otherwise nobody knows what is saved, and no course is downloaded.
+        is_readable = self.config.is_choice_of_courses_readable()
+        self._saved_ticks = {
+            course_id: is_readable
+            and (course_id not in dont_download_ids if self._is_blacklist_saved else course_id in download_ids)
+            for course_id in course_ids
+        }
+
+    def _show_choice_of_courses(self, ticks: dict[int, bool], is_blacklist: bool) -> None:
+        "Without the signals of the boxes, which stand for a change by the user."
+        (self.radio_blacklist if is_blacklist else self.radio_whitelist).setChecked(True)
+        for course_id, checkbox in self._course_checkboxes.items():
+            with QSignalBlocker(checkbox):
+                checkbox.setChecked(ticks[course_id])
 
     def _load_current_options(self) -> None:
         """Load current config options into checkboxes."""
@@ -365,6 +437,8 @@ class ConfigPage(QWidget):
         self.unsetCursor()
         self._courses_loaded = True
         self.courses_status.clear()
+        unsaved_ticks, was_answer_unsaved = self._unsaved_ticks(), self._is_answer_unsaved()
+        was_blacklist = self.radio_blacklist.isChecked()
         self._remove_courses()
         if courses:
             self._show_course_choice()
@@ -377,19 +451,6 @@ class ConfigPage(QWidget):
             )
         self._can_choose_courses(bool(courses))
 
-        # Detect whitelist vs blacklist mode
-        download_ids = set(self.config.get_download_course_ids())
-        dont_download_ids = set(self.config.get_dont_download_course_ids())
-        use_blacklist = self.config.get_course_filter_mode() == 'blacklist'
-
-        if use_blacklist:
-            self.radio_blacklist.setChecked(True)
-        else:
-            self.radio_whitelist.setChecked(True)
-
-        # If no courses configured yet, select all by default
-        first_time = len(download_ids) == 0 and len(dont_download_ids) == 0
-
         # Add checkboxes for each course
         # Checked always means "this course will be downloaded"
         for course_info in courses:
@@ -399,22 +460,20 @@ class ConfigPage(QWidget):
             fullname = str(course_info['fullname'])
             row = CourseRow(course_id, fullname, self.tr('Options'))
             row.options_requested.connect(self._open_course_options)
-            cb = row.checkbox
-            if first_time:
-                cb.setChecked(True)
-            elif use_blacklist:
-                cb.setChecked(course_id not in dont_download_ids)
-            else:
-                cb.setChecked(course_id in download_ids)
-            cb.toggled.connect(self._on_course_toggled)
             self.course_list_layout.addWidget(row)
             self._course_rows[course_id] = row
-            self._course_checkboxes[course_id] = cb
+            self._course_checkboxes[course_id] = row.checkbox
+        self._load_saved_courses(list(self._course_checkboxes))
+        self._show_choice_of_courses(
+            self._saved_ticks | unsaved_ticks, was_blacklist if was_answer_unsaved else self._is_blacklist_saved
+        )
+        for checkbox in self._course_checkboxes.values():
+            checkbox.toggled.connect(self._on_course_toggled)
 
         rows = [[row.checkbox, row.options_btn] for row in self._course_rows.values()]
         self._row_keys.set_rows(rows, after=self.deselect_all_btn)
-        self._loaded_choice = self._current_choice()
         self._show_number_of_chosen_courses()
+        self._show_if_no_course_is_ticked(is_announced=False)
         self._on_filter_changed(self.course_filter_input.text())
 
     def _can_choose_courses(self, can_choose: bool) -> None:
@@ -425,6 +484,24 @@ class ConfigPage(QWidget):
     def _on_course_toggled(self) -> None:
         self.save_bar.message.clear()
         self._show_number_of_chosen_courses()
+        self._show_if_no_course_is_ticked(is_announced=self.no_course_message.isHidden())
+
+    def _show_if_no_course_is_ticked(self, is_announced: bool) -> None:
+        "Below the list, so that no row moves away from the mouse."
+        _, ticked = self._current_choice()
+        if ticked or not self._course_checkboxes:
+            self.no_course_message.clear()
+        else:
+            self.no_course_message.show_text(self._explain_that_no_course_is_ticked(), 'warning', is_announced)
+
+    def _explain_that_no_course_is_ticked(self) -> str:
+        if self._keeps_unreadable_choice():
+            return self.tr('Moodle-DL can not read which courses you have chosen. Tick them again, then save.')
+        text = self.tr('No course is ticked, so none of these courses is downloaded. Files that you already have stay.')
+        if self.radio_blacklist.isChecked():
+            return text
+        not_listed = self.config.get_course_ids_not_offered(list(self._course_checkboxes), 'whitelist')
+        return f'{text}\n{describe_courses_not_listed(len(not_listed))}'.strip()
 
     def _show_number_of_chosen_courses(self) -> None:
         if not self._course_checkboxes:
@@ -501,6 +578,7 @@ class ConfigPage(QWidget):
         self.course_filter_input.clear()
         self._can_choose_courses(False)
         self._show_number_of_chosen_courses()
+        self._show_if_no_course_is_ticked(is_announced=False)
 
     def _remove_courses(self) -> None:
         for row in self._course_rows.values():
@@ -508,20 +586,24 @@ class ConfigPage(QWidget):
             row.deleteLater()
         self._course_rows.clear()
         self._course_checkboxes.clear()
+        self._saved_ticks = {}
 
     def _on_save(self) -> None:
+        keeps_unreadable_choice = self._keeps_unreadable_choice()
+        if not self.save():
+            return
+        if keeps_unreadable_choice:
+            self.tabs.setCurrentIndex(0)
+            self.save_bar.message.show_text(
+                self.tr('Your options are saved, but not a choice of courses. Tick your courses again.'), 'warning'
+            )
+        else:
+            self.save_bar.message.show_text(self.tr('Your choice is saved.'), 'success')
+
+    def save(self) -> bool:
         """Save course selection and download options."""
         mode, ticked = self._current_choice()
         saves_courses = self._has_choice_to_save()
-        if saves_courses and not ticked and mode == 'whitelist':
-            self.tabs.setCurrentIndex(0)
-            tell(
-                self,
-                self.tr('No course is ticked'),
-                self.tr('Tick at least one course, then save again.'),
-                is_warning=False,
-            )
-            return
         try:
             with self.config.in_one_write():
                 if saves_courses:
@@ -531,18 +613,23 @@ class ConfigPage(QWidget):
                     self.config.set_property(checkbox.objectName(), checkbox.isChecked())
         except OSError as error:
             self.save_bar.message.show_failed_save(error)
-            return
-
-        self.save_bar.message.show_text(self.tr('Your choice is saved.'), 'success')
+            return False
+        self._saved_options = values_of_controls(self.options_tab)
+        self._saved_ticks = {course_id: cb.isChecked() for course_id, cb in self._course_checkboxes.items()}
+        self._is_blacklist_saved = self.radio_blacklist.isChecked()
+        self._show_if_no_course_is_ticked(is_announced=False)
         self.config_saved.emit()
+        return True
 
     def _current_choice(self) -> tuple[str, list[int]]:
         "@return: The mode and the ticked courses"
         mode = 'blacklist' if self.radio_blacklist.isChecked() else 'whitelist'
         return mode, [course_id for course_id, cb in self._course_checkboxes.items() if cb.isChecked()]
 
+    def _keeps_unreadable_choice(self) -> bool:
+        "The ticks do not show an unreadable list, so only a choice that the user made here may replace it."
+        has_new_choice = bool(self._unsaved_ticks()) or self._is_answer_unsaved()
+        return not has_new_choice and not self.config.is_choice_of_courses_readable()
+
     def _has_choice_to_save(self) -> bool:
-        if not self._course_checkboxes:
-            return False
-        # The ticks do not show an unreadable list, so only a choice that the user made here may replace it.
-        return self.config.is_choice_of_courses_readable() or self._current_choice() != self._loaded_choice
+        return bool(self._course_checkboxes) and not self._keeps_unreadable_choice()

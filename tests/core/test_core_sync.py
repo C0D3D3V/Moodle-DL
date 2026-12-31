@@ -9,13 +9,15 @@ from werkzeug import Response
 
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
-from moodle_dl.core.sync import download, plan_sync, report_failed_run, send_news, sync
+from moodle_dl.core.sync import download, is_news_overdue, plan_sync, report_failed_run, send_news, sync
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
+from moodle_dl.moodle.always_skip import always_skip_key
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
 from tests.conftest import changed_files, load_configured
-from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error, resource_module, section
+from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error, moodle_error, resource_module, section
 from tests.waiting import LIMIT_SECONDS, wait_to_be_cancelled, wait_until, wait_until_async
 
 PDF = b'%PDF-1.4 notes\n'
@@ -64,9 +66,7 @@ def stalled_file(monkeypatch):
         def content():
             yield PDF[:1]
             has_begun.set()
-            # The program looks at the wish to stop only when something arrives.
-            while not may_arrive.wait(0.01):
-                yield b'x'
+            may_arrive.wait(LIMIT_SECONDS)
 
         return Response(content(), headers={'Content-Length': str(10**9)})
 
@@ -480,3 +480,108 @@ def test_each_download_reads_pieces_of_its_own_size(new_session, tmp_path, site,
         asyncio.run(service.run())
 
     assert [max(size for owner, size in received if owner is service) for service in services] == [3, 5]
+
+
+@pytest.mark.parametrize('function', ['core_webservice_get_site_info', 'core_enrol_get_users_courses'])
+def test_a_stop_does_not_wait_for_a_moodle_that_never_answers(new_session, workdir, site, function):
+    is_asked, may_answer = threading.Event(), threading.Event()
+    answer = site.ws[function]
+
+    def never_answer(form):
+        is_asked.set()
+        may_answer.wait(LIMIT_SECONDS)
+        return answer(form) if callable(answer) else answer
+
+    site.ws[function] = never_answer
+    session, control = new_session(), RunControl()
+    run = Run(session, control)
+    run.start()
+    assert is_asked.wait(LIMIT_SECONDS)
+
+    control.request_stop()
+    run.join(LIMIT_SECONDS / 3)
+    has_ended = not run.is_alive()
+    may_answer.set()
+
+    assert has_ended
+    assert isinstance(run.error, RunStoppedError)
+    site.ws[function] = answer
+    check_that_the_next_sync_completes_it(session, workdir)
+
+
+@pytest.mark.parametrize('refused', ['core_enrol_get_users_courses', 'mod_assign_get_assignments'])
+def test_a_stop_does_not_wait_for_the_check_of_the_login(new_session, workdir, site, refused):
+    is_checked, may_answer = threading.Event(), threading.Event()
+    account = site.ws['core_webservice_get_site_info']
+    answer = site.ws.get(refused)
+    questions = []
+
+    def answer_only_the_first(form):
+        questions.append(form)
+        if len(questions) > 1:
+            is_checked.set()
+            may_answer.wait(LIMIT_SECONDS)
+        return account(form) if callable(account) else account
+
+    site.ws['core_webservice_get_site_info'] = answer_only_the_first
+    site.ws[refused] = moodle_error('accessexception', 'Access control exception')
+    session, control = new_session(), RunControl()
+    run = Run(session, control)
+    run.start()
+    assert is_checked.wait(LIMIT_SECONDS)
+
+    control.request_stop()
+    run.join(LIMIT_SECONDS / 3)
+    has_ended = not run.is_alive()
+    may_answer.set()
+
+    assert has_ended
+    assert isinstance(run.error, RunStoppedError)
+    site.ws['core_webservice_get_site_info'] = account
+    site.ws[refused] = answer
+    check_that_the_next_sync_completes_it(session, workdir)
+
+
+def test_a_stop_during_the_comparison_ends_the_scan_before_the_next_step(new_session, workdir, monkeypatch):
+    session, control = new_session(), RunControl()
+    add_files = ResultBuilder.add_files_to_courses
+
+    def stop_and_add_files(*args):
+        control.request_stop()
+        add_files(*args)
+
+    compared = []
+    with monkeypatch.context() as patch:
+        patch.setattr(ResultBuilder, 'add_files_to_courses', stop_and_add_files)
+        patch.setattr(StateRecorder, 'changes_of_new_version', lambda *_: compared.append(True))
+        with pytest.raises(RunStoppedError):
+            sync(session, control, [])
+
+    assert compared == []
+    check_that_the_next_sync_completes_it(session, workdir)
+
+
+def lose_the_notification(session, telegram, monkeypatch) -> None:
+    def fail(*_):
+        raise ConnectionError('not reachable')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TelegramService, 'deliver', fail)
+        sync(session, RunControl(), telegram)
+
+
+def test_news_are_overdue_only_if_no_download_comes_that_sends_them(new_session, site, telegram, monkeypatch):
+    session = new_session()
+    is_overdue_before = is_news_overdue(session, asyncio.run(plan_sync(session, RunControl())))
+    lose_the_notification(session, telegram, monkeypatch)
+    is_overdue_without_new_files = is_news_overdue(session, asyncio.run(plan_sync(session, RunControl())))
+    url = site.add_file('99/mod_resource/content/1/new.pdf', PDF)
+    site.add_course(299, 'Algebra', [section(99, 'Week 1', [resource_module(999, 'New', url, 'new.pdf', len(PDF), 1)])])
+    plan = asyncio.run(plan_sync(session, RunControl(), keep_always_skipped=True))
+    is_overdue_with_a_new_file = is_news_overdue(session, plan)
+    [(course, file)] = [(course, file) for course in plan.courses for file in course.files]
+    session.config.set_property('always_skip_files', [always_skip_key(course.id, file)])
+    is_overdue_with_a_skipped_file = is_news_overdue(session, plan)
+
+    assert (is_overdue_before, is_overdue_with_a_new_file) == (False, False)
+    assert (is_overdue_without_new_files, is_overdue_with_a_skipped_file) == (True, True)

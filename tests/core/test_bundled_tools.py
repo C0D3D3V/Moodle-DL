@@ -219,9 +219,9 @@ def test_a_download_gives_the_tools_to_yt_dlp(tmp_path, workdir, fake_moodle, mo
     given = []
 
     class YoutubeDL(GuardedYoutubeDL):
-        def __init__(self, params, guard):
+        def __init__(self, params, guard, **options):
             given.append(params)
-            super().__init__(params, guard)
+            super().__init__(params, guard, **options)
 
     monkeypatch.setattr('moodle_dl.downloader.task.GuardedYoutubeDL', YoutubeDL)
     of_system = make_program(tmp_path / 'system', 'ffmpeg')

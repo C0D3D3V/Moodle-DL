@@ -9,6 +9,7 @@ from moodle_dl.gui.dialogs.confirm import confirm
 from moodle_dl.gui.i18n import key_text, language_of_system
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.theme import SPACE
+from moodle_dl.gui.unsaved_changes import describe_loss
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import button, field, option, text_label
 from moodle_dl.gui.widgets.message import Message
@@ -97,6 +98,18 @@ class ChannelPanel(QWidget):
         self._show_state()
         self._show_what_always_counts()
 
+    def discard_changes(self) -> None:
+        self.load()
+
+    def has_unsaved_changes(self) -> bool:
+        return self.settings() != self._saved_settings
+
+    def describe_unsaved_changes(self, is_closing: bool) -> str:
+        text = describe_loss(self.title)
+        if self.state() == ChannelState.OFF:
+            text += ' ' + self.tr('Saving turns {} on.').format(self.title)
+        return text
+
     def _show_what_always_counts(self) -> None:
         if self.state() == ChannelState.PAUSED:
             self.status.show_text(self._text_of_a_pause(), 'info', is_announced=False)
@@ -170,13 +183,19 @@ class ChannelPanel(QWidget):
     def _text_in(widget: QWidget) -> str:
         return (widget.toPlainText() if isinstance(widget, QTextEdit) else widget.text()).strip()
 
-    def _on_save(self) -> None:
-        if not self._are_filled_in(self.fields_for_saving()):
-            return
-        if not self._is_written(self._save_settings):
-            return
+    def save(self) -> bool:
+        if not self._are_filled_in(self.fields_for_saving()) or not self._is_written(self._save_settings):
+            return False
         self.config.remember_system_language(language_of_system())
         self._saved_settings = self.settings()
+        self._show_state()
+        self._show_what_always_counts()
+        self._on_changed()
+        return True
+
+    def _on_save(self) -> None:
+        if not self.save():
+            return
         if self.state() == ChannelState.PAUSED:
             text, level = self.tr('Saved. {} stays paused. Press Turn on to get messages.'), 'info'
         else:
@@ -216,7 +235,7 @@ class ChannelPanel(QWidget):
             if not self._is_written(lambda: self.config.pause_notifications(self.config_key)):
                 return
             text, level = self._text_of_a_pause(), 'info'
-        if self.settings() != self._saved_settings:
+        if self.has_unsaved_changes():
             text += ' ' + self.tr('Your changes are not saved yet.')
         self._report(text, level)
 

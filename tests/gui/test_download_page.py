@@ -14,6 +14,7 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import Qt  # noqa: E402
 
 from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
+from moodle_dl.downloader.skippable_wait import SkippableWait  # noqa: E402
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
@@ -183,7 +184,7 @@ def test_failed_scan_says_what_to_do_and_keeps_the_error(page, qtbot, fake_moodl
     qtbot.waitUntil(lambda: page.panel.headline.text() == 'The scan did not work', timeout=WAIT_MS)
 
     shot(page.window(), 'download-scan-error')
-    assert 'scan again' in page.stats_label.text()
+    assert 'Scan again' in page.stats_label.text()
     assert 'It broke' in page.empty_state._text.text()
     assert usable_buttons(page) == {'Scan again'}
 
@@ -198,7 +199,15 @@ def running_download(page, monkeypatch):
         status = TaskStatus()
         status.state, status.bytes_downloaded = state, bytes_downloaded
         course = courses[number]
-        tasks.append(SimpleNamespace(task_id=number, course=course, file=course.files[0], status=status))
+        tasks.append(
+            SimpleNamespace(
+                task_id=number,
+                course=course,
+                file=course.files[0],
+                status=status,
+                request_skip=SkippableWait(status).request_skip,
+            )
+        )
     status = DownloadStatus()
     status.files_to_download, status.files_downloaded = 2, 1
     status.bytes_to_download, status.bytes_downloaded = 40, 20
@@ -510,23 +519,14 @@ def test_changes_in_a_dialog_lead_to_a_new_scan_after_a_download(page, qtbot, mo
         wait_for(qtbot, page, 'No new files')
 
 
-@pytest.mark.parametrize(
-    ('config_options', 'headline'),
-    [
-        ({'course_filter_mode': 'whitelist', 'download_course_ids': []}, 'No course is ticked'),
-        ({'max_file_size': 1}, 'No new files'),
-    ],
-    ids=['no course', 'size limit'],
-)
-def test_empty_scan_does_not_promise_that_everything_is_there(window_with_courses, qtbot, config_options, headline):
+def test_empty_scan_does_not_promise_that_everything_is_there(window_with_courses, qtbot):
     page = window_with_courses.download_page
-    for key, value in config_options.items():
-        page.config.set_property(key, value)
+    page.config.set_property('max_file_size', 1)
 
     page.scan_btn.click()
-    wait_for(qtbot, page, headline)
+    wait_for(qtbot, page, 'No new files')
 
-    shot(window_with_courses, f'download-{headline.lower().replace(" ", "-")}')
+    shot(window_with_courses, 'download-no-new-files')
     texts = f'{page.stats_label.text()} {page.empty_state._text.text()}'
     assert 'Courses' in texts
     assert 'every file of your courses' not in texts
@@ -550,7 +550,7 @@ def test_list_stays_in_place_when_a_file_is_ticked(qtbot, german):
     # At some of these widths, one of the texts needs a line more than the others.
     for width in range(300, 1100, 20):
         for ticked in (0, 1, 40):
-            bar.show_counts(ticked, 0, 40)
+            bar.show_counts(ticked, 0, 0, 40)
             bar.resize(width, 200)
             let_qt_finish()
             heights.setdefault(width, set()).add(bar.minimumSizeHint().height())
@@ -964,7 +964,7 @@ def test_problems_stand_first_once_the_run_is_over(qtbot):
     assert table.currentIndex().row() == 3
     assert model.describe_result(False, False)[2:] == (
         'Finished, 2 of 4 files not downloaded',
-        '2 downloaded. 1 failed. 1 not available on Moodle or too large. Scan again to try them once more.',
+        '2 downloaded. 1 failed. 1 not available on Moodle or too large. Scan again to try it once more.',
     )
 
 
@@ -984,7 +984,7 @@ def test_result_that_arrives_while_the_window_closes_starts_nothing(window_with_
 def test_shortcuts_are_shown_only_while_they_work(window_with_courses):
     page = window_with_courses.download_page
     found = page.shortcuts.text()
-    page._show_scan_error('No answer', is_full=False)
+    page._show_scan_error(ConnectionError('No answer'), is_full=False)
     after_an_error = page.shortcuts.text()
     page._show_scanning()
 

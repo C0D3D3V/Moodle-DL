@@ -1,10 +1,10 @@
 """Asks Moodle which activities of a course changed. The question itself logs no view."""
 
-import asyncio
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 
 FIRST_VERSION_WITH_UPDATES = 2016120500  # 3.2
@@ -33,7 +33,7 @@ async def fetch_activity_updates(
         return updates
 
     activities = list(since_of_activity.items())
-    await asyncio.gather(
+    await gather_or_cancel(
         *[
             _fetch_updates_of(client, course_id, dict(activities[start : start + MAX_ACTIVITIES_PER_REQUEST]), updates)
             for start in range(0, len(activities), MAX_ACTIVITIES_PER_REQUEST)

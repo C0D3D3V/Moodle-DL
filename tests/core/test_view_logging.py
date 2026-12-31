@@ -14,7 +14,7 @@ from moodle_dl.downloader.task import Task
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.view_logging import remove_files_that_would_log_a_view
-from moodle_dl.types import Course, File, MoodleURL
+from moodle_dl.types import Course, DownloadSkippedError, File, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
@@ -481,6 +481,21 @@ def test_yt_dlp_opens_a_view_page_of_another_moodle_only_without_cookies(workdir
 
         assert lecture_tool.log
         assert bool(other_moodle.log) is not has_cookie
+
+
+def test_a_skip_before_the_page_is_opened_does_not_use_up_the_only_try(workdir, moodle, lecture_tool, monkeypatch):
+    add_course(moodle, activity(moodle, 501, 'lti', 'Lecture recording'))
+    config, opts = load_configured(workdir, moodle, **{OPT_IN: True})
+    with monkeypatch.context() as patch:
+        run_while_yt_dlp_works(patch, lambda task: task.request_skip())
+        _, failed = sync(config, opts)
+    launches_of_the_skipped_run = launches(moodle)
+
+    sync(config, opts)
+
+    assert [type(task.status.error) for task in failed] == [DownloadSkippedError]
+    assert launches_of_the_skipped_run == []
+    assert videos(workdir) == [VIDEO]
 
 
 def run_while_yt_dlp_works(monkeypatch, action):

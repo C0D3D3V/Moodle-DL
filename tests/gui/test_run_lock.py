@@ -171,13 +171,17 @@ def test_skipping_all_files_ends_the_wait(page, qtbot, other_run, workdir):
 
 
 @pytest.mark.parametrize('work', ['scan', 'download'])
-def test_nothing_starts_later_after_the_user_stopped_waiting(page, qtbot, other_run, workdir, fake_moodle, work):
+def test_nothing_starts_later_after_the_user_stopped_waiting(
+    page, qtbot, other_run, workdir, fake_moodle, work, let_every_press_count
+):
     process = other_run()
     fake_moodle.requests.clear()
     started_with = page.scan_btn if work == 'scan' else page.start_btn
     started_with.setFocus()
     started_with.click()
 
+    if work == 'scan':
+        let_every_press_count(page)
     page.stop_waiting_btn.click()
     shown = page.panel.headline.text(), page.window().focusWidget()
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)

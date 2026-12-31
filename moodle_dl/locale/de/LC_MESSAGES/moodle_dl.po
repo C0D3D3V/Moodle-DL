@@ -57,6 +57,10 @@ msgid "Check the rights of the folder {folder} and of the files in it."
 msgstr "Prüfe die Rechte des Ordners {folder} und der Dateien darin."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Choose your courses again on the page Courses, or run moodle-dl --config."
+msgstr "Wähle deine Kurse auf der Seite Kurse neu aus, oder führe moodle-dl --config aus."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Close it in the other program."
 msgstr "Schließe sie im anderen Programm."
 
@@ -117,6 +121,10 @@ msgstr "Wenn es nie klappt, starte einmal {command}. Dann versucht Moodle-DL es 
 #, python-brace-format
 msgid "If this keeps happening, report it at {url} with the text below. Remove private data first."
 msgstr "Wenn das wieder passiert, melde es unter {url} mit dem Text unten. Entferne vorher private Daten."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "If this keeps happening, restart the computer that runs Moodle-DL."
+msgstr "Wenn das wieder passiert, starte den Computer neu, auf dem Moodle-DL läuft."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "If this stays, ask the support of your university whether the Moodle app is allowed."
@@ -212,6 +220,14 @@ msgid "Moodle wants to go on without encryption"
 msgstr "Moodle will ohne Verschlüsselung weitermachen"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL can not read its database"
+msgstr "Moodle-DL kann seine Datenbank nicht lesen"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL can not read your choice of courses"
+msgstr "Moodle-DL kann deine Kursauswahl nicht lesen"
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL could not connect to the server."
 msgstr "Moodle-DL konnte den Server nicht erreichen."
 
@@ -298,6 +314,10 @@ msgid "Not all videos of the activity could be downloaded. Moodle-DL opens it on
 msgstr ""
 "Nicht alle Videos der Aktivität konnten heruntergeladen werden. Moodle-DL öffnet sie nur einmal, weil Lehrende jeden "
 "Aufruf sehen."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Nothing was downloaded. The files you already have stay as they are."
+msgstr "Es wurde nichts heruntergeladen. Die Dateien, die du schon hast, bleiben, wie sie sind."
 
 #: moodle_dl/moodle/event_pages.py
 msgid "November"
@@ -537,6 +557,10 @@ msgstr ""
 #, python-brace-format
 msgid "Your Moodle is redirecting to {host} at the moment. Nothing was sent there, so Moodle-DL finds no new files."
 msgstr "Dein Moodle leitet gerade auf {host} um. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine neuen Dateien."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Your files are not changed. Moodle-DL tries again next time."
+msgstr "Deine Dateien sind unverändert. Moodle-DL versucht es beim nächsten Mal erneut."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format

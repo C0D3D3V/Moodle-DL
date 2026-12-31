@@ -6,6 +6,7 @@ from email.utils import formataddr, formatdate, parseaddr
 from pathlib import Path
 
 from moodle_dl.notifications.login_errors import describe_failed_login
+from moodle_dl.notifications.mail.smtp_connection import SmtpConnection
 from moodle_dl.notifications.remote_service import MessageTooLargeError
 
 _TOO_LARGE = 552
@@ -58,8 +59,8 @@ class MailShooter:
                 raise
 
     @contextlib.contextmanager
-    def _connect(self) -> Iterator[smtplib.SMTP]:
-        smtp_connection = smtplib.SMTP(self.smtp_server_host, self.smtp_server_port)
+    def _connect(self) -> Iterator[SmtpConnection]:
+        smtp_connection = SmtpConnection(self.smtp_server_host, self.smtp_server_port)
         try:
             yield smtp_connection
         finally:

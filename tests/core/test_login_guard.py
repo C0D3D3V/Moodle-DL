@@ -1,6 +1,7 @@
 """Token, password and autologin key never follow a redirect to another server, and the user learns where it leads."""
 
 import asyncio
+import itertools
 import logging
 import threading
 from pathlib import Path
@@ -18,6 +19,7 @@ from moodle_dl.config import view_logging_option
 from moodle_dl.core.login import check_password, check_token
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
+from moodle_dl.core.sync import plan_sync
 from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.failures import (
@@ -49,6 +51,7 @@ from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import MoodleURL
 from tests.conftest import load_configured
+from tests.core.test_missing_files import ALL_OPTIONS, add_every_activity
 from tests.fake_moodle import SESSION_COOKIE, TOKEN, resource_module, section
 from tests.moved_moodle import RawRedirect, Website, many_names, parse
 
@@ -407,6 +410,20 @@ def test_yt_dlp_is_asked_with_the_address_that_was_checked():
     assert isinstance(error.value.__cause__, FileElsewhereError)
 
 
+def test_a_refused_address_does_not_count_as_opened():
+    "Otherwise an activity whose page logs a view would lose its only try."
+    site = parse('https://moodle.uni.example')
+    guard = MoodlePageGuard(site, token_guard=TokenGuard(TOKEN, [site]))
+    opened = []
+    params = {'quiet': True, 'cachedir': False, 'proxy': ''}
+    with GuardedYoutubeDL(params, guard, before_first_request=lambda: opened.append(True)) as client:
+        with pytest.raises(RequestError) as error:
+            client.urlopen(f'https://evil.example/x?token={TOKEN}')
+
+    assert isinstance(error.value.__cause__, FileElsewhereError)
+    assert opened == []
+
+
 def test_the_name_of_the_new_server_can_not_look_like_another_one():
     with pytest.raises(MovedMoodleError) as error:
         check_that_login_may_go_to('https://m\u0455.example/secret?key=1', parse('https://m.example'))
@@ -504,6 +521,38 @@ def test_a_moodle_that_moves_during_the_download_ends_the_run(names, session_wit
         run_sync(session_with_a_file, RunControl(), [])
 
     assert {address for address, _ in names.received} == {names.address(HTTP)}
+
+
+def test_a_moodle_that_moves_during_a_scan_ends_it_at_every_request(names, workdir):
+    old, new = names.address(HTTP), names.address('http://learn.uni.example:{http_port}')
+    site = names.add_moodle(old)
+    names.add_moodle(new)
+    names.target_of = {old: new}
+    add_every_activity(site)
+    config, opts = load_configured(workdir, site, **ALL_OPTIONS)
+    # Only one call at a time, so that the same number means the same request.
+    opts.max_parallel_api_calls = 1
+
+    def scan(answers_before_the_move: int) -> None:
+        arrived = itertools.count()
+        names.is_led = lambda _path: next(arrived) >= answers_before_the_move
+        names.received.clear()
+        asyncio.run(plan_sync(Session(opts, config), RunControl()))
+
+    answered = 0
+    while True:
+        (workdir / 'moodle_state.db').unlink(missing_ok=True)
+        try:
+            scan(answered)
+        except MovedMoodleError:
+            assert names.received_at(new) == []
+            answered += 1
+        else:
+            break
+
+    called = {call['wsfunction'] for call in site.calls}
+    assert answered == len(names.received)
+    assert {'mod_quiz_get_quizzes_by_courses', 'mod_assign_get_submission_status', 'mod_lesson_get_page_data'} <= called
 
 
 def test_an_expired_login_does_not_explain_a_file_that_leads_elsewhere(names, session_with_a_file):

@@ -1,11 +1,13 @@
+import asyncio
 import logging
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import replace
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, replace
 from urllib.parse import unquote, urlparse, urlsplit
 
 from moodle_dl.answer_store import AnswerStore
+from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error
@@ -50,10 +52,35 @@ _HOST_NAME = re.compile(rf'{_LABEL}(\.{_LABEL})*\.?')
 _MIN_TOKEN_LENGTH = 32
 
 
+def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> list[Course]:
+    "Courses that Moodle no longer names come last."
+    places = {course.id: place for place, course in enumerate(courses)}
+    return sorted(changes, key=lambda course: places.get(course.id, len(places)))
+
+
+async def _let_a_stop_take_effect() -> None:
+    "Between two steps that block. A task ends only while it waits."
+    await asyncio.sleep(0)
+
+
+@dataclass(frozen=True)
+class ScannedCourses:
+    # Those of the user, also the ones that he left out. Without public courses.
+    listed_ids: tuple[int, ...] = ()
+    # With public courses, also those that Moodle did not give
+    chosen_ids: tuple[int, ...] = ()
+
+    @property
+    def are_all_left_out(self) -> bool:
+        return bool(self.listed_ids) and not self.chosen_ids
+
+
 class MoodleService:
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts):
         self.config = config
         self.opts = opts
+        # Of the last fetch_state()
+        self.scanned_courses = ScannedCourses()
 
     def obtain_login_token(self, username: str, password: str, moodle_url: MoodleURL) -> tuple[str, str | None]:
         "@return: The token, and the private token if the site gives one"
@@ -84,6 +111,10 @@ class MoodleService:
             ):
                 courses.append(course)
 
+        self.scanned_courses = ScannedCourses(
+            tuple(course.id for course in courses_list),
+            (*(course.id for course in courses), *download_public_course_ids),
+        )
         return courses + self._fetch_public_courses(core_handler, download_public_course_ids, naming)
 
     def _fetch_public_courses(
@@ -144,6 +175,16 @@ class MoodleService:
                 self.check_that_login_is_valid()
             raise
 
+    @asynccontextmanager
+    async def recognising_expired_login_in_a_scan(self) -> AsyncIterator[None]:
+        "Like recognising_expired_login(), and a stop does not wait for the answer of the Moodle."
+        try:
+            yield
+        except RequestRejectedError as error:
+            if error.error_code in (UNKNOWN_TOKEN, REFUSED_ACCESS):
+                await wait_for_blocking_call(self.check_that_login_is_valid)
+            raise
+
     def check_that_login_is_valid(self) -> None:
         """
         Asks the Moodle after it refused something. It deletes an expired token with the first refusal, so it does not
@@ -202,7 +243,7 @@ class MoodleService:
                     ' one every 6 minutes.'
                 )
 
-        courses = self.get_courses_list(core_handler, user_id, naming)
+        courses = await wait_for_blocking_call(lambda: self.get_courses_list(core_handler, user_id, naming))
 
         async with request_helper.connections:
             core_contents = await core_handler.async_load_core_contents(courses)
@@ -224,17 +265,20 @@ class MoodleService:
             )
             if self.opts.full_sync:
                 log_extent_of_full_sync(mods)
-            fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
+            async with remembered_answers.finishing_sent_requests():
+                fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
             if request_helper.has_doubt_about_token:
                 # Otherwise the files behind the refused calls would count as deleted.
-                self.check_that_login_is_valid()
+                await wait_for_blocking_call(self.check_that_login_is_valid)
             await remembered_answers.finish_sync()
 
+        await _let_a_stop_take_effect()
         logging.debug('Combine API results...')
         ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
 
+        await _let_a_stop_take_effect()
         logging.debug('Checking for changes...')
         use_places_of_saved_posts(courses, database, self.opts.full_sync)
         separate_same_named_events(courses, database)
@@ -262,7 +306,7 @@ class MoodleService:
         if not keep_always_skipped:
             changes = remove_always_skipped_files(changes, always_skip_files)
 
-        return changes
+        return _in_the_order_of_moodle(changes, courses)
 
     def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"

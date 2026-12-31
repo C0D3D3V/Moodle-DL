@@ -164,6 +164,10 @@
         <translation>Fragt vor dem Löschen nach.</translation>
     </message>
     <message>
+        <source>Saving turns {} on.</source>
+        <translation>Mit dem Speichern wird {} eingeschaltet.</translation>
+    </message>
+    <message>
         <source>Turn on</source>
         <translation>Einschalten</translation>
     </message>
@@ -250,6 +254,21 @@
     <message>
         <source>The test did not work: {}</source>
         <translation>Der Test hat nicht geklappt: {}</translation>
+    </message>
+</context>
+<context>
+    <name>ChosenCourses</name>
+    <message>
+        <source>Tick the courses that you want to download.</source>
+        <translation>Kreuze die Kurse an, die du herunterladen möchtest.</translation>
+    </message>
+    <message>
+        <source>Moodle does not list 1 ticked course at the moment. It is downloaded as soon as it is back.</source>
+        <translation>Moodle listet 1 angekreuzten Kurs gerade nicht auf. Er wird heruntergeladen, sobald er wieder da ist.</translation>
+    </message>
+    <message>
+        <source>Moodle does not list {} ticked courses at the moment. They are downloaded as soon as they are back.</source>
+        <translation>Moodle listet {} angekreuzte Kurse gerade nicht auf. Sie werden heruntergeladen, sobald sie wieder da sind.</translation>
     </message>
 </context>
 <context>
@@ -415,6 +434,10 @@
         <translation>Die Seite wird pro Aktivität einmal geöffnet</translation>
     </message>
     <message>
+        <source>Not saved yet: {}. Without saving, your changes are lost, and Moodle-DL scans all your courses.</source>
+        <translation>Noch nicht gespeichert: {}. Ohne Speichern gehen deine Änderungen verloren, und Moodle-DL scannt alle deine Kurse.</translation>
+    </message>
+    <message>
         <source>Moodle lists no course for you</source>
         <translation>Moodle nennt keine Kurse für dich</translation>
     </message>
@@ -423,16 +446,20 @@
         <translation>Kurse erscheinen hier, sobald du in sie eingeschrieben bist.</translation>
     </message>
     <message>
+        <source>Moodle-DL can not read which courses you have chosen. Tick them again, then save.</source>
+        <translation>Moodle-DL kann nicht lesen, welche Kurse du ausgewählt hast. Kreuze sie neu an und speichere.</translation>
+    </message>
+    <message>
+        <source>No course is ticked, so none of these courses is downloaded. Files that you already have stay.</source>
+        <translation>Kein Kurs ist angekreuzt, deshalb wird keiner dieser Kurse heruntergeladen. Dateien, die du schon hast, bleiben.</translation>
+    </message>
+    <message>
         <source>Your courses could not be loaded</source>
         <translation>Deine Kurse konnten nicht geladen werden</translation>
     </message>
     <message>
         <source>Load them again, or log out and log in again.</source>
         <translation>Lade sie neu, oder melde dich ab und wieder an.</translation>
-    </message>
-    <message>
-        <source>No course is ticked</source>
-        <translation>Kein Kurs ist angekreuzt</translation>
     </message>
     <message>
         <source>Tick all</source>
@@ -487,12 +514,12 @@
         <translation>Welche Kurse ({} von {})</translation>
     </message>
     <message>
-        <source>Your choice is saved.</source>
-        <translation>Deine Auswahl ist gespeichert.</translation>
+        <source>Your options are saved, but not a choice of courses. Tick your courses again.</source>
+        <translation>Deine Optionen sind gespeichert, aber keine Kursauswahl. Kreuze deine Kurse neu an.</translation>
     </message>
     <message>
-        <source>Tick at least one course, then save again.</source>
-        <translation>Kreuze mindestens einen Kurs an und speichere dann erneut.</translation>
+        <source>Your choice is saved.</source>
+        <translation>Deine Auswahl ist gespeichert.</translation>
     </message>
     <message>
         <source>Moodle offers these videos only through the page of the activity. Opening it is logged as if you had looked at the activity yourself.</source>
@@ -711,14 +738,6 @@
         <translation>Der vollständige Scan hat nicht geklappt</translation>
     </message>
     <message>
-        <source>Check your internet connection. &quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; repeats the full one.</source>
-        <translation>Prüfe deine Internetverbindung. &quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; wiederholt den vollständigen.</translation>
-    </message>
-    <message>
-        <source>Check your internet connection and scan again. If it keeps happening, log out and log in again.</source>
-        <translation>Prüfe deine Internetverbindung und scanne erneut. Wenn es wieder passiert, melde dich ab und wieder an.</translation>
-    </message>
-    <message>
         <source>Your files on this computer are not changed</source>
         <translation>Deine Dateien auf diesem Computer sind unverändert</translation>
     </message>
@@ -727,12 +746,48 @@
         <translation>Erneut scannen</translation>
     </message>
     <message>
+        <source>Stop scan</source>
+        <translation>Scan abbrechen</translation>
+    </message>
+    <message>
+        <source>Open Moodle</source>
+        <translation>Moodle öffnen</translation>
+    </message>
+    <message>
+        <source>Choose courses</source>
+        <translation>Kurse auswählen</translation>
+    </message>
+    <message>
         <source>Stop waiting</source>
         <translation>Nicht mehr warten</translation>
     </message>
     <message>
         <source>Moodle-DL has also run somewhere else in the meantime, so your list was no longer right. Your download has not started yet.</source>
         <translation>Moodle-DL ist inzwischen auch woanders gelaufen, deshalb stimmte deine Liste nicht mehr. Dein Download hat noch nicht begonnen.</translation>
+    </message>
+    <message>
+        <source>You stopped the full scan</source>
+        <translation>Du hast den vollständigen Scan abgebrochen</translation>
+    </message>
+    <message>
+        <source>Nothing was downloaded. &quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; starts the full one from the beginning.</source>
+        <translation>Es wurde nichts heruntergeladen. &quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; beginnt den vollständigen von vorn.</translation>
+    </message>
+    <message>
+        <source>You stopped the scan</source>
+        <translation>Du hast den Scan abgebrochen</translation>
+    </message>
+    <message>
+        <source>Nothing was downloaded. The next scan starts from the beginning.</source>
+        <translation>Es wurde nichts heruntergeladen. Der nächste Scan beginnt von vorn.</translation>
+    </message>
+    <message>
+        <source>No list yet</source>
+        <translation>Noch keine Liste</translation>
+    </message>
+    <message>
+        <source>It appears when a scan has finished.</source>
+        <translation>Sie erscheint, wenn ein Scan fertig ist.</translation>
     </message>
     <message>
         <source>The scan starts by itself as soon as it has finished there. Does it take long? Then look for a second window of Moodle-DL or an open terminal, and end it there.</source>
@@ -745,6 +800,10 @@
     <message>
         <source>Moodle-DL is also running somewhere else</source>
         <translation>Moodle-DL läuft gerade auch woanders</translation>
+    </message>
+    <message>
+        <source>&quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; repeats the full one.</source>
+        <translation>&quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; wiederholt den vollständigen.</translation>
     </message>
     <message>
         <source>You have all files of the courses and options that you ticked.</source>
@@ -771,6 +830,22 @@
         <translation>Scanne erneut, um die Dateien zu sehen, die du nur diesmal übersprungen hast.</translation>
     </message>
     <message>
+        <source>It has another place on Moodle now, so your copy moves too. Nothing is downloaded.</source>
+        <translation>Sie liegt auf Moodle jetzt woanders, deshalb wird auch deine Kopie verschoben. Es wird nichts heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>They have another place on Moodle now, so your copies move too. Nothing is downloaded.</source>
+        <translation>Sie liegen auf Moodle jetzt woanders, deshalb werden auch deine Kopien verschoben. Es wird nichts heruntergeladen.</translation>
+    </message>
+    <message>
+        <source>1 of them only moves to another folder.</source>
+        <translation>1 davon wird nur in einen anderen Ordner verschoben.</translation>
+    </message>
+    <message>
+        <source>{} of them only move to another folder.</source>
+        <translation>{} davon werden nur in einen anderen Ordner verschoben.</translation>
+    </message>
+    <message>
         <source>1 more file is always skipped.</source>
         <translation>1 weitere Datei wird immer übersprungen.</translation>
     </message>
@@ -785,6 +860,14 @@
     <message>
         <source>{} files to download</source>
         <translation>{} Dateien zum Herunterladen</translation>
+    </message>
+    <message>
+        <source>1 file to move</source>
+        <translation>1 Datei zum Verschieben</translation>
+    </message>
+    <message>
+        <source>{} files to move</source>
+        <translation>{} Dateien zum Verschieben</translation>
     </message>
     <message>
         <source>The list is new, because Moodle-DL has also run somewhere else.</source>
@@ -811,6 +894,14 @@
         <translation>Du bist wieder angemeldet.</translation>
     </message>
     <message>
+        <source>Your browser did not open. Open this address yourself: {}</source>
+        <translation>Dein Browser hat sich nicht geöffnet. Öffne diese Adresse selbst: {}</translation>
+    </message>
+    <message>
+        <source>The download starts by itself after that.</source>
+        <translation>Der Download startet danach von selbst.</translation>
+    </message>
+    <message>
         <source>Keep waiting</source>
         <translation>Weiter warten</translation>
     </message>
@@ -825,18 +916,6 @@
     <message>
         <source>{} files could not be downloaded</source>
         <translation>{} Dateien konnten nicht heruntergeladen werden</translation>
-    </message>
-    <message>
-        <source>Scan again to try it once more.</source>
-        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
-    </message>
-    <message>
-        <source>Scan again to try them once more.</source>
-        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
-    </message>
-    <message>
-        <source>Go to Courses and tick the courses that you want to download.</source>
-        <translation>Gehe zu Kurse und kreuze die Kurse an, die du herunterladen möchtest.</translation>
     </message>
     <message>
         <source>{} in 1 course.</source>
@@ -929,6 +1008,112 @@
     <message>
         <source>Keep downloading</source>
         <translation>Weiter herunterladen</translation>
+    </message>
+</context>
+<context>
+    <name>FailedFiles</name>
+    <message>
+        <source>Scan again to try it once more.</source>
+        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
+    </message>
+    <message>
+        <source>Scan again to try them once more.</source>
+        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
+    </message>
+    <message>
+        <source>For {} of them you have to do something first.</source>
+        <translation>Bei {} davon musst du vorher etwas tun.</translation>
+    </message>
+    <message>
+        <source>Another scan does not help. Try to open the file in your browser. If that does not work either, ask your teacher.</source>
+        <translation>Ein neuer Scan hilft hier nicht. Versuche, die Datei im Browser zu öffnen. Wenn das auch nicht geht, frag deine Lehrperson.</translation>
+    </message>
+    <message>
+        <source>Another scan does not help. Try to open the files in your browser. If that does not work either, ask your teacher.</source>
+        <translation>Ein neuer Scan hilft hier nicht. Versuche, die Dateien im Browser zu öffnen. Wenn das auch nicht geht, frag deine Lehrperson.</translation>
+    </message>
+    <message>
+        <source>You have to do something first. The reason says what is wrong.</source>
+        <translation>Du musst vorher etwas tun. Der Grund sagt, woran es liegt.</translation>
+    </message>
+    <message>
+        <source>You have to do something first. The reasons say what is wrong.</source>
+        <translation>Du musst vorher etwas tun. Die Gründe sagen, woran es liegt.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL may not write to your folder. Check its rights, then scan again.</source>
+        <translation>Moodle-DL darf nicht in deinen Ordner schreiben. Prüfe die Rechte und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>The disk is full. Free up space, then scan again.</source>
+        <translation>Die Festplatte ist voll. Schaffe Platz und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>The file is open in another program. Close it there, then scan again.</source>
+        <translation>Die Datei ist in einem anderen Programm geöffnet. Schließe sie dort und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>The files are open in another program. Close them there, then scan again.</source>
+        <translation>Die Dateien sind in einem anderen Programm geöffnet. Schließe sie dort und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>This file needs a new login. Log out and log in again, then scan again.</source>
+        <translation>Diese Datei braucht eine neue Anmeldung. Melde dich ab und wieder an und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>These files need a new login. Log out and log in again, then scan again.</source>
+        <translation>Diese Dateien brauchen eine neue Anmeldung. Melde dich ab und wieder an und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL does not try this again by itself, because teachers see each view. You can choose it under Missing files.</source>
+        <translation>Moodle-DL versucht das nicht von selbst noch einmal, weil Lehrende jeden Aufruf sehen. Du kannst es unter Fehlende Dateien auswählen.</translation>
+    </message>
+</context>
+<context>
+    <name>FailedScan</name>
+    <message>
+        <source>Moodle-DL can not read your settings. Scan again. If it keeps happening, log out and log in again.</source>
+        <translation>Moodle-DL kann deine Einstellungen nicht lesen. Scanne erneut. Wenn es wieder passiert, melde dich ab und wieder an.</translation>
+    </message>
+    <message>
+        <source>Something unexpected happened. Scan again. If it keeps happening, restart Moodle-DL.</source>
+        <translation>Es ist etwas Unerwartetes passiert. Scanne erneut. Wenn es wieder passiert, starte Moodle-DL neu.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not reach your Moodle. Check your internet connection and scan again. If Moodle does not open in your browser either, try again later.</source>
+        <translation>Moodle-DL konnte dein Moodle nicht erreichen. Prüfe deine Internetverbindung und scanne erneut. Wenn sich Moodle auch im Browser nicht öffnet, versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Your Moodle has a problem at the moment. Scan again later.</source>
+        <translation>Dein Moodle hat gerade ein Problem. Scanne später erneut.</translation>
+    </message>
+    <message>
+        <source>Your Moodle is under maintenance. Scan again later.</source>
+        <translation>Dein Moodle wird gerade gewartet. Scanne später erneut.</translation>
+    </message>
+    <message>
+        <source>The certificate of your Moodle is not valid. Check the date and the time of this computer and scan again. If your browser warns you about Moodle too, try again later.</source>
+        <translation>Das Zertifikat von deinem Moodle ist nicht gültig. Prüfe Datum und Uhrzeit dieses Computers und scanne erneut. Wenn auch dein Browser vor Moodle warnt, versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Your Moodle does not let Moodle-DL in at the moment. Scan again later. If this stays, ask the support of your university whether the Moodle app is allowed.</source>
+        <translation>Dein Moodle lässt Moodle-DL gerade nicht herein. Scanne später erneut. Wenn das so bleibt, frag den Support deiner Hochschule, ob die Moodle-App erlaubt ist.</translation>
+    </message>
+    <message>
+        <source>Moodle wants something from you first, for example a new password. Log in to Moodle in your browser and do what it asks for. Then scan again.</source>
+        <translation>Moodle möchte erst etwas von dir, zum Beispiel ein neues Passwort. Melde dich im Browser in Moodle an und mach, was dort steht. Scanne danach erneut.</translation>
+    </message>
+    <message>
+        <source>The disk with the folder {} is full. Free up space, then scan again.</source>
+        <translation>Die Festplatte mit dem Ordner {} ist voll. Schaffe Platz und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL may not write to the folder {}. Check the rights of the folder and of the files in it, then scan again.</source>
+        <translation>Moodle-DL darf nicht in den Ordner {} schreiben. Prüfe die Rechte des Ordners und der Dateien darin und scanne dann erneut.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read its database, the list of what it has already downloaded. Scan again. If it keeps happening, restart the computer.</source>
+        <translation>Moodle-DL kann seine Datenbank nicht lesen, die Liste der Dateien, die es schon heruntergeladen hat. Scanne erneut. Wenn es wieder passiert, starte den Computer neu.</translation>
     </message>
 </context>
 <context>
@@ -1211,6 +1396,10 @@
         <translation>Für alle Kanäle</translation>
     </message>
     <message>
+        <source>Length of messages</source>
+        <translation>Länge der Nachrichten</translation>
+    </message>
+    <message>
         <source>A first run can then send many messages or a very long mail.</source>
         <translation>Ein erster Lauf kann dann viele Nachrichten oder eine sehr lange Mail senden.</translation>
     </message>
@@ -1290,10 +1479,6 @@
         <translation>Moodle hat gerade ein Problem. Versuche es später noch einmal.</translation>
     </message>
     <message>
-        <source>Your Moodle is redirecting to {} at the moment. Nothing was sent there.</source>
-        <translation>Dein Moodle leitet gerade auf {} um. Dorthin wurde nichts gesendet.</translation>
-    </message>
-    <message>
         <source>Your account is not confirmed yet. Open the mail that Moodle sent you and click the link in it.</source>
         <translation>Dein Konto ist noch nicht bestätigt. Öffne die Mail, die Moodle dir geschickt hat, und klicke den Link darin an.</translation>
     </message>
@@ -1310,16 +1495,20 @@
         <translation>Moodle nimmt dieses Token nicht an. Vielleicht ist es abgelaufen. Melde dich auf einem anderen Weg an, dann bekommst du ein neues.</translation>
     </message>
     <message>
-        <source>Check the address.</source>
-        <translation>Prüfe die Adresse.</translation>
-    </message>
-    <message>
         <source>Moodle can not be reached. Check the address and your internet connection.</source>
         <translation>Moodle ist nicht erreichbar. Prüfe die Adresse und deine Internetverbindung.</translation>
     </message>
     <message>
         <source>The login did not work: {}</source>
         <translation>Die Anmeldung hat nicht geklappt: {}</translation>
+    </message>
+    <message>
+        <source>Your Moodle is redirecting to {} at the moment. Nothing was sent there.</source>
+        <translation>Dein Moodle leitet gerade auf {} um. Dorthin wurde nichts gesendet.</translation>
+    </message>
+    <message>
+        <source>Check the address.</source>
+        <translation>Prüfe die Adresse.</translation>
     </message>
     <message>
         <source>Your Moodle is now probably at {}. Nothing was sent there.</source>
@@ -1545,6 +1734,14 @@
         <translation>Wenn du dich anmeldest, werden neue Einstellungen angelegt. Die alte Datei bleibt als Kopie neben config.json.</translation>
     </message>
     <message>
+        <source>Restart without saving</source>
+        <translation>Ohne Speichern neu starten</translation>
+    </message>
+    <message>
+        <source>Save and restart</source>
+        <translation>Speichern und neu starten</translation>
+    </message>
+    <message>
         <source>Restart Moodle-DL?</source>
         <translation>Moodle-DL neu starten?</translation>
     </message>
@@ -1567,6 +1764,14 @@
     <message>
         <source>Close it and open it again. Then it uses the update.</source>
         <translation>Schließe es und öffne es wieder. Dann benutzt es das Update.</translation>
+    </message>
+    <message>
+        <source>Log out without saving</source>
+        <translation>Ohne Speichern abmelden</translation>
+    </message>
+    <message>
+        <source>Save and log out</source>
+        <translation>Speichern und abmelden</translation>
     </message>
     <message>
         <source>Log out?</source>
@@ -1873,10 +2078,6 @@
     <message>
         <source>XMPP</source>
         <translation>XMPP</translation>
-    </message>
-    <message>
-        <source>Length of messages</source>
-        <translation>Länge der Nachrichten</translation>
     </message>
     <message>
         <source>Your paused channels cannot be read, because config.json is damaged. Repair the file, or set the channels up again. Before Moodle-DL replaces the damaged part, it keeps a copy as config.json.broken.</source>
@@ -2219,6 +2420,14 @@
         <translation>Die Datei wird nie heruntergeladen, bis du das mit dem Pfeil davor oder mit der Leertaste beendest.</translation>
     </message>
     <message>
+        <source>1 file is ticked. Choose: skip it only this time, or always. Otherwise it is moved.</source>
+        <translation>1 Datei ist angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst wird sie verschoben.</translation>
+    </message>
+    <message>
+        <source>{} files are ticked. Choose: skip them only this time, or always. Otherwise they are moved.</source>
+        <translation>{} Dateien sind angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst werden sie verschoben.</translation>
+    </message>
+    <message>
         <source>1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded.</source>
         <translation>1 Datei ist angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst wird sie heruntergeladen.</translation>
     </message>
@@ -2231,8 +2440,16 @@
         <translation>Alle Dateien in dieser Liste werden immer übersprungen. Der Pfeil vor einer Datei beendet das.</translation>
     </message>
     <message>
+        <source>All files will be moved, except the crossed out ones. Tick the ones you want to skip.</source>
+        <translation>Alle Dateien werden verschoben, außer den durchgestrichenen. Kreuze die an, die du überspringen möchtest.</translation>
+    </message>
+    <message>
         <source>All files will be downloaded, except the crossed out ones. Tick the ones you want to skip.</source>
         <translation>Alle Dateien werden heruntergeladen, außer den durchgestrichenen. Kreuze die an, die du überspringen möchtest.</translation>
+    </message>
+    <message>
+        <source>All files in this list will be moved. Tick the ones you want to skip.</source>
+        <translation>Alle Dateien in dieser Liste werden verschoben. Kreuze die an, die du überspringen möchtest.</translation>
     </message>
     <message>
         <source>All files in this list will be downloaded. Tick the ones you want to skip.</source>
@@ -2368,10 +2585,6 @@
         <translation>{} nicht auf Moodle verfügbar oder zu groß.</translation>
     </message>
     <message>
-        <source>Scan again to try them once more.</source>
-        <translation>Scanne erneut, um es noch einmal zu versuchen.</translation>
-    </message>
-    <message>
         <source>Finished, {} of {} files not downloaded</source>
         <translation>Beendet, {} von {} Dateien nicht heruntergeladen</translation>
     </message>
@@ -2464,6 +2677,37 @@
     <message>
         <source>Logging in...</source>
         <translation>Anmeldung läuft...</translation>
+    </message>
+</context>
+<context>
+    <name>UnsavedChanges</name>
+    <message>
+        <source>Not saved yet: {}. Without saving, your changes are lost.</source>
+        <translation>Noch nicht gespeichert: {}. Ohne Speichern gehen deine Änderungen verloren.</translation>
+    </message>
+    <message>
+        <source>Stay here</source>
+        <translation>Hier bleiben</translation>
+    </message>
+    <message>
+        <source>Do not save</source>
+        <translation>Nicht speichern</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Close without saving</source>
+        <translation>Ohne Speichern schließen</translation>
+    </message>
+    <message>
+        <source>Save and close</source>
+        <translation>Speichern und schließen</translation>
+    </message>
+    <message>
+        <source>Save your changes?</source>
+        <translation>Änderungen speichern?</translation>
     </message>
 </context>
 <context>
@@ -2645,10 +2889,6 @@
         <translation>Dieses Moodle verrät nicht, wie man sich anmeldet. Versuche es so, wie du es im Browser machst.</translation>
     </message>
     <message>
-        <source>Go on only if you know this address.</source>
-        <translation>Mach nur weiter, wenn du diese Adresse kennst.</translation>
-    </message>
-    <message>
         <source>This Moodle has another address than the one you entered: {}. The connection there is not encrypted. Go on only if you know this address.</source>
         <translation>Dieses Moodle hat eine andere Adresse als die eingegebene: {}. Die Verbindung dorthin ist nicht verschlüsselt. Mach nur weiter, wenn du diese Adresse kennst.</translation>
     </message>
@@ -2776,6 +3016,10 @@
         <source>Moodle does not know this combination of user name and password. If you normally log in on a page of your university, use the button above.</source>
         <translation>Moodle kennt diese Kombination aus Benutzername und Passwort nicht. Wenn du dich sonst auf einer Seite deiner Hochschule anmeldest, nimm den Knopf oben.</translation>
     </message>
+    <message>
+        <source>Go on only if you know this address.</source>
+        <translation>Mach nur weiter, wenn du diese Adresse kennst.</translation>
+    </message>
 </context>
 <context>
     <name>WelcomeFrame</name>
@@ -2836,16 +3080,16 @@ auf deinem Computer</translation>
         <translation>In Moodle anmelden</translation>
     </message>
     <message>
-        <source>Your files and settings stay.</source>
-        <translation>Deine Dateien und Einstellungen bleiben.</translation>
-    </message>
-    <message>
         <source>Your login has expired. That is normal after some weeks. Your files and settings stay.</source>
         <translation>Deine Anmeldung ist abgelaufen. Das ist nach einigen Wochen normal. Deine Dateien und Einstellungen bleiben.</translation>
     </message>
     <message>
         <source>Back to my files</source>
         <translation>Zurück zu meinen Dateien</translation>
+    </message>
+    <message>
+        <source>Your files and settings stay.</source>
+        <translation>Deine Dateien und Einstellungen bleiben.</translation>
     </message>
 </context>
 </TS>

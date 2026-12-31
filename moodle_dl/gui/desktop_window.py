@@ -87,6 +87,8 @@ class DesktopWindow(MainWindow):
         self._show_folder_page(page)
 
     def _ask_for_another_folder(self, pressed: QPushButton) -> None:
+        if not self._may_leave_page():
+            return
         self._pressed_button = pressed
         open_folder = Path(self.opts.path)
         page = FolderPage(Purpose.SWITCH, open_folder, self._memory.others_to_switch_to(open_folder))

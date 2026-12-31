@@ -3,7 +3,7 @@ import contextlib
 import logging
 import sys
 import weakref
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Sequence
 
 import aiohttp
 from aiohttp.http_exceptions import HttpProcessingError
@@ -166,6 +166,15 @@ async def cancel_and_wait(tasks: set[asyncio.Task]) -> None:
             task.cancel()
     if tasks:
         await asyncio.wait(tasks)
+
+
+async def gather_or_cancel(*work: Awaitable) -> list:
+    "Like asyncio.gather(), but after the first error the others are cancelled, so that they send no more requests."
+    tasks = [asyncio.ensure_future(part) for part in work]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        await cancel_and_wait({task for task in tasks if not task.done()})
 
 
 class _KeepingConnector(aiohttp.TCPConnector):

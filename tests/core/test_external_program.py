@@ -694,7 +694,7 @@ def test_old_recording_keeps_its_name_if_the_new_one_does_not_arrive(
         download = asyncio.create_task(service.run())
         await asyncio.to_thread(wait_until, started.exists)
         if ending == 'skipped':
-            service.all_tasks[0].status.skip_requested = True
+            service.all_tasks[0].request_skip()
         if ending == 'cancelled':
             download.cancel()
         else:
@@ -1060,7 +1060,7 @@ def test_skipped_task_stops_its_program(workdir, fake_moodle, program, recording
     download.start()
     wait_until(child.has_started)
 
-    task.status.skip_requested = True
+    task.request_skip()
     download.join(LIMIT_SECONDS)
 
     assert not download.is_alive()

@@ -19,6 +19,20 @@ if sys.platform == 'win32':
     os.environ.setdefault('QT_QPA_FONTDIR', os.path.join(os.environ['WINDIR'], 'Fonts'))
 
 
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown():
+    "pytest-qt closes the windows before the end of the fixtures. Nobody answers a question about unsaved changes then."
+    if 'moodle_dl.gui.main_window' in sys.modules:
+        from PySide6.QtWidgets import QApplication
+
+        from moodle_dl.gui.main_window import MainWindow
+
+        for window in QApplication.topLevelWidgets():
+            if isinstance(window, MainWindow):
+                window._closes_without_question = True
+    return (yield)
+
+
 @pytest.fixture(autouse=True)
 def isolated_qt_settings(tmp_path, monkeypatch):
     with own_qt_settings(tmp_path, monkeypatch):
@@ -45,6 +59,23 @@ def theme(qapp):
 def nothing_outlives_its_test(isolated_qt_settings):
     with nothing_outlives_the_test():
         yield
+
+
+@pytest.fixture
+def set_double_click_interval(qapp):
+    "In milliseconds. The buttons that stop a scan ignore the second click of a double click that has started it."
+    interval_before = qapp.doubleClickInterval()
+    yield qapp.setDoubleClickInterval
+    qapp.setDoubleClickInterval(interval_before)
+
+
+@pytest.fixture
+def let_every_press_count(set_double_click_interval, qtbot):
+    def let(page) -> None:
+        set_double_click_interval(0)
+        qtbot.waitUntil(lambda: not page._is_second_click(), timeout=WAIT_MS)
+
+    return let
 
 
 @pytest.fixture
@@ -111,12 +142,6 @@ def german(qapp, language_of_the_test):
 
 
 @pytest.fixture
-def messages_are_followed_long(monkeypatch):
-    "A page brings a message into sight only for a second, which can be too short on a busy computer."
-    monkeypatch.setattr('moodle_dl.gui.widgets.page_scroll._FOLLOW_MILLISECONDS', WAIT_MS)
-
-
-@pytest.fixture
 def large_font(qapp, theme):
     font_before = qapp.font()
     font = qapp.font()
@@ -161,10 +186,8 @@ def stalled_files(fake_moodle, monkeypatch):
             return send_file(site, request)
 
         def chunks():
-            for _ in range(int(20 * WAIT_MS / 1000)):
-                yield b'x' * 70_000
-                if may_end.wait(0.05):
-                    return
+            yield b'x' * 70_000
+            may_end.wait(WAIT_MS / 1000)
 
         return Response(chunks(), content_type='application/pdf', headers={'Content-Length': str(10**9)})
 

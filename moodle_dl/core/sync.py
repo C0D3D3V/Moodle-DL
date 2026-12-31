@@ -4,9 +4,12 @@ The errors that end a run are those of the requests, the database and the disk, 
 """
 
 import asyncio
+import copy
 import logging
+import sqlite3
 from dataclasses import dataclass
 
+from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
@@ -14,9 +17,10 @@ from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error
+from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
 from moodle_dl.moodle.login_guard import LoginNeededError, RefusedFileError, RefusedRedirectError
-from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.moodle_service import MoodleService, ScannedCourses
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.moodle.saved_placeholders import replace_saved_placeholders
 from moodle_dl.notifications.notification_service import NotificationService
@@ -25,7 +29,7 @@ from moodle_dl.notifications.notifier import (
     notify_about_failed_downloads,
     notify_about_pending_changes,
 )
-from moodle_dl.types import Course
+from moodle_dl.types import Course, File
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,9 @@ class SyncPlan:
     database: StateRecorder
     # What the database knew when the scan ended, see StateRecorder.get_state_of_current_files()
     known_state: str
+    # Those of the courses that are not downloaded, see find_files_to_move()
+    files_to_move: tuple[File, ...] = ()
+    scanned_courses: ScannedCourses = ScannedCourses()
 
 
 class OutdatedPlanError(Exception):
@@ -47,16 +54,35 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     @param keep_always_skipped: Also list the files in always_skip_files, for a preview that can restore them
     @raise RunStoppedError: The user has stopped it
     @raise LoginNeededError: The Moodle does not know the saved login any more, or it leads to another server
-    @raise ValueError: The choice of courses in config.json can not be read. Moodle was not asked for anything.
+    @raise UnreadableChoiceError: Moodle was not asked for anything.
     """
     with control.scan():
         session.config.check_choice_of_courses()
         logging.debug('Checking for changes for the configured Moodle-Account....')
         database = session.open_database()
         moodle = MoodleService(session.config, session.opts)
-        with moodle.recognising_expired_login():
-            courses = await moodle.fetch_state(database, keep_always_skipped, session.connect())
-    return SyncPlan(courses, database, database.get_state_of_current_files())
+        async with moodle.recognising_expired_login_in_a_scan():
+            connection = await wait_for_blocking_call(session.connect)
+            courses = await moodle.fetch_state(database, keep_always_skipped, connection)
+    return SyncPlan(courses, database, database.get_state_of_current_files(), scanned_courses=moodle.scanned_courses)
+
+
+def find_files_to_move(session: Session, plan: SyncPlan) -> tuple[File, ...]:
+    "Files that only get another place on the disk, because their old copy is still there"
+    courses = []
+    for course in plan.courses:
+        if moved := [file for file in course.files if file.moved and not file.deleted]:
+            course_with_moves = copy.copy(course)
+            course_with_moves.files = moved
+            courses.append(course_with_moves)
+    if not courses:
+        return ()
+    try:
+        service = DownloadService(courses, session.config, session.opts, plan.database)
+    except (OSError, sqlite3.Error) as error:
+        logging.debug('The files that only move are counted as downloads: %s', describe_error(error))
+        return ()
+    return tuple(task.file for task in service.all_tasks if task.is_local_move)
 
 
 async def download(session: Session, plan: SyncPlan, control: RunControl) -> list[Task]:
@@ -122,6 +148,16 @@ def send_news(services: list[NotificationService], database: StateRecorder, fail
     has_changes = notify_about_pending_changes(services, database)
     notify_about_failed_downloads(services, failed_downloads)
     return has_changes
+
+
+def is_news_overdue(session: Session, plan: SyncPlan) -> bool:
+    "Whether news of an earlier run still wait, and no download comes that sends them, because the scan found no file."
+    always_skip_files = session.config.get_always_skip_files()
+    has_new_files = any(
+        sum(not file.deleted for file in course.files) > len(find_always_skipped_files(course, always_skip_files))
+        for course in plan.courses
+    )
+    return not has_new_files and bool(plan.database.changes_to_notify())
 
 
 def report_failed_run(services: list[NotificationService], error: BaseException) -> None:

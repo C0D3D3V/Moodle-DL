@@ -606,9 +606,7 @@ def outside_of(window: DesktopWindow, page: QWidget) -> list[str]:
 
 
 @pytest.mark.parametrize('font', ['normal', 'large'])
-def test_german_pages_fit_into_a_small_window(
-    start, german, home, choose_in_the_system_window, messages_are_followed_long, request, font
-):
+def test_german_pages_fit_into_a_small_window(start, german, home, choose_in_the_system_window, request, font):
     if font == 'large':
         request.getfixturevalue('large_font')
     window = start()

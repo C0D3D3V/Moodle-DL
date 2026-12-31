@@ -15,7 +15,6 @@ from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages import download_page as download_page_module  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.widgets.forms import TextLabel  # noqa: E402
-from moodle_dl.gui.workers import DownloadWorker  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import add_course_with_two_files, moodle_error  # noqa: E402
 from tests.gui.helpers import WAIT_MS, enter_password, let_qt_finish, shot, wait_for_the_login  # noqa: E402
@@ -163,7 +162,7 @@ def test_a_login_while_the_news_are_sent_starts_the_scan(open_window, qtbot, sit
         is_sending.set()
         may_end.wait(WAIT_MS / 1000)
 
-    monkeypatch.setattr(DownloadWorker, '_send_news', send_slowly)
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', send_slowly)
     site.expires_before = 'stalled.pdf'
     page.start_btn.click()
     try:
@@ -231,7 +230,8 @@ def test_a_login_from_the_courses_during_a_download_leads_to_a_scan(open_window,
 
     monkeypatch.setattr(site, '_handle_file', hold_first_file)
     reported = []
-    monkeypatch.setattr(DownloadWorker, '_send_news', lambda _worker, *news: reported.append(news))
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', lambda _services, _database, failed: reported.append(failed))
+    monkeypatch.setattr('moodle_dl.gui.workers.report_failed_run', lambda _services, error: reported.append(error))
     download.start_btn.click()
     try:
         qtbot.waitUntil(has_begun.is_set, timeout=WAIT_MS)
@@ -253,7 +253,7 @@ def test_a_login_from_the_courses_during_a_download_leads_to_a_scan(open_window,
     assert len(saved_files(workdir)) == 1
     assert download._preview_model.rowCount() == 1
     assert window.told == []
-    assert reported == [([], None)]
+    assert reported == [[]]
     assert download.login_message.text() == 'You are logged in again.'
     assert download.login_needed_message.isHidden()
 
@@ -369,7 +369,7 @@ def names(monkeypatch):
 @pytest.fixture
 def open_window_of_the_old_address(qtbot, workdir, names, monkeypatch):
     told = []
-    monkeypatch.setattr(download_page_module, 'tell', lambda _page, title, *_, **__: told.append(title))
+    monkeypatch.setattr(download_page_module, 'tell', lambda _page, title, advice, **_: told.append((title, advice)))
 
     def open_it(target: str = '') -> MainWindow:
         old = names.site_of[names.address(OLD)]
@@ -425,7 +425,11 @@ def test_files_that_lead_elsewhere_are_failed_files(open_window_of_the_old_addre
     wait_for_the_end(window, qtbot)
 
     assert page.login_needed_message.isHidden()
-    assert len(window.told) == 1
+    [(title, advice)] = window.told
+    assert title == '2 files could not be downloaded'
+    assert advice.startswith('Another scan does not help. Try to open the files in your browser.')
+    assert page.stats_label.text().endswith(advice)
+    assert page.scan_btn.property('kind') == ''
     assert names.received_at(names.address(NEW)) == []
 
 
@@ -468,6 +472,80 @@ def test_the_message_about_the_address_fits_into_a_small_window(
     shot(window, f'login-{name}')
 
     assert problems + cut_off_texts(window) + pages_that_scroll_sideways(window) == []
+
+
+@pytest.fixture
+def reports(monkeypatch):
+    "What the channels hear about failed runs"
+    reports = []
+    monkeypatch.setattr('moodle_dl.gui.workers.report_failed_run', lambda _services, error: reports.append(str(error)))
+    monkeypatch.setattr('moodle_dl.notifications.get_all_notify_services', lambda _config: [object()])
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', lambda *_: False)
+    return reports
+
+
+def wait_for_the_reports(window, qtbot) -> None:
+    qtbot.waitUntil(lambda: not window.download_page._reports.is_running, timeout=WAIT_MS)
+
+
+def test_the_channels_hear_once_that_the_moodle_has_moved(open_window_of_the_old_address, qtbot, names, reports):
+    window = open_window_of_the_old_address(NEW)
+    wait_for_the_reports(window, qtbot)
+
+    window.download_page.scan_btn.click()
+    wait_for_the_end(window, qtbot)
+    wait_for_the_reports(window, qtbot)
+
+    [report] = reports
+    assert report.startswith('Your Moodle is now probably at learn.uni.example')
+    assert window.download_page.login_needed_message.isVisible()
+
+
+def test_the_channels_hear_once_of_a_move_during_a_download(open_window_of_the_old_address, qtbot, names, reports):
+    window = open_window_of_the_old_address()
+    names.target_of = {names.address(OLD): names.address(NEW)}
+
+    window.download_page.start_btn.click()
+    wait_for_the_end(window, qtbot)
+    # Its scan finds the same reason.
+    window.download_page.scan_btn.click()
+    wait_for_the_end(window, qtbot)
+    wait_for_the_reports(window, qtbot)
+
+    [report] = reports
+    assert report.startswith('Your Moodle is now probably at learn.uni.example')
+
+
+def test_a_moodle_that_leads_away_after_the_scan_was_stopped_gets_no_answer(
+    open_window_of_the_old_address, qtbot, names, reports, let_every_press_count
+):
+    window = open_window_of_the_old_address()
+    page = window.download_page
+    is_asked, may_answer = threading.Event(), threading.Event()
+    # The first call waits in a thread that a stop leaves alone.
+    names.target_of = {names.address(OLD): names.address(NEW)}
+    names.is_led = lambda _path: (is_asked.set(), may_answer.wait(WAIT_MS / 1000))[1]
+    names.received.clear()
+    page.scan_btn.click()
+    try:
+        qtbot.waitUntil(is_asked.is_set, timeout=WAIT_MS)
+        let_every_press_count(page)
+        page.stop_scan_btn.click()
+        qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+        threads = [thread for thread in threading.enumerate() if thread.name == 'blocking call']
+    finally:
+        may_answer.set()
+    for thread in threads:
+        thread.join(WAIT_MS / 1000)
+    let_qt_finish()
+
+    assert len(threads) == 1
+    assert not threads[0].is_alive()
+    assert len(names.received) == 1
+    assert names.received_at(names.address(NEW)) == []
+    assert page.panel.headline.text() == 'You stopped the scan'
+    assert page.login_needed_message.isHidden()
+    assert reports == []
 
 
 def test_a_redirect_that_is_not_for_good_does_not_ask_for_a_login_at_once(open_window_of_the_old_address, names):

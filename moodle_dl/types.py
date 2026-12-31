@@ -288,12 +288,13 @@ class UnreadPart:
     "Files of an activity that Moodle did not list, because a call was refused or not made. They can still exist."
 
     module_modname: str
-    module_id: int
+    # None for all activities of this type in the course
+    module_id: int | None
     contains: Callable[[File], bool]
 
     def covers(self, file: File) -> bool:
         return (
-            file.activity_key == ('module', self.module_id)
+            (self.module_id is None or file.activity_key == ('module', self.module_id))
             # The modname of links has a prefix, for example cookie_mod-description-assign
             and file.module_modname.endswith(self.module_modname)
             and self.contains(file)
@@ -420,6 +421,7 @@ class TaskStatus:
     external_total_size: int = field(init=False, default=0)
     error: Any = field(init=False, default=None)
     yt_dlp_failed_with_error: bool = field(init=False, default=False)
+    yt_dlp_was_skipped: bool = field(init=False, default=False)
     yt_dlp_used_generic_extractor: bool = field(init=False, default=False)
     yt_dlp_current_file: str = field(init=False, default=None)
     yt_dlp_total_size_per_file: dict[str, int] = field(init=False, default_factory=dict)

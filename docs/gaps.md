@@ -92,7 +92,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G4. Missing content kinds
 - **Missing:** glossary, wiki, H5P, SCORM, IMS packages, BigBlueButton recordings, generic LTI tools,
   grades, completion, course blocks, private files, embedded videos, plugin activities
-  (videolecture, pdfannotator gets no files, #239), stealth activities and restriction info,
+  (videolecture, pdfannotator gets no files, #239), stealth activities and restriction info
+  (also a new quiz in a hidden section, until a full sync, if the course has a quiz that you can not open at the moment: not open yet, already closed, or with the Safe Exam Browser),
   certificates (`mod_customcert`) and badges, Panopto, `mod_hvp`, choice and feedback answers, chat logs
   before 5.0, site home. See
   [coverage.md](coverage.md): 30 rows missing, 13 partial (measured 2026-10-23).
@@ -136,7 +137,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G11. Large downloads and incremental sync
 - **Missing:** size preflight for external media and a confirmation or limit for huge playlists and
   channels (#209, #237); incremental checks with `core_course_get_updates_since` instead of a full
-  rescan. The first calls of a run (account, list of courses) and the cookie login still open a connection each (T-081).
+  rescan. The first calls of a run (account, list of courses) and the cookie login still open a connection each.
 - **Evidence (measured 2026-10-23, `scripts/bench_sync.py`, 50 courses, 2000 files, 200 external
   links):** first sync 21.3 s at 0 ms latency, 44.5 s at 50 ms. The second sync makes 161 web
   service calls (a full rescan). Each external HTML link costs a HEAD and two GETs and a new `YoutubeDL`

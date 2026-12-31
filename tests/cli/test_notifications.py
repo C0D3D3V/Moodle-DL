@@ -162,7 +162,7 @@ def test_an_unreachable_xmpp_server_is_tried_once(configured, monkeypatch):
     config, _opts = configured
     config.set_property('xmpp', {'sender': 'bot@example.org', 'password': 'fake', 'target': 'me@example.org'})
     connects = []
-    monkeypatch.setattr('xmpp.Client.connect', lambda _client: connects.append(1) or '')
+    monkeypatch.setattr('xmpp.Client.connect', lambda _client, **_options: connects.append(1) or '')
 
     with pytest.raises(ConnectionError, match='XMPP server is not reachable'):
         XmppService(config).deliver(['first', 'second'])
