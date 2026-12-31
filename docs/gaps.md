@@ -70,7 +70,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   the rest. It also finds an edit that was made during a run that saved a newer post, and a discussion that became visible without a new time, and maybe scheduled
   discussions before Moodle 3.7 (not checked). If the
   server sends no `Date` or a wrong one, a full sync can miss a post that is written while it runs. An event that is added for a date before the last change of a saved one is not found either.
-  Events that version 2.3.13 or older saved arrive a second time, once, after a change of the time zone.
+  Events that version 2.3.13 or older saved in another time zone than that of the Moodle arrive a second time, once.
   An event that Moodle sent damaged is skipped, and after its repair a normal sync finds it only if no newer event was saved meanwhile.
   Answers of a question and answer forum that become visible without an own answer, because the student got another role, or later than seven days after the own
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
