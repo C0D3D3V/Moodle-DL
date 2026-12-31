@@ -867,7 +867,9 @@ def command_views(args: argparse.Namespace, home: DataHome) -> None:
                CASE WHEN log.contextlevel = 70 THEN log.contextinstanceid END AS cmid
           FROM mdl_logstore_standard_log log
           JOIN mdl_user account ON account.id = log.userid
-         WHERE log.action IN ('viewed', 'downloaded', 'reviewed') AND account.username = '{args.user}'
+         WHERE account.username = '{args.user}'
+           AND (log.action IN ('viewed', 'downloaded', 'reviewed')
+                OR log.origin = 'ws' AND log.eventname <> '\\core\\event\\webservice_function_called')
          ORDER BY log.id"""
     print(instance.query(query, '--csv'), end='')
 
@@ -959,7 +961,11 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     ws.add_argument('parameters', nargs='*', metavar='name=value', help="for example 'courseids[0]=2'")
     ws.add_argument('--user', choices=TEST_USERS, default=TEST_USERS[0])
 
-    views = add('views', command_views, 'list the views and downloads Moodle has logged for a user, as CSV')
+    views = add(
+        'views',
+        command_views,
+        'list what Moodle has logged for a user: views, downloads and all events of web services, as CSV',
+    )
     views.add_argument('--user', choices=TEST_USERS, default=TEST_USERS[0])
 
     sql = add('sql', command_sql, 'run a query on the database and print CSV; table prefix mdl_')

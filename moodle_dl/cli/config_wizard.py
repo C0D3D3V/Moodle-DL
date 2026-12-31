@@ -441,7 +441,7 @@ class ConfigWizard:
         self.section_seperator()
         Log.info(
             'Quizzes are tests that a student must complete in a course and are graded on.'
-            + ' Only quizzes that are in progress or have been completed will be downloaded.'
+            + ' Only attempts that are finished will be downloaded.'
         )
         print('')
 
