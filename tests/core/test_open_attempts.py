@@ -12,6 +12,7 @@ import pytest
 from werkzeug import Response
 
 import moodle_dl
+from moodle_dl.http_connections import HttpConnections
 from moodle_dl.moodle import open_attempts
 from moodle_dl.moodle.open_attempts import AttemptNotReadError, OpenAttemptReader, find_reason_against_reading
 from moodle_dl.moodle.request_helper import RequestHelper
@@ -216,7 +217,7 @@ def test_both_lists_are_read_again_right_before_the_call(workdir, site):
     sync_and_get_read_attempts(workdir, site, **WANTED)
 
     functions = [call['wsfunction'] for call in site.calls if 'mod_quiz' in call['wsfunction']]
-    assert functions == [QUIZ_LIST, ATTEMPT_LIST, RULES, QUIZ_LIST, ATTEMPT_LIST, SUMMARY]
+    assert functions == [QUIZ_LIST, ATTEMPT_LIST, QUIZ_LIST, RULES, ATTEMPT_LIST, SUMMARY]
 
 
 @pytest.mark.parametrize('changed', ['quiz', 'attempt'])
@@ -254,10 +255,28 @@ def test_a_course_with_a_quiz_that_can_not_be_opened_is_left_out(workdir, site, 
     assert "course 101" in line and line.endswith(": 'Exam'")
 
 
-def test_a_quiz_with_a_plugin_is_left_out(workdir, site):
-    site.ws[RULES] = {'activerulenames': ['quizaccess_extratime']}
+def test_an_exam_that_moodle_closes_during_the_run_is_asked_only_once_more(workdir, site):
+    "Each question about it logs a refused access."
+    open_quizzes = site.ws[QUIZ_LIST]
+    closed_quiz = {key: value for key, value in open_quizzes['quizzes'][0].items() if key != 'hasquestions'}
+    site.ws[QUIZ_LIST] = lambda _form: (
+        open_quizzes if len(site.calls_of(QUIZ_LIST)) == 1 else {'quizzes': [closed_quiz]}
+    )
 
     assert sync_and_get_read_attempts(workdir, site, **WANTED) == []
+    assert len(site.calls_of(QUIZ_LIST)) == 2
+    assert site.calls_of(RULES) == []
+
+
+@pytest.mark.parametrize('is_wanted', [True, False])
+def test_the_log_says_why_a_wanted_attempt_is_left_out(workdir, site, caplog, is_wanted):
+    site.ws[RULES] = {'activerulenames': ['quizaccess_extratime']}
+
+    with caplog.at_level('INFO'):
+        assert sync_and_get_read_attempts(workdir, site, **{**WANTED, 'download_open_quiz_attempts': is_wanted}) == []
+
+    lines = [record.getMessage() for record in caplog.records if 'is not read now' in record.getMessage()]
+    assert lines == ["Attempt 3 of the quiz 'Quiz' is not read now: a plugin can set another end"] * is_wanted
 
 
 @pytest.mark.parametrize(
@@ -391,6 +410,26 @@ def test_a_review_that_opens_later_continues_the_open_attempt(workdir, site, cod
     ]
 
 
+def test_an_open_attempt_with_a_cut_name_also_stays_until_its_review_opens(workdir, site):
+    "The name of its page does not say which attempt it is."
+    name = 'Quiz ' + 'x' * 230
+    add_quiz(site, attempt(3, 'inprogress'), name=name)
+    configured = load_configured(workdir, site, **WANTED)
+    sync(*configured)
+    add_quiz(site, attempt(3, 'finished', timemodified=1_790_000_500), name=name)
+    review = site.ws[REVIEW]
+
+    site.ws[REVIEW] = moodle_error('noreview', 'Not yet')
+    changes_while_closed, _ = sync(*configured)
+    site.ws[REVIEW] = review
+    changes_when_open, _ = sync(*configured)
+
+    assert changed_files(changes_while_closed) == []
+    assert [(file.content_type, file.modified, file.deleted) for file in changed_files(changes_when_open)] == [
+        ('html', True, False)
+    ]
+
+
 # How a server answers a call on a kept connection
 def closes_the_connection(_target):
     return None
@@ -436,11 +475,14 @@ def run_look_at_a_raw_server(workdir, fake_moodle, answer_to_summary):
 
 
 @pytest.mark.parametrize('answer', [closes_the_connection, redirects, is_overloaded])
-def test_the_call_arrives_once_whatever_the_server_does(workdir, site, answer):
+def test_the_call_arrives_once_whatever_the_server_does(workdir, site, monkeypatch, answer):
+    # Longer than the test can take, also on a slow computer
+    monkeypatch.setattr(HttpConnections, 'MAX_UNUSED_SECONDS', 10 * LIMIT_SECONDS)
+
     arrived, _ = run_look_at_a_raw_server(workdir, site, answer)
 
     # The questions before it share a kept connection, which can be dead.
-    assert arrived == [(RULES, 1), (QUIZ_LIST, 1), (ATTEMPT_LIST, 1), (SUMMARY, 2)]
+    assert arrived == [(QUIZ_LIST, 1), (RULES, 1), (ATTEMPT_LIST, 1), (SUMMARY, 2)]
 
 
 def test_a_look_that_gets_too_old_while_connecting_sends_nothing(workdir, site, monkeypatch):

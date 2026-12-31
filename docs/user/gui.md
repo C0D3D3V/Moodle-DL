@@ -125,7 +125,8 @@ questions and your answers so far.
 **This has a risk:** if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. An attempt that is handed in stays handed in. Moodle-DL looks at the
 time right before it reads an attempt, but it can not rule this out: a teacher can change the time in the same moment.
 
-Left out are attempts with less than ten minutes left and exams with the Safe Exam Browser. While a course has a quiz that you can not open (not open yet, already closed, allowed
+Left out are attempts with less than ten minutes left, exams with the Safe Exam Browser, and quizzes with an access rule that your
+university has added to Moodle (a plugin). Such a rule can set an end that Moodle-DL does not see. While a course has a quiz that you can not open (not open yet, already closed, allowed
 only in the network of the university, or with the Safe Exam Browser), all its open attempts are left out. Otherwise Moodle could write "access prevented" with your
 name into the log that teachers read, see [exams with the Safe Exam Browser](cookies.md#exams-with-the-safe-exam-browser).
 

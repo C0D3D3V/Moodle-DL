@@ -16,6 +16,7 @@ SUMMARY_FUNCTION = 'mod_quiz_get_attempt_summary'
 RULES_FUNCTION = 'mod_quiz_get_quiz_access_information'
 OPEN_STATE = 'inprogress'
 
+_QUIZ_IS_NOT_OPEN = 'Moodle does not let the student into the quiz'
 _SECONDS_BEFORE_THE_END = 600
 # From the first question of a look to the call. Together with the time limit of the call, this must stay far below
 # _SECONDS_BEFORE_THE_END.
@@ -60,7 +61,7 @@ def find_reason_against_reading(quiz: dict, attempt: dict, server_time: int | No
     if attempt.get('state') != OPEN_STATE:
         return 'it is not in progress'
     if quiz.get('hasquestions') != 1:
-        return 'Moodle does not let the student into the quiz'
+        return _QUIZ_IS_NOT_OPEN
     if server_time is None:
         return 'the server does not say its time'
     if not isinstance(rules, list) or not all(isinstance(rule, str) and rule in _RULES_OF_MOODLE for rule in rules):
@@ -121,17 +122,23 @@ class OpenAttemptReader:
     async def _look_at(
         self, course_id: int, quiz_id: int, attempt_id: int, age: '_AgeOfLook'
     ) -> tuple[dict, dict, int | None, object]:
-        "@return: The arguments of find_reason_against_reading()"
-        # Moodle logs nothing for it, because the student may open the quiz.
-        access, _ = await self.client.async_post_with_server_time(
-            RULES_FUNCTION, {'quizid': quiz_id}, on_start=age.start
+        """
+        @return: The arguments of find_reason_against_reading()
+        @raise AttemptNotReadError: The student can not open the quiz any more
+        """
+        quizzes, _ = await self.client.async_post_with_server_time(
+            LIST_FUNCTION, {'courseids': {'0': course_id}}, on_start=age.start
         )
-        quizzes = await self.client.async_post(LIST_FUNCTION, {'courseids': {'0': course_id}})
+        quiz = _find_only_entry(quizzes, 'quizzes', quiz_id)
+        if quiz.get('hasquestions') != 1:
+            # Each further question could log a refused access.
+            raise AttemptNotReadError(_QUIZ_IS_NOT_OPEN)
+        access = await self.client.async_post(RULES_FUNCTION, {'quizid': quiz_id})
         attempts, server_time = await self.client.async_post_with_server_time(
             self.list_function, {'quizid': quiz_id, 'userid': self.user_id, 'status': 'all'}
         )
         return (
-            _find_only_entry(quizzes, 'quizzes', quiz_id),
+            quiz,
             _find_only_entry(attempts, 'attempts', attempt_id),
             server_time,
             access.get('activerulenames') if isinstance(access, dict) else None,

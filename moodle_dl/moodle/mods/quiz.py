@@ -39,7 +39,8 @@ class QuizMod(MoodleMod):
 
     @classmethod
     def is_page_of_open_attempt(cls, stored_file: File) -> bool:
-        return cls._is_from_this_activity(stored_file) and _is_page_of_open_attempt(r'\d+', stored_file)
+        found = _find_attempt_and_state(stored_file)
+        return cls._is_from_this_activity(stored_file) and found is not None and found[1] == OPEN_STATE
 
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
@@ -143,7 +144,8 @@ class QuizMod(MoodleMod):
         if state == OPEN_STATE and quiz.get('reads_open_attempts', False):
             reader = OpenAttemptReader(self.client, self.user_id, self._get_list_function())
             return await reader.fetch(quiz['course_id'], quiz['id'], attempt_id)
-        raise AttemptNotReadError(f'its state is {state}, and open attempts are not read in this course')
+        reason = 'open attempts are not read in this course' if state == OPEN_STATE else f'its state is {state}'
+        raise AttemptNotReadError(reason)
 
     async def load_files_of_attempt(self, quiz: dict, attempt: dict) -> list[dict]:
         attempt_id = attempt.get('id', 0)
@@ -156,14 +158,15 @@ class QuizMod(MoodleMod):
                 raise RequestRejectedError('Moodle answered with something else than an object.')
             questions = [_select_question(question) for question in get_objects(answer, 'questions')]
         except AttemptNotReadError as err:
-            logging.debug('Attempt %s of the quiz %r is not read now: %s', attempt_id, quiz_name, err)
+            level = logging.INFO if quiz.get('reads_open_attempts', False) else logging.DEBUG
+            logging.log(level, 'Attempt %s of the quiz %r is not read now: %s', attempt_id, quiz_name, err)
             self.add_unread_part(quiz, partial(_can_be_from_attempt, attempt_id))
             return []
         except RequestRejectedError as err:
             contains = partial(_can_be_from_attempt, attempt_id)
             self.add_refused_part(quiz, err, contains)
             # Many reviews open only after the quiz is closed. Until then, what was saved of the open attempt stays.
-            self.add_unread_part(quiz, contains, only_if_stored=partial(_is_page_of_open_attempt, str(attempt_id)))
+            self.add_unread_part(quiz, contains, only_if_stored=partial(_can_be_page_of_open_attempt, attempt_id))
             return []
 
         result = []
@@ -246,16 +249,20 @@ def _is_not_from_attempt(file: File) -> bool:
     return not _is_from_attempt(file)
 
 
-def _is_page_of_open_attempt(attempt_id: str, file: File) -> bool:
-    "@param attempt_id: A regular expression"
-    name = rf'attempt[ _]{attempt_id}[ _]{OPEN_STATE}\)?$'
-    return file.content_type == 'html' and re.search(name, file.content_filename) is not None
+def _find_attempt_and_state(page: File) -> tuple[str, str] | None:
+    "@return: None if it is no page of an attempt, or if its name is so long that this part was cut off"
+    # A restricted name has underscores and no brackets.
+    found = re.search(r'attempt[ _](\d+)[ _](\w+?)\)?$', page.content_filename)
+    return (found[1], found[2]) if page.content_type == 'html' and found else None
+
+
+def _can_be_page_of_open_attempt(attempt_id: int, file: File) -> bool:
+    return file.content_type == 'html' and _find_attempt_and_state(file) in (None, (str(attempt_id), OPEN_STATE))
 
 
 def _can_be_from_attempt(attempt_id: int, file: File) -> bool:
-    "A page with a shortened name does not tell its attempt."
     if file.content_type != 'html':
         return _is_from_attempt(file) and path_starts_with(_get_folder(attempt_id), file)
-    # A restricted name has underscores and no brackets. The state at the end can have changed.
-    name = re.search(r'attempt[ _](\d+)[ _]\w+\)?$', file.content_filename)
-    return name is None or name[1] == str(attempt_id)
+    # The state at the end can have changed.
+    found = _find_attempt_and_state(file)
+    return found is None or found[0] == str(attempt_id)
