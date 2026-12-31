@@ -109,6 +109,23 @@ jobs:
           path: ui-shots
           if-no-files-found: ignore
 
+  gui-in-one-process:
+    # As for the core. The tests share the QApplication, its theme and its translators.
+    if: github.event_name == 'push'
+    name: GUI in one process (ubuntu-latest)
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: tlambert03/setup-qt-libs@19e4ef2d781d81f5f067182e228b54ec90d23b76 # v1.8
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: "3.13"
+      - run: uv sync --all-extras
+      - run: uv run pytest -m gui
+
   gui-with-the-oldest-pyside:
     name: GUI (ubuntu-latest, oldest PySide6)
     timeout-minutes: 20

@@ -33,7 +33,7 @@ def text_for(name: str) -> str:
 
 
 @pytest.fixture
-def answers(monkeypatch):
+def answers(monkeypatch, request):
     "The buttons that the user presses, one for each question. Collects what the questions say."
     pending, questions = [], []
 
@@ -44,7 +44,7 @@ def answers(monkeypatch):
         questions.append((dialog.accessibleName(), dialog.accessibleDescription(), buttons))
         assert dialog.focusWidget().objectName() == STAY
         assert cut_off_texts(dialog) == []
-        shot(dialog, f'unsaved-question-{len(questions)}')
+        shot(dialog, f'unsaved-question-{len(questions)}-{request.function.__name__}')
         dialog.findChild(confirm.QWidget, pending.pop(0)).click()
         return dialog.result()
 

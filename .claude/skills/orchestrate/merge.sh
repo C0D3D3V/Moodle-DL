@@ -76,10 +76,10 @@ timeout 300 uv sync --all-extras > "$log_dir/sync.log" 2>&1 || failed_after_merg
 gates_log=$log_dir/gates.log
 timeout 1200 uv run python scripts/ci.py > "$gates_log" 2>&1 &
 gates_pid=$!
-trap 'kill "$gates_pid" 2> /dev/null; wait "$gates_pid"; failed_after_merge "interrupted"' INT TERM
+trap 'kill "$gates_pid" 2> /dev/null; wait "$gates_pid"; failed_after_merge "interrupted"' INT TERM HUP
 wait "$gates_pid"
 gates_status=$?
-trap - INT TERM
+trap - INT TERM HUP
 grep -E '^<== |^FAILED|^ERROR| passed| failed|^Failed gates|^All gates' "$gates_log"
 git status --short
 timeout 40 gh run list --branch main --workflow Tests --limit 1 --json databaseId,headSha,status \

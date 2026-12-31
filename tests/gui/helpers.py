@@ -90,9 +90,13 @@ def let_qt_finish() -> None:
 
 
 def shot(widget, name: str) -> None:
+    "As <name>.png, or <name>-<case>.png in a test with several cases, so that each picture has one test that takes it."
     target = os.environ.get('MOODLE_DL_UI_SHOTS')
     if target:
         Path(target).mkdir(parents=True, exist_ok=True)
+        case = re.search(r'\[(.*)\]', os.environ['PYTEST_CURRENT_TEST'])
+        if case:
+            name += '-' + re.sub(r'\W+', '-', case[1]).strip('-')
         let_qt_finish()
         widget.grab().save(str(Path(target) / f'{name}.png'))
 

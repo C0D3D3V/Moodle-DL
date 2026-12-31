@@ -45,7 +45,7 @@ class Gate:
 
 
 def workers(at_most: int) -> list[str]:
-    "Without the plugin, a worker that crashes in Qt while it ends would stay unnoticed."
+    "The options of pytest-xdist. Without the plugin, a worker that crashes in Qt while it ends would stay unnoticed."
     return ['-n', 'auto', '--maxprocesses', str(at_most), '--dist', 'worksteal', '-p', 'tests.worker_exits']
 
 
