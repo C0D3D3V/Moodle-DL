@@ -66,7 +66,8 @@ def _log_answers_of_former_addresses(number_of_activities: int) -> None:
     if number_of_activities:
         logging.info(
             'Your Moodle now has another address. What was read of %d submissions and lessons at the old one is used'
-            ' again, so your teachers see no new view.',
+            ' again, so your teachers see no new view. If this is a copy, and the old Moodle is also still in use, a'
+            ' change that was made only in the copy can be missing. Then use a folder of its own for each of the two.',
             number_of_activities,
         )
 
@@ -345,12 +346,6 @@ class MoodleService:
             # Most archives. Reading all entries takes a noticeable time.
             return find_former_addresses(moodle_url, {}, [], {})
         found = find_former_addresses(moodle_url, core_contents, database.get_stored_files(), notes)
-        if found.has_just_moved and found.is_copy:
-            logging.info(
-                'Another Moodle in this folder (%s) has other new activities, so one of both is probably a copy. What'
-                ' was read of submissions and lessons there does not count here, and they are read once more.',
-                ', '.join(found.addresses),
-            )
         if note := found.to_note():
             try:
                 # The note that was used last tells where the last run was.

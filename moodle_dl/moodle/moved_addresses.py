@@ -34,9 +34,8 @@ class MovedAddresses:
         """
         for site, former_url in self._former_urls.items():
             moved_address = self._move(address, former_url)
-            if moved_address is not None and self._former.is_same_target(
-                site, address, _path_below(former_url, address)
-            ):
+            path = find_path_on_moodle(address, former_url) or ''
+            if moved_address is not None and self._former.is_same_target(site, address, path):
                 return moved_address
         return address
 
@@ -56,11 +55,7 @@ class MovedAddresses:
             return self._to_current_file(address) if is_same else address
         for site, former_url in self._former_urls.items():
             moved_address = self._move(address, former_url)
-            if (
-                moved_address is not None
-                and self._former.is_same_activity(site, file.module_id)
-                and self._former.can_be_same_target(site, address, _path_below(former_url, address))
-            ):
+            if moved_address is not None and self._former.is_same_activity(site, file.module_id):
                 return moved_address
         return address
 
@@ -73,17 +68,6 @@ class MovedAddresses:
         if request == NOTE_OF_QUIZZES and not self._former.has_same_quizzes(site_url, module_id, answer):
             return None
         return self._to_current_files(answer)
-
-    def with_saved_addresses(self, link: str) -> Iterator[str]:
-        "@return: What a link can have been at another time, without the link itself and what leads to something else"
-        for other_link in self.with_other_addresses(link):
-            leads_elsewhere = any(
-                not self._former.can_be_same_target(site, other_link, path)
-                for site, former_url in self._former_urls.items()
-                if (path := find_path_on_moodle(other_link, former_url)) is not None
-            )
-            if not leads_elsewhere:
-                yield other_link
 
     def with_other_addresses(self, text: str) -> Iterator[str]:
         """
@@ -140,10 +124,6 @@ class MovedAddresses:
         query = f'?{parts.query}' if parts.query else ''
         fragment = f'#{parts.fragment}' if parts.fragment else ''
         return f'{self._moodle_url.url_for_links}{path}{query}{fragment}'
-
-
-def _path_below(moodle_url: MoodleURL, address: str) -> str:
-    return find_path_on_moodle(address, moodle_url) or ''
 
 
 def _replace_address(text: str, old: str, new: str) -> str:

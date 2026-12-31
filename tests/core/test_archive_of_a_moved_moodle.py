@@ -1,6 +1,7 @@
 """After a login at the new address of a Moodle, nothing known arrives again, and no view is logged again."""
 
 import asyncio
+from contextlib import contextmanager
 
 import pytest
 from werkzeug import Response
@@ -155,6 +156,11 @@ def configure(workdir, site, **changes):
 
 def views(site):
     return [call['wsfunction'] for call in site.calls if call['wsfunction'] in LOGGING_FUNCTIONS]
+
+
+def views_of_activities(site):
+    "Without the list of quizzes, which is also asked for after other quizzes are visible"
+    return [function for function in views(site) if function != 'mod_quiz_get_quizzes_by_courses']
 
 
 def describe(changes):
@@ -312,20 +318,64 @@ def test_after_two_moves_the_answers_and_texts_of_the_second_address_count(workd
     assert views(third) == []
 
 
-def test_a_new_name_after_the_move_is_no_sign_of_a_copy(workdir, renamed):
+def test_a_new_name_during_the_move_logs_nothing(workdir, renamed):
     old, new = renamed
     sync(*configure(workdir, old))
-    fill(new)
-    sync(*configure(workdir, new))
-    modules = new.course_contents[101][0]['modules']
-    modules.append({'id': 600, 'name': 'News', 'modname': 'label', 'description': 'Written after the move'})
-    sync(*configure(workdir, new))
-    modules[1]['name'] = modules[-1]['name'] = 'Another name'
+    fill(new).course_contents[101][0]['modules'][1]['name'] = 'Another name'
 
-    for _run in range(2):
-        sync(*configure(workdir, new))
+    sync(*configure(workdir, new))
 
     assert views(new) == []
+
+
+@pytest.mark.parametrize('has_file', [True, False], ids=['file handed in', 'nothing handed in'])
+def test_activities_that_are_hidden_during_the_first_run_log_nothing_later(workdir, renamed, has_file):
+    old, new = renamed
+    for site in renamed:
+        fill(site)
+        if not has_file:
+            site.ws['mod_assign_get_submission_status']['lastattempt']['submission']['plugins'] = []
+    sync(*configure(workdir, old))
+    # Nothing newer is listed that could prove them.
+    with hidden_after_the_notes(new):
+        for _run in range(2):
+            sync(*configure(workdir, new))
+
+    sync(*configure(workdir, new))
+
+    assert views_of_activities(new) == []
+
+
+@contextmanager
+def hidden_after_the_notes(site):
+    modules, answers = list(site.course_contents[101][0]['modules']), dict(site.ws)
+    del site.course_contents[101][0]['modules'][1:]
+    site.ws['mod_assign_get_assignments'] = {'courses': []}
+    site.ws['mod_lesson_get_lessons_by_courses'] = {'lessons': []}
+    site.ws['mod_quiz_get_quizzes_by_courses'] = {'quizzes': []}
+    yield
+    site.course_contents[101][0]['modules'][:] = modules
+    site.ws.update(answers)
+
+
+@pytest.mark.parametrize('name', ['Room', 'Another room'])
+def test_a_course_that_is_listed_much_later_logs_nothing(workdir, renamed, name):
+    old, new = renamed
+
+    def add_second_course(site, name):
+        label = {'id': 700, 'name': name, 'modname': 'label', 'description': 'Room 5'}
+        site.add_course(102, 'Biology', [section(21, 'Week 1', [label])])
+
+    add_second_course(old, 'Room')
+    sync(*configure(workdir, old))
+    fill(new)
+    for _run in range(3):
+        sync(*configure(workdir, new))
+    add_second_course(new, name)
+
+    sync(*configure(workdir, new))
+
+    assert views_of_activities(new) == []
 
 
 def test_a_stopped_first_run_changes_nothing_for_the_next_one(workdir, renamed, monkeypatch):
@@ -436,20 +486,37 @@ def test_another_moodle_with_the_same_ids_gets_its_own_answers(workdir, renamed)
     assert sorted(views(other)) == sorted(LOGGING_FUNCTIONS)
 
 
-def test_a_copy_of_a_moodle_gets_its_own_answers(workdir, renamed, caplog):
-    "Both have the notes of the time before the copy. After it, each got an assignment with the next id."
-    caplog.set_level('INFO')
+def become_a_copy(site):
+    "It has the notes of the time before the copy. Then it got other activities than the original, with the same ids."
+    for module in site.course_contents[101][0]['modules'][1:]:
+        module['name'] = f'{module["name"]} of the copy'
+
+
+def test_new_activities_of_a_copy_get_their_own_answers(workdir, renamed):
     old, copied = renamed
     sync(*configure(workdir, old))
-    fill(copied, essay='Something else')
+    become_a_copy(fill(copied))
 
     sync(*configure(workdir, copied))
-
     assert sorted(views(copied)) == sorted(LOGGING_FUNCTIONS)
-    assert 'probably a copy' in caplog.text
+
     copied.calls.clear()
     sync(*configure(workdir, copied))
     assert views(copied) == []
+
+
+def test_a_move_after_a_copy_logs_nothing(workdir, names):
+    original, copied, moved = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
+    sync(*configure(workdir, fill(original)))
+    become_a_copy(fill(copied))
+    for _run in range(2):
+        sync(*configure(workdir, copied))
+    become_a_copy(fill(moved))
+
+    changes, _ = sync(*configure(workdir, moved))
+
+    assert describe(changes) == []
+    assert views(moved) == []
 
 
 def test_a_new_quiz_of_a_copy_gets_its_own_introduction(workdir, renamed):
@@ -465,6 +532,22 @@ def test_a_new_quiz_of_a_copy_gets_its_own_introduction(workdir, renamed):
     texts = [file.text_content for file in changed_files(changes) if file.module_name == 'Exam of B']
     assert 'Read this, Exam of B' in texts
     assert not any('Exam of A' in str(text) for text in texts)
+
+
+def test_a_change_by_turns_does_not_ask_for_the_quizzes_again(workdir, renamed):
+    sites = renamed
+    for site in sites:
+        become_a_copy(fill(site))
+        site.course_contents[101][0]['modules'][-1]['name'] = site.base_url
+        site.ws['mod_quiz_get_quizzes_by_courses']['quizzes'][0]['name'] = site.base_url
+    for _turn in range(2):
+        asked = []
+        for site in sites:
+            site.calls.clear()
+            sync(*configure(workdir, site, download_descriptions=False, download_links_in_descriptions=False))
+            asked.append('mod_quiz_get_quizzes_by_courses' in views(site))
+
+    assert asked == [False, False]
 
 
 def test_an_unchanged_note_is_not_written_again_but_stays(workdir, renamed, monkeypatch):

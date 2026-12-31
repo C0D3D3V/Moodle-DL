@@ -1,15 +1,17 @@
 """
 Decides which other addresses in the archive are former ones of this Moodle, and which activities are the same there and
-here. A folder can also have files of another Moodle, or of a copy that a university has made for each year, so without
-evidence the answer is no.
+here. A folder can also have files of another Moodle, so without evidence the answer is no.
+
+A university can also copy its Moodle and use both. Moodle counts ids up, so everything up to the last activity that is
+the same there and here is older than the copy. Nothing newer counts as the same.
 """
 
 import re
 from collections import defaultdict
-from collections.abc import Container, Hashable, Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Container, Hashable, Iterator, Mapping
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
-from typing import Any
+from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
 from moodle_dl.moodle.answer_fields import find_objects, get_file_size, get_file_time
@@ -20,63 +22,48 @@ from moodle_dl.types import Course, File, MoodleURL
 
 NAME_OF_NOTE = 'former addresses'
 
-# Their entries always have the name that the activity had in the last run. Others keep an older one.
-_TYPES_WITH_CURRENT_NAME = ('file', 'folder_file', 'book_file')
 # The description of a link or of an activity that is only saved as a page
 _UNKNOWN_MODNAME = 'url_description'
 _ACTIVITY_PAGE = re.compile(r'mod/\w+/view\.php')
 _LARGEST_ID = 2**63 - 1
 
 
-@dataclass
-class _SharedIds:
-    "Ids that mean the same in two Moodles"
+class _Activity(NamedTuple):
+    "As an entry of the archive describes it"
 
-    # Moodle counts ids up. So everything up to this one is older than any copy of the Moodle.
-    last_certain: int = 0
-    # Later ones with other evidence, because a Moodle and its copy give the same number to different things.
-    later: set[int] = field(default_factory=set)
-
-    def __contains__(self, id_: Any) -> bool:
-        # What the database has can be of any type.
-        return isinstance(id_, int) and (id_ <= self.last_certain or id_ in self.later)
-
-    def __or__(self, other: '_SharedIds') -> '_SharedIds':
-        last_certain = max(self.last_certain, other.last_certain)
-        return _SharedIds(last_certain, {id_ for id_ in self.later | other.later if id_ > last_certain})
-
-    def __and__(self, other: '_SharedIds') -> '_SharedIds':
-        last_certain = min(self.last_certain, other.last_certain)
-        later = {id_ for id_ in self.later | other.later if id_ > last_certain and id_ in self and id_ in other}
-        return _SharedIds(last_certain, later)
+    module_id: int
+    course_id: int
+    modname: str
+    name: str
 
 
 @dataclass(frozen=True)
 class _KnownMoodle:
-    "What is known about the Moodle at one name, whatever the scheme and `www.` in its address are"
+    "What one Moodle knows about the Moodle at another name, whatever the scheme and `www.` in its address are"
 
     # As the archive has them, without a slash at the end
     addresses: frozenset[str] = frozenset()
-    module_ids: _SharedIds = field(default_factory=_SharedIds)
-    context_ids: _SharedIds = field(default_factory=_SharedIds)
-    # There are signs that both went on separately. What is older is still the same, but it can have changed there.
-    is_copy: bool = False
+    # Up to these ids, activities and contexts are the same in both. 0 if nothing is.
+    last_module_id: int = 0
+    last_context_id: int = 0
+    # Newer activities of the other one that this one has not listed yet, for example because they are hidden. The
+    # archive forgets them.
+    not_listed: frozenset[_Activity] = frozenset()
 
     def __or__(self, other: '_KnownMoodle') -> '_KnownMoodle':
         return _KnownMoodle(
             self.addresses | other.addresses,
-            self.module_ids | other.module_ids,
-            self.context_ids | other.context_ids,
-            self.is_copy or other.is_copy,
+            max(self.last_module_id, other.last_module_id),
+            max(self.last_context_id, other.last_context_id),
+            self.not_listed | other.not_listed,
         )
 
     def seen_through(self, between: '_KnownMoodle') -> '_KnownMoodle':
         "@param between: The Moodle that knows this one. Only what is the same in all three counts."
-        return _KnownMoodle(
-            self.addresses,
-            self.module_ids & between.module_ids,
-            self.context_ids & between.context_ids,
-            self.is_copy or between.is_copy,
+        return replace(
+            self,
+            last_module_id=min(self.last_module_id, between.last_module_id),
+            last_context_id=min(self.last_context_id, between.last_context_id),
         )
 
 
@@ -105,12 +92,23 @@ class _Entry:
 
     @property
     def is_from_text(self) -> bool:
-        return self.file.content_type == EMBEDDED_FILE_TYPE
+        "Whether it is a text, or a file in one. A text can also show files of another Moodle."
+        return self.address is None or self.file.content_type == EMBEDDED_FILE_TYPE
 
     @property
     def modname(self) -> str:
         "Without the prefix of links and embedded files"
-        return self.file.module_modname.rpartition('-')[2]
+        return str(self.file.module_modname).rpartition('-')[2]
+
+    @property
+    def own_context_id(self) -> str | None:
+        "That of the activity. None if the file does not tell it, like one of a submission"
+        context_id, component = self.moodle_file.path.split('/')[:2] if self.moodle_file else ('', '')
+        return context_id if component == f'mod_{self.modname}' else None
+
+    @property
+    def activity(self) -> _Activity:
+        return _Activity(self.file.module_id, self.course_id, self.modname, str(self.file.module_name))
 
 
 class FormerAddresses:
@@ -120,13 +118,11 @@ class FormerAddresses:
         current_addresses: set[str],
         moodles: Mapping[Hashable, _KnownMoodle],
         listed_modules: Mapping[int, _ListedModule],
-        compared_course_ids: set[int],
         is_first_run_here: bool,
     ):
         """
         @param current_addresses: Without a slash at the end. A Moodle can name itself in another way than config.json.
         @param moodles: By their names, only this Moodle and what it was before
-        @param compared_course_ids: Where the texts of the archive were compared with those of this Moodle
         @param is_first_run_here: Whether the last run was at another address
         """
         self.moodle_url = moodle_url
@@ -134,7 +130,6 @@ class FormerAddresses:
         self._is_first_run_here = is_first_run_here
         self._moodles = moodles
         self._listed_modules = listed_modules
-        self._compared_course_ids = compared_course_ids
 
     @cached_property
     def addresses(self) -> list[str]:
@@ -142,21 +137,13 @@ class FormerAddresses:
         return sorted(found - self.current_addresses)
 
     @cached_property
-    def _modules_of_context(self) -> dict[str, list[int]]:
-        modules = defaultdict(list)
-        for module_id, module in self._listed_modules.items():
-            modules[str(module.context_id)].append(module_id)
-        return modules
+    def _listed_context_ids(self) -> set[str | None]:
+        return {module.context_id for module in self._listed_modules.values()}
 
     @property
     def has_just_moved(self) -> bool:
         "Whether the last run was at a former address"
         return self._is_first_run_here and bool(self.to_note())
-
-    @property
-    def is_copy(self) -> bool:
-        "Whether a former address belongs to a Moodle that seems to go on there"
-        return any(moodle.is_copy for moodle in self._moodles.values())
 
     def to_note(self) -> dict:
         "@return: What is proven now, because the files that prove it can change later. Empty if there is nothing"
@@ -164,19 +151,14 @@ class FormerAddresses:
         moodles = [
             {
                 'addresses': sorted(moodle.addresses),
-                'last_module_id': moodle.module_ids.last_certain,
-                'later_module_ids': sorted(moodle.module_ids.later),
-                'last_context_id': moodle.context_ids.last_certain,
-                'later_context_ids': sorted(moodle.context_ids.later),
-                'is_copy': moodle.is_copy,
+                'last_module_id': moodle.last_module_id,
+                'last_context_id': moodle.last_context_id,
+                'not_listed': [list(activity) for activity in sorted(moodle.not_listed)],
             }
             for name, moodle in self._moodles.items()
             if name not in current_names
         ]
-        if not moodles:
-            return {}
-        moodles.sort(key=lambda moodle: moodle['addresses'])
-        return {'moodles': moodles, 'compared_course_ids': sorted(self._compared_course_ids)}
+        return {'moodles': sorted(moodles, key=lambda moodle: moodle['addresses'])} if moodles else {}
 
     def is_known(self, address: str) -> bool:
         return name_of_address(address) in self._moodles
@@ -184,56 +166,41 @@ class FormerAddresses:
     def is_same_activity(self, address: str, module_id: int) -> bool:
         "@param address: Of the Moodle where an activity had this course module id"
         moodle = self._moodles.get(name_of_address(address))
-        return moodle is not None and (self._is_current(address) or module_id in moodle.module_ids)
+        # What the database has can be of any type.
+        return moodle is not None and (
+            self._is_current(address) or (isinstance(module_id, int) and module_id <= moodle.last_module_id)
+        )
 
-    def can_be_same_target(self, address: str, link: str, path: str) -> bool:
+    def is_same_target(self, address: str, link: str, path: str) -> bool:
         """
-        For a link that the same activity had at a former address and has here
+        Whether a link leads to the same here. A teacher of a copy can also link a file or an activity that exists only
+        in the original. It must be old enough, or at least listed here.
         @param address: Of the Moodle that the link leads to
         @param path: Of the link, below that address
         """
         moodle = self._moodles.get(name_of_address(address))
-        if moodle is None:
-            return False
-        return self._is_current(address) or not moodle.is_copy or self._is_shared_target(moodle, link, path) is True
-
-    def is_same_target(self, address: str, link: str, path: str) -> bool:
-        """
-        The same for any link. A teacher of a copy can also link something that exists only in the original, so the
-        target must be the same activity, or at least one that is listed here.
-        """
-        if not self.can_be_same_target(address, link, path):
-            return False
-        moodle = self._moodles[name_of_address(address)]
-        return self._is_shared_target(moodle, link, path) is not False or self._is_listed_target(link, path)
-
-    def _is_shared_target(self, moodle: _KnownMoodle, link: str, path: str) -> bool | None:
-        "@return: None if the link leads neither to a file nor to an activity"
+        if moodle is None or self._is_current(address):
+            return moodle is not None
         if file := parse_pluginfile_url(link):
             context_id = file.path.split('/')[0]
-            modules = self._modules_of_context.get(context_id, [])
-            return _to_id(context_id) in moodle.context_ids or any(id_ in moodle.module_ids for id_ in modules)
+            return (_to_id(context_id) or _LARGEST_ID) <= moodle.last_context_id or (
+                context_id in self._listed_context_ids
+            )
         module_id = _find_module_id(link, path)
-        return None if module_id is None else module_id in moodle.module_ids
-
-    def _is_listed_target(self, link: str, path: str) -> bool:
-        if file := parse_pluginfile_url(link):
-            return file.path.split('/')[0] in self._modules_of_context
-        return _find_module_id(link, path) in self._listed_modules
+        # Nobody knows it for other pages, like a discussion.
+        return module_id is None or module_id <= moodle.last_module_id or module_id in self._listed_modules
 
     def has_same_answer(self, site_url: str, module_id: int, request: str) -> bool:
         """
-        Whether what the Moodle at that address told is still right here. An answer of a copy can lack a change that was
-        made here before the first run here.
+        Whether what the Moodle at that address told counts here too
         @param module_id: As in AnswerStore, so it can be the id of a course
         """
-        if request == NAME_OF_NOTE or not self.is_known(site_url):
+        if request == NAME_OF_NOTE:
             return False
-        if self._is_current(site_url):
-            return True
-        # See has_same_quizzes()
-        is_same = request == NOTE_OF_QUIZZES or self.is_same_activity(site_url, module_id)
-        return is_same and not self._moodles[name_of_address(site_url)].is_copy
+        if request == NOTE_OF_QUIZZES:
+            # See has_same_quizzes()
+            return self.is_known(site_url)
+        return self.is_same_activity(site_url, module_id)
 
     def has_same_quizzes(self, site_url: str, course_id: int, note: dict) -> bool:
         "@param note: Of QuizList, from the Moodle at that address"
@@ -271,38 +238,21 @@ def find_former_addresses(
     relations, names_with_note = _read_notes(note_of_site)
     # None if nothing usable is noted
     last_name = names_with_note[-1] if names_with_note else None
-    is_first_run_here = last_name != name
-    compared_before = set() if is_first_run_here else _read_compared_course_ids(note_of_site, name)
-    # What the last run at another address left in the archive tells something about that one, but only once: later runs
-    # here change it.
-    to_compare = [entry for entry in archive.entries if entry.course_id not in compared_before]
-    origins_of_texts = {last_name} if last_name is not None and is_first_run_here else None
 
-    known = {current_name: _KnownMoodle() for current_name in archive.current_names}
-    known[name] = _KnownMoodle(module_ids=_SharedIds(_LARGEST_ID), context_ids=_SharedIds(_LARGEST_ID))
     for other, evidence in archive.find_evidence().items():
         relations[name][other] |= evidence
     contradicted = archive.find_contradicted()
-    _add_related(known, relations, contradicted, name)
-    ids_of_texts = {entry.file.module_id for entry in to_compare if entry.address is None and archive.has_same(entry)}
-    for other in known.keys() - {name}:
-        if origins_of_texts is None or other in origins_of_texts:
-            known[other] |= _KnownMoodle(module_ids=_SharedIds(later=ids_of_texts))
-    _add_related(known, relations, contradicted, name)
-
-    for other in known.keys() - archive.current_names:
-        may_be_from_there = origins_of_texts is None or other in origins_of_texts
-        if archive.has_sign_of_copy(to_compare, other, known[other], may_be_from_there):
-            known[other] = replace(known[other], is_copy=True)
-    _add_related(known, relations, contradicted, name)
-    course_ids = {course_id for course_id, sections in core_contents.items() if sections}
+    for other, moodle in _follow(relations, contradicted, name, archive.current_names).items():
+        if other != name:
+            # Texts do not tell where they come from, so only the last run is known.
+            has_texts = last_name in (None, other)
+            relations[name][other] = archive.compare_newer_activities(moodle, other, has_texts)
     return FormerAddresses(
         moodle_url,
         archive.current_addresses,
-        known,
+        _follow(relations, contradicted, name, archive.current_names),
         archive.listed_modules,
-        compared_before | course_ids,
-        is_first_run_here,
+        is_first_run_here=last_name != name,
     )
 
 
@@ -318,7 +268,6 @@ class _Archive:
         self.entries = [
             _Entry(course.id, file, *_find_origin(file))
             for course in stored_courses
-            if course.id in core_contents
             for file in course.files
             if not file.has_instance_id
         ]
@@ -326,32 +275,68 @@ class _Archive:
         self._listed_modnames = {module.modname for module in self.listed_modules.values()}
 
     def find_evidence(self) -> dict[Hashable, _KnownMoodle]:
-        "@return: By its name, each Moodle of which this one still has a file"
-        addresses, module_ids, context_ids = defaultdict(set), defaultdict(_SharedIds), defaultdict(_SharedIds)
+        "@return: By its name, each Moodle in the archive, with the last activity of which this one still has a file"
+        found = defaultdict(_KnownMoodle)
         for entry in self.entries:
-            name = entry.name_of_moodle
-            if name is None:
+            if entry.address is None:
                 continue
-            addresses[name].add(entry.address)
-            module_id, context_id = entry.file.module_id, _to_id(entry.moodle_file.path.split('/')[0])
-            if _key_of_entry(entry) in self._keys_of_listed_files:
-                module_ids[name].last_certain = max(module_ids[name].last_certain, module_id)
-                context_ids[name].last_certain = max(context_ids[name].last_certain, context_id or 0)
-            if self.has_same(entry):
-                module_ids[name].later.add(module_id)
-                if context_id is not None:
-                    context_ids[name].later.add(context_id)
-        return {
-            name: _KnownMoodle(frozenset(found), module_ids[name] | _SharedIds(), context_ids[name] | _SharedIds())
-            for name, found in addresses.items()
-        }
+            is_listed = _key_of_entry(entry) in self._keys_of_listed_files
+            found[entry.name_of_moodle] |= _KnownMoodle(
+                frozenset({entry.address}), entry.file.module_id if is_listed else 0
+            )
+        return found
+
+    def compare_newer_activities(self, moodle: _KnownMoodle, name: Hashable, has_texts: bool) -> _KnownMoodle:
+        """
+        Find the last activity that is the same there and here. A teacher can give one another name, but in one Moodle
+        an id never gets another type or course. So the first one that has is newer than the copy.
+        @param name: Of the other Moodle
+        @param has_texts: Whether the texts of the archive come from there
+        @return: What is known about the other Moodle now
+        """
+        activities_by_id = defaultdict(set)
+        for activity in moodle.not_listed:
+            activities_by_id[activity.module_id].add(activity)
+        for entry in self.entries:
+            is_from_there = has_texts if entry.is_from_text else entry.name_of_moodle == name
+            if is_from_there and isinstance(entry.file.module_id, int):
+                activities_by_id[entry.file.module_id].add(entry.activity)
+
+        last_module_id, not_listed = moodle.last_module_id, set()
+        for module_id in sorted(id_ for id_ in activities_by_id if id_ > moodle.last_module_id):
+            activities, module = activities_by_id[module_id], self.listed_modules.get(module_id)
+            if module is None:
+                not_listed |= activities
+            elif any(_is_same(activity, module) for activity in activities):
+                last_module_id = module_id
+            elif not any(self._can_be_renamed(activity, module) for activity in activities):
+                break
+        context_ids = [
+            _to_id(entry.own_context_id) or 0
+            for entry in self.entries
+            if entry.own_context_id
+            # An unchanged file keeps the address where it was found first.
+            and (has_texts or entry.name_of_moodle == name)
+            and isinstance(entry.file.module_id, int)
+            and entry.file.module_id <= last_module_id
+        ]
+        return replace(
+            moodle,
+            last_module_id=last_module_id,
+            last_context_id=max([moodle.last_context_id, *context_ids]),
+            not_listed=frozenset(activity for activity in not_listed if activity.module_id > last_module_id),
+        )
+
+    def _can_be_renamed(self, activity: _Activity, module: _ListedModule) -> bool:
+        if activity.modname not in self._listed_modnames and activity.modname != _UNKNOWN_MODNAME:
+            # Nobody knows it for a type that this Moodle does not list, for example of an older version.
+            return True
+        return activity.course_id == module.course_id and activity.modname in (module.modname, _UNKNOWN_MODNAME)
 
     def find_contradicted(self) -> set[Hashable]:
         "@return: The names of other Moodles, because an activity has the same id there and can not be the same"
         return {
-            entry.name_of_moodle
-            for entry in self.entries
-            if entry.address is not None and not entry.is_from_text and not self._can_be_same(entry)
+            entry.name_of_moodle for entry in self.entries if not entry.is_from_text and not self._can_be_same(entry)
         } - self.current_names
 
     def _can_be_same(self, entry: _Entry) -> bool:
@@ -361,56 +346,29 @@ class _Archive:
             return True
         if (module.course_id, module.modname) != (entry.course_id, entry.modname):
             return False
-        context_id, component = entry.moodle_file.path.split('/')[:2]
-        # Files of submissions have the name of a plugin there.
-        is_own_file = component == f'mod_{module.modname}'
-        return not is_own_file or module.context_id in (None, context_id)
-
-    def has_same(self, entry: _Entry) -> bool:
-        "Whether this Moodle lists the activity of the entry with the same id, course, type and name"
-        module = self.listed_modules.get(entry.file.module_id)
-        return module is not None and (
-            (module.course_id, module.name) == (entry.course_id, str(entry.file.module_name))
-            and entry.modname in (module.modname, _UNKNOWN_MODNAME)
-        )
-
-    def has_sign_of_copy(
-        self, entries: list[_Entry], name: Hashable, moodle: _KnownMoodle, may_have_texts: bool
-    ) -> bool:
-        """
-        Whether both went on separately: a later activity has the same id and is another one. A teacher can also have
-        given it a new name. That is a doubt too.
-        @param name: Of the other Moodle
-        @param may_have_texts: Whether entries without an address can come from there
-        """
-        newest_entries = {}
-        for entry in entries:
-            if entry.file.is_optional_description or entry.file.content_type in _TYPES_WITH_CURRENT_NAME:
-                newest = newest_entries.get(entry.file.module_id)
-                if newest is None or (entry.file.file_id or 0) >= (newest.file.file_id or 0):
-                    newest_entries[entry.file.module_id] = entry
-        return any(
-            (may_have_texts if entry.address is None else entry.name_of_moodle == name)
-            and module_id in self.listed_modules
-            and module_id not in moodle.module_ids
-            and (entry.modname in self._listed_modnames or entry.modname == _UNKNOWN_MODNAME)
-            and not self.has_same(entry)
-            for module_id, entry in newest_entries.items()
-        )
+        return entry.own_context_id is None or module.context_id in (None, entry.own_context_id)
 
 
-def _add_related(
-    known: dict[Hashable, _KnownMoodle],
+def _is_same(activity: _Activity, module: _ListedModule) -> bool:
+    return (activity.course_id, activity.name) == (module.course_id, module.name) and (
+        activity.modname in (module.modname, _UNKNOWN_MODNAME)
+    )
+
+
+def _follow(
     relations: Mapping[Hashable, Mapping[Hashable, _KnownMoodle]],
     contradicted: Container[Hashable],
     name: Hashable,
-) -> None:
+    current_names: set[Hashable],
+) -> dict[Hashable, _KnownMoodle]:
     """
-    A Moodle can move several times, so also add what the known ones know, until nothing new is found.
-    @param known: By name, gets the new ones
+    A Moodle can move several times, so also ask the known ones what they know, until nothing new is found.
     @param relations: By the names of both Moodles, what the first one knows about the second one
     @param name: Of this Moodle
+    @return: By their names, this Moodle and what it was before
     """
+    known = {current_name: _KnownMoodle() for current_name in current_names}
+    known[name] = _KnownMoodle(last_module_id=_LARGEST_ID, last_context_id=_LARGEST_ID)
     names_to_ask = list(known)
     while names_to_ask:
         asked_name = names_to_ask.pop()
@@ -421,12 +379,13 @@ def _add_related(
                 moodle = replace(known[name], addresses=known[name].addresses | relation.addresses)
             else:
                 moodle = relation.seen_through(known[asked_name])
-                if moodle.module_ids.last_certain == 0:
+                if moodle.last_module_id == 0:
                     continue
                 moodle = known.get(other, _KnownMoodle()) | moodle
             if moodle != known.get(other):
                 known[other] = moodle
                 names_to_ask.append(other)
+    return known
 
 
 def _read_notes(
@@ -446,12 +405,11 @@ def _read_notes(
                 if isinstance(address, str):
                     addresses_of_name[name_of_address(address)].add(address.rstrip('/'))
             moodle = _KnownMoodle(
-                frozenset(),
-                _read_shared_ids(noted, 'last_module_id', 'later_module_ids'),
-                _read_shared_ids(noted, 'last_context_id', 'later_context_ids'),
-                noted.get('is_copy') is not False,
+                last_module_id=_read_id(noted, 'last_module_id'),
+                last_context_id=_read_id(noted, 'last_context_id'),
+                not_listed=frozenset(_read_activities(noted)),
             )
-            if moodle.module_ids.last_certain <= 0:
+            if moodle.last_module_id <= 0:
                 # Damaged
                 continue
             for name, addresses in addresses_of_name.items():
@@ -459,24 +417,21 @@ def _read_notes(
                     names_with_note.pop(site_name, None)
                     names_with_note[site_name] = None
                     relations[site_name][name] |= replace(moodle, addresses=frozenset(addresses))
-                    relations[name][site_name] |= replace(moodle, addresses=frozenset({_without_password(site_url)}))
+                    relations[name][site_name] |= replace(
+                        moodle, addresses=frozenset({_without_password(site_url)}), not_listed=frozenset()
+                    )
     return relations, list(names_with_note)
 
 
-def _read_shared_ids(noted: dict, key_of_last: str, key_of_later: str) -> _SharedIds:
-    last_certain = noted.get(key_of_last)
-    later = {id_ for id_ in _values(noted, key_of_later) if isinstance(id_, int)}
-    return _SharedIds(last_certain if isinstance(last_certain, int) else 0, later)
+def _read_id(noted: dict, key: str) -> int:
+    id_ = noted.get(key)
+    return id_ if isinstance(id_, int) else 0
 
 
-def _read_compared_course_ids(note_of_site: Mapping[str, dict], name: Hashable) -> set[int]:
-    return {
-        course_id
-        for site_url, note in note_of_site.items()
-        if name_of_address(site_url) == name
-        for course_id in _values(note, 'compared_course_ids')
-        if isinstance(course_id, int)
-    }
+def _read_activities(noted: dict) -> Iterator[_Activity]:
+    for values in _values(noted, 'not_listed'):
+        if isinstance(values, list) and [type(value) for value in values] == [int, int, str, str]:
+            yield _Activity(*values)
 
 
 def _read_contents(

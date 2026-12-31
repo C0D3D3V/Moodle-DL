@@ -81,7 +81,7 @@ def _use_saved_link(
     if address in name_of_link:
         file.content_filename = name_of_link[address]
         return
-    for other_address in moved_addresses.with_saved_addresses(address):
+    for other_address in moved_addresses.with_other_addresses(address):
         file.content_fileurl = other_address
         file.content_filename = name_of_link.get(other_address, shorten_link_name(other_address))
         if (

@@ -75,9 +75,10 @@ class AnswerStore:
                 },
             )
 
-    def load(self, module_id: int, request: str) -> StoredAnswer | None:
+    def load(self, module_id: int, request: str, only_from_this_address: bool = False) -> StoredAnswer | None:
         with self._transaction() as cursor:
-            entry = self._load_entries(cursor, module_id, request).get((module_id, request))
+            sites = [self._site_url] if only_from_this_address else None
+            entry = self._load_entries(cursor, module_id, request, sites).get((module_id, request))
             if entry is None:
                 return None
             cursor.execute('SELECT answer FROM remembered_answers WHERE rowid = ?;', (entry.row_id,))
@@ -140,15 +141,19 @@ class AnswerStore:
             )
 
     def _load_entries(
-        self, cursor: Cursor, module_id: int | None = None, request: str | None = None
+        self,
+        cursor: Cursor,
+        module_id: int | None = None,
+        request: str | None = None,
+        sites: Collection[str] | None = None,
     ) -> dict[tuple[int, str], _Entry]:
         """
-        @param module_id: None for all of them, like the request
+        @param module_id: None for all of them, like the request and the sites
         @return: By course module id and request the answer that counts. That is the one that was used or stored last,
             because a Moodle can also move back.
         """
         rows = []
-        for site_url in self._load_sites(cursor):
+        for site_url in sites or self._load_sites(cursor):
             # Without the site, the table has no index for this.
             cursor.execute(
                 f"""SELECT last_used, rowid, module_id, request, includes_changes_until, must_be_fetched_again

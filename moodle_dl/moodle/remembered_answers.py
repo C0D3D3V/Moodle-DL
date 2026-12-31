@@ -264,7 +264,10 @@ class RememberedAnswers:
         stored = await self._run_in_store(self.store.load, module_id, request)
         if stored is None or stored.answer is None or stored.other_site_url is None:
             return stored
-        return stored._replace(answer=self._to_current_answer(stored.other_site_url, module_id, request, stored.answer))
+        answer = self._to_current_answer(stored.other_site_url, module_id, request, stored.answer)
+        if answer is None:
+            return await self._run_in_store(self.store.load, module_id, request, True)
+        return stored._replace(answer=answer)
 
     async def _run_in_store(self, method: Callable, *args):
         # One after the other, because parallel writes would wait for the lock of the database until they time out.
