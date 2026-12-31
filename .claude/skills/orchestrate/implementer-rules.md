@@ -51,6 +51,8 @@ For every agent that changes code in a run of the `orchestrate` skill. The brief
   `add -A`. plan/STATUS.md, plan/ticket-index.md, log/devlog.md and new tickets belong to the orchestrator.
 - On GitHub you only read. Put what should be said there into your report.
 - If a permission check blocks something, do not work around it; report it.
+- If something is missing on the computer (a program, a font, a language, a version of Python), do not install it. Name it in your report, not only in
+  the ticket log: what is missing, what you could not do without it, and the command that installs it.
 
 ## Finish
 
