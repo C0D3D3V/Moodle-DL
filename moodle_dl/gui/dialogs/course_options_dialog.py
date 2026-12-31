@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 
 from moodle_dl.config import ConfigHelper, exclude_sections, own_name_from
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM, SPACE_SMALL, set_kind
-from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, WheelScrollsThePage, button, field, text_label
+from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, let_the_page_scroll_over, text_label
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.row_keys import RowKeys
@@ -107,8 +107,7 @@ class CourseOptionsDialog(QDialog):
         self.open_attempts_choice.addItem(as_for_all, None)
         self.open_attempts_choice.addItem(self.tr('Yes, in this course'), True)
         self.open_attempts_choice.addItem(self.tr('No, not in this course'), False)
-        self.open_attempts_choice.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.open_attempts_choice.installEventFilter(WheelScrollsThePage(self))
+        let_the_page_scroll_over([self.open_attempts_choice])
         # The same words as OPEN_ATTEMPTS_WARNING
         risk = self.tr(
             'Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.'

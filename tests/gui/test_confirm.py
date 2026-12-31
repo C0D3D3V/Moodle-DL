@@ -76,6 +76,25 @@ def test_a_long_question_scrolls_and_its_safe_answer_stays_the_default(large_fon
     assert not confirm(parent, 'Send the key?', LONG_TEXT, 'Allow', 'Do not allow', is_dangerous=True)
 
 
+def test_page_down_in_a_question_keeps_two_lines_in_sight_as_on_every_page(large_font, parent, look, qtbot):
+    def look_at(dialog):
+        scroll_bar, height = dialog.scroll.verticalScrollBar(), dialog.scroll.viewport().height()
+        assert scroll_bar.maximum() > 2 * height
+        one_page = height - 2 * dialog.scroll.fontMetrics().lineSpacing()
+
+        qtbot.keyClick(dialog.focusWidget(), Qt.Key.Key_PageDown)
+        assert scroll_bar.value() == one_page
+        qtbot.keyClick(dialog.focusWidget(), Qt.Key.Key_PageDown)
+        assert scroll_bar.value() == 2 * one_page
+        qtbot.keyClick(dialog.focusWidget(), Qt.Key.Key_PageUp)
+        assert scroll_bar.value() == one_page
+        qtbot.keyClick(dialog.focusWidget(), Qt.Key.Key_Escape)
+
+    look(look_at)
+
+    assert not confirm(parent, 'Send the key?', LONG_TEXT * 4, 'Allow', 'Do not allow')
+
+
 def test_a_message_with_details_keeps_its_button_in_sight(large_font, parent, look, qtbot):
     def look_at(dialog):
         assert_buttons_in_sight(dialog)

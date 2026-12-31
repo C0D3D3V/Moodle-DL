@@ -331,6 +331,7 @@ You can do everything without a mouse. On a Mac, press Cmd in place of Ctrl, and
 |---|---|
 | Tab, Shift+Tab | go to the next or previous field, button or list |
 | Arrow keys, Page Up, Page Down, Home, End | move inside a list of courses, sections or files |
+| Page Up, Page Down | scroll the page, while you are on a button, a check box or a field with one line. In a field with a number or a choice, only the arrow keys change the value |
 | Page Up, Page Down, Home, End | scroll the text of a question that is too long for the screen, while you are on one of its buttons |
 | Space | tick a course or a file, press a button. On a crossed out file: stop skipping it. On a file that is downloading: skip it |
 | Ctrl+A | tick all files, while you are in a list of files |

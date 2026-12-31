@@ -1,6 +1,7 @@
 """Building blocks of the pages: headings, fields with a label above them, options with an explanation."""
 
 import html
+from collections.abc import Iterable
 
 from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt
 from PySide6.QtGui import QFontMetrics, QPainter
@@ -330,11 +331,24 @@ class ElidedButton(QPushButton):
         painter.drawControl(QStyle.ControlElement.CE_PushButton, style_option)
 
 
-class WheelScrollsThePage(QObject):
-    "Without it, a wheel that scrolls the page changes every number field that passes below the mouse."
+class _PageScrollsInstead(QObject):
+    """
+    Without it, a wheel that scrolls the page changes every number field that passes below the mouse, and Page Up and
+    Page Down change the value of the field with the focus.
+    """
 
     def eventFilter(self, widget, event) -> bool:
-        if event.type() == QEvent.Type.Wheel and not widget.hasFocus():
+        is_wheel = event.type() == QEvent.Type.Wheel and not widget.hasFocus()
+        is_page_key = event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown)
+        if is_wheel or is_page_key:
+            # Qt passes it on to the page around the field.
             event.ignore()
             return True
         return False
+
+
+def let_the_page_scroll_over(fields: Iterable[QWidget]) -> None:
+    "For fields with a number or a choice. The arrow keys still change the value."
+    for number_or_choice in fields:
+        number_or_choice.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        number_or_choice.installEventFilter(_PageScrollsInstead(number_or_choice))

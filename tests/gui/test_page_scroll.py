@@ -4,14 +4,15 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QWheelEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QWheelEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QSpinBox  # noqa: E402
 
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
+from moodle_dl.gui.widgets.forms import let_the_page_scroll_over  # noqa: E402
 from moodle_dl.gui.widgets.info import Explanation, InfoButton  # noqa: E402
 from moodle_dl.gui.widgets.page_scroll import PageScroll  # noqa: E402
-from tests.gui.helpers import let_qt_finish  # noqa: E402
+from tests.gui.helpers import let_qt_finish, open_every_page  # noqa: E402
 from tests.gui.layout_checks import can_be_read_with_the_keyboard, is_in_sight  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -136,3 +137,73 @@ def test_the_outer_page_scrolls_when_the_inner_one_is_at_its_end(page_in_a_page,
 
     bar = page_in_a_page.verticalScrollBar()
     assert bar.value() == bar.maximum() > 0
+
+
+@pytest.fixture(params=['number', 'choice'])
+def field_with_value(page, request):
+    "@return: The field with the focus, and a function that reads its value"
+    if request.param == 'number':
+        control = QSpinBox()
+        control.setRange(1, 65535)
+        control.setValue(587)
+        read = control.value
+    else:
+        control = QComboBox()
+        control.addItems(list('abcdefghijklmnopqrstuvwxyz'))
+        control.setCurrentIndex(12)
+        read = control.currentIndex
+    page.content.insertWidget(1, control)
+    let_the_page_scroll_over([control])
+    page.show_top()
+    control.setFocus()
+    let_qt_finish()
+    return control, read
+
+
+def test_page_down_in_a_field_scrolls_the_page_once_and_keeps_the_value(page, field_with_value, qtbot):
+    control, read = field_with_value
+    before = read()
+    bar = page.verticalScrollBar()
+
+    qtbot.keyClick(page.pressed, Qt.Key.Key_PageDown)
+    from_a_button = bar.value()
+    page.show_top()
+    qtbot.keyClick(control, Qt.Key.Key_PageDown)
+
+    assert bar.value() == from_a_button > 0
+    qtbot.keyClick(control, Qt.Key.Key_PageUp)
+    assert bar.value() == 0
+    assert read() == before
+
+
+def test_the_arrow_keys_still_change_the_value(field_with_value, qtbot):
+    control, read = field_with_value
+    before = read()
+
+    qtbot.keyClick(control, Qt.Key.Key_Down)
+    assert read() != before
+    qtbot.keyClick(control, Qt.Key.Key_Up)
+    assert read() == before
+
+
+def test_no_field_of_any_page_changes_its_value_with_page_up_or_page_down(window_with_courses, qtbot):
+    checked = set()
+    for _name in open_every_page(window_with_courses, qtbot):
+        for control in window_with_courses.findChildren(QSpinBox) + window_with_courses.findChildren(QComboBox):
+            is_number = isinstance(control, QSpinBox)
+            read, write = (
+                (control.value, control.setValue) if is_number else (control.currentIndex, control.setCurrentIndex)
+            )
+            saved = read()
+            # Otherwise a changed channel asks what to do with the changes.
+            control.blockSignals(True)
+            for start, key in ((1, Qt.Key.Key_PageDown), (2, Qt.Key.Key_PageUp)):
+                write(start)
+                before = read()
+                QApplication.sendEvent(control, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+                assert read() == before, control.objectName()
+            write(saved)
+            control.blockSignals(False)
+            checked.add(control.objectName())
+
+    assert {'mail_server_port', 'language', 'channel'} <= checked

@@ -20,9 +20,7 @@ from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 
 _WIDEST_QUESTION = 760
-_KEYS_THAT_SCROLL = {
-    Qt.Key.Key_PageUp: QAbstractSlider.SliderAction.SliderPageStepSub,
-    Qt.Key.Key_PageDown: QAbstractSlider.SliderAction.SliderPageStepAdd,
+_KEYS_TO_AN_END = {
     Qt.Key.Key_Home: QAbstractSlider.SliderAction.SliderToMinimum,
     Qt.Key.Key_End: QAbstractSlider.SliderAction.SliderToMaximum,
 }
@@ -117,11 +115,14 @@ class _MessageDialog(QDialog):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         "The focus is on a button, which has no use for these keys."
-        action = _KEYS_THAT_SCROLL.get(event.key())
-        if action is None:
-            super().keyPressEvent(event)
+        if event.key() in _KEYS_TO_AN_END:
+            self.scroll.verticalScrollBar().triggerAction(_KEYS_TO_AN_END[event.key()])
+        elif event.key() in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+            # Also at its end, because there is no page around the question that could scroll.
+            self.scroll.keyPressEvent(event)
+            event.accept()
         else:
-            self.scroll.verticalScrollBar().triggerAction(action)
+            super().keyPressEvent(event)
 
     def add_button(self, name: str, text: str, kind: str, is_default: bool, on_clicked, icon: str = '') -> None:
         dialog_button = button(name, text, icon, kind)

@@ -6,6 +6,8 @@ import pytest
 
 pytest.importorskip('PySide6')
 
+from PySide6.QtCore import Qt  # noqa: E402
+
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.types import OPEN_ATTEMPTS_WARNING  # noqa: E402
 from tests.conftest import load_configured  # noqa: E402
@@ -161,3 +163,11 @@ def test_odd_sections_of_moodle_are_listed_once(dialog):
     dialog._on_sections_fetched([{'id': 11, 'name': 7}, {'id': 11, 'name': 7}, {'id': 12, 'name': None}])
 
     assert [box.text() for box in dialog._section_checkboxes.values()] == ['7', 'Section 12']
+
+
+def test_page_down_keeps_the_choice_for_open_attempts(dialog, qtbot):
+    dialog.open_attempts_choice.setFocus()
+
+    qtbot.keyClick(dialog.open_attempts_choice, Qt.Key.Key_PageDown)
+
+    assert dialog.open_attempts_choice.currentIndex() == 0
