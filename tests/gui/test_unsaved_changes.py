@@ -628,7 +628,7 @@ def test_the_questions_fit_into_a_small_window(request, german, answers, qtbot, 
     for reason in ('restart', 'log out'):
         leave(window, reason)
     window.act_download.trigger()
-    shot(window, f'courses-with-changes-{font}')
+    shot(window, 'courses-with-changes')
 
     assert questions[1][2] == ['Angemeldet bleiben', 'Ohne Speichern abmelden', 'Speichern und abmelden']
     assert pages_that_scroll_sideways(window) == []

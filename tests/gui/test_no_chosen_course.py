@@ -248,15 +248,15 @@ def test_the_question_does_not_promise_a_scan_of_all_courses_if_the_choice_is_un
 
 @pytest.mark.parametrize('font', ['normal', 'large'])
 @pytest.mark.parametrize(
-    ('options', 'headline', 'name'),
+    ('options', 'headline'),
     [
-        (whitelist(), 'Kein Kurs ist angekreuzt', 'none'),
-        (whitelist(NOT_LISTED), 'Kein Kurs ist angekreuzt', 'not-listed'),
-        ({'course_filter_mode': 'whitelist', 'download_course_ids': 303}, 'Der Scan hat nicht geklappt', 'unreadable'),
+        (whitelist(), 'Kein Kurs ist angekreuzt'),
+        (whitelist(NOT_LISTED), 'Kein Kurs ist angekreuzt'),
+        ({'course_filter_mode': 'whitelist', 'download_course_ids': 303}, 'Der Scan hat nicht geklappt'),
     ],
     ids=['none', 'not listed', 'unreadable'],
 )
-def test_both_pages_fit_into_a_small_window(request, german, qtbot, options, headline, name, font):
+def test_both_pages_fit_into_a_small_window(request, german, qtbot, options, headline, font):
     if font == 'large':
         request.getfixturevalue('large_font')
     window = request.getfixturevalue('window_with_courses')
@@ -264,15 +264,15 @@ def test_both_pages_fit_into_a_small_window(request, german, qtbot, options, hea
 
     scan(window, qtbot, headline)
     let_qt_finish()
-    shot(window, f'no-course-{name}-download-de-{font}')
+    shot(window, 'no-course-download-de')
     problems = [cut_off_texts(window), pages_that_scroll_sideways(window)]
     page = open_courses(window, qtbot)
     let_qt_finish()
-    shot(window, f'no-course-{name}-courses-de-{font}')
+    shot(window, 'no-course-courses-de')
     problems += [cut_off_texts(window), pages_that_scroll_sideways(window)]
     page.save_btn.click()
     let_qt_finish()
-    shot(window, f'no-course-{name}-saved-de-{font}')
+    shot(window, 'no-course-saved-de')
     problems += [cut_off_texts(window), pages_that_scroll_sideways(window)]
 
     assert problems == [[]] * 6

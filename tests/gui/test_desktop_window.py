@@ -613,7 +613,7 @@ def test_german_pages_fit_into_a_small_window(start, german, home, choose_in_the
 
     for number, (page, message) in enumerate(folder_pages(window, home, choose_in_the_system_window)):
         let_qt_finish()
-        shot(window, f'folder-german-{font}-{number}')
+        shot(window, f'folder-german-{number}')
         assert cut_off_texts(page) == []
         assert pages_that_scroll_sideways(page) == []
         assert problems_of(page) == []
@@ -634,7 +634,7 @@ def test_german_page_of_a_lost_folder_fits(start, german, last_folder, home, req
     page.try_again_btn.click()
     let_qt_finish()
 
-    shot(window, f'folder-german-{font}-gone')
+    shot(window, 'folder-german-gone')
     assert cut_off_texts(page) == []
     assert pages_that_scroll_sideways(page) == []
     assert problems_of(page) == []

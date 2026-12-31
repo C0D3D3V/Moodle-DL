@@ -814,7 +814,7 @@ def test_all_states_fit_in_a_small_window(open_window, websites, qtbot, request,
         assert not pages_that_scroll_sideways(main_window)
         assert not cut_off_texts(main_window)
         assert not problems_of(main_window)
-        shot(main_window, f'updates-{name}-{font}')
+        shot(main_window, f'updates-{name}')
 
     fail_a_video(main_window)
     check('offer')
