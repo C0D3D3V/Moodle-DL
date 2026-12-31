@@ -1,5 +1,6 @@
 import hashlib
 import html
+import json
 import logging
 import mimetypes
 import re
@@ -18,6 +19,71 @@ from moodle_dl.types import (
     MoodleURL,
     UnreadPart,
 )
+
+_HTML_TAG = re.compile(r'</?[a-zA-Z][^<>]*>')
+
+
+def _clean_section_name(name: object) -> str:
+    if not isinstance(name, str):
+        return ''
+    unescaped = html.unescape(name)
+    if _HTML_TAG.search(unescaped):
+        return ' '.join(_HTML_TAG.sub('', unescaped).split())
+    return name
+
+
+def _parse_section_id(value: object) -> int | None:
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
+
+
+def _subsection_parent_ids(course_sections: list[dict]) -> dict[int, int]:
+    """Maps subsection section IDs to their parent section IDs via mod_subsection customdata."""
+    parents: dict[int, int] = {}
+    for section in course_sections:
+        if not isinstance(section, dict) or type(section.get('id')) is not int:
+            continue
+        parent_id = section['id']
+        modules = section.get('modules', [])
+        if not isinstance(modules, list):
+            continue
+        for module in modules:
+            if not isinstance(module, dict) or module.get('modname') != 'subsection':
+                continue
+            customdata = module.get('customdata')
+            if isinstance(customdata, str):
+                try:
+                    customdata = json.loads(customdata)
+                except (ValueError, TypeError):
+                    continue
+            if not isinstance(customdata, dict):
+                continue
+            child_id = _parse_section_id(customdata.get('sectionid'))
+            if child_id is not None and child_id != parent_id and child_id not in parents:
+                parents[child_id] = parent_id
+    return parents
+
+
+def _resolve_section_name(section: dict, section_names: dict[int, str], parent_ids: dict[int, int]) -> str:
+    section_id = section.get('id')
+    name = _clean_section_name(section.get('name', ''))
+    if type(section_id) is not int or section_id not in parent_ids:
+        return name
+
+    parts = [name] if name else []
+    seen = {section_id}
+    current = parent_ids.get(section_id)
+    while current is not None and current not in seen:
+        seen.add(current)
+        parent_name = section_names.get(current, '')
+        if parent_name:
+            parts.append(parent_name)
+        current = parent_ids.get(current)
+    parts.reverse()
+    return '_'.join(parts)
 
 
 class ResultBuilder:
@@ -38,10 +104,16 @@ class ResultBuilder:
         @return: A list of files of the course.
         """
         files = []
+        parent_ids = _subsection_parent_ids(course_sections)
+        section_names = {
+            section['id']: _clean_section_name(section.get('name', ''))
+            for section in course_sections
+            if isinstance(section, dict) and type(section.get('id')) is int
+        }
         for section in course_sections:
             location = {
                 'section_id': section.get('id', 0),
-                'section_name': section.get('name', ''),
+                'section_name': _resolve_section_name(section, section_names, parent_ids),
             }
             section_modules = section.get('modules', [])
             files += self._get_files_in_modules(section_modules, fetched_mods, **location)
