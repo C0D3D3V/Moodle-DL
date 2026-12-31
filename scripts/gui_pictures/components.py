@@ -57,8 +57,8 @@ def _show_the_whole_question(question: QDialog) -> None:
     "It scrolls on a low screen, but here it stands in a page. The text wraps in other places without the scroll bar."
     for _ in range(3):
         QApplication.processEvents()
-        around_the_text = question.height() - question.scroll.viewport().height()
-        question.setFixedHeight(question.scroll.widget().minimumSizeHint().height() + around_the_text)
+        text_height = question.scroll.widget().minimumSizeHint().height()
+        question.setFixedHeight(text_height + question._height_around_the_text())
     QApplication.processEvents()
 
 

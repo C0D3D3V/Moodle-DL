@@ -775,14 +775,22 @@ def test_the_mails_are_shown_as_in_a_light_and_a_dark_program(make_page_pictures
     assert sorted(path.name for path in (tmp_path / 'out' / 'en').iterdir()) == ['mail-news']
 
 
-def test_the_sample_of_the_components_shows_the_whole_question(qtbot, monkeypatch, german, large_font):
+@pytest.mark.parametrize('font', ['normal_font', 'large_font'])
+@pytest.mark.parametrize('language', ['english', 'german'])
+def test_the_sample_of_the_components_shows_the_whole_question(qtbot, monkeypatch, request, language, font):
+    if language == 'german':
+        request.getfixturevalue('german')
+    request.getfixturevalue('large_font' if font == 'large_font' else 'theme')
     monkeypatch.syspath_prepend(str(SCRIPTS))
     from gui_pictures.components import sample_of_components
 
     sample = sample_of_components()
     qtbot.addWidget(sample)
 
-    assert sample.findChild(QDialog).scroll.verticalScrollBar().maximum() == 0
+    question = sample.findChild(QDialog)
+    assert question.scroll.verticalScrollBar().maximum() == 0
+    assert question.scroll.geometry().bottom() < question.buttons.geometry().top()
+    assert question.buttons.geometry().bottom() < question.height()
 
 
 def test_mails_are_made_only_once_for_each_language(make_page_pictures, monkeypatch, tmp_path):
