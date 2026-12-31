@@ -96,6 +96,11 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --all-extras
+      - if: runner.os == 'Windows'
+        # For the same reasons as in the job for the core.
+        run: |
+          netsh int ipv4 set dynamicport tcp start=10000 num=55536
+          "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - run: uv run pytest -m gui ${{ env.TEST_WORKERS }} --durations=15
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
