@@ -2354,8 +2354,8 @@
         <translation>Zertifikate nicht prüfen</translation>
     </message>
     <message>
-        <source>The saved list is damaged, so no server is allowed. Write the servers into the field again and save.</source>
-        <translation>Die gespeicherte Liste ist beschädigt, deshalb ist kein Server erlaubt. Schreib die Server noch einmal in das Feld und speichere.</translation>
+        <source>This line is not a server. Write it like files.uni.example, one per line.</source>
+        <translation>Diese Zeile ist kein Server. Schreib einen Server wie files.uni.example, einen pro Zeile.</translation>
     </message>
     <message>
         <source>&quot;{line}&quot; begins with https and needs no permission. For files without encryption, write only the server, like files.uni.example.</source>
@@ -2384,6 +2384,34 @@
     <message>
         <source>Letters like umlauts are replaced by plain ones.</source>
         <translation>Umlaute und ähnliche Zeichen werden ersetzt.</translation>
+    </message>
+    <message>
+        <source>Saving also removes the damaged list of servers without encryption.</source>
+        <translation>Beim Speichern wird auch die beschädigte Liste der Server ohne Verschlüsselung entfernt.</translation>
+    </message>
+    <message>
+        <source>The saved list is damaged, so no server is allowed. Write the servers into the field again and save. Saving the empty field removes the list.</source>
+        <translation>Die gespeicherte Liste ist beschädigt, deshalb ist kein Server erlaubt. Schreib die Server noch einmal in das Feld und speichere. Wenn du mit leerem Feld speicherst, wird die Liste entfernt.</translation>
+    </message>
+    <message>
+        <source>It has: {}.</source>
+        <translation>Darin stehen: {}.</translation>
+    </message>
+    <message>
+        <source>The damaged list of servers without encryption was replaced.</source>
+        <translation>Die beschädigte Liste der Server ohne Verschlüsselung wurde ersetzt.</translation>
+    </message>
+    <message>
+        <source>The damaged list of servers without encryption was removed, so no server is allowed any more.</source>
+        <translation>Die beschädigte Liste der Server ohne Verschlüsselung wurde entfernt, deshalb ist kein Server mehr erlaubt.</translation>
+    </message>
+    <message>
+        <source>It also had: {}.</source>
+        <translation>Darin standen auch: {}.</translation>
+    </message>
+    <message>
+        <source>To allow a server again, write it under &quot;Servers without encryption&quot; and save.</source>
+        <translation>Um einen Server wieder zu erlauben, schreib ihn unter &quot;Server ohne Verschlüsselung&quot; und speichere.</translation>
     </message>
     <message>
         <source>Settings saved. Restart Moodle-DL to see the new language.</source>

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpi
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import save_places
 from moodle_dl.core.unencrypted_servers import LOOKS_LIKE_A_TOKEN, NoServerError
-from moodle_dl.error_text import shorten_addresses
+from moodle_dl.error_text import UNREADABLE_ADDRESS, shorten_addresses
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.unsaved_changes import describe_loss, values_of_controls
@@ -31,6 +31,7 @@ from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
+from moodle_dl.gui.widgets.unencrypted_message import name_servers
 from moodle_dl.gui.widgets.updates_section import UpdatesSection
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
@@ -48,8 +49,13 @@ _BEFORE_THE_LAST_AT = re.compile(rf'{_SCHEME}.*@', re.IGNORECASE)
 
 
 def _without_secrets(line: str) -> str:
-    "For a message, which is also read out loud. Before an @ can stand a password, and a line can be a token."
+    """
+    For a message, which is also read out loud. Before an @ can stand a password, and a line can be a token.
+    @return: Empty if nobody can tell which part is the server
+    """
     shown = shorten_addresses(_BEFORE_THE_LAST_AT.sub(r'\1', line))
+    if UNREADABLE_ADDRESS in shown:
+        return ''
     if '@' in line:
         # Only now, because shorten_addresses() takes away what stands before an @.
         shown = re.sub(_SCHEME, r'\1...@', shown, flags=re.IGNORECASE)
@@ -328,7 +334,12 @@ class SettingsPage(QWidget):
         return values_of_controls(self) != self._saved_values
 
     def describe_unsaved_changes(self, is_closing: bool) -> str:
-        return describe_loss(self.tr('Settings'))
+        text = describe_loss(self.tr('Settings'))
+        is_list_kept = self.unencrypted_servers_input.toPlainText().strip()
+        if is_list_kept or not self.config.is_list_of_unencrypted_servers_damaged():
+            return text
+        removal = self.tr('Saving also removes the damaged list of servers without encryption.')
+        return f'{text} {removal} {self._name_servers_of_a_damaged_list()}'.strip()
 
     def discard_changes(self) -> None:
         "Shows what is saved."
@@ -380,16 +391,36 @@ class SettingsPage(QWidget):
         if servers != self.unencrypted_servers_input.toPlainText():
             self.unencrypted_servers_input.setPlainText(servers)
         if self.config.is_list_of_unencrypted_servers_damaged():
+            text = self.tr(
+                'The saved list is damaged, so no server is allowed. Write the servers into the field again and save.'
+                ' Saving the empty field removes the list.'
+            )
             self.damaged_servers_message.show_text(
-                self.tr(
-                    'The saved list is damaged, so no server is allowed. Write the servers into the field again and'
-                    ' save.'
-                ),
-                'warning',
-                is_announced=False,
+                f'{text} {self._name_servers_of_a_damaged_list()}'.strip(), 'warning', is_announced=False
             )
         else:
             self.damaged_servers_message.clear()
+
+    def _name_servers_of_a_damaged_list(self) -> str:
+        servers = self.config.get_servers_of_a_damaged_list()
+        return self.tr('It has: {}.').format(name_servers(servers)) if servers else ''
+
+    def _describe_lost_servers(self, damaged_list: list[str]) -> str:
+        "@param damaged_list: Its readable servers, before it was saved anew"
+        allowed = self.config.get_servers_allowed_without_encryption()
+        lost = [server for server in damaged_list if server not in allowed]
+        if allowed and not lost:
+            return ''
+        if allowed:
+            sentences = [self.tr('The damaged list of servers without encryption was replaced.')]
+        else:
+            sentences = [
+                self.tr('The damaged list of servers without encryption was removed, so no server is allowed any more.')
+            ]
+        if lost:
+            sentences.append(self.tr('It also had: {}.').format(name_servers(lost)))
+        sentences.append(self.tr('To allow a server again, write it under "Servers without encryption" and save.'))
+        return ' '.join(sentences)
 
     def show_updates(self) -> None:
         button_of_a_card = self.updates_section.first_button()
@@ -417,12 +448,16 @@ class SettingsPage(QWidget):
 
     def _on_save(self) -> None:
         has_new_language = self.lang_combo.currentData() != self.config.get_language_choice()
+        was_damaged = self.config.is_list_of_unencrypted_servers_damaged()
+        damaged_list = self.config.get_servers_of_a_damaged_list()
         if not self.save():
             return
         if has_new_language:
             text = self.tr('Settings saved. Restart Moodle-DL to see the new language.')
         else:
             text = self.tr('Settings saved.')
+        if was_damaged:
+            text = f'{text} {self._describe_lost_servers(damaged_list)}'.strip()
         self.save_bar.message.show_text(text, 'success')
 
     def save(self) -> bool:
@@ -450,14 +485,17 @@ class SettingsPage(QWidget):
     def _show_wrong_server(self, error: NoServerError) -> None:
         self._go_to_line(error.given)
         self.unencrypted_servers_input.setFocus()
-        if error.is_encrypted:
+        line = _without_secrets(error.given.strip())
+        if not line:
+            text = self.tr('This line is not a server. Write it like files.uni.example, one per line.')
+        elif error.is_encrypted:
             text = self.tr(
                 '"{line}" begins with https and needs no permission. For files without encryption, write only the'
                 ' server, like files.uni.example.'
             )
         else:
             text = self.tr('"{line}" is not a server. Write it like files.uni.example, one per line.')
-        self.save_bar.message.show_text(text.format(line=_without_secrets(error.given.strip())), 'error')
+        self.save_bar.message.show_text(text.format(line=line), 'error')
 
     def _go_to_line(self, line: str) -> None:
         "A screen reader reads the line with the cursor."

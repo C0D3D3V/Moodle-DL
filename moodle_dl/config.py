@@ -510,11 +510,9 @@ class ConfigHelper:
     def _read_unencrypted_servers(self) -> tuple[list[str], bool]:
         "@return: The readable entries, and whether anything else is there"
         saved = self.get_property_or('send_token_unencrypted_to', [])
-        if not isinstance(saved, list):
-            return [], True
+        is_damaged = not isinstance(saved, list)
         servers = []
-        is_damaged = False
-        for entry in saved:
+        for entry in [saved] if is_damaged else saved:
             try:
                 servers.append(read_unencrypted_server(entry if isinstance(entry, str) else ''))
             except NoServerError:

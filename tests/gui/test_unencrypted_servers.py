@@ -426,10 +426,13 @@ def test_a_pasted_address_becomes_a_server(settings, workdir):
             '"https://...@b.example" is not a server. Write it like files.uni.example, one per line.',
         ),
         (TOKEN_OF_A_MOODLE, '"..." is not a server. Write it like files.uni.example, one per line.'),
+        ('Private8' * 8, '"..." is not a server. Write it like files.uni.example, one per line.'),
+        ('https://b.example:99999', 'This line is not a server. Write it like files.uni.example, one per line.'),
+        ('http://u:geheim@[::1', 'This line is not a server. Write it like files.uni.example, one per line.'),
         (f'{TOKEN_OF_A_MOODLE} x', '"... x" is not a server. Write it like files.uni.example, one per line.'),
         (
-            f'{"a" * 64}.example:8080',
-            f'"{"a" * 64}.example:8080" is not a server. Write it like files.uni.example, one per line.',
+            f'{"a" * 65}.example:8080',
+            f'"{"a" * 65}.example:8080" is not a server. Write it like files.uni.example, one per line.',
         ),
     ],
     ids=[
@@ -439,6 +442,9 @@ def test_a_pasted_address_becomes_a_server(settings, workdir):
         'http and password',
         'https and password',
         'token',
+        'private token',
+        'unreadable',
+        'unreadable with password',
         'token and more',
         'too long',
     ],
@@ -490,6 +496,77 @@ def test_saving_the_field_replaces_a_damaged_list(settings, workdir, servers):
     assert saved_servers(workdir) == servers
     assert message.isHidden()
     assert field.accessibleDescription().endswith('Empty means none.')
+
+
+TO_ALLOW_AGAIN = 'To allow a server again, write it under "Servers without encryption" and save.'
+REMOVED = (
+    'Settings saved. The damaged list of servers without encryption was removed, so no server is allowed any more.'
+)
+
+
+@pytest.mark.parametrize(
+    ('damaged_list', 'field', 'warning_ends', 'saved_text'),
+    [
+        (
+            ['good.example', 'other.example:8080', f'student:geheim@{TOKEN_OF_A_MOODLE}/secret'],
+            '',
+            'It has: good.example, other.example:8080.',
+            f'{REMOVED} It also had: good.example, other.example:8080. {TO_ALLOW_AGAIN}',
+        ),
+        ('good.example', '', 'It has: good.example.', f'{REMOVED} It also had: good.example. {TO_ALLOW_AGAIN}'),
+        (['a b'], '', 'Saving the empty field removes the list.', f'{REMOVED} {TO_ALLOW_AGAIN}'),
+        (
+            ['good.example', SERVER, 'a b'],
+            SERVER,
+            f'It has: good.example, {SERVER}.',
+            'Settings saved. The damaged list of servers without encryption was replaced. It also had: good.example.'
+            f' {TO_ALLOW_AGAIN}',
+        ),
+        (['good.example', 'a b'], 'good.example', 'It has: good.example.', 'Settings saved.'),
+    ],
+    ids=['another setting', 'a text', 'nothing readable', 'one left out', 'all again'],
+)
+def test_no_server_of_a_damaged_list_is_lost_without_a_word(settings, damaged_list, field, warning_ends, saved_text):
+    settings.config.set_property(KEY, damaged_list)
+    settings.on_show()
+    settings.spin_api_calls.setValue(3)
+    warning = settings.damaged_servers_message.text()
+    settings.unencrypted_servers_input.setPlainText(field)
+
+    settings.save_btn.click()
+
+    assert warning.endswith(warning_ends)
+    assert settings.save_bar.message.text() == saved_text
+
+
+def test_the_question_before_leaving_says_that_a_damaged_list_goes_away(settings):
+    settings.config.set_property(KEY, ['good.example', 'a b'])
+    settings.on_show()
+    before = settings.describe_unsaved_changes(False)
+    settings.unencrypted_servers_input.setPlainText(SERVER)
+
+    assert before.endswith('Saving also removes the damaged list of servers without encryption. It has: good.example.')
+    assert 'damaged' not in settings.describe_unsaved_changes(False)
+
+
+def test_the_lost_servers_are_whole_in_sight_in_german_with_a_large_font(german, large_font, settings):
+    settings.config.set_property(KEY, ['good.example', 'other.example:8080', 'a b'])
+    settings.on_show()
+    let_qt_finish()
+    warning = settings.damaged_servers_message
+    page_scroll_around(warning).ensureWidgetVisible(warning)
+    let_qt_finish()
+    shot(settings.window(), 'settings-damaged-list-large')
+
+    settings.save_btn.click()
+    let_qt_finish()
+    message = settings.save_bar.message
+    shot(settings.window(), 'settings-damaged-list-removed-large')
+
+    assert 'Darin standen auch: good.example, other.example:8080.' in message.text()
+    assert message.visibleRegion().boundingRect() == message.rect()
+    assert cut_off_texts(settings.window()) == []
+    assert pages_that_scroll_sideways(settings.window()) == []
 
 
 def test_a_flag_is_named_but_not_saved(window_with_courses, root_log_level, workdir):
