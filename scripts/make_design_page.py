@@ -21,11 +21,11 @@ from pathlib import Path
 
 from gui_pictures.states import all_states
 from make_gui_pictures import ROOT, leave_the_profile_of_the_user
-from make_page_pictures import SECONDS_FOR_ONE_WAY, take_pictures
+from make_page_pictures import clean_up_when_stopped, take_pictures
 
 DESIGN_FOLDER = ROOT / 'ui-shots' / 'design'
 SOURCE = ROOT / 'scripts' / 'gui_pictures' / 'design_page'
-SECONDS_FOR_ALL = SECONDS_FOR_ONE_WAY + 300
+SECONDS_FOR_THE_PAGE = 300
 MANIFEST = 'files.json'
 
 
@@ -76,12 +76,14 @@ def main() -> None:
     arguments = parser.parse_args()
     arguments.out = arguments.out.resolve()
     sys.path.insert(0, str(ROOT))
-    faulthandler.dump_traceback_later(SECONDS_FOR_ALL, exit=True)
+    clean_up_when_stopped()
     # Before the long part, so that a wrong folder is found at once.
     read_manifest(arguments.out)
     with tempfile.TemporaryDirectory(prefix='moodle-dl-design-', ignore_cleanup_errors=True) as home:
         pictures = Path(home) / 'pictures'
         take_pictures(all_states(), pictures, arguments.draft)
+        # Each way through the program has a limit of its own.
+        faulthandler.dump_traceback_later(SECONDS_FOR_THE_PAGE, exit=True)
         leave_the_profile_of_the_user(Path(home))
         from gui_pictures.design_content import write_page
 

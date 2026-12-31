@@ -3,7 +3,10 @@
 import ast
 import hashlib
 import json
+import os
 import re
+import signal
+import socket
 import subprocess
 import sys
 import unittest.mock
@@ -17,6 +20,7 @@ from PySide6.QtGui import QImage  # noqa: E402
 from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QToolButton, QWidget  # noqa: E402
 
 from moodle_dl.gui.theme import LIGHT  # noqa: E402
+from tests.waiting import LIMIT_SECONDS  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -280,15 +284,125 @@ def test_new_pictures_replace_the_old_ones_and_the_changed_states_are_named(make
     assert (out / 'en/of-another-page/wide-light.png').exists()
 
 
+def test_a_picture_that_a_state_does_not_have_any_more_goes(make_page_pictures, tmp_path):
+    made, out = tmp_path / 'made', tmp_path / 'out'
+    for path in (
+        made / 'en/now-a-dialog/dialog-light.png',
+        out / 'en/now-a-dialog/dialog-light.png',
+        out / 'en/now-a-dialog/wide-light.png',
+        out / 'en/now-a-dialog/of-the-user.png',
+        out / 'en/of-another-page/wide-light.png',
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('picture', encoding='utf-8')
+
+    changed = make_page_pictures.replace_pictures(made, out)
+
+    assert changed == ['en/now-a-dialog']
+    assert sorted(path.relative_to(out / 'en').as_posix() for path in out.rglob('*.png')) == [
+        'now-a-dialog/dialog-light.png',
+        'now-a-dialog/of-the-user.png',
+        'of-another-page/wide-light.png',
+    ]
+
+
+# Takes the place of a way through the program. Its connection ends when it ends.
+WAY_THAT_TAKES_LONG = """
+import socket
+import sys
+import time
+
+sys.path.insert(0, {scripts!r})
+import make_page_pictures
+
+make_page_pictures.end_together_with_the_parent()
+connection = socket.create_connection(('127.0.0.1', {port}))
+time.sleep(60)
+"""
+TAKE_PICTURES = """
+import os
+import signal
+import sys
+from pathlib import Path
+
+sys.path.insert(0, {scripts!r})
+import make_page_pictures
+
+# Background jobs ignore it, and children inherit that.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+make_page_pictures.clean_up_when_stopped()
+os.cpu_count = lambda: 2
+make_page_pictures.__file__ = {way!r}
+make_page_pictures.take_pictures({{'courses'}}, Path({out!r}), any_font=True)
+"""
+
+
+@pytest.mark.parametrize('stop', ['SIGINT', 'SIGTERM', 'SIGHUP', 'kill'])
+def test_no_way_through_the_program_outlives_the_script_or_starts_after_it(tmp_path, stop):
+    if stop != 'kill' and sys.platform == 'win32':
+        pytest.skip('Windows can not send these signals to one process')
+    way, temporary_files = tmp_path / 'way.py', tmp_path / 'tmp'
+    temporary_files.mkdir()
+    with socket.create_server(('127.0.0.1', 0)) as server:
+        server.settimeout(LIMIT_SECONDS)
+        way.write_text(WAY_THAT_TAKES_LONG.format(scripts=str(SCRIPTS), port=server.getsockname()[1]), encoding='utf-8')
+        code = TAKE_PICTURES.format(scripts=str(SCRIPTS), way=str(way), out=str(tmp_path / 'out'))
+        script = subprocess.Popen(
+            [sys.executable, '-c', code],
+            stderr=subprocess.DEVNULL,
+            env={**os.environ, 'TMPDIR': str(temporary_files)},
+        )
+        try:
+            ways = [server.accept()[0] for _ in range(2)]
+        finally:
+            script.kill() if stop == 'kill' else script.send_signal(getattr(signal, stop))
+            script.wait(LIMIT_SECONDS)
+
+        for connection in ways:
+            with connection:
+                # Less than the way sleeps
+                connection.settimeout(LIMIT_SECONDS / 2)
+                assert is_ended(connection)
+        server.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            server.accept()
+    assert stop == 'kill' or list(temporary_files.iterdir()) == []
+
+
+def is_ended(connection: socket.socket) -> bool:
+    try:
+        return connection.recv(1) == b''
+    except ConnectionResetError:
+        return True
+
+
+def test_a_way_that_fails_is_named_and_stops_the_others(make_page_pictures, tmp_path, monkeypatch):
+    way = tmp_path / 'way.py'
+    way.write_text(
+        'import sys, time\nif "dark" in sys.argv: sys.exit("no such button")\ntime.sleep(60)\n', encoding='utf-8'
+    )
+    monkeypatch.setattr(make_page_pictures, '__file__', str(way))
+    monkeypatch.setattr(make_page_pictures.os, 'cpu_count', lambda: 3)
+    stopped = []
+    stop = make_page_pictures._Way.stop
+    monkeypatch.setattr(make_page_pictures._Way, 'stop', lambda way: (stop(way), stopped.append(way._process.poll())))
+
+    with pytest.raises(SystemExit, match='"en" with the look "dark" failed:\nno such button'):
+        make_page_pictures.take_pictures({'courses'}, tmp_path / 'out', any_font=True)
+
+    assert len(stopped) == 3
+    assert None not in stopped
+
+
 def test_only_the_chosen_states_get_pictures_in_every_size(qapp, theme, qtbot, make_page_pictures, tmp_path):
-    from gui_pictures.camera import DesignCamera
+    from gui_pictures.camera import PageCamera
 
     window = QMainWindow()
     qtbot.addWidget(window)
     window.show()
     # The camera takes the place of the hook for errors.
     with unittest.mock.patch.object(sys, 'excepthook'):
-        camera = DesignCamera(
+        camera = PageCamera(
             qapp,
             theme,
             tmp_path / 'out',

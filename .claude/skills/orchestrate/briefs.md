@@ -43,8 +43,8 @@ You are the designer of the GUI of Moodle-DL for ticket <T-xxx> (<one sentence o
 an implementer builds what you both agree on.
 
 - Goal: a tool with the full range of functions that is easy to use, above all accessible, and still offers every function.
-- Read docs/gui-design.md (principles), the ticket, docs/user/gui.md. Make the pictures of the pages in question on main and look at them:
-  `uv run python scripts/make_page_pictures.py <page> --out <scratchpad>/<t-xxx>/designer/pages` (without a page it lists all).
+- Read docs/gui-design.md (principles), the ticket, docs/user/gui.md. Make the pictures of the pages in question before anything is changed and look at them:
+  `cd <worktree> && uv run python scripts/make_page_pictures.py <page> --out <scratchpad>/<t-xxx>/designer/pages` (without a page it lists all).
   Not only the usual state: German, 800 x 600, font at 200 percent, dark, high contrast, errors, empty lists.
 - Worktree to look at: <worktree>. Every command begins with `cd <worktree> &&`. Change nothing there. Your files go into <scratchpad>/<t-xxx>/designer/.
 - Write <scratchpad>/<t-xxx>/designer/design.md: for each part what is decided and why, all states, the texts in English and German, sizes and

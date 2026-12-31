@@ -217,8 +217,9 @@ Then, per ticket:
 5. `git fetch --prune origin`: GitHub deletes the merged branch on `origin` by itself. Look at the CI run of `main`
    (`gh run list --branch main --limit 3`); a red run is handled like a red gate in point 2. macOS is optional: it is mostly
    not available and no reason to wait, but a red run that ran is looked at.
-6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`. The design book is not made for a single merge
-   (docs/development.md section 8).
+6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`. The design book is not made for a single merge,
+   but once at the end of a run that changed the GUI: make it on `main` and publish the new version (docs/development.md section 8, with the slug and the
+   steps).
 
 Only then the next merge.
 

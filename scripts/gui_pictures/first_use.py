@@ -14,8 +14,8 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
-from gui_pictures import LARGE_FONT, demo_site
-from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
+from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
+from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
@@ -55,7 +55,6 @@ from tests.gui.fake_browser import FakeWebLoginView
 
 FONT, FONT_SIZE = 'Noto Sans', 10
 WINDOW_SIZE = 960, 640
-DESIGN_SIZES = {'wide': (1080, 720), 'small': (800, 600)}
 LARGE_FONT_FACTOR = 2
 DAY_OF_THE_LAST_LOOK = datetime(2026, 12, 22)
 NEW_VERSION = '99.0.0'
@@ -84,7 +83,7 @@ def make_pictures(out: Path, home: Path, all_dark: bool, any_font: bool) -> list
     return camera.pictures
 
 
-def make_design_pictures(
+def make_pictures_of_pages(
     out: Path, home: Path, language: str, look: str, any_font: bool, states: Container[str]
 ) -> list[Path]:
     """
@@ -100,14 +99,14 @@ def make_design_pictures(
     with _demo(home, language, LARGE_FONT_FACTOR if has_large_font else 1, any_font) as (app, workdir, first_use_with):
         theme = install_theme(app)
         theme.use(colors)
-        camera = DesignCamera(
+        camera = PageCamera(
             app,
             theme,
             out,
             workdir,
             name_of_theme=name_of_theme,
-            sizes={LARGE_FONT: DESIGN_SIZES['small']} if has_large_font else DESIGN_SIZES,
-            name_of_dialogs=LARGE_FONT if has_large_font else 'dialog',
+            sizes={LARGE_FONT: PAGE_SIZES['small']} if has_large_font else PAGE_SIZES,
+            name_of_dialogs=LARGE_FONT if has_large_font else SIZE_OF_DIALOGS,
             states=states,
         )
         first_use_with(camera).run()

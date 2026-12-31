@@ -39,6 +39,8 @@ Look at the result of every GUI change:
 2. Assert on widget state and on the files and config the action produced.
 3. Call `shot(main_window, '<name>')` for every state you changed, run with
    `QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=<dir>` and open the PNGs.
+4. Look at the touched pages in all states, languages, themes and sizes: `uv run python scripts/make_page_pictures.py <page>`
+   ([development.md](development.md) section 8).
 
 Screenshots you commit show only Moodle-DL with fake data ([AGENTS.md](../AGENTS.md) section 2).
 

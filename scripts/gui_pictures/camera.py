@@ -229,7 +229,7 @@ class GuideCamera(Camera):
         self._save(widget, f'{name}-light')
 
 
-class DesignCamera(Camera):
+class PageCamera(Camera):
     "The pictures of the pages: these states in one theme, and each window in every size."
 
     def __init__(

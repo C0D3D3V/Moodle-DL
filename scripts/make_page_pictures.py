@@ -14,61 +14,111 @@ import argparse
 import faulthandler
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from collections.abc import Collection
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from gui_pictures import LANGUAGES, LARGE_FONT, THEMES
+from gui_pictures import LANGUAGES, LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, THEMES
 from gui_pictures.states import pages_with_states, states_of
 from make_gui_pictures import ROOT, leave_the_profile_of_the_user
 
 PICTURE_FOLDER = ROOT / 'ui-shots' / 'pages'
 SECONDS_FOR_ONE_WAY = 900
+SECONDS_BETWEEN_LOOKS = 0.05
 
 
 def take_pictures(states: Collection[str], folder: Path, any_font: bool) -> None:
-    "As <language>/<state>/<size>-<theme>.png."
+    """
+    As <language>/<state>/<size>-<theme>.png. Each language and each look has a way through the program in a process of
+    its own, because language, theme and font count for a whole process. None of them outlives this function.
+    """
+    waiting = [(language, look) for language in LANGUAGES for look in (*THEMES, LARGE_FONT)]
+    running: list[_Way] = []
+    # The parent removes the folders of the ways, because Qt still writes when a process ends.
+    with tempfile.TemporaryDirectory(prefix='moodle-dl-pages-', ignore_cleanup_errors=True) as homes:
+        try:
+            while waiting or running:
+                while waiting and len(running) < (os.cpu_count() or 1):
+                    running.append(_Way(*waiting.pop(0), states, folder, Path(homes), any_font))
+                for way in [way for way in running if way.has_ended()]:
+                    way.check_that_it_was_successful()
+                    running.remove(way)
+                time.sleep(SECONDS_BETWEEN_LOOKS)
+        finally:
+            for way in running:
+                way.stop()
 
-    def go_through_the_program(language: str, look: str) -> None:
-        "In a process of its own, because language, theme and font count for a whole process."
-        command = [sys.executable, __file__, *sorted(states), '--way', language, look, '--out', str(folder / language)]
-        command += ['--draft'] * any_font
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
-        if result.returncode:
-            raise SystemExit(
-                f'The way through the program in "{language}" with the look "{look}" failed:\n{result.stderr[-4000:]}'
-            )
 
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
-        ways = [
-            pool.submit(go_through_the_program, language, look)
-            for language in LANGUAGES
-            for look in (*THEMES, LARGE_FONT)
-        ]
-        for way in ways:
-            way.result()
+class _Way:
+    "A process that goes through the program in one language and one look."
+
+    def __init__(
+        self, language: str, look: str, states: Collection[str], folder: Path, homes: Path, any_font: bool
+    ) -> None:
+        self._name = f'"{language}" with the look "{look}"'
+        # The camera finds the paths of this folder by its random name.
+        home = tempfile.mkdtemp(dir=homes)
+        self._errors = tempfile.TemporaryFile()
+        command = [sys.executable, __file__, *sorted(states), '--way', language, look, home]
+        command += ['--out', str(folder / language), *['--draft'] * any_font]
+        self._process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._errors)
+
+    def has_ended(self) -> bool:
+        return self._process.poll() is not None
+
+    def check_that_it_was_successful(self) -> None:
+        self._process.stdin.close()
+        self._errors.seek(0)
+        errors = self._errors.read().decode('utf-8', errors='replace')
+        self._errors.close()
+        if self._process.returncode:
+            raise SystemExit(f'The way through the program in {self._name} failed:\n{errors[-4000:]}')
+
+    def stop(self) -> None:
+        self._process.kill()
+        self._process.wait()
+
+
+def end_together_with_the_parent() -> None:
+    "Standard input ends when the parent ends, in whatever way. No signal tells that on every system."
+
+    def wait_for_the_end_of_the_parent() -> None:
+        # Not sys.stdin: Python can not end while a thread waits in it.
+        os.read(0, 1)
+        os._exit(1)
+
+    threading.Thread(target=wait_for_the_end_of_the_parent, daemon=True).start()
+
+
+def clean_up_when_stopped() -> None:
+    "By default these signals end Python at once, without `finally`. Windows does not send them."
+    for name in ('SIGTERM', 'SIGHUP'):
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda received, _frame: sys.exit(128 + received))
 
 
 def _go_one_way(arguments: argparse.Namespace) -> None:
+    end_together_with_the_parent()
     faulthandler.dump_traceback_later(SECONDS_FOR_ONE_WAY, exit=True)
-    with tempfile.TemporaryDirectory(prefix='moodle-dl-pages-', ignore_cleanup_errors=True) as home:
-        leave_the_profile_of_the_user(Path(home))
-        from gui_pictures.first_use import make_design_pictures
+    language, look, home = arguments.way
+    leave_the_profile_of_the_user(Path(home))
+    from gui_pictures.first_use import make_pictures_of_pages
 
-        make_design_pictures(
-            arguments.out,
-            Path(home),
-            *arguments.way,
-            any_font=arguments.draft,
-            states=states_of(arguments.names),
-        )
+    states = states_of(arguments.names)
+    make_pictures_of_pages(arguments.out, Path(home), language, look, any_font=arguments.draft, states=states)
 
 
 def replace_pictures(made: Path, out: Path) -> list[str]:
-    "@return: The states that had other pictures before or none, as <language>/<state>."
+    """
+    The pictures of an earlier run go, also those that a state does not have any more.
+    @return: The states that had other pictures before or none, as <language>/<state>.
+    """
     changed = set()
     for picture in sorted(made.rglob('*.png')):
         name = picture.relative_to(made)
@@ -76,15 +126,23 @@ def replace_pictures(made: Path, out: Path) -> list[str]:
             changed.add(name.parent.as_posix())
         (out / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(picture, out / name)
+    names = [f'{size}-{theme}.png' for size in (*PAGE_SIZES, SIZE_OF_DIALOGS, LARGE_FONT) for theme in THEMES]
+    for state in {picture.parent.relative_to(made) for picture in made.rglob('*.png')}:
+        for name in names:
+            if (out / state / name).is_file() and not (made / state / name).is_file():
+                (out / state / name).unlink()
+                changed.add(state.as_posix())
     return sorted(changed)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('names', nargs='*', metavar='NAME', help='a page or a single state')
+    parser.add_argument(
+        'names', nargs='*', metavar='NAME', help='a page or a single state; a name that is both stands for the page'
+    )
     parser.add_argument('--out', type=Path, default=PICTURE_FOLDER, help='the folder for the pictures')
     parser.add_argument('--draft', action='store_true', help='any font')
-    parser.add_argument('--way', nargs=2, help=argparse.SUPPRESS)
+    parser.add_argument('--way', nargs=3, help=argparse.SUPPRESS)
     arguments = parser.parse_args()
     if not arguments.names:
         for page, states in pages_with_states().items():
@@ -99,6 +157,7 @@ def main() -> None:
     if arguments.way:
         _go_one_way(arguments)
         return
+    clean_up_when_stopped()
     with tempfile.TemporaryDirectory(prefix='moodle-dl-pages-', ignore_cleanup_errors=True) as folder:
         take_pictures(states, Path(folder), arguments.draft)
         changed = replace_pictures(Path(folder), arguments.out)

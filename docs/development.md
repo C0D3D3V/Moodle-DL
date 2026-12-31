@@ -176,7 +176,7 @@ uv run python scripts/make_page_pictures.py no-new-files         # a single stat
 They show each state in light, dark and high contrast, English and German, two window sizes and with a font of 200 percent, as
 `<language>/<state>/<size>-<theme>.png`. A second run names the states that look different from the first one, so run it before and after the
 change (a state with a moving bar always differs). The window goes the whole way through the program each time, so a single state takes nearly as
-long as a small page.
+long as a small page. `login`, `courses`, `settings` and `notifications` are a page and a state: the name stands for the whole page.
 
 `scripts/gui_pictures/states.json` lists the pages and states. A new state gets its name there and its picture in
 `scripts/gui_pictures/first_use.py`, like those of the guide. A state without a name in the list stops the script.
@@ -185,7 +185,7 @@ long as a small page.
 
 A private artifact shows all pages, states and dialogs of the GUI in light, dark and high contrast, English and German, two window sizes and with a font of
 200 percent, with their rules and decisions. Only the maintainer can open the artifact. Everybody else can make the same pages with the command below.
-The book is not made for a single ticket. The pictures, colours, icons, words and mails come from the program:
+The book is not made for a single ticket, but once at the end of a run of tickets that changed the GUI, or before a release. The pictures, colours, icons, words and mails come from the program:
 
 ```sh
 uv run python scripts/make_design_page.py    # into ui-shots/design, which git ignores
