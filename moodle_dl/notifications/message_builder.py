@@ -46,6 +46,13 @@ _LOG_OUT_AND_IN = N_('Log out and in again in the program, or run {command}.')
 _MOODLE_WANTS_SOMETHING = N_('Moodle wants something from you first, for example a new password.')
 _OPEN_MOODLE = N_('Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again.')
 _OPEN_THE_FILE = N_('Try to open the file on Moodle in your browser. If that does not work either, ask your teacher.')
+_TELL_THE_SUPPORT = N_(
+    'Tell the support of your university. If you open the file in your browser, do not log in on a page without https.'
+)
+_ALLOW_THE_SERVER = N_(
+    'Moodle-DL can load it all the same, but then others could read the key to your account. The program offers this'
+    ' after a download, and the command line has {command}.'
+)
 _FOUND_NOTHING = N_('Moodle-DL could not look for new files. It tries again next time.')
 
 # In Chinese or Japanese, the text goes on without a space.
@@ -93,7 +100,7 @@ _ADVICE = {
     DownloadFailureKind.BAD_STATUS: (_OPEN_THE_FILE, ''),
     DownloadFailureKind.WEB_PAGE: (_OPEN_THE_FILE, ''),
     DownloadFailureKind.ELSEWHERE: (_OPEN_THE_FILE, ''),
-    DownloadFailureKind.UNENCRYPTED: (_OPEN_THE_FILE, ''),
+    DownloadFailureKind.UNENCRYPTED: (_TELL_THE_SUPPORT, ''),
     DownloadFailureKind.VIDEO: (
         N_('If it never works, run {command} once. Then Moodle-DL stops trying.'),
         'moodle-dl --ignore-ytdl-errors',
@@ -430,9 +437,10 @@ class MessageBuilder:
 
     def build_failed_downloads(self, files: list[FailedFile], room: Room) -> Message:
         "@param files: At least one"
-        by_reason: dict[str, list[FailedFile]] = {}
+        # The same reason stands there twice if only some of its files have another way.
+        by_reason: dict[tuple[str, bool], list[FailedFile]] = {}
         for file in files:
-            by_reason.setdefault(self._reason_of(file), []).append(file)
+            by_reason.setdefault((self._reason_of(file), bool(file.failure.server_to_allow)), []).append(file)
         count = sum(1 + file.other_files for file in files)
         title = self._ngettext('{n} download failed', '{n} downloads failed', count).format(n=count)
         if count == 1:
@@ -448,7 +456,7 @@ class MessageBuilder:
         else:
             retry_for_some = retry
 
-        reasons = list(by_reason.items())
+        reasons = [(reason, group) for (reason, _), group in by_reason.items()]
         shown, _hidden = _first_ones(reasons, room.groups)
         hidden_files = sum(1 + file.other_files for _reason, group in reasons[len(shown) :] for file in group)
         return self._create_message(
@@ -468,6 +476,8 @@ class MessageBuilder:
         kind = files[0].failure.kind
         advice, command = _ADVICE.get(kind, ('', ''))
         advice = self._gettext(advice).format(command=command) if advice else ''
+        if files[0].failure.server_to_allow:
+            advice += ' ' + self._gettext(_ALLOW_THE_SERVER).format(command='--send-token-unencrypted-to')
         if NEXT_TRIES[kind] is not NextTry.NEEDS_THE_USER:
             advice = f'{retry} {advice}'.strip()
         return Group(

@@ -50,7 +50,12 @@ from moodle_dl.moodle.error_answers import (
     has_date_of_error,
     is_saved_error_answer,
 )
-from moodle_dl.moodle.login_guard import TokenGuard, find_address_for_secrets
+from moodle_dl.moodle.login_guard import (
+    TokenGuard,
+    find_address_for_secrets,
+    leads_to_http,
+    read_unencrypted_server,
+)
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError, find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.unfinished_html import end_unfinished_markup
@@ -845,11 +850,10 @@ class Task:
         """
         url_to_download = self.file.content_fileurl
         logging.debug('[%d] Try to download external file %s', self.task_id, url_to_download)
-        if add_token or needs_moodle_cookies:
-            url_to_download = self._address_for_secrets()
-
         if add_token:
-            url_to_download = self.add_token_to_url(url_to_download)
+            url_to_download = self._address_with_token()
+        elif needs_moodle_cookies:
+            url_to_download = self._address_for_secrets()
 
         if delete_if_successful:
             # If temporary file is not needed delete it as soon as possible
@@ -1043,7 +1047,7 @@ class Task:
 
     async def _download_moodle_file(self):
         logging.debug('[%d] Downloading %s', self.task_id, self.file.content_fileurl)
-        url = self.add_token_to_url(self._address_for_secrets())
+        url = self._address_with_token()
         is_embedded = self.file.content_type == EMBEDDED_FILE_TYPE
         try:
             await self.download_url(
@@ -1201,21 +1205,37 @@ class Task:
             self.opts.moodle_url,
             sends_cookies_to,
             mod if mod in self.opts.view_logging_mods else None,
-            TokenGuard(self.opts.token, self._sites_that_get_the_token()),
+            self._token_guard(),
         )
 
-    def _sites_that_get_the_token(self) -> list[MoodleURL]:
+    def _token_guard(self) -> TokenGuard:
         "A Moodle with several names can list its files under another one than the saved."
         sites = [self.opts.moodle_url]
+        allowed_server = ''
         if self.sends_token:
-            address = urlparse.urlparse(self._address_for_secrets())
-            if address.netloc:
-                sites.append(MoodleURL(address.scheme == 'http', address.netloc, '/'))
-        return sites
+            address = self._address_for_secrets()
+            allowed_server = self._unencrypted_server_of(address)
+            parts = urlparse.urlparse(address)
+            if parts.netloc and not allowed_server:
+                sites.append(MoodleURL(parts.scheme == 'http', parts.netloc, '/'))
+        return TokenGuard(self.opts.token, sites, allowed_server)
 
     def _address_for_secrets(self) -> str:
         "@raise UnencryptedFileError: Neither the token nor the cookies may go there."
-        return find_address_for_secrets(str(self.file.content_fileurl), self.opts.moodle_url)
+        allowed_servers = self.opts.servers_allowed_without_encryption if self.sends_token else None
+        return find_address_for_secrets(str(self.file.content_fileurl), self.opts.moodle_url, allowed_servers)
+
+    def _unencrypted_server_of(self, address: str) -> str:
+        "@return: The server that gets the token without encryption although the Moodle has it, otherwise empty"
+        is_unencrypted = not self.opts.moodle_url.use_http and leads_to_http(address)
+        return read_unencrypted_server(address) if is_unencrypted else ''
+
+    def _address_with_token(self) -> str:
+        "Call it directly before the address is asked for."
+        address = self._address_for_secrets()
+        if server := self._unencrypted_server_of(address):
+            self.callback(DlEvent.SENDS_TOKEN_UNENCRYPTED, self, server=server)
+        return self.add_token_to_url(address)
 
     def _open_session(self) -> contextlib.AbstractAsyncContextManager[HttpSession]:
         cookie_jar = self.get_cookie_jar()

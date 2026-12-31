@@ -950,6 +950,26 @@
         <translation>Fehlt dir etwas? Unter Kurse wählst du die Kurse und was daraus heruntergeladen wird.</translation>
     </message>
     <message>
+        <source>Send the key to your account without encryption?</source>
+        <translation>Den Schlüssel zu deinem Konto ohne Verschlüsselung senden?</translation>
+    </message>
+    <message>
+        <source>Moodle-DL then loads the files from {}. Others in the same network, for example in an open Wi-Fi, can read the key. With it they can see your courses, grades and messages, and act in your name.</source>
+        <translation>Moodle-DL lädt die Dateien dann von {}. Andere im selben Netz, zum Beispiel in einem offenen WLAN, können den Schlüssel mitlesen. Damit können sie deine Kurse, Noten und Nachrichten sehen und in deinem Namen handeln.</translation>
+    </message>
+    <message>
+        <source>This also holds for runs in the background, wherever your computer is then, until you remove the server in the settings. Other servers stay refused.</source>
+        <translation>Das gilt auch für Läufe im Hintergrund, egal wo dein Computer dann ist, bis du den Server in den Einstellungen entfernst. Andere Server bleiben gesperrt.</translation>
+    </message>
+    <message>
+        <source>Allow and scan again</source>
+        <translation>Erlauben und erneut scannen</translation>
+    </message>
+    <message>
+        <source>Do not allow</source>
+        <translation>Nicht erlauben</translation>
+    </message>
+    <message>
         <source>The download stopped with an error</source>
         <translation>Der Download wurde durch einen Fehler beendet</translation>
     </message>
@@ -1025,12 +1045,24 @@
         <translation>Bei {} davon musst du vorher etwas tun.</translation>
     </message>
     <message>
+        <source>Another scan does not help. Tell the support of your university that the file has no encryption. If you open it in your browser, do not log in on a page without https.</source>
+        <translation>Ein neuer Scan hilft nicht. Sag dem Support deiner Hochschule, dass die Datei keine Verschlüsselung hat. Wenn du sie im Browser öffnest, melde dich nicht auf einer Seite ohne https an.</translation>
+    </message>
+    <message>
+        <source>Another scan does not help. Tell the support of your university that the files have no encryption. If you open them in your browser, do not log in on a page without https.</source>
+        <translation>Ein neuer Scan hilft nicht. Sag dem Support deiner Hochschule, dass die Dateien keine Verschlüsselung haben. Wenn du sie im Browser öffnest, melde dich nicht auf einer Seite ohne https an.</translation>
+    </message>
+    <message>
         <source>Another scan does not help. Try to open the file in your browser. If that does not work either, ask your teacher.</source>
         <translation>Ein neuer Scan hilft hier nicht. Versuche, die Datei im Browser zu öffnen. Wenn das auch nicht geht, frag deine Lehrperson.</translation>
     </message>
     <message>
         <source>Another scan does not help. Try to open the files in your browser. If that does not work either, ask your teacher.</source>
         <translation>Ein neuer Scan hilft hier nicht. Versuche, die Dateien im Browser zu öffnen. Wenn das auch nicht geht, frag deine Lehrperson.</translation>
+    </message>
+    <message>
+        <source>Do not log in there on a page without https.</source>
+        <translation>Melde dich dort nicht auf einer Seite ohne https an.</translation>
     </message>
     <message>
         <source>You have to do something first. The reason says what is wrong.</source>
@@ -1067,6 +1099,10 @@
     <message>
         <source>Moodle-DL does not try this again by itself, because teachers see each view. You can choose it under Missing files.</source>
         <translation>Moodle-DL versucht das nicht von selbst noch einmal, weil Lehrende jeden Aufruf sehen. Du kannst es unter Fehlende Dateien auswählen.</translation>
+    </message>
+    <message>
+        <source>Hello, our Moodle ({moodle}) lists files at an address without encryption: {addresses}. So apps would have to send the login unencrypted. Could you check whether $CFG-&gt;wwwroot in the config.php of Moodle begins with https? Thank you.</source>
+        <translation>Hallo, unser Moodle ({moodle}) nennt für Dateien eine Adresse ohne Verschlüsselung: {addresses}. Apps müssten die Anmeldung deshalb unverschlüsselt senden. Könnten Sie prüfen, ob $CFG-&gt;wwwroot in der config.php von Moodle mit https beginnt? Vielen Dank.</translation>
     </message>
 </context>
 <context>
@@ -2314,6 +2350,10 @@
         <translation>Zertifikate nicht prüfen</translation>
     </message>
     <message>
+        <source>&quot;{line}&quot; is not a server. Write it like files.uni.example, one per line.</source>
+        <translation>&quot;{line}&quot; ist kein Server. Schreib ihn wie files.uni.example, einen pro Zeile.</translation>
+    </message>
+    <message>
         <source>Only simple characters in file names</source>
         <translation>Nur einfache Zeichen in Dateinamen</translation>
     </message>
@@ -2380,6 +2420,14 @@
     <message>
         <source>Helps to find the cause of a problem.</source>
         <translation>Hilft, die Ursache eines Problems zu finden.</translation>
+    </message>
+    <message>
+        <source>Servers without encryption</source>
+        <translation>Server ohne Verschlüsselung</translation>
+    </message>
+    <message>
+        <source>Dangerous: the key to your account is sent there, and others in the same network could read it. One server per line. Empty means none.</source>
+        <translation>Gefährlich: Dorthin wird der Schlüssel zu deinem Konto gesendet, und andere im selben Netz könnten ihn mitlesen. Ein Server pro Zeile. Leer heißt keiner.</translation>
     </message>
     <message>
         <source>Set by a command line flag for this session: {}</source>
@@ -2677,6 +2725,33 @@
     <message>
         <source>Logging in...</source>
         <translation>Anmeldung läuft...</translation>
+    </message>
+</context>
+<context>
+    <name>UnencryptedMessage</name>
+    <message>
+        <source>Copy a text for the support</source>
+        <translation>Text für den Support kopieren</translation>
+    </message>
+    <message>
+        <source>Allow this server...</source>
+        <translation>Diesen Server erlauben...</translation>
+    </message>
+    <message>
+        <source>Allow these servers...</source>
+        <translation>Diese Server erlauben...</translation>
+    </message>
+    <message>
+        <source>1 file is at {server}, a server without encryption. To load it, Moodle-DL would have to send the key to your account there, and others in the same network could read it.</source>
+        <translation>1 Datei liegt auf {server}, einem Server ohne Verschlüsselung. Um sie zu laden, müsste Moodle-DL den Schlüssel zu deinem Konto dorthin senden, und andere im selben Netz könnten ihn mitlesen.</translation>
+    </message>
+    <message>
+        <source>{n} files are at {server}, a server without encryption. To load them, Moodle-DL would have to send the key to your account there, and others in the same network could read it.</source>
+        <translation>{n} Dateien liegen auf {server}, einem Server ohne Verschlüsselung. Um sie zu laden, müsste Moodle-DL den Schlüssel zu deinem Konto dorthin senden, und andere im selben Netz könnten ihn mitlesen.</translation>
+    </message>
+    <message>
+        <source>{n} files are at servers without encryption: {servers}. To load them, Moodle-DL would have to send the key to your account there, and others in the same network could read it.</source>
+        <translation>{n} Dateien liegen auf Servern ohne Verschlüsselung: {servers}. Um sie zu laden, müsste Moodle-DL den Schlüssel zu deinem Konto dorthin senden, und andere im selben Netz könnten ihn mitlesen.</translation>
     </message>
 </context>
 <context>

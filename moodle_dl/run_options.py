@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Iterable
 from typing import Any
 
 from moodle_dl.config import ConfigHelper
@@ -90,7 +91,11 @@ def format_command_line_flags(opts: MoodleDlOpts) -> list[str]:
             flags.append(f'--{flag}' if value else f'--no-{flag}')
         else:
             flags.append(f'--{flag} {value}')
-    return flags
+    return flags + format_flags_for_unencrypted_servers(opts.send_token_unencrypted_to)
+
+
+def format_flags_for_unencrypted_servers(servers: Iterable[str]) -> list[str]:
+    return [f'--send-token-unencrypted-to {server}' for server in servers]
 
 
 def _set_run_options(opts: MoodleDlOpts, saved: dict[str, Any]) -> None:

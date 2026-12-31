@@ -205,12 +205,19 @@ class DownloadFailure:
     code: str = ''
     # In English, only if the kind does not explain the failure
     technical_text: str = ''
+    # The file fails only because the user has not allowed this server to get the token without encryption.
+    server_to_allow: str = ''
 
 
 def classify_failed_download(error: BaseException | None) -> DownloadFailure:
     kind, code = _kind_of_failed_download(error)
     explains_nothing = kind in (DownloadFailureKind.OTHER, DownloadFailureKind.NOT_CONNECTED)
-    return DownloadFailure(kind, code, _describe(error) if explains_nothing and error is not None else '')
+    return DownloadFailure(
+        kind,
+        code,
+        _describe(error) if explains_nothing and error is not None else '',
+        error.server_to_allow if isinstance(error, UnencryptedFileError) else '',
+    )
 
 
 def _kind_of_failed_download(error: BaseException | None) -> tuple[DownloadFailureKind, str]:

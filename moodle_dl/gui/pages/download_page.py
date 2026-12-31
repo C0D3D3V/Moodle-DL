@@ -42,6 +42,7 @@ from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
+from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, ReportWorker, WaitWorker
@@ -179,6 +180,9 @@ class DownloadPage(QWidget):
         layout.addWidget(self.login_message)
         self.login_needed_message = LoginNeededMessage()
         layout.addWidget(self.login_needed_message)
+        self.unencrypted_message = UnencryptedMessage()
+        self.unencrypted_message.permission_wanted.connect(self._ask_to_allow_servers)
+        layout.addWidget(self.unencrypted_message)
         self.update_message = UpdateMessage(self._updates)
         self._updates.changed.connect(self._leave_main_button_to_the_restart)
         layout.addWidget(self.update_message)
@@ -597,6 +601,7 @@ class DownloadPage(QWidget):
         self._is_outdated = False
         self.login_needed_message.clear()
         self.browser_message.clear()
+        self._withdraw_offer_to_allow_servers()
         self.update_message.withdraw()
         self._is_full_scan = is_full
         self._has_skipped_files = False
@@ -975,8 +980,44 @@ class DownloadPage(QWidget):
         self._offer_scan(is_first=False, is_next_step=is_scan_worth_it and self.login_needed_message.isHidden())
         self._show_buttons(self.scan_btn)
         if not self._is_cancelled:
+            if self.login_needed_message.isHidden():
+                self.unencrypted_message.offer(
+                    self._task_model.servers_to_allow(), self.config.get_moodle_URL().url_for_links
+                )
             self.update_message.offer(self._task_model.count_failed_videos())
             self._leave_main_button_to_the_restart()
+
+    def _ask_to_allow_servers(self, servers: list[str]) -> None:
+        if not confirm(
+            self,
+            self.tr('Send the key to your account without encryption?'),
+            self.tr(
+                'Moodle-DL then loads the files from {}. Others in the same network, for example in an open Wi-Fi, can'
+                ' read the key. With it they can see your courses, grades and messages, and act in your name.'
+            ).format(', '.join(servers))
+            + '\n\n'
+            + self.tr(
+                'This also holds for runs in the background, wherever your computer is then, until you remove the'
+                ' server in the settings. Other servers stay refused.'
+            ),
+            action=self.tr('Allow and scan again'),
+            keep=self.tr('Do not allow'),
+            is_dangerous=True,
+        ):
+            return
+        try:
+            self.config.allow_servers_without_encryption(servers)
+        except OSError as error:
+            self.unencrypted_message.show_failed_save(error)
+            return
+        self._scan_for_the_user(is_full=False)
+
+    def _withdraw_offer_to_allow_servers(self) -> None:
+        focused = self.window().focusWidget()
+        if focused is not None and self.unencrypted_message.isAncestorOf(focused):
+            # Hands the focus on like a button of the panel, see _show_buttons().
+            self.panel.setFocus()
+        self.unencrypted_message.clear()
 
     def _leave_main_button_to_the_restart(self) -> None:
         "A scan before the restart would still use the old part for videos."
@@ -1194,5 +1235,6 @@ class DownloadPage(QWidget):
         self.login_message.clear()
         self.login_needed_message.clear()
         self.browser_message.clear()
+        self._withdraw_offer_to_allow_servers()
         self.update_message.withdraw()
         self._show_idle()

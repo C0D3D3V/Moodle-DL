@@ -18,6 +18,7 @@ from moodle_dl.language import (
     find_supported_language,
     language_of_environment,
 )
+from moodle_dl.moodle.login_guard import NoServerError, read_unencrypted_server
 from moodle_dl.private_file import create_private_file, replace_private_file
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
@@ -487,6 +488,18 @@ class ConfigHelper:
         # return a list of black listed domains that should not be downloaded
         return self.get_property_or('download_domains_blacklist', [])
 
+    def get_servers_allowed_without_encryption(self) -> list[str]:
+        # return the servers that get the token without encryption, none if one of them is unreadable
+        servers = self.get_property_or('send_token_unencrypted_to', [])
+        if isinstance(servers, list) and all(isinstance(server, str) for server in servers):
+            with contextlib.suppress(NoServerError):
+                return list(dict.fromkeys(map(read_unencrypted_server, servers)))
+        self._report_once(
+            'send_token_unencrypted_to in config.json must be a list of servers, for example ["files.uni.example"].'
+            ' It is ignored.'
+        )
+        return []
+
     def load_cookies_text(self) -> str | None:
         "Return the readable part of the cookie file, if there is one. Censors its values in all logs."
         cookies_path = PT.get_cookies_path(self.get_misc_files_path())
@@ -720,6 +733,9 @@ class ConfigHelper:
             download_path=self.get_download_path(),
             global_opts=opts,
             max_file_size=self.get_max_file_size(),
+            servers_allowed_without_encryption=frozenset(
+                [*self.get_servers_allowed_without_encryption(), *opts.send_token_unencrypted_to]
+            ),
         )
 
     def get_restricted_filenames(self) -> dict:
@@ -742,6 +758,18 @@ class ConfigHelper:
         return self.get_property_or('misc_files_path', self.opts.path)
 
     # ---------------------------- SETTERS ------------------------------------
+
+    def set_servers_allowed_without_encryption(self, servers: list[str]):
+        "@raise NoServerError: Nothing is saved."
+        read_servers = list(dict.fromkeys(map(read_unencrypted_server, servers)))
+        # Without a change, the file keeps what somebody wrote by hand.
+        if read_servers != self.get_servers_allowed_without_encryption():
+            self.set_property('send_token_unencrypted_to', read_servers)
+
+    def allow_servers_without_encryption(self, servers: list[str]):
+        "In addition to those that are allowed already. @raise NoServerError: Nothing is saved."
+        with self._lock:
+            self.set_servers_allowed_without_encryption([*self.get_servers_allowed_without_encryption(), *servers])
 
     def save_login(
         self, moodle_url: MoodleURL, moodle_token: str, moodle_privatetoken: str | None, userid: int, version: int

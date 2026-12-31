@@ -7,6 +7,8 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpi
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import save_places
+from moodle_dl.core.unencrypted_servers import NoServerError
+from moodle_dl.error_text import shorten_addresses
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
 from moodle_dl.gui.unsaved_changes import describe_loss, values_of_controls
@@ -271,9 +273,23 @@ class SettingsPage(QWidget):
             ('skip_cert_verify', self.cb_skip_cert, self.tr('Dangerous: others in your network could read your data.')),
             ('verbose', self.cb_verbose, self.tr('Helps to find the cause of a problem.')),
         ):
+            if checkbox is self.cb_verbose:
+                section.content.addLayout(self._build_unencrypted_servers())
             checkbox.setObjectName(config_key)
             section.content.addLayout(option(checkbox, explanation))
         return section
+
+    def _build_unencrypted_servers(self) -> QVBoxLayout:
+        self.unencrypted_servers_input = lines_field('files.uni.example')
+        return field(
+            'send_token_unencrypted_to',
+            self.tr('Servers without encryption'),
+            self.unencrypted_servers_input,
+            self.tr(
+                'Dangerous: the key to your account is sent there, and others in the same network could read it. One'
+                ' server per line. Empty means none.'
+            ),
+        )
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""
@@ -335,7 +351,13 @@ class SettingsPage(QWidget):
         self.domain_whitelist_input.setPlainText('\n'.join(whitelist) if whitelist else '')
         blacklist = self.config.get_download_domains_blacklist()
         self.domain_blacklist_input.setPlainText('\n'.join(blacklist) if blacklist else '')
+        self._show_unencrypted_servers()
         self._saved_values = values_of_controls(self)
+
+    def _show_unencrypted_servers(self) -> None:
+        servers = '\n'.join(self.config.get_servers_allowed_without_encryption())
+        if servers != self.unencrypted_servers_input.toPlainText():
+            self.unencrypted_servers_input.setPlainText(servers)
 
     def show_updates(self) -> None:
         button_of_a_card = self.updates_section.first_button()
@@ -378,6 +400,16 @@ class SettingsPage(QWidget):
         except OSError as error:
             self.save_bar.message.show_failed_save(error)
             return False
+        except NoServerError as error:
+            self.unencrypted_servers_input.setFocus()
+            self.save_bar.message.show_text(
+                self.tr('"{line}" is not a server. Write it like files.uni.example, one per line.').format(
+                    line=shorten_addresses(error.given.strip())
+                ),
+                'error',
+            )
+            return False
+        self._show_unencrypted_servers()
         # For this computer and not for this folder, so it is not in config.json.
         self._updates.set_weekly_look(self.updates_section.weekly_look.isChecked())
         self._loaded_max_file_size_mb = self.spin_max_file_size.value()
@@ -449,5 +481,8 @@ class SettingsPage(QWidget):
         bl_text = self.domain_blacklist_input.toPlainText().strip()
         blacklist = [d.strip() for d in bl_text.splitlines() if d.strip()] if bl_text else []
         self.config.set_property('download_domains_blacklist', blacklist)
+
+        lines = self.unencrypted_servers_input.toPlainText().splitlines()
+        self.config.set_servers_allowed_without_encryption([line for line in lines if line.strip()])
 
         return changed_run_options

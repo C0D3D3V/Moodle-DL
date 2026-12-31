@@ -184,8 +184,13 @@ If files could not be downloaded, a window lists them with the reason. After tha
 The window and the page also say what helps. Often the connection was only lost for a moment: press **Scan again** and start the download once more. Sometimes you have to do something
 first, for example free up space or close a file. If the server refuses a file, open it in the browser. If that does not work either, ask your teacher. Hold the mouse over the word **Failed** to read the reason again.
 
-**"The file is at ... without encryption"** or **"The file leads to ..."**: to load it, Moodle-DL would have to send your login to another server, or over a connection that
-others in the same network can read. So it sent nothing. Open the file in the browser. Every run tries it again, in case the university has repaired it.
+**"The file is at ... without encryption"**: to load it, Moodle-DL would have to send the key to your account over a connection that others in the same network can read. So it sent nothing.
+Tell the support of your university, **Copy a text for the support** has the words for it. If you open the file in the browser, do not log in on a page without https. **Allow this server...** loads the
+file all the same, after a question that says what can happen. You take it back under **Settings**, Connection and log. The buttons are missing if a permission would not help, for example after a redirect.
+
+**"The file leads to ..."**: to load it, Moodle-DL would have to send your login to another server. So it sent nothing. Open the file in the browser.
+
+Every run tries both again, in case the university has repaired it.
 
 If a video from another website failed, the page can offer an update that often helps. [More about updates](updates.md).
 
@@ -259,7 +264,9 @@ Most students need only the first three groups.
 - **Updates:** what is new, and whether Moodle-DL looks for it once a week. [More about updates](updates.md).
 - **Speed:** how much happens at the same time. If your Moodle or your internet connection is slow, smaller numbers can help.
 - **Connection and log:** only for problems. **Detailed log** helps if you want to report an error. Do not tick **Do not check certificates** without a good reason:
-  others in your network could then read your data.
+  others in your network could then read your data. **Servers without encryption** get the key to your account although others in the same network could read it there. Remove a line to
+  withdraw the permission. If you think that somebody has read the key, ask the support of your university to end it. A log out in Moodle-DL only removes it from this computer, by default
+  it is valid for 12 weeks, and a new password ends it only if the university has set Moodle up like that.
 
 Press **Save settings** at the end. If you forget it, Moodle-DL asks when you leave the page or close the window. If you started Moodle-DL with flags on the command line, the page names them at the top. They count only until you close the program.
 

@@ -220,6 +220,15 @@ msgid "Moodle wants to go on without encryption"
 msgstr "Moodle will ohne Verschlüsselung weitermachen"
 
 #: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid ""
+"Moodle-DL can load it all the same, but then others could read the key to your account. The program offers this after"
+" a download, and the command line has {command}."
+msgstr ""
+"Moodle-DL kann sie trotzdem laden, aber dann könnten andere den Schlüssel zu deinem Konto mitlesen. Das Programm "
+"bietet das nach einem Download an, auf der Kommandozeile geht es mit {command}."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL can not read its database"
 msgstr "Moodle-DL kann seine Datenbank nicht lesen"
 
@@ -394,6 +403,12 @@ msgstr "Sonntag"
 #: moodle_dl/notifications/message_builder.py
 msgid "Technical text:"
 msgstr "Technischer Text:"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Tell the support of your university. If you open the file in your browser, do not log in on a page without https."
+msgstr ""
+"Sag dem Support deiner Hochschule Bescheid. Wenn du die Datei im Browser öffnest, melde dich nicht auf einer Seite "
+"ohne https an."
 
 #: moodle_dl/notifications/message_builder.py
 msgctxt "kind of a mail"
