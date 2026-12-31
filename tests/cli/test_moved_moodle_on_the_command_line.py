@@ -1,12 +1,16 @@
 "The student logs in at another address on the command line, and the files in the folder are from the old one."
 
+import contextlib
 import json
+import sqlite3
 
 import pytest
 
 from moodle_dl.cli import moodle_wizard
 from moodle_dl.cli.moodle_wizard import MoodleWizard
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.moved_moodle import read_former_address
+from moodle_dl.core.session import Session
 from moodle_dl.moodle.former_addresses import AddressChange
 from moodle_dl.moved_database import change_address
 from tests.conftest import load_configured, make_opts, run_cli, sync, write_config
@@ -16,12 +20,18 @@ from tests.moved_moodle import parse
 OLD = 'https://moodle.old.example/'
 
 
+def forget_moves(workdir):
+    with contextlib.closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection:
+        connection.execute('DROP TABLE former_addresses;')
+
+
 @pytest.fixture
 def archive(workdir, fake_moodle):
     "The files are from the old address, where nobody answers any more."
     add_course_with_two_files(fake_moodle, b'%PDF-1.4 x')
     sync(*load_configured(workdir, fake_moodle, userid=7))
     change_address(str(workdir / 'moodle_state.db'), AddressChange(parse(fake_moodle.base_url), parse(OLD)))
+    forget_moves(workdir)
     for copy in workdir.glob('moodle_state.before_move*'):
         copy.unlink()
     write_config(workdir, fake_moodle, moodle_domain='moodle.old.example', use_http=False, token='old', userid=7)
@@ -146,3 +156,70 @@ def test_a_new_configuration_can_have_the_option_too(archive, fake_moodle, monke
     MoodleWizard(ConfigHelper(opts), opts).interactively_acquire_token()
 
     assert saved(archive)['moodle_moved_from'] == OLD
+
+
+@pytest.mark.parametrize('has_moved_back', [False, True])
+def test_a_script_can_have_the_option_in_each_run(archive, fake_moodle, has_moved_back):
+    write_config(archive, fake_moodle, userid=7, token='old')
+    if has_moved_back:
+        here = parse(fake_moodle.base_url)
+        change_address(str(archive / 'moodle_state.db'), AddressChange(parse(OLD), here)).unlink()
+        forget_moves(archive)
+        change_address(str(archive / 'moodle_state.db'), AddressChange(here, parse(OLD))).unlink()
+
+    for _day in range(2):
+        login = run_cli('--path', str(archive), '--new-token', '--token', TOKEN, '--moodle-moved-from', OLD)
+        run = run_cli('--path', str(archive), '--moodle-moved-from', OLD)
+        assert (login.returncode, run.returncode) == (0, 0), login.stdout + login.stderr + run.stdout + run.stderr
+
+    assert 'already have the new address' in run.stdout + run.stderr
+    assert fake_moodle.downloads == []
+    assert len(list(archive.glob('moodle_state.before_move*'))) == 1
+
+
+def test_a_script_can_name_the_same_address_without_encryption_in_each_run(archive, fake_moodle):
+    https = parse(fake_moodle.base_url.replace('http:', 'https:'))
+    change_address(str(archive / 'moodle_state.db'), AddressChange(parse(OLD), https))
+    session = Session(make_opts(archive), ConfigHelper(make_opts(archive)))
+
+    assert read_former_address(session, https.url_for_links, parse(fake_moodle.base_url)) == https
+    change_address(str(archive / 'moodle_state.db'), AddressChange(https, parse(fake_moodle.base_url)))
+    assert read_former_address(session, https.url_for_links, parse(fake_moodle.base_url)) is None
+
+
+def test_with_the_option_another_account_is_still_another_one(archive, fake_moodle):
+    write_config(archive, fake_moodle, userid=99, token='old', send_token_unencrypted_to=['files.example'])
+    before = (archive / 'moodle_state.db').read_bytes()
+
+    result = run_cli('--path', str(archive), '--new-token', '--token', TOKEN, '--moodle-moved-from', OLD)
+
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert 'This is another account than before' in output
+    assert '--moodle-moved-from has no effect' in output
+    assert saved(archive)['token'] == TOKEN
+    assert not saved(archive).get('send_token_unencrypted_to')
+    assert 'moodle_moved_from' not in saved(archive)
+    assert (archive / 'moodle_state.db').read_bytes() == before
+
+
+def test_a_wrong_address_in_the_option_ends_before_the_password(archive, fake_moodle, monkeypatch, capsys):
+    monkeypatch.setattr(moodle_wizard, '_is_terminal', lambda: True)
+    monkeypatch.setattr(moodle_wizard, '_ask_to_go_on', lambda *_: None)
+    monkeypatch.setattr('builtins.input', lambda _prompt: fake_moodle.base_url)
+    monkeypatch.setattr(moodle_wizard, 'getpass', lambda _prompt: pytest.fail('The password was asked for'))
+    opts = make_opts(archive, '--init', '--username', 'student', '--moodle-moved-from', 'https://typo.example')
+    config = ConfigHelper(opts)
+    config.load()
+
+    with pytest.raises(SystemExit):
+        MoodleWizard(config, opts).interactively_acquire_token()
+
+    assert 'This folder has no files from https://typo.example/. Nothing was changed.' in ''.join(capsys.readouterr())
+
+
+def test_the_window_refuses_the_option(archive):
+    result = run_cli('--path', str(archive), '--gui', '--moodle-moved-from', OLD)
+
+    assert result.returncode == 2
+    assert 'does not work with the window' in result.stderr

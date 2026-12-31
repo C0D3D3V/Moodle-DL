@@ -13,11 +13,14 @@ import pytest
 from werkzeug import Response
 
 from moodle_dl.answer_store import AnswerStore
+from moodle_dl.core import moved_moodle
 from moodle_dl.core.moved_moodle import follow_moved_moodle
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync
+from moodle_dl.database import StateRecorder
 from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run
+from moodle_dl.moved_database import load_former_addresses
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
 from tests.moved_moodle import many_names
@@ -297,6 +300,131 @@ def test_the_way_back_gives_the_same_entries(workdir, renamed):
     assert (describe(changes), failed) == ([('forum_file', 'plan.pdf', False, False)], [])
 
 
+def text_with_links_to_both(old, new):
+    "The same page and the same picture at both, and an address of the own Moodle that is written in another way"
+    links = [
+        f'<a href="{base}mod/quiz/view.php?id=9">Quiz</a><img src="{base}pluginfile.php/50/mod_label/intro/pic.png">'
+        for base in (old.base_url, new.base_url)
+    ]
+    other_way = old.base_url.replace('://', '://www.')
+    return ''.join(links) + f'<a href="{other_way}mod/page/view.php?id=7">Page</a>'
+
+
+@pytest.mark.parametrize('is_killed', [False, True])
+def test_after_a_wrong_yes_is_taken_back_links_to_the_other_moodle_stay(workdir, renamed, monkeypatch, is_killed):
+    old, new = renamed
+    fill(old, text=text_with_links_to_both(old, new))
+    old.add_file('50/mod_label/intro/pic.png', b'picture')
+    new.add_file('50/mod_label/intro/pic.png', b'other picture')
+    sync(*configure(workdir, old))
+    before = rows(workdir / 'moodle_state.db')
+    assert new.base_url in json.dumps(before['files'])
+
+    follow(workdir, old, new)
+    if is_killed:
+        config, opts = configure(workdir, old, moodle_moved_from=new.base_url)
+        with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+            patch.setattr('moodle_dl.core.moved_moodle._finish', raise_interrupt)
+            follow_moved_moodle(Session(opts, config))
+        assert not follow(workdir, new, old)
+    else:
+        assert follow(workdir, new, old)
+
+    assert rows(workdir / 'moodle_state.db') == before
+    assert load_former_addresses(str(workdir / 'moodle_state.db')) == []
+    check_that_nothing_is_new(workdir, old)
+
+
+def raise_interrupt(*_):
+    raise KeyboardInterrupt
+
+
+def test_a_way_back_over_two_moves_forgets_both(workdir, names):
+    first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
+    sync(*configure(workdir, fill(first)))
+    before = rows(workdir / 'moodle_state.db')
+
+    follow(workdir, first, second)
+    follow(workdir, second, third)
+    follow(workdir, third, first)
+
+    assert rows(workdir / 'moodle_state.db') == before
+    assert load_former_addresses(str(workdir / 'moodle_state.db')) == []
+
+
+def test_a_second_move_of_the_same_moodle_is_no_way_back(workdir, names):
+    first, second, third = (
+        names.add_moodle(names.address(template))
+        for template in (HTTP, HTTP.replace('://', '://www.'), HTTP.replace('://', '://www.') + '/m')
+    )
+    sync(*configure(workdir, fill(first)))
+
+    follow(workdir, first, second)
+    follow(workdir, second, third)
+
+    known = [site.url_for_links for site in load_former_addresses(str(workdir / 'moodle_state.db'))]
+    assert sorted(known) == sorted([first.base_url, second.base_url])
+
+
+def test_an_edit_of_an_activity_that_links_to_the_old_address_is_no_news(workdir, renamed):
+    old, new = renamed
+
+    def add_link(site, time):
+        content = {'type': 'url', 'filename': 'Forum', 'filepath': None, 'filesize': 0, 'timemodified': time}
+        content['fileurl'] = f'{old.base_url}mod/forum/view.php?id=506'
+        module = {'id': 510, 'name': 'To the forum', 'modname': 'url', 'contents': [content]}
+        site.course_contents[101][0]['modules'].append(module)
+
+    add_link(old, 1)
+    sync(*configure(workdir, old))
+    add_link(fill(new), 1)
+    follow(workdir, old, new)
+    check_that_nothing_is_new(workdir, new)
+    fill(new)
+    add_link(new, CHANGED_AT)
+
+    changes = [describe(sync(*configure(workdir, new))[0]) for _run in range(2)]
+
+    # As without a move, where a new time of a link is no news.
+    assert changes == [[], []]
+
+
+@pytest.mark.parametrize('login', ['old', 'third, yes', 'third, no'])
+def test_after_a_login_during_the_move_the_next_run_knows_where_the_files_are(
+    workdir, renamed, names, monkeypatch, login
+):
+    old, new = renamed
+    third = names.add_moodle(names.address(NEWEST))
+    sync(*configure(workdir, old))
+    config, opts = configure(workdir, new, moodle_moved_from=old.base_url)
+
+    def log_in_during_the_move(*args):
+        copy = change_address(*args)
+        note = {'moodle_moved_from': old.base_url} if login == 'third, yes' else {}
+        configure(workdir, old if login == 'old' else third, **note)
+        return copy
+
+    change_address = moved_moodle.change_address
+    monkeypatch.setattr(moved_moodle, 'change_address', log_in_during_the_move)
+
+    follow_moved_moodle(Session(opts, config))
+
+    note = json.loads((workdir / 'config.json').read_text(encoding='utf-8')).get('moodle_moved_from')
+    assert note == (None if login == 'third, no' else new.base_url)
+
+
+def test_a_list_from_before_the_move_is_not_downloaded(workdir, renamed):
+    old, new = renamed
+    config, opts = configure(workdir, old)
+    sync(config, opts)
+    database = StateRecorder(config, opts)
+    known_state = database.get_state_of_current_files()
+
+    follow(workdir, old, new)
+
+    assert database.get_state_of_current_files() != known_state
+
+
 def test_after_two_moves_a_text_can_still_have_each_former_address(workdir, names):
     first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
     sync(*configure(workdir, fill(first)))
@@ -328,6 +456,22 @@ def test_texts_can_get_the_new_address_at_one_move_and_keep_it_at_the_next(workd
     follow(workdir, second, third)
 
     check_that_nothing_is_new(workdir, third)
+
+
+def test_a_damaged_address_does_not_stop_the_other_files_after_a_move(workdir, renamed):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    follow(workdir, old, fill(new))
+    damaged = {'type': 'file', 'filename': 'x.pdf', 'filepath': '/', 'fileurl': 5, 'filesize': 1, 'timemodified': 1}
+    later = resource_module(512, 'Later', new.add_file('12/mod_resource/content/1/later.pdf', b'x'), 'later.pdf', 1, 1)
+    new.course_contents[101][0]['modules'] += [
+        {'id': 511, 'name': 'Damaged', 'modname': 'resource', 'contents': [damaged]},
+        later,
+    ]
+
+    changes, _ = sync(*configure(workdir, new))
+
+    assert ('file', 'later.pdf', False, False) in describe(changes)
 
 
 def test_files_that_failed_before_the_move_come_from_the_new_address(workdir, move, names, caplog):
@@ -373,7 +517,9 @@ def test_the_answer_of_the_new_address_wins(workdir, renamed):
 
     follow(workdir, old, new)
 
-    assert [store.load(900, 'request').answer for store in stores] == [{'text': 'old'}, {'text': 'new'}]
+    # Otherwise a login at the old address would find files of both and ask nothing.
+    assert stores[0].load(900, 'request') is None
+    assert stores[1].load(900, 'request').answer == {'text': 'new'}
 
 
 def test_damaged_entries_do_not_stop_the_move(workdir, renamed):

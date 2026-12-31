@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from moodle_dl.database import SavedFile
@@ -16,6 +17,29 @@ from moodle_dl.sqlite_transaction import transaction
 from moodle_dl.types import MoodleURL
 
 
+class _Rewriter:
+    """
+    Two different addresses can get the same new one, for example if a text already had a link to the new address. What
+    a way back could not find out by itself is noted, so that a wrong answer of the user leaves nothing behind.
+    """
+
+    def __init__(self, change: AddressChange, notes_of_undone_move: dict[str, list[str]]):
+        self.change = change
+        self.notes: dict[str, tuple[str, str]] = {}
+        self._way_back = AddressChange(change.new, change.old)
+        self._notes_of_undone_move = notes_of_undone_move
+
+    def rewrite(
+        self, key: str, text: str, rewrite: Callable[[AddressChange, str], str] = AddressChange.apply_to
+    ) -> str:
+        "@param key: Tells the entry in the database"
+        text_after_move, text_before_move = self._notes_of_undone_move.get(key, (None, None))
+        new_text = text_before_move if text == text_after_move else rewrite(self.change, text)
+        if rewrite(self._way_back, new_text) != text:
+            self.notes[key] = new_text, text
+        return new_text
+
+
 def change_address(db_file: str, change: AddressChange) -> Path | None:
     """
     All entries or none, also if the program is killed. The caller holds the lock of the run. The hash of a text stays,
@@ -23,38 +47,80 @@ def change_address(db_file: str, change: AddressChange) -> Path | None:
     @return: The copy of the database before, None if there was nothing to change
     @raise sqlite3.Error: Nothing was changed. The same for an OSError.
     """
+    if find_entry_of(db_file, change.old) is None:
+        # The last run can have ended right after its change. What is left are links to somebody else.
+        return None
     with transaction(db_file) as cursor:
         # Nobody else writes between the copy and the change.
         cursor.execute('BEGIN IMMEDIATE;')
-        files = _change_files(cursor, change)
-        pending_files = _change_pending_files(cursor, change)
-        answers = _change_answers(cursor, change)
-        copy = _copy_database(db_file) if files or pending_files or answers else None
+        undone_move, notes_of_undone_move = _find_move_to_undo(cursor, change)
+        rewriter = _Rewriter(change, notes_of_undone_move)
+        files = _change_files(cursor, rewriter)
+        pending_files = _change_pending_files(cursor, rewriter)
+        answers = _change_answers(cursor, rewriter)
+        if not (files or pending_files or answers):
+            return None
+        copy = _copy_database(db_file)
         try:
             cursor.executemany('UPDATE files SET content_fileurl = ?, content_filename = ? WHERE file_id = ?;', files)
             if pending_files:
                 cursor.executemany('UPDATE pending_files SET content = ? WHERE pending_id = ?;', pending_files)
             if answers:
-                # An answer of the new address is newer than one of the old address, which then stays as it is.
+                # An answer of the new address is newer than one of the old address.
                 cursor.executemany(
                     'UPDATE OR IGNORE remembered_answers SET site_url = ?, answer = ? WHERE rowid = ?;', answers
                 )
-            # Created on first use, without a part in the schema version
-            cursor.execute('CREATE TABLE IF NOT EXISTS former_addresses (address text PRIMARY KEY);')
-            cursor.execute('INSERT OR IGNORE INTO former_addresses VALUES (?);', (change.old.url_for_links,))
+                cursor.executemany(
+                    'DELETE FROM remembered_answers WHERE rowid = ? AND site_url != ?;',
+                    [(row_id, new_site) for new_site, _, row_id in answers],
+                )
+            # Created on first use, without a part in the schema version. Without notes, it is only known that the files
+            # have left the address, see _find_move_to_undo().
+            cursor.execute('CREATE TABLE IF NOT EXISTS former_addresses (address text PRIMARY KEY, notes text);')
+            cursor.execute(
+                'DELETE FROM former_addresses WHERE rowid >= ? OR (address = ? AND notes IS NULL);',
+                (undone_move, change.old.url_for_links),
+            )
+            cursor.execute(
+                'INSERT OR IGNORE INTO former_addresses VALUES (?, ?);',
+                (change.old.url_for_links, json.dumps(rewriter.notes) if undone_move is None else None),
+            )
             cursor.connection.commit()
         except BaseException:
-            if copy is not None:
-                copy.unlink(missing_ok=True)
+            copy.unlink(missing_ok=True)
             raise
     return copy
 
 
-def load_former_addresses(db_file: str) -> list[MoodleURL]:
+def _find_move_to_undo(cursor: sqlite3.Cursor, change: AddressChange) -> tuple[int | None, dict[str, list[str]]]:
+    """
+    Nobody knows whether the user takes back a wrong answer or whether his Moodle has moved back. So the address that he
+    leaves does not become a former one: links to another Moodle would lead to his own for good. After a real move back,
+    texts from the time in between arrive once more.
+    @return: The row of the move that has left the new address, and its notes
+    """
+    if _has_table(cursor, 'former_addresses'):
+        is_other_moodle = not is_same_moodle(change.old, change.new)
+        cursor.execute(
+            'SELECT rowid, address, notes FROM former_addresses WHERE notes IS NOT NULL ORDER BY rowid DESC;'
+        )
+        for row_id, address, notes in cursor:
+            if address == change.new.url_for_links or (
+                is_other_moodle and is_same_moodle(parse_site(address), change.new)
+            ):
+                return row_id, json.loads(notes)
+    return None, {}
+
+
+def load_former_addresses(db_file: str, with_undone_moves: bool = False) -> list[MoodleURL]:
+    """
+    @param with_undone_moves: Also the addresses that the files have left, but that texts of the Moodle do not have
+    """
     with transaction(db_file) as cursor:
         if not _has_table(cursor, 'former_addresses'):
             return []
-        return [parse_site(str(address)) for (address,) in cursor.execute('SELECT address FROM former_addresses;')]
+        cursor.execute('SELECT address FROM former_addresses WHERE notes IS NOT NULL OR ?;', (with_undone_moves,))
+        return [parse_site(address) for (address,) in cursor]
 
 
 def find_entry_of(db_file: str, site: MoodleURL) -> str | None:
@@ -81,11 +147,11 @@ def _has_table(cursor: sqlite3.Cursor, name: str) -> bool:
     return cursor.fetchone() is not None
 
 
-def _change_files(cursor: sqlite3.Cursor, change: AddressChange) -> list[tuple]:
+def _change_files(cursor: sqlite3.Cursor, rewriter: _Rewriter) -> list[tuple]:
     cursor.execute("SELECT file_id, content_type, content_fileurl, content_filename FROM files;")
     changed = []
     for file_id, content_type, address, name in cursor:
-        new_address = change.apply_to(str(address))
+        new_address = rewriter.rewrite(f'file {file_id}', str(address))
         if new_address != address:
             changed.append((new_address, _change_name(content_type, address, name, new_address), file_id))
     return changed
@@ -97,7 +163,7 @@ def _change_name(content_type: str, address: str, name: str, new_address: str) -
     return name_of_link(new_address) if is_named_after_address else name
 
 
-def _change_pending_files(cursor: sqlite3.Cursor, change: AddressChange) -> list[tuple]:
+def _change_pending_files(cursor: sqlite3.Cursor, rewriter: _Rewriter) -> list[tuple]:
     if not _has_table(cursor, 'pending_files'):
         return []
     changed = []
@@ -105,7 +171,7 @@ def _change_pending_files(cursor: sqlite3.Cursor, change: AddressChange) -> list
         try:
             content = json.loads(text)
             address, name = content['content_fileurl'], content['content_filename']
-            new_address = change.apply_to(address)
+            new_address = rewriter.rewrite(f'pending file {pending_id}', address)
             new_name = _change_name(content['content_type'], address, name, new_address)
         except (ValueError, TypeError, KeyError):
             # The next run removes a damaged note.
@@ -116,7 +182,8 @@ def _change_pending_files(cursor: sqlite3.Cursor, change: AddressChange) -> list
     return changed
 
 
-def _change_answers(cursor: sqlite3.Cursor, change: AddressChange) -> list[tuple]:
+def _change_answers(cursor: sqlite3.Cursor, rewriter: _Rewriter) -> list[tuple]:
+    change = rewriter.change
     if not _has_table(cursor, 'remembered_answers'):
         return []
     changed = []
@@ -126,9 +193,13 @@ def _change_answers(cursor: sqlite3.Cursor, change: AddressChange) -> list[tuple
         if site_url == change.new.url_base or not is_same_moodle(parse_site(str(site_url)), change.old):
             continue
         with contextlib.suppress(ValueError, TypeError, RecursionError):
-            answer = json.dumps(change.apply_to_values(json.loads(answer)))
+            answer = rewriter.rewrite(f'answer {row_id}', answer, _change_answer)
         changed.append((change.new.url_base, answer, row_id))
     return changed
+
+
+def _change_answer(change: AddressChange, answer: str) -> str:
+    return json.dumps(change.apply_to_values(json.loads(answer)))
 
 
 def _copy_database(db_file: str) -> Path:

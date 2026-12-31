@@ -237,12 +237,15 @@ written together with the login, as `moodle_moved_from` in `config.json`. `plan_
 never goes on without the move, and a failure is one of the scan. In one transaction, after a copy of the database (`moodle_state.before_move_<date>.db`), `change_address()` writes the new address into:
 - `files`: the address, and the name of a link in a text, which is its address;
 - `pending_files`: the same two fields;
-- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts.
+- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes.
 
 Links that are always skipped get the new address in `config.json`. `saved_error_answers` has no address. Cookies belong to the old host and stay as useless as they are, the files on the disk
 are not touched. The hash of a text can not be changed, because the text is not stored. So the table `former_addresses` keeps where the Moodle was, and
 `take_over_texts_before_a_move()` compares each listed text also as it was at each former address. Links in texts that still have a former address count as links to the present one. An older version of
 Moodle-DL ignores the table.
+
+A login back at a former address takes the move back: it is no longer a former one, and the address that the files leave does not become one, because links to another Moodle would lead to the own one after a wrong "yes".
+What a way back could not find out by itself, for example which links already led to the new address, stands in the notes of the table. If somebody logs in elsewhere during a move, the note in `config.json` then names the address that the files have now.
 
 **A moved folder** (`core/moved_folder.py`). `saved_to` has whole paths, and config.json can have them too. Before each scan of the window and each command, `find_move()` looks
 at the files whose path is not in the folder for the downloads. Nothing remembers the old folder: the end of an old path that leads to a file here (at least the course folder and the

@@ -145,8 +145,9 @@ Sometimes a university gives its Moodle a new address. If you log in there, Mood
 
 You are not asked if the folder has no files of the old address yet, or if you log in with another account.
 
-**You said yes, and it was wrong?** Log in at the old address again and say yes once more, then everything goes back. If a scan has already brought files of the other Moodle, there is also a copy of the
-list of your files from before: `moodle_state.before_move_` and the date, in the folder of `config.json`. Close Moodle-DL, keep the present `moodle_state.db` under another name, and rename the copy to `moodle_state.db`.
+**You said yes, and it was wrong?** First log in at the old address again and say yes once more. The next scan takes the wrong answer back.
+If a scan has already brought files of the other Moodle, they stay in the list of your files. The exact list from before is in a copy, in the folder of `config.json`: `moodle_state.before_move_` and the day
+of the wrong yes. If there are several of this day, take the one without a number at the end. After the login at the old address, close Moodle-DL, keep the present `moodle_state.db` under another name, and rename the copy to `moodle_state.db`.
 
 **You said no, and it was wrong?** Or your script has logged in without a question? Run this once, before the next scan, with the old address:
 
@@ -154,8 +155,9 @@ list of your files from before: `moodle_state.before_move_` and the date, in the
 moodle-dl --moodle-moved-from https://moodle.old.example
 ```
 
-It also works together with a login, for example `moodle-dl --new-token --token YOUR_TOKEN --moodle-moved-from https://moodle.old.example`. If the folder has nothing from this address, Moodle-DL says so, changes nothing and ends
-with the exit code 1.
+It also works together with a login, for example `moodle-dl --new-token --token YOUR_TOKEN --moodle-moved-from https://moodle.old.example`. A script can keep the option: if your files
+already have the new address, it does nothing. If the folder never had anything from this address, Moodle-DL says so, changes nothing and ends with the exit code 1. If you log in with another account, the option has no effect.
+It does not work together with `--gui`.
 
 ## If it does not work
 

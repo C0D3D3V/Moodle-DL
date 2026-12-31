@@ -12,9 +12,9 @@ from moodle_dl.core.moved_folder import DATABASE_NAME, find_misc_files_folder
 from moodle_dl.core.session import Session
 from moodle_dl.failures import ArchiveNotMovedError
 from moodle_dl.moodle.former_addresses import AddressChange, name_of_link
-from moodle_dl.moodle.hosts import host_and_port
+from moodle_dl.moodle.hosts import host_and_port, is_same_moodle
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.moved_database import change_address, find_entry_of
+from moodle_dl.moved_database import change_address, find_entry_of, load_former_addresses
 from moodle_dl.types import MoodleURL
 
 
@@ -35,30 +35,42 @@ def find_file_of(session: Session, site: MoodleURL) -> str | None:
     @return: The address of something that this Moodle has given and that the folder has
     @raise sqlite3.Error: The database can not be read.
     """
+    db_file = _find_database(session)
+    return None if db_file is None else find_entry_of(db_file, site)
+
+
+def _find_database(session: Session) -> str | None:
     db_file = find_misc_files_folder(session) / DATABASE_NAME
-    return find_entry_of(str(db_file), site) if db_file.is_file() else None
+    return str(db_file) if db_file.is_file() else None
 
 
-def read_former_address(session: Session, address: str, site: MoodleURL) -> MoodleURL:
+def read_former_address(session: Session, address: str, site: MoodleURL) -> MoodleURL | None:
     """
     For the option --moodle-moved-from, where nobody asks whether the Moodle has moved.
     @param address: With or without http:// or https://
     @param site: Where the Moodle is now
+    @return: None if the files already have the new address, because a script can have the option in each run
     @raise ValueError: The folder has nothing from there.
     """
     former = MoodleService.parse_moodle_url(address if '://' in address else f'https://{address}')
     known_address = find_file_of(session, former)
     if known_address is not None:
         former = MoodleURL(known_address.lower().startswith('http://'), former.domain, former.path)
-    if known_address is None or former.url_for_links == site.url_for_links:
-        raise ValueError(f'This folder has no files from {former.url_for_links}. Nothing was changed.')
-    return former
+    if known_address is not None and former.url_for_links != site.url_for_links:
+        return former
+    db_file = _find_database(session)
+    left_addresses = load_former_addresses(db_file, with_undone_moves=True) if db_file is not None else []
+    if any(is_same_moodle(former, left_address) for left_address in left_addresses):
+        logging.info('The files that were from %s already have the new address.', host_and_port(former))
+        return None
+    raise ValueError(f'This folder has no files from {former.url_for_links}. Nothing was changed.')
 
 
 def note_former_address(session: Session, address: str) -> None:
     "The next scan follows it. @raise ValueError: See read_former_address()"
     former = read_former_address(session, address, session.config.get_moodle_URL())
-    session.config.set_property('moodle_moved_from', former.url_for_links)
+    if former is not None:
+        session.config.set_property('moodle_moved_from', former.url_for_links)
 
 
 def name_both(old: MoodleURL, new: MoodleURL) -> tuple[str, str]:
@@ -99,15 +111,21 @@ def _finish(session: Session, change: AddressChange) -> None:
     try:
         # The user can have logged in again in the meantime.
         session.load_config()
-        if find_noted_address(config) != change.old:
+        site = config.get_moodle_URL()
+        is_still_noted = find_noted_address(config) == change.old
+        if not is_still_noted and not is_same_moodle(site, change.old):
             return
         with config.in_one_write():
             skipped = config.get_always_skip_files()
             changed = [_change_skipped_link(entry, change) for entry in skipped]
             if changed != skipped:
                 config.set_property('always_skip_files', changed)
-            config.remove_property('moodle_moved_from')
-    except (OSError, ConfigHelper.NoConfigError) as error:
+            if site == change.new:
+                config.remove_property('moodle_moved_from')
+            else:
+                # The login is for another address now, and the next run has to move the files from here.
+                config.set_property('moodle_moved_from', change.new.url_for_links)
+    except (OSError, ValueError, ConfigHelper.NoConfigError) as error:
         # The archive is complete. The next run finds nothing more to change there and tries this again.
         logging.warning('config.json could not be changed: %s', error)
 

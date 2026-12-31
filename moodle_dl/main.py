@@ -704,6 +704,8 @@ def _run_program(args, asks_for_folder: bool):
     if asks_for_folder:
         parser.set_defaults(path=None)
     opts = post_process_opts(MoodleDlOpts(**vars(parser.parse_args(args))))
+    if opts.moodle_moved_from is not None and (opts.gui or opts.path is None):
+        parser.error('--moodle-moved-from does not work with the window. Run it once without --gui.')
     # The folder of the user can be missing, new or switched later, so its log never lies there.
     if is_output_lost(opts.gui) or opts.path is None:
         log_to_file_instead(opts)

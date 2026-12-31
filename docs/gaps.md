@@ -81,9 +81,13 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
-  After a move of the Moodle (docs/architecture.md, "A moved Moodle") these things arrive once more, once: a text that has two former addresses mixed, and a link that has the address of the Moodle inside of another one.
+  After a move of the Moodle (docs/architecture.md, "A moved Moodle") these things arrive once more, once: a text that has two former addresses mixed, a link that has the address of the Moodle inside of another one,
+  and a link of more than 254 characters that is always skipped. If the folder has only texts, links and events, without a file, nobody is asked, and they arrive once more.
+  A login back at an earlier address counts as a wrong answer that is taken back, because nobody can tell it from a real move back. So after a real one, texts and links from the time in between arrive once more. After a wrong answer, a link to the other Moodle
+  in `always_skip_files` leads to the own one. If another account logs in with `--moodle-moved-from`, only its first login finds out that it is another one, a later run with the option moves the files.
   If only `http` changed to `https`, or `www.` came or went, nobody is asked: texts with addresses arrive once more, and submissions, lessons and lists of quizzes are read again, which logs one view for each. `--moodle-moved-from` with the old address avoids it. `--init` reads no old
-  settings, so it does not ask either. If the old Moodle still runs at its address and a text links there, the link leads to the new address after a "yes". A typed address of a file in a text that was saved before is not pointed to the local copy.
+  settings, so it does not ask either. If the old Moodle still runs at its address and a text links there, the link leads to the new address after a "yes".
+  The same holds for other pages of its host that look like pages of a Moodle, for example `/blog/`. A typed address of a file in a text that was saved before is not pointed to the local copy.
   Files that a Moodle with https lists at another host with http are refused in every run, unless the user allows the server by name (`send_token_unencrypted_to`).
   If Moodle lists a file at another host, an error that this host sends with status 200 is saved as the file, until the next run loads the real one.
   `check_downloaded_answer()` looks only at the saved Moodle, because such an error can end the whole run, and another server must not be able to do that.

@@ -100,21 +100,25 @@ def find_former_moodle(session: Session, login: CheckedLogin) -> MoodleURL | Non
         saved_site = session.config.get_moodle_URL()
     except ValueError:
         return None
-    site_of_files = find_noted_address(session.config) or saved_site
-    saved_user_id = session.config.get_property_or('userid')
-    if (
-        is_same_moodle(login.site, saved_site)
-        or is_same_moodle(login.site, site_of_files)
-        # A move keeps the ids.
-        or (saved_user_id is not None and str(saved_user_id) != str(login.user_id))
-    ):
+    if is_same_moodle(login.site, saved_site) or has_another_user_id(session, login):
         return None
+    noted_site = find_noted_address(session.config)
+    site_of_files = noted_site or saved_site
     try:
+        if noted_site is not None and find_file_of(session, noted_site) is None:
+            # The last run has moved the files, and ended before it could remove the note.
+            site_of_files = saved_site
         can_have_moved = find_file_of(session, site_of_files) is not None and find_file_of(session, login.site) is None
     except sqlite3.Error as error:
         logging.debug('Nobody knows whose files the folder has, so the user is asked: %s', error)
         can_have_moved = True
-    return site_of_files if can_have_moved else None
+    return site_of_files if can_have_moved and not is_same_moodle(login.site, site_of_files) else None
+
+
+def has_another_user_id(session: Session, login: CheckedLogin) -> bool:
+    "Then it is another account, also if the Moodle has moved: a move keeps the ids."
+    saved_user_id = session.config.get_property_or('userid')
+    return saved_user_id is not None and str(saved_user_id) != str(login.user_id)
 
 
 def leads_to_login(session: Session, former_site: MoodleURL, login: CheckedLogin) -> bool:
@@ -132,14 +136,16 @@ def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | Non
     Asks the saved address, without a login, if only the address is another one: the Moodle can have moved.
     @return: None if nobody knows it: a log out removes the user, and a Moodle can be unable to confirm the account.
     """
-    if login.moved_from is not None:
-        return True
     saved_user_id = session.config.get_property_or('userid')
     has_same_token = session.config.get_property_or('token') == login.token
     try:
         saved_site = session.config.get_moodle_URL()
     except ValueError:
         return None
+    if has_another_user_id(session, login):
+        return False
+    if login.moved_from is not None:
+        return True
     if saved_user_id is None:
         return True if has_same_token else None
     noted_site = find_noted_address(session.config)
@@ -148,7 +154,7 @@ def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | Non
         return True
     if is_same_account(saved_site, saved_user_id, login.site, login.user_id):
         return True if has_same_token or login.is_account_confirmed else None
-    if str(saved_user_id) != str(login.user_id) or not login.is_account_confirmed:
+    if not login.is_account_confirmed:
         return False
     # Another Moodle can have a user with the same id. But it does not know the random token of this one.
     return has_same_token or _leads_to(session, saved_site, login.site)

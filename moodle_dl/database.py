@@ -565,7 +565,7 @@ class StateRecorder:
         "@return: Another value after each change of a file that Moodle lists. Outdated copies do not count."
         with self._transaction() as cursor:
             rows = cursor.execute(
-                """SELECT file_id, time_stamp, saved_to FROM files
+                """SELECT file_id, time_stamp, saved_to, content_fileurl FROM files
                 WHERE deleted = 0 AND modified = 0 AND moved = 0 ORDER BY file_id;"""
             )
             return hashlib.sha256('\n'.join(map(repr, rows)).encode()).hexdigest()

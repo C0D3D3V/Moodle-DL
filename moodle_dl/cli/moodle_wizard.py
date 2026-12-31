@@ -1,3 +1,4 @@
+import sqlite3
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -14,6 +15,7 @@ from moodle_dl.core.login import (
     check_password,
     check_token,
     find_former_moodle,
+    has_another_user_id,
     is_of_another_account,
     leads_to_login,
     log_out,
@@ -77,6 +79,8 @@ class MoodleWizard:
         self.config = config
         self.opts = opts
         self.session = Session(opts, config)
+        # Of the option --moodle-moved-from
+        self.former_address: MoodleURL | None = None
 
     def interactively_acquire_token(self, use_stored_url: bool = False) -> None:
         try:
@@ -92,6 +96,11 @@ class MoodleWizard:
         host = site_check.host
         Log.info(f'Found: {site_check.name}, {host}' if site_check.name != host else f'Found: {host}')
 
+        if self.opts.moodle_moved_from is not None:
+            try:
+                self.former_address = read_former_address(self.session, self.opts.moodle_moved_from, site_check.site)
+            except (ValueError, sqlite3.Error) as error:
+                _end_with_error(describe_error(error))
         if self.opts.token is not None:
             self._save_given_token(site_check)
         elif self.opts.sso:
@@ -266,12 +275,13 @@ class MoodleWizard:
     def _save(self, login: CheckedLogin, may_ask: bool) -> None:
         "@param may_ask: Scripts must not stop, so they only get a warning."
         former_site = find_former_moodle(self.session, login)
-        if self.opts.moodle_moved_from is not None:
-            former_address = read_former_address(self.session, self.opts.moodle_moved_from, login.site)
-            login = replace(login, moved_from=former_address)
+        if self.former_address is not None and not has_another_user_id(self.session, login):
+            login = replace(login, moved_from=self.former_address)
         elif former_site is not None:
             login = self._ask_about_former_moodle(login, former_site, may_ask and _is_terminal())
         elif is_of_another_account(self.session, login):
+            if self.former_address is not None:
+                Log.warning('--moodle-moved-from has no effect, because the files are from another account.')
             self._warn_of_another_account(login, may_ask and _is_terminal())
         save_checked_login(self.session, login)
 

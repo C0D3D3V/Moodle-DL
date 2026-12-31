@@ -8,6 +8,8 @@ from moodle_dl.answer_store import AnswerStore
 from moodle_dl.core.login import CheckedLogin, find_former_moodle, is_of_another_account, log_out, save_checked_login
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.former_addresses import AddressChange
+from moodle_dl.moved_database import change_address
 from moodle_dl.types import File
 from tests.conftest import load_configured
 from tests.fake_moodle import FakeMoodle
@@ -134,3 +136,20 @@ def test_a_login_at_a_third_address_asks_about_the_files_and_not_about_the_last_
 
     assert former == parse(OLD)
     assert moved_session.config.get_property_or('moodle_moved_from') == (OLD if has_moved else None)
+
+
+def test_a_yes_does_not_make_another_user_the_same_account(session):
+    add_file(session, OLD)
+    session.config.set_property('send_token_unencrypted_to', ['files.example'])
+    login = replace(login_at(NEW, user_id=99), moved_from=parse(OLD))
+
+    assert is_of_another_account(session, login)
+    save_checked_login(session, login)
+    assert session.config.get_servers_allowed_without_encryption() == []
+
+
+@pytest.mark.parametrize('site', [OLD, THIRD])
+def test_if_only_the_note_is_left_of_a_move_the_question_is_about_the_new_address(moved_session, workdir, site):
+    change_address(str(workdir / 'moodle_state.db'), AddressChange(parse(OLD), parse(NEW)))
+
+    assert find_former_moodle(moved_session, login_at(site)) == parse(NEW)

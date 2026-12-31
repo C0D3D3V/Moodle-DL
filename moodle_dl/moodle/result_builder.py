@@ -360,6 +360,8 @@ class ResultBuilder:
             content_filename = content.get('filename', '')
             content_filepath = content.get('filepath', '/') or '/'
             content_fileurl = content.get('fileurl', '')
+            if isinstance(content_fileurl, str):
+                content_fileurl = self.former_addresses.to_present_address(content_fileurl)
 
             content_description = content.get('description', '')
             content_html = content.get('html', '')
