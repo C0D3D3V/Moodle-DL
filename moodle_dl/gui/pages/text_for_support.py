@@ -27,6 +27,18 @@ def copy_text_for_support(web_login: WebLogin) -> str:
     return _copy(text.format(web_login.site.url_for_links))
 
 
+def copy_text_about_files_without_encryption(address_of_moodle: str, servers: list[str]) -> str:
+    "@param servers: Each with its port if it is a special one. @return: What to tell the user"
+    text = QCoreApplication.translate(
+        'FailedFiles',
+        'Hello, our Moodle ({moodle}) lists files at an address without encryption: {addresses}. So apps would have to'
+        ' send the login unencrypted. Could you check whether $CFG->wwwroot in the config.php of Moodle begins with'
+        ' https? Thank you.',
+    )
+    addresses = ', '.join(f'http://{server}' for server in servers)
+    return _copy(text.format(moodle=address_of_moodle, addresses=addresses))
+
+
 def _copy(text: str) -> str:
     QGuiApplication.clipboard().setText(text)
     return QCoreApplication.translate('Login', 'Copied. Send it to the support of your university.')

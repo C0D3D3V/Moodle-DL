@@ -25,6 +25,7 @@ _ERRORS_THAT_REPEAT_THE_ADDRESS = (
     requests_exceptions.MissingSchema,
 )
 
+UNREADABLE_ADDRESS = 'an unreadable address'
 _MESSAGE_FIELDS = ('message', 'error', 'description')
 _CODE_FIELDS = ('errorcode', 'code', 'error_code')
 _MAX_MESSAGE_LENGTH = 300
@@ -40,7 +41,7 @@ def describe_address(address: str) -> str:
         parts = urlsplit(address)
         host, port = parts.hostname, parts.port
     except ValueError:
-        return 'an unreadable address'
+        return UNREADABLE_ADDRESS
     if parts.scheme not in _SCHEMES_WITH_HOST or not host:
         return f'{parts.scheme}://...'
     host = f'[{host}]' if ':' in host else host

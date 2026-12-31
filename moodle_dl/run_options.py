@@ -1,4 +1,6 @@
+import argparse
 import logging
+from collections.abc import Iterable
 from typing import Any
 
 from moodle_dl.config import ConfigHelper
@@ -17,6 +19,8 @@ RUN_OPTION_DEFAULTS: dict[str, Any] = {
 }
 
 MAX_YT_DLP_THREADS = 32
+
+FLAG_FOR_UNENCRYPTED_SERVERS = '--send-token-unencrypted-to'
 
 # Moodle servers are shared, so saved values stay within the range the GUI offers.
 SAVED_OPTION_LIMITS: dict[str, int] = {
@@ -90,7 +94,22 @@ def format_command_line_flags(opts: MoodleDlOpts) -> list[str]:
             flags.append(f'--{flag}' if value else f'--no-{flag}')
         else:
             flags.append(f'--{flag} {value}')
-    return flags
+    return flags + format_flags_for_unencrypted_servers(opts.send_token_unencrypted_to)
+
+
+def format_flags_for_unencrypted_servers(servers: Iterable[str]) -> list[str]:
+    return [f'{FLAG_FOR_UNENCRYPTED_SERVERS} {server}' for server in servers]
+
+
+def leave_out_permissions(arguments: list[str]) -> list[str]:
+    """
+    For a new start by the program itself. Whoever gave the permission did it for one account and one folder, and both
+    can be others by then.
+    """
+    # argparse also accepts a shortened name of the flag, so it has to find it.
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument(FLAG_FOR_UNENCRYPTED_SERVERS, action='append')
+    return parser.parse_known_args(arguments)[1]
 
 
 def _set_run_options(opts: MoodleDlOpts, saved: dict[str, Any]) -> None:

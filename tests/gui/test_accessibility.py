@@ -172,6 +172,7 @@ TAB_ORDER_OF_PAGES = {
         'allow_insecure_ssl',
         'use_all_ciphers',
         'skip_cert_verify',
+        'send_token_unencrypted_to',
         'verbose',
         'save_settings',
     ],

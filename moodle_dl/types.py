@@ -388,6 +388,8 @@ class MoodleDlOpts:
     allow_insecure_ssl: bool
     use_all_ciphers: bool
     skip_cert_verify: bool
+    # Only for this run, in addition to those in config.json. Of read_unencrypted_server()
+    send_token_unencrypted_to: list[str]
     verbose: bool
     quiet: bool
     log_to_file: bool
@@ -464,6 +466,7 @@ class DlEvent(Enum):
     OLD_FILE_RENAMED = 'OLD_FILE_RENAMED'
     WILL_REPLACE_ERROR_ANSWER = 'WILL_REPLACE_ERROR_ANSWER'
     ERROR_ANSWER_STAYS = 'ERROR_ANSWER_STAYS'
+    SENDS_TOKEN_UNENCRYPTED = 'SENDS_TOKEN_UNENCRYPTED'
 
 
 @dataclass
@@ -483,6 +486,8 @@ class DownloadOptions:
     global_opts: MoodleDlOpts
     # Bytes, 0 for no limit
     max_file_size: int = 0
+    # Of read_unencrypted_server()
+    servers_allowed_without_encryption: frozenset[str] = frozenset()
 
 
 @dataclass

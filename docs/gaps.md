@@ -88,7 +88,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   If a copy of a Moodle was given up and its address leads to the original, or the other way round, an answer from there can be used for an activity with the same id, type, course and name that was never read here, or that left no trace in the archive. That needs an original and a copy that
   never ran at the same time in a sync, and it lasts until the activity changes. If nobody answers at the address of the original, a link that the copy has in the same course with the same id does not arrive. A folder of its own for each Moodle avoids both.
   A page that a post links and that failed at a Moodle that is not proven to be the same is never asked for again, but each run counts it in a warning, also after a full sync.
-  Files that a Moodle with https lists at another host with http are refused in every run, and no option allows them.
+  Files that a Moodle with https lists at another host with http are refused in every run, unless the user allows the server by name (`send_token_unencrypted_to`).
+  If Moodle lists a file at another host, an error that this host sends with status 200 is saved as the file, until the next run loads the real one.
+  `check_downloaded_answer()` looks only at the saved Moodle, because such an error can end the whole run, and another server must not be able to do that.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

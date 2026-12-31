@@ -4,7 +4,7 @@ from enum import Enum, auto
 from PySide6.QtCore import QModelIndex, Qt
 
 from moodle_dl.core.skipping import find_always_skipped_files
-from moodle_dl.failures import DownloadFailureKind, classify_failed_download
+from moodle_dl.failures import DownloadFailure, DownloadFailureKind, classify_failed_download
 from moodle_dl.gui.pages.failed_files_texts import advise_after_failures
 from moodle_dl.gui.widgets.file_table import FileRow, FileTableModel
 from moodle_dl.types import Course, File, TaskState
@@ -291,10 +291,15 @@ class TaskTableModel(FileTableModel):
 
     def kinds_of_failures(self) -> list[DownloadFailureKind]:
         "One for each failed file"
+        return [failure.kind for failure in self._failures()]
+
+    def servers_to_allow(self) -> list[str]:
+        "One for each failed file that the user can get by allowing its server without encryption"
+        return [failure.server_to_allow for failure in self._failures() if failure.server_to_allow]
+
+    def _failures(self) -> list[DownloadFailure]:
         return [
-            classify_failed_download(task.status.error).kind
-            for task in self._tasks
-            if self.outcome(task) == Outcome.FAILED
+            classify_failed_download(task.status.error) for task in self._tasks if self.outcome(task) == Outcome.FAILED
         ]
 
     def describe_result(
