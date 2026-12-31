@@ -481,7 +481,7 @@ def test_after_a_failed_login_the_field_the_button_and_the_reason_are_in_sight(
     qtbot.waitUntil(lambda: is_whole(step.password_input), timeout=WAIT_MS)
     qtbot.waitUntil(lambda: is_whole(step.login_btn), timeout=WAIT_MS)
     qtbot.waitUntil(lambda: is_whole(step.password_message), timeout=WAIT_MS)
-    shot(main_window, f'login-error-german-{size[0]}')
+    shot(main_window, 'login-error-german')
 
 
 @pytest.mark.parametrize('font', ['normal font', 'large font'])
@@ -495,7 +495,7 @@ def test_texts_are_not_cut_off_at_800_x_600(request, language, name_of_the_cours
     problems = {}
     for name in open_every_page(main_window, qtbot):
         let_qt_finish()
-        shot(main_window, f'{name}-{language}-{font.replace(" ", "-")}')
+        shot(main_window, name)
         found = cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
         if found:
             problems[name] = found
@@ -539,7 +539,7 @@ def test_dialog_with_many_failed_files_fits_on_a_small_screen(request, german, f
     def look(dialog):
         dialog.show()
         let_qt_finish()
-        shot(dialog, f'dialog-failed-{font.replace(" ", "-")}')
+        shot(dialog, 'dialog-failed')
         sizes.append(dialog.size())
         assert cut_off_texts(dialog) == []
         assert dialog.details.toPlainText().count('\n') == 199

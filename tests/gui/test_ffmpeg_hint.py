@@ -152,7 +152,7 @@ def test_german_hint_fits_into_a_small_window(german, open_options, path_folder,
             page.ffmpeg_hint.mapTo(page.options_scroll.widget(), QPoint()).y()
         )
         assert is_in_sight(page.ffmpeg_hint)
-        shot(page.window(), f'ffmpeg-german-{font}-{state}')
+        shot(page.window(), f'ffmpeg-german-{state}')
         assert cut_off_texts(page) == []
         assert pages_that_scroll_sideways(page) == []
         assert problems_of(page) == []

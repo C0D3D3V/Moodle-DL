@@ -92,18 +92,17 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Chosen courses | `tests/core/test_chosen_courses.py` | a save keeps the choice for courses that Moodle does not list at the moment |
 | Settings of a course on the command line | `tests/cli/test_config_wizard.py` | Enter keeps every saved setting, an error of Moodle costs only the question it belongs to |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
-| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide and the design book work, every state has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
+| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide, the design book and single pages work, a single page brings only its own pictures, every state is in the list and has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
-The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same
+The gate runs the tests in several processes at once, and gates of other worktrees may run at the same
 time. A test therefore shares nothing with others: servers listen on port 0 (the system picks a free port), files
 live in `tmp_path`, no test depends on the order, and time limits have a wide margin. The neighbours of a test
 change with every run, so state that leaks from one test to the next can stay hidden. CI works the same way, with one
-worker per core. Only after a push of `main` one more job runs these tests in one process, to find such leaks. Do the
-same with `uv run pytest -p no:pytest-qt -m "not gui"`.
-The GUI tests always run in one process: `QT_QPA_PLATFORM=offscreen uv run pytest -m gui`. pytest-xdist does not
-notice a worker that crashes after its last test; the plugin `tests/worker_exits.py`, which the gate and CI load,
-turns such a run red.
+worker per core. Only after a push of `main` two more jobs run the tests without GUI and those with GUI in one process each, to find such leaks. Do the
+same with `uv run pytest -p no:pytest-qt -m "not gui"`, and with `QT_QPA_PLATFORM=offscreen uv run pytest -m gui` for those
+with GUI. pytest-xdist does not notice a worker that crashes after its last test, for example in Qt; the plugin
+`tests/worker_exits.py`, which the gate and CI load, turns such a run red. If you start workers yourself, load it too.
 
 `tests/conftest.py` keeps the tests fast in two ways: test servers stop at once, and databases in the test process do
 not wait for the disk. Programs that a test starts, like `moodle-dl` itself, use the database as always. To find slow

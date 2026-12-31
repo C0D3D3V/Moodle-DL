@@ -18,8 +18,8 @@ from PySide6.QtCore import qVersion
 from PySide6.QtGui import QImage, QPainter
 
 from gui_pictures import LANGUAGES, THEMES, demo_site
-from gui_pictures.camera import described_states
 from gui_pictures.first_use import FONT, FONT_SIZE, high_contrast_system
+from gui_pictures.states import all_states
 from moodle_dl.config import ConfigHelper
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui import app_icon, i18n, theme
@@ -86,11 +86,11 @@ def _principles(guide: str) -> list[dict[str, str]]:
 
 
 def _check_that_every_state_has_a_text(pictures: Path) -> None:
-    described = described_states()
+    described = all_states()
     shown = {folder.name for folder in (pictures / 'en').iterdir()}
     if described != shown:
         raise SystemExit(
-            f'pages.json and the program differ. Without a text: {sorted(shown - described)}.'
+            f'states.json and the program differ. Without a text: {sorted(shown - described)}.'
             f' Not shown by the program: {sorted(described - shown)}.'
         )
 

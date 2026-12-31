@@ -30,7 +30,6 @@ def small_german_window(request, german, qtbot):
         request.getfixturevalue('large_font')
     main_window = request.getfixturevalue('window_with_courses')
     main_window.resize(800, 600)
-    main_window.name_of_the_font = request.param
     with qtbot.waitActive(main_window, timeout=WAIT_MS):
         main_window.activateWindow()
     return main_window
@@ -38,7 +37,7 @@ def small_german_window(request, german, qtbot):
 
 def problems_after(main_window, qtbot, name: str) -> list[str]:
     let_qt_finish()
-    shot(main_window, f'after-{name}-{main_window.name_of_the_font}')
+    shot(main_window, f'after-{name}')
     return cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
 
 
