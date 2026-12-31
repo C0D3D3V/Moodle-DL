@@ -181,6 +181,9 @@ class ConfigPage(QWidget):
         self.opt_calendars = _option('download_calendars', self.tr('Calendars'))
         self.opt_forums = _option('download_forums', self.tr('Forums'))
         self.opt_quizzes = _option('download_quizzes', self.tr('Quizzes'))
+        self.opt_open_attempts = _option('download_open_quiz_attempts', self.tr('Also open attempts'))
+        self.opt_open_attempts.setEnabled(False)
+        self.opt_quizzes.toggled.connect(self.opt_open_attempts.setEnabled)
         self.opt_databases = _option('download_databases', self.tr('Databases'))
         self.opt_workshops = _option('download_workshops', self.tr('Workshops'))
         material = [
@@ -221,6 +224,9 @@ class ConfigPage(QWidget):
             if self.opt_linked_files in layouts:
                 layouts[self.opt_linked_files].addSpacing(SPACE_SMALL)
                 layouts[self.opt_linked_files].addWidget(self.ffmpeg_hint)
+            if self.opt_quizzes in layouts:
+                layouts[self.opt_quizzes].addSpacing(SPACE_SMALL)
+                layouts[self.opt_quizzes].addLayout(self._build_option_for_open_attempts())
             section.content.addWidget(Columns(list(layouts.values())))
         add_sections(content, *sections, self._build_view_logging_options())
         content.addStretch()
@@ -229,6 +235,24 @@ class ConfigPage(QWidget):
             # Not toggled(): the page also sets the ticks when it opens, and then nothing is read out loud.
             checkbox.clicked.connect(self._show_ffmpeg_hint)
         return tab
+
+    def _build_option_for_open_attempts(self) -> QVBoxLayout:
+        open_attempts = option(
+            self.opt_open_attempts,
+            # The same words as OPEN_ATTEMPTS_WARNING
+            self.tr(
+                'Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.'
+                ' Moodle-DL avoids this, but can not rule it out.'
+            ),
+            more=self.tr(
+                'Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with'
+                ' less than ten minutes left, and all open attempts of a course that has an exam with the Safe Exam'
+                ' Browser. But a teacher can change the time during a scan. An attempt that is handed in stays handed'
+                ' in, and depending on the quiz, Moodle can also mark it as never handed in.'
+            ),
+        )
+        open_attempts.setContentsMargins(option_indent(), 0, 0, 0)
+        return open_attempts
 
     def _options_with_videos(self) -> list[QCheckBox]:
         return [self.opt_linked_files, *self.opt_view_logging_mods.values()]
@@ -383,6 +407,7 @@ class ConfigPage(QWidget):
             self.opt_databases.setChecked(self.config.get_download_databases())
             self.opt_forums.setChecked(self.config.get_download_forums())
             self.opt_quizzes.setChecked(self.config.get_download_quizzes())
+            self.opt_open_attempts.setChecked(self.config.get_download_open_quiz_attempts())
             self.opt_lessons.setChecked(self.config.get_download_lessons())
             self.opt_all_lesson_pages.setChecked(self.config.get_download_all_lesson_pages())
             self.opt_workshops.setChecked(self.config.get_download_workshops())

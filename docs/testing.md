@@ -45,6 +45,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Functions of the site | `tests/core/test_offered_functions.py` | a function that the site does not offer is named once in the log, a missing type of activity is normal |
 | Unusable numbers | `tests/core/test_unusable_numbers.py` | a file whose size or time is null, a text or far too big is downloaded once and costs no other file |
 | List of quizzes | `tests/core/test_quiz_list.py` | a course with an exam is asked only if a quiz is new, changed or gone and in a full sync, all others in every sync; introductions still arrive; a refused list deletes nothing |
+| Rules of blocked quizzes | `tests/core/test_quiz_rules.py` | how many entries "access prevented" each kind of blocked quiz costs, per change, per opening date and per failed question; with the option for open attempts off not one more; a course is read only if no rule can log |
 | Submissions and lessons | `tests/core/test_remembered_answers.py` | they are read again only after a change that Moodle reports; new feedback, grades and pages arrive, also after a failed or interrupted sync; an activity that can not be read keeps its files |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, nothing of Sentry in other requests, a video through yt-dlp, no import that yt-dlp has deprecated |
 | The cookie file | `tests/core/test_cookie_file.py` | odd lines are repaired or skipped, a file that can not be read costs no normal download, values are censored |
@@ -80,7 +81,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Writing config.json | `tests/core/test_config_file.py` | after a failed write at any point, the file and the program have the old options and nothing is left over; the file keeps its rights, its group and a link to it; copies of damaged files are private, and there is one for each content; changes that belong together are written once |
 | Info icon | `tests/gui/test_info.py` | keyboard, Escape in a dialog, what a screen reader hears |
 | Look of the GUI | `tests/gui/test_theme.py` | colours reach the contrast of WCAG 2.2 AA in the light, dark and high contrast theme, computed for the colours of the theme and read from enlarged pictures of buttons, controls, lists, messages and pages; the focus of every kind of control can be seen; only `gui/theme.py` has colours, icons and fonts follow the system |
-| Pages after an action | `tests/gui/test_after_actions.py` | after a failed scan, test or save, a pause and a save: no page scrolls sideways, also with a long error, and the message is in sight, in German at 800 x 600 with both font sizes |
+| Pages after an action | `tests/gui/test_after_actions.py` | after a failed scan, test or save, a pause and a save: no page scrolls sideways, also with a long error, and the message is in sight, in German at 800 x 600 with both font sizes; a long explanation can be read to its end with Page Down, whatever the font (`tests/gui/test_page_scroll.py` too) |
 | Icons beside texts | `tests/gui/test_forms.py` | the icon of a heading stands beside its first line, the info icon grows with the font |
 | Accessibility of the GUI | `tests/gui/test_accessibility.py` | every control has a name, the keyboard reaches every control in a fixed order, the keys of long lists, click targets are at least 24 x 24, German texts are not cut off at 800 x 600, also with a large font |
 | Unsaved changes | `tests/gui/test_unsaved_changes.py` | leaving a page or a channel, closing, a restart and the log out ask exactly once, each answer does what it says, a failed save closes nothing, and nobody is asked without a change |
@@ -206,7 +207,8 @@ and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>'
 `MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.
 
 A test checks what the user notices: in sight, readable, usable, nothing cut off. It never compares exact sizes, places or pixels, because each system has
-other fonts and smooths letters in another way. A rough limit with a clear reason is fine. A new pair of colours belongs into `TEXT_PAIRS` or
+other fonts and smooths letters in another way. A long text may need more room than the page has: use `is_in_sight(text, below=button)` and
+`can_be_read_with_the_keyboard()` of `layout_checks.py`. A rough limit with a clear reason is fine. A new pair of colours belongs into `TEXT_PAIRS` or
 `CONTROL_PAIRS` of `gui/theme.py`. Whether a control really uses readable colours in each state is checked with `drawn_contrast()` in `test_theme.py`. It enlarges
 the picture, so that letters of every font are areas in the colour that the program has chosen.
 

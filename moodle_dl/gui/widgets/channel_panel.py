@@ -176,7 +176,7 @@ class ChannelPanel(QWidget):
             names = ', '.join(self._labels[widget] for widget in empty)
             self.status.show_text(self.tr('Fill in first: {}').format(names), 'error')
             empty[0].setFocus()
-            bring_into_sight(self.status, field_to_correct=empty[0])
+            bring_into_sight(self.status, focused=empty[0])
         return not empty
 
     @staticmethod

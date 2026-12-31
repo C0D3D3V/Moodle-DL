@@ -90,10 +90,12 @@ async def fetch_mods_files(
     return result
 
 
-def belongs_to_a_switched_off_option(config: ConfigHelper, stored_file: File) -> bool:
+def belongs_to_a_switched_off_option(config: ConfigHelper, course_id: int, stored_file: File) -> bool:
     "Whether a sync no longer lists this file of the archive, see MoodleMod.is_switched_off()"
     if stored_file.view_logging_mod is not None:
         return stored_file.view_logging_mod not in config.get_view_logging_mods()
+    if QuizMod.is_page_of_open_attempt(stored_file) and not config.should_download_open_quiz_attempts_of(course_id):
+        return True
     return any(mod.is_switched_off(config, stored_file) for mod in ALL_MODS)
 
 

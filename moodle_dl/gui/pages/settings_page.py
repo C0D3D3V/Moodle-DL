@@ -2,7 +2,7 @@ import math
 import re
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
@@ -19,10 +19,10 @@ from moodle_dl.gui.widgets.folder_card import FolderCard
 from moodle_dl.gui.widgets.forms import (
     LabelWithInfo,
     Section,
-    WheelScrollsThePage,
     add_sections,
     button,
     field,
+    let_the_page_scroll_over,
     lines_field,
     option,
     text_label,
@@ -113,10 +113,7 @@ class SettingsPage(QWidget):
         self.save_bar.clear_message_on_changes_in(self)
         layout.addWidget(self.save_bar)
 
-        self._wheel_filter = WheelScrollsThePage(self)
-        for number_or_choice in (*self.findChildren(QSpinBox), self.lang_combo):
-            number_or_choice.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            number_or_choice.installEventFilter(self._wheel_filter)
+        let_the_page_scroll_over([*self.findChildren(QSpinBox), self.lang_combo])
 
     def _build_language(self) -> Section:
         section = Section(self.tr('Language'), 'languages')
