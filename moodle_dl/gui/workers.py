@@ -30,18 +30,8 @@ from moodle_dl.core.sync import (
 )
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback
 from moodle_dl.failures import ExpiredLoginError
-from moodle_dl.moodle.request_helper import BadStatusError, NoWebServiceError, RequestRejectedError
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.types import Course, MoodleDlOpts
-
-
-def describe_failure(error: BaseException) -> str:
-    "For the page. The text of an unexpected error says nothing without its type."
-    explains_itself = isinstance(
-        error,
-        (OSError, ValueError, RuntimeError, sqlite3.Error, RequestRejectedError, NoWebServiceError, BadStatusError),
-    )
-    return describe_error(error) if explains_itself else describe_error_with_type(error)
 
 
 def _log_error(error: BaseException) -> None:

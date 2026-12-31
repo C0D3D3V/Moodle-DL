@@ -23,7 +23,7 @@ from moodle_dl.downloader.errors import (
     PartlyDownloadedActivityError,
     VideoDownloadError,
 )
-from moodle_dl.error_text import describe_error
+from moodle_dl.error_text import describe_error, describe_error_with_type
 from moodle_dl.moodle.error_answers import (
     CODES_FOR_THE_BROWSER,
     CODES_OF_MAINTENANCE,
@@ -287,6 +287,12 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     if _is_not_writable(error):
         return kinds.NOT_WRITABLE
     return kinds.DATABASE if isinstance(error, sqlite3.Error) else kinds.UNEXPECTED
+
+
+def describe_failed_run(error: BaseException) -> str:
+    "In English and without secrets, for the page. The text of an unexpected error says nothing without its type."
+    explains_itself = isinstance(error, (OSError, ValueError, RuntimeError, sqlite3.Error, RequestRejectedError))
+    return describe_error(error) if explains_itself else describe_error_with_type(error)
 
 
 def is_fault_of_one_function(error: BaseException) -> bool:

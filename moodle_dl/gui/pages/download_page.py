@@ -13,7 +13,7 @@ from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
-from moodle_dl.failures import ExpiredLoginError, RunFailureKind, classify_failed_run
+from moodle_dl.failures import ExpiredLoginError, RunFailureKind, classify_failed_run, describe_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
@@ -42,7 +42,7 @@ from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import DownloadWorker, FetchWorker, ReportWorker, WaitWorker, describe_failure
+from moodle_dl.gui.workers import DownloadWorker, FetchWorker, ReportWorker, WaitWorker
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.types import Course, File
 
@@ -365,7 +365,7 @@ class DownloadPage(QWidget):
             details,
         )
         self.empty_state.show_reason(
-            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), describe_failure(error)
+            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), describe_failed_run(error)
         )
         self._show_list(False)
         self.progress_bar.hide()
@@ -709,7 +709,7 @@ class DownloadPage(QWidget):
         if self._phase == Phase.SCANNING:
             self._on_scan_failed(error)
         else:
-            self._on_download_error(describe_failure(error))
+            self._on_download_error(describe_failed_run(error))
         self._report(error)
 
     def _report(self, error: BaseException) -> None:
