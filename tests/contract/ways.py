@@ -214,7 +214,8 @@ class CommandLine(Way):
         shown_by = (
             'import builtins, json\n'
             'from moodle_dl.cli.prompts import Cutie\n'
-            f'chosen = iter([{number_of_the_course}, 0])\n'
+            # The course, its open quiz attempts, and no further course
+            f'chosen = iter([{number_of_the_course}, 0, 0])\n'
             'def select_multiple(options, ticked_indices):\n'
             '    print("OFFERED", json.dumps(options))\n'
             '    return ticked_indices\n'

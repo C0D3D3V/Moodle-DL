@@ -244,7 +244,7 @@ class RequestHelper:
         data: dict[str, str] = None,
         timeout: int = CALL_TIMEOUT_SECONDS,
         on_start: Callable[[], None] = lambda: None,
-        max_tries: int = MAX_RETRIES,
+        max_tries: int | None = None,
     ) -> tuple[dict, int | None]:
         """
         Like async_post(), and also returns when the server answered (Unix seconds of its own clock), None if the
@@ -262,6 +262,7 @@ class RequestHelper:
         url = self._get_REST_POST_URL(self.url_base, function)
 
         error_ctr = 0
+        max_tries = max_tries or self.MAX_RETRIES
         trace_config = aiohttp.TraceConfig()
         trace_config.on_request_redirect.append(self._check_redirect_of_call)
         async with (
