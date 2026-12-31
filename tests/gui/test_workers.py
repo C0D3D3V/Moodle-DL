@@ -96,7 +96,7 @@ MainWindow.show = show_and_close_when_it_hangs
 
 
 def run_gui(workdir, prepare: str):
-    return run_cli('--path', str(workdir), '--gui', prepare=with_an_own_profile(workdir.parent) + prepare)
+    return run_cli('--path', str(workdir), '--gui', '--verbose', prepare=with_an_own_profile(workdir.parent) + prepare)
 
 
 def test_a_worker_whose_owner_is_gone_runs_to_its_end(qtbot):
@@ -195,7 +195,10 @@ def test_closing_the_window_while_moodle_answers_slowly_is_no_crash(
     program_has_ended.set()
 
     assert result.returncode == 0, result.stderr
-    assert ('did not end in time' in result.stderr + result.stdout) == (seconds_for_workers == 0)
+    output = result.stderr + result.stdout
+    assert ('FetchCoursesWorker did not end in time' in output) == (seconds_for_workers == 0)
+    # Where it waits, for whoever reads the log
+    assert ('in fetch_courses' in output) == (seconds_for_workers == 0)
 
 
 @pytest.mark.parametrize(

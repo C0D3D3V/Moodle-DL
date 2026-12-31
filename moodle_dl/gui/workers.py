@@ -3,8 +3,10 @@ import contextlib
 import functools
 import logging
 import sqlite3
+import sys
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import replace
 from typing import ClassVar
@@ -53,6 +55,7 @@ class AsyncWorker(QThread):
     def __init__(self) -> None:
         super().__init__()
         self._cancel_work: Callable[[], None] | None = None
+        self._thread_id: int | None = None
         self.finished.connect(self._on_finished)
 
     def start(self) -> None:
@@ -90,6 +93,16 @@ class AsyncWorker(QThread):
         for worker in list(cls._running):
             worker.cancel()
 
+    @classmethod
+    def log_running(cls) -> None:
+        "Which workers hold up the end of the program, and where"
+        frames = sys._current_frames()
+        for worker in list(cls._running):
+            frame = frames.get(worker._thread_id)
+            place = ''.join(traceback.format_stack(frame)) if frame is not None else 'not in Python'
+            logging.warning('%s did not end in time and is stopped', type(worker).__name__)
+            logging.debug('It is here:\n%s', place)
+
     def cancel(self) -> None:
         "Has no effect while the worker waits in blocking code."
         if self._cancel_work is not None:
@@ -111,6 +124,7 @@ class AsyncWorker(QThread):
         await self.do_work()
 
     def run(self) -> None:
+        self._thread_id = threading.get_ident()
         try:
             # At its end it also cancels the tasks that do_work() has started, and waits for them.
             asyncio.run(self._do_cancellable_work())
