@@ -84,10 +84,11 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   After a move of the Moodle, texts and links arrive once more and answers of submissions and lessons are read again if no file of a resource, folder or book in the archive proves
   that it is the same Moodle. Files of forums that failed before the move then need a full sync. With such a file, this is only so for activities that are newer than the last one that is the same at both
   addresses, and that got another name during the move or left nothing in the archive, for example a new assignment without a description and without anything handed in. Each logs one view, once.
-  Without such a proof, a picture in a text that keeps the old address is also reported as deleted, and a link to it arrives. The same holds for a picture of a course without activities that is newer than all
-  others. The file on the disk stays.
+  Without such a proof, a picture in a text that keeps the old address is also reported as deleted, and a link to it arrives. The same holds with a proof for a picture
+  of a course that is newer than the last course with an activity that is known to be the same, for example a new course without activities, or only with a renamed one or a new assignment without a text.
+  The file on the disk stays.
   If a folder also has texts of a third Moodle, one of them can end the search for what is the same too early. Then newer submissions and lessons log one view.
-  A link in a text that still has the old address, and that leads to such an activity outside of the synced courses, can arrive once as a shortcut.
+  A link in a text that still has the old address, and that leads to such an activity outside of the synced courses, or to a hidden or deleted one, can arrive once as a shortcut.
   A university can also copy its Moodle and use both. What was read of an activity from before the copy then counts at both. A change that was made only in the copy, before the same activity was read at the original,
   is missed until the activity changes again, and after a sync of both by turns each one can show the state of the other. The same holds for a newer activity that by chance has the same id, course, type
   and name in both, and for all below it. The log says once that answers of the old address are used. A full sync does not help, because it does not read submissions and lessons again. A folder of its own for each Moodle does.
