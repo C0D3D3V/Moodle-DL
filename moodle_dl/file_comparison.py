@@ -288,6 +288,9 @@ def _is_same_path_or_was_cut_longer(current_path: str, stored_path: str) -> bool
     )
 
 
+MODULES_WITH_OWN_FOLDER = ('assign', 'book', 'data', 'folder', 'forum', 'lesson', 'page', 'quiz', 'workshop')
+
+
 def files_have_same_path(current_file: File, stored_file: File) -> bool:
     # Returns True if the files have the same path attributes
 
@@ -297,7 +300,13 @@ def files_have_same_path(current_file: File, stored_file: File) -> bool:
         and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
         and _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
         and files_have_same_type(current_file, stored_file)
-        and (current_file.content_type != 'description' or current_file.module_name == stored_file.module_name)
+        and (
+            (
+                current_file.content_type != 'description'
+                and not current_file.module_modname.endswith(MODULES_WITH_OWN_FOLDER)
+            )
+            or current_file.module_name == stored_file.module_name
+        )
     ):
         return True
     return False
