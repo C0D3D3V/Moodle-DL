@@ -66,6 +66,12 @@ class StateRecorder:
         next_try integer DEFAULT 0 NOT NULL
         );"""
 
+    _CURRENT_VERSION = 5
+    # What _create_or_update_tables() creates
+    _NAMES_IN_DATABASE = frozenset(
+        ('files', 'idx_module_id', 'idx_course_id', 'moves_with_outdated_links', 'documents_with_updated_links')
+    )
+
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts):
         """
         Initiates the database.
@@ -78,11 +84,19 @@ class StateRecorder:
 
         try:
             with transaction(self.db_file) as cursor:
-                # Python begins a transaction only before a change of rows, so each statement would wait for the disk.
-                cursor.execute('BEGIN;')
-                self._create_or_update_tables(cursor)
+                if not self._is_complete(cursor):
+                    # A plain BEGIN fails at once if another program writes, instead of waiting for it.
+                    cursor.execute('BEGIN IMMEDIATE;')
+                    self._create_or_update_tables(cursor)
         except Error as error:
             raise RuntimeError(f'Could not create database! Error: {error}') from error
+
+    @classmethod
+    def _is_complete(cls, cursor: sqlite3.Cursor) -> bool:
+        "Then opening it writes nothing, so it also works in a read only folder and beside a program that writes."
+        names = {name for (name,) in cursor.execute('SELECT name FROM sqlite_master;').fetchall()}
+        version = cursor.execute('PRAGMA user_version;').fetchone()[0]
+        return names >= cls._NAMES_IN_DATABASE and version >= cls._CURRENT_VERSION
 
     @staticmethod
     def _create_or_update_tables(c: sqlite3.Cursor) -> None:
