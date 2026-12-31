@@ -25,7 +25,7 @@ python3 tools/moodle_instance.py up                          # Moodle 4.5, print
 python3 tools/moodle_instance.py token --path /tmp/md        # student token, writes /tmp/md/config.json
 uv run moodle-dl --path /tmp/md                              # a sync against it
 python3 tools/moodle_instance.py ws core_webservice_get_site_info   # any web service function, as JSON
-python3 tools/moodle_instance.py views                       # which views and downloads Moodle has logged for the student
+python3 tools/moodle_instance.py views                       # what Moodle has logged for the student: views, downloads, events of web services
 python3 tools/moodle_instance.py sql 'SELECT id, fullname FROM mdl_course'
 python3 tools/moodle_instance.py exec php admin/cli/cron.php        # a command in the web server container
 python3 tools/moodle_instance.py snapshot my-state           # keep a state; restore my-state brings it back
