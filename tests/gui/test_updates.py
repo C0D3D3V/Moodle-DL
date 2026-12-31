@@ -826,7 +826,7 @@ def test_all_states_fit_in_a_small_window(open_window, websites, qtbot, request,
     websites.error = UpdateError(UpdateProblem.DOES_NOT_WORK, 'text', NEW)
     for name, step in (('failed', Step.FAILED), ('installed', Step.INSTALLED)):
         section.update_buttons.get_btn.click()
-        check('running')
+        check(f'running-until-{name}')
         qtbot.waitUntil(lambda step=step: main_window.updates.step is step, timeout=WAIT_MS)
         check(name)
         websites.error = None
