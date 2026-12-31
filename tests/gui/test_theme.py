@@ -261,7 +261,7 @@ def test_every_file_can_be_read_in_every_state(qtbot, every_theme, width):
                     measured = drawn_contrast(table.viewport(), area)
                     if measured < needed:
                         too_low[file_row.name, column, line, is_current] = round(measured, 2)
-    shot(table, f'table-{every_theme.replace(" ", "-")}-{width}')
+    shot(table, 'table')
 
     assert too_low == {}
 
@@ -307,7 +307,7 @@ def test_every_page_can_be_read_in_every_theme(window_with_courses, qtbot, every
     too_low = {}
     for name in open_every_page(window_with_courses, qtbot):
         let_qt_finish()
-        shot(window_with_courses, f'{name}-{every_theme.replace(" ", "-")}')
+        shot(window_with_courses, name)
         for widget in window_with_courses.findChildren(QWidget):
             is_text = isinstance(widget, (QLabel, QCheckBox, QRadioButton, QToolButton, QPushButton))
             if is_text and widget.isVisible() and not widget.visibleRegion().isEmpty() and widget.text():

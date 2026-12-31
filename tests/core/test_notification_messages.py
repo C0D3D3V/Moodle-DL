@@ -19,6 +19,7 @@ from moodle_dl.failures import DownloadFailureKind, MovedMoodleError, RunFailure
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.main import get_parser
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
+from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import BadStatusError, RequestRejectedError
 from moodle_dl.notifications import REMOTE_SERVICES, get_service_class, send_test_message
 from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter
@@ -350,6 +351,45 @@ def test_a_moodle_that_has_moved_is_named_with_the_way_on(send, language, button
     text = send('mail', 'error', MovedMoodleError('learn.example'), language=language).text
 
     assert all(part in text for part in ('learn.example', button, 'moodle-dl --new-token'))
+
+
+@all_channels
+@pytest.mark.parametrize(
+    ('language', 'support', 'other_way', 'way_for_some'),
+    [
+        (
+            'en',
+            'Tell the support of your university. If you open the file in your browser, do not log in on a page without'
+            ' https.',
+            'Moodle-DL can load it all the same, but then others could read the key to your account.',
+            'Moodle-DL can load some of these files all the same, but then others could read the key to your account.',
+        ),
+        (
+            'de',
+            'Sag dem Support deiner Hochschule Bescheid. Wenn du die Datei im Browser öffnest, melde dich nicht auf'
+            ' einer Seite ohne https an.',
+            'Moodle-DL kann sie trotzdem laden, aber dann könnten andere den Schlüssel zu deinem Konto mitlesen.',
+            'Moodle-DL kann einen Teil dieser Dateien trotzdem laden, aber dann könnten andere den Schlüssel zu deinem'
+            ' Konto mitlesen.',
+        ),
+    ],
+)
+def test_only_a_file_whose_server_can_be_allowed_names_the_option(
+    send, channel, language, support, other_way, way_for_some
+):
+    tasks = [
+        failed_task('a.pdf', UnencryptedFileError('files.example', is_led=True)),
+        failed_task('b.pdf', UnencryptedFileError('files.example', is_led=False, server_to_allow='files.example')),
+    ]
+
+    sent = [send(channel, 'failed_downloads', some, language=language).text for some in (tasks[:1], tasks[1:], tasks)]
+
+    texts = [' '.join(html.unescape(text).split()) for text in sent]
+    assert [text.count(support) for text in texts] == [1, 1, 1]
+    assert [text.count(other_way) for text in texts] == [0, 1, 0]
+    assert [text.count(way_for_some) for text in texts] == [0, 0, 1]
+    assert ['--send-token-unencrypted-to' in text for text in texts] == [False, True, True]
+    assert all('files.example' not in text for text in texts)
 
 
 def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send):

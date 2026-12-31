@@ -6,12 +6,11 @@ The design book shows every page, state and dialog of the real program with its 
 
 ## 1. Before you change the GUI
 
-1. A designer (an agent with the brief in `.claude/skills/orchestrate/briefs.md`, or a person) gets the wish, the design book and the real program,
+1. A designer (an agent with the brief in `.claude/skills/orchestrate/briefs.md`, or a person) gets the wish and the real program with pictures of the pages in question,
    and writes down the look, the states, the texts in English and German, the keyboard and what a screen reader says.
 2. The implementer reads it and objects with arguments where Qt, accessibility, the oldest supported PySide6 or the effort speak against it.
 3. What both agree on goes into the ticket, and only then it is built.
-4. Pictures of the real result are compared with the agreement. After the merge the design book is made and published again, and
-   rejected variants are taken out.
+4. Pictures of the touched pages (`scripts/make_page_pictures.py`, [development.md](development.md) section 8) are compared with the agreement.
 
 The design is a template and nothing to copy to the pixel. The implementer may deviate in small things (spacing, exact sizes, what Qt does by itself) without
 asking again, and writes it into the ticket if it can be seen. What the user can do, the words, the states and accessibility stay as agreed.

@@ -132,7 +132,7 @@ def test_the_browser_says_what_happens_and_offers_the_next_step(page, browser, s
     ways = (window.normal_browser_btn, window.password_btn)
     assert [way.objectName() for way in ways if way.isVisible()] == [offered]
     assert (window.normal_browser_btn.property('kind') == 'primary') is (signal == 'google_shown')
-    shot(page, f'login-web-page-{signal}')
+    shot(page, 'login-web-page')
 
 
 def test_the_button_is_no_longer_advised_after_the_page_of_google(page, browser):

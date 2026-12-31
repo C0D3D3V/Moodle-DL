@@ -61,6 +61,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Texts of posts and pages in notifications | `tests/core/test_readable_text.py`, `tests/core/test_notification_of_a_sync.py` | formulas, code, names and addresses arrive unchanged, markup does not, long and odd texts cost no time, a real sync finds author, subject and text |
 | Language and kinds of failures | `tests/core/test_language.py`, `tests/core/test_failures.py`, `tests/tools/test_core_translations.py` | the language of runs without a desktop, failures are told apart without their text, no text without a translation |
 | Redirects to another server | `tests/core/test_login_guard.py` | token, password, autologin key and cookies are sent to no other host or port and not from https to http, with each status and each client; no server of a video and no program learns the token; the message names only the host |
+| Servers without encryption that the user allows | `tests/core/test_unencrypted_servers.py`, `tests/gui/test_unencrypted_servers.py` | only exactly the named host and port gets the token, only for listed files; no redirect, cookie, activity or web service call goes there; a broken value allows nothing; the window offers it only where it helps and asks first |
 | A Moodle that has moved | `tests/core/test_moved_moodle.py` | after a login at the new address the same user is no other account if there is evidence |
 | The Moodle behind an address | `tests/core/test_site_check.py` | any copied page, `www.` and redirects lead to it with few requests, nothing goes over http before the user agrees except one question for the public settings, each failure has its kind |
 | Login and logout on this computer | `tests/core/test_login.py` | a token is tested before it is saved, nothing of another account stays, exactly the cookies go that a browser would send to the Moodle, also those that a run writes at the same moment, a failed logout leaves the login |
@@ -71,7 +72,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Start of the built-in browser | `tests/gui/test_browser_check.py` | the second process that tries it: it fails, hangs, is stopped or can not start, and its answer is remembered |
 | Program icon | `tests/gui/test_app_icon.py` | the window has the icon in all sizes, the PNG files belong to the drawings |
 | No fixed waits | `tests/tools/test_no_fixed_waits.py` | no test sleeps to give something enough time (see "Waiting" below) |
-| The packages | `packaging/smoke_test.py`, `tests/tools/test_packaging.py` | the finished package, without Python and ffmpeg in the PATH: the window opens and answers, the built-in browser shows a login page over https, an unsigned certificate is refused, a sync over https brings a file and a joined lecture; an update and the removal on Windows leave the files of the user and change nothing while Moodle-DL runs; the window gets an update for videos, both programs use it, and with a damaged one they use the included part; a file without a known licence stops the build; a foreign file with a wrong checksum is refused |
+| The packages | `packaging/smoke_test.py`, `tests/tools/test_packaging.py` | the finished package, without Python and ffmpeg in the PATH: the window opens and answers, or the log of the test says where it hangs, the built-in browser shows a login page over https, an unsigned certificate is refused, a sync over https brings a file and a joined lecture; an update and the removal on Windows leave the files of the user and change nothing while Moodle-DL runs; the window gets an update for videos, both programs use it, and with a damaged one they use the included part; a file without a known licence stops the build; a foreign file with a wrong checksum is refused |
 | The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
 | Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash; a finished worker is deleted at once |
 | Paused channels | `tests/core/test_paused_channels.py`, `tests/gui/test_notifications_page.py` | a paused channel keeps its settings and gets nothing, also not from a run on the command line; what the wizard asks; damaged settings |
@@ -85,6 +86,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Unsaved changes | `tests/gui/test_unsaved_changes.py` | leaving a page or a channel, closing, a restart and the log out ask exactly once, each answer does what it says, a failed save closes nothing, and nobody is asked without a change |
 | Stopping a scan in the window | `tests/gui/test_stop_a_scan.py` | the page does not wait for a Moodle that does not answer, a late result changes nothing, a double click stops nothing, coming back starts no scan unless something was saved |
 | Pages that follow a message | `tests/gui/test_page_scroll.py` | a message stays in sight while the layout changes, until the user scrolls, the focus moves or it is closed |
+| Questions on a low screen | `tests/gui/test_confirm.py` | a long text scrolls, also with the keyboard, the buttons stay in sight, the safe answer stays the default; a question that fits does not scroll |
 | A scan that fails | `tests/gui/test_failed_scan.py` | the advice and the main button for each kind of error |
 | Counts and advice | `tests/gui/test_counts_and_advice.py` | moved files count like in the download, the list has the order of the page Courses, the advice after failed files fits their reasons |
 | Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |
@@ -92,18 +94,17 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Chosen courses | `tests/core/test_chosen_courses.py` | a save keeps the choice for courses that Moodle does not list at the moment |
 | Settings of a course on the command line | `tests/cli/test_config_wizard.py` | Enter keeps every saved setting, an error of Moodle costs only the question it belongs to |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
-| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide and the design book work, every state has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
+| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide, the design book and single pages work, a single page brings only its own pictures, every state is in the list and has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
-The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same
+The gate runs the tests in several processes at once, and gates of other worktrees may run at the same
 time. A test therefore shares nothing with others: servers listen on port 0 (the system picks a free port), files
 live in `tmp_path`, no test depends on the order, and time limits have a wide margin. The neighbours of a test
 change with every run, so state that leaks from one test to the next can stay hidden. CI works the same way, with one
-worker per core. Only after a push of `main` one more job runs these tests in one process, to find such leaks. Do the
-same with `uv run pytest -p no:pytest-qt -m "not gui"`.
-The GUI tests always run in one process: `QT_QPA_PLATFORM=offscreen uv run pytest -m gui`. pytest-xdist does not
-notice a worker that crashes after its last test; the plugin `tests/worker_exits.py`, which the gate and CI load,
-turns such a run red.
+worker per core. Only after a push of `main` two more jobs run the tests without GUI and those with GUI in one process each, to find such leaks. Do the
+same with `uv run pytest -p no:pytest-qt -m "not gui"`, and with `QT_QPA_PLATFORM=offscreen uv run pytest -m gui` for those
+with GUI. pytest-xdist does not notice a worker that crashes after its last test, for example in Qt; the plugin
+`tests/worker_exits.py`, which the gate and CI load, turns such a run red. If you start workers yourself, load it too.
 
 `tests/conftest.py` keeps the tests fast in two ways: test servers stop at once, and databases in the test process do
 not wait for the disk. Programs that a test starts, like `moodle-dl` itself, use the database as always. To find slow

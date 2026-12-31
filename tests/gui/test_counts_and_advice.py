@@ -63,8 +63,26 @@ K = DownloadFailureKind
         (
             [K.ELSEWHERE, K.UNENCRYPTED],
             'Another scan does not help. Try to open the files in your browser. If that does not work either, ask your'
-            ' teacher.',
+            ' teacher. Do not log in there on a page without https.',
             False,
+        ),
+        (
+            [K.UNENCRYPTED],
+            'Another scan does not help. Tell the support of your university that the file has no encryption. If you'
+            ' open it in your browser, do not log in on a page without https.',
+            False,
+        ),
+        (
+            [K.UNENCRYPTED, K.UNENCRYPTED],
+            'Another scan does not help. Tell the support of your university that the files have no encryption. If you'
+            ' open them in your browser, do not log in on a page without https.',
+            False,
+        ),
+        ([K.UNENCRYPTED, K.DISK_FULL], 'You have to do something first. The reasons say what is wrong.', True),
+        (
+            [K.UNENCRYPTED, K.TIMEOUT],
+            'Scan again to try them once more. For 1 of them you have to do something first.',
+            True,
         ),
         ([K.FILE_IN_USE], 'The file is open in another program. Close it there, then scan again.', True),
         (

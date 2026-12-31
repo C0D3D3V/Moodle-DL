@@ -189,6 +189,9 @@ and the run ends only if that leads away too.
 
 **The address of a file** may also be on another host that Moodle itself lists. `find_address_for_secrets()` is the only place that decides about
 files that a Moodle with https lists with http: on its own host they are asked for with https, on another host they fail before anything is sent.
+The user can allow such a server by name (`send_token_unencrypted_to`). `read_unencrypted_server()` reads the name by the same strict rules as a listed address, and only exactly this host and port counts,
+only for a file that Moodle lists there and that is asked for with the token. Then `TokenGuard` lets the token stay at this server, and all redirects, cookies and activities are treated as without a permission.
+`save_checked_login()` takes the permissions away in the same write as the new login, unless it is certain that the same account has allowed them.
 For a Moodle with https, `keep_cookies_encrypted()` marks its cookies as `Secure` in each run. `GuardedYoutubeDL` takes the token out of all
 headers and out of everything that it writes down, because yt-dlp names the page of a video to the server of the video and to ffmpeg.
 A user name and a password for the web server in the saved address go only to the web service and into the built-in browser of the login, never
@@ -221,9 +224,9 @@ asked or remembered. The log of such a start lies in the log folder of the user,
 all pages anew for each folder, so nothing of the last one can stay.
 
 **One window for each folder** (`gui/one_window.py`). Each window locks a file with the hash of the course folder as its name, on Linux in the
-runtime folder of the session, elsewhere in the data folder of the user. It listens on a `QLocalServer` with the same name as soon as it can come to the front and handles events. A second
+runtime folder of the session, elsewhere in the data folder of the user. It listens on a `QLocalServer` with the same name half a second after it handles its first events, so usually after its first painting, which can be slow. A second
 double click finds the lock taken, calls the open window to the front and ends. If nobody listens yet, the window still starts, and the second start waits up to a
-minute. An open window that switches its folder waits only 5 seconds, because it does not react meanwhile. A window that can not listen gives its lock back. A window that listens but does not answer within 5 seconds hangs. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
+minute. An open window that switches its folder waits only 5 seconds, because it does not react meanwhile. A window that can not listen gives its lock back. A window that listens but does not answer within 5 seconds is named as one that hangs, also if it is only busy for so long. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
 about work in the folder, so an open window never holds up cron. A start from the terminal always opens its own window.
 
 **A moved folder** (`core/moved_folder.py`). `saved_to` has whole paths, and config.json can have them too. Before each scan of the window and each command, `find_move()` looks

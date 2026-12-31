@@ -98,7 +98,7 @@ def test_window_fits_into_a_small_screen(font, german, open_dialog, request):
 
     dialog = open_dialog()
 
-    shot(dialog, f'start_error_{font}')
+    shot(dialog, 'start-error')
     assert dialog.width() <= 800
     assert dialog.height() <= 600
     assert dialog.accessibleName() == 'Moodle-DL konnte nicht starten'

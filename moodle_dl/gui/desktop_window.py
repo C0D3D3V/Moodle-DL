@@ -35,7 +35,7 @@ class DesktopWindow(MainWindow):
 
     def __init__(self, opts, memory: FolderMemory, place: WindowOfAFolder) -> None:
         """
-        @param opts: Without a path. They count for every folder.
+        @param opts: Without a path. They count for every folder, except for the allowed servers without encryption.
         @param place: Already belongs to the last folder of the memory, or to no folder.
         """
         super().__init__(opts)
@@ -146,6 +146,8 @@ class DesktopWindow(MainWindow):
             path=str(folder),
             command_line_options=dict(self._opts_without_folder.command_line_options),
         )
+        # The next folder can belong to another account.
+        self._opts_without_folder.send_token_unencrypted_to = []
         config = ConfigHelper(opts)
         try:
             Session(opts, config).load_config()

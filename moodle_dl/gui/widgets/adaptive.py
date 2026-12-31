@@ -20,6 +20,7 @@ _LETTERS_OF_A_COLUMN = 24
 _LETTERS_OF_A_WORD = 24
 # Has no width, and Qt may start a new line there.
 _BREAK = '\u200b'
+_MOST_REMEMBERED_SIZES = 64
 
 
 def _set_minimum_height(widget: QWidget, height: int) -> None:
@@ -60,6 +61,7 @@ class TextLabel(QLabel):
         self._text = ''
         self._widest_word = 0
         self._possible_texts: list[str] = []
+        self._sizes: dict[tuple[str, int, str, int], QSize] = {}
         # Names and errors of Moodle must not be read as HTML.
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setWordWrap(True)
@@ -132,8 +134,15 @@ class TextLabel(QLabel):
         self.setAccessibleName(self._text if _BREAK in text else '')
 
     def _size_of(self, text: str, width: int) -> QSize:
-        flags = int(Qt.TextFlag.TextWordWrap) | int(self.alignment())
-        return self.fontMetrics().boundingRect(0, 0, width, 100_000, flags, text).size()
+        # While a style sheet is applied, the font of a label changes back and forth about 20 times.
+        key = (text, width, self.font().toString(), self.logicalDpiY())
+        size = self._sizes.get(key)
+        if size is None:
+            if len(self._sizes) >= _MOST_REMEMBERED_SIZES:
+                self._sizes.clear()
+            flags = int(Qt.TextFlag.TextWordWrap) | int(self.alignment())
+            size = self._sizes[key] = self.fontMetrics().boundingRect(0, 0, width, 100_000, flags, text).size()
+        return size
 
     def _fit_height(self) -> None:
         # Not heightForWidth(): it never returns less than the minimum height, so the label would only grow.

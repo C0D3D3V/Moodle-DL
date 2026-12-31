@@ -1,6 +1,8 @@
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error, describe_traceback
+from moodle_dl.failures import classify_failed_download
 from moodle_dl.notifications.notification_service import NotificationService
+from moodle_dl.run_options import format_flags_for_unencrypted_servers
 from moodle_dl.types import Course
 from moodle_dl.utils import Log
 
@@ -64,5 +66,14 @@ class ConsoleService(NotificationService):
         for task in failed_downloads:
             Log.cyan(task.filename)
             Log.error(f'\t{task.status.get_error_text()}')
+
+        servers = {classify_failed_download(task.status.error).server_to_allow for task in failed_downloads} - {''}
+        if servers:
+            print('')
+            Log.warning(
+                f'To load the files from {" and ".join(sorted(servers))} all the same, use'
+                f' {" ".join(format_flags_for_unencrypted_servers(sorted(servers)))}.'
+                ' Dangerous: others in the same network could then read the key to your account.'
+            )
 
         print('')

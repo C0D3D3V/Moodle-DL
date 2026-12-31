@@ -5,7 +5,7 @@ import dataclasses
 import io
 import types
 import unittest.mock
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from datetime import datetime
 from pathlib import Path
 from sqlite3 import DatabaseError
@@ -14,8 +14,8 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
-from gui_pictures import THEMES, demo_site
-from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
+from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
+from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
@@ -47,15 +47,15 @@ from moodle_dl.gui.updates import Step
 from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.sqlite_transaction import transaction
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.types import MoodleDlOpts, TaskState
 from tests.conftest import make_opts
 from tests.gui.fake_browser import FakeWebLoginView
 
 FONT, FONT_SIZE = 'Noto Sans', 10
 WINDOW_SIZE = 960, 640
-DESIGN_SIZES = {'wide': (1080, 720), 'small': (800, 600)}
 LARGE_FONT_FACTOR = 2
 DAY_OF_THE_LAST_LOOK = datetime(2026, 12, 22)
 NEW_VERSION = '99.0.0'
@@ -84,19 +84,31 @@ def make_pictures(out: Path, home: Path, all_dark: bool, any_font: bool) -> list
     return camera.pictures
 
 
-def make_design_pictures(out: Path, home: Path, language: str, has_large_font: bool, any_font: bool) -> list[Path]:
+def make_pictures_of_pages(
+    out: Path, home: Path, language: str, look: str, any_font: bool, states: Container[str]
+) -> list[Path]:
     """
-    All states in one language, as <name of the state>/<size>-<theme>.png. The large font is only shown in the small
-    window and the light theme, because there texts are cut first.
+    These states in one language, as <name of the state>/<size>-<theme>.png. The theme never changes on the way, because
+    Qt needs one or two seconds for that.
+
+    @param look: A theme or LARGE_FONT, which is only shown in the small window and the light theme, because there texts
+        are cut first.
     """
-    if has_large_font:
-        themes, sizes, name_of_dialogs = {'light': LIGHT}, {'large': DESIGN_SIZES['small']}, 'large'
-    else:
-        themes = dict(zip(THEMES, (LIGHT, DARK, high_contrast_colors(high_contrast_system())), strict=True))
-        sizes, name_of_dialogs = DESIGN_SIZES, 'dialog'
+    has_large_font = look == LARGE_FONT
+    name_of_theme = 'light' if has_large_font else look
+    colors = {'light': LIGHT, 'dark': DARK, 'contrast': high_contrast_colors(high_contrast_system())}[name_of_theme]
     with _demo(home, language, LARGE_FONT_FACTOR if has_large_font else 1, any_font) as (app, workdir, first_use_with):
-        camera = DesignCamera(
-            app, install_theme(app), out, workdir, themes=themes, sizes=sizes, name_of_dialogs=name_of_dialogs
+        theme = install_theme(app)
+        theme.use(colors)
+        camera = PageCamera(
+            app,
+            theme,
+            out,
+            workdir,
+            name_of_theme=name_of_theme,
+            sizes={LARGE_FONT: PAGE_SIZES['small']} if has_large_font else PAGE_SIZES,
+            name_of_dialogs=LARGE_FONT if has_large_font else SIZE_OF_DIALOGS,
+            states=states,
         )
         first_use_with(camera).run()
     return camera.pictures
@@ -146,6 +158,8 @@ def _demo(
             for window in windows:
                 window.close()
             AsyncWorker.wait_for_running(SECONDS_FOR_A_STEP)
+            # Otherwise Qt writes them when the process ends, and makes the removed folder again.
+            gui_settings.QSettings().sync()
 
 
 class _FirstUse:
@@ -524,6 +538,19 @@ class _FirstUse:
             self.camera.take(self.window, 'download-login-expired')
             self.page.login_needed_message.clear()
             self.page._on_notify_done()
+        if self.camera.wants('server-without-encryption'):
+            self._look_at_a_server_without_encryption()
+
+    def _look_at_a_server_without_encryption(self) -> None:
+        server = 'files.uni.example'
+        [task] = [task for task in self.page._task_model._tasks if task.status.state is TaskState.FAILED]
+        refusal = UnencryptedFileError(server, is_led=False, server_to_allow=server)
+        with unittest.mock.patch.object(task.status, 'error', refusal):
+            self.page._on_notify_done()
+            self.camera.take(self.window, 'server-without-encryption')
+            self.camera.take_dialog(self.page.unencrypted_message.allow_btn.click, 'allow-unencrypted-server')
+        self.page.unencrypted_message.clear()
+        self.page._on_notify_done()
 
     def look_at_states_without_files(self) -> None:
         if not self.camera.wants('scan-failed'):
@@ -787,6 +814,14 @@ class _FirstUse:
         page.misc_path_input.setText(self.window.config.get_misc_files_path())
         page.save_btn.click()
         self.camera.take(self.window, 'settings-end', lambda: scroll_bar.setValue(scroll_bar.maximum()))
+        page.unencrypted_servers_input.setPlainText('files.uni.example\nhttps://moodle.uni.example')
+        page.save_btn.click()
+        self.camera.take(
+            self.window,
+            'settings-wrong-server',
+            lambda: scroll_bar.setValue(scroll_bar.maximum()),
+            focused=page.unencrypted_servers_input,
+        )
         scroll_bar.setValue(0)
         self._leave_out_the_invented_folder(self.window)
         self.opts.command_line_options['verbose'] = True

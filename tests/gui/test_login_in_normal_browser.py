@@ -127,7 +127,7 @@ def test_without_a_link_the_window_has_a_text_for_the_support(request, german, q
     assert steps._support_message.text().startswith('Kopiert. Schicke ihn an den Support')
     assert page.window().focusWidget() is support_btn
     qtbot.waitUntil(lambda: is_in_sight(steps._support_message), timeout=WAIT_MS)
-    shot(page, f'normal-browser-no-link-{font}')
+    shot(page, 'normal-browser-no-link')
 
 
 def test_only_the_last_copy_says_that_it_was_copied(page, open_steps):
@@ -377,19 +377,18 @@ def test_german_steps_fit_into_a_small_window(request, german, monkeypatch, fake
 
     monkeypatch.setattr(login_workers, 'find_browser_fault', find_fault)
     fake_moodle.web_login.type_of_login = type_of_login
-    name = f'normal-browser-{type_of_login}-{font}'
     steps = open_steps(LoginWay.LOGIN_PAGE)
-    shot(page, name)
+    shot(page, 'normal-browser')
     problems = cut_off_texts(steps) + pages_that_scroll_sideways(steps)
     steps.findChild(InfoButton).click()
-    shot(page, f'{name}-info')
+    shot(page, 'normal-browser-info')
     problems += cut_off_texts(steps) + pages_that_scroll_sideways(steps)
     steps.findChild(InfoButton).click()
 
     enter(steps, page, qtbot, NO_LINK[0])
 
     qtbot.waitUntil(lambda: is_in_sight(steps.status) and is_in_sight(steps.link_input), timeout=WAIT_MS)
-    shot(page, f'{name}-error')
+    shot(page, 'normal-browser-error')
     assert problems + cut_off_texts(steps) + pages_that_scroll_sideways(steps) == []
 
 
@@ -403,7 +402,7 @@ def test_german_buttons_and_messages_above_the_built_in_browser_fit(request, ger
 
     getattr(open_built_in_browser(page, qtbot), signal).emit()
 
-    shot(page, f'built-in-browser-{signal}-{font}')
+    shot(page, 'built-in-browser')
     assert cut_off_texts(page.built_in_browser) == []
     assert all(
         page.rect().contains(button.rect().translated(button.mapTo(page, button.rect().topLeft())))

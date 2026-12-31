@@ -75,6 +75,9 @@ size of 10485760 bytes.
 | `skip_cert_verify` | `--skip-cert-verify`, `--no-skip-cert-verify` | false |
 | `verbose` | `--verbose`, `--no-verbose` (`--quiet` also wins over the saved value) | false |
 
+`--send-token-unencrypted-to SERVER` is different: it can be given several times and counts for this run in addition to the servers in
+`send_token_unencrypted_to`. If this list is damaged, Moodle-DL reports it and allows none of its servers. In the window, the flag counts only until another account logs in, another folder is opened or Moodle-DL restarts itself.
+
 If a server answers that it is overloaded (HTTP status 503), a download is tried up to three times. While Moodle stays overloaded, each
 further file is asked for only once. If only some files are refused, the run takes about a second longer for each of them. A linked file on your Moodle is asked for once. The next run
 tries again what is missing.
@@ -343,6 +346,7 @@ The following snippet provides the above config file with comments for each opti
     "download_workshops": true,
     "download_books": true,
     "download_calendars": true,
+    "send_token_unencrypted_to": [], # default empty. Servers without encryption that get your token, for example ["files.uni.example"]. Only needed if your Moodle has https, but lists files at another server with http. Otherwise Moodle-DL refuses these files and names the server. Dangerous: others in the same network can read the token, and with it they can see your courses, grades and messages, and act in your name. They could also replace the files. Only exactly these servers are allowed, with their port if it is a special one. Redirects and cookies stay refused. If another account logs in, or nobody knows whose the login before was, for example after a log out, Moodle-DL empties the list. A new login of the same account keeps it.
     "restricted_filenames": false, # can be true or false. Restricts characters in filenames to the ASCII charset. If false, Unicode characters U+29F8 "⧸" (BIG SOLIDUS), U+29F9 "⧹" (BIG REVERSE SOLIDUS), U+2026 "…" (HORIZONTAL ELLIPSIS), U+FF1F "？" (FULLWIDTH QUESTION MARK) and U+FF1A "：" (FULLWIDTH COLON) will be used in place of "/", "\" (or "\\"), "...", "?" and ":" in file paths, and other Unicode within course/module/content titles will not be replaced. 
     "yt_dlp_options": { # further options for the YouTube downloader. 
         "noplaylist": true # can be true or false. If a link points to a YouTube playlist, this option determines whether to download the whole playlist. 

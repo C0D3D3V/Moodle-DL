@@ -625,7 +625,7 @@ def test_a_damaged_time_counts_as_none(open_window, websites):
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows starts no script by its first line')
-def test_the_new_program_gets_the_same_arguments_and_folder(monkeypatch, tmp_path, qtbot):
+def test_the_new_program_gets_the_same_folder_and_arguments_without_permissions(monkeypatch, tmp_path, qtbot):
     result = tmp_path / 'result.json'
     program = tmp_path / 'program with spaces'
     program.write_text(
@@ -639,7 +639,9 @@ def test_the_new_program_gets_the_same_arguments_and_folder(monkeypatch, tmp_pat
     folder.mkdir()
     monkeypatch.chdir(folder)
     monkeypatch.setattr(restart, 'path_of_program', lambda: str(program))
-    monkeypatch.setattr(sys, 'argv', ['moodle-dl', '--gui', '--path', 'my courses'])
+    monkeypatch.setattr(
+        sys, 'argv', ['moodle-dl', '--gui', '--send-token-unencrypted-to', 'files.uni.example', '--path', 'my courses']
+    )
 
     assert restart.start_moodle_dl_again()
 
@@ -814,7 +816,7 @@ def test_all_states_fit_in_a_small_window(open_window, websites, qtbot, request,
         assert not pages_that_scroll_sideways(main_window)
         assert not cut_off_texts(main_window)
         assert not problems_of(main_window)
-        shot(main_window, f'updates-{name}-{font}')
+        shot(main_window, f'updates-{name}')
 
     fail_a_video(main_window)
     check('offer')
@@ -826,7 +828,7 @@ def test_all_states_fit_in_a_small_window(open_window, websites, qtbot, request,
     websites.error = UpdateError(UpdateProblem.DOES_NOT_WORK, 'text', NEW)
     for name, step in (('failed', Step.FAILED), ('installed', Step.INSTALLED)):
         section.update_buttons.get_btn.click()
-        check('running')
+        check(f'running-until-{name}')
         qtbot.waitUntil(lambda step=step: main_window.updates.step is step, timeout=WAIT_MS)
         check(name)
         websites.error = None
