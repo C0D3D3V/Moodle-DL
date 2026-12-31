@@ -64,7 +64,12 @@ class FormerAddresses:
     def __init__(self, today: MoodleURL, former: Iterable[MoodleURL] = ()):
         former = [site for site in former if site.url_for_links != today.url_for_links]
         self._changes = [AddressChange(site, today) for site in former]
-        self._ways_back = [AddressChange(today, site) for site in former]
+        self._ways_back = []
+        for site in former:
+            self._ways_back.append([AddressChange(today, site)])
+            # At one move the texts can get the new address, at the next one they can keep it.
+            if others := [AddressChange(other, site) for other in former if other is not site]:
+                self._ways_back.append([AddressChange(today, site), *others])
 
     def __bool__(self) -> bool:
         return bool(self._changes)
@@ -76,8 +81,11 @@ class FormerAddresses:
 
     def texts_before(self, text: str) -> Iterator[str]:
         "What the text was at each former address, if only its addresses have changed"
-        for change in self._ways_back:
-            yield change.apply_to_text(text)
+        for changes in self._ways_back:
+            text_before = text
+            for change in changes:
+                text_before = change.apply_to_text(text_before)
+            yield text_before
 
 
 def _pattern_of(site: MoodleURL) -> re.Pattern:

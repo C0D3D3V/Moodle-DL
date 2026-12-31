@@ -317,6 +317,19 @@ def test_after_two_moves_a_text_can_still_have_each_former_address(workdir, name
     check_that_nothing_is_new(workdir, third)
 
 
+def test_texts_can_get_the_new_address_at_one_move_and_keep_it_at_the_next(workdir, names):
+    first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
+    sync(*configure(workdir, fill(first)))
+    fill(second)
+    follow(workdir, first, second)
+    check_that_nothing_is_new(workdir, second)
+    fill(third, text=text_with_addresses(third, base=second.base_url))
+
+    follow(workdir, second, third)
+
+    check_that_nothing_is_new(workdir, third)
+
+
 def test_files_that_failed_before_the_move_come_from_the_new_address(workdir, move, names, caplog):
     old, new = move
     add_post(old)

@@ -6,6 +6,7 @@ a login page of your university (single sign on, SSO). You do not need a token f
 - [In the window](#in-the-window) (`moodle-dl --gui`)
 - [On the command line](#on-the-command-line)
 - [A second account](#a-second-account), [a second factor](#a-second-factor), [log in again and log out](#log-in-again-and-log-out)
+- [Your Moodle has a new address](#your-moodle-has-a-new-address)
 - [If it does not work](#if-it-does-not-work)
 
 ## In the window
@@ -133,6 +134,28 @@ A login can expire after some weeks. That is normal, and your files and settings
 **Log out** at the bottom left of the window, or `moodle-dl --logout`, removes the login and the cookies of your Moodle from this computer. The token itself stays
 valid, because the Moodle app on your phone uses the same one. If you log in as somebody else without a logout, Moodle-DL removes the cookies of the login
 before.
+
+## Your Moodle has a new address
+
+Sometimes a university gives its Moodle a new address. If you log in there, Moodle-DL asks **Has your Moodle moved?**, because only you can know it:
+
+- **Yes, it has moved:** it is the same Moodle with the same courses. The next scan goes on with your files, and what you already have does not arrive again.
+- **Another Moodle:** for example the archive of an old semester. Better use a folder of its own for it, otherwise the files of both get mixed.
+- **Do not log in**, if you are not sure. Nothing is changed. Ask the support of your university.
+
+You are not asked if the folder has no files of the old address yet, or if you log in with another account.
+
+**You said yes, and it was wrong?** Log in at the old address again and say yes once more, then everything goes back. If a scan has already brought files of the other Moodle, there is also a copy of the
+list of your files from before: `moodle_state.before_move_` and the date, in the folder of `config.json`. Close Moodle-DL, keep the present `moodle_state.db` under another name, and rename the copy to `moodle_state.db`.
+
+**You said no, and it was wrong?** Or your script has logged in without a question? Run this once, before the next scan, with the old address:
+
+```sh
+moodle-dl --moodle-moved-from https://moodle.old.example
+```
+
+It also works together with a login, for example `moodle-dl --new-token --token YOUR_TOKEN --moodle-moved-from https://moodle.old.example`. If the folder has nothing from this address, Moodle-DL says so, changes nothing and ends
+with the exit code 1.
 
 ## If it does not work
 
