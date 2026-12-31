@@ -196,6 +196,7 @@ def test_a_failed_move_is_explained_and_the_next_scan_tries_again(
         'Your files do not have the new address yet. Nothing was changed, and you stay logged in. '
     )
     assert 'is full. Free up space, then scan again.' in details
+    assert page.empty_state.text() == 'Your files on this computer are not changed [Errno 28] No space left on device'
     shot(window, 'moodle-not-followed')
     assert saved(archive)['moodle_moved_from'] == OLD
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
@@ -220,6 +221,7 @@ def test_after_a_stop_the_next_scan_still_tells_it(window, qtbot, archive, fake_
     log_in(window, qtbot, fake_moodle)
     qtbot.waitUntil(lambda: page.panel.headline.text() == 'Your files are getting the new address...', timeout=WAIT_MS)
     qtbot.waitUntil(lambda: bool(is_seen), timeout=WAIT_MS)
+    assert page.empty_state.text() == 'One moment Then the scan goes on by itself.'
     shot(window, 'moodle-being-followed')
     monkeypatch.setattr(page, '_is_second_click', lambda: False)
     page.stop_scan_btn.click()

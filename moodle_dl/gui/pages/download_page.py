@@ -14,7 +14,7 @@ from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
-from moodle_dl.failures import RunFailureKind, classify_failed_run, describe_failed_run
+from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run, describe_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
@@ -311,6 +311,9 @@ class DownloadPage(QWidget):
 
     def _show_moving_to_new_address(self) -> None:
         self.panel.show_state('loader-circle', 'accent', self.tr('Your files are getting the new address...'), '')
+        self.empty_state.show_reason(
+            'loader-circle', 'accent', self.tr('One moment'), self.tr('Then the scan goes on by itself.')
+        )
         self._report_state()
 
     def _show_waiting_for_the_last_run(self) -> None:
@@ -380,8 +383,12 @@ class DownloadPage(QWidget):
             self.tr('The full scan did not work') if is_full else self.tr('The scan did not work'),
             details,
         )
+        technical_cause = error.__cause__ if isinstance(error, ArchiveNotMovedError) else error
         self.empty_state.show_reason(
-            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), describe_failed_run(error)
+            'circle-alert',
+            'error',
+            self.tr('Your files on this computer are not changed'),
+            describe_failed_run(technical_cause),
         )
         self._show_list(False)
         self.progress_bar.hide()

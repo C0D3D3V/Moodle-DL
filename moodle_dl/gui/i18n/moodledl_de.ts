@@ -770,6 +770,10 @@
         <translation>Deine Dateien bekommen die neue Adresse...</translation>
     </message>
     <message>
+        <source>Then the scan goes on by itself.</source>
+        <translation>Danach geht der Scan von selbst weiter.</translation>
+    </message>
+    <message>
         <source>You stopped the full scan</source>
         <translation>Du hast den vollständigen Scan abgebrochen</translation>
     </message>
