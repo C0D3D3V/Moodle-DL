@@ -236,7 +236,11 @@ def test_a_damaged_note_changes_nothing(damage, site):
 
 
 def test_damaged_activities_in_a_note_are_ignored():
-    damaged = {'addresses': [OLD_SITE], 'last_module_id': 9, 'not_listed': [None, [700], [600, 101, None, 5]]}
+    damaged = {
+        'addresses': [OLD_SITE],
+        'last_module_id': 9,
+        'not_listed': [None, [700], [600, 101, None, 5, None], [600, 101, 'label', 'Hint', 5]],
+    }
 
     addresses = find_former_addresses(
         parse(NEW_SITE), listing(activity(600)), [course([resource(OLD_SITE)])], {NEW_SITE: {'moodles': [damaged]}}
@@ -245,13 +249,71 @@ def test_damaged_activities_in_a_note_are_ignored():
     assert addresses.to_note()['moodles'][0]['last_module_id'] == 501
 
 
+@pytest.mark.parametrize('has_evidence_of_a_third_one', [False, True])
+def test_two_moodles_with_the_same_small_ids_and_usual_names_have_nothing_to_do_with_each_other(
+    has_evidence_of_a_third_one,
+):
+    kinds = [('Announcements', 'forum'), ('Notes', 'resource'), ('Exercise 1', 'assign'), ('Exam', 'quiz')]
+    there = [resource(OLD_SITE, 6, '16/mod_resource/content/1/notes.pdf', time=9)]
+    here = [activity(2 + position, *kind) for position, kind in enumerate(kinds * 3)]
+    listed = listing(*here)
+    if has_evidence_of_a_third_one:
+        there.append(resource(NEWEST_SITE))
+
+    addresses = find_former_addresses(parse(NEW_SITE), listed, [course([*there, *here])], {})
+
+    assert not addresses.is_known(OLD_SITE)
+    assert addresses.is_known(NEWEST_SITE) is has_evidence_of_a_third_one
+
+
+@pytest.mark.parametrize(
+    ('modname', 'course_id', 'context_id'), [('label', 101, 12), ('resource', 102, 12), ('resource', 101, 13)]
+)
+def test_a_new_file_of_the_original_ends_what_is_shared_with_the_copy_and_refutes_nothing(
+    modname, course_id, context_id
+):
+    new_file = resource(OLD_SITE, 600, '12/mod_resource/content/1/b.pdf', name='B')
+    listed = listing() | {102: [section(12, 'Week 1', [])]}
+    module = {'id': 600, 'name': 'B', 'modname': modname, 'contextid': context_id}
+    listed[course_id][0]['modules'].append(module)
+    listed[101][0]['modules'].append({'id': 610, 'name': 'Hint', 'modname': 'label'})
+
+    addresses = find_former_addresses(
+        parse(NEW_SITE), listed, [course([resource(OLD_SITE), new_file, activity(610)])], {}
+    )
+
+    known = [id_ for id_ in (501, 600, 610) if addresses.is_same_activity(OLD_SITE, id_)]
+    assert known == [501]
+
+
+def test_an_activity_of_another_course_ends_what_is_shared_whatever_its_type_is():
+    archive = [course([resource(OLD_SITE), activity(610)]), course([activity(600, 'X', 'other')], 102)]
+
+    addresses = find_former_addresses(parse(NEW_SITE), listing(activity(600), activity(610)), archive, {})
+
+    assert not addresses.is_same_activity(OLD_SITE, 610)
+
+
+def test_a_run_that_finds_no_former_address_still_knows_its_own_texts():
+    archive = [course([activity(600), resource(OLD_SITE)])]
+    first = find_former_addresses(parse(NEW_SITE), {101: []}, archive, {})
+
+    second = find_former_addresses(
+        parse(NEW_SITE), listing(activity(600)), archive, {NEW_SITE: as_stored(first.to_note())}
+    )
+
+    assert first.addresses == []
+    assert not second.is_first_run_here
+    assert [second.is_same_activity(OLD_SITE, id_) for id_ in (501, 600)] == [True, False]
+
+
 def test_the_note_has_only_what_is_not_listed_yet():
     archive = [resource(OLD_SITE), *(activity(id_) for id_ in (400, 600, 700))]
 
     addresses = find_former_addresses(parse(NEW_SITE), listing(activity(600)), [course(archive)], {})
 
     [noted] = addresses.to_note()['moodles']
-    assert (noted['last_module_id'], noted['not_listed']) == (600, [[700, 101, 'label', 'Hint']])
+    assert (noted['last_module_id'], noted['not_listed']) == (600, [[700, 101, 'label', 'Hint', None]])
 
 
 def test_an_archive_that_never_moved_is_not_read_for_it(workdir, fake_moodle, monkeypatch):
@@ -287,28 +349,28 @@ def test_the_name_of_an_address_is_found_once_for_all_files(monkeypatch):
         ([resource(OLD_SITE, path='12/mod_resource/content/1/notes.pdf')], contents(NEW_SITE), False),
         ([resource(OLD_SITE)], contents(NEW_SITE, course_id=102), False),
         ([resource(OLD_SITE)], contents(NEW_SITE, contextid=11), True),
-        # One file is the same, but another activity has the same id and another type, course or context.
-        ([resource(OLD_SITE), resource(OLD_SITE, 502, '12/mod_resource/content/1/b.pdf', name='B')], 'label', False),
+        # One file is the same, but an older activity has the same id and another type, course or context.
+        ([resource(OLD_SITE), resource(OLD_SITE, 400, '12/mod_resource/content/1/b.pdf', name='B')], 'label', False),
         (
-            [resource(OLD_SITE), resource(OLD_SITE, 502, '12/mod_resource/content/1/b.pdf', name='B')],
+            [resource(OLD_SITE), resource(OLD_SITE, 400, '12/mod_resource/content/1/b.pdf', name='B')],
             'other course',
             False,
         ),
         (
-            [resource(OLD_SITE), resource(OLD_SITE, 502, '12/mod_resource/content/1/b.pdf', name='B')],
+            [resource(OLD_SITE), resource(OLD_SITE, 400, '12/mod_resource/content/1/b.pdf', name='B')],
             'other context',
             False,
         ),
-        ([resource(OLD_SITE), resource(OLD_SITE, 502, '12/mod_resource/content/1/b.pdf', name='B')], 'same', True),
+        ([resource(OLD_SITE), resource(OLD_SITE, 400, '12/mod_resource/content/1/b.pdf', name='B')], 'same', True),
     ],
 )
 def test_only_evidence_makes_it_the_same_moodle(entries, listed, is_the_same):
     if isinstance(listed, str):
         second = {
-            'label': {'id': 502, 'name': 'B', 'modname': 'label', 'contextid': 12},
-            'other course': {'id': 502, 'name': 'B', 'modname': 'resource', 'contextid': 12},
-            'other context': {'id': 502, 'name': 'B', 'modname': 'resource', 'contextid': 13},
-            'same': {'id': 502, 'name': 'B', 'modname': 'resource', 'contextid': 12},
+            'label': {'id': 400, 'name': 'B', 'modname': 'label', 'contextid': 12},
+            'other course': {'id': 400, 'name': 'B', 'modname': 'resource', 'contextid': 12},
+            'other context': {'id': 400, 'name': 'B', 'modname': 'resource', 'contextid': 13},
+            'same': {'id': 400, 'name': 'B', 'modname': 'resource', 'contextid': 12},
         }[listed]
         is_in_other_course = listed == 'other course'
         listed = contents(NEW_SITE) | {102: [section(12, 'Week 1', [])]}

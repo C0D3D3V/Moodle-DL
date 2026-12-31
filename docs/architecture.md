@@ -340,13 +340,15 @@ goes on in the normal browser.
 - **The page of an event** (`event_pages.py`) is in the language of the config, never in that of the process. `measure_event_page()` gives the size of its entry, which
   is the same in every language, so another language is no change.
 - **A Moodle that has moved** (`former_addresses.py`) is the same one only with evidence: a file of the archive that it still lists with the same course, activity,
-  path, size and time. One file of an activity whose id now has another type, course or context refutes it for that address. All others ask this one place whether an activity or the
-  target of a link is the same. Moodle counts ids up, so there is one border for each former address: everything up to the last activity with the same id, course, type and name is the same, also what has got
-  another name. The search stops at the first id with another type or course. Nothing newer counts, so new activities of a copied Moodle are not mixed up.
+  path, size and time. All others ask this one place whether an activity or the target of a link is the same. Moodle counts ids up, so there is one border for each former address: everything up to
+  the last activity with the same id, course, type and name is the same, also what has got another name. The search stops at the first id with another type, course or context of its files. Nothing newer counts, so
+  new activities of a copied Moodle are not mixed up. A type that the Moodle does not list now does not stop it, because older versions stored types that are none. Only a file of an activity below the border that can not
+  be the same refutes the whole address: then it is another Moodle.
   `moved_addresses.py` then only writes addresses. In a text, an address that leads to something else here stays an external link.
 - **What is proven about former addresses** stands in a note in `remembered_answers`, because the files can change later and a Moodle can move back or once more. A Moodle also knows what its former
   addresses have noted, but only what is the same in all of them. The note that was used last tells where the last run was. Texts do not tell where they come from, so they are only compared in the first run
   after a change of the address. Activities that Moodle does not list then, because they or their course are hidden, stand in the note with id, course, type and name, and are compared when they appear.
+  A run in an archive with files of another address leaves a note also if it finds no former address, so the next run knows that the texts are its own.
 - **A copy of a Moodle** has all activities of the time before, and their answers count there too. Nothing decides that a Moodle as a whole is a copy: each sign, like another name, can also follow a real move, and
   then all submissions and lessons would log a view again. The log says once that answers came from the old address, and what that means for a copy.
 - **No stored row gets the new address,** except if the file itself changes. Links have their saved address only during the comparison, so nothing is asked for at the old one with a token or cookies.

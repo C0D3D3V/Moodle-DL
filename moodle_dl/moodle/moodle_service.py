@@ -346,15 +346,15 @@ class MoodleService:
             # Most archives. Reading all entries takes a noticeable time.
             return find_former_addresses(moodle_url, {}, [], {})
         found = find_former_addresses(moodle_url, core_contents, database.get_stored_files(), notes)
-        if note := found.to_note():
-            try:
-                # The note that was used last tells where the last run was.
-                if found.has_just_moved or note != notes.get(moodle_url.url_base):
-                    store.save(0, NAME_OF_NOTE, note, 0, True)
-                else:
-                    store.mark_as_used([(0, NAME_OF_NOTE)])
-            except sqlite3.Error as err:
-                logging.warning('The former addresses of the Moodle can not be stored: %s', err)
+        note = found.to_note()
+        try:
+            # The note that was used last tells where the last run was.
+            if found.is_first_run_here or note != notes.get(moodle_url.url_base):
+                store.save(0, NAME_OF_NOTE, note, 0, True)
+            else:
+                store.mark_as_used([(0, NAME_OF_NOTE)])
+        except sqlite3.Error as err:
+            logging.warning('The former addresses of the Moodle can not be stored: %s', err)
         return found
 
     def add_options_to_courses(self, courses: list[Course]):

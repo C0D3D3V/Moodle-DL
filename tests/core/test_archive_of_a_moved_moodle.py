@@ -534,6 +534,70 @@ def test_a_new_quiz_of_a_copy_gets_its_own_introduction(workdir, renamed):
     assert not any('Exam of A' in str(text) for text in texts)
 
 
+def add_activities(site, *modules, course_id=101):
+    if course_id not in site.course_contents:
+        site.add_course(course_id, 'Biology', [section(21, 'Week 1', [])])
+    site.course_contents[course_id][0]['modules'] += modules
+
+
+def add_assignment(site, name, file_name):
+    add_activities(site, {'id': 610, 'name': name, 'modname': 'assign'})
+    assignment = {'id': 610, 'cmid': 610, 'name': name, 'intro': f'Task of {name}'}
+    site.ws['mod_assign_get_assignments']['courses'][0]['assignments'].append(assignment)
+    file = {'filename': file_name, 'filepath': '/', 'filesize': 5, 'timemodified': 1}
+    file['fileurl'] = site.add_file(f'{file_name}/assignsubmission_file/submission_files/1/{file_name}', b'essay')
+    plugins = [{'type': 'file', 'fileareas': [{'area': 'submission_files', 'files': [file]}]}]
+    of_this = {'lastattempt': {'submission': {'plugins': plugins}, 'gradingstatus': 'notgraded'}, 'feedback': {}}
+    of_others = site.ws['mod_assign_get_submission_status']
+    site.ws['mod_assign_get_submission_status'] = lambda data: (
+        of_this if str(data.get('assignid')) == '610' else of_others
+    )
+
+
+@pytest.mark.parametrize('course_of_file', [101, 102], ids=['course of both', 'course only at the original'])
+def test_a_new_file_of_the_original_does_not_part_it_from_its_copy(workdir, names, course_of_file):
+    original, copied, moved = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
+    slides = fill(original).add_file('99/mod_resource/content/1/slides.pdf', b'%PDF-1.4 slides')
+    add_activities(original, resource_module(600, 'Slides', slides, 'slides.pdf', 15, 2), course_id=course_of_file)
+    add_assignment(original, 'Essay of the original', 'original.pdf')
+    for site in (copied, moved):
+        add_activities(fill(site), {'id': 600, 'name': 'Talk', 'modname': 'forum'})
+        add_assignment(site, 'Essay of the copy', 'copy.pdf')
+    sync(*configure(workdir, original))
+
+    first, _ = sync(*configure(workdir, copied))
+    assert not any(modified for *_, modified in describe(first))
+    assert views(copied) == ['mod_assign_get_submission_status']
+
+    second, _ = sync(*configure(workdir, copied))
+    assert (describe(second), len(views(copied))) == ([], 1)
+
+    after_move, _ = sync(*configure(workdir, moved))
+    assert (describe(after_move), views(moved)) == ([], [])
+
+    original.calls.clear()
+    back, _ = sync(*configure(workdir, original))
+    assert ('submission_file', 'original.pdf', False, False) in describe(back)
+    assert views_of_activities(original) == []
+
+
+def test_texts_of_the_copy_do_not_count_as_those_of_the_original_if_the_proof_comes_late(workdir, renamed):
+    original, copied = renamed
+    add_assignment(fill(original), 'Essay', 'original.pdf')
+    add_assignment(fill(copied), 'Essay of the copy', 'copy.pdf')
+    sync(*configure(workdir, original))
+    modules = copied.course_contents[101][0]['modules']
+    notes = modules.pop(0)
+    sync(*configure(workdir, copied))
+    modules.insert(0, notes)
+    sync(*configure(workdir, copied))
+    original.calls.clear()
+
+    changes, _ = sync(*configure(workdir, original))
+
+    assert ('submission_file', 'original.pdf', False, False) in describe(changes)
+
+
 def test_a_change_by_turns_does_not_ask_for_the_quizzes_again(workdir, renamed):
     sites = renamed
     for site in sites:
