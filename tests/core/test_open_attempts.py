@@ -178,6 +178,9 @@ def test_a_course_wins_over_the_choice_for_all(workdir, site, for_all, for_the_c
 
 
 def test_both_lists_are_read_again_right_before_the_call(workdir, site):
+    # The calls for another attempt can come in between.
+    add_quiz(site, attempt(3, 'inprogress'))
+
     sync_and_get_read_attempts(workdir, site, **WANTED)
 
     functions = [call['wsfunction'] for call in site.calls]
@@ -216,20 +219,12 @@ def test_a_course_with_a_quiz_that_can_not_be_opened_is_left_out(workdir, site):
     assert len(site.calls_of(QUIZ_LIST)) == 1
 
 
-@pytest.mark.parametrize('clock', ['monotonic', 'time'])
-def test_after_a_long_wait_the_lists_are_read_again(workdir, site, monkeypatch, clock):
-    "The second clock goes on while the computer sleeps."
-    waits = iter([61, 0])
-    check = open_attempts._WaitingTime.check
-    real_clock = getattr(time, clock)
-
-    def check_after_waiting(waiting_time):
-        seconds = next(waits)
-        with monkeypatch.context() as patch:
-            patch.setattr(open_attempts.time, clock, lambda: real_clock() + seconds)
-            check(waiting_time)
-
-    monkeypatch.setattr(open_attempts._WaitingTime, 'check', check_after_waiting)
+@pytest.mark.parametrize('seconds', [(61, 61), (0, 61), (0, -1)], ids=['busy', 'asleep', 'clock was set back'])
+def test_after_a_long_wait_the_lists_are_read_again(workdir, site, monkeypatch, seconds):
+    "The first clock stands still while the computer sleeps."
+    # Each look reads the clocks when the lists arrived and when the call is sent.
+    readings = iter([(1000, 1000), (1000 + seconds[0], 1000 + seconds[1]), (2000, 2000), (2000, 2000)])
+    monkeypatch.setattr(open_attempts._WaitingTime, '_read_clocks', lambda *_: next(readings))
 
     assert sync_and_get_read_attempts(workdir, site, **WANTED) == ['3']
     # The first list of the run, and two looks
