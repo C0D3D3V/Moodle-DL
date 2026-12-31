@@ -138,7 +138,7 @@ Nothing is submitted, answered or changed. All these options are off until you t
 Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a scan. It downloads nothing yet. **Stop scan** ends it at once. Nothing is lost, and
 **Scan again** starts from the beginning.
 
-<img src="https://github.com/user-attachments/assets/67099162-8572-42fd-bc65-cb312390c41a" width="800" alt="The page Download after a scan. At the top: 8 files to download, 64.4 MB in 5 courses, 1 more file is always skipped, with the buttons Scan again and Start download. Below is a list of files with a check box, the course, the size and the state.">
+<img src="https://github.com/user-attachments/assets/a0661924-5445-4ea9-9fdd-04afd2c48c63" width="800" alt="The page Download after a scan. At the top: 8 files to download, 64.2 MB in 5 courses, 1 of them only moves to another folder, 1 more file is always skipped, with the buttons Scan again and Start download. Below is a list of files with a check box, the course, the size and the state.">
 
 1. Look at the list. The column **State** says why a file is in it:
 
@@ -152,7 +152,7 @@ Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a sca
 2. Press **Start download**. **You do not need to tick anything.** Everything that is not crossed out is downloaded.
    The ticks are only for files that you [want to leave out](#leave-files-out).
 
-<img src="https://github.com/user-attachments/assets/1a51ea8c-bdb5-4692-8bd2-e7e107342fe0" width="800" alt="A running download: 3 of 8 files are done, 35.1 MB of 64.2 MB. Files in the list are Done, Downloading with a progress bar and a button Skip, or Waiting.">
+<img src="https://github.com/user-attachments/assets/02800dd9-0ff6-4c53-b51b-d91a87c88d11" width="800" alt="A running download: 4 of 8 files are done, 36.8 MB of 64.2 MB. Files in the list are Done, Downloading with a progress bar and a button Skip, or Waiting.">
 
 While it runs, you can use the other pages. **Skip** next to a file leaves out only this file, for example a large video. **Cancel all** stops everything after a
 question. Both work at once, with two exceptions: a video can need up to 20 seconds, or longer
@@ -179,7 +179,7 @@ one at any time. If there is nothing new, you read **No new files**. If you read
 
 If files could not be downloaded, a window lists them with the reason. After that they stand at the top of the list.
 
-<img src="https://github.com/user-attachments/assets/6dd2c1d4-53a3-493b-b12d-2d0556512371" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
+<img src="https://github.com/user-attachments/assets/18e7b64f-7536-4981-8bf2-a5921d4904ea" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. Another scan does not help, and the advice is to open the file in the browser or to ask the teacher. The failed file stands at the top of the list, all others are Done.">
 
 The window and the page also say what helps. Often the connection was only lost for a moment: press **Scan again** and start the download once more. Sometimes you have to do something
 first, for example free up space or close a file. If the server refuses a file, open it in the browser. If that does not work either, ask your teacher. Hold the mouse over the word **Failed** to read the reason again.
@@ -209,7 +209,7 @@ it starts. If it does not work, **Scan again** starts a normal scan. More about 
 This surprises many people at first: **in the list of found files, a tick does not mean "download". It selects a file that you want to skip.** That is why the column is
 called **Skip?**. Without any tick you get everything, so on a normal day you tick nothing.
 
-<img src="https://github.com/user-attachments/assets/d1c69a4c-90aa-45a6-8514-41e38a8602d9" width="800" alt="The list of found files. One video is ticked. Above the list it says: 1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded. The buttons Skip this time and Always skip can be pressed now.">
+<img src="https://github.com/user-attachments/assets/d7011c6f-a430-426b-856f-c1e2f4ef7094" width="800" alt="The list of found files. One video is ticked. Above the list it says: 1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded. The buttons Skip this time and Always skip can be pressed now.">
 
 1. Tick the files that you do not want.
 2. Press one of the two buttons above the list. **The tick alone skips nothing:** without one of these buttons, a ticked file is downloaded.
@@ -315,7 +315,7 @@ In the list of found files, Shift+Tab leads from the list to **Skip this time** 
 Moodle-DL follows your system. If your system is dark, the program is dark too. It also takes over the font size of the system. In a small
 window, the page names on the left become icons. Hold the mouse over an icon to read its name.
 
-<img src="https://github.com/user-attachments/assets/57555cec-60bc-4b28-950b-6eef7be9630c" width="800" alt="The page Download with the same list of files as above, in the dark theme: light text on a dark background.">
+<img src="https://github.com/user-attachments/assets/d24ca061-40f3-42cf-890e-6efaf00485ac" width="800" alt="The page Download with the same list of files as above, in the dark theme: light text on a dark background.">
 
 ## What is not there
 
