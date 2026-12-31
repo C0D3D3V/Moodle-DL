@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpi
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import save_places
-from moodle_dl.core.unencrypted_servers import NoServerError
+from moodle_dl.core.unencrypted_servers import LOOKS_LIKE_A_TOKEN, NoServerError
 from moodle_dl.error_text import shorten_addresses
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
@@ -43,7 +43,17 @@ from moodle_dl.run_options import (
 )
 from moodle_dl.utils import PathTools
 
-_BEFORE_THE_LAST_AT = re.compile(r'\A([a-z][a-z0-9+.\-]*://)?.*@', re.IGNORECASE)
+_SCHEME = r'\A([a-z][a-z0-9+.\-]*://)?'
+_BEFORE_THE_LAST_AT = re.compile(rf'{_SCHEME}.*@', re.IGNORECASE)
+
+
+def _without_secrets(line: str) -> str:
+    "For a message, which is also read out loud. Before an @ can stand a password, and a line can be a token."
+    shown = shorten_addresses(_BEFORE_THE_LAST_AT.sub(r'\1', line))
+    if '@' in line:
+        # Only now, because shorten_addresses() takes away what stands before an @.
+        shown = re.sub(_SCHEME, r'\1...@', shown, flags=re.IGNORECASE)
+    return LOOKS_LIKE_A_TOKEN.sub('...', shown)
 
 
 class SettingsPage(QWidget):
@@ -447,9 +457,7 @@ class SettingsPage(QWidget):
             )
         else:
             text = self.tr('"{line}" is not a server. Write it like files.uni.example, one per line.')
-        # The message is also read out loud, and before an @ can stand a password.
-        line = _BEFORE_THE_LAST_AT.sub(r'\1...@', error.given.strip())
-        self.save_bar.message.show_text(text.format(line=shorten_addresses(line)), 'error')
+        self.save_bar.message.show_text(text.format(line=_without_secrets(error.given.strip())), 'error')
 
     def _go_to_line(self, line: str) -> None:
         "A screen reader reads the line with the cursor."

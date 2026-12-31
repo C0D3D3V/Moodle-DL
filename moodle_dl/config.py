@@ -502,6 +502,11 @@ class ConfigHelper:
     def is_list_of_unencrypted_servers_damaged(self) -> bool:
         return self._read_unencrypted_servers()[1]
 
+    def get_servers_of_a_damaged_list(self) -> list[str]:
+        "Not allowed now, but again after allow_servers_without_encryption()"
+        servers, is_damaged = self._read_unencrypted_servers()
+        return servers if is_damaged else []
+
     def _read_unencrypted_servers(self) -> tuple[list[str], bool]:
         "@return: The readable entries, and whether anything else is there"
         saved = self.get_property_or('send_token_unencrypted_to', [])
@@ -778,8 +783,9 @@ class ConfigHelper:
     def set_servers_allowed_without_encryption(self, servers: list[str]):
         "@raise NoServerError: Nothing is saved."
         read_servers = list(dict.fromkeys(map(read_unencrypted_server, servers)))
+        saved_servers, is_damaged = self._read_unencrypted_servers()
         # Without a change, the file keeps what somebody wrote by hand.
-        if read_servers != self.get_servers_allowed_without_encryption():
+        if is_damaged or read_servers != saved_servers:
             self.set_property('send_token_unencrypted_to', read_servers)
 
     def allow_servers_without_encryption(self, servers: list[str]):

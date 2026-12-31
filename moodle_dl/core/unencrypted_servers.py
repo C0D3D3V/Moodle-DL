@@ -3,6 +3,6 @@ Servers without encryption that the user allows by name to get the token. The li
 find_address_for_secrets() decides with it.
 """
 
-from moodle_dl.moodle.login_guard import NoServerError, read_unencrypted_server
+from moodle_dl.moodle.login_guard import LOOKS_LIKE_A_TOKEN, NoServerError, read_unencrypted_server
 
-__all__ = ['NoServerError', 'read_unencrypted_server']
+__all__ = ['LOOKS_LIKE_A_TOKEN', 'NoServerError', 'read_unencrypted_server']

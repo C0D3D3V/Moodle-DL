@@ -30,6 +30,7 @@ from tests.moved_moodle import many_names  # noqa: E402
 pytestmark = pytest.mark.gui
 
 KEY = 'send_token_unencrypted_to'
+TOKEN_OF_A_MOODLE = '0123456789abcdef' * 2
 SERVER = 'files.uni.example'
 
 
@@ -238,6 +239,18 @@ def test_allowing_saves_the_server_and_scans_once(fail_with, answer, workdir, qt
     assert page.unencrypted_message.isHidden()
 
 
+def test_the_question_names_what_a_damaged_list_allows_again(fail_with, answer, workdir, monkeypatch):
+    page = fail_with(refused(), refused())
+    page.config.set_property(KEY, ['good.example', 'a b'])
+    monkeypatch.setattr(page, '_scan', lambda _is_full: None)
+    questions = answer('do_it')
+
+    page.unencrypted_message.allow_btn.click()
+
+    assert 'loads the files from files.uni.example, good.example. Others' in questions[0]
+    assert sorted(saved_servers(workdir)) == [SERVER, 'good.example']
+
+
 @pytest.mark.parametrize('way', ['keep', Qt.Key.Key_Escape, Qt.Key.Key_Return], ids=['button', 'Escape', 'Enter'])
 def test_not_allowing_changes_nothing(fail_with, answer, workdir, monkeypatch, way):
     page = fail_with(refused(), refused())
@@ -405,11 +418,30 @@ def test_a_pasted_address_becomes_a_server(settings, workdir):
             '"...@files.uni.example" is not a server. Write it like files.uni.example, one per line.',
         ),
         (
+            'http://student:ge@heim@files.uni.example/x?key=1',
+            '"http://...@files.uni.example/x?..." is not a server. Write it like files.uni.example, one per line.',
+        ),
+        (
+            'https://student:geheim@b.example',
+            '"https://...@b.example" is not a server. Write it like files.uni.example, one per line.',
+        ),
+        (TOKEN_OF_A_MOODLE, '"..." is not a server. Write it like files.uni.example, one per line.'),
+        (f'{TOKEN_OF_A_MOODLE} x', '"... x" is not a server. Write it like files.uni.example, one per line.'),
+        (
             f'{"a" * 64}.example:8080',
             f'"{"a" * 64}.example:8080" is not a server. Write it like files.uni.example, one per line.',
         ),
     ],
-    ids=['https', 'space', 'password', 'too long'],
+    ids=[
+        'https',
+        'space',
+        'password',
+        'http and password',
+        'https and password',
+        'token',
+        'token and more',
+        'too long',
+    ],
 )
 def test_a_line_that_is_no_server_saves_nothing(settings, workdir, line, text):
     before = (workdir / 'config.json').read_text(encoding='utf-8')
@@ -430,25 +462,32 @@ def test_a_line_that_is_no_server_saves_nothing(settings, workdir, line, text):
 
 
 def test_saving_other_settings_leaves_the_servers_alone(settings, workdir):
-    settings.config.set_property(KEY, ['Files.Uni.Example', 5])
+    settings.config.set_property(KEY, ['Files.Uni.Example'])
     settings.on_show()
     settings.spin_api_calls.setValue(3)
 
     settings.save_btn.click()
 
+    assert saved_servers(workdir) == ['Files.Uni.Example']
+
+
+@pytest.mark.parametrize('servers', [[], [SERVER]], ids=['none', 'one'])
+def test_saving_the_field_replaces_a_damaged_list(settings, workdir, servers):
+    settings.config.set_property(KEY, ['Files.Uni.Example', 5])
+    settings.on_show()
+
     field, message = settings.unencrypted_servers_input, settings.damaged_servers_message
     assert field.toPlainText() == ''
-    assert saved_servers(workdir) == ['Files.Uni.Example', 5]
     assert message.isVisible()
     assert message.text().startswith('The saved list is damaged, so no server is allowed.')
     assert field.accessibleDescription().endswith(message.text())
     page_scroll_around(message).ensureWidgetVisible(message)
     shot(settings.window(), 'settings-damaged-unencrypted-servers')
 
-    field.setPlainText(SERVER)
+    field.setPlainText('\n'.join(servers))
     settings.save_btn.click()
 
-    assert saved_servers(workdir) == [SERVER]
+    assert saved_servers(workdir) == servers
     assert message.isHidden()
     assert field.accessibleDescription().endswith('Empty means none.')
 

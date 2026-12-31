@@ -30,6 +30,8 @@ _PLAIN_SERVER = re.compile(
 _PLAIN_RELATIVE_ADDRESS = re.compile(r'(?! |[/\\]{2})[^:\\/?#]*([/?#]|\Z)')
 _ADDRESS_WITH_SCHEME = re.compile(r'[a-z][a-z0-9+.\-]*://', re.IGNORECASE)
 _CONTROL_CHARACTER = re.compile(r'[\x00-\x1f\x7f]')
+# As Moodle makes it. A single word is a server too, and the window shows the servers.
+LOOKS_LIKE_A_TOKEN = re.compile(r'(?<![a-z0-9])[0-9a-f]{32}(?![a-z0-9])', re.IGNORECASE)
 # An address can be a parameter of an address, and then it is encoded once more.
 _MOST_ENCODINGS = 5
 
@@ -130,7 +132,10 @@ def read_unencrypted_server(text: str) -> str:
         raise NoServerError(text) from None
     if not server.use_http:
         raise NoServerError(text, is_encrypted=True)
-    return host_and_port(server)
+    name = host_and_port(server)
+    if LOOKS_LIKE_A_TOKEN.fullmatch(name):
+        raise NoServerError(text)
+    return name
 
 
 def find_target_of_redirect(address: str, location: str) -> str:

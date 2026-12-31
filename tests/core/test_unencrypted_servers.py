@@ -22,7 +22,7 @@ from moodle_dl.moodle.login_guard import (
 )
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.notifications.console.console_service import ConsoleService
-from moodle_dl.run_options import format_command_line_flags
+from moodle_dl.run_options import format_command_line_flags, leave_out_permissions
 from tests.conftest import load_configured, make_opts
 from tests.core.test_login_guard import CONTENT, HTTP, HTTPS, list_a_file, open_session
 from tests.fake_moodle import SESSION_COOKIE, TOKEN, resource_module, section
@@ -31,6 +31,7 @@ from tests.moved_moodle import many_names, parse
 KEY = 'send_token_unencrypted_to'
 FILES = 'http://files.uni.example:{http_port}'
 SITE = parse('https://moodle.uni.example')
+TOKEN_OF_A_MOODLE = '0123456789abcdef' * 2
 
 
 @pytest.fixture
@@ -64,6 +65,7 @@ def server_of(address: str) -> str:
         ('[::1]:8080', '[::1]:8080'),
         ('[2001:DB8:0:0:0:0:0:1]', '[2001:db8::1]'),
         (f'{"a" * 63}.example:8080', f'{"a" * 63}.example:8080'),
+        (f'{TOKEN_OF_A_MOODLE}.example', f'{TOKEN_OF_A_MOODLE}.example'),
     ],
 )
 def test_the_name_of_a_server_is_read_in_one_form(text, server):
@@ -99,6 +101,8 @@ def test_the_name_of_a_server_is_read_in_one_form(text, server):
         f'{"a" * 64}.example:8080',
         '.'.join(['a' * 60] * 5) + ':8080',
         '\u00fc' * 60 + '.example:8080',
+        TOKEN_OF_A_MOODLE,
+        f'http://{TOKEN_OF_A_MOODLE.upper()}/x',
     ],
 )
 def test_what_is_no_plain_server_is_refused_without_repeating_it(text):
@@ -318,10 +322,13 @@ def test_a_permission_is_added_to_those_before_and_to_nothing_else(fake_moodle, 
 def test_a_permission_keeps_the_readable_entries_of_a_damaged_list(fake_moodle, workdir):
     config, _opts = load_configured(workdir, fake_moodle, **{KEY: ['good.example', 'a b', 5]})
     was_damaged = config.is_list_of_unencrypted_servers_damaged()
+    was_named = config.get_servers_of_a_damaged_list()
 
     config.allow_servers_without_encryption(['files.uni.example'])
 
     assert was_damaged
+    assert was_named == ['good.example']
+    assert config.get_servers_of_a_damaged_list() == []
     assert not config.is_list_of_unencrypted_servers_damaged()
     assert config.get_servers_allowed_without_encryption() == ['good.example', 'files.uni.example']
 
@@ -338,7 +345,7 @@ def test_the_flag_counts_in_addition_to_the_saved_servers(fake_moodle, workdir):
     assert make_opts(workdir).send_token_unencrypted_to == []
 
 
-@pytest.mark.parametrize('value', [f'user@{TOKEN}', TOKEN])
+@pytest.mark.parametrize('value', [f'user@{TOKEN_OF_A_MOODLE}', TOKEN_OF_A_MOODLE])
 @pytest.mark.parametrize('form', ['{} {}', '{}={}'])
 def test_a_wrong_flag_ends_the_start_without_repeating_it(workdir, capsys, form, value):
     with pytest.raises(SystemExit) as error:
@@ -347,7 +354,24 @@ def test_a_wrong_flag_ends_the_start_without_repeating_it(workdir, capsys, form,
     assert error.value.code == 2
     text = capsys.readouterr().err
     assert 'This is not a server. Write it like files.uni.example' in text
-    assert TOKEN not in text
+    assert TOKEN_OF_A_MOODLE not in text
+
+
+@pytest.mark.parametrize(
+    'flags',
+    [
+        ['--send-token-unencrypted-to', 'a.example'],
+        ['--send-token-unencrypted-to=a.example'],
+        ['--send-token-unencrypted-to', 'a.example', '--send-token-unencrypted-to=b.example'],
+        ['--send', 'a.example', '--se=b.example'],
+    ],
+)
+def test_a_new_start_by_the_program_gets_every_argument_but_the_permissions(workdir, flags):
+    others = ['--gui', '--path', str(workdir), '-scv', '--max-parallel-downloads=3', '--verbose']
+    arguments = [*others[:3], *flags, *others[3:]]
+
+    assert make_opts(workdir, *arguments).send_token_unencrypted_to
+    assert leave_out_permissions(arguments) == others
 
 
 def test_several_servers_stand_in_one_line(capsys):

@@ -988,6 +988,7 @@ class DownloadPage(QWidget):
             self._leave_main_button_to_the_restart()
 
     def _ask_to_allow_servers(self, servers: list[str]) -> None:
+        servers = list(dict.fromkeys([*servers, *self.config.get_servers_of_a_damaged_list()]))
         if len(servers) == 1:
             how_long = self.tr(
                 'This also holds for runs in the background, wherever your computer is then, until you remove the'

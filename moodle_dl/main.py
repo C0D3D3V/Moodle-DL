@@ -32,7 +32,6 @@ from moodle_dl.cli import (
 from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoginNeededError
-from moodle_dl.core.login import is_complete_token
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.run_lock import run_lock
@@ -63,6 +62,7 @@ from moodle_dl.packaged_program import (
     tell_setup_that_moodle_dl_runs,
 )
 from moodle_dl.run_options import (
+    FLAG_FOR_UNENCRYPTED_SERVERS,
     RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
 )
@@ -216,13 +216,9 @@ def _positive_int(value: str) -> int:
 
 def _unencrypted_server(value: str) -> str:
     try:
-        server = read_unencrypted_server(value)
-        # A single word is a server too, and the window shows the flags.
-        if is_complete_token(value):
-            raise NoServerError(value)
+        return read_unencrypted_server(value)
     except NoServerError as error:
         raise argparse.ArgumentTypeError(str(error)) from None
-    return server
 
 
 def _add_number(parser: argparse.ArgumentParser, short_flag: str, long_flag: str, dest: str, help_text: str):
@@ -552,7 +548,7 @@ def get_parser():
     )
 
     parser.add_argument(
-        '--send-token-unencrypted-to',
+        FLAG_FOR_UNENCRYPTED_SERVERS,
         dest='send_token_unencrypted_to',
         default=[],
         action='append',
