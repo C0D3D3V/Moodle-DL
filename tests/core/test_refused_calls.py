@@ -156,6 +156,7 @@ def test_a_text_that_was_removed_is_noticed_although_a_function_is_closed(site, 
         site.ws[function] = GENERAL_REFUSALS['closed function']
     site.ws['mod_workshop_get_workshops_by_courses']['workshops'][0]['conclusion'] = ''
     site.ws['mod_quiz_get_quizzes_by_courses']['quizzes'][0]['intro'] = ''
+    site.report_change(701, 'configuration')
 
     sync(*configured)
 

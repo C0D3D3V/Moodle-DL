@@ -86,7 +86,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G4. Missing content kinds
 - **Missing:** glossary, wiki, H5P, SCORM, IMS packages, BigBlueButton recordings, generic LTI tools,
   grades, completion, course blocks, private files, embedded videos, plugin activities
-  (videolecture, pdfannotator gets no files, #239), stealth activities and restriction info,
+  (videolecture, pdfannotator gets no files, #239), stealth activities and restriction info
+  (also a new quiz in a hidden section, until a full sync, if the course has a quiz that you can not open at the moment: not open yet, already closed, or with the Safe Exam Browser),
   certificates (`mod_customcert`) and badges, Panopto, `mod_hvp`, choice and feedback answers, chat logs
   before 5.0, site home. See
   [coverage.md](coverage.md): 30 rows missing, 13 partial (measured 2026-10-23).

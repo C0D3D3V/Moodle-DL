@@ -288,12 +288,13 @@ class UnreadPart:
     "Files of an activity that Moodle did not list, because a call was refused or not made. They can still exist."
 
     module_modname: str
-    module_id: int
+    # None for all activities of this type in the course
+    module_id: int | None
     contains: Callable[[File], bool]
 
     def covers(self, file: File) -> bool:
         return (
-            file.activity_key == ('module', self.module_id)
+            (self.module_id is None or file.activity_key == ('module', self.module_id))
             # The modname of links has a prefix, for example cookie_mod-description-assign
             and file.module_modname.endswith(self.module_modname)
             and self.contains(file)

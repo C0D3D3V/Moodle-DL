@@ -41,5 +41,7 @@ them, and the server of your university has to answer them all.
   normal run fetches the rest.
 - Submissions and lessons are not read again, because Moodle could log a view that your teacher sees. They are still read after a
   change, as in every run.
+- The introductions of all quizzes are read again. If a course has an exam that needs the Safe Exam Browser, teachers then see
+  ["access prevented"](cookies.md#exams-with-the-safe-exam-browser) with your name in the log.
 
 With `--without-downloading-files`, the missing files are only marked as known, and no later run downloads them.

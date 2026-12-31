@@ -3,12 +3,14 @@ import re
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.activity_updates import FIRST_VERSION_WITH_UPDATES
 from moodle_dl.moodle.answer_fields import get_objects, get_text, select_files
 from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
 from moodle_dl.moodle.pluginfile import build_download_url
+from moodle_dl.moodle.quiz_list import QuizList
 from moodle_dl.moodle.request_helper import RequestRejectedError
-from moodle_dl.types import Course, File
+from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, File
 
 # Never read an open attempt: mod_quiz_get_attempt_summary hands it in if Moodle thinks that its time is over.
 _STATES_WITH_REVIEW = ('finished', 'abandoned')
@@ -18,6 +20,10 @@ class QuizMod(MoodleMod):
     MOD_NAME = 'quiz'
     MOD_PLURAL_NAME = 'quizzes'
     MOD_MIN_VERSION = 2016052300  # 3.1
+    READ_AFTER_CHANGE = 'introductions of quizzes'
+
+    def is_switched_on(self) -> bool:
+        return self.version >= FIRST_VERSION_WITH_UPDATES
 
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
@@ -34,43 +40,42 @@ class QuizMod(MoodleMod):
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:
-        quizzes = (
-            await self.client.async_post(
-                'mod_quiz_get_quizzes_by_courses', self.get_data_for_mod_entries_endpoint(courses)
-            )
-        ).get('quizzes', [])
+        on_course_pages = {course.id: _find_visible_quizzes(core_contents.get(course.id, [])) for course in courses}
+        quizzes_of_courses = await QuizList(self.client, self.version, self.remembered_answers).fetch(
+            {course_id: modules.keys() for course_id, modules in on_course_pages.items()},
+            ask_for_all=self.is_full_sync,
+        )
 
         result = {}
-        for quiz in quizzes:
-            course_id = quiz.get('course', 0)
-
-            quiz_files = quiz.get('introfiles', [])
-            self.set_props_of_files(quiz_files, type='quiz_introfile')
-
-            quiz_intro = quiz.get('intro', '')
-            if quiz_intro != '':
-                quiz_files.append(
-                    {
-                        'filename': 'Quiz intro',
-                        'filepath': '/',
-                        'description': quiz_intro,
-                        'type': 'description',
-                    }
+        for course_id, visible_quizzes in on_course_pages.items():
+            for quiz in quizzes_of_courses.get(course_id, []):
+                self.add_module(
+                    result,
+                    course_id,
+                    quiz['coursemodule'],
+                    {'id': quiz['id'], 'name': quiz['name'], 'files': self._get_files_of_introduction(quiz)},
                 )
-
-            self.add_module(
-                result,
-                course_id,
-                quiz.get('coursemodule', 0),
-                {
-                    'id': quiz.get('id', 0),
-                    'name': quiz.get('name', 'unnamed quiz'),
-                    'files': quiz_files,
-                },
-            )
+            for module_id in visible_quizzes.keys() - result.get(course_id, {}).keys():
+                module = visible_quizzes[module_id]
+                quiz = {'id': module.get('instance', 0), 'name': module.get('name', ''), 'files': []}
+                self.add_unread_part(quiz, _is_not_from_attempt)
+                self.add_module(result, course_id, module_id, quiz)
 
         await self.add_quizzes_files(result)
+        for course_id in on_course_pages.keys() - quizzes_of_courses.keys():
+            quizzes_off_course_page = {'files': []}
+            self.add_unread_part(quizzes_off_course_page, _is_off_course_page)
+            result.setdefault(course_id, {})[None] = quizzes_off_course_page
         return result
+
+    def _get_files_of_introduction(self, quiz: dict) -> list[dict]:
+        files = [dict(file) for file in quiz['introfiles']]
+        self.set_props_of_files(files, type='quiz_introfile')
+        if quiz['intro'] != '':
+            files.append(
+                {'filename': 'Quiz intro', 'filepath': '/', 'description': quiz['intro'], 'type': 'description'}
+            )
+        return files
 
     async def add_quizzes_files(self, quizzes: dict[int, dict[int, dict]]):
         """
@@ -157,6 +162,16 @@ class QuizMod(MoodleMod):
         return result
 
 
+def _find_visible_quizzes(sections: list[dict]) -> dict[int, dict]:
+    "@return: By course module id. The list of quizzes lacks those that the course page shows as not available."
+    return {
+        module.get('id', 0): module
+        for section in sections
+        for module in section.get('modules', [])
+        if module.get('modname') == QuizMod.MOD_NAME and module.get('uservisible') is not False
+    }
+
+
 def _select_question(question: dict) -> dict:
     return {
         'html': get_text(question, 'html') or '',
@@ -178,6 +193,14 @@ def _get_folder(attempt_id: int) -> str:
 
 def _is_from_attempt(file: File) -> bool:
     return file.content_type in ('html', 'quiz_file')
+
+
+def _is_off_course_page(file: File) -> bool:
+    return file.section_id == SECTION_ID_OFF_COURSE_PAGE
+
+
+def _is_not_from_attempt(file: File) -> bool:
+    return not _is_from_attempt(file)
 
 
 def _can_be_from_attempt(attempt_id: int, file: File) -> bool:

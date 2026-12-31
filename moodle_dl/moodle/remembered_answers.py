@@ -203,7 +203,7 @@ class RememberedAnswers:
                 module_id,
                 request,
                 selection,
-                _includes_changes_until(server_time),
+                includes_changes_until(server_time),
                 can_change_unreported(selection),
             )
         except sqlite3.Error as err:
@@ -239,9 +239,8 @@ class RememberedAnswers:
                 ', '.join(sorted(self._activities_with_refused_calls)),
             )
         try:
-            if await self._run_in_store(self.store.exists):
-                await self._run_in_store(self.store.mark_as_used, self._used_answers)
-                await self._run_in_store(self.store.delete_unused_for, DAYS_TO_KEEP_UNUSED_ANSWERS)
+            await self._run_in_store(self.store.mark_as_used, self._used_answers)
+            await self._run_in_store(self.store.delete_unused_for, DAYS_TO_KEEP_UNUSED_ANSWERS)
         except sqlite3.Error as err:
             logging.warning('Old answers of Moodle could not be removed from the database: %s', err)
 
@@ -258,7 +257,7 @@ def _is_selection(answer: dict | None, select: Callable[[dict], dict]) -> bool:
         return False
 
 
-def _includes_changes_until(server_time: int | None) -> int:
+def includes_changes_until(server_time: int | None) -> int:
     # Moodle can work on an answer until the call times out. A change during that time may be missing in it.
     if server_time is not None:
         return server_time - CALL_TIMEOUT_SECONDS
