@@ -3,6 +3,7 @@
 import hashlib
 import importlib.metadata
 import lzma
+import os
 import re
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from moodle_dl import packaged_program
+from tests.waiting import wait_until
 
 PACKAGING = Path(__file__).resolve().parents[2] / 'packaging'
 
@@ -158,3 +160,64 @@ def test_the_system_finds_the_icon_of_the_window():
 
     assert (PACKAGING / 'linux' / f'{app_icon.DESKTOP_FILE_NAME}.desktop').exists()
     assert f'AppUserModelID: "{app_icon._WINDOWS_APP_ID}"' in (PACKAGING / 'windows' / 'setup.iss').read_text()
+
+
+# Its window program hangs before it gets to its own code.
+_MODULES_THAT_HANG = {
+    '__init__.py': '',
+    'lost_output.py': "def replace_missing_output():\n    print('the last words', flush=True)\n",
+    'part_for_videos.py': 'import time\n\ndef use_part_for_videos():\n    time.sleep(600)\n',
+}
+
+
+@pytest.fixture
+def window_that_hangs(tmp_path) -> tuple[list[str], dict[str, str]]:
+    "Command and environment"
+    package = tmp_path / 'modules' / 'moodle_dl'
+    package.mkdir(parents=True)
+    for name, code in _MODULES_THAT_HANG.items():
+        (package / name).write_text(code, encoding='utf-8')
+    return [sys.executable, str(PACKAGING / 'start_window.py')], os.environ | {'PYTHONPATH': str(package.parent)}
+
+
+def test_a_window_that_hangs_says_where(window_that_hangs, tmp_path):
+    import double_clicks
+
+    double_click = double_clicks._start('first start', *window_that_hangs, tmp_path)
+    try:
+        wait_until(lambda: 'use_part_for_videos' in double_clicks._read(double_click.stacks))
+        description = double_click.describe()
+    finally:
+        double_clicks.stop(double_click.program)
+
+    assert 'The first start (process' in description
+    assert 'still runs' in description
+    assert 'the last words' in description
+    assert '2 s to ' in description
+    assert 'in use_part_for_videos' in description
+
+
+def test_a_trial_without_an_answer_describes_both_starts(window_that_hangs, monkeypatch, capsys):
+    import double_clicks
+
+    monkeypatch.setattr(double_clicks, 'LIMIT_SECONDS', 0)
+    monkeypatch.setattr(double_clicks, '_native_stacks', lambda _process: 'waits for the system')
+
+    with pytest.raises(SystemExit, match=r'It took too long: .*\[None, None\]'):
+        with double_clicks.open_window(*window_that_hangs):
+            pytest.fail('No window has answered')
+
+    description = capsys.readouterr().out
+    assert 'The first start (process' in description
+    assert 'The second start (process' in description
+
+
+def test_equal_stacks_are_shown_once():
+    from double_clicks import summarize_stacks
+
+    waiting, working = 'Thread 1:\n  File "a.py", line 1 in wait\n', 'Thread 1:\n  File "a.py", line 2 in work\n'
+    interval = 'Timeout (0:00:02)!\n'
+
+    summary = summarize_stacks(interval + waiting + interval + waiting + interval + working)
+
+    assert summary == f'2 s to 4 s after its start:\n{waiting}6 s to 6 s after its start:\n{working}'.strip()
