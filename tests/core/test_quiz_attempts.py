@@ -12,7 +12,7 @@ from tests.fake_quiz import REVIEW, SUMMARY, add_quiz, answered_question, attemp
 
 OLD_LIST = 'mod_quiz_get_user_attempts'
 NEW_LIST = 'mod_quiz_get_user_quiz_attempts'
-OPEN_STATES = ['inprogress', 'overdue', 'submitted', 'notstarted', 'someday']
+OPEN_STATES = ['inprogress', 'overdue', 'submitted', 'notstarted', 'someday', None]
 
 
 @pytest.fixture
@@ -129,9 +129,7 @@ def test_the_folder_has_the_number_that_the_student_sees(workdir, site, configur
     assert 'attempt 2/question 1_a/solution.pdf' in saved_files(workdir)
 
 
-@pytest.mark.parametrize(
-    'areas', [None, [], [{'area': 'attachments'}], [{'area': 'attachments', 'files': None}]], ids=str
-)
+@pytest.mark.parametrize('areas', [[], [{'area': 'attachments'}]], ids=str)
 def test_a_question_without_files_costs_nothing(workdir, site, configured, areas):
     site.ws[REVIEW] = {'questions': [{'slot': 1, 'html': None, 'responsefileareas': areas}]}
 
@@ -139,6 +137,59 @@ def test_a_question_without_files_costs_nothing(workdir, site, configured, areas
 
     assert failed == []
     assert 'Quiz (attempt 2 finished).html' in saved_files(workdir)
+
+
+@pytest.mark.parametrize(
+    'question',
+    [
+        None,
+        {'html': 5},
+        {'responsefileareas': None},
+        {'responsefileareas': ['attachments']},
+        {'responsefileareas': [{'files': None}]},
+        {'responsefileareas': [{'files': ['solution.pdf']}]},
+        {'responsefileareas': [{'files': [{'filename': 'solution.pdf', 'fileurl': 5}]}]},
+    ],
+    ids=str,
+)
+def test_a_damaged_question_costs_only_its_attempt(workdir, site, configured, question):
+    sync(*configured)
+    files = saved_files(workdir)
+    good_answer = site.ws[REVIEW]
+    add_quiz(site, attempt(2, 'finished'), attempt(3, 'abandoned'), attempt(4, 'finished'))
+    site.ws[REVIEW] = lambda form: (
+        {'questions': [question]} if form['attemptid'] == '2' else good_answer({'attemptid': '3'})
+    )
+
+    sync(*configured)
+
+    assert set(files) < set(saved_files(workdir))
+    assert 'Quiz (attempt 4 finished).html' in saved_files(workdir)
+    assert deleted_names(workdir) == set()
+
+
+@pytest.mark.parametrize('missing', ['filename', 'fileurl'])
+def test_a_file_without_name_or_address_costs_no_other_file(workdir, site, configured, missing):
+    question = answered_question(site, 2, 'broken.pdf', 'solution.pdf')
+    question['responsefileareas'][0]['files'][0][missing] = None
+    site.ws[REVIEW] = {'questions': [question]}
+    add_quiz(site, attempt(2, 'finished'))
+
+    sync(*configured)
+
+    assert {'Quiz (attempt 2 finished).html', 'attempt 2/question 1/solution.pdf'} <= set(saved_files(workdir))
+
+
+@pytest.mark.parametrize('attempts', [None, ['5'], [None]], ids=str)
+def test_a_damaged_list_of_attempts_deletes_nothing(workdir, site, configured, attempts):
+    sync(*configured)
+    files = saved_files(workdir)
+    site.ws[OLD_LIST] = {'attempts': attempts}
+
+    sync(*configured)
+
+    assert saved_files(workdir) == files
+    assert deleted_names(workdir) == set()
 
 
 @pytest.mark.parametrize(

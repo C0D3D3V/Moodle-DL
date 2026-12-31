@@ -3,6 +3,7 @@ import re
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_objects, get_text, select_files
 from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
 from moodle_dl.moodle.pluginfile import build_download_url
@@ -90,8 +91,14 @@ class QuizMod(MoodleMod):
         function = 'mod_quiz_get_user_quiz_attempts'
         if not self.client.offers(function):
             function = 'mod_quiz_get_user_attempts'
-        attempts = (await self.client.async_post(function, data)).get('attempts', [])
         quiz_name = quiz.get('name', '')
+        answer = await self.client.async_post(function, data)
+        try:
+            attempts = get_objects(answer, 'attempts')
+        except MalformedAnswerError as err:
+            logging.warning('The attempts of the quiz %r can not be read: %s', quiz_name, err)
+            self.add_unread_part(quiz, _is_from_attempt)
+            return
         for attempt in attempts:
             attempt['_quiz_name'] = quiz_name
 
@@ -110,7 +117,7 @@ class QuizMod(MoodleMod):
         quiz_name = attempt.get('_quiz_name', '')
 
         attempt_filename = self.naming.to_valid_name(
-            quiz_name + ' (attempt ' + str(attempt_id) + ' ' + attempt_state + ')', is_file=False
+            f'{quiz_name} (attempt {attempt_id} {attempt_state})', is_file=False
         )
 
         if attempt_state not in _STATES_WITH_REVIEW:
@@ -120,7 +127,7 @@ class QuizMod(MoodleMod):
 
         try:
             answer = await self.client.async_post('mod_quiz_get_attempt_review', {'attemptid': attempt_id})
-            questions = answer.get('questions', [])
+            questions = [_select_question(question) for question in get_objects(answer, 'questions')]
         except RequestRejectedError as err:
             self.add_refused_part(quiz, err, partial(_can_be_from_attempt, attempt_id))
             return result
@@ -128,17 +135,15 @@ class QuizMod(MoodleMod):
         # build quiz HTML
         quiz_html = moodle_html_header
         for question in questions:
-            quiz_html += (question.get('html') or '').split('<script>')[0] + '\n'
+            quiz_html += question['html'].split('<script>')[0] + '\n'
 
-            answer_files = _get_files_of_answer(question)
+            answer_files = question['files']
             for file in answer_files:
                 # Moodle gives the address for a browser, which refuses the token.
                 address = file.get('fileurl', '')
                 file['fileurl'] = build_download_url(self.client.moodle_url, address) or address
             self.set_props_of_files(answer_files, type='quiz_file')
-            self.set_base_file_path_of_files(
-                answer_files, f'{_get_folder(attempt_id)}question {_get_shown_number(question)}/'
-            )
+            self.set_base_file_path_of_files(answer_files, f'{_get_folder(attempt_id)}question {question["number"]}/')
             result.extend(answer_files)
 
         quiz_html += moodle_html_footer
@@ -156,8 +161,12 @@ class QuizMod(MoodleMod):
         return result
 
 
-def _get_files_of_answer(question: dict) -> list[dict]:
-    return [file for area in question.get('responsefileareas') or [] for file in area.get('files') or []]
+def _select_question(question: dict) -> dict:
+    return {
+        'html': get_text(question, 'html') or '',
+        'number': _get_shown_number(question),
+        'files': [file for area in get_objects(question, 'responsefileareas') for file in select_files(area, 'files')],
+    }
 
 
 def _get_shown_number(question: dict) -> str:
