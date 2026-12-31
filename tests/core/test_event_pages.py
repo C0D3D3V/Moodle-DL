@@ -3,6 +3,7 @@
 import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -131,6 +132,17 @@ def test_offset_of_every_time_zone_is_readable(offset, text):
     page = EventPageBuilder('en').build('Exam', start, start, None, None)
 
     assert texts_of(page) == [f'Start: Wednesday, 14 October 2026, 14:15 ({text})']
+
+
+def test_end_in_the_hour_that_the_clock_repeats_is_not_lost():
+    start, end = (datetime.fromtimestamp(time, ZoneInfo('Europe/Berlin')) for time in (1792888200, 1792891800))
+
+    page = EventPageBuilder('en').build('Exam', start, end, None, None)
+
+    assert texts_of(page) == [
+        'Start: Sunday, 25 October 2026, 02:30 (Europe/Berlin, UTC+2)',
+        'End: Sunday, 25 October 2026, 02:30 (Europe/Berlin, UTC+1)',
+    ]
 
 
 def test_size_of_an_event_is_the_one_that_archives_have():

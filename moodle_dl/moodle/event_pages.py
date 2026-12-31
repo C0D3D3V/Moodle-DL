@@ -45,7 +45,7 @@ class EventPageBuilder:
         return _join_page(self._gettext('Calendar event'), name, times, description, activity)
 
     def _format_time(self, time: datetime) -> str:
-        return f'{self._format_date(time)}, {time:%H:%M} ({_describe_offset(time)})'
+        return f'{self._format_date(time)}, {time:%H:%M} ({_describe_zone(time)})'
 
     def _format_date(self, time: datetime) -> str:
         return self._gettext('{weekday}, {day} {month} {year}').format(
@@ -92,8 +92,14 @@ def _is_whole_day(start: datetime, end: datetime) -> bool:
     return is_midnight and end.date() - start.date() == timedelta(days=1)
 
 
+def _describe_zone(time: datetime) -> str:
+    "For example Europe/Berlin, UTC+2. An hour that the change of the clock repeats needs the offset."
+    offset = _describe_offset(time)
+    name = getattr(time.tzinfo, 'key', None)
+    return offset if name in (None, offset) else f'{name}, {offset}'
+
+
 def _describe_offset(time: datetime) -> str:
-    "For example UTC+2. An hour that the change of the clock repeats needs it."
     minutes = round(time.utcoffset().total_seconds() / 60)
     if minutes == 0:
         return 'UTC'

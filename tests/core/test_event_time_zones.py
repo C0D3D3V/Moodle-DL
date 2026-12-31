@@ -1,4 +1,4 @@
-"""An archive of events stays as it is in another time zone or language."""
+"""Events have the time of the Moodle, and an archive of them stays as it is in another time zone or language."""
 
 import asyncio
 import re
@@ -56,6 +56,15 @@ def events(fake_moodle):
         'events': [event for event in events if event['timestart'] >= int(form['options[timestart]'])]
     }
     return events
+
+
+@pytest.fixture
+def tell_time_zone(fake_moodle):
+    def tell(timezone, forcetimezone='99'):
+        settings = [{'name': 'timezone', 'value': timezone}, {'name': 'forcetimezone', 'value': forcetimezone}]
+        fake_moodle.ws['tool_mobile_get_config'] = {'settings': settings, 'warnings': []}
+
+    return tell
 
 
 @pytest.fixture
@@ -474,3 +483,146 @@ def test_edited_event_replaces_the_note_of_an_older_version(workdir, events, con
 
 def _fetch(configured):
     return asyncio.run(MoodleService(*configured).fetch_state(StateRecorder(*configured)))
+
+
+@pytest.mark.parametrize('zone_of_computer', ['Europe/Berlin', 'UTC', 'America/New_York'])
+@pytest.mark.parametrize('settings', [('Europe/Berlin', '99'), ('Asia/Kolkata', 'Europe/Berlin')])
+def test_event_has_the_time_of_the_moodle_on_every_computer(
+    workdir, events, configured, tell_time_zone, use_time_zone, zone_of_computer, settings
+):
+    events.append(event(1, start=SUMMER, duration=HOUR))
+    tell_time_zone(*settings)
+    use_time_zone(zone_of_computer)
+
+    sync(*configured)
+
+    (page,) = workdir.rglob('*.html')
+    assert page.name == '2024.06.19 11_00 Exam.html'
+    text = page.read_text('utf-8')
+    assert 'Start: Wednesday, 19 June 2024, 11:00 (Europe/Berlin, UTC+2)' in text
+    assert 'End: Wednesday, 19 June 2024, 12:00 (Europe/Berlin, UTC+2)' in text
+
+
+@pytest.mark.parametrize(
+    'answer',
+    [
+        *(
+            {'settings': [{'name': 'timezone', 'value': value}, {'name': 'forcetimezone', 'value': '99'}]}
+            for value in (
+                '99',
+                99,
+                '5.5',
+                '',
+                None,
+                [1],
+                'Nowhere/City',
+                'Europe',
+                '../../etc/passwd',
+                'a\0b',
+                'x' * 999,
+            )
+        ),
+        {'settings': [{'name': 'timezone', 'value': 'Asia/Kolkata'}, {'name': 'forcetimezone', 'value': '5.5'}]},
+        {'settings': [None, {}, {'name': ['timezone'], 'value': 'Asia/Kolkata'}]},
+        {'settings': 'none'},
+        {},
+        [],
+        None,
+        {'exception': 'dml_missing_record_exception', 'errorcode': 'invalidrecord', 'message': 'Unknown function'},
+    ],
+)
+def test_time_of_the_computer_counts_if_moodle_tells_no_usable_time_zone(
+    workdir, events, configured, fake_moodle, answer
+):
+    events.append(event(1))
+    fake_moodle.ws['tool_mobile_get_config'] = lambda form: answer
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    (page,) = workdir.rglob('*.html')
+    assert page.name == datetime.fromtimestamp(WINTER).strftime('%Y.%m.%d %H_%M Exam.html')
+
+
+def test_failed_call_does_not_change_the_time_zone(workdir, events, configured, fake_moodle, tell_time_zone):
+    events.append(event(1))
+    tell_time_zone('Asia/Kolkata')
+    sync(*configured)
+    del fake_moodle.ws['tool_mobile_get_config']
+    events.append(event(2, 'Second', changed=6))
+
+    sync(*configured)
+
+    assert sorted(path.name for path in workdir.rglob('*.html')) == [
+        '2024.01.01 14_30 Exam.html',
+        '2024.01.01 14_30 Second.html',
+    ]
+
+
+def test_new_time_zone_of_the_moodle_counts_for_new_events(workdir, events, configured, tell_time_zone):
+    events.append(event(1))
+    tell_time_zone('Asia/Kolkata')
+    sync(*configured)
+    tell_time_zone('Europe/Berlin')
+    events.append(event(2, 'Second', changed=6))
+
+    changes, _ = sync(*configured)
+
+    assert [file.content_filename for file in changed_files(changes)] == ['2024.01.01 10_00 Second']
+    assert len(list(workdir.rglob('*.html'))) == 2
+
+
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_older_archive_gets_nothing_again_if_computer_and_moodle_have_the_same_time_zone(
+    events, configured, tell_time_zone, use_time_zone, run
+):
+    events += [event(1), event(2, start=SUMMER, changed=6), event(3, start=SUMMER, changed=7, duration=HOUR)]
+    use_time_zone('Europe/Berlin')
+    make_older_archive(configured)
+    tell_time_zone('Europe/Berlin')
+
+    changes = [run(*configured)[0] for _ in range(2)]
+
+    assert changes == [[], []]
+
+
+@pytest.mark.parametrize('is_older_archive', [True, False])
+def test_archive_from_a_computer_in_another_time_zone_than_the_moodle(
+    workdir, events, configured, tell_time_zone, use_time_zone, is_older_archive
+):
+    events += [event(1), event(2, start=SUMMER, changed=6)]
+    use_time_zone('UTC')
+    if is_older_archive:
+        make_older_archive(configured)
+    else:
+        sync(*configured)
+    tell_time_zone('Europe/Berlin')
+
+    changes = [full_sync(*configured)[0] for _ in range(2)]
+
+    # Only events without an address arrive once more.
+    assert [len(changed_files(change)) for change in changes] == [2 if is_older_archive else 0, 0]
+
+
+def test_event_that_a_teacher_moves_has_the_new_time_of_the_moodle(workdir, events, configured, tell_time_zone):
+    events.append(event(1))
+    tell_time_zone('Asia/Kolkata')
+    sync(*configured)
+    events[0].update(timestart=WINTER + 2 * HOUR, timemodified=6)
+
+    sync(*configured)
+    again, _ = full_sync(*configured)
+
+    assert again == []
+    pages = [path.read_text('utf-8') for path in workdir.rglob('*16_30 Exam.html')]
+    assert ['Monday, 1 January 2024, 16:30 (Asia/Kolkata, UTC+5:30)' in page for page in pages] == [True]
+
+
+def test_moodle_before_3_2_is_not_asked_for_its_time_zone(events, configured, fake_moodle, tell_time_zone):
+    events.append(event(1))
+    tell_time_zone('Asia/Kolkata')
+    fake_moodle.site_version = '2016052300'
+
+    sync(*configured)
+
+    assert fake_moodle.calls_of('tool_mobile_get_config') == []

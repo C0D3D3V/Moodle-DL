@@ -76,7 +76,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 
 | Id | Content | Status | How / evidence | Ticket |
 |---|---|---|---|---|
-| COV-40 | Calendar events and deadlines | done | `core_calendar_get_calendar_events`, optional; `--full-sync` fetches events that were added for an earlier date | |
+| COV-40 | Calendar events and deadlines | done | `core_calendar_get_calendar_events`, optional; the times are those of the Moodle (`tool_mobile_get_config`); `--full-sync` fetches events that were added for an earlier date | |
 | COV-41 | Grades (course grade report, overview) | missing | | T-017, #221 |
 | COV-42 | Activity completion state | missing | | T-017 |
 | COV-43 | Course blocks (HTML, Panopto, ...) | missing | | T-017, #235 |
