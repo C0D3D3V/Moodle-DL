@@ -350,7 +350,7 @@ class _PageScrollsInstead(QObject):
 def let_the_page_scroll_over(fields: Iterable[QWidget]) -> None:
     """
     Every field with a number or a choice needs this: the page scrolls with the wheel and with Page Up and Page Down,
-    and only the arrow keys, the mouse and typing change the value.
+    and these keys never change the value. The arrow keys, Home and End in a choice, the mouse and typing still do.
     """
     for number_or_choice in fields:
         # By default the wheel gives such a field the focus, and then it changes the value.
