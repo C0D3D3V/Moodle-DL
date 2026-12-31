@@ -334,6 +334,33 @@ def test_after_the_permission_the_files_arrive(qtbot, workdir, monkeypatch, answ
         assert page.unencrypted_message.isHidden()
 
 
+@pytest.mark.parametrize('number_of_servers', [1, 5])
+def test_the_question_has_its_buttons_on_a_low_screen(
+    german, large_font, fail_with, answer, monkeypatch, qtbot, number_of_servers
+):
+    page = fail_with(refused(), refused())
+    monkeypatch.setattr(confirm_module, '_usable_height', lambda _: 600)
+    questions = answer('keep')
+    looks = []
+
+    def look(dialog):
+        end = dialog.scroll.verticalScrollBar()
+        keep = dialog.findChild(QPushButton, 'keep')
+        in_sight = all(
+            button.visibleRegion().boundingRect() == button.rect() for button in dialog.findChildren(QPushButton)
+        )
+        qtbot.keyClick(keep, Qt.Key.Key_End)
+        looks.append((dialog.height() <= 600, in_sight, keep.isDefault(), end.value() == end.maximum()))
+        dialog.done(0)
+
+    monkeypatch.setattr(confirm_module._MessageDialog, 'reject', look)
+    page.unencrypted_message.offer([f'files-{n}.uni.example' for n in range(number_of_servers)], 'https://m.example')
+    page.unencrypted_message.allow_btn.click()
+
+    assert looks == [(True, True, True, True)]
+    assert questions[0].endswith('Andere Server bleiben gesperrt.')
+
+
 # --- The page Settings ---
 
 

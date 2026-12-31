@@ -86,6 +86,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Unsaved changes | `tests/gui/test_unsaved_changes.py` | leaving a page or a channel, closing, a restart and the log out ask exactly once, each answer does what it says, a failed save closes nothing, and nobody is asked without a change |
 | Stopping a scan in the window | `tests/gui/test_stop_a_scan.py` | the page does not wait for a Moodle that does not answer, a late result changes nothing, a double click stops nothing, coming back starts no scan unless something was saved |
 | Pages that follow a message | `tests/gui/test_page_scroll.py` | a message stays in sight while the layout changes, until the user scrolls, the focus moves or it is closed |
+| Questions on a low screen | `tests/gui/test_confirm.py` | a long text scrolls, also with the keyboard, the buttons stay in sight, the safe answer stays the default; a question that fits does not scroll |
 | A scan that fails | `tests/gui/test_failed_scan.py` | the advice and the main button for each kind of error |
 | Counts and advice | `tests/gui/test_counts_and_advice.py` | moved files count like in the download, the list has the order of the page Courses, the advice after failed files fits their reasons |
 | Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |

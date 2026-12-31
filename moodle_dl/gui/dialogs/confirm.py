@@ -1,17 +1,45 @@
-from PySide6.QtCore import Qt, SignalInstance
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, Qt, SignalInstance
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtWidgets import (
+    QAbstractSlider,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QStyle,
+    QVBoxLayout,
+    QWidget,
+)
 
 from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.icon_loader import set_label_icon
+from moodle_dl.gui.later import call_later
 from moodle_dl.gui.theme import ICON_OF_A_STATE, SPACE_LARGE, SPACE_MEDIUM, icon_size
 from moodle_dl.gui.widgets.adaptive import FlowRow
 from moodle_dl.gui.widgets.forms import button, text_label
+from moodle_dl.gui.widgets.page_scroll import PageScroll
 
 _WIDEST_QUESTION = 760
+_KEYS_THAT_SCROLL = {
+    Qt.Key.Key_PageUp: QAbstractSlider.SliderAction.SliderPageStepSub,
+    Qt.Key.Key_PageDown: QAbstractSlider.SliderAction.SliderPageStepAdd,
+    Qt.Key.Key_Home: QAbstractSlider.SliderAction.SliderToMinimum,
+    Qt.Key.Key_End: QAbstractSlider.SliderAction.SliderToMaximum,
+}
+
+
+def _usable_height(dialog: QDialog) -> int:
+    "Without the title bar, whose height is only known when the system has shown it."
+    frame = dialog.frameGeometry().height() - dialog.height()
+    title_bar = dialog.style().pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight)
+    return dialog.screen().availableGeometry().height() - max(frame, title_bar)
 
 
 class _MessageDialog(QDialog):
-    "A headline, a text, and details that scroll however long they are."
+    """
+    A headline, a text, and details that scroll however long they are. On a low screen the whole text scrolls too, so
+    that the buttons are always in sight.
+    """
 
     def __init__(self, parent: QWidget, title: str, text: str, details: str, icon: str, color_role: str) -> None:
         super().__init__(parent)
@@ -21,7 +49,9 @@ class _MessageDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACE_LARGE, SPACE_LARGE, SPACE_LARGE, SPACE_LARGE)
         layout.setSpacing(SPACE_LARGE)
-        columns = QHBoxLayout()
+        page = QWidget()
+        columns = QHBoxLayout(page)
+        columns.setContentsMargins(0, 0, 0, 0)
         columns.setSpacing(SPACE_LARGE)
         icon_label = QLabel()
         set_label_icon(icon_label, icon, color_role, icon_size(ICON_OF_A_STATE))
@@ -36,18 +66,62 @@ class _MessageDialog(QDialog):
             self.details.setAccessibleName(title)
             self.details.setReadOnly(True)
             self.details.setTabChangesFocus(True)
+            self.details.installEventFilter(self)
             texts.addWidget(self.details, 1)
         columns.addLayout(texts, 1)
-        layout.addLayout(columns, 1)
+        self.scroll = PageScroll(page)
+        # Without a height of its own, Qt makes a scroll area higher than a short text.
+        self.scroll.setMinimumHeight(1)
+        layout.addWidget(self.scroll, 1)
         self.buttons = FlowRow()
         layout.addWidget(self.buttons)
+        page.installEventFilter(self)
+        self.buttons.installEventFilter(self)
         letter = self.fontMetrics().averageCharWidth()
-        self.resize(min(60 * letter, _WIDEST_QUESTION), self.sizeHint().height())
+        self._set_width(min(60 * letter, _WIDEST_QUESTION))
 
     def make_room_for_the_buttons(self) -> None:
         "Three long buttons stand in one line if the dialog does not get too wide."
         needed = self.buttons.width_of_one_line() + 2 * SPACE_LARGE
-        self.resize(max(self.width(), min(needed, _WIDEST_QUESTION)), self.sizeHint().height())
+        self._set_width(max(self.width(), min(needed, _WIDEST_QUESTION)))
+
+    def _set_width(self, width: int) -> None:
+        height = self.scroll.widget().sizeHint().height() + self._height_around_the_text()
+        self.resize(width, min(height, _usable_height(self)))
+
+    def _height_around_the_text(self) -> int:
+        margins = self.layout().contentsMargins()
+        return margins.top() + self.layout().spacing() + self.buttons.sizeHint().height() + margins.bottom()
+
+    def _make_room_for_the_text(self) -> None:
+        needed = self.scroll.widget().minimumSizeHint().height()
+        room = _usable_height(self) - self._height_around_the_text()
+        # Without a scroll bar for a moment while the dialog grows, because the text would wrap in other places.
+        self.scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded if needed > room else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.scroll.setMinimumHeight(max(0, min(needed, room)))
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.FocusIn:
+            # With `until` the whole field, and not only the line with its cursor.
+            self.scroll.follow(watched, until=watched)
+        elif event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+            # The labels only know their height after they have their new width.
+            call_later(self, self._make_room_for_the_text)
+        return False
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        call_later(self, self._make_room_for_the_text)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        "The focus is on a button, which has no use for these keys."
+        action = _KEYS_THAT_SCROLL.get(event.key())
+        if action is None:
+            super().keyPressEvent(event)
+        else:
+            self.scroll.verticalScrollBar().triggerAction(action)
 
     def add_button(self, name: str, text: str, kind: str, is_default: bool, on_clicked, icon: str = '') -> None:
         dialog_button = button(name, text, icon, kind)
