@@ -75,7 +75,7 @@ def add_pending_files(
             continue
         if find_copied_file(file) is not None:
             # The token must not reach the site that was configured when the file was noted.
-            download_url = build_download_url(moodle_url, moved_addresses.current_address_of(file))
+            download_url = build_download_url(moodle_url, moved_addresses.current_address_of(file.content_fileurl))
             if download_url is None:
                 skipped_files += 1
                 continue
@@ -132,7 +132,7 @@ def _use_current_address(
     link: File, course_id: int, moved_addresses: MovedAddresses, always_skip_files: Collection[str]
 ) -> None:
     old_address = link.content_fileurl
-    link.content_fileurl = moved_addresses.current_address_of(link)
+    link.content_fileurl = moved_addresses.current_address_of(old_address)
     is_skipped = always_skip_key(course_id, link) in always_skip_files or (
         always_skip_key_without_type(course_id, link) in always_skip_files
     )

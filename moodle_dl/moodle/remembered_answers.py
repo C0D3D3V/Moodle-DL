@@ -12,7 +12,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from typing import NamedTuple
 
-from moodle_dl.answer_store import AnswerStore, StoredAnswer
+from moodle_dl.answer_store import AnswerStore
 from moodle_dl.censoring import censor_nested, censor_registered
 from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.activity_updates import fetch_activity_updates
@@ -52,22 +52,13 @@ class RememberedAnswers:
     do not depend on fetch_changes().
     """
 
-    def __init__(
-        self,
-        client: RequestHelper,
-        moodle_version: int,
-        store: AnswerStore,
-        to_current_answer: Callable[[str, int, str, dict], dict | None] = lambda _site, _id, _request, answer: answer,
-    ):
-        "@param to_current_answer: For an answer that the store has from a former address, see MovedAddresses"
+    def __init__(self, client: RequestHelper, moodle_version: int, store: AnswerStore):
         self.client = client
         self.moodle_version = moodle_version
         self.store = store
-        self._to_current_answer = to_current_answer
         self._store_lock = asyncio.Lock()
         self._used_answers: set[tuple[int, str]] = set()
         self._activities_with_refused_calls: set[str] = set()
-        self._activities_from_another_address: set[int] = set()
         self._open_requests: dict[asyncio.Future[Reading], asyncio.Event] = {}
 
     async def fetch_changes(
@@ -134,15 +125,13 @@ class RememberedAnswers:
         """
         request = json.dumps([function, data], sort_keys=True)
         try:
-            stored = await self._load(module_id, request)
+            stored = await self._run_in_store(self.store.load, module_id, request)
         except sqlite3.Error as err:
             # A new call could log a view of something that is known.
             raise ActivityNotReadError(f'The last answer can not be loaded: {err}') from err
         remembered = stored.answer if stored is not None and _is_selection(stored.answer, select) else None
         self._used_answers.add((module_id, request))
         if remembered is not None and not stored.must_be_fetched_again:
-            if stored.other_site_url is not None:
-                self._activities_from_another_address.add(module_id)
             return Reading(remembered, is_up_to_date=True)
         if only_remembered:
             if remembered is None:
@@ -225,7 +214,7 @@ class RememberedAnswers:
         "@return: What save_note() stored under this name, empty if there is nothing, None if it can not be loaded"
         self._used_answers.add((module_id, name))
         try:
-            stored = await self._load(module_id, name)
+            stored = await self._run_in_store(self.store.load, module_id, name)
         except sqlite3.Error as err:
             logging.warning('What is known about activity %d can not be loaded: %s', module_id, err)
             return None
@@ -243,11 +232,6 @@ class RememberedAnswers:
         except sqlite3.Error as err:
             logging.warning('What is known about activity %d can not be stored: %s', module_id, err)
 
-    @property
-    def number_of_activities_from_another_address(self) -> int:
-        "Whose answer of a former address fetch() has used again"
-        return len(self._activities_from_another_address)
-
     async def finish_sync(self) -> None:
         if self._activities_with_refused_calls:
             logging.info(
@@ -259,15 +243,6 @@ class RememberedAnswers:
             await self._run_in_store(self.store.delete_unused_for, DAYS_TO_KEEP_UNUSED_ANSWERS)
         except sqlite3.Error as err:
             logging.warning('Old answers of Moodle could not be removed from the database: %s', err)
-
-    async def _load(self, module_id: int, request: str) -> StoredAnswer | None:
-        stored = await self._run_in_store(self.store.load, module_id, request)
-        if stored is None or stored.answer is None or stored.other_site_url is None:
-            return stored
-        answer = self._to_current_answer(stored.other_site_url, module_id, request, stored.answer)
-        if answer is None:
-            return await self._run_in_store(self.store.load, module_id, request, True)
-        return stored._replace(answer=answer)
 
     async def _run_in_store(self, method: Callable, *args):
         # One after the other, because parallel writes would wait for the lock of the database until they time out.

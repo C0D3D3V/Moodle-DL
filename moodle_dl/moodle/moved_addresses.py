@@ -14,8 +14,7 @@ from moodle_dl.moodle.former_addresses import FormerAddresses, site_of
 from moodle_dl.moodle.hosts import parse_site
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import parse_pluginfile_url
-from moodle_dl.moodle.quiz_list import NAME_OF_NOTE as NOTE_OF_QUIZZES
-from moodle_dl.types import File, MoodleURL
+from moodle_dl.types import MoodleURL
 
 
 class MovedAddresses:
@@ -38,35 +37,26 @@ class MovedAddresses:
                 return moved_address
         return address
 
-    def current_address_of(self, file: File, address: str | None = None) -> str:
-        """
-        @param file: Of the archive, or noted in an earlier run
-        @param address: Another way to write its address
-        @return: Where this Moodle has the file or the link of the same activity now. The old address if nobody knows
-            that for sure
-        """
-        address = file.content_fileurl if address is None else address
-        if not isinstance(address, str) or file.has_instance_id:
-            return address
+    def current_address_of(self, address: Any) -> Any:
+        "@param address: Of a file or link in the archive, in a note or in an answer, see to_current_address()"
         moodle_file = parse_pluginfile_url(address)
-        if moodle_file is not None:
-            is_same = self._former.is_same_activity(site_of(address, moodle_file), file.module_id)
-            return self._to_current_file(address) if is_same else address
-        for site, former_url in self._former_urls.items():
-            moved_address = self._move(address, former_url)
-            if moved_address is not None and self._former.is_same_activity(site, file.module_id):
-                return moved_address
-        return address
+        if moodle_file is None:
+            return self.to_current_address(address) if isinstance(address, str) else address
+        # The archive can have it with another scheme than all others.
+        site = site_of(address, moodle_file)
+        return (self._move(address, parse_site(site)) if self._former.is_known(site) else None) or address
 
-    def to_current_answer(self, site_url: str, module_id: int, request: str, answer: dict) -> dict | None:
+    def to_current_answer(self, answer: Any) -> Any:
         """
-        @param answer: What a former address told, see FormerAddresses.has_same_answer()
-        @return: The same with new addresses of the files, None if it is about something else. Its texts stay, because
-            use_saved_addresses() compares them.
+        @param answer: Of a former address
+        @return: The same with new addresses of the files. Its texts stay, because use_saved_addresses() compares them.
         """
-        if request == NOTE_OF_QUIZZES and not self._former.has_same_quizzes(site_url, module_id, answer):
-            return None
-        return self._to_current_files(answer)
+        if isinstance(answer, dict):
+            return {
+                key: self.current_address_of(value) if key == 'fileurl' else self.to_current_answer(value)
+                for key, value in answer.items()
+            }
+        return [self.to_current_answer(item) for item in answer] if isinstance(answer, list) else answer
 
     def with_other_addresses(self, text: str) -> Iterator[str]:
         """
@@ -83,7 +73,7 @@ class MovedAddresses:
         if not self.has_any:
             return []
         changes = {}
-        for old, new in permutations(sorted(self._former.current_addresses.union(self._former_urls)), 2):
+        for old, new in permutations(sorted({*self._former.current_addresses, *self._former_urls}), 2):
             old_scheme, _, old_site = old.partition('://')
             new_scheme, _, new_site = new.partition('://')
             if old_scheme != new_scheme:
@@ -92,21 +82,6 @@ class MovedAddresses:
             if old_site != new_site:
                 changes[f'//{old_site}', f'//{new_site}'] = None
         return list(changes)
-
-    def _to_current_files(self, answer: Any) -> Any:
-        if isinstance(answer, dict):
-            return {
-                key: self._to_current_file(value) if key == 'fileurl' else self._to_current_files(value)
-                for key, value in answer.items()
-            }
-        return [self._to_current_files(item) for item in answer] if isinstance(answer, list) else answer
-
-    def _to_current_file(self, address: Any) -> Any:
-        moodle_file = parse_pluginfile_url(address)
-        if moodle_file is None:
-            return address
-        site = site_of(address, moodle_file)
-        return (self._move(address, parse_site(site)) if self._former.is_known(site) else None) or address
 
     def _move(self, address: str, former_url: MoodleURL) -> str | None:
         "@return: None if the address does not belong to the former one, or already to that of today"

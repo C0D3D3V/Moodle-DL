@@ -11,21 +11,13 @@ from typing import NamedTuple
 from moodle_dl.sqlite_transaction import transaction
 
 SECONDS_PER_DAY = 24 * 60 * 60
-LARGEST_NUMBER_IN_DATABASE = 2**63 - 1
+# Stands in the place of a request
+_NOTE_OF_SITE = 'former addresses'
 
 
 class StoredAnswer(NamedTuple):
     # None if the entry is damaged
     answer: dict | None
-    must_be_fetched_again: bool
-    # Where it comes from if that is not this address. Its files have the address of that time.
-    other_site_url: str | None = None
-
-
-class _Entry(NamedTuple):
-    row_id: int
-    site_url: str
-    includes_changes_until: int
     must_be_fetched_again: bool
 
 
@@ -35,23 +27,10 @@ class AnswerStore:
     and has no part in the schema version of StateRecorder. It is created on first use.
     """
 
-    def __init__(
-        self,
-        db_file: str,
-        site_url: str,
-        user_id: int,
-        is_same_answer: Callable[[str, int, str], bool] = lambda _site_url, _module_id, _request: False,
-    ):
-        """
-        @param is_same_answer: Whether what another site told under a course module id and a request counts here too,
-            because the Moodle has moved
-        """
+    def __init__(self, db_file: str, site_url: str, user_id: int):
         self.db_file = db_file
-        self._site_url = site_url
-        self._user_id = user_id
-        self._is_same_answer = is_same_answer
+        self._owner = {'site_url': site_url, 'user_id': user_id}
         self._has_table = False
-        self._sites: list[str] | None = None
 
     def save(
         self, module_id: int, request: str, answer: dict, includes_changes_until: int, must_be_fetched_again: bool
@@ -62,44 +41,41 @@ class AnswerStore:
                 """INSERT OR REPLACE INTO remembered_answers (site_url, user_id, module_id, request, answer,
                 includes_changes_until, must_be_fetched_again, last_used)
                 VALUES (:site_url, :user_id, :module_id, :request, :answer, :includes_changes_until,
-                :must_be_fetched_again, :last_used);""",
+                :must_be_fetched_again, :now);""",
                 {
-                    'site_url': self._site_url,
-                    'user_id': self._user_id,
+                    **self._owner,
                     'module_id': module_id,
                     'request': request,
                     'answer': json.dumps(answer),
                     'includes_changes_until': includes_changes_until,
                     'must_be_fetched_again': must_be_fetched_again,
-                    'last_used': max(int(time.time()), 1 + self._load_last_use(cursor, module_id, request)),
+                    'now': int(time.time()),
                 },
             )
 
-    def load(self, module_id: int, request: str, only_from_this_address: bool = False) -> StoredAnswer | None:
-        with self._transaction() as cursor:
-            sites = [self._site_url] if only_from_this_address else None
-            entry = self._load_entries(cursor, module_id, request, sites).get((module_id, request))
-            if entry is None:
-                return None
-            cursor.execute('SELECT answer FROM remembered_answers WHERE rowid = ?;', (entry.row_id,))
-            text = cursor.fetchone()[0]
-        try:
-            answer = json.loads(text)
-        except ValueError:
-            answer = None
-        return StoredAnswer(
-            answer if isinstance(answer, dict) else None,
-            entry.must_be_fetched_again,
-            other_site_url=entry.site_url if entry.site_url != self._site_url else None,
-        )
-
-    def load_note_of_each_site(self, name: str) -> dict[str, dict]:
-        "@return: What was saved under this name as the request, by the address of the site. The last used is the last."
+    def load(self, module_id: int, request: str) -> StoredAnswer | None:
         with self._transaction() as cursor:
             cursor.execute(
-                """SELECT site_url, answer FROM remembered_answers WHERE user_id = ? AND request = ?
+                """SELECT answer, must_be_fetched_again FROM remembered_answers WHERE site_url = :site_url
+                AND user_id = :user_id AND module_id = :module_id AND request = :request;""",
+                {**self._owner, 'module_id': module_id, 'request': request},
+            )
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        try:
+            answer = json.loads(row[0])
+        except ValueError:
+            answer = None
+        return StoredAnswer(answer if isinstance(answer, dict) else None, bool(row[1]))
+
+    def load_note_of_each_site(self) -> dict[str, dict]:
+        "@return: What save_note_of_site() stored, by the address of the site. That of the last run is the last."
+        with self._transaction() as cursor:
+            cursor.execute(
+                """SELECT site_url, answer FROM remembered_answers WHERE user_id = :user_id AND request = :request
                 ORDER BY last_used, rowid;""",
-                (self._user_id, name),
+                {**self._owner, 'request': _NOTE_OF_SITE},
             )
             rows = cursor.fetchall()
         notes = {}
@@ -110,85 +86,106 @@ class AnswerStore:
                     notes[site_url] = note
         return notes
 
+    def save_note_of_site(self, note: dict) -> None:
+        with self._transaction() as cursor:
+            # If the clock was wrong before, the largest time is in the future. Then the new row still comes last.
+            cursor.execute(
+                """INSERT OR REPLACE INTO remembered_answers (site_url, user_id, module_id, request, answer,
+                includes_changes_until, must_be_fetched_again, last_used)
+                SELECT :site_url, :user_id, 0, :request, :note, 0, 1, MAX(:now, COALESCE(MAX(last_used), 0))
+                FROM remembered_answers WHERE user_id = :user_id AND request = :request;""",
+                {**self._owner, 'request': _NOTE_OF_SITE, 'note': json.dumps(note), 'now': int(time.time())},
+            )
+
+    def load_other_sites(self) -> list[str]:
+        "@return: Those that have told something to a user with this id. That of the last run is the last."
+        with self._transaction() as cursor:
+            cursor.execute(
+                """SELECT site_url FROM remembered_answers WHERE user_id = :user_id AND site_url != :site_url
+                GROUP BY site_url ORDER BY MAX(last_used), MAX(rowid);""",
+                self._owner,
+            )
+            return [site_url for (site_url,) in cursor.fetchall()]
+
+    def copy_from_other_sites(
+        self,
+        sites: Collection[str],
+        sites_with_newer_answers: Collection[str],
+        skipped_module_ids: Collection[int],
+        convert: Callable[[object], object],
+    ) -> int:
+        """
+        Copy what a Moodle has told this user at its former addresses. If several have answered the same request, the
+        answer that was used last counts, and at the same time that of the last site.
+        @param sites_with_newer_answers: Those of the sites whose answers also replace older ones of this site
+        @param convert: For each answer
+        @return: The number of copied answers
+        """
+        with self._transaction() as cursor:
+            own = {key: last_used for key, (*_, last_used) in self._load_rows(cursor, self._owner['site_url']).items()}
+            newest = {}
+            for site_url in sites:
+                for key, row in self._load_rows(cursor, site_url).items():
+                    last_used = row[-1]
+                    is_wanted = key not in own or (site_url in sites_with_newer_answers and last_used >= own[key])
+                    if is_wanted and key[0] not in skipped_module_ids:
+                        newest[key] = max(row, newest.get(key, row), key=lambda row: row[-1])
+            count = 0
+            for (module_id, request), (text, *others) in newest.items():
+                try:
+                    answer = json.dumps(convert(json.loads(text)))
+                except ValueError:
+                    # A damaged one counts as missing.
+                    continue
+                cursor.execute(
+                    """INSERT OR REPLACE INTO remembered_answers (site_url, user_id, module_id, request, answer,
+                    includes_changes_until, must_be_fetched_again, last_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?);""",
+                    (*self._owner.values(), module_id, request, answer, *others),
+                )
+                count += 1
+        return count
+
+    def _load_rows(self, cursor: Cursor, site_url: str) -> dict[tuple[int, str], tuple]:
+        """
+        @return: By the course module id and the request, the answer, until when it includes changes, whether it must be
+            fetched again, and when it was used last. Without the note of the site
+        """
+        cursor.execute(
+            """SELECT module_id, request, answer, includes_changes_until, must_be_fetched_again, last_used
+            FROM remembered_answers WHERE site_url = :site_url AND user_id = :user_id AND request != :note;""",
+            {**self._owner, 'site_url': site_url, 'note': _NOTE_OF_SITE},
+        )
+        return {(module_id, request): tuple(row) for module_id, request, *row in cursor.fetchall()}
+
     def load_times(self) -> dict[int, int]:
         "@return: Since when a change matters, by course module id. Answers that are fetched again anyway do not count."
-        times = {}
         with self._transaction() as cursor:
-            for (module_id, _), entry in self._load_entries(cursor).items():
-                if not entry.must_be_fetched_again:
-                    until = entry.includes_changes_until
-                    times[module_id] = min(until, times.get(module_id, until))
-        return times
+            cursor.execute(
+                """SELECT module_id, MIN(includes_changes_until) FROM remembered_answers
+                WHERE site_url = :site_url AND user_id = :user_id AND must_be_fetched_again = 0 GROUP BY module_id;""",
+                self._owner,
+            )
+            return dict(cursor.fetchall())
 
     def mark_to_be_fetched_again(self, module_ids: Collection[int]) -> None:
         with self._transaction() as cursor:
             cursor.executemany(
-                'UPDATE remembered_answers SET must_be_fetched_again = 1 WHERE rowid = ?;',
-                [
-                    (entry.row_id,)
-                    for (module_id, _), entry in self._load_entries(cursor).items()
-                    if module_id in module_ids
-                ],
+                """UPDATE remembered_answers SET must_be_fetched_again = 1
+                WHERE site_url = :site_url AND user_id = :user_id AND module_id = :module_id;""",
+                [{**self._owner, 'module_id': module_id} for module_id in module_ids],
             )
 
     def mark_as_used(self, answers: Collection[tuple[int, str]]) -> None:
         "@param answers: The course module id and the request of each answer"
         with self._transaction() as cursor:
-            entries = self._load_entries(cursor)
             cursor.executemany(
-                'UPDATE remembered_answers SET last_used = MAX(last_used, ?) WHERE rowid = ?;',
-                [(int(time.time()), entries[answer].row_id) for answer in answers if answer in entries],
+                """UPDATE remembered_answers SET last_used = :now WHERE site_url = :site_url
+                AND user_id = :user_id AND module_id = :module_id AND request = :request;""",
+                [
+                    {**self._owner, 'now': int(time.time()), 'module_id': module_id, 'request': request}
+                    for module_id, request in answers
+                ],
             )
-
-    def _load_entries(
-        self,
-        cursor: Cursor,
-        module_id: int | None = None,
-        request: str | None = None,
-        sites: Collection[str] | None = None,
-    ) -> dict[tuple[int, str], _Entry]:
-        """
-        @param module_id: None for all of them, like the request and the sites
-        @return: By course module id and request the answer that counts. That is the one that was used or stored last,
-            because a Moodle can also move back.
-        """
-        rows = []
-        for site_url in sites or self._load_sites(cursor):
-            # Without the site, the table has no index for this.
-            cursor.execute(
-                f"""SELECT last_used, rowid, module_id, request, includes_changes_until, must_be_fetched_again
-                FROM remembered_answers WHERE site_url = :site_url AND user_id = :user_id
-                {'' if module_id is None else 'AND module_id = :module_id AND request = :request'};""",
-                {'site_url': site_url, 'user_id': self._user_id, 'module_id': module_id, 'request': request},
-            )
-            rows += [(*row, site_url) for row in cursor.fetchall()]
-        return {
-            (id_, name): _Entry(row_id, site_url, includes_changes_until, bool(must_be_fetched_again))
-            for _, row_id, id_, name, includes_changes_until, must_be_fetched_again, site_url in sorted(rows)
-            if site_url == self._site_url or self._is_same_answer(site_url, id_, name)
-        }
-
-    def _load_last_use(self, cursor: Cursor, module_id: int, request: str) -> int:
-        "@return: Of the same request at any address. It is in the future if the clock was wrong then."
-        times = [0]
-        for site_url in self._load_sites(cursor):
-            cursor.execute(
-                """SELECT last_used FROM remembered_answers
-                WHERE site_url = ? AND user_id = ? AND module_id = ? AND request = ?;""",
-                (site_url, self._user_id, module_id, request),
-            )
-            times += [last_used for (last_used,) in cursor.fetchall() if isinstance(last_used, int)]
-        return min(max(times), LARGEST_NUMBER_IN_DATABASE - 1)
-
-    def _load_sites(self, cursor: Cursor) -> list[str]:
-        "@return: This one, and all others that have told something to a user with this id"
-        if self._sites is None:
-            cursor.execute(
-                'SELECT DISTINCT site_url FROM remembered_answers WHERE user_id = :user_id AND site_url != :site_url;',
-                {'user_id': self._user_id, 'site_url': self._site_url},
-            )
-            self._sites = [self._site_url, *(site_url for (site_url,) in cursor.fetchall())]
-        return self._sites
 
     def delete_unused_for(self, days: int) -> None:
         "Delete old answers of all users and sites."

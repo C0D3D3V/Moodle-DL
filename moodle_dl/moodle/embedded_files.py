@@ -118,7 +118,7 @@ def _find_links_to_files(
             continue
         # Older versions stored the address decoded, so a "#" or "?" in it most likely belongs to the name.
         for address in (quote(link.content_fileurl, safe=':/'), link.content_fileurl):
-            url = build_download_url(moodle_url, moved_addresses.current_address_of(link, address))
+            url = build_download_url(moodle_url, moved_addresses.current_address_of(address))
             path = parse_pluginfile_url(url).path if url is not None else None
             if path is not None and path in new_paths:
                 links_by_path.setdefault(path, []).append(link)

@@ -46,9 +46,9 @@ def ask(names, workdir, fake_moodle):
         ({'wwwroot': 'HTTP://WWW.New.example:{http_port}'}, HERE),
         ({'wwwroot': NEW, 'maintenanceenabled': 1}, HERE),
         ({'wwwroot': OLD}, OTHER),
-        ({'wwwroot': THIRD}, OTHER),
-        # Another Moodle in a folder of the same server
-        ({'wwwroot': NEW + '/archive'}, OTHER),
+        # It has moved, but nobody knows whether the third one is this one or leads here.
+        ({'wwwroot': THIRD}, UNKNOWN),
+        ({'wwwroot': NEW + '/archive'}, UNKNOWN),
         ({'wwwroot': OLD, 'maintenanceenabled': 1}, UNKNOWN),
         ({'wwwroot': OLD, 'maintenanceenabled': True}, UNKNOWN),
         ({}, UNKNOWN),
@@ -134,6 +134,30 @@ def test_a_password_of_the_web_server_is_not_sent(ask, names):
 
     assert ask('http://kim:secret@old.example:{http_port}') is OTHER
     assert not any('authorization' in text.lower() for _, text in names.received)
+
+
+@pytest.mark.parametrize('is_led', [False, True])
+def test_a_saved_password_of_the_user_is_not_sent(ask, names, tmp_path, monkeypatch, is_led):
+    (tmp_path / 'netrc').write_text('default login kim password secret\n')
+    monkeypatch.setenv('NETRC', str(tmp_path / 'netrc'))
+    names.let_run(names.site_of[names.address(OLD)], names.site_of[names.address(THIRD)])
+    if is_led:
+        names.target_of[names.address(OLD)] = names.address(THIRD)
+
+    assert ask() is OTHER
+    assert len(names.received) == 1 + is_led
+    assert not any('authorization' in text.lower() for _, text in names.received)
+
+
+def test_the_question_does_not_empty_the_log_of_the_responses(names, workdir, fake_moodle):
+    config, opts = load_configured(workdir, fake_moodle)
+    opts.log_responses = True
+    log = workdir / 'responses.log'
+    log.write_text('What Moodle has answered before')
+
+    asyncio.run(ask_old_address(config, opts, parse(names.address(OLD)), [parse(names.address(NEW))]))
+
+    assert log.read_text() == 'What Moodle has answered before'
 
 
 def test_nobody_is_there(ask):

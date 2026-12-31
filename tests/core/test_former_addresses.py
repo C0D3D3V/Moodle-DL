@@ -1,7 +1,9 @@
-"""Which addresses in the archive are former ones of this Moodle, and what is the same there and here."""
+"""Which addresses in the archive are former ones of this Moodle, and which answers are used again."""
 
 import asyncio
+import contextlib
 import json
+import sqlite3
 
 import pytest
 
@@ -16,7 +18,6 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.moved_addresses import MovedAddresses
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.moodle.question_to_old_address import OldAddressAnswer
-from moodle_dl.moodle.quiz_list import NAME_OF_NOTE as NOTE
 from moodle_dl.moodle.saved_addresses import use_saved_addresses
 from moodle_dl.types import Course, File
 from tests.conftest import load_configured
@@ -28,11 +29,10 @@ OLD_SITE, NEW_SITE, NEWEST_SITE = 'http://old.example/', 'http://new.example/', 
 PAGE_IN_A_POST = 'mod/page/view.php?id=9'
 
 
-NOW = 1_800_000_000
 OTHER, HERE, UNKNOWN = OldAddressAnswer.OTHER_MOODLE, OldAddressAnswer.MOVED_HERE, OldAddressAnswer.UNKNOWN
 
 
-def find(moodle_url, listed, archive, notes, answers=None, asked=None, now=NOW):
+def find(moodle_url, listed, archive, notes, answers=None, asked=None):
     """
     @param answers: By the site, what it answers. Nobody answers at all others.
     @param asked: Gets the sites that were asked
@@ -43,7 +43,7 @@ def find(moodle_url, listed, archive, notes, answers=None, asked=None, now=NOW):
             asked.append(address.url_base)
         return (answers or {}).get(address.url_base, UNKNOWN)
 
-    return asyncio.run(find_former_addresses(moodle_url, listed, archive, notes, ask, now))
+    return asyncio.run(find_former_addresses(moodle_url, listed, archive, notes, ask))
 
 
 def note_a_link(database, link_of_post):
@@ -205,36 +205,12 @@ def test_two_moodles_with_the_same_small_ids_and_usual_names_have_nothing_to_do_
         ([resource(OLD_SITE, path='12/mod_resource/content/1/notes.pdf')], contents(NEW_SITE), False),
         ([resource(OLD_SITE)], contents(NEW_SITE, course_id=102), False),
         ([resource(OLD_SITE)], contents(NEW_SITE, contextid=11), True),
-        # One file is the same, but an older activity has the same id and another type, course or context.
-        ([resource(OLD_SITE), resource(OLD_SITE, 400, '12/mod_resource/content/1/b.pdf', name='B')], 'label', False),
-        (
-            [resource(OLD_SITE), resource(OLD_SITE, 400, '12/mod_resource/content/1/b.pdf', name='B')],
-            'other course',
-            False,
-        ),
-        (
-            [resource(OLD_SITE), resource(OLD_SITE, 400, '12/mod_resource/content/1/b.pdf', name='B')],
-            'other context',
-            False,
-        ),
-        ([resource(OLD_SITE), resource(OLD_SITE, 400, '12/mod_resource/content/1/b.pdf', name='B')], 'same', True),
     ],
 )
 def test_only_evidence_makes_it_the_same_moodle(entries, listed, is_the_same):
-    if isinstance(listed, str):
-        second = {
-            'label': {'id': 400, 'name': 'B', 'modname': 'label', 'contextid': 12},
-            'other course': {'id': 400, 'name': 'B', 'modname': 'resource', 'contextid': 12},
-            'other context': {'id': 400, 'name': 'B', 'modname': 'resource', 'contextid': 13},
-            'same': {'id': 400, 'name': 'B', 'modname': 'resource', 'contextid': 12},
-        }[listed]
-        is_in_other_course = listed == 'other course'
-        listed = contents(NEW_SITE) | {102: [section(12, 'Week 1', [])]}
-        listed[102 if is_in_other_course else 101][0]['modules'].append(second)
-
     addresses = find(parse(NEW_SITE), listed, [course(entries)], {})
 
-    assert addresses.has_same_answer(OLD_SITE, 501, 'x') is is_the_same
+    assert addresses.is_known(OLD_SITE) is is_the_same
     page = f'{OLD_SITE}mod/quiz/view.php?id=9'
     assert (MovedAddresses(addresses).to_current_address(page) == page) is not is_the_same
 
@@ -243,49 +219,107 @@ def test_only_evidence_makes_it_the_same_moodle(entries, listed, is_the_same):
 def test_a_damaged_course_is_no_evidence(damage):
     addresses = find(parse(NEW_SITE), {101: damage}, [course([resource(OLD_SITE)])], {})
 
-    assert addresses.addresses == []
+    assert addresses.addresses == ()
 
 
-def test_only_answers_that_are_the_same_come_from_another_address(tmp_path):
-    database = str(tmp_path / 'state.db')
-    there = AnswerStore(database, OLD_SITE, 7)
-    there.save(1, 'a', {'from': 'there'}, 10, False)
-    there.save(2, 'a', {'from': 'there'}, 20, False)
-
-    here = AnswerStore(database, NEW_SITE, 7, lambda _site, module_id, _request: module_id == 1)
-
-    assert here.load(1, 'a').answer == {'from': 'there'}
-    assert here.load(1, 'a').other_site_url == OLD_SITE
-    assert here.load(2, 'a') is None
-    assert here.load_times() == {1: 10}
-    assert AnswerStore(database, NEW_SITE, 8, lambda *_: True).load(1, 'a') is None
+# --- Copies of answers ---
 
 
-def test_an_answer_of_the_old_address_that_is_used_is_not_deleted(tmp_path):
-    database = str(tmp_path / 'state.db')
-    AnswerStore(database, OLD_SITE, 7).save(1, 'a', {}, 10, False)
-    store = AnswerStore(database, NEW_SITE, 7, lambda *_: True)
-    with store._transaction() as cursor:
-        cursor.execute('UPDATE remembered_answers SET last_used = 0')
-
-    store.mark_as_used([(1, 'a')])
-    store.delete_unused_for(days=1)
-
-    assert store.load(1, 'a') is not None
+@pytest.fixture
+def stores(tmp_path):
+    "Of the same user at the old address, at the new one and at a third one"
+    return [AnswerStore(str(tmp_path / 'state.db'), site, 7) for site in (OLD_SITE, NEW_SITE, NEWEST_SITE)]
 
 
-def test_a_new_answer_counts_although_the_clock_was_wrong_before(tmp_path):
-    database = str(tmp_path / 'state.db')
-    there = AnswerStore(database, OLD_SITE, 7)
-    there.save(1, 'a', {'from': 'there'}, 10, False)
-    with there._transaction() as cursor:
-        cursor.execute('UPDATE remembered_answers SET last_used = 9000000000')
-    here = AnswerStore(database, NEW_SITE, 7, lambda *_: True)
+def set_last_use(store, time):
+    with contextlib.closing(sqlite3.connect(store.db_file)) as database, database:
+        database.execute(
+            'UPDATE remembered_answers SET last_used = ? WHERE site_url = ?', (time, store._owner['site_url'])
+        )
 
-    here.save(1, 'a', {'from': 'here'}, 20, False)
-    here.mark_as_used([(1, 'a')])
 
-    assert here.load(1, 'a').answer == {'from': 'here'}
+def copy_answers(store, *sites, newer=(), skipped=()):
+    return store.copy_from_other_sites(sites, newer, skipped, lambda answer: {'copy of': answer})
+
+
+def test_a_copied_answer_keeps_what_is_known_about_it(stores):
+    old, new, _ = stores
+    old.save(1, 'a', {'x': 1}, 10, False)
+    old.save(2, 'a', {'x': 2}, 20, True)
+    old.save(3, 'a', {'x': 3}, 30, False)
+    old.save_note_of_site({'x': 4})
+    AnswerStore(old.db_file, OLD_SITE, 8).save(4, 'a', {'of': 'another user'}, 40, False)
+
+    assert copy_answers(new, OLD_SITE, skipped={3}) == 2
+
+    assert new.load(1, 'a') == ({'copy of': {'x': 1}}, False)
+    assert new.load(2, 'a') == ({'copy of': {'x': 2}}, True)
+    assert (new.load(3, 'a'), new.load(4, 'a')) == (None, None)
+    assert new.load_times() == {1: 10}
+    assert list(new.load_note_of_each_site()) == [OLD_SITE]
+    assert old.load(1, 'a') == ({'x': 1}, False)
+
+
+@pytest.mark.parametrize(
+    ('last_use_there', 'counts_if_newer', 'comes_from_there'),
+    [(200, False, False), (200, True, True), (50, True, False)],
+)
+def test_only_after_a_move_back_a_newer_answer_replaces_the_own_one(
+    stores, last_use_there, counts_if_newer, comes_from_there
+):
+    old, new, _ = stores
+    for store, last_use in ((old, last_use_there), (new, 100)):
+        store.save(1, 'a', {}, 10, False)
+        set_last_use(store, last_use)
+
+    copy_answers(new, OLD_SITE, newer=[OLD_SITE] if counts_if_newer else [])
+
+    assert new.load(1, 'a').answer == ({'copy of': {}} if comes_from_there else {})
+
+
+def test_of_several_answers_the_last_used_one_is_copied(stores):
+    old, new, newest = stores
+    for store, last_use in ((old, 200), (new, 100)):
+        store.save(1, 'a', {'last use': last_use}, 10, False)
+        set_last_use(store, last_use)
+
+    copy_answers(newest, OLD_SITE, NEW_SITE)
+
+    assert newest.load(1, 'a').answer == {'copy of': {'last use': 200}}
+
+
+def test_answers_of_the_same_second_count_in_the_order_of_the_runs(stores, monkeypatch):
+    monkeypatch.setattr('moodle_dl.answer_store.time.time', lambda: 100)
+    old, new, newest = stores
+    for store in (new, old, new):
+        store.save(1, 'a', {}, 10, False)
+        store.save_note_of_site({})
+
+    assert newest.load_other_sites() == [OLD_SITE, NEW_SITE]
+    new.save(1, 'a', {'is': 'newest'}, 10, False)
+    copy_answers(newest, *newest.load_other_sites())
+
+    assert newest.load(1, 'a').answer == {'copy of': {'is': 'newest'}}
+
+
+def test_a_damaged_answer_is_not_copied(stores):
+    old, new, _ = stores
+    old.save(1, 'a', {}, 10, False)
+    with contextlib.closing(sqlite3.connect(old.db_file)) as database, database:
+        database.execute("UPDATE remembered_answers SET answer = '{'")
+
+    assert copy_answers(new, OLD_SITE) == 0
+    assert new.load(1, 'a') is None
+
+
+def test_the_note_of_the_last_run_comes_last_although_the_clock_was_wrong(stores):
+    old, new, _ = stores
+    old.save_note_of_site({})
+    set_last_use(old, 9_000_000_000)
+
+    for store, site in ((new, NEW_SITE), (old, OLD_SITE), (new, NEW_SITE)):
+        store.save_note_of_site({})
+        assert list(store.load_note_of_each_site())[-1] == site
 
 
 @pytest.mark.parametrize(
@@ -367,8 +401,7 @@ def test_an_address_where_another_moodle_answers_is_no_former_one(answer, is_the
     found = find(parse(NEW_SITE), listing(), [course([resource(OLD_SITE)])], {}, {OLD_SITE: answer})
 
     assert found.is_known(OLD_SITE) is is_the_same
-    assert found.addresses == ([OLD_SITE.rstrip('/')] if is_the_same else [])
-    assert found.has_just_moved is is_the_same
+    assert found.addresses == ((OLD_SITE.rstrip('/'),) if is_the_same else ())
 
 
 def test_only_addresses_with_evidence_are_asked():
@@ -384,132 +417,150 @@ def test_only_addresses_with_evidence_are_asked():
 def test_two_moodles_that_ran_at_the_same_time_stay_two_and_are_not_asked_again(noted_at):
     archive = [course([resource(OLD_SITE)])]
     other = NEW_SITE if noted_at == OLD_SITE else OLD_SITE
-    note = as_stored(find(parse(noted_at), listing(site=noted_at), archive, {}, {other: OTHER}).note)
-    # The file of the original is no sign of the copy.
-    note = note if note['moodles'] else {'moodles': [{'addresses': [other], 'answer': str(OTHER)}]}
+    note = {'moodles': [{'addresses': [other], 'answer': str(OTHER)}]}
 
     for site in (OLD_SITE, NEW_SITE):
         asked = []
         found = find(parse(site), listing(site=site), archive, {noted_at: note}, asked=asked)
-        assert (asked, found.addresses) == ([], [])
+        assert (asked, found.addresses) == ([], ())
+
+
+@pytest.mark.parametrize('answer', [HERE, UNKNOWN])
+def test_an_address_is_asked_once_after_each_change_of_the_address(answer):
+    archive, asked = [course([resource(OLD_SITE)])], []
+    first = find(parse(NEW_SITE), listing(), archive, {}, {OLD_SITE: answer}, asked)
+    note = as_stored(first.note)
+
+    second = find(parse(NEW_SITE), listing(), archive, {OLD_SITE: {}, NEW_SITE: note}, {OLD_SITE: HERE}, asked)
+    assert asked == [OLD_SITE]
+    assert (second.sources_of_answers, second.addresses) == (set(), first.addresses)
+
+    find(parse(NEW_SITE), listing(), archive, {NEW_SITE: note, OLD_SITE: {}}, asked=asked)
+    assert asked == [OLD_SITE] * 2
+
+
+def test_an_address_is_asked_as_soon_as_a_file_proves_it():
+    first = find(parse(NEW_SITE), contents(NEW_SITE, contents=[]), [course([resource(OLD_SITE)])], {})
+    assert first.addresses == ()
+
+    notes = {NEW_SITE: as_stored(first.note)}
+    later = find(parse(NEW_SITE), listing(), [course([resource(OLD_SITE)])], notes, {OLD_SITE: HERE})
+
+    assert later.sources_of_answers == {name_of_address(OLD_SITE)}
+
+
+# --- Whose answers are used ---
+
+
+def sources_of(found, *sites):
+    return [site for site in sites if name_of_address(site) in found.sources_of_answers]
+
+
+@pytest.mark.parametrize('answer', list(OldAddressAnswer))
+def test_answers_are_used_only_if_the_old_address_leads_here(answer):
+    found = find(parse(NEW_SITE), listing(), [course([resource(OLD_SITE)])], {}, {OLD_SITE: answer})
+
+    assert sources_of(found, OLD_SITE, NEW_SITE) == ([OLD_SITE, NEW_SITE] if answer is HERE else [NEW_SITE])
+
+
+def test_an_address_that_leads_here_needs_a_file_too():
+    found = find(parse(NEW_SITE), listing(), [course([resource(OLD_SITE, time=6)])], {OLD_SITE: {}}, {OLD_SITE: HERE})
+
+    assert sources_of(found, OLD_SITE) == []
+
+
+NEW_FILE = resource(OLD_SITE, 600, '12/mod_resource/content/1/b.pdf', name='B')
 
 
 @pytest.mark.parametrize(
-    ('answer', 'days', 'last_site', 'is_asked'),
+    ('entry', 'listed', 'course_id', 'is_used'),
     [
-        (UNKNOWN, 0, NEW_SITE, False),
-        (UNKNOWN, 1, NEW_SITE, True),
-        # The clock was wrong.
-        (UNKNOWN, -9, NEW_SITE, True),
-        (HERE, 99, NEW_SITE, False),
-        (HERE, 0, OLD_SITE, True),
-        (UNKNOWN, 0, OLD_SITE, True),
+        (NEW_FILE, {'modname': 'resource', 'contextid': 12}, 101, True),
+        (NEW_FILE, {'modname': 'label', 'contextid': 12}, 101, False),
+        (NEW_FILE, {'modname': 'resource', 'contextid': 13}, 101, False),
+        (NEW_FILE, {'modname': 'resource', 'contextid': 12}, 102, False),
+        (activity(600), {'modname': 'label'}, 101, True),
+        (activity(600), {'modname': 'quiz'}, 101, False),
+        # Older versions had names for types that Moodle does not have.
+        (activity(600, modname='url_description'), {'modname': 'url'}, 101, True),
+        # Of an unrelated Moodle
+        (resource(NEWEST_SITE, 600, '99/mod_resource/content/1/b.pdf'), {'modname': 'quiz'}, 102, True),
+        (activity('x'), {'modname': 'quiz'}, 101, True),
     ],
 )
-def test_when_an_address_is_asked_again(answer, days, last_site, is_asked):
-    archive = [course([resource(OLD_SITE)])]
-    note = as_stored(find(parse(NEW_SITE), listing(), archive, {}, {OLD_SITE: answer}).note)
-    notes = {OLD_SITE: {}, NEW_SITE: note} if last_site == NEW_SITE else {NEW_SITE: note, OLD_SITE: {}}
-    asked = []
+def test_nothing_is_used_if_an_activity_there_is_another_one_here(entry, listed, course_id, is_used):
+    here = listing(activity(9999)) | {102: [section(12, 'Week 1', [])]}
+    here[course_id][0]['modules'].append({'id': 600, 'name': 'B'} | listed)
 
-    find(parse(NEW_SITE), listing(), archive, notes, asked=asked, now=NOW + days * 24 * 60 * 60)
+    found = find(parse(NEW_SITE), here, [course([resource(OLD_SITE), entry])], {}, {OLD_SITE: HERE})
 
-    assert bool(asked) is is_asked
-
-
-def test_an_address_is_asked_several_times_again_after_the_student_was_elsewhere():
-    archive = [course([resource(OLD_SITE)])]
-    note = as_stored(find(parse(NEW_SITE), listing(), archive, {}).note)
-    note['moodles'][0]['questions'] = 5
-
-    back = find(parse(NEW_SITE), listing(), archive, {NEW_SITE: note, OLD_SITE: {}})
-
-    assert back.note['moodles'][0]['questions'] == 1
+    assert bool(sources_of(found, OLD_SITE)) is is_used
+    assert found.is_known(OLD_SITE)
 
 
-def test_after_a_copy_has_moved_only_the_copy_counts_there():
-    "Nobody answers at the old addresses any more. The original and its copy were seen at the same time before."
-    archive = [course([resource(OLD_SITE)])]
-    at_copy = as_stored(find(parse(NEW_SITE), listing(), archive, {}, {OLD_SITE: OTHER}).note)
+def test_an_activity_that_the_archive_has_only_with_another_name_is_asked_again():
+    archive = [course([resource(OLD_SITE), activity(600), activity(601), activity(602), activity(602, 'New')])]
+    listed = listing(activity(600, 'New'), activity(601), activity(602, 'New'), activity(603))
 
-    found = find(parse(NEWEST_SITE), listing(site=NEWEST_SITE), archive, {NEW_SITE: at_copy})
-
-    assert found.addresses == [NEW_SITE.rstrip('/')]
+    assert find(parse(NEW_SITE), listed, archive, {}, {OLD_SITE: HERE}).renamed_ids == {600}
 
 
-# --- What is the same there and here ---
+def test_an_older_activity_than_a_file_that_is_still_listed_was_only_renamed():
+    archive = [course([resource(OLD_SITE), activity(500), activity(502)])]
+    listed = listing(activity(500, 'New'), activity(502, 'New'))
+
+    assert find(parse(NEW_SITE), listed, archive, {}, {OLD_SITE: HERE}).renamed_ids == {502}
+
+
+def test_a_file_of_today_does_not_prove_that_an_older_activity_was_only_renamed():
+    archive = [course([resource(OLD_SITE), activity(600), resource(NEW_SITE, 650)])]
+    listed = listing(activity(600, 'New'))
+    listed[101][0]['modules'] += contents(NEW_SITE, 650)[101][0]['modules']
+
+    assert find(parse(NEW_SITE), listed, archive, {}, {OLD_SITE: HERE}).renamed_ids == {600}
+
+
+def test_the_quizzes_of_a_course_are_asked_for_again_if_one_got_another_name():
+    archive = [course([resource(OLD_SITE), activity(600, 'Exam', 'quiz')])]
+
+    found = find(parse(NEW_SITE), listing(activity(600, 'Test', 'quiz')), archive, {}, {OLD_SITE: HERE})
+
+    assert found.renamed_ids == {600, 101}
+
+
+def note(**answers):
+    sites = {'old': OLD_SITE, 'new': NEW_SITE, 'newest': NEWEST_SITE}
+    return {'moodles': [{'addresses': [sites[name]], 'answer': str(answer)} for name, answer in answers.items()]}
 
 
 @pytest.mark.parametrize(
-    ('archive', 'listed', 'same_ids'),
+    ('notes', 'expected'),
     [
-        ([activity(600)], [activity(600)], [501, 600, 700]),
-        ([activity(600)], [activity(600, 'Other name')], [501, 700]),
-        # A later file with the same name proves that the first one has only got another name.
-        (
-            [activity(600), resource(OLD_SITE, 650, '12/mod_resource/content/1/b.pdf')],
-            [activity(600, 'Other name'), activity(650, 'Notes', 'resource')],
-            [501, 600, 700],
-        ),
-        # A text does not, because it can come from here.
-        ([activity(600), activity(650)], [activity(600, 'Other name'), activity(650)], [501, 700]),
-        ([activity(600)], [], [501, 600, 700]),
-        ([activity(600)], [activity(600, modname='quiz'), activity(601)], [501]),
-        ([activity(600, 'Exam', 'other')], [activity(600, 'Exam')], [501, 600, 700]),
-        ([activity(600, 'Hint', 'url_description')], [activity(600)], [501, 600, 700]),
-        ([activity(400, 'Hint', 'label')], [activity(400, 'Hint', 'quiz')], []),
-        ([activity('x')], [activity(600)], [501, 600, 700]),
+        ({OLD_SITE: {}, NEW_SITE: note(old=HERE)}, [OLD_SITE, NEW_SITE]),
+        # An original and its copy both lead to one of them now, and nobody knows to which.
+        ({OLD_SITE: {}, NEW_SITE: note(old=OTHER)}, []),
+        ({OLD_SITE: note(new=OTHER), NEW_SITE: note(old=UNKNOWN)}, []),
+        # The old address was given to another Moodle after the move.
+        ({NEW_SITE: note(old=HERE), OLD_SITE: note(new=OTHER)}, []),
+        ({OLD_SITE: note(newest=OTHER), NEW_SITE: note(old=HERE)}, []),
     ],
 )
-def test_nothing_after_an_activity_that_became_another_one_counts(archive, listed, same_ids):
-    listed = listing(*listed, activity(9999, modname='label'))
+def test_two_moodles_never_become_one_by_a_third_address(notes, expected):
+    leading = {OLD_SITE: HERE, NEW_SITE: HERE}
 
-    found = find(parse(NEW_SITE), listed, [course([resource(OLD_SITE), *archive])], {})
+    found = find(parse(NEWEST_SITE), listing(site=NEWEST_SITE), [course([resource(OLD_SITE)])], notes, leading)
 
-    assert [id_ for id_ in (501, 600, 700) if found.has_same_answer(OLD_SITE, id_, 'x')] == same_ids
-    assert not found.has_same_answer(OLD_SITE, 'x', 'x')
-
-
-def test_the_first_other_activity_stays_known_after_its_entry_was_replaced():
-    archive = [resource(OLD_SITE), activity(600)]
-    listed = listing(activity(600, modname='quiz'), activity(1, modname='label'))
-    note = as_stored(find(parse(NEW_SITE), listed, [course(archive)], {}).note)
-    replaced = [course([archive[0], activity(600, modname='quiz')])]
-
-    later = find(parse(NEW_SITE), listed, replaced, {NEW_SITE: note})
-    back = find(parse(OLD_SITE), listing(site=OLD_SITE), replaced, {NEW_SITE: note})
-    after_a_move = find(parse(NEWEST_SITE), listing(site=NEWEST_SITE), replaced, {NEW_SITE: note})
-
-    for found, site in ((later, NEW_SITE), (after_a_move, NEWEST_SITE)):
-        assert (found.is_same_activity(OLD_SITE, 599), found.is_same_activity(OLD_SITE, 600)) == (True, False)
-        assert found.is_same_activity(site, 600)
-    assert after_a_move.is_same_activity(NEW_SITE, 600)
-    assert (back.is_same_activity(NEW_SITE, 599), back.is_same_activity(NEW_SITE, 600)) == (True, False)
+    assert sources_of(found, OLD_SITE, NEW_SITE) == expected
 
 
-@pytest.mark.parametrize(
-    ('modname', 'course_id', 'context_id'), [('label', 101, 12), ('resource', 102, 12), ('resource', 101, 13)]
-)
-def test_a_new_file_with_another_type_course_or_context_is_another_activity(modname, course_id, context_id):
-    new_file = resource(OLD_SITE, 600, '12/mod_resource/content/1/b.pdf', name='B')
-    listed = listing() | {102: [section(12, 'Week 1', [])]}
-    listed[course_id][0]['modules'].append({'id': 600, 'name': 'B', 'modname': modname, 'contextid': context_id})
+@pytest.mark.parametrize(('answer_there', 'is_a_move_back'), [(HERE, True), (UNKNOWN, False)])
+def test_newer_answers_count_only_after_a_move_back(answer_there, is_a_move_back):
+    notes = {OLD_SITE: {}, NEW_SITE: note(old=answer_there)}
 
-    found = find(parse(NEW_SITE), listed, [course([resource(OLD_SITE), new_file])], {})
+    found = find(parse(OLD_SITE), listing(site=OLD_SITE), [course([resource(OLD_SITE)])], notes, {NEW_SITE: HERE})
 
-    assert [id_ for id_ in (501, 600) if found.is_same_activity(OLD_SITE, id_)] == [501]
-
-
-@pytest.mark.parametrize(
-    ('module_id', 'name', 'is_the_same'),
-    [(400, 'Any', True), (600, 'Exam', True), (600, 'Exam of the original', False), ('x', 'Exam', False)],
-)
-def test_the_note_of_quizzes_counts_only_with_the_same_quizzes(module_id, name, is_the_same):
-    listed = listing(activity(600, 'Exam', 'quiz'))
-    addresses = MovedAddresses(find(parse(NEW_SITE), listed, [course([resource(OLD_SITE)])], {}))
-    note = {'quizzes': [{'coursemodule': module_id, 'name': name, 'introfiles': []}]}
-
-    assert addresses.to_current_answer(OLD_SITE, 101, NOTE, note) == (note if is_the_same else None)
+    assert sources_of(found, NEW_SITE) == [NEW_SITE]
+    assert (name_of_address(NEW_SITE) in found.sources_of_newer_answers) is is_a_move_back
 
 
 # --- Notes ---
@@ -522,8 +573,8 @@ def test_the_note_of_quizzes_counts_only_with_the_same_quizzes(module_id, name, 
         {'moodles': None},
         {'moodles': [None, 'x', {'addresses': None}]},
         {'moodles': [{'addresses': ['http://[', 5, 'x', None], 'answer': 'other moodle'}]},
-        {'moodles': [{'addresses': [OLD_SITE], 'answer': [], 'asked_at': 'x', 'questions': {}, 'first_other_id': -1}]},
-        {'moodles': [{'addresses': [OLD_SITE], 'answer': 'x', 'asked_at': None, 'first_other_id': float('inf')}]},
+        {'moodles': [{'addresses': [OLD_SITE], 'answer': []}]},
+        {'moodles': [{'addresses': [OLD_SITE], 'answer': 'x'}]},
     ],
 )
 @pytest.mark.parametrize('site', [NEW_SITE, OLD_SITE, 'http://[', ''])
@@ -535,7 +586,7 @@ def test_a_damaged_note_changes_nothing(damage, site):
     )
 
     assert with_note.note == without_note.note
-    assert with_note.is_same_activity(OLD_SITE, 600)
+    assert with_note.is_known(OLD_SITE)
 
 
 def test_an_archive_that_never_moved_is_not_read_for_it(workdir, fake_moodle, monkeypatch):
@@ -545,11 +596,13 @@ def test_an_archive_that_never_moved_is_not_read_for_it(workdir, fake_moodle, mo
     database.new_file(link('https://other.example/x'), 101, 'Algebra')
     monkeypatch.setattr(database, 'get_stored_files', lambda: pytest.fail('All entries were read'))
 
+    answers = AnswerStore(database.db_file, NEW_SITE, 7)
     found = asyncio.run(
-        MoodleService(config, opts)._find_former_addresses(contents(NEW_SITE), database, parse(NEW_SITE), 7)
+        MoodleService(config, opts)._follow_a_move(contents(NEW_SITE), database, parse(NEW_SITE), answers)
     )
 
-    assert found.addresses == []
+    assert not found.has_any
+    assert answers.load_note_of_each_site() == {}
     assert database.has_moodle_files_outside_of(OLD_SITE)
 
 

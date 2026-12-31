@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import json
 import sqlite3
 import threading
 from contextlib import contextmanager, nullcontext
@@ -10,10 +9,8 @@ from contextlib import contextmanager, nullcontext
 import pytest
 from werkzeug import Response
 
-from moodle_dl.answer_store import AnswerStore
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.cookie_handler import CookieHandler
-from moodle_dl.moodle.former_addresses import NAME_OF_NOTE
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from tests.conftest import changed_files, load_configured, sync
@@ -30,6 +27,7 @@ MOVES = {
     'www': (HTTP, 'http://www.moodle.uni.example:{http_port}'),
     'encryption': (HTTP, HTTPS),
 }
+NAME_OF_NOTE = 'former addresses'
 LOGGING_FUNCTIONS = (
     'mod_assign_get_submission_status',
     'mod_lesson_get_page_data',
@@ -53,6 +51,12 @@ def names(monkeypatch):
     with many_names(monkeypatch) as names:
         names.are_running = False
         yield names
+
+
+def lead(names, *sites, to):
+    "Their servers tell that the Moodle is at another address now."
+    for site in sites:
+        names.public_config_of[site.base_url.rstrip('/')] = {'wwwroot': to.base_url.rstrip('/')}
 
 
 def text_with_addresses(site, base=None):
@@ -146,12 +150,16 @@ def fill(site, essay='Essay', text=None, notes_time=1):
 def move(request, names):
     "The old site with its content, and the same Moodle at its new address"
     old, new = (names.address(template) for template in MOVES[request.param])
-    return fill(names.add_moodle(old)), names.add_moodle(new)
+    old, new = fill(names.add_moodle(old)), names.add_moodle(new)
+    lead(names, old, to=new)
+    return old, new
 
 
 @pytest.fixture
 def renamed(names):
-    return fill(names.add_moodle(names.address(HTTP))), names.add_moodle(names.address(NEW))
+    old, new = fill(names.add_moodle(names.address(HTTP))), names.add_moodle(names.address(NEW))
+    lead(names, old, to=new)
+    return old, new
 
 
 def configure(workdir, site, **changes):
@@ -178,7 +186,7 @@ def describe(changes):
     return [(file.content_type, file.content_filename, file.deleted, file.modified) for file in changed_files(changes)]
 
 
-@pytest.mark.parametrize('answer_of_old_address', [None, 'new address', 'redirect'])
+@pytest.mark.parametrize('answer_of_old_address', ['new address', 'redirect'])
 def test_nothing_that_is_known_arrives_again(workdir, move, names, answer_of_old_address):
     old, new = move
     old_address, new_address = (site.base_url.rstrip('/') for site in move)
@@ -190,8 +198,6 @@ def test_nothing_that_is_known_arrives_again(workdir, move, names, answer_of_old
     fill(new)
     if answer_of_old_address == 'redirect':
         names.target_of[old_address] = new_address
-    elif answer_of_old_address:
-        names.public_config_of[old_address] = {'wwwroot': new_address}
 
     for _run in range(2):
         changes, failed = sync(*configure(workdir, new))
@@ -254,7 +260,7 @@ def test_what_changes_after_the_move_arrives_once(workdir, move):
     assert views(new) == seen
 
 
-def test_after_a_move_back_the_newest_answers_count(workdir, renamed):
+def test_after_a_move_back_the_newest_answers_count(workdir, renamed, names):
     old, new = renamed
     sync(*configure(workdir, old))
     fill(new)
@@ -265,6 +271,7 @@ def test_after_a_move_back_the_newest_answers_count(workdir, renamed):
     # The answer of the new address includes this change, the one of the old address does not.
     old.changes = {503: {'submissions': 1}}
     age_answers_of(workdir, old)
+    lead(names, new, to=old)
 
     changes, _ = sync(*configure(workdir, old))
 
@@ -337,6 +344,7 @@ def test_a_skipped_link_that_the_user_restores_is_asked_for_at_the_new_address(w
 @pytest.mark.parametrize('second', [NEW, HTTPS], ids=['another name', 'encryption'])
 def test_after_two_moves_the_answers_and_texts_of_the_second_address_count(workdir, names, second):
     first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, second, NEWEST))
+    lead(names, first, to=second)
     sync(*configure(workdir, fill(first)))
     changed_text = text_with_addresses(second).replace('Welcome', 'Hello')
     fill(second, text=changed_text)
@@ -347,6 +355,7 @@ def test_after_two_moves_the_answers_and_texts_of_the_second_address_count(workd
     fill(third, text=text_with_addresses(third).replace('Welcome', 'Hello'))
     third.changes = {503: {'submissions': 1}}
     age_answers_of(workdir, first)
+    lead(names, second, to=third)
 
     changes, failed = sync(*configure(workdir, third))
 
@@ -443,7 +452,7 @@ def test_the_log_tells_once_that_old_answers_are_used(workdir, renamed, caplog):
     for _run in range(2):
         caplog.clear()
         sync(*configure(workdir, new))
-        told.append('What was read of 2 submissions and lessons at the old one is used again' in caplog.text)
+        told.append('The old address of your Moodle leads to the new one' in caplog.text)
 
     assert told == [True, False]
 
@@ -547,6 +556,8 @@ def test_a_move_after_a_copy_logs_nothing(workdir, names):
     original, copied, moved = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
     sync(*configure(workdir, fill(original)))
     become_a_copy(fill(copied))
+    names.let_run(original)
+    lead(names, copied, to=moved)
     for _run in range(2):
         sync(*configure(workdir, copied))
     become_a_copy(fill(moved))
@@ -557,8 +568,9 @@ def test_a_move_after_a_copy_logs_nothing(workdir, names):
     assert views(moved) == []
 
 
-def test_a_new_quiz_of_a_copy_gets_its_own_introduction(workdir, renamed):
+def test_a_new_quiz_of_a_copy_gets_its_own_introduction(workdir, renamed, names):
     old, copied = renamed
+    names.public_config_of.clear()
     for site, name in ((old, 'Exam of A'), (copied, 'Exam of B')):
         fill(site)
         site.course_contents[101][0]['modules'][-1]['name'] = name
@@ -659,29 +671,124 @@ def test_a_run_at_the_copy_that_saves_nothing_changes_nothing_for_the_original(
     assert describe(changes) == []
 
 
-def test_answers_of_an_address_that_was_silent_only_for_a_moment_do_not_stay(workdir, original_and_copy, names):
-    original, copied = original_and_copy
-    for site in original_and_copy:
-        site.course_contents[101][0]['modules'][-1]['name'] = 'Essay'
+SILENT = Response('Broken', status=502)
+
+
+@pytest.mark.parametrize('answer', [SILENT, Response('<html>University</html>'), {}], ids=['silent', 'website', 'odd'])
+def test_a_move_logs_each_view_once_more_if_the_old_address_does_not_lead_to_the_new_one(
+    workdir, renamed, names, answer
+):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+    names.public_config_of[old.base_url.rstrip('/')] = answer
+    changes, failed = sync(*configure(workdir, new))
+    assert (describe(changes), failed) == ([], [])
+    assert sorted(views(new)) == sorted(LOGGING_FUNCTIONS)
+    new.calls.clear()
+    names.received.clear()
+
+    changes, _ = sync(*configure(workdir, new))
+
+    assert (describe(changes), views(new)) == ([], [])
+    assert names.received_at(old.base_url.rstrip('/')) == []
+
+
+def test_a_move_between_schemes_needs_no_answer_of_the_old_address(workdir, names):
+    old, new = (names.add_moodle(names.address(template)) for template in MOVES['www'])
+    sync(*configure(workdir, fill(old)))
+    fill(new)
+
+    changes, _ = sync(*configure(workdir, new))
+
+    assert (describe(changes), views(new)) == ([], [])
+
+
+@pytest.fixture
+def same_essay_everywhere(names):
+    "An original, its copy and a third address. An assignment that came after the copy has the same id and name."
+    sites = [fill(names.add_moodle(names.address(template))) for template in (HTTP, NEW, NEWEST)]
     names.public_config_of.clear()
-    assert views_at_every_turn(workdir, original_and_copy)[1] == []
+    return sites
+
+
+def archived_submission(workdir):
+    with contextlib.closing(sqlite3.connect(workdir / 'moodle_state.db')) as database:
+        rows = database.execute(
+            "SELECT content_filename FROM files WHERE module_id = 610 AND content_type = 'submission_file'"
+            ' AND deleted = 0 AND modified = 0 AND moved = 0'
+        )
+        return [name for (name,) in rows]
+
+
+@pytest.mark.parametrize('moved', ['original', 'copy'])
+@pytest.mark.parametrize('last', ['original', 'copy'])
+def test_the_submission_of_an_original_and_its_copy_are_never_mixed_up_if_the_old_addresses_are_silent(
+    workdir, names, same_essay_everywhere, moved, last
+):
+    original, copied, new = same_essay_everywhere
+    add_assignment(original, 'Essay', 'original.pdf')
+    add_assignment(copied, 'Essay', 'copy.pdf')
+    add_assignment(new, 'Essay', f'{moved}.pdf')
     names.let_run(original, copied)
-    let_a_day_pass(workdir)
+    for site in (original, copied, original) if last == 'original' else (original, copied):
+        sync(*configure(workdir, site))
+    names.public_config_of.clear()
 
-    changes, _ = sync(*configure(workdir, copied))
+    for _run in range(2):
+        sync(*configure(workdir, new))
 
-    assert ('submission_file', 'copy.pdf', False, False) in describe(changes)
-    assert views_at_every_turn(workdir, original_and_copy * 2) == [[]] * 4
+        assert archived_submission(workdir) == [f'{moved}.pdf']
 
 
-def let_a_day_pass(workdir):
-    with sqlite3.connect(workdir / 'moodle_state.db') as database:
-        [[answer]] = database.execute('SELECT answer FROM remembered_answers WHERE request = ?', (NAME_OF_NOTE,))
-        note = json.loads(answer)
-        for moodle in note['moodles']:
-            moodle['asked_at'] -= 24 * 60 * 60
-        database.execute('UPDATE remembered_answers SET answer = ? WHERE request = ?', (json.dumps(note), NAME_OF_NOTE))
-    database.close()
+def test_two_moodles_stay_two_after_the_original_got_a_new_name(workdir, names, same_essay_everywhere):
+    original, copied, new = same_essay_everywhere
+    names.let_run(original, copied)
+    for site in (original, copied):
+        sync(*configure(workdir, site))
+    lead(names, original, to=new)
+    add_assignment(new, 'Essay', 'original.pdf')
+    sync(*configure(workdir, new))
+    add_assignment(copied, 'Essay', 'copy.pdf')
+    names.public_config_of.clear()
+
+    sync(*configure(workdir, copied))
+
+    assert archived_submission(workdir) == ['copy.pdf']
+
+
+def test_an_original_that_leads_to_a_third_address_is_not_the_copy(workdir, names, same_essay_everywhere):
+    original, copied, new = same_essay_everywhere
+    add_assignment(original, 'Essay', 'original.pdf')
+    add_assignment(copied, 'Essay', 'copy.pdf')
+    names.public_config_of[original.base_url.rstrip('/')] = {'error': 'x', 'errorcode': 'redirecterrordetected'}
+    original.web_login.redirects['/login/index.php'] = f'{new.base_url}login/index.php'
+    sync(*configure(workdir, original))
+
+    sync(*configure(workdir, copied))
+
+    assert archived_submission(workdir) == ['copy.pdf']
+
+
+@pytest.mark.parametrize('answer_of_original', ['silent', 'leads to the copy'])
+@pytest.mark.parametrize('first_run', ['call fails', 'submissions are off'])
+def test_a_copy_gets_its_own_submission_although_the_first_run_did_not_read_it(
+    workdir, original_and_copy, names, first_run, answer_of_original
+):
+    original, copied = original_and_copy
+    names.public_config_of.clear()
+    if answer_of_original == 'leads to the copy':
+        lead(names, original, to=copied)
+    sync(*configure(workdir, original))
+    answer = copied.ws['mod_assign_get_submission_status']
+    if first_run == 'call fails':
+        copied.ws['mod_assign_get_submission_status'] = {'exception': 'x', 'errorcode': 'x', 'message': 'x'}
+    sync(*configure(workdir, copied, download_submissions=first_run == 'call fails'))
+    copied.ws['mod_assign_get_submission_status'] = answer
+
+    sync(*configure(workdir, copied))
+
+    assert archived_submission(workdir) == ['copy.pdf']
 
 
 def test_a_move_while_the_old_moodle_still_runs_logs_each_view_once_more_and_never_again(workdir, renamed, names):
@@ -718,25 +825,6 @@ def notes_of(workdir):
     with contextlib.closing(sqlite3.connect(workdir / 'moodle_state.db')) as database:
         rows = database.execute('SELECT answer FROM remembered_answers WHERE request = ?', (NAME_OF_NOTE,))
         return [answer for (answer,) in rows]
-
-
-def test_an_old_address_is_asked_once_a_day_and_only_a_few_times(workdir, renamed, names):
-    old, new = renamed
-    sync(*configure(workdir, old))
-    fill(new)
-
-    def count_questions(runs):
-        names.received.clear()
-        for _run in range(runs):
-            sync(*configure(workdir, new))
-        return len(names.received_at(old.base_url.rstrip('/')))
-
-    questions = [count_questions(2)]
-    for _day in range(6):
-        let_a_day_pass(workdir)
-        questions.append(count_questions(2))
-
-    assert questions == [1, 1, 1, 1, 1, 0, 0]
 
 
 def test_the_question_has_nothing_of_the_student_and_not_the_new_address(workdir, renamed, names):
@@ -814,28 +902,3 @@ def test_a_change_by_turns_does_not_ask_for_the_quizzes_again(workdir, renamed, 
             asked.append('mod_quiz_get_quizzes_by_courses' in views(site))
 
     assert asked == [False, False]
-
-
-def test_an_unchanged_note_is_not_written_again_but_stays(workdir, renamed, monkeypatch):
-    old, new = renamed
-    sync(*configure(workdir, old))
-    fill(new)
-    sync(*configure(workdir, new))
-    set_last_use_of_notes(workdir, new, 0)
-    saved = []
-    save = AnswerStore.save
-    monkeypatch.setattr(AnswerStore, 'save', lambda *args: (saved.append(args[2]), save(*args)))
-
-    sync(*configure(workdir, new))
-
-    assert NAME_OF_NOTE not in saved
-    assert set_last_use_of_notes(workdir, new, 0) > 0
-
-
-def set_last_use_of_notes(workdir, site, time):
-    "@return: The one before"
-    with StateRecorder(*configure(workdir, site))._transaction() as cursor:
-        cursor.execute('SELECT MAX(last_used) FROM remembered_answers WHERE request = ?;', (NAME_OF_NOTE,))
-        last_used = cursor.fetchone()[0]
-        cursor.execute('UPDATE remembered_answers SET last_used = ? WHERE request = ?;', (time, NAME_OF_NOTE))
-    return last_used

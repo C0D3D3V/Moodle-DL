@@ -81,12 +81,12 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
-  After a move of the Moodle, texts and links with its address arrive once more and submissions and lessons are read again, which logs one view for each, once: if the old Moodle still runs at its address and does not lead to the new one, if
-  no file of a resource, folder or book in the archive proves that it is the same Moodle, or if a Moodle calls itself by whatever name it is asked at. A picture in a text that keeps the old address is then also reported as deleted, and a link to it
+  After a move of the Moodle, submissions, lessons and lists of quizzes are read again, which logs one view for each, once, if the old address does not lead to the new one in the first sync there, for example because it is switched off, or if no file of a resource, folder or
+  book in the archive proves that it is the same Moodle. The same holds for an activity that was renamed at any time and is newer than the last such file, and for all of them if a text of another Moodle in the folder belongs to an activity with the same id.
+  Texts and links with the address then arrive once more only if there is no such file, or if the old Moodle still runs at its address or did so before. A picture in a text that keeps the old address is then also reported as deleted, and a link to it
   arrives. The file on the disk stays. Files of forums that failed before the move then need a full sync.
-  An activity that was renamed, and that is newer than the last file with an unchanged name, logs one view after a move. A text of a third Moodle in the folder can have the same effect for all newer activities.
-  If nobody answers at the old address of a Moodle and the new one is a copy, the submission of an activity with the same id, course, type and name in both, or without any trace in the archive, can be that of the original, until it changes or the old
-  address answers again. The same holds for a copy that leads to its original now, if both were never used while the other one ran. A folder of its own for each Moodle avoids it.
+  If a copy of a Moodle was given up and its address leads to the original, or the other way round, an answer from there can be used for an activity with the same id, type, course and name that was never read here, or that left no trace in the archive. That needs an original and a copy that
+  never ran at the same time in a sync, and it lasts until the activity changes. If nobody answers at the address of the original, a link that the copy has in the same course with the same id does not arrive. A folder of its own for each Moodle avoids both.
   A page that a post links and that failed at a Moodle that is not proven to be the same is never asked for again, but each run counts it in a warning, also after a full sync.
   Files that a Moodle with https lists at another host with http are refused in every run, and no option allows them.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.

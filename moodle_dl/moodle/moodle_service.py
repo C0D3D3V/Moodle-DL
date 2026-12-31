@@ -2,7 +2,6 @@ import asyncio
 import logging
 import re
 import sqlite3
-import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
@@ -21,7 +20,8 @@ from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler, NoAccountError
 from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
-from moodle_dl.moodle.former_addresses import NAME_OF_NOTE, FormerAddresses, find_former_addresses
+from moodle_dl.moodle.former_addresses import FormerAddresses, find_former_addresses
+from moodle_dl.moodle.hosts import name_of_address
 from moodle_dl.moodle.mods import (
     ALL_MODS,
     fetch_mods_files,
@@ -63,15 +63,6 @@ def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> lis
     "Courses that Moodle no longer names come last."
     places = {course.id: place for place, course in enumerate(courses)}
     return sorted(changes, key=lambda course: places.get(course.id, len(places)))
-
-
-def _log_answers_of_former_addresses(number_of_activities: int) -> None:
-    if number_of_activities:
-        logging.info(
-            'Your Moodle now has another address. What was read of %d submissions and lessons at the old one is used'
-            ' again, so your teachers see no new view.',
-            number_of_activities,
-        )
 
 
 async def _let_a_stop_take_effect() -> None:
@@ -263,14 +254,9 @@ class MoodleService:
 
         async with request_helper.connections:
             core_contents = await core_handler.async_load_core_contents(courses)
-            former_addresses = await self._find_former_addresses(core_contents, database, moodle_url, user_id)
-            moved_addresses = MovedAddresses(former_addresses)
-            remembered_answers = RememberedAnswers(
-                request_helper,
-                version,
-                AnswerStore(database.db_file, moodle_url.url_base, user_id, former_addresses.has_same_answer),
-                moved_addresses.to_current_answer,
-            )
+            answer_store = AnswerStore(database.db_file, moodle_url.url_base, user_id)
+            moved_addresses = await self._follow_a_move(core_contents, database, moodle_url, answer_store)
+            remembered_answers = RememberedAnswers(request_helper, version, answer_store)
             mods = get_all_mods(
                 request_helper,
                 version,
@@ -292,8 +278,6 @@ class MoodleService:
                 # Otherwise the files behind the refused calls would count as deleted.
                 await wait_for_blocking_call(self.check_that_login_is_valid)
             await remembered_answers.finish_sync()
-            if former_addresses.has_just_moved:
-                _log_answers_of_former_addresses(remembered_answers.number_of_activities_from_another_address)
 
         await _let_a_stop_take_effect()
         logging.debug('Combine API results...')
@@ -334,35 +318,50 @@ class MoodleService:
 
         return _in_the_order_of_moodle(changes, courses)
 
-    async def _find_former_addresses(
-        self, core_contents: dict[int, list[dict]], database: StateRecorder, moodle_url: MoodleURL, user_id: int
-    ) -> FormerAddresses:
-        store = AnswerStore(database.db_file, moodle_url.url_base, user_id)
-        notes = {}
+    async def _follow_a_move(
+        self,
+        core_contents: dict[int, list[dict]],
+        database: StateRecorder,
+        moodle_url: MoodleURL,
+        answer_store: AnswerStore,
+    ) -> MovedAddresses:
+        "Copy the answers of the former addresses of the Moodle to that of today, see former_addresses.py"
+        unknown = MovedAddresses(FormerAddresses(moodle_url, {moodle_url.url_for_links.rstrip('/')}))
         try:
-            notes = store.load_note_of_each_site(NAME_OF_NOTE)
+            sites = answer_store.load_other_sites()
+            if not sites and not database.has_moodle_files_outside_of(moodle_url.url_for_links):
+                # Most archives. Reading all entries takes a noticeable time.
+                return unknown
+            notes = answer_store.load_note_of_each_site()
         except sqlite3.Error as err:
             logging.warning('What is known about former addresses of the Moodle can not be loaded: %s', err)
-        if not notes and not database.has_moodle_files_outside_of(moodle_url.url_for_links):
-            # Most archives. Reading all entries takes a noticeable time.
-            return FormerAddresses(moodle_url, {moodle_url.url_for_links.rstrip('/')})
+            return unknown
         found = await find_former_addresses(
             moodle_url,
             core_contents,
             database.get_stored_files(),
             notes,
             partial(ask_old_address, self.config, self.opts),
-            int(time.time()),
         )
+        moved_addresses = MovedAddresses(found)
         try:
-            # The note that was used last tells where the last run was.
-            if found.note != notes.get(moodle_url.url_base) or next(reversed(notes)) != moodle_url.url_base:
-                store.save(0, NAME_OF_NOTE, found.note, 0, True)
-            else:
-                store.mark_as_used([(0, NAME_OF_NOTE)])
+            count = answer_store.copy_from_other_sites(
+                [site for site in sites if name_of_address(site) in found.sources_of_answers],
+                [site for site in sites if name_of_address(site) in found.sources_of_newer_answers],
+                found.renamed_ids,
+                moved_addresses.to_current_answer,
+            )
+            # Only after the copy, because the note says that this address was asked.
+            answer_store.save_note_of_site(found.note)
         except sqlite3.Error as err:
-            logging.warning('The former addresses of the Moodle can not be stored: %s', err)
-        return found
+            logging.warning('The answers of the former address of the Moodle can not be used: %s', err)
+        else:
+            if count:
+                logging.info(
+                    'The old address of your Moodle leads to the new one. What was read there of submissions and'
+                    ' lessons is used again, so your teachers see no new view.'
+                )
+        return moved_addresses
 
     def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"

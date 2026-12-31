@@ -132,7 +132,7 @@ def _add_files(
             continue
         if file is None:
             # The token must not reach the site that was configured when the file was saved.
-            download_url = build_download_url(moodle_url, moved_addresses.current_address_of(entry))
+            download_url = build_download_url(moodle_url, moved_addresses.current_address_of(entry.content_fileurl))
             if download_url is None:
                 continue
             # For example the attachment of an old forum post, because Moodle lists only new posts

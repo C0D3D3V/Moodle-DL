@@ -29,9 +29,9 @@ class OldAddressAnswer(StrEnum):
 
     # It names or leads to the address of today.
     MOVED_HERE = 'moved here'
-    # A Moodle answers there, and it names another address than that of today.
+    # A Moodle answers there, or where the address leads to, and it names itself.
     OTHER_MOODLE = 'other moodle'
-    # No answer, no Moodle, or one under maintenance. Tomorrow it can be another one.
+    # No answer, no Moodle, one under maintenance, or one that leads to a third address
     UNKNOWN = 'unknown'
 
 
@@ -41,7 +41,10 @@ async def ask_old_address(
     """
     @param current_addresses: All of this Moodle
     """
+    # A second client would empty the log of the responses.
+    opts = replace(opts, log_responses=False)
     client = RequestHelper(config, opts, replace(old_address, domain=without_password(old_address.domain)), None)
+    client.uses_saved_logins = False
     # Nothing secret is sent.
     client.may_be_unencrypted = True
     try:
@@ -70,9 +73,12 @@ def _ask(client: RequestHelper, current_addresses: Collection[MoodleURL]) -> Old
         for current in current_addresses
     ):
         return OldAddressAnswer.MOVED_HERE
+    names_itself = named_site is not None and (
+        is_same_moodle(named_site, client.moodle_url) or find_path_on_moodle(target, named_site) is not None
+    )
     # After a move, the old server is often kept like this.
     is_under_maintenance = str(public_config.get('maintenanceenabled')) in ('1', 'True')
-    return OldAddressAnswer.UNKNOWN if named_site is None or is_under_maintenance else OldAddressAnswer.OTHER_MOODLE
+    return OldAddressAnswer.OTHER_MOODLE if names_itself and not is_under_maintenance else OldAddressAnswer.UNKNOWN
 
 
 def _parse_site(wwwroot: object) -> MoodleURL | None:
