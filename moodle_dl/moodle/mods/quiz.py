@@ -1,11 +1,17 @@
+import logging
 import re
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.moodle.mods.common import MoodleMod
+from moodle_dl.moodle.answer_fields import get_objects, get_text, select_files
+from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
+from moodle_dl.moodle.pluginfile import build_download_url
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File
+
+# Never read an open attempt: mod_quiz_get_attempt_summary hands it in if Moodle thinks that its time is over.
+_STATES_WITH_REVIEW = ('finished', 'abandoned')
 
 
 class QuizMod(MoodleMod):
@@ -81,8 +87,17 @@ class QuizMod(MoodleMod):
 
     async def load_quiz_files(self, quiz: dict):
         data = {'quizid': quiz.get('id', 0), 'userid': self.user_id, 'status': 'all'}
-        attempts = (await self.client.async_post('mod_quiz_get_user_attempts', data)).get('attempts', [])
+        # Since Moodle 5.0. The other one is deprecated there.
+        function = 'mod_quiz_get_user_quiz_attempts'
+        if not self.client.offers(function):
+            function = 'mod_quiz_get_user_attempts'
         quiz_name = quiz.get('name', '')
+        try:
+            attempts = get_objects(await self.client.async_post(function, data), 'attempts')
+        except RequestRejectedError as err:
+            logging.warning('The attempts of the quiz %r can not be read: %s', quiz_name, err)
+            self.add_unread_part(quiz, _is_from_attempt)
+            return
         for attempt in attempts:
             attempt['_quiz_name'] = quiz_name
 
@@ -94,44 +109,43 @@ class QuizMod(MoodleMod):
         )
 
     async def load_files_of_attempt(self, quiz: dict, attempt: dict) -> list[dict]:
-        result = []
-
         attempt_id = attempt.get('id', 0)
         attempt_state = attempt.get('state', 'unknown')
         quiz_name = attempt.get('_quiz_name', '')
 
-        attempt_filename = self.naming.to_valid_name(
-            quiz_name + ' (attempt ' + str(attempt_id) + ' ' + attempt_state + ')', is_file=False
-        )
+        if attempt_state not in _STATES_WITH_REVIEW:
+            logging.debug('Attempt %s of the quiz %r is not read now: %s', attempt_id, quiz_name, attempt_state)
+            self.add_unread_part(quiz, partial(_can_be_from_attempt, attempt_id))
+            return []
 
-        data = {'attemptid': attempt_id}
         try:
-            if attempt_state == 'finished':
-                questions = (await self.client.async_post('mod_quiz_get_attempt_review', data)).get('questions', [])
-            elif attempt_state == 'inprogress':
-                questions = (await self.client.async_post('mod_quiz_get_attempt_summary', data)).get('questions', [])
-            else:
-                return result
+            answer = await self.client.async_post('mod_quiz_get_attempt_review', {'attemptid': attempt_id})
+            questions = [_select_question(question) for question in get_objects(answer, 'questions')]
         except RequestRejectedError as err:
             self.add_refused_part(quiz, err, partial(_can_be_from_attempt, attempt_id))
-            return result
+            return []
 
+        result = []
         # build quiz HTML
         quiz_html = moodle_html_header
         for question in questions:
-            question_html = question.get('html', '').split('<script>')[0]
-            if question_html is None:
-                question_html = ''
-            quiz_html += question_html + '\n'
+            quiz_html += question['html'].split('<script>')[0] + '\n'
 
-            question_files = question.get('responsefileareas', [])
-            self.set_props_of_files(question_files, type='quiz_file')
-            result.extend(question_files)
+            answer_files = question['files']
+            for file in answer_files:
+                # Moodle gives the address for a browser, which refuses the token.
+                address = file.get('fileurl', '')
+                file['fileurl'] = build_download_url(self.client.moodle_url, address) or address
+            self.set_props_of_files(answer_files, type='quiz_file')
+            self.set_base_file_path_of_files(answer_files, f'{_get_folder(attempt_id)}question {question["number"]}/')
+            result.extend(answer_files)
 
         quiz_html += moodle_html_footer
         result.append(
             {
-                'filename': attempt_filename,
+                'filename': self.naming.to_valid_name(
+                    f'{quiz_name} (attempt {attempt_id} {attempt_state})', is_file=False
+                ),
                 'filepath': '/',
                 'timemodified': attempt.get('timemodified', 0),
                 'html': quiz_html,
@@ -143,14 +157,33 @@ class QuizMod(MoodleMod):
         return result
 
 
+def _select_question(question: dict) -> dict:
+    return {
+        'html': get_text(question, 'html') or '',
+        'number': _get_shown_number(question),
+        'files': [file for area in get_objects(question, 'responsefileareas') for file in select_files(area, 'files')],
+    }
+
+
+def _get_shown_number(question: dict) -> str:
+    "The number above the question. It can differ from the slot, and a teacher can choose it."
+    number = question.get('questionnumber') or question.get('number') or question.get('slot', 0)
+    return str(number).strip().replace('/', '_')
+
+
+def _get_folder(attempt_id: int) -> str:
+    # Without the state, so that the files stay in their place when the attempt is finished.
+    return f'/attempt {attempt_id}/'
+
+
 def _is_from_attempt(file: File) -> bool:
     return file.content_type in ('html', 'quiz_file')
 
 
 def _can_be_from_attempt(attempt_id: int, file: File) -> bool:
-    "The file of an answer and a page with a shortened name do not tell their attempt."
+    "A page with a shortened name does not tell its attempt."
     if file.content_type != 'html':
-        return _is_from_attempt(file)
+        return _is_from_attempt(file) and path_starts_with(_get_folder(attempt_id), file)
     # A restricted name has underscores and no brackets. The state at the end can have changed.
     name = re.search(r'attempt[ _](\d+)[ _]\w+\)?$', file.content_filename)
     return name is None or name[1] == str(attempt_id)

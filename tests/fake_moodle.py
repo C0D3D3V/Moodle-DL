@@ -94,6 +94,8 @@ class FakeMoodle:
     changes: dict[int, dict[str, int]] = field(default_factory=dict)
     # Files that Moodle answers with file_error(), by the path below webservice/pluginfile.php. '' stands for all files.
     file_errors: dict[str, Response] = field(default_factory=dict)
+    # What core_webservice_get_site_info lists. Empty means that the site does not say it.
+    offered_functions: set[str] = field(default_factory=set)
     web_login: FakeWebLogin = field(init=False)
     # Of web services. A test can add the token of somebody else and change `user_id`.
     accepted_tokens: set[str] = field(default_factory=lambda: {TOKEN})
@@ -113,7 +115,7 @@ class FakeMoodle:
             'fullname': self.full_name,
             'version': self.site_version,
             'release': '4.5 (Build: 20241007)',
-            'functions': [],
+            'functions': [{'name': name, 'version': self.site_version} for name in self.offered_functions],
         }
         self.ws['core_course_check_updates'] = self._check_updates
         self.ws.setdefault('core_enrol_get_users_courses', [])

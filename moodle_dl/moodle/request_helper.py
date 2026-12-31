@@ -83,6 +83,9 @@ class RequestHelper:
         # The caller of a function can treat this answer like one missing part, see check_that_login_is_valid().
         self.has_doubt_about_token = False
         self.last_target = ''
+        # What the Moodle lets apps call, None as long as it is not known
+        self.offered_functions: frozenset[str] | None = None
+        self._reported_functions: set[str] = set()
 
         # Must be open during async requests. The blocking ones do not use them.
         self.connections = HttpConnections(opts.max_parallel_api_calls, opts)
@@ -172,6 +175,24 @@ class RequestHelper:
 
         return response, session
 
+    def offers(self, function: str) -> bool:
+        "Whether the Moodle says that it has this web service function"
+        return self.offered_functions is not None and function in self.offered_functions
+
+    def lacks_activity_type(self, mod_name: str) -> bool:
+        "Whether the Moodle says that it has no web service function of this type of activity"
+        return self.offered_functions is not None and not any(
+            function.startswith(f'mod_{mod_name}_') for function in self.offered_functions
+        )
+
+    def _report_if_not_offered(self, function: str) -> None:
+        if self.offered_functions is None or self.offers(function) or function in self._reported_functions:
+            return
+        self._reported_functions.add(function)
+        logging.warning(
+            'The Moodle does not offer the function %s to apps, so something can be missing in this run', function
+        )
+
     async def async_post(self, function: str, data: dict[str, str] = None, timeout: int = CALL_TIMEOUT_SECONDS) -> dict:
         """
         Sends async a POST request to the REST endpoint of the Moodle system
@@ -193,6 +214,7 @@ class RequestHelper:
         if self.token is None:
             raise ValueError('The required token is not set!')
 
+        self._report_if_not_offered(function)
         data = self._get_POST_DATA(function, self.token, data)
         data_urlencoded = self.recursive_urlencode(data)
         url = self._get_REST_POST_URL(self.url_base, function)
@@ -262,6 +284,7 @@ class RequestHelper:
         if self.token is None:
             raise ValueError('The required Token is not set!')
 
+        self._report_if_not_offered(function)
         data = self._get_POST_DATA(function, self.token, data)
         data_urlencoded = self.recursive_urlencode(data)
         url = self._get_REST_POST_URL(self.url_base, function)

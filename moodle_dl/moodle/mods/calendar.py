@@ -12,6 +12,7 @@ class CalendarMod(MoodleMod):
     MOD_NAME = 'calendar'
     MOD_PLURAL_NAME = 'events'
     MOD_MIN_VERSION = 2013051400  # 2.5
+    IS_ACTIVITY_TYPE = False
     READ_AFTER_CHANGE = 'calendars'
 
     def is_switched_on(self) -> bool:
