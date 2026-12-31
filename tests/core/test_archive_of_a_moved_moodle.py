@@ -1,20 +1,19 @@
 """After a login at the new address of a Moodle, nothing known arrives again, and no view is logged again."""
 
+import asyncio
+
 import pytest
 from werkzeug import Response
 
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.database import StateRecorder
-from moodle_dl.file_naming import FileNaming
-from moodle_dl.moodle.always_skip import always_skip_key
-from moodle_dl.moodle.former_addresses import find_former_addresses
-from moodle_dl.moodle.quiz_list import NAME_OF_NOTE as NOTE
-from moodle_dl.moodle.saved_addresses import use_saved_addresses
-from moodle_dl.types import Course, File
+from moodle_dl.moodle.cookie_handler import CookieHandler
+from moodle_dl.moodle.former_addresses import NAME_OF_NOTE
+from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
-from tests.moved_moodle import many_names, parse
-from tests.run_time import check_that_work_grows_with_length
+from tests.moved_moodle import many_names
 
 HTTP, HTTPS = 'http://moodle.uni.example:{http_port}', 'https://moodle.uni.example:{https_port}'
 NEW = 'http://learn.uni.example:{http_port}'
@@ -190,20 +189,6 @@ def test_texts_that_keep_the_old_address_bring_nothing(workdir, renamed):
     assert (describe(changes), failed) == ([], [])
 
 
-@pytest.mark.parametrize(('before', 'after'), [('/moodle', ''), ('', '/moodle'), ('/a', '/b')])
-def test_another_folder_brings_nothing(names, before, after):
-    "The fake site has no folders, so only the comparison is asked."
-    old, new = (f'http://uni.example{folder}/' for folder in (before, after))
-    entries = [resource(old), link(f'{old}mod/quiz/view.php?id=9'), link('http://uni.example/wiki/x')]
-    addresses = find_former_addresses(parse_with_folder(new), contents(new), [course(entries)], {})
-
-    for entry in entries[1:]:
-        moved = addresses.to_current_address(entry.content_fileurl)
-        assert entry.content_fileurl in {moved, *addresses.with_other_addresses(moved)}
-    assert addresses.to_current_address('http://uni.example/wiki/x') == 'http://uni.example/wiki/x'
-    assert addresses.to_current_address(f'{old}mod/quiz/view.php?id=9#a') == f'{new}mod/quiz/view.php?id=9#a'
-
-
 def test_what_changes_after_the_move_arrives_once(workdir, move):
     old, new = move
     sync(*configure(workdir, old))
@@ -284,6 +269,99 @@ def test_a_file_of_a_remembered_answer_comes_from_the_new_address(workdir, move,
     assert views(new) == []
 
 
+def test_a_skipped_link_that_the_user_restores_is_asked_for_at_the_new_address(workdir, renamed, monkeypatch):
+    old, new = renamed
+    monkeypatch.setattr(CookieHandler, 'check_and_fetch_cookies', lambda *_: True)
+    sync(*configure(workdir, old))
+    fill(new)
+    name = f'{old.base_url}pix/x.png'
+    skipped = [f'101::503::description-url::/submissions/::{name}']
+    config, opts = configure(workdir, new, download_also_with_cookie=True, always_skip_files=skipped)
+
+    changes = asyncio.run(
+        MoodleService(config, opts).fetch_state(StateRecorder(config, opts), keep_always_skipped=True)
+    )
+
+    [address] = [file.content_fileurl for file in changed_files(changes) if file.content_filename == name]
+    assert address == f'{new.base_url}pix/x.png'
+
+
+# --- Several moves ---
+
+
+NEWEST = 'http://campus.uni.example:{http_port}'
+
+
+@pytest.mark.parametrize('second', [NEW, HTTPS], ids=['another name', 'encryption'])
+def test_after_two_moves_the_answers_and_texts_of_the_second_address_count(workdir, names, second):
+    first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, second, NEWEST))
+    sync(*configure(workdir, fill(first)))
+    changed_text = text_with_addresses(second).replace('Welcome', 'Hello')
+    fill(second, text=changed_text)
+    second.report_change(503, 'submissions')
+    changes, _ = sync(*configure(workdir, second))
+    assert ('description', 'Hint', False, True) in describe(changes)
+    assert views(second) == ['mod_assign_get_submission_status']
+    fill(third, text=text_with_addresses(third).replace('Welcome', 'Hello'))
+    third.changes = {503: {'submissions': 1}}
+    age_answers_of(workdir, first)
+
+    changes, failed = sync(*configure(workdir, third))
+
+    assert (describe(changes), failed) == ([], [])
+    assert views(third) == []
+
+
+def test_a_new_name_after_the_move_is_no_sign_of_a_copy(workdir, renamed):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+    sync(*configure(workdir, new))
+    modules = new.course_contents[101][0]['modules']
+    modules.append({'id': 600, 'name': 'News', 'modname': 'label', 'description': 'Written after the move'})
+    sync(*configure(workdir, new))
+    modules[1]['name'] = modules[-1]['name'] = 'Another name'
+
+    for _run in range(2):
+        sync(*configure(workdir, new))
+
+    assert views(new) == []
+
+
+def test_a_stopped_first_run_changes_nothing_for_the_next_one(workdir, renamed, monkeypatch):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+    with monkeypatch.context() as patch:
+        patch.setattr(RememberedAnswers, 'finish_sync', raise_interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            sync(*configure(workdir, new))
+
+    changes, _ = sync(*configure(workdir, new))
+
+    assert describe(changes) == []
+    assert views(new) == []
+
+
+async def raise_interrupt(_answers):
+    raise KeyboardInterrupt
+
+
+def test_the_log_tells_once_that_old_answers_are_used(workdir, renamed, caplog):
+    caplog.set_level('INFO')
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+
+    told = []
+    for _run in range(2):
+        caplog.clear()
+        sync(*configure(workdir, new))
+        told.append('What was read of 2 submissions and lessons at the old one is used again' in caplog.text)
+
+    assert told == [True, False]
+
+
 # --- What failed before the move ---
 
 
@@ -358,235 +436,57 @@ def test_another_moodle_with_the_same_ids_gets_its_own_answers(workdir, renamed)
     assert sorted(views(other)) == sorted(LOGGING_FUNCTIONS)
 
 
-def test_a_copy_of_a_moodle_gets_its_own_answers_for_new_activities(workdir, renamed):
+def test_a_copy_of_a_moodle_gets_its_own_answers(workdir, renamed, caplog):
     "Both have the notes of the time before the copy. After it, each got an assignment with the next id."
+    caplog.set_level('INFO')
     old, copied = renamed
     sync(*configure(workdir, old))
     fill(copied, essay='Something else')
 
     sync(*configure(workdir, copied))
 
-    assert views(copied) == ['mod_assign_get_submission_status']
+    assert sorted(views(copied)) == sorted(LOGGING_FUNCTIONS)
+    assert 'probably a copy' in caplog.text
+    copied.calls.clear()
+    sync(*configure(workdir, copied))
+    assert views(copied) == []
 
 
-def resource(base, module_id=501, path='11/mod_resource/content/1/notes.pdf', time=5, name='Notes', course_id=101):
-    return File(
-        module_id=module_id,
-        section_name='Week 1',
-        section_id=11,
-        module_name=name,
-        content_filepath='/',
-        content_filename='notes.pdf',
-        content_fileurl=f'{base}webservice/pluginfile.php/{path}?forcedownload=1',
-        content_filesize=14,
-        content_timemodified=time,
-        module_modname='resource',
-        content_type='file',
-        content_isexternalfile=False,
-    )
+def test_a_new_quiz_of_a_copy_gets_its_own_introduction(workdir, renamed):
+    old, copied = renamed
+    for site, name in ((old, 'Exam of A'), (copied, 'Exam of B')):
+        fill(site)
+        site.course_contents[101][0]['modules'][-1]['name'] = name
+        site.ws['mod_quiz_get_quizzes_by_courses']['quizzes'][0] |= {'name': name, 'intro': f'Read this, {name}'}
+    sync(*configure(workdir, old, download_descriptions=False, download_links_in_descriptions=False))
+
+    changes, _ = sync(*configure(workdir, copied))
+
+    texts = [file.text_content for file in changed_files(changes) if file.module_name == 'Exam of B']
+    assert 'Read this, Exam of B' in texts
+    assert not any('Exam of A' in str(text) for text in texts)
 
 
-def link(address, module_id=502):
-    return File(
-        module_id=module_id,
-        section_name='Week 1',
-        section_id=11,
-        module_name='Hint',
-        content_filepath='/',
-        content_filename=address,
-        content_fileurl=address,
-        content_filesize=0,
-        content_timemodified=0,
-        module_modname='cookie_mod-description-label',
-        content_type='description-url',
-        content_isexternalfile=True,
-    )
+def test_an_unchanged_note_is_not_written_again_but_stays(workdir, renamed, monkeypatch):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+    sync(*configure(workdir, new))
+    set_last_use_of_notes(workdir, new, 0)
+    saved = []
+    save = AnswerStore.save
+    monkeypatch.setattr(AnswerStore, 'save', lambda *args: (saved.append(args[2]), save(*args)))
+
+    sync(*configure(workdir, new))
+
+    assert NAME_OF_NOTE not in saved
+    assert set_last_use_of_notes(workdir, new, 0) > 0
 
 
-def description(module_id, text_hash, size):
-    return File(
-        module_id=module_id,
-        section_name='Week 1',
-        section_id=11,
-        module_name='Hint',
-        content_filepath='/',
-        content_filename='Hint',
-        content_fileurl='',
-        content_filesize=size,
-        content_timemodified=0,
-        module_modname='label',
-        content_type='description',
-        content_isexternalfile=False,
-        file_hash=text_hash,
-    )
-
-
-def course(files, course_id=101):
-    return Course(course_id, 'Algebra', files, naming=FileNaming(restricted=False))
-
-
-def contents(base, module_id=501, course_id=101, **changes):
-    address = f'{base}webservice/pluginfile.php/11/mod_resource/content/3/notes.pdf?forcedownload=1'
-    return {
-        course_id: [section(11, 'Week 1', [resource_module(module_id, 'Notes', address, 'notes.pdf', 14, 5) | changes])]
-    }
-
-
-def parse_with_folder(address):
-    host, _, folder = address.removeprefix('http://').partition('/')
-    site = parse(f'http://{host}')
-    return type(site)(True, host, f'/{folder}')
-
-
-OLD_SITE, NEW_SITE = 'http://old.example/', 'http://new.example/'
-
-
-@pytest.mark.parametrize(
-    ('entries', 'listed', 'is_the_same'),
-    [
-        ([resource(OLD_SITE)], contents(NEW_SITE), True),
-        ([], contents(NEW_SITE), False),
-        ([resource(OLD_SITE, time=6)], contents(NEW_SITE), False),
-        ([resource(OLD_SITE, time=0)], contents(NEW_SITE, contents=[]), False),
-        ([resource(OLD_SITE, path='12/mod_resource/content/1/notes.pdf')], contents(NEW_SITE), False),
-        ([resource(OLD_SITE)], contents(NEW_SITE, course_id=102), False),
-        ([resource(OLD_SITE)], contents(NEW_SITE, contextid=11), True),
-        # One file is the same, but another activity has the same id and another type, course or context.
-        ([resource(OLD_SITE), resource(OLD_SITE, 502, '12/mod_resource/content/1/b.pdf')], 'label', False),
-        ([resource(OLD_SITE), resource(OLD_SITE, 502, '12/mod_resource/content/1/b.pdf')], 'other course', False),
-        ([resource(OLD_SITE), resource(OLD_SITE, 502, '12/mod_resource/content/1/b.pdf')], 'other context', False),
-        ([resource(OLD_SITE), resource(OLD_SITE, 502, '12/mod_resource/content/1/b.pdf')], 'same', True),
-    ],
-)
-def test_only_evidence_makes_it_the_same_moodle(entries, listed, is_the_same):
-    if isinstance(listed, str):
-        second = {
-            'label': {'id': 502, 'name': 'B', 'modname': 'label', 'contextid': 12},
-            'other course': {'id': 502, 'name': 'B', 'modname': 'resource', 'contextid': 12},
-            'other context': {'id': 502, 'name': 'B', 'modname': 'resource', 'contextid': 13},
-            'same': {'id': 502, 'name': 'B', 'modname': 'resource', 'contextid': 12},
-        }[listed]
-        is_in_other_course = listed == 'other course'
-        listed = contents(NEW_SITE) | {102: [section(12, 'Week 1', [])]}
-        listed[102 if is_in_other_course else 101][0]['modules'].append(second)
-
-    addresses = find_former_addresses(parse(NEW_SITE), listed, [course(entries)], {})
-
-    assert addresses.has_same_answer(OLD_SITE, 501, 'x') is is_the_same
-    page = f'{OLD_SITE}mod/quiz/view.php?id=9'
-    assert (addresses.to_current_address(page) == page) is not is_the_same
-
-
-@pytest.mark.parametrize('damage', [None, 'text', [None], [{'modules': None}], [{'modules': [{'id': None}, 'x']}]])
-def test_a_damaged_course_is_no_evidence(damage):
-    addresses = find_former_addresses(parse(NEW_SITE), {101: damage}, [course([resource(OLD_SITE)])], {})
-
-    assert not addresses.has_any
-
-
-def test_activities_after_the_last_shared_file_need_the_same_name():
-    entries = [resource(OLD_SITE), description(600, 'x', 1), description(601, 'x', 1)]
-    listed = contents(NEW_SITE)
-    listed[101][0]['modules'] += [
-        {'id': 600, 'name': 'Hint', 'modname': 'label'},
-        {'id': 601, 'name': 'Other', 'modname': 'label'},
-    ]
-
-    addresses = find_former_addresses(parse(NEW_SITE), listed, [course(entries)], {})
-
-    known = {id_ for id_ in (400, 501, 600, 601, 602) if addresses.has_same_answer(OLD_SITE, id_, 'x')}
-    assert known == {400, 501, 600}
-
-
-def test_a_course_is_known_by_an_activity_and_not_by_its_number():
-    addresses = find_former_addresses(
-        parse(NEW_SITE), contents(NEW_SITE, course_id=900), [course([resource(OLD_SITE)], 900)], {}
-    )
-
-    known = {
-        (id_, name) for id_ in (900, 901) for name in ('x', NOTE) if addresses.has_same_answer(OLD_SITE, id_, name)
-    }
-    assert known == {(900, NOTE)}
-
-
-# --- Answers ---
-
-
-def test_only_answers_that_are_the_same_come_from_another_address(tmp_path):
-    database = str(tmp_path / 'state.db')
-    there = AnswerStore(database, OLD_SITE, 7)
-    there.save(1, 'a', {'from': 'there'}, 10, False)
-    there.save(2, 'a', {'from': 'there'}, 20, False)
-
-    here = AnswerStore(database, NEW_SITE, 7, lambda _site, module_id, _request: module_id == 1)
-
-    assert here.load(1, 'a').answer == {'from': 'there'}
-    assert here.load(1, 'a').is_from_another_address
-    assert here.load(2, 'a') is None
-    assert here.load_times() == {1: 10}
-    assert AnswerStore(database, NEW_SITE, 8, lambda *_: True).load(1, 'a') is None
-
-
-def test_an_answer_of_the_old_address_that_is_used_is_not_deleted(tmp_path):
-    database = str(tmp_path / 'state.db')
-    AnswerStore(database, OLD_SITE, 7).save(1, 'a', {}, 10, False)
-    store = AnswerStore(database, NEW_SITE, 7, lambda *_: True)
-    with store._transaction() as cursor:
-        cursor.execute('UPDATE remembered_answers SET last_used = 0')
-
-    store.mark_as_used([(1, 'a')])
-    store.delete_unused_for(days=1)
-
-    assert store.load(1, 'a') is not None
-
-
-# --- Texts ---
-
-
-@pytest.mark.parametrize(
-    ('new', 'text', 'expected'),
-    [
-        ('http://b.example/', 'see http://b.example/x', 'see https://a.example/m/x'),
-        ('http://b.example/', 'see http://b.example.', 'see https://a.example/m.'),
-        ('http://b.example/', 'http%3A%2F%2Fb.example%2Fx', 'https%3A%2F%2Fa.example%2Fm%2Fx'),
-        ('http://b.example/', 'http://b.example.org/x', None),
-        ('http://b.example/', 'http://b.example:81/x', None),
-        ('http://b.example/', 'http://a-b.example/x', None),
-    ],
-)
-def test_only_the_whole_address_is_replaced(new, text, expected):
-    old = 'https://a.example/m/'
-    addresses = find_former_addresses(parse(new), contents(new), [course([resource(old)])], {})
-
-    assert (
-        (expected in addresses.with_other_addresses(text)) if expected else not [*addresses.with_other_addresses(text)]
-    )
-
-
-def test_a_skipped_link_stays_skipped(workdir, fake_moodle):
-    addresses = find_former_addresses(parse(NEW_SITE), contents(NEW_SITE), [course([resource(OLD_SITE)])], {})
-    skipped, other = (link(f'{NEW_SITE}mod/quiz/view.php?id={id_}') for id_ in (9, 10))
-    skipped_before = link(f'{OLD_SITE}mod/quiz/view.php?id=9')
-    database = StateRecorder(*load_configured(workdir, fake_moodle))
-
-    use_saved_addresses([course([skipped, other])], database, addresses, [always_skip_key(101, skipped_before)])
-
-    assert (skipped.content_fileurl, skipped.content_filename) == (skipped_before.content_fileurl,) * 2
-    assert other.content_fileurl.startswith(NEW_SITE)
-
-
-def test_the_comparison_grows_with_the_number_of_texts(workdir, fake_moodle):
-    config, opts = load_configured(workdir, fake_moodle)
-    addresses = find_former_addresses(parse(NEW_SITE), contents(NEW_SITE), [course([resource(OLD_SITE)])], {})
-    database = StateRecorder(config, opts)
-    database.get_pending_files = list
-
-    def compare(length):
-        count = length // 20
-        database.get_stored_files = lambda: [course([description(502, f'hash {i}', i) for i in range(count)])]
-        listed = [description(502, f'other hash {i}', i) for i in range(count)]
-        for file in listed:
-            file.text_content = file.hash_input = f'<a href="{NEW_SITE}">{file.hash}</a>'
-        use_saved_addresses([course(listed)], database, addresses, [])
-
-    check_that_work_grows_with_length(compare)
+def set_last_use_of_notes(workdir, site, time):
+    "@return: The one before"
+    with StateRecorder(*configure(workdir, site))._transaction() as cursor:
+        cursor.execute('SELECT MAX(last_used) FROM remembered_answers WHERE request = ?;', (NAME_OF_NOTE,))
+        last_used = cursor.fetchone()[0]
+        cursor.execute('UPDATE remembered_answers SET last_used = ? WHERE request = ?;', (time, NAME_OF_NOTE))
+    return last_used

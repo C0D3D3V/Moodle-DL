@@ -194,7 +194,7 @@ from you, for example a new password, **Open Moodle** leads you there. The text 
 
 If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
 
-If your Moodle has moved, the page names the address where it probably is now. **Log in again** shows it once more, and you go on only if you know it. After that, what you already have does not arrive again.
+If your Moodle has moved, the page names the address where it probably is now. **Log in again** shows it once more, and you go on only if you know it. After that, what you already have usually does not arrive again.
 If the page says that your Moodle is redirecting there "at the moment", try again later first.
 
 ### Full scan

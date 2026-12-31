@@ -82,8 +82,12 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
   After a move of the Moodle, texts and links arrive once more and answers of submissions and lessons are read again if no file of a resource, folder or book in the archive proves
-  that it is the same Moodle, and always for a new activity that has got another name meanwhile. Files of forums that failed before the move then need a full sync.
-  A university can also copy its Moodle. If somebody uses one folder for both by turns, activities that are older than the copy count as the same, so a change of a submission or lesson can be missed.
+  that it is the same Moodle. Files of forums that failed before the move then need a full sync. With such a file, this is only so for an activity that is newer than the last one with a file like that,
+  and that has got another name meanwhile or has left nothing in the archive. One new name of this kind looks like the sign of a copy, so all submissions and lessons are read once more, which can log a view of each.
+  A link in a text that still has the old address, and that leads to such an activity outside of the synced courses, can arrive once as a shortcut.
+  A university can also copy its Moodle, or set up two from one image. If both have other new activities with the same ids, moodle-dl notices it. If not, what was read of a submission or lesson at the first one counts at
+  the second one too. A change that was made there before the first sync there is then missed until the next change, and after a sync of both by turns each one can show the state of the other. A full sync does not
+  help, because it does not read submissions and lessons again. A folder of its own for each Moodle does.
   Files that a Moodle with https lists at another host with http are refused in every run, and no option allows them.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 

@@ -7,7 +7,7 @@ import os
 from moodle_dl.database import SavedErrorAnswer, StateRecorder
 from moodle_dl.file_comparison import files_have_same_path
 from moodle_dl.moodle.error_answers import is_saved_error_answer
-from moodle_dl.moodle.former_addresses import FormerAddresses
+from moodle_dl.moodle.moved_addresses import MovedAddresses
 from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file
 from moodle_dl.types import Course, File, MoodleURL
 from moodle_dl.utils import PathTools as PT
@@ -18,7 +18,7 @@ def add_files_with_saved_error(
     courses: list[Course],
     database: StateRecorder,
     moodle_url: MoodleURL,
-    former_addresses: FormerAddresses,
+    moved_addresses: MovedAddresses,
 ) -> list[Course]:
     """
     @param courses: What Moodle lists now
@@ -33,7 +33,7 @@ def add_files_with_saved_error(
         if course is None:
             continue
         change = change_of.get(course_id) or Course(course.id, course.fullname, naming=course.naming)
-        count += _add_files(change, course, _chain_entries_of_same_file(entries), moodle_url, former_addresses)
+        count += _add_files(change, course, _chain_entries_of_same_file(entries), moodle_url, moved_addresses)
         if change.files and course_id not in change_of:
             changes.append(change)
 
@@ -118,7 +118,7 @@ def _chain_entries_of_same_file(entries: list[File]) -> list[File]:
 
 
 def _add_files(
-    change: Course, course: Course, entries: list[File], moodle_url: MoodleURL, former_addresses: FormerAddresses
+    change: Course, course: Course, entries: list[File], moodle_url: MoodleURL, moved_addresses: MovedAddresses
 ) -> int:
     "@return: The number of entries that will be downloaded again"
     count = 0
@@ -132,7 +132,7 @@ def _add_files(
             continue
         if file is None:
             # The token must not reach the site that was configured when the file was saved.
-            download_url = build_download_url(moodle_url, former_addresses.current_address_of(entry))
+            download_url = build_download_url(moodle_url, moved_addresses.current_address_of(entry))
             if download_url is None:
                 continue
             # For example the attachment of an old forum post, because Moodle lists only new posts

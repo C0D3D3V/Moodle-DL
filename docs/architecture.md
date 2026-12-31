@@ -44,7 +44,8 @@ moodle_dl/
     same_named_events.py      keeps events with the same time and name apart
     event_addresses.py        the address of an event, with its start and id
     html_addresses.py         finds the addresses in the tags of a text
-    former_addresses.py       decides with evidence which other addresses in the archive are former ones of this Moodle
+    former_addresses.py       decides with evidence which other addresses in the archive are former ones of this Moodle, and what is the same there
+    moved_addresses.py        writes the addresses of a moved Moodle in the way of today, or as they were before
     saved_addresses.py        compares the texts and links of a moved Moodle as if it had stayed
     unfinished_html.py        ends what a page starts and never ends, before it is converted
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
@@ -339,11 +340,16 @@ goes on in the normal browser.
 - **The page of an event** (`event_pages.py`) is in the language of the config, never in that of the process. `measure_event_page()` gives the size of its entry, which
   is the same in every language, so another language is no change.
 - **A Moodle that has moved** (`former_addresses.py`) is the same one only with evidence: a file of the archive that it still lists with the same course, activity,
-  path, size and time. One activity whose id now has another type, course or context refutes it for that address. Texts, links, noted files, saved error messages
-  and remembered answers all ask this one place. An answer also needs the same activity: Moodle counts ids up, so an activity up to the last one with such a file is the same,
-  and a later one needs the same name. So the new activities of a copied Moodle are not mixed up, although the copy has all files of the time before. A note in `remembered_answers`
-  keeps what is proven, because the files can change later and a Moodle can move back. Of several answers the one that was used last counts.
-  No stored row gets the new address, except if the file itself changes.
+  path, size and time. One activity whose id now has another type, course or context refutes it for that address. All others ask this one place whether an activity or the target of a
+  link is the same: Moodle counts ids up, so everything up to the last one with such a file is the same, and a later activity needs the same course, type and name.
+  `moved_addresses.py` then only writes addresses. In a text, an address that leads to something else here stays an external link.
+- **What is proven about former addresses** stands in a note in `remembered_answers`, because the files can change later and a Moodle can move back or once more. A Moodle also knows what its former
+  addresses have noted, but only what is the same in all of them. The note that was used last tells where the last run was. Texts do not tell where they come from, so they are only compared in the first run
+  after a change of the address, and in the first one of each course.
+- **A copy of a Moodle** has all files of the time before. In that first run, a later activity with the same id and another name, type or course is a sign that both went on separately. Then no answer of the
+  other address is used, and submissions and lessons are read once more. Without such a sign, the answer that was used last counts, and the log says once that it came from the old address.
+- **No stored row gets the new address,** except if the file itself changes. Links have their saved address only during the comparison, so nothing is asked for at the old one with a token or cookies.
+  An archive that never moved pays only for one search in the database (`has_moodle_files_outside_of()`).
 - **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has
   none of its own. If Moodle does not have it, or it is above `max_file_size`, no notification says so, because old courses contain many dead
   pictures. If an activity lists it later, it arrives a second time, because the listed one has a size and a time and can be newer.

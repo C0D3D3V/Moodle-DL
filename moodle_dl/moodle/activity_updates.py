@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from moodle_dl.http_connections import gather_or_cancel
+from moodle_dl.moodle.answer_fields import find_objects
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 
 FIRST_VERSION_WITH_UPDATES = 2016120500  # 3.2
@@ -58,14 +59,10 @@ async def _fetch_updates_of(
         updates.unknown.update(since_of_activity)
         return
 
-    for warning in _dicts_in(answer.get('warnings')):
+    for warning in find_objects(answer.get('warnings')):
         if warning.get('itemid') in since_of_activity:
             updates.unknown.add(warning['itemid'])
-    for instance in _dicts_in(answer['instances']):
-        areas = {area['name'] for area in _dicts_in(instance.get('updates')) if isinstance(area.get('name'), str)}
+    for instance in find_objects(answer['instances']):
+        areas = {area['name'] for area in find_objects(instance.get('updates')) if isinstance(area.get('name'), str)}
         if areas and instance.get('id') in since_of_activity:
             updates.changed_areas[instance['id']] = areas
-
-
-def _dicts_in(items: object) -> list[dict]:
-    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []

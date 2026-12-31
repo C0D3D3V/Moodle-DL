@@ -57,16 +57,17 @@ class RememberedAnswers:
         client: RequestHelper,
         moodle_version: int,
         store: AnswerStore,
-        to_current_files: Callable[[dict], dict] = lambda answer: answer,
+        to_current_answer: Callable[[str, int, str, dict], dict | None] = lambda _site, _id, _request, answer: answer,
     ):
-        "@param to_current_files: For an answer that the store has from a former address, see FormerAddresses"
+        "@param to_current_answer: For an answer that the store has from a former address, see MovedAddresses"
         self.client = client
         self.moodle_version = moodle_version
         self.store = store
-        self._to_current_files = to_current_files
+        self._to_current_answer = to_current_answer
         self._store_lock = asyncio.Lock()
         self._used_answers: set[tuple[int, str]] = set()
         self._activities_with_refused_calls: set[str] = set()
+        self._activities_from_another_address: set[int] = set()
         self._open_requests: dict[asyncio.Future[Reading], asyncio.Event] = {}
 
     async def fetch_changes(
@@ -140,6 +141,8 @@ class RememberedAnswers:
         remembered = stored.answer if stored is not None and _is_selection(stored.answer, select) else None
         self._used_answers.add((module_id, request))
         if remembered is not None and not stored.must_be_fetched_again:
+            if stored.other_site_url is not None:
+                self._activities_from_another_address.add(module_id)
             return Reading(remembered, is_up_to_date=True)
         if only_remembered:
             if remembered is None:
@@ -240,6 +243,11 @@ class RememberedAnswers:
         except sqlite3.Error as err:
             logging.warning('What is known about activity %d can not be stored: %s', module_id, err)
 
+    @property
+    def number_of_activities_from_another_address(self) -> int:
+        "Whose answer of a former address fetch() has used again"
+        return len(self._activities_from_another_address)
+
     async def finish_sync(self) -> None:
         if self._activities_with_refused_calls:
             logging.info(
@@ -254,9 +262,9 @@ class RememberedAnswers:
 
     async def _load(self, module_id: int, request: str) -> StoredAnswer | None:
         stored = await self._run_in_store(self.store.load, module_id, request)
-        if stored is None or stored.answer is None or not stored.is_from_another_address:
+        if stored is None or stored.answer is None or stored.other_site_url is None:
             return stored
-        return stored._replace(answer=self._to_current_files(stored.answer))
+        return stored._replace(answer=self._to_current_answer(stored.other_site_url, module_id, request, stored.answer))
 
     async def _run_in_store(self, method: Callable, *args):
         # One after the other, because parallel writes would wait for the lock of the database until they time out.

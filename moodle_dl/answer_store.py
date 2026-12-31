@@ -11,14 +11,15 @@ from typing import NamedTuple
 from moodle_dl.sqlite_transaction import transaction
 
 SECONDS_PER_DAY = 24 * 60 * 60
+LARGEST_NUMBER_IN_DATABASE = 2**63 - 1
 
 
 class StoredAnswer(NamedTuple):
     # None if the entry is damaged
     answer: dict | None
     must_be_fetched_again: bool
-    # Then its files have the address of that time.
-    is_from_another_address: bool = False
+    # Where it comes from if that is not this address. Its files have the address of that time.
+    other_site_url: str | None = None
 
 
 class _Entry(NamedTuple):
@@ -61,7 +62,7 @@ class AnswerStore:
                 """INSERT OR REPLACE INTO remembered_answers (site_url, user_id, module_id, request, answer,
                 includes_changes_until, must_be_fetched_again, last_used)
                 VALUES (:site_url, :user_id, :module_id, :request, :answer, :includes_changes_until,
-                :must_be_fetched_again, :now);""",
+                :must_be_fetched_again, :last_used);""",
                 {
                     'site_url': self._site_url,
                     'user_id': self._user_id,
@@ -70,7 +71,7 @@ class AnswerStore:
                     'answer': json.dumps(answer),
                     'includes_changes_until': includes_changes_until,
                     'must_be_fetched_again': must_be_fetched_again,
-                    'now': int(time.time()),
+                    'last_used': max(int(time.time()), 1 + self._load_last_use(cursor, module_id, request)),
                 },
             )
 
@@ -88,14 +89,15 @@ class AnswerStore:
         return StoredAnswer(
             answer if isinstance(answer, dict) else None,
             entry.must_be_fetched_again,
-            is_from_another_address=entry.site_url != self._site_url,
+            other_site_url=entry.site_url if entry.site_url != self._site_url else None,
         )
 
     def load_note_of_each_site(self, name: str) -> dict[str, dict]:
-        "@return: What was saved under this name as the request, by the address of the site"
+        "@return: What was saved under this name as the request, by the address of the site. The last used is the last."
         with self._transaction() as cursor:
             cursor.execute(
-                'SELECT site_url, answer FROM remembered_answers WHERE user_id = ? AND request = ?;',
+                """SELECT site_url, answer FROM remembered_answers WHERE user_id = ? AND request = ?
+                ORDER BY last_used, rowid;""",
                 (self._user_id, name),
             )
             rows = cursor.fetchall()
@@ -133,7 +135,7 @@ class AnswerStore:
         with self._transaction() as cursor:
             entries = self._load_entries(cursor)
             cursor.executemany(
-                'UPDATE remembered_answers SET last_used = ? WHERE rowid = ?;',
+                'UPDATE remembered_answers SET last_used = MAX(last_used, ?) WHERE rowid = ?;',
                 [(int(time.time()), entries[answer].row_id) for answer in answers if answer in entries],
             )
 
@@ -160,6 +162,18 @@ class AnswerStore:
             for _, row_id, id_, name, includes_changes_until, must_be_fetched_again, site_url in sorted(rows)
             if site_url == self._site_url or self._is_same_answer(site_url, id_, name)
         }
+
+    def _load_last_use(self, cursor: Cursor, module_id: int, request: str) -> int:
+        "@return: Of the same request at any address. It is in the future if the clock was wrong then."
+        times = [0]
+        for site_url in self._load_sites(cursor):
+            cursor.execute(
+                """SELECT last_used FROM remembered_answers
+                WHERE site_url = ? AND user_id = ? AND module_id = ? AND request = ?;""",
+                (site_url, self._user_id, module_id, request),
+            )
+            times += [last_used for (last_used,) in cursor.fetchall() if isinstance(last_used, int)]
+        return min(max(times), LARGEST_NUMBER_IN_DATABASE - 1)
 
     def _load_sites(self, cursor: Cursor) -> list[str]:
         "@return: This one, and all others that have told something to a user with this id"

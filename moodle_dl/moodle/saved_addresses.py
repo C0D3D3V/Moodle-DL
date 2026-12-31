@@ -8,7 +8,7 @@ from collections.abc import Collection, Container
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import always_skip_key, always_skip_key_without_type
-from moodle_dl.moodle.former_addresses import FormerAddresses
+from moodle_dl.moodle.moved_addresses import MovedAddresses
 from moodle_dl.moodle.result_builder import ResultBuilder, shorten_link_name
 from moodle_dl.types import HASH_OF_COMPLETE_HTML, Course, File
 
@@ -36,20 +36,20 @@ class _SavedTexts:
 def use_saved_addresses(
     courses: list[Course],
     database: StateRecorder,
-    former_addresses: FormerAddresses,
+    moved_addresses: MovedAddresses,
     always_skip_files: Collection[str],
-) -> None:
+) -> list[tuple[File, str]]:
     """
     Give each listed text and link that only has another address of the Moodle the values that the archive has. Call it
     before anything compares the files.
     @param courses: What Moodle lists now
+    @return: The links with a saved address, each with the one of today. Give it back to them after the comparison, so
+        that nothing is ever asked for at the old address.
     """
-    if not former_addresses.has_any:
-        return
+    links = []
+    if not moved_addresses.has_any:
+        return links
     saved_files = defaultdict(list, {course.id: course.files for course in database.get_stored_files()})
-    noted_links = defaultdict(set)
-    for pending in database.get_pending_files():
-        noted_links[pending.course_id].add(pending.file.content_fileurl)
     skipped_keys = set(always_skip_files)
 
     for course in courses:
@@ -61,28 +61,31 @@ def use_saved_addresses(
                 texts[_key(entry)].add(entry)
         for file in course.files:
             if _is_link(file):
-                _use_saved_link(course, file, name_of_link, noted_links[course.id], skipped_keys, former_addresses)
+                address = file.content_fileurl
+                _use_saved_link(course, file, name_of_link, skipped_keys, moved_addresses)
+                if file.content_fileurl != address:
+                    links.append((file, address))
             elif _is_text(file) and _key(file) in texts:
-                _use_saved_text(file, texts[_key(file)], former_addresses)
+                _use_saved_text(file, texts[_key(file)], moved_addresses)
+    return links
 
 
 def _use_saved_link(
     course: Course,
     file: File,
     name_of_link: dict[str, str],
-    noted_links: Container[str],
     skipped_keys: Container[str],
-    former_addresses: FormerAddresses,
+    moved_addresses: MovedAddresses,
 ) -> None:
     address, name = file.content_fileurl, file.content_filename
     if address in name_of_link:
+        file.content_filename = name_of_link[address]
         return
-    for other_address in former_addresses.with_other_addresses(address):
+    for other_address in moved_addresses.with_saved_addresses(address):
         file.content_fileurl = other_address
         file.content_filename = name_of_link.get(other_address, shorten_link_name(other_address))
         if (
             other_address in name_of_link
-            or other_address in noted_links
             or always_skip_key(course.id, file) in skipped_keys
             or always_skip_key_without_type(course.id, file) in skipped_keys
         ):
@@ -90,14 +93,14 @@ def _use_saved_link(
     file.content_fileurl, file.content_filename = address, name
 
 
-def _use_saved_text(file: File, saved_texts: _SavedTexts, former_addresses: FormerAddresses) -> None:
+def _use_saved_text(file: File, saved_texts: _SavedTexts, moved_addresses: MovedAddresses) -> None:
     if saved_texts.has(file):
         return
     text = str(file.text_content or file.html_content or '')
     is_measured = file.content_filesize == len(text)
     # A page without a hash is known by its size.
     hash_input = text if file.hash is None else str(file.hash_input or '')
-    for other_input in former_addresses.with_other_addresses(hash_input):
+    for other_input in moved_addresses.with_other_addresses(hash_input):
         size = file.content_filesize
         if is_measured and hash_input == text:
             size = len(other_input)

@@ -39,7 +39,7 @@ class ResultBuilder:
         mod_plurals: dict,
         to_current_address: Callable[[str], str] = lambda address: address,
     ):
-        "@param to_current_address: For an address in a text, see FormerAddresses"
+        "@param to_current_address: For an address in a text, see MovedAddresses"
         self.version = version
         self.moodle_url = moodle_url
         self.mod_plurals = mod_plurals

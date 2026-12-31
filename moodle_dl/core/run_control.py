@@ -52,7 +52,7 @@ class RunControl:
 
     @contextlib.contextmanager
     def scan(self) -> Iterator[None]:
-        "See _ending_after_a_stop()"
+        "@raise RunStoppedError: The user has stopped the run, now or before. Then the block ends with it."
         with self._ending_after_a_stop():
             self.enter(RunPhase.SCANNING)
             yield

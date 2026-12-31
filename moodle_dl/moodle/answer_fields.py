@@ -23,6 +23,11 @@ def get_objects(answer: Mapping, key: str) -> list[dict]:
     return items
 
 
+def find_objects(value: object) -> list[dict]:
+    "@return: The objects in a list whose damaged parts do not matter, empty if it is no list"
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
 def get_object(answer: Mapping, key: str) -> dict:
     return _get(answer, key, dict, {})
 
