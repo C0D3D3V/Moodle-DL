@@ -122,8 +122,8 @@ class CourseOptionsDialog(QDialog):
             # The same words as on the page What to download
             more=self.tr(
                 'Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with'
-                ' less than ten minutes left, and all open attempts of a course while you can not open one of its'
-                ' quizzes. But a teacher can change the time during a scan. An attempt that is handed in stays handed'
+                ' less than ten minutes left, and all open attempts of a course that has an exam with the Safe Exam'
+                ' Browser. But a teacher can change the time during a scan. An attempt that is handed in stays handed'
                 ' in, and depending on the quiz, Moodle can also mark it as never handed in.'
             ),
         )

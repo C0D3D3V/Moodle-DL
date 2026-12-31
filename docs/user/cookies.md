@@ -76,6 +76,8 @@ the course for the first time, and again after a quiz of the course was added, c
 
 - A run without such a change, also one that downloads your finished attempts, causes no entry. A [full sync](full-sync.md) always does.
 - There is no option for this, because the introductions of all quizzes come with this list. To avoid it, leave the course out.
+- With `download_open_quiz_attempts`, Moodle writes two more of these entries when Moodle-DL asks why a quiz can not be opened. It asks about one such exam of each
+  course, when the exam is new and again after a teacher changed it. That an exam opens or closes by its date causes no entry.
 - Some changes only arrive with a full sync if the course has a quiz that you can not open at the moment (not open yet, already closed, or with the Safe
   Exam Browser): a new quiz in a section that your teacher hid, and a changed introduction if your Moodle can not say whether a quiz changed.
 - The introductions of these courses are stored in `moodle_state.db`, also if `download_descriptions` is off.

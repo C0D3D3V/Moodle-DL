@@ -125,10 +125,12 @@ questions and your answers so far.
 **This has a risk:** if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. An attempt that is handed in stays handed in. Moodle-DL looks at the
 time right before it reads an attempt, but it can not rule this out: a teacher can change the time in the same moment.
 
-Left out are attempts with less than ten minutes left, exams with the Safe Exam Browser, and quizzes with an access rule that your
-university has added to Moodle (a plugin). Such a rule can set an end that Moodle-DL does not see. While a course has a quiz that you can not open (not open yet, already closed, allowed
-only in the network of the university, or with the Safe Exam Browser), all its open attempts are left out. Otherwise Moodle could write "access prevented" with your
-name into the log that teachers read, see [exams with the Safe Exam Browser](cookies.md#exams-with-the-safe-exam-browser).
+Left out are attempts with less than ten minutes left, and all open attempts of a course that has an exam with the Safe Exam Browser. Otherwise Moodle could write
+"access prevented" with your name into the log that teachers read, see [exams with the Safe Exam Browser](cookies.md#exams-with-the-safe-exam-browser). Other quizzes that you can not open
+at the moment (not open yet, already closed, or allowed only in the network of the university) do not matter for the rest of the course.
+
+Quizzes with an access rule that your university has added to Moodle (a plugin) are left out too, because such a rule can set an end that Moodle-DL does not see. While
+you can not open such a quiz, all open attempts of its course are left out.
 
 While you work on a quiz, each download that finds new saved answers keeps the page from before as an [outdated copy](#outdated-copies). With
 [runs in the background](periodic-runs.md) every hour, that can be one more copy each hour. You can delete them under **Outdated copies**.

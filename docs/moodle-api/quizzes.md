@@ -181,7 +181,35 @@ The call is sent once: on a new connection, without a repetition and without fol
 slept, and then a request is sent again without a look.
 
 A quiz without `hasquestions` can not be opened now: it is closed, not open yet, allowed only in the network of the university (`quizaccess_ipaddress`), or needs the Safe
-Exam Browser. The list does not say which of them it is, so all open attempts of its course are left out.
+Exam Browser. The list does not say which of them it is, but `activerulenames` names all rules of the quiz, also those that do not refuse it at the moment
+(`access_manager::get_active_rule_names()`). `prevent_access()` always runs every rule, so a closed exam logs an entry too. What this means for the list of quizzes that is read
+right before the call (`moodle_dl/moodle/quiz_rules.py`, read in 4.5 and main):
+
+| Rules of the blocked quiz | Does the list log something? | Open attempts of the course |
+| --- | --- | --- |
+| only `openclosedate`, `ipaddress`, `password`, `timelimit`, `numattempts`, `delaybetweenattempts`, `offlineattempts`, `securewindow`, `safebrowser` (before 3.9) | no | are read |
+| `seb` among them | "access prevented" each time | left out |
+| a rule of a plugin among them, or no usable answer | unknown | left out |
+
+For an exam, the answer usually is the error `invalidresponse` and not the names: `preventaccessreasons` then holds the button that downloads the browser, and HTML does not fit
+its declared type (4.5.17 and 5.3.2). The entries are logged all the same, so this error counts as an exam. If the site shows no such button, the names arrive.
+
+The question itself logs two entries for an exam, one in `describe_rules()` and one in `prevent_access()`. So it is asked once and the answer is noted until
+`core_course_check_updates` reports a change of this quiz, and after the first exam of a course no other quiz of it is asked. While Moodle can not say whether a blocked quiz changed, the course is left out.
+If all rules log nothing, the list is read in each sync. This also shows a quiz that opened by its date and extra time for one student, which `core_course_check_updates` does not report.
+Entries for one exam (tried on 4.5.17 and 5.3.2):
+
+| Event | Option off | Option on |
+| --- | --- | --- |
+| first sync, or the exam changed | 1 | 3, and 1 for each further exam of the course |
+| another quiz of the course is new, changed or gone | 1 | 1 |
+| the exam that was asked about is gone, and the course has another one | 1 for the other one | 3 for the other one |
+| an opening or closing date passes | 0 | 0, but 1 when a quiz blocked by a plugin opens |
+| full sync | 1 | 1 |
+| nothing changed | 0 | 0 |
+| the option is switched on later | | 2 |
+
+A scan within about a minute after a change can not know whether it has seen it, so the next scan asks once more.
 
 `mod_quiz_get_attempt_access_information` tells the end as Moodle computes it, but it also calls `handle_if_time_expired()`, so it is no help.
 What stays is a change by a teacher between the lists and the call. Tried on 4.5.17 and 5.3.2: an end in the past, set in this moment, hands the attempt in.

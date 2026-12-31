@@ -63,6 +63,9 @@ start or finish attempts, mark activities as viewed or completed, change prefere
 - **A known exception: the list of quizzes.** `mod_quiz_get_quizzes_by_courses` has the only introductions of quizzes, but for each quiz
   that needs the Safe Exam Browser Moodle logs "access prevented" in the name of the student. A course with
   such a quiz is asked only if it is new, if a quiz is new, changed or gone, and in a full sync (`moodle_dl/moodle/quiz_list.py`).
+  Only with `download_open_quiz_attempts`, `mod_quiz_get_quiz_access_information` is asked which rules block a quiz, which logs two more
+  entries for one such quiz of the course, when it is new and after each change of it (`moodle_dl/moodle/quiz_rules.py`). If a quiz is blocked by
+  a rule of a plugin, the list is asked for once more when this quiz opens by its date.
 - **An exception that the maintainer allowed: open quiz attempts.** With `download_open_quiz_attempts`, off by default, also for
   existing configs, `mod_quiz_get_attempt_summary` is called for an open attempt. If its time were over, Moodle would hand it in. So
   only `moodle_dl/moodle/open_attempts.py` calls it, never twice for one look (no repetition, no kept connection, no redirect), and only after all checks of

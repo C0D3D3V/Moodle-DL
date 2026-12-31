@@ -410,8 +410,8 @@
         <translation>Risiko: Ist die Zeit eines Versuchs um, kann Moodle ihn abgeben, weil Moodle-DL ihn liest. Moodle-DL vermeidet das, kann es aber nicht ausschließen.</translation>
     </message>
     <message>
-        <source>Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with less than ten minutes left, and all open attempts of a course while you can not open one of its quizzes. But a teacher can change the time during a scan. An attempt that is handed in stays handed in, and depending on the quiz, Moodle can also mark it as never handed in.</source>
-        <translation>Jeder Scan liest dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind, und alle offenen Versuche eines Kurses, solange du einen seiner Tests nicht öffnen kannst. Lehrende können die Zeit aber während eines Scans ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
+        <source>Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with less than ten minutes left, and all open attempts of a course that has an exam with the Safe Exam Browser. But a teacher can change the time during a scan. An attempt that is handed in stays handed in, and depending on the quiz, Moodle can also mark it as never handed in.</source>
+        <translation>Jeder Scan liest dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind, und alle offenen Versuche eines Kurses, der eine Prüfung mit dem Safe Exam Browser hat. Lehrende können die Zeit aber während eines Scans ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
     </message>
     <message>
         <source>Teachers see a view, and the activity may count as completed</source>
@@ -597,8 +597,8 @@
         <translation>Risiko: Ist die Zeit eines Versuchs um, kann Moodle ihn abgeben, weil Moodle-DL ihn liest. Moodle-DL vermeidet das, kann es aber nicht ausschließen.</translation>
     </message>
     <message>
-        <source>Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with less than ten minutes left, and all open attempts of a course while you can not open one of its quizzes. But a teacher can change the time during a scan. An attempt that is handed in stays handed in, and depending on the quiz, Moodle can also mark it as never handed in.</source>
-        <translation>Jeder Scan liest dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind, und alle offenen Versuche eines Kurses, solange du einen seiner Tests nicht öffnen kannst. Lehrende können die Zeit aber während eines Scans ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
+        <source>Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with less than ten minutes left, and all open attempts of a course that has an exam with the Safe Exam Browser. But a teacher can change the time during a scan. An attempt that is handed in stays handed in, and depending on the quiz, Moodle can also mark it as never handed in.</source>
+        <translation>Jeder Scan liest dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind, und alle offenen Versuche eines Kurses, der eine Prüfung mit dem Safe Exam Browser hat. Lehrende können die Zeit aber während eines Scans ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
     </message>
     <message>
         <source>Save open quiz attempts</source>

@@ -9,7 +9,7 @@ from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
 from moodle_dl.moodle.open_attempts import OPEN_STATE, AttemptNotReadError, OpenAttemptReader
 from moodle_dl.moodle.pluginfile import build_download_url
-from moodle_dl.moodle.quiz_list import QuizList
+from moodle_dl.moodle.quiz_list import QuizList, QuizzesOfCourse
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, File
 
@@ -46,25 +46,29 @@ class QuizMod(MoodleMod):
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:
         on_course_pages = {course.id: _find_visible_quizzes(core_contents.get(course.id, [])) for course in courses}
+        courses_with_open_attempts = {
+            course_id for course_id in on_course_pages if self.config.should_download_open_quiz_attempts_of(course_id)
+        }
         quizzes_of_courses = await QuizList(self.client, self.version, self.remembered_answers).fetch(
             {course_id: modules.keys() for course_id, modules in on_course_pages.items()},
             ask_for_all=self.is_full_sync,
+            courses_with_open_attempts=courses_with_open_attempts,
         )
 
         result = {}
         for course_id, visible_quizzes in on_course_pages.items():
-            listed_quizzes = quizzes_of_courses.get(course_id, [])
-            # Reading an open attempt needs the current list, which logs a refused access to any quiz of the course.
-            closed_quizzes = [quiz['name'] for quiz in listed_quizzes if quiz['hasquestions'] is None]
-            is_wanted = self.config.should_download_open_quiz_attempts_of(course_id)
-            reads_open_attempts = is_wanted and not closed_quizzes
-            if is_wanted and closed_quizzes:
+            listed = quizzes_of_courses.get(course_id, QuizzesOfCourse([], []))
+            is_wanted = course_id in courses_with_open_attempts
+            # Reading an open attempt needs the current list.
+            reads_open_attempts = is_wanted and not listed.names_of_logged
+            if is_wanted and listed.names_of_logged:
                 logging.info(
-                    'Open quiz attempts of course %d are left out, because these quizzes can not be opened now: %s',
+                    'Open quiz attempts of course %d are left out, because Moodle could log a refused access to these'
+                    ' quizzes: %s',
                     course_id,
-                    ', '.join(map(repr, closed_quizzes)),
+                    ', '.join(map(repr, listed.names_of_logged)),
                 )
-            for quiz in listed_quizzes:
+            for quiz in listed.quizzes:
                 self.add_module(
                     result,
                     course_id,

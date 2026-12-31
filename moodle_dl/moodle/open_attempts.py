@@ -10,10 +10,10 @@ import time
 
 from moodle_dl.moodle.answer_fields import get_objects
 from moodle_dl.moodle.quiz_list import LIST_FUNCTION
+from moodle_dl.moodle.quiz_rules import RULES_FUNCTION, RULES_OF_MOODLE
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 
 SUMMARY_FUNCTION = 'mod_quiz_get_attempt_summary'
-RULES_FUNCTION = 'mod_quiz_get_quiz_access_information'
 OPEN_STATE = 'inprogress'
 
 _QUIZ_IS_NOT_OPEN = 'Moodle does not let the student into the quiz'
@@ -22,23 +22,6 @@ _SECONDS_BEFORE_THE_END = 600
 # _SECONDS_BEFORE_THE_END.
 _LONGEST_LOOK_SECONDS = 120
 _MOST_LOOKS = 3
-# The rules that come with Moodle (mod/quiz/accessrule). Only the closing time and the time limit set an end. A rule of
-# a plugin can set another one, which the lists do not always show. Moodle before 3.9 has safebrowser.
-_RULES_OF_MOODLE = frozenset(
-    f'quizaccess_{name}'
-    for name in (
-        'delaybetweenattempts',
-        'ipaddress',
-        'numattempts',
-        'offlineattempts',
-        'openclosedate',
-        'password',
-        'safebrowser',
-        'seb',
-        'securewindow',
-        'timelimit',
-    )
-)
 
 
 class AttemptNotReadError(Exception):
@@ -64,7 +47,9 @@ def find_reason_against_reading(quiz: dict, attempt: dict, server_time: int | No
         return _QUIZ_IS_NOT_OPEN
     if server_time is None:
         return 'the server does not say its time'
-    if not isinstance(rules, list) or not all(isinstance(rule, str) and rule in _RULES_OF_MOODLE for rule in rules):
+    # Of the rules that come with Moodle, only the closing time and the time limit set an end. A rule of a plugin can
+    # set another one, which the lists do not always show.
+    if not isinstance(rules, list) or not all(isinstance(rule, str) and rule in RULES_OF_MOODLE for rule in rules):
         return 'a plugin can set another end'
 
     start, time_limit, closing_time = attempt.get('timestart'), quiz.get('timelimit'), quiz.get('timeclose')
@@ -92,7 +77,7 @@ class OpenAttemptReader:
 
     async def fetch(self, course_id: int, quiz_id: int, attempt_id: int) -> dict:
         """
-        @param course_id: A course in which the student may open every quiz. Otherwise Moodle can log a refused access.
+        @param course_id: A course whose list of quizzes logs no refused access, see QuizzesOfCourse
         @return: The answer with the questions
         @raise AttemptNotReadError: The attempt could change, or Moodle did not answer
         @raise RequestRejectedError: Moodle refuses to show the attempt

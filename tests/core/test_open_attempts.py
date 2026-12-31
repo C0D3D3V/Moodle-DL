@@ -239,12 +239,13 @@ def test_an_end_that_a_teacher_sets_after_the_first_list_is_seen(workdir, site, 
     assert sync_and_get_read_attempts(workdir, site, **WANTED) == []
 
 
-def test_a_course_with_a_quiz_that_can_not_be_opened_is_left_out(workdir, site, caplog):
+def test_the_log_names_the_exam_because_of_which_a_course_is_left_out(workdir, site, caplog):
     quizzes = site.ws[QUIZ_LIST]['quizzes']
     exam = {**quizzes[0], 'id': 9, 'coursemodule': 603, 'name': 'Exam'}
     del exam['hasquestions']
     quizzes.append(exam)
     site.course_contents[101][0]['modules'].append({'id': 603, 'name': 'Exam', 'modname': 'quiz'})
+    site.ws[RULES] = {'activerulenames': ['quizaccess_openclosedate', 'quizaccess_seb']}
 
     with caplog.at_level('INFO'):
         assert sync_and_get_read_attempts(workdir, site, **WANTED) == []
