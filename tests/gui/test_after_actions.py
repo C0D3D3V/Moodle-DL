@@ -288,7 +288,7 @@ def test_the_option_for_open_attempts_fits_with_its_explanation(small_german_win
     let_qt_finish()
     explanation = next(text for text in page.findChildren(Explanation) if text.isVisible())
     assert is_in_sight(explanation.label, below=info_button)
-    shot(small_german_window, f"open-attempts-{small_german_window.name_of_the_font}")
+    shot(small_german_window, 'open-attempts')
     assert can_be_read_with_the_keyboard(explanation.label, qtbot)
 
     assert page.opt_open_attempts.text() == 'Auch offene Versuche'
@@ -301,7 +301,7 @@ def test_the_choice_for_open_attempts_fits_into_the_options_of_a_course(small_ge
     qtbot.addWidget(dialog)
     dialog.show()
     let_qt_finish()
-    shot(dialog, f"course-options-open-attempts-{small_german_window.name_of_the_font}")
+    shot(dialog, 'course-options-open-attempts')
     info_button = dialog.findChild(InfoButton, 'info_download_open_quiz_attempts')
     # Like a click with the mouse
     info_button.setFocus()
@@ -309,7 +309,7 @@ def test_the_choice_for_open_attempts_fits_into_the_options_of_a_course(small_ge
     let_qt_finish()
     explanation = dialog.findChild(Explanation)
     assert is_in_sight(explanation.label, below=info_button)
-    shot(dialog, f"course-options-open-attempts-info-{small_german_window.name_of_the_font}")
+    shot(dialog, 'course-options-open-attempts-info')
     assert can_be_read_with_the_keyboard(explanation.label, qtbot)
 
     assert dialog.no_quizzes_message.isVisible()
