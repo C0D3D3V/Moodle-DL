@@ -1,5 +1,6 @@
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from getpass import getpass
 from typing import NoReturn, TextIO
 
@@ -12,17 +13,20 @@ from moodle_dl.core.login import (
     RefusedTokenError,
     check_password,
     check_token,
+    find_former_moodle,
     is_of_another_account,
+    leads_to_login,
     log_out,
     save_checked_login,
 )
 from moodle_dl.core.login_ways import LoginWay, find_login_ways
+from moodle_dl.core.moved_moodle import name_both, read_former_address
 from moodle_dl.core.public_settings import IdentityProvider
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import SiteCheck, SiteCheckError, SiteCheckKind, check_site
 from moodle_dl.core.web_login import WebAnswerError, WebLogin, check_web_answer, start_web_login
 from moodle_dl.error_text import describe_error
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import Log
 
 # Where no address can be typed
@@ -261,9 +265,46 @@ class MoodleWizard:
 
     def _save(self, login: CheckedLogin, may_ask: bool) -> None:
         "@param may_ask: Scripts must not stop, so they only get a warning."
-        if is_of_another_account(self.session, login):
+        former_site = find_former_moodle(self.session, login)
+        if self.opts.moodle_moved_from is not None:
+            former_address = read_former_address(self.session, self.opts.moodle_moved_from, login.site)
+            login = replace(login, moved_from=former_address)
+        elif former_site is not None:
+            login = self._ask_about_former_moodle(login, former_site, may_ask and _is_terminal())
+        elif is_of_another_account(self.session, login):
             self._warn_of_another_account(login, may_ask and _is_terminal())
         save_checked_login(self.session, login)
+
+    def _ask_about_former_moodle(self, login: CheckedLogin, former_site: MoodleURL, is_question: bool) -> CheckedLogin:
+        old, new = name_both(former_site, login.site)
+        if not is_question:
+            Log.warning(
+                f'The files in this folder are from {old}, and this login is at {new}. If your Moodle has only moved,'
+                f' run Moodle-DL once with --moodle-moved-from {former_site.url_for_links} before the next run.'
+                ' Otherwise things that you already have can arrive once more. For another Moodle, use another folder'
+                ' with --path.'
+            )
+            return login
+        hint = (
+            ' The old address already leads to the new one.' if leads_to_login(self.session, former_site, login) else ''
+        )
+        Log.warning(
+            f'The files in this folder are from {old}. Now you are logging in at {new}.{hint}\n'
+            'Has your university only given its Moodle a new address? Then Moodle-DL goes on with your files.\n'
+            'Is it another Moodle, for example the archive of an old semester? Then better use a folder of its own for'
+            ' it with --path, otherwise the files get mixed.'
+        )
+        print('Has your Moodle moved?')
+        answer = Cutie.select(
+            [
+                'Do not log in, I am not sure',
+                'Yes, it has moved: go on with my files',
+                'No, this is another Moodle',
+            ]
+        )
+        if answer == 0:
+            _end_with_error('Nothing was changed.')
+        return replace(login, moved_from=former_site) if answer == 1 else login
 
     def _warn_of_another_account(self, login: CheckedLogin, is_question: bool) -> None:
         way_out = 'For a second account, use another folder with --path.'

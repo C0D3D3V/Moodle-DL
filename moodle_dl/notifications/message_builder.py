@@ -133,7 +133,10 @@ _RUN_FAILURES = {
     RunFailureKind.LOGIN: (N_('Moodle-DL needs you to log in again'), _LOGIN_IS_REFUSED, _LOG_IN_AGAIN),
     RunFailureKind.MOVED: (
         N_('Your Moodle has probably moved'),
-        N_('Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files.'),
+        N_(
+            'Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files.'
+            ' Your files stay.'
+        ),
         _LOG_IN_AND_CHECK_THE_ADDRESS,
     ),
     RunFailureKind.MOVED_FOR_NOW: (

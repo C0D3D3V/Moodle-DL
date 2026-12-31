@@ -10,6 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from moodle_dl.blocking_call import wait_for_blocking_call
+from moodle_dl.core.moved_moodle import follow_moved_moodle
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
@@ -59,6 +60,7 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     with control.scan():
         session.config.check_choice_of_courses()
         logging.debug('Checking for changes for the configured Moodle-Account....')
+        follow_moved_moodle(session)
         database = session.open_database()
         moodle = MoodleService(session.config, session.opts)
         async with moodle.recognising_expired_login_in_a_scan():

@@ -17,6 +17,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
+from moodle_dl.core.moved_moodle import find_noted_address, follow_moved_moodle
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
@@ -238,6 +239,10 @@ class FetchWorker(_RunWorker):
     folder_is_busy = Signal(object)
     # The paths in the database lead to the new place now. The scan goes on.
     moved_folder_followed = Signal()
+    # The archive gets the new address of the Moodle now. Then the scan goes on, and the second one tells whether
+    # something was changed.
+    moved_moodle_found = Signal()
+    moved_moodle_followed = Signal(bool)
     # The user has to decide first, so nothing was done. Emits the Move.
     move_is_unclear = Signal(object)
     login_needed = Signal(object)  # emits the LoginNeededError
@@ -263,6 +268,9 @@ class FetchWorker(_RunWorker):
             with run_lock(session):
                 if not self._is_folder_settled(session):
                     return
+                if find_noted_address(self.config) is not None:
+                    self.moved_moodle_found.emit()
+                    self.moved_moodle_followed.emit(follow_moved_moodle(session))
                 logging.info('Checking for changes...')
                 plan = await plan_sync(session, self.control, keep_always_skipped=True)
                 plan = replace(plan, files_to_move=find_files_to_move(session, plan))

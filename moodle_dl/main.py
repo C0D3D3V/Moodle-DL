@@ -33,6 +33,7 @@ from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
+from moodle_dl.core.moved_moodle import note_former_address
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
@@ -425,6 +426,19 @@ def get_parser():
         type=str,
         help=('Specify token to skip the interactive login procedure.'),
     )
+
+    parser.add_argument(
+        '--moodle-moved-from',
+        dest='moodle_moved_from',
+        metavar='ADDRESS',
+        default=None,
+        type=str,
+        help=(
+            'Your Moodle was at this address before and has moved to the one of the login. The files in the folder then'
+            ' belong to the new address. Needed once.'
+        ),
+    )
+
     parser.add_argument(
         '-p',
         '--path',
@@ -730,6 +744,8 @@ def _run_program(args, asks_for_folder: bool):
             except (UnclearFolderError, UnreadableDatabaseError) as error:
                 report_failed_run(get_all_notify_services(config), error)
                 raise
+            if opts.moodle_moved_from is not None and not opts.new_token:
+                note_former_address(session, opts.moodle_moved_from)
             choose_task(config, opts)
             logging.info('All done. Exiting..')
     except SystemExit:

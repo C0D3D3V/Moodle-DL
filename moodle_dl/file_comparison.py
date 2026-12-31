@@ -370,6 +370,27 @@ def take_over_stored_versions(stored_files: list[File], current_files: list[File
     return names_of_kept_activities
 
 
+def take_over_texts_before_a_move(stored_files: list[File], current_files: list[File]) -> None:
+    """
+    Give a text that differs from a stored one only by the address of the Moodle its hash and size, because the stored
+    text itself is not known. Call it before all other comparisons.
+    """
+    stored_texts: dict[tuple, dict[str | None, set[int]]] = {}
+    for file in stored_files:
+        texts = stored_texts.setdefault((file.content_type, str(file.content_filename)), {})
+        texts.setdefault(file.hash, set()).add(file.content_filesize)
+    for file in current_files:
+        sizes_of_hash = stored_texts.get((file.content_type, str(file.content_filename)), {})
+        if file.content_filesize in sizes_of_hash.get(file.hash, ()):
+            continue
+        for old_hash, old_size in file.texts_before_a_move:
+            sizes = sizes_of_hash.get(old_hash, set())
+            if old_size in sizes or (sizes and old_hash != file.hash):
+                file.hash = old_hash
+                file.content_filesize = old_size if old_size in sizes else min(sizes)
+                break
+
+
 def _is_worse(current_file: File, stored_file: File) -> bool:
     if not current_file.lacks_parts or stored_file.lacks_parts:
         return False

@@ -1,0 +1,531 @@
+"""The Moodle has moved, the student has said so, and the archive gets the new address."""
+
+import asyncio
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import textwrap
+
+import pytest
+from werkzeug import Response
+
+from moodle_dl.answer_store import AnswerStore
+from moodle_dl.core.moved_moodle import follow_moved_moodle
+from moodle_dl.core.run_control import RunControl
+from moodle_dl.core.session import Session
+from moodle_dl.core.sync import plan_sync
+from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run
+from tests.conftest import changed_files, load_configured, sync
+from tests.fake_moodle import resource_module, section
+from tests.moved_moodle import many_names
+
+HTTP, HTTPS = 'http://moodle.uni.example:{http_port}', 'https://moodle.uni.example:{https_port}'
+NEW = 'http://learn.uni.example:{http_port}'
+NEWEST = 'http://campus.uni.example:{http_port}'
+MOVES = {
+    'another name': (HTTP, NEW),
+    'a much longer name': (HTTP, 'http://learning.management.new-uni.example:{http_port}'),
+    'www': (HTTP, 'http://www.moodle.uni.example:{http_port}'),
+    'encryption': (HTTP, HTTPS),
+}
+LOGGING_FUNCTIONS = (
+    'mod_assign_get_submission_status',
+    'mod_lesson_get_page_data',
+    'mod_quiz_get_quizzes_by_courses',
+)
+CHANGED_AT = 1_700_000_000
+ESSAY = '60/assignsubmission_file/submission_files/1/essay.pdf'
+ATTACHMENT = '70/mod_forum/attachment/21/plan.pdf'
+OPTIONS = {
+    'download_submissions': True,
+    'download_lessons': True,
+    'download_descriptions': True,
+    'download_links_in_descriptions': True,
+    'download_calendars': True,
+    'download_forums': True,
+    'userid': 7,
+}
+
+
+@pytest.fixture
+def names(monkeypatch):
+    with many_names(monkeypatch) as names:
+        yield names
+
+
+def text_with_addresses(site, base=None):
+    "@param base: The address that somebody has typed into the text, that of the site if it is None"
+    base = base or site.base_url
+    picture = site.add_file('50/mod_label/intro/pic.png', b'picture').replace(site.base_url, base)
+    quoted = base.replace(':', '%3A').replace('/', '%2F')
+    return (
+        f'<p>Welcome</p><img src="{picture}"><a href="{base}mod/quiz/view.php?id=9">Quiz</a>'
+        f'<a href="https://other.example/x">Other</a>'
+        f'<iframe src="{base}h5p/embed.php?url={quoted}pluginfile.php"></iframe>'
+    )
+
+
+def fill(site, essay='Essay', text=None, notes_time=1):
+    "One activity of each kind whose texts, links or files have the address of the Moodle"
+    text = text or text_with_addresses(site)
+    essay_file = {'filename': 'essay.pdf', 'filepath': '/', 'filesize': 5, 'timemodified': 1}
+    essay_file['fileurl'] = site.add_file(ESSAY, b'essay')
+    plugins = [{'type': 'file', 'fileareas': [{'area': 'submission_files', 'files': [essay_file]}]}]
+    notes = site.add_file('11/mod_resource/content/1/notes.pdf', b'%PDF-1.4 notes')
+    site.add_course(
+        101,
+        'Algebra',
+        [
+            section(
+                11,
+                'Week 1',
+                [
+                    resource_module(501, 'Notes', notes, 'notes.pdf', 14, notes_time),
+                    {'id': 502, 'name': 'Hint', 'modname': 'label', 'description': text},
+                    {'id': 503, 'name': essay, 'modname': 'assign'},
+                    {'id': 504, 'name': 'Vectors', 'modname': 'lesson'},
+                    {'id': 505, 'name': 'Reading', 'modname': 'page'},
+                    {'id': 506, 'name': 'Questions', 'modname': 'forum'},
+                    {'id': 507, 'name': 'Exam', 'modname': 'quiz'},
+                ],
+            )
+            | {'summary': f'<a href="{site.base_url}course/view.php?id=101">All</a>'}
+        ],
+    )
+    site.ws['mod_assign_get_assignments'] = {
+        'courses': [{'id': 101, 'assignments': [{'id': 3, 'cmid': 503, 'name': essay, 'intro': text}]}]
+    }
+    site.ws['mod_assign_get_submissions'] = {'assignments': []}
+    site.ws['mod_assign_get_submission_status'] = {
+        'lastattempt': {'submission': {'plugins': plugins}, 'gradingstatus': 'graded'},
+        'feedback': {
+            'gradefordisplay': f'<img src="{site.base_url}pix/x.png">9',
+            'gradeddate': CHANGED_AT,
+            'plugins': [],
+        },
+    }
+    site.ws['mod_lesson_get_lessons_by_courses'] = {
+        'lessons': [{'id': 4, 'course': 101, 'coursemodule': 504, 'name': 'Vectors', 'intro': ''}]
+    }
+    site.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': 0}
+    site.ws['mod_lesson_get_content_pages_viewed'] = {'pages': []}
+    site.ws['mod_lesson_get_questions_attempts'] = {'attempts': [{'pageid': 1}]}
+    page = {'id': 1, 'lessonid': 4, 'qtype': 20, 'timemodified': CHANGED_AT}
+    site.ws['mod_lesson_get_user_attempt'] = {
+        'answerpages': [{'page': page}],
+        'userstats': {'completed': CHANGED_AT, 'gradeinfo': {'earned': 5, 'total': 10}},
+    }
+    site.ws['mod_lesson_get_page_data'] = {'page': page, 'contentfiles': [], 'pagecontent': text}
+    site.ws['mod_page_get_pages_by_courses'] = {
+        'pages': [{'id': 5, 'course': 101, 'coursemodule': 505, 'name': 'Reading', 'content': text, 'timemodified': 1}]
+    }
+    site.ws['mod_forum_get_forums_by_courses'] = [
+        {'id': 6, 'course': 101, 'cmid': 506, 'name': 'Questions', 'intro': text}
+    ]
+    site.ws['mod_forum_get_forum_discussions'] = {'discussions': []}
+    # Without `hasquestions`, like a quiz that needs the Safe Exam Browser
+    site.ws['mod_quiz_get_quizzes_by_courses'] = {
+        'quizzes': [{'id': 8, 'course': 101, 'coursemodule': 507, 'name': 'Exam', 'intro': text}]
+    }
+    site.ws['mod_quiz_get_user_attempts'] = site.ws['mod_quiz_get_user_quiz_attempts'] = {'attempts': []}
+    event = {
+        'id': 1,
+        'name': 'Exam',
+        'courseid': 101,
+        'timestart': CHANGED_AT,
+        'timemodified': 1,
+        'description': text,
+    }
+    site.ws['core_calendar_get_calendar_events'] = {'events': [event]}
+    return site
+
+
+@pytest.fixture(params=MOVES)
+def move(request, names):
+    "The old site with its content, and the same Moodle at its new address"
+    old, new = (names.add_moodle(names.address(template)) for template in MOVES[request.param])
+    return fill(old), new
+
+
+@pytest.fixture
+def renamed(names):
+    return fill(names.add_moodle(names.address(HTTP))), names.add_moodle(names.address(NEW))
+
+
+def configure(workdir, site, **changes):
+    is_http = site.base_url.startswith('http://')
+    config, opts = load_configured(workdir, site, **OPTIONS | {'use_http': is_http} | changes)
+    opts.skip_cert_verify = True
+    return config, opts
+
+
+def views(site):
+    return [call['wsfunction'] for call in site.calls if call['wsfunction'] in LOGGING_FUNCTIONS]
+
+
+def describe(changes):
+    return [(file.content_type, file.content_filename, file.deleted, file.modified) for file in changed_files(changes)]
+
+
+def add_post(site):
+    attachment = {
+        'filename': 'plan.pdf',
+        'filepath': '/',
+        'filesize': 4,
+        'timemodified': CHANGED_AT,
+        'url': site.add_file(ATTACHMENT, b'plan'),
+    }
+    post = {
+        'id': 21,
+        'subject': 'Plan',
+        'message': 'See the plan',
+        'author': {'id': 9, 'fullname': 'Kim'},
+        'timecreated': CHANGED_AT,
+        'attachments': [attachment],
+    }
+    discussion = {'id': 1, 'discussion': 20, 'name': 'Plan', 'subject': 'Plan', 'created': CHANGED_AT}
+    discussion |= {'timemodified': CHANGED_AT, 'numreplies': 0, 'timestart': 0}
+    site.ws['mod_forum_get_forum_discussions'] = {'discussions': [discussion]}
+    site.ws['mod_forum_get_discussion_posts'] = {'posts': [post]}
+
+
+def follow(workdir, old, new, **changes):
+    "What the first run after the login does"
+    config, opts = configure(workdir, new, moodle_moved_from=old.base_url, **changes)
+    is_changed = follow_moved_moodle(Session(opts, config))
+    assert 'moodle_moved_from' not in json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    return is_changed
+
+
+def copies(workdir):
+    return sorted(workdir.glob('moodle_state.before_move*'))
+
+
+def rows(path):
+    "Everything in the database except the notes that only a move leaves"
+    with sqlite3.connect(path) as connection:
+        tables = [name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table';")]
+        return {
+            table: connection.execute(f'SELECT * FROM {table} ORDER BY rowid;').fetchall()
+            for table in tables
+            if table not in ('former_addresses', 'sqlite_sequence')
+        }
+
+
+def check_that_nothing_is_new(workdir, site):
+    site.calls.clear()
+    site.downloads.clear()
+    for _run in range(2):
+        changes, failed = sync(*configure(workdir, site))
+        assert (describe(changes), failed) == ([], [])
+    assert (site.downloads, views(site)) == ([], [])
+
+
+@pytest.mark.parametrize('typed', ['new', 'old', 'old, encrypted'])
+def test_nothing_that_is_known_arrives_again(workdir, move, names, typed):
+    old, new = move
+    text = text_with_addresses(old, base=old.base_url.replace('http:', 'https:')) if 'encrypted' in typed else None
+    first, _ = sync(*configure(workdir, fill(old, text=text)))
+    files = [path for path in workdir.rglob('*') if path.is_file() and path.suffix not in ('.db', '.json')]
+    before = {path: path.read_bytes() for path in files}
+    assert len(describe(first)) > 10
+    assert sorted(views(old)) == sorted(LOGGING_FUNCTIONS)
+    fill(new, text=text or (text_with_addresses(new, base=old.base_url) if typed == 'old' else None))
+    names.received.clear()
+
+    assert follow(workdir, old, new)
+
+    check_that_nothing_is_new(workdir, new)
+    assert names.received_at(old.base_url.rstrip('/')) == []
+    assert {path: path.read_bytes() for path in files} == before
+    assert len(copies(workdir)) == 1
+
+
+def test_what_changes_after_the_move_arrives_once(workdir, move):
+    old, new = move
+    sync(*configure(workdir, old))
+    fill(new)
+    follow(workdir, old, new)
+    label = new.course_contents[101][0]['modules'][1]
+    label['description'] = label['description'].replace('Welcome', 'Hello')
+    new.report_change(503, 'submissions')
+
+    changes, _ = sync(*configure(workdir, new))
+    seen = views(new)
+    new.changes.clear()
+    again, _ = sync(*configure(workdir, new))
+
+    assert describe(changes) == [('description', 'Hint', False, True)]
+    assert seen == ['mod_assign_get_submission_status']
+    assert describe(again) == []
+    assert views(new) == seen
+
+
+def test_without_the_word_of_the_student_everything_is_as_before(workdir, renamed):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+
+    changes, _ = sync(*configure(workdir, new))
+
+    assert ('description', 'Hint', False, True) in describe(changes)
+    assert sorted(views(new)) == sorted(LOGGING_FUNCTIONS)
+    assert copies(workdir) == []
+
+
+def test_the_way_back_gives_the_same_entries(workdir, renamed):
+    old, new = renamed
+    add_post(old)
+    old.file_errors[ATTACHMENT] = Response('Broken', status=500)
+    sync(*configure(workdir, old))
+    before = rows(workdir / 'moodle_state.db')
+    assert before['pending_files']
+
+    follow(workdir, old, new)
+    moved = rows(workdir / 'moodle_state.db')
+    follow(workdir, new, old)
+
+    assert old.base_url not in json.dumps(moved['files'] + [row[:4] for row in moved['remembered_answers']])
+    assert rows(workdir / 'moodle_state.db') == before
+    first, second = copies(workdir)
+    assert (rows(first), rows(second)) == (before, moved)
+    del old.file_errors[ATTACHMENT]
+    changes, failed = sync(*configure(workdir, old))
+    assert (describe(changes), failed) == ([('forum_file', 'plan.pdf', False, False)], [])
+
+
+def test_after_two_moves_a_text_can_still_have_each_former_address(workdir, names):
+    first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
+    sync(*configure(workdir, fill(first)))
+    fill(second, text=text_with_addresses(second, base=first.base_url))
+    follow(workdir, first, second)
+    second.course_contents[101][0]['modules'].append(
+        {'id': 509, 'name': 'Later', 'modname': 'label', 'description': text_with_addresses(second)}
+    )
+    changes, _ = sync(*configure(workdir, second))
+    assert ('description', 'Later', False, False) in describe(changes)
+    fill(third, text=text_with_addresses(third, base=first.base_url))
+    third.course_contents[101][0]['modules'].append(
+        {'id': 509, 'name': 'Later', 'modname': 'label', 'description': text_with_addresses(third)}
+    )
+
+    follow(workdir, second, third)
+
+    check_that_nothing_is_new(workdir, third)
+
+
+def test_files_that_failed_before_the_move_come_from_the_new_address(workdir, move, names, caplog):
+    old, new = move
+    add_post(old)
+    old.file_errors[ATTACHMENT] = old.file_errors[ESSAY] = Response('Broken', status=500)
+    _, failed = sync(*configure(workdir, old))
+    assert len(failed) == 2
+    fill(new)
+    new.add_file(ATTACHMENT, b'plan')
+    follow(workdir, old, new)
+    names.received.clear()
+
+    _, failed = sync(*configure(workdir, new))
+
+    assert failed == []
+    assert sorted(new.downloads) == [f'/webservice/pluginfile.php/{path}' for path in sorted((ATTACHMENT, ESSAY))]
+    assert names.received_at(old.base_url.rstrip('/')) == []
+    assert views(new) == []
+    assert 'on another site' not in caplog.text
+
+
+def test_a_skipped_link_stays_skipped(workdir, renamed):
+    old, new = renamed
+    link = '101::502::description-url::/::{}mod/quiz/view.php?id=9'
+    other = '101::502::description-url::/::https://other.example/x'
+    follow_options = {'always_skip_files': [link.format(old.base_url), other, '101::501::file::/::notes.pdf']}
+    sync(*configure(workdir, old))
+
+    follow(workdir, old, new, **follow_options)
+
+    config = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert config['always_skip_files'] == [link.format(new.base_url), other, '101::501::file::/::notes.pdf']
+
+
+def test_the_answer_of_the_new_address_wins(workdir, renamed):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    path = str(workdir / 'moodle_state.db')
+    stores = [AnswerStore(path, site.base_url, 7) for site in (old, new)]
+    for store, text in zip(stores, ('old', 'new'), strict=True):
+        store.save(900, 'request', {'text': text}, 1, False)
+
+    follow(workdir, old, new)
+
+    assert [store.load(900, 'request').answer for store in stores] == [{'text': 'old'}, {'text': 'new'}]
+
+
+def test_damaged_entries_do_not_stop_the_move(workdir, renamed):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    path = workdir / 'moodle_state.db'
+    with sqlite3.connect(path) as connection:
+        connection.execute("UPDATE remembered_answers SET answer = 'damaged' WHERE module_id = 503;")
+        connection.execute("INSERT INTO pending_files (course_id, content) VALUES (101, '[1]'), (101, 'x');")
+        connection.execute("UPDATE files SET content_fileurl = 'http://[' WHERE module_id = 505;")
+
+    assert follow(workdir, old, new)
+
+    sites = {row[0] for row in rows(path)['remembered_answers']}
+    assert sites == {new.base_url}
+
+
+@pytest.mark.parametrize('note', ['x', '', 5, ['http://a.example/'], 'http://['])
+def test_a_damaged_note_is_removed(workdir, renamed, note, caplog):
+    old, _ = renamed
+    config, opts = configure(workdir, old, moodle_moved_from=note)
+
+    assert not follow_moved_moodle(Session(opts, config))
+
+    assert config.get_property_or('moodle_moved_from') is None
+    assert 'moodle_moved_from' in caplog.text
+
+
+def test_a_note_without_entries_changes_nothing(workdir, renamed, names):
+    old, _ = renamed
+    sync(*configure(workdir, old))
+    before = rows(workdir / 'moodle_state.db')
+
+    assert not follow(workdir, names.add_moodle(names.address(NEWEST)), old)
+
+    assert rows(workdir / 'moodle_state.db') == before
+    assert copies(workdir) == []
+
+
+def test_a_copy_of_an_earlier_move_is_never_replaced(workdir, renamed):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    follow(workdir, old, new)
+    [first] = copies(workdir)
+    content = first.read_bytes()
+
+    follow(workdir, new, old)
+
+    assert first.read_bytes() == content
+    assert len(copies(workdir)) == 2
+
+
+# --- Faults ---
+
+DIES = """
+    import os, sqlite3, sys
+    from moodle_dl import moved_database
+    from moodle_dl.config import ConfigHelper
+    from moodle_dl.core.moved_moodle import follow_moved_moodle
+    from moodle_dl.core.session import Session
+    from tests.conftest import make_opts
+
+    def die(*_):
+        # Like a power cut, nothing is cleaned up.
+        os._exit(9)
+
+    moment, folder = sys.argv[1:]
+    if moment == 'during the copy':
+        os.rename = die
+    elif moment == 'before the change':
+        make_copy = moved_database._copy_database
+        moved_database._copy_database = lambda path: (make_copy(path), die())
+    elif moment == 'during the change':
+        class Connection(sqlite3.Connection):
+            def commit(self):
+                die()
+
+        connect = sqlite3.connect
+
+        def connect_with_small_cache(path):
+            connection = connect(path, factory=Connection)
+            # So that a part of the change is already in the file
+            connection.execute('PRAGMA cache_size = 1;')
+            return connection
+
+        moved_database.transaction.__wrapped__.__globals__['sqlite3'] = type(
+            'sqlite3', (), {'connect': staticmethod(connect_with_small_cache), 'Cursor': sqlite3.Cursor}
+        )
+    else:
+        ConfigHelper.in_one_write = die
+    opts = make_opts(folder)
+    config = ConfigHelper(opts)
+    config.load()
+    follow_moved_moodle(Session(opts, config))
+"""
+
+
+@pytest.mark.parametrize(
+    'moment', ['during the copy', 'before the change', 'during the change', 'before the note goes']
+)
+def test_a_run_that_is_killed_changes_everything_or_nothing(workdir, renamed, moment):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    path = workdir / 'moodle_state.db'
+    before = rows(path)
+    fill(new)
+    configure(workdir, new, moodle_moved_from=old.base_url)
+
+    killed = subprocess.run([sys.executable, '-c', textwrap.dedent(DIES), moment, str(workdir)], check=False)
+
+    assert killed.returncode == 9
+    shutil.copytree(workdir, workdir / 'look')
+    assert (rows(workdir / 'look' / 'moodle_state.db') == before) is (moment != 'before the note goes')
+    shutil.rmtree(workdir / 'look')
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token']
+    follow(workdir, old, new)
+    check_that_nothing_is_new(workdir, new)
+    assert all(rows(copy) == before for copy in copies(workdir))
+
+
+def lock(path):
+    connection = sqlite3.connect(path)
+    connection.execute('BEGIN IMMEDIATE;')
+    return connection
+
+
+@pytest.mark.parametrize('fault', ['full disk', 'no room for the copy', 'locked'])
+def test_after_a_fault_the_run_asks_nothing_and_the_next_one_tries_again(workdir, renamed, monkeypatch, fault):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    path = workdir / 'moodle_state.db'
+    before = rows(path)
+    fill(new)
+    config, opts = configure(workdir, new, moodle_moved_from=old.base_url)
+    connect = sqlite3.connect
+    holder = None
+    kind = RunFailureKind.DISK_FULL
+    if fault == 'locked':
+        holder, kind = lock(path), RunFailureKind.DATABASE
+        monkeypatch.setattr(sqlite3, 'connect', lambda path: connect(path, timeout=0))
+    elif fault == 'no room for the copy':
+
+        def fail(*_):
+            raise OSError(28, 'No space left on device')
+
+        monkeypatch.setattr(os, 'rename', fail)
+    else:
+
+        def connect_to_full_disk(path):
+            connection = connect(path)
+            pages = connection.execute('PRAGMA page_count;').fetchone()[0]
+            if pages:
+                # The copy still has room.
+                connection.execute(f'PRAGMA max_page_count = {pages};')
+            return connection
+
+        monkeypatch.setattr(sqlite3, 'connect', connect_to_full_disk)
+
+    with pytest.raises(ArchiveNotMovedError) as error:
+        asyncio.run(plan_sync(Session(opts, config), RunControl()))
+
+    monkeypatch.undo()
+    if holder is not None:
+        holder.close()
+    assert classify_failed_run(error.value) is kind
+    assert str(error.value).startswith('Your files do not have the new address yet. Nothing was changed')
+    assert (new.calls, rows(path), copies(workdir)) == ([], before, [])
+    assert config.get_property_or('moodle_moved_from') == old.base_url

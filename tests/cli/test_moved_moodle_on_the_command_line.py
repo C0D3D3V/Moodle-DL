@@ -1,0 +1,148 @@
+"The student logs in at another address on the command line, and the files in the folder are from the old one."
+
+import json
+
+import pytest
+
+from moodle_dl.cli import moodle_wizard
+from moodle_dl.cli.moodle_wizard import MoodleWizard
+from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.former_addresses import AddressChange
+from moodle_dl.moved_database import change_address
+from tests.conftest import load_configured, make_opts, run_cli, sync, write_config
+from tests.fake_moodle import TOKEN, add_course_with_two_files
+from tests.moved_moodle import parse
+
+OLD = 'https://moodle.old.example/'
+
+
+@pytest.fixture
+def archive(workdir, fake_moodle):
+    "The files are from the old address, where nobody answers any more."
+    add_course_with_two_files(fake_moodle, b'%PDF-1.4 x')
+    sync(*load_configured(workdir, fake_moodle, userid=7))
+    change_address(str(workdir / 'moodle_state.db'), AddressChange(parse(fake_moodle.base_url), parse(OLD)))
+    for copy in workdir.glob('moodle_state.before_move*'):
+        copy.unlink()
+    write_config(workdir, fake_moodle, moodle_domain='moodle.old.example', use_http=False, token='old', userid=7)
+    fake_moodle.downloads.clear()
+    return workdir
+
+
+def saved(workdir):
+    return json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+
+
+@pytest.fixture
+def log_in(monkeypatch, archive, fake_moodle):
+    def log_in(choice):
+        menus = []
+        monkeypatch.setattr(moodle_wizard, '_is_terminal', lambda: True)
+        monkeypatch.setattr(moodle_wizard.Cutie, 'select', lambda options: menus.append(options) or choice)
+        monkeypatch.setattr(moodle_wizard, 'getpass', lambda _prompt: 'correct horse')
+        opts = make_opts(archive, '--init', '--username', 'student')
+        config = ConfigHelper(opts)
+        config.load()
+        monkeypatch.setattr('builtins.input', lambda _prompt: fake_moodle.base_url)
+        # A test server has no encryption.
+        monkeypatch.setattr(moodle_wizard, '_ask_to_go_on', lambda *_: None)
+        MoodleWizard(config, opts).interactively_acquire_token()
+        return menus
+
+    return log_in
+
+
+def test_a_yes_is_saved_with_the_login_and_the_next_run_follows(log_in, archive, fake_moodle, capsys):
+    menus = log_in(1)
+
+    assert menus == [
+        [
+            'Do not log in, I am not sure',
+            'Yes, it has moved: go on with my files',
+            'No, this is another Moodle',
+        ]
+    ]
+    output = ''.join(capsys.readouterr())
+    assert 'The files in this folder are from moodle.old.example. Now you are logging in at ' in output
+    assert 'This is another account' not in output
+    assert (saved(archive)['token'], saved(archive)['moodle_moved_from']) == (TOKEN, OLD)
+    result = run_cli('--path', str(archive))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'Your Moodle has a new address now' in result.stdout + result.stderr
+    assert 'moodle_moved_from' not in saved(archive)
+    assert fake_moodle.downloads == []
+    assert len(list(archive.glob('moodle_state.before_move*'))) == 1
+
+
+def test_who_is_not_sure_keeps_the_old_login(log_in, archive):
+    before = saved(archive)
+
+    with pytest.raises(SystemExit):
+        log_in(0)
+
+    assert saved(archive) == before
+
+
+def test_another_moodle_changes_nothing_in_the_archive(log_in, archive):
+    log_in(2)
+
+    assert saved(archive)['token'] == TOKEN
+    assert 'moodle_moved_from' not in saved(archive)
+
+
+def test_a_script_is_told_of_the_option(archive, fake_moodle, monkeypatch, capsys):
+    monkeypatch.setattr('builtins.input', lambda _prompt: fake_moodle.base_url)
+    config = ConfigHelper(make_opts(archive))
+    config.load()
+
+    MoodleWizard(config, make_opts(archive, '--init', '--token', TOKEN)).interactively_acquire_token()
+
+    output = ''.join(capsys.readouterr())
+    assert f'run Moodle-DL once with --moodle-moved-from {OLD} before the next run' in output
+    assert 'This is another account' not in output
+    assert saved(archive)['token'] == TOKEN
+    assert 'moodle_moved_from' not in saved(archive)
+
+
+@pytest.mark.parametrize('address', [OLD, 'moodle.old.example', 'http://moodle.old.example'])
+def test_the_option_moves_the_archive_in_the_same_run(archive, fake_moodle, address):
+    write_config(archive, fake_moodle, userid=7)
+
+    result = run_cli('--path', str(archive), '--moodle-moved-from', address)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'moodle_moved_from' not in saved(archive)
+    assert fake_moodle.downloads == []
+
+
+def test_the_option_is_the_yes_of_a_script_that_logs_in(archive, fake_moodle):
+    write_config(archive, fake_moodle, userid=7, token='old')
+
+    result = run_cli('--path', str(archive), '--new-token', '--token', TOKEN, '--moodle-moved-from', OLD)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (saved(archive)['token'], saved(archive)['moodle_moved_from']) == (TOKEN, OLD)
+
+
+@pytest.mark.parametrize('login', [[], ['--new-token', '--token', TOKEN]])
+@pytest.mark.parametrize('address', ['foreign', 'present', 'damaged'])
+def test_an_address_without_files_changes_nothing(archive, fake_moodle, address, login):
+    write_config(archive, fake_moodle, userid=7, token='old')
+    before = saved(archive), (archive / 'moodle_state.db').read_bytes()
+    address = {'foreign': 'https://other.example', 'present': fake_moodle.base_url, 'damaged': 'https://['}[address]
+
+    result = run_cli('--path', str(archive), *login, '--moodle-moved-from', address)
+
+    assert result.returncode == 1
+    assert ('This folder has no files from' in result.stdout + result.stderr) is (address != 'https://[')
+    assert (saved(archive), (archive / 'moodle_state.db').read_bytes()) == before
+
+
+def test_a_new_configuration_can_have_the_option_too(archive, fake_moodle, monkeypatch):
+    (archive / 'config.json').unlink()
+    monkeypatch.setattr('builtins.input', lambda _prompt: fake_moodle.base_url)
+    opts = make_opts(archive, '--init', '--token', TOKEN, '--moodle-moved-from', OLD)
+
+    MoodleWizard(ConfigHelper(opts), opts).interactively_acquire_token()
+
+    assert saved(archive)['moodle_moved_from'] == OLD

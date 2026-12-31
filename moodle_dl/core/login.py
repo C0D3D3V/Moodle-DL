@@ -5,10 +5,12 @@ saved before its last step. After an error the old login is still complete.
 
 import logging
 import re
+import sqlite3
 from dataclasses import dataclass, field
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.core.moved_folder import find_misc_files_folder
+from moodle_dl.core.moved_moodle import find_file_of, find_noted_address
 from moodle_dl.core.public_settings import LONGEST_NAME, plain_text
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import SiteCheckError, find_moodle
@@ -43,6 +45,8 @@ class CheckedLogin:
     is_account_confirmed: bool
     # One line, empty if the Moodle does not tell it
     full_name: str = ''
+    # Where the Moodle was before, if the user says that it has moved. The next run gives the archive the new address.
+    moved_from: MoodleURL | None = None
 
 
 class OldCookiesError(Exception):
@@ -87,6 +91,37 @@ def check_token(session: Session, site: MoodleURL, token: str, private_token: st
     return _check_login(session, site, token, private_token)
 
 
+def find_former_moodle(session: Session, login: CheckedLogin) -> MoodleURL | None:
+    """
+    @return: Where the files in the folder are from, if the user has to say whether his Moodle has moved from there to
+        the address of the login. None if there is no such question, and then is_of_another_account() counts
+    """
+    try:
+        saved_site = session.config.get_moodle_URL()
+    except ValueError:
+        return None
+    site_of_files = find_noted_address(session.config) or saved_site
+    saved_user_id = session.config.get_property_or('userid')
+    if (
+        is_same_moodle(login.site, saved_site)
+        or is_same_moodle(login.site, site_of_files)
+        # A move keeps the ids.
+        or (saved_user_id is not None and str(saved_user_id) != str(login.user_id))
+    ):
+        return None
+    try:
+        can_have_moved = find_file_of(session, site_of_files) is not None and find_file_of(session, login.site) is None
+    except sqlite3.Error as error:
+        logging.debug('Nobody knows whose files the folder has, so the user is asked: %s', error)
+        can_have_moved = True
+    return site_of_files if can_have_moved else None
+
+
+def leads_to_login(session: Session, former_site: MoodleURL, login: CheckedLogin) -> bool:
+    "Whether the server at the former address itself says that its Moodle is at the one of the login now"
+    return _leads_to(session, former_site, login.site)
+
+
 def is_of_another_account(session: Session, login: CheckedLogin) -> bool:
     "False if nobody knows it, see _is_of_the_same_account()."
     return _is_of_the_same_account(session, login) is False
@@ -97,6 +132,8 @@ def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | Non
     Asks the saved address, without a login, if only the address is another one: the Moodle can have moved.
     @return: None if nobody knows it: a log out removes the user, and a Moodle can be unable to confirm the account.
     """
+    if login.moved_from is not None:
+        return True
     saved_user_id = session.config.get_property_or('userid')
     has_same_token = session.config.get_property_or('token') == login.token
     try:
@@ -105,6 +142,10 @@ def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | Non
         return None
     if saved_user_id is None:
         return True if has_same_token else None
+    noted_site = find_noted_address(session.config)
+    if noted_site is not None and is_same_account(noted_site, saved_user_id, login.site, login.user_id):
+        # The user takes back that his Moodle has moved, before a run has changed the archive.
+        return True
     if is_same_account(saved_site, saved_user_id, login.site, login.user_id):
         return True if has_same_token or login.is_account_confirmed else None
     if str(saved_user_id) != str(login.user_id) or not login.is_account_confirmed:
@@ -136,6 +177,7 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
     except OSError as error:
         raise OldCookiesError(login, error) from None
     with session.config.in_one_write():
+        _note_move(session, login)
         session.config.save_login(
             login.site, login.token, login.private_token, login.user_id, login.version_of_the_moodle
         )
@@ -148,6 +190,19 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
             ' can have allowed it.'
         )
     _remove_late_cookies(session, moodles_to_leave)
+
+
+def _note_move(session: Session, login: CheckedLogin) -> None:
+    "In the write of the login, so that neither of the two is saved without the other"
+    if login.moved_from is not None:
+        session.config.set_property('moodle_moved_from', login.moved_from.url_for_links)
+        return
+    try:
+        saved_site = session.config.get_moodle_URL()
+    except ValueError:
+        return
+    if not is_same_moodle(saved_site, login.site):
+        session.config.remove_property('moodle_moved_from')
 
 
 def _has_permissions_of_somebody_else(session: Session, login: CheckedLogin) -> bool:
