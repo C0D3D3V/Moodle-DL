@@ -161,8 +161,8 @@ class MoodleService:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
-        again, for the addresses of events that an older version saved, and for notes: of files that turn out to be
-        saved, of missing events, see same_named_events.py, and of always skipped files, see pending_files.py.
+        again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, and of
+        always skipped files, see pending_files.py.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @param connection: What connect() has returned, if it was already called
         @return: List with detected changes between the new and old state

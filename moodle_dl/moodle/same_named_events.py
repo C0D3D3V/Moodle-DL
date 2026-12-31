@@ -3,8 +3,6 @@ Several events of a course can have the same time and name. The comparison would
 would replace the other. The same holds for events that got the same file name in two time zones.
 """
 
-import logging
-import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable
 
@@ -28,7 +26,6 @@ def separate_same_named_events(courses: list[Course], database: StateRecorder) -
     pages = EventPages()
 
     missing_events = []
-    recognised_events = []
     for course in courses:
         saved_of_name = _group(saved_events[course.id], name_on_this_computer)
         uses_of_names = Counter(name_as_today(entry) for entry in saved_events[course.id])
@@ -36,7 +33,7 @@ def separate_same_named_events(courses: list[Course], database: StateRecorder) -
         kept_events = set()
         for name, listed in _group(listed_events[course.id], name_on_this_computer).items():
             saved = saved_of_name.get(name, [])
-            recognised_events += _take_unchanged(listed, saved, pages)
+            _take_unchanged(listed, saved, pages)
             edited = _take_pairs(listed, saved, lambda event: parse_event_id(event) or event)
             if len(listed) == len(saved) == 1 and name_as_today(listed[0]) == name_as_today(saved[0]):
                 edited.append((listed.pop(), saved.pop()))
@@ -54,25 +51,8 @@ def separate_same_named_events(courses: list[Course], database: StateRecorder) -
                 else:
                     missing_events.append((course.id, event))
         course.files = [file for file in course.files if not _is_event(file) or file in kept_events]
-    _store_missing_addresses(recognised_events, database)
     if missing_events:
         database.store_pending_files(missing_events)
-
-
-def _store_missing_addresses(recognised_events: list[tuple[File, File]], database: StateRecorder) -> None:
-    "From now on, another time zone changes nothing for these entries of older versions."
-    addresses = [
-        (entry, event.content_fileurl)
-        for event, entry in recognised_events
-        if not entry.content_fileurl and entry.file_id is not None
-    ]
-    if not addresses:
-        return
-    try:
-        database.store_addresses_of_events(addresses)
-    except sqlite3.OperationalError as err:
-        # Another program can hold the database. The next run finds the events again.
-        logging.warning('Could not note the addresses of %d saved events: %s', len(addresses), err)
 
 
 def _load_saved_events(database: StateRecorder) -> dict[int, list[File]]:
@@ -101,13 +81,10 @@ def _make_new_version(event: File, entry: File) -> None:
     event.modified = event.old_file is not None
 
 
-def _take_unchanged(listed: list[File], saved: list[File], pages: EventPages) -> list[tuple[File, File]]:
-    """
-    Remove the listed events that a saved one explains, and the saved ones that explain one.
-    @return: The pairs that are the same event without doubt, because their pages have the same words
-    """
+def _take_unchanged(listed: list[File], saved: list[File], pages: EventPages) -> None:
+    "Remove the listed events that a saved one explains, and the saved ones that explain one."
     _take_pairs(listed, saved, lambda event: (parse_event_id(event) or event, event.content_timemodified))
-    pairs = _take_pairs_with_same_words(listed, saved, pages)
+    _take_pairs_with_same_words(listed, saved, pages)
 
     # Without an id, the size and the time have to do.
     entries_without_id = [entry for entry in saved if parse_event_id(entry) is None]
@@ -118,7 +95,6 @@ def _take_unchanged(listed: list[File], saved: list[File], pages: EventPages) ->
         # event that was changed at the same time.
         _take_pairs(listed, entries_without_id, lambda event: event.content_timemodified, only_if_equally_many=True)
     saved += entries_without_id
-    return pairs
 
 
 def _take_pairs_with_same_words(listed: list[File], saved: list[File], pages: EventPages) -> list[tuple[File, File]]:
