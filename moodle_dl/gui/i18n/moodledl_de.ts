@@ -262,6 +262,14 @@
         <source>Tick the courses that you want to download.</source>
         <translation>Kreuze die Kurse an, die du herunterladen möchtest.</translation>
     </message>
+    <message>
+        <source>Moodle does not list 1 ticked course at the moment. It is downloaded as soon as it is back.</source>
+        <translation>Moodle listet 1 angekreuzten Kurs gerade nicht auf. Er wird heruntergeladen, sobald er wieder da ist.</translation>
+    </message>
+    <message>
+        <source>Moodle does not list {} ticked courses at the moment. They are downloaded as soon as they are back.</source>
+        <translation>Moodle listet {} angekreuzte Kurse gerade nicht auf. Sie werden heruntergeladen, sobald sie wieder da sind.</translation>
+    </message>
 </context>
 <context>
     <name>ConfigPage</name>
@@ -438,6 +446,10 @@
         <translation>Kurse erscheinen hier, sobald du in sie eingeschrieben bist.</translation>
     </message>
     <message>
+        <source>Moodle-DL can not read which courses you have chosen. Tick them again, then save.</source>
+        <translation>Moodle-DL kann nicht lesen, welche Kurse du ausgewählt hast. Kreuze sie neu an und speichere.</translation>
+    </message>
+    <message>
         <source>No course is ticked, so none of these courses is downloaded. Files that you already have stay.</source>
         <translation>Kein Kurs ist angekreuzt, deshalb wird keiner dieser Kurse heruntergeladen. Dateien, die du schon hast, bleiben.</translation>
     </message>
@@ -448,10 +460,6 @@
     <message>
         <source>Load them again, or log out and log in again.</source>
         <translation>Lade sie neu, oder melde dich ab und wieder an.</translation>
-    </message>
-    <message>
-        <source>No course is ticked</source>
-        <translation>Kein Kurs ist angekreuzt</translation>
     </message>
     <message>
         <source>Tick all</source>
@@ -504,6 +512,10 @@
     <message>
         <source>Which courses ({} of {})</source>
         <translation>Welche Kurse ({} von {})</translation>
+    </message>
+    <message>
+        <source>Your options are saved, but not a choice of courses. Tick your courses again.</source>
+        <translation>Deine Optionen sind gespeichert, aber keine Kursauswahl. Kreuze deine Kurse neu an.</translation>
     </message>
     <message>
         <source>Your choice is saved.</source>
@@ -579,17 +591,6 @@
     <message>
         <source>Section {}</source>
         <translation>Abschnitt {}</translation>
-    </message>
-</context>
-<context>
-    <name>CoursesNotListed</name>
-    <message>
-        <source>Moodle does not list 1 ticked course at the moment. It is downloaded as soon as it is back.</source>
-        <translation>Moodle listet 1 angekreuzten Kurs gerade nicht auf. Er wird heruntergeladen, sobald er wieder da ist.</translation>
-    </message>
-    <message>
-        <source>Moodle does not list {} ticked courses at the moment. They are downloaded as soon as they are back.</source>
-        <translation>Moodle listet {} angekreuzte Kurse gerade nicht auf. Sie werden heruntergeladen, sobald sie wieder da sind.</translation>
     </message>
 </context>
 <context>

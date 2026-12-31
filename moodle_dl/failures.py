@@ -17,6 +17,7 @@ from urllib.error import ContentTooShortError
 import aiohttp
 from requests.exceptions import RequestException
 
+from moodle_dl.config import UnreadableChoiceError
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
@@ -173,6 +174,8 @@ class RunFailureKind(Enum):
     NOT_WRITABLE = auto()
     # It is damaged, or another program holds it.
     DATABASE = auto()
+    # config.json does not say which courses the user wants.
+    CHOICE_OF_COURSES = auto()
     UNEXPECTED = auto()
 
 
@@ -262,6 +265,8 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     error = _error_of_database(error)
     if isinstance(error, ExpiredLoginError):
         return kinds.LOGIN
+    if isinstance(error, UnreadableChoiceError):
+        return kinds.CHOICE_OF_COURSES
     if isinstance(error, NoWebServiceError):
         return kinds.APP_ACCESS
     if isinstance(error, BadStatusError):

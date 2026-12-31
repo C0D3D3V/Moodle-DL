@@ -8,7 +8,7 @@ from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from moodle_dl.bundled_tools import is_ffmpeg_missing
-from moodle_dl.config import ConfigHelper, UnreadableChoiceError
+from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
@@ -27,10 +27,10 @@ from moodle_dl.gui.dialogs.moved_folder import MoveAnswer, ask_about_move
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.open_link import open_link
-from moodle_dl.gui.pages.courses_not_listed_text import describe_courses_not_listed
+from moodle_dl.gui.pages.chosen_courses_texts import advise_to_choose_courses, describe_courses_not_listed
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
 from moodle_dl.gui.pages.failed_files_texts import advise_after_failures, is_scan_worth_it_after
-from moodle_dl.gui.pages.scan_failure_texts import advise_to_choose_courses, explain_failed_scan
+from moodle_dl.gui.pages.scan_failure_texts import explain_failed_scan
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.empty_state import EmptyState
@@ -377,9 +377,10 @@ class DownloadPage(QWidget):
         self._show_list(False)
         self.progress_bar.hide()
         next_steps = []
-        if classify_failed_run(error) is RunFailureKind.BROWSER:
+        kind = classify_failed_run(error)
+        if kind is RunFailureKind.BROWSER:
             next_steps = [self.open_moodle_btn]
-        elif isinstance(error, UnreadableChoiceError):
+        elif kind is RunFailureKind.CHOICE_OF_COURSES:
             next_steps = [self.choose_courses_btn]
         self._offer_scan(is_first=False, is_next_step=not next_steps)
         self._show_buttons(self.scan_btn, *next_steps)

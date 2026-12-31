@@ -12,6 +12,7 @@ import pytest
 
 import moodle_dl
 from moodle_dl.censoring import register_secret
+from moodle_dl.config import UnreadableChoiceError
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
@@ -165,6 +166,7 @@ def test_the_text_of_an_error_is_only_kept_if_its_kind_says_nothing(error, text)
         (database_error(sqlite3.SQLITE_CORRUPT), 'DATABASE'),
         (sqlite3.OperationalError('no such table: files'), 'DATABASE'),
         (UnreadableDatabaseError(Path('x'), database_error(sqlite3.SQLITE_CANTOPEN)), 'DATABASE'),
+        (UnreadableChoiceError('x'), 'CHOICE_OF_COURSES'),
         (KeyError('x'), 'UNEXPECTED'),
     ],
 )

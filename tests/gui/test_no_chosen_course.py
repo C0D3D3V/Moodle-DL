@@ -17,6 +17,7 @@ NOT_LISTED = 999
 WARNING = 'No course is ticked, so none of these courses is downloaded. Files that you already have stay.'
 ONE_NOT_LISTED = 'Moodle does not list 1 ticked course at the moment. It is downloaded as soon as it is back.'
 TWO_NOT_LISTED = 'Moodle does not list 2 ticked courses at the moment. They are downloaded as soon as they are back.'
+OPTIONS_SAVED = 'Your options are saved, but not a choice of courses. Tick your courses again.'
 ALL_LEFT_OUT = {'course_filter_mode': 'blacklist', 'dont_download_course_ids': [303, 304]}
 
 
@@ -169,10 +170,12 @@ def test_a_scan_without_a_course_leads_to_the_courses(window, qtbot, options):
     assert QApplication.focusWidget() is window.config_page.tabs.tabBar()
 
 
-def test_a_chosen_public_course_is_a_chosen_course(window, qtbot, fake_moodle):
+@pytest.mark.parametrize(
+    'public_courses', [[{'id': 103, 'fullname': 'Public', 'visible': 1}], []], ids=['given', 'not given']
+)
+def test_a_chosen_public_course_is_a_chosen_course(window, qtbot, fake_moodle, public_courses):
     fake_moodle.course_contents[103] = []
-    public_course = {'id': 103, 'fullname': 'Public', 'visible': 1}
-    fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': [public_course]}
+    fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': public_courses}
     configure(window, {**whitelist(), 'download_public_course_ids': [103]})
 
     page = scan(window, qtbot, 'No new files')
@@ -217,6 +220,20 @@ def test_a_scan_with_an_unreadable_choice_leads_to_the_courses(window, qtbot, fa
     assert QApplication.focusWidget() is page.choose_courses_btn
     assert page.scan_btn.property('kind') == ''
     assert fake_moodle.calls == []
+
+
+def test_a_save_without_loaded_courses_does_not_call_an_unreadable_choice_saved(window, qtbot, workdir, fake_moodle):
+    configure(window, {'course_filter_mode': 'whitelist', 'download_course_ids': 303})
+    fake_moodle.ws['core_enrol_get_users_courses'] = []
+    window.act_config.trigger()
+    page = window.config_page
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    page.opt_books.click()
+    page.save_btn.click()
+
+    assert (saved(workdir)['download_course_ids'], saved(workdir)['download_books']) == (303, True)
+    assert page.save_bar.message.text() == OPTIONS_SAVED
 
 
 def test_the_question_does_not_promise_a_scan_of_all_courses_if_the_choice_is_unreadable(window, qtbot):

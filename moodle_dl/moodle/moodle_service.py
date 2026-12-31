@@ -67,12 +67,12 @@ async def _let_a_stop_take_effect() -> None:
 class ScannedCourses:
     # Those of the user, also the ones that he left out. Without public courses.
     listed_ids: tuple[int, ...] = ()
-    # With public courses
-    scanned_ids: tuple[int, ...] = ()
+    # With public courses, also those that Moodle did not give
+    chosen_ids: tuple[int, ...] = ()
 
     @property
     def are_all_left_out(self) -> bool:
-        return bool(self.listed_ids) and not self.scanned_ids
+        return bool(self.listed_ids) and not self.chosen_ids
 
 
 class MoodleService:
@@ -111,11 +111,11 @@ class MoodleService:
             ):
                 courses.append(course)
 
-        courses += self._fetch_public_courses(core_handler, download_public_course_ids, naming)
         self.scanned_courses = ScannedCourses(
-            tuple(course.id for course in courses_list), tuple(course.id for course in courses)
+            tuple(course.id for course in courses_list),
+            (*(course.id for course in courses), *download_public_course_ids),
         )
-        return courses
+        return courses + self._fetch_public_courses(core_handler, download_public_course_ids, naming)
 
     def _fetch_public_courses(
         self, core_handler: CoreHandler, course_ids: list[int], naming: FileNaming

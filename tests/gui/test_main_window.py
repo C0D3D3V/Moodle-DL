@@ -307,9 +307,11 @@ def test_an_unreadable_choice_of_courses_is_replaced_only_by_a_new_choice(
     assert saved['download_forums'] is True
     assert (saved['course_filter_mode'], saved[key]) == (mode, saved_value)
     assert ticks == [False, False]
-    assert explanation.startswith(f'{key if saved_value == 303 else "course_filter_mode"} in config.json must be')
+    assert explanation == ('Moodle-DL can not read which courses you have chosen. Tick them again, then save.')
     assert page.no_course_message.isVisible()
-    assert page.save_bar.message.text() == 'No course is ticked'
+    assert page.save_bar.message.text() == (
+        'Your options are saved, but not a choice of courses. Tick your courses again.'
+    )
 
     page._course_checkboxes[304].setChecked(True)
     page.save_btn.click()

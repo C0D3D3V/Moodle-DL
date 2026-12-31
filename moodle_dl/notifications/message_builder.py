@@ -158,6 +158,11 @@ _RUN_FAILURES = {
         N_('Your files are not changed. Moodle-DL tries again next time.'),
         N_('If this keeps happening, restart the computer that runs Moodle-DL.'),
     ),
+    RunFailureKind.CHOICE_OF_COURSES: (
+        N_('Moodle-DL can not read your choice of courses'),
+        N_('Nothing was downloaded. The files you already have stay as they are.'),
+        N_('Choose your courses again on the page Courses, or run moodle-dl --config.'),
+    ),
     RunFailureKind.UNEXPECTED: (
         N_('Moodle-DL stopped unexpectedly'),
         N_('The files you already have stay as they are. Moodle-DL tries again next time.'),
@@ -171,6 +176,7 @@ _WITH_TECHNICAL_TEXT = (
     RunFailureKind.APP_ACCESS,
     RunFailureKind.NOT_WRITABLE,
     RunFailureKind.DATABASE,
+    RunFailureKind.CHOICE_OF_COURSES,
     RunFailureKind.UNEXPECTED,
 )
 

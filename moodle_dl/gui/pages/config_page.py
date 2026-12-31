@@ -12,9 +12,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moodle_dl.config import ConfigHelper, UnreadableChoiceError, view_logging_option
+from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.gui.dialogs import run_dialog
-from moodle_dl.gui.pages.courses_not_listed_text import describe_courses_not_listed
+from moodle_dl.gui.pages.chosen_courses_texts import describe_courses_not_listed
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_SMALL, WIDEST_FORM, set_kind
 from moodle_dl.gui.unsaved_changes import describe_loss, values_of_controls
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
@@ -494,11 +494,8 @@ class ConfigPage(QWidget):
             self.no_course_message.show_text(self._explain_that_no_course_is_ticked(), 'warning', is_announced)
 
     def _explain_that_no_course_is_ticked(self) -> str:
-        if not self._has_choice_to_save():
-            try:
-                self.config.check_choice_of_courses()
-            except UnreadableChoiceError as error:
-                return str(error)
+        if self._keeps_unreadable_choice():
+            return self.tr('Moodle-DL can not read which courses you have chosen. Tick them again, then save.')
         text = self.tr('No course is ticked, so none of these courses is downloaded. Files that you already have stay.')
         if self.radio_blacklist.isChecked():
             return text
@@ -591,13 +588,14 @@ class ConfigPage(QWidget):
         self._saved_ticks = {}
 
     def _on_save(self) -> None:
-        keeps_unreadable_choice = bool(self._course_checkboxes) and not self._has_choice_to_save()
+        keeps_unreadable_choice = self._keeps_unreadable_choice()
         if not self.save():
             return
         if keeps_unreadable_choice:
-            # The message below the list says the rest.
             self.tabs.setCurrentIndex(0)
-            self.save_bar.message.show_text(self.tr('No course is ticked'), 'warning')
+            self.save_bar.message.show_text(
+                self.tr('Your options are saved, but not a choice of courses. Tick your courses again.'), 'warning'
+            )
         else:
             self.save_bar.message.show_text(self.tr('Your choice is saved.'), 'success')
 
@@ -627,8 +625,10 @@ class ConfigPage(QWidget):
         mode = 'blacklist' if self.radio_blacklist.isChecked() else 'whitelist'
         return mode, [course_id for course_id, cb in self._course_checkboxes.items() if cb.isChecked()]
 
+    def _keeps_unreadable_choice(self) -> bool:
+        "The ticks do not show an unreadable list, so only a choice that the user made here may replace it."
+        has_new_choice = bool(self._unsaved_ticks()) or self._is_answer_unsaved()
+        return not has_new_choice and not self.config.is_choice_of_courses_readable()
+
     def _has_choice_to_save(self) -> bool:
-        if not self._course_checkboxes:
-            return False
-        # The ticks do not show an unreadable list, so only a choice that the user made here may replace it.
-        return self.config.is_choice_of_courses_readable() or bool(self._unsaved_ticks()) or self._is_answer_unsaved()
+        return bool(self._course_checkboxes) and not self._keeps_unreadable_choice()

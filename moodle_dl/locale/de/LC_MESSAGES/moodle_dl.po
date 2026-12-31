@@ -35,6 +35,10 @@ msgid "Check the rights of the folder {folder} and of the files in it."
 msgstr "Prüfe die Rechte des Ordners {folder} und der Dateien darin."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Choose your courses again on the page Courses, or run moodle-dl --config."
+msgstr "Wähle deine Kurse auf der Seite Kurse neu aus, oder führe moodle-dl --config aus."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Close it in the other program."
 msgstr "Schließe sie im anderen Programm."
 
@@ -149,6 +153,10 @@ msgid "Moodle-DL can not read its database"
 msgstr "Moodle-DL kann seine Datenbank nicht lesen"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL can not read your choice of courses"
+msgstr "Moodle-DL kann deine Kursauswahl nicht lesen"
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL could not connect to the server."
 msgstr "Moodle-DL konnte den Server nicht erreichen."
 
@@ -226,6 +234,10 @@ msgid "Not all videos of the activity could be downloaded. Moodle-DL opens it on
 msgstr ""
 "Nicht alle Videos der Aktivität konnten heruntergeladen werden. Moodle-DL öffnet sie nur einmal, weil Lehrende jeden "
 "Aufruf sehen."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Nothing was downloaded. The files you already have stay as they are."
+msgstr "Es wurde nichts heruntergeladen. Die Dateien, die du schon hast, bleiben, wie sie sind."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
