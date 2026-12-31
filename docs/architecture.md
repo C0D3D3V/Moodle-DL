@@ -347,8 +347,9 @@ goes on in the normal browser.
   `moved_addresses.py` then only writes addresses. In a text, an address that leads to something else here stays an external link. A file
   counts if its context is old enough or listed, or if the archive has it from an activity or a course that is the same, for example a picture of a section.
 - **What is proven about former addresses** stands in a note in `remembered_answers`, because the files can change later and a Moodle can move back or once more. A Moodle also knows what its former
-  addresses have noted, but only what is the same in all of them. The note that was used last tells where the last run was. Texts do not tell where they come from, so they are only compared in the first run
-  after a change of the address. Activities that Moodle does not list then, because they or their course are hidden, stand in the note with id, course, type and name, and are compared when they appear.
+  addresses have noted, but only what is the same in all of them. The note that was used last tells where the last run was. Texts do not tell where they come from. So each note also has the
+  ids of the courses that this Moodle was the last one to list, and the texts of a course count for that Moodle. If no note has the course, they come from the time before the first note.
+  Activities that this Moodle has not listed yet, because they or their course are hidden, stand in the note with id, course, type and name, and are compared when they appear.
   A run in an archive with files of another address leaves a note also if it finds no former address, so the next run knows that the texts are its own.
 - **A copy of a Moodle** has all activities of the time before, and their answers count there too. Nothing decides that a Moodle as a whole is a copy: each sign, like another name, can also follow a real move, and
   then all submissions and lessons would log a view again. The log says once that answers came from the old address, and what that means for a copy.

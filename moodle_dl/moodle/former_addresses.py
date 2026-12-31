@@ -8,7 +8,7 @@ the same there and here is older than the copy. Nothing newer counts as the same
 
 import re
 from collections import defaultdict
-from collections.abc import Container, Hashable, Iterator, Mapping
+from collections.abc import Container, Hashable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 from typing import NamedTuple
@@ -121,12 +121,14 @@ class FormerAddresses:
         listed_modules: Mapping[int, _ListedModule],
         shared_paths: Container[str],
         is_first_run_here: bool,
+        ids_of_read_courses: Iterable[int],
     ):
         """
         @param current_addresses: Without a slash at the end. A Moodle can name itself in another way than config.json.
         @param moodles: By their names, only this Moodle and what it was before
         @param shared_paths: See _Archive.find_shared_paths()
         @param is_first_run_here: Whether the last run was at another address
+        @param ids_of_read_courses: Those that no other Moodle has listed since this one did
         """
         self.moodle_url = moodle_url
         self.current_addresses = current_addresses
@@ -134,6 +136,7 @@ class FormerAddresses:
         self._moodles = moodles
         self._listed_modules = listed_modules
         self._shared_paths = shared_paths
+        self._ids_of_read_courses = sorted(ids_of_read_courses)
 
     @cached_property
     def addresses(self) -> list[str]:
@@ -165,7 +168,10 @@ class FormerAddresses:
             for name, moodle in self._moodles.items()
             if name not in current_names
         ]
-        return {'moodles': sorted(moodles, key=lambda moodle: moodle['addresses'])}
+        return {
+            'moodles': sorted(moodles, key=lambda moodle: moodle['addresses']),
+            'courses': self._ids_of_read_courses,
+        }
 
     def is_known(self, address: str) -> bool:
         return name_of_address(address) in self._moodles
@@ -229,6 +235,29 @@ class FormerAddresses:
         return name_of_address(address) == name_of_address(self.moodle_url.url_for_links)
 
 
+@dataclass(frozen=True)
+class _Notes:
+    "What earlier runs have noted"
+
+    # By the names of both, what the first Moodle knows about the second one. Each one knows the other.
+    relations: dict[Hashable, dict[Hashable, _KnownMoodle]]
+    # Of the Moodles with a usable note
+    names: Container[Hashable]
+    # Of the Moodle of the last run, None if nothing usable is noted
+    last_name: Hashable | None
+    # By the course id, the name of the Moodle that listed the course last. Its texts in the archive come from there.
+    name_of_course: Mapping[int, Hashable]
+
+    def is_text_from(self, name: Hashable, course_id: int) -> bool:
+        "Texts do not tell where they come from. A course that nobody has noted was read before the first note."
+        if course_id in self.name_of_course:
+            return self.name_of_course[course_id] == name
+        return name not in self.names
+
+    def find_courses_of(self, name: Hashable) -> set[int]:
+        return {course_id for course_id, name_of_moodle in self.name_of_course.items() if name_of_moodle == name}
+
+
 def find_former_addresses(
     moodle_url: MoodleURL,
     core_contents: Mapping[int, list[dict]],
@@ -244,26 +273,24 @@ def find_former_addresses(
     """
     archive = _Archive(moodle_url, core_contents, stored_courses)
     name = archive.name_of_this_moodle
-    relations, names_with_note = _read_notes(note_of_site)
-    # None if nothing usable is noted
-    last_name = names_with_note[-1] if names_with_note else None
+    notes = _read_notes(note_of_site)
+    relations = notes.relations
 
     for other, evidence in archive.find_evidence().items():
         relations[name][other] |= evidence
     refuted = archive.find_refuted(_follow(relations, set(), name, archive.current_names))
     for other, moodle in _follow(relations, refuted, name, archive.current_names).items():
         if other != name:
-            # Texts do not tell where they come from, so only the last run is known.
-            has_texts = last_name in (None, other)
-            relations[name][other] = archive.compare_newer_activities(moodle, other, has_texts)
+            relations[name][other] = archive.compare_newer_activities(moodle, other, notes)
     known = _follow(relations, refuted, name, archive.current_names)
     return FormerAddresses(
         moodle_url,
         archive.current_addresses,
         known,
         archive.listed_modules,
-        archive.find_shared_paths(known, last_name),
-        is_first_run_here=last_name != name,
+        archive.find_shared_paths(known, notes),
+        is_first_run_here=notes.last_name != name,
+        ids_of_read_courses=core_contents.keys() | notes.find_courses_of(name),
     )
 
 
@@ -299,15 +326,14 @@ class _Archive:
             found[entry.name_of_moodle] |= moodle
         return found
 
-    def compare_newer_activities(self, moodle: _KnownMoodle, name: Hashable, has_texts: bool) -> _KnownMoodle:
+    def compare_newer_activities(self, moodle: _KnownMoodle, name: Hashable, notes: _Notes) -> _KnownMoodle:
         """
         Find the last activity that is the same there and here. A teacher can give one another name, but in one Moodle
         an id never gets another type or course. So the first one that has is newer than the copy.
         @param name: Of the other Moodle
-        @param has_texts: Whether the texts of the archive come from there
         @return: What is known about the other Moodle now
         """
-        activities_by_id = self._collect_activities(moodle, name, has_texts)
+        activities_by_id = self._collect_activities(moodle, name, notes)
         last_module_id, not_listed = moodle.last_module_id, set()
         for module_id in sorted(id_ for id_ in activities_by_id if id_ > moodle.last_module_id):
             activities, module = activities_by_id[module_id], self.listed_modules.get(module_id)
@@ -323,21 +349,22 @@ class _Archive:
             not_listed=frozenset(activity for activity in not_listed if activity.module_id > last_module_id),
         )
 
-    def _collect_activities(self, moodle: _KnownMoodle, name: Hashable, has_texts: bool) -> dict[int, set[_Activity]]:
+    def _collect_activities(self, moodle: _KnownMoodle, name: Hashable, notes: _Notes) -> dict[int, set[_Activity]]:
         "@return: By the course module id, how the archive and the note describe the activities of the other Moodle"
         activities_by_id = defaultdict(set)
         for activity in moodle.not_listed:
             activities_by_id[activity.module_id].add(activity)
         for entry in self.entries:
-            is_from_there = has_texts if entry.is_from_text else entry.name_of_moodle == name
+            is_from_there = (
+                notes.is_text_from(name, entry.course_id) if entry.is_from_text else entry.name_of_moodle == name
+            )
             if is_from_there and isinstance(entry.file.module_id, int):
                 activities_by_id[entry.file.module_id].add(entry.activity)
         return activities_by_id
 
-    def find_shared_paths(self, known: Mapping[Hashable, _KnownMoodle], last_name: Hashable | None) -> set[str]:
+    def find_shared_paths(self, known: Mapping[Hashable, _KnownMoodle], notes: _Notes) -> set[str]:
         """
         @param known: This Moodle and what it was before
-        @param last_name: Of the Moodle of the last run
         @return: The paths of the files that the archive has from what is the same in this Moodle. A text can keep the
             old address of a file that belongs to a course or to anything else, and that no activity lists.
         """
@@ -346,8 +373,8 @@ class _Archive:
         for entry in self.entries:
             if entry.moodle_file is None or entry.course_id not in self._listed_course_ids:
                 continue
-            # The last run has seen it too, but an unchanged file keeps the address where it was found first.
-            for name in known.keys() & {entry.name_of_moodle, last_name}:
+            # An unchanged file keeps the address where it was found first, but a later Moodle has listed it too.
+            for name in known.keys() & {entry.name_of_moodle, notes.name_of_course.get(entry.course_id)}:
                 module_id = entry.file.module_id
                 is_of_activity = isinstance(module_id, int) and module_id > 0
                 if (is_of_activity and module_id <= known[name].last_module_id) or (
@@ -427,20 +454,13 @@ def _follow(
     return known
 
 
-def _read_notes(
-    note_of_site: Mapping[str, dict],
-) -> tuple[dict[Hashable, dict[Hashable, _KnownMoodle]], list[Hashable]]:
-    """
-    @return: By the names of both, what the first Moodle knows about the second one. Each one knows the other. And the
-        names of those with a usable note, in the given order
-    """
+def _read_notes(note_of_site: Mapping[str, dict]) -> _Notes:
+    "@param note_of_site: That of the last run comes last"
     relations = defaultdict(lambda: defaultdict(_KnownMoodle))
-    names_with_note = {}
+    names, last_name, name_of_course = set(), None, {}
     for site_url, note in note_of_site.items():
         site_name = name_of_address(site_url)
-        if note.get('moodles') == [] and site_name is not None:
-            names_with_note.pop(site_name, None)
-            names_with_note[site_name] = None
+        is_usable = note.get('moodles') == [] and site_name is not None
         for noted in find_objects(note.get('moodles')):
             addresses_of_name = defaultdict(set)
             for address in _values(noted, 'addresses'):
@@ -456,13 +476,16 @@ def _read_notes(
                 continue
             for name, addresses in addresses_of_name.items():
                 if None not in (name, site_name):
-                    names_with_note.pop(site_name, None)
-                    names_with_note[site_name] = None
+                    is_usable = True
                     relations[site_name][name] |= replace(moodle, addresses=frozenset(addresses))
                     relations[name][site_name] |= replace(
                         moodle, addresses=frozenset({_without_password(site_url)}), not_listed=frozenset()
                     )
-    return relations, list(names_with_note)
+        if is_usable:
+            names.add(site_name)
+            last_name = site_name
+            name_of_course.update((id_, site_name) for id_ in _values(note, 'courses') if isinstance(id_, int))
+    return _Notes(relations, names, last_name, name_of_course)
 
 
 def _read_id(noted: dict, key: str) -> int:

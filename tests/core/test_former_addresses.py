@@ -307,6 +307,48 @@ def test_a_run_that_finds_no_former_address_still_knows_its_own_texts():
     assert [second.is_same_activity(OLD_SITE, id_) for id_ in (501, 600)] == [True, False]
 
 
+@pytest.mark.parametrize('damage', [None, 5, 'x', {}, [None, 'x', [], {}, 1.5]])
+def test_damaged_ids_of_courses_in_a_note_are_ignored(damage):
+    note = {'moodles': [], 'courses': damage}
+
+    addresses = find_former_addresses(
+        parse(NEW_SITE), listing(), [course([resource(OLD_SITE)])], {OLD_SITE: note, NEW_SITE: note}
+    )
+
+    assert addresses.to_note()['courses'] == [101]
+
+
+@pytest.mark.parametrize(
+    ('sites', 'site_of_texts'),
+    [
+        # Not listed at the second address: they still come from the first one, which has no note.
+        ([(NEW_SITE, [101])], OLD_SITE),
+        # Not listed in the last run there
+        ([(NEW_SITE, [101, 102]), (NEW_SITE, [101])], NEW_SITE),
+        ([(NEW_SITE, [101, 102]), (NEW_SITE, [])], NEW_SITE),
+        # Read again at the first address, and not at the second one since then
+        ([(NEW_SITE, [101, 102]), (OLD_SITE, [101, 102]), (NEW_SITE, [101])], OLD_SITE),
+    ],
+)
+def test_the_texts_of_a_course_come_from_the_moodle_that_listed_it_last(sites, site_of_texts):
+    proof = [course([resource(OLD_SITE), resource(NEW_SITE, 502, '12/mod_resource/content/1/b.pdf', name='B')])]
+    notes = {}
+    for site, course_ids in sites:
+        found = find_former_addresses(parse(site), {id_: [] for id_ in course_ids}, proof, notes)
+        notes.pop(site, None)
+        notes[site] = as_stored(found.to_note())
+    listed = listing(site=NEWEST_SITE)
+    second_file = resource_module(
+        502, 'B', f'{NEWEST_SITE}pluginfile.php/12/mod_resource/content/1/b.pdf', 'b.pdf', 14, 5
+    )
+    listed[101][0]['modules'].append(second_file)
+    listed[102] = [section(21, 'Week 1', [{'id': 600, 'name': 'Hint', 'modname': 'label'}])]
+
+    addresses = find_former_addresses(parse(NEWEST_SITE), listed, [*proof, course([activity(600)], 102)], notes)
+
+    assert [site for site in (OLD_SITE, NEW_SITE) if addresses.is_same_activity(site, 600)] == [site_of_texts]
+
+
 @pytest.mark.parametrize('is_listed', [True, False])
 def test_a_file_tells_more_about_an_activity_than_its_description(is_listed):
     file = resource(OLD_SITE, 600, '12/mod_resource/content/1/b.pdf', name='B')

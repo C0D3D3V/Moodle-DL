@@ -601,6 +601,39 @@ def test_a_new_file_of_the_original_does_not_part_it_from_its_copy(workdir, name
     assert views_of_activities(original) == []
 
 
+def test_a_text_in_a_course_that_only_the_original_has_is_not_taken_for_one_of_the_copy(workdir, renamed):
+    original, copied = renamed
+    add_assignment(original, 'Essay of the original', 'original.pdf')
+    room = {'id': 700, 'name': 'Room', 'modname': 'label', 'description': 'Room 5'}
+    add_activities(original, room, course_id=102)
+    add_assignment(fill(copied), 'Essay of the copy', 'copy.pdf')
+    sync(*configure(workdir, original))
+    sync(*configure(workdir, copied))
+    original.calls.clear()
+
+    changes, _ = sync(*configure(workdir, original))
+
+    assert ('submission_file', 'original.pdf', False, False) in describe(changes)
+    assert views_of_activities(original) == []
+
+
+def test_courses_that_are_listed_only_after_the_first_run_at_the_new_address_log_nothing(workdir, renamed):
+    def fill_without_a_file_that_proves_the_assignment(site):
+        fill(site).ws['mod_assign_get_submission_status']['lastattempt']['submission']['plugins'] = []
+
+    old, new = renamed
+    fill_without_a_file_that_proves_the_assignment(old)
+    sync(*configure(workdir, old))
+    sync(*configure(workdir, new))
+    fill_without_a_file_that_proves_the_assignment(new)
+
+    for _run in range(2):
+        changes, _ = sync(*configure(workdir, new))
+
+        assert describe(changes) == []
+        assert views_of_activities(new) == []
+
+
 def test_texts_of_the_copy_do_not_count_as_those_of_the_original_if_the_proof_comes_late(workdir, renamed):
     original, copied = renamed
     add_assignment(fill(original), 'Essay', 'original.pdf')
