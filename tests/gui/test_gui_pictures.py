@@ -6,14 +6,16 @@ import json
 import re
 import subprocess
 import sys
+import unittest.mock
 from pathlib import Path, PureWindowsPath
 
 import pytest
 
 pytest.importorskip('PySide6')
 
+from PySide6.QtCore import QPropertyAnimation  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
-from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QPlainTextEdit, QWidget  # noqa: E402
+from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QWidget  # noqa: E402
 
 from moodle_dl.gui.theme import LIGHT  # noqa: E402
 
@@ -140,18 +142,25 @@ def design_content(monkeypatch):
 
 
 @pytest.fixture
-def described_states(monkeypatch) -> set[str]:
+def make_page_pictures(monkeypatch):
     monkeypatch.syspath_prepend(str(SCRIPTS))
-    from gui_pictures.camera import described_states
+    import make_page_pictures
 
-    return described_states()
+    return make_page_pictures
 
 
 @pytest.fixture
-def pictures(tmp_path, described_states) -> Path:
-    "Small pictures in place of those of the program, for every state that has a text."
+def all_states(make_page_pictures) -> set[str]:
+    from gui_pictures.states import all_states
+
+    return all_states()
+
+
+@pytest.fixture
+def pictures(tmp_path, all_states) -> Path:
+    "Small pictures in place of those of the program, for every state."
     folder = tmp_path / 'pictures'
-    for number, state in enumerate(sorted(described_states)):
+    for number, state in enumerate(sorted(all_states)):
         for language in ('en', 'de'):
             (folder / language / state).mkdir(parents=True)
             for theme in ('light', 'dark', 'contrast'):
@@ -207,13 +216,98 @@ def names_in_the_way_through_the_program() -> tuple[set[str], set[str]]:
     return {node.value for node in ast.walk(tree) if is_text(node)}, given
 
 
-def test_every_state_of_the_way_through_the_program_has_a_text(described_states):
-    "Read from the code, because the whole way takes minutes. The camera refuses all other names without a text."
+def test_the_list_has_every_state_of_the_way_through_the_program(all_states):
+    "Read from the code, because the whole way takes minutes. The camera refuses other names that are not in the list."
     all_texts, given_to_the_camera = names_in_the_way_through_the_program()
 
     assert len(given_to_the_camera) > 30
-    assert given_to_the_camera - described_states == set()
-    assert described_states - all_texts == set()
+    assert given_to_the_camera - all_states == set()
+    assert all_states - all_texts == set()
+
+
+def test_every_state_of_the_list_has_a_text_in_the_design_book():
+    texts = SCRIPTS / 'gui_pictures' / 'design_page'
+    pages = json.loads((texts / 'pages.json').read_text(encoding='utf-8'))
+    pages.append({'id': 'focus', 'states': json.loads((texts / 'rules.json').read_text(encoding='utf-8'))['focus']})
+
+    states = json.loads((SCRIPTS / 'gui_pictures' / 'states.json').read_text(encoding='utf-8'))
+
+    assert states == {page['id']: {state['id']: state['title'] for state in page['states']} for page in pages}
+
+
+def run_page_pictures(*names: str) -> subprocess.CompletedProcess:
+    command = [sys.executable, str(SCRIPTS / 'make_page_pictures.py'), *names]
+    return subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+
+
+def test_an_unknown_page_is_refused_with_a_list_of_the_pages_and_states():
+    result = run_page_pictures('download', 'downlaod')
+
+    assert result.returncode == 1
+    assert 'Unknown: downlaod\n' in result.stderr
+    assert re.search(r'^  notifications: .*notifications-email', result.stderr, re.MULTILINE)
+
+
+def test_without_a_page_all_pages_and_states_are_listed():
+    result = run_page_pictures()
+
+    assert result.returncode == 0
+    assert '\ndownload\n    found-files: ' in result.stdout
+
+
+def test_a_page_stands_for_its_states_and_a_state_for_itself(make_page_pictures):
+    states = make_page_pictures.states_of(['focus', 'no-new-files'])
+
+    assert states == {'focus-button', 'focus-list', 'focus-dialog', 'no-new-files'}
+
+
+def test_new_pictures_replace_the_old_ones_and_the_changed_states_are_named(make_page_pictures, tmp_path):
+    made, out = tmp_path / 'made', tmp_path / 'out'
+    for folder, name, content in (
+        (made, 'en/same/wide-light.png', 'same'),
+        (out, 'en/same/wide-light.png', 'same'),
+        (made, 'en/other/wide-light.png', 'new'),
+        (out, 'en/other/wide-light.png', 'old'),
+        (made, 'de/first/wide-light.png', 'first'),
+        (out, 'en/of-another-page/wide-light.png', 'stays'),
+    ):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(content, encoding='utf-8')
+
+    changed = make_page_pictures.replace_pictures(made, out)
+
+    assert changed == ['de/first', 'en/other']
+    assert (out / 'en/other/wide-light.png').read_text(encoding='utf-8') == 'new'
+    assert (out / 'en/of-another-page/wide-light.png').exists()
+
+
+def test_only_the_chosen_states_get_pictures_in_every_size(qapp, theme, qtbot, make_page_pictures, tmp_path):
+    from gui_pictures.camera import DesignCamera
+
+    window = QMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    # The camera takes the place of the hook for errors.
+    with unittest.mock.patch.object(sys, 'excepthook'):
+        camera = DesignCamera(
+            qapp,
+            theme,
+            tmp_path / 'out',
+            tmp_path / 'home',
+            name_of_theme='light',
+            sizes={'wide': (400, 300), 'small': (300, 200)},
+            name_of_dialogs='dialog',
+            states={'courses', 'settings'},
+        )
+        for state in ('courses', 'scan-failed', 'settings'):
+            camera.take(window, state)
+
+    pictures = {path.relative_to(tmp_path / 'out').with_suffix('').as_posix(): path for path in camera.pictures}
+    assert len(camera.pictures) == len(pictures) == 4
+    for state in ('courses', 'settings'):
+        for size, width in (('wide', 400), ('small', 300)):
+            picture = QImage(str(pictures[f'{state}/{size}-light']))
+            assert picture.width() == round(width * window.devicePixelRatioF())
 
 
 @pytest.fixture
@@ -226,12 +320,29 @@ def camera(qapp, theme, tmp_path, monkeypatch):
     return GuideCamera(qapp, theme, tmp_path, tmp_path / 'home', all_dark=False)
 
 
-def test_camera_refuses_a_state_without_a_text(camera, qtbot):
+def test_camera_refuses_a_state_that_is_not_in_the_list(camera, qtbot):
     page = QLabel('text')
     qtbot.addWidget(page)
 
     with pytest.raises(ValueError, match='new-state'):
         camera.take(page, 'new-state')
+
+
+def test_camera_waits_until_the_button_that_clears_a_field_can_be_seen(camera, qtbot):
+    page = QLineEdit()
+    page.setClearButtonEnabled(True)
+    qtbot.addWidget(page)
+    page.show()
+
+    page.setText('text')
+    animations = page.findChildren(QPropertyAnimation)
+    ended = []
+    for animation in animations:
+        animation.finished.connect(lambda: ended.append(True))
+    camera.take(page, 'settings')
+
+    assert animations
+    assert len(ended) == len(animations)
 
 
 @pytest.mark.parametrize('kind', ['list', 'label'])

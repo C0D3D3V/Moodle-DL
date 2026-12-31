@@ -3,8 +3,8 @@
     uv run python scripts/make_design_page.py                  # into ui-shots/design, which git ignores
     uv run python scripts/make_design_page.py --out /tmp/design
 
-The folder is ready to publish, and also opens in a browser from the disk. Takes three to six minutes. Needs the
-font Noto Sans, but no network and no display. The settings of the user are neither read nor changed.
+The folder is ready to publish, and also opens in a browser from the disk. Needs the font
+Noto Sans, but no network and no display. The settings of the user are neither read nor changed.
 
 The texts of the page, its style and its code lie in gui_pictures/design_page/. Colours, sizes, icons, words, mails and
 pictures come from the program itself. The script stops if a state of the program has no text or the other way round.
@@ -15,44 +15,18 @@ import faulthandler
 import hashlib
 import json
 import shutil
-import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from gui_pictures import LANGUAGES
+from gui_pictures.states import all_states
 from make_gui_pictures import ROOT, leave_the_profile_of_the_user
+from make_page_pictures import SECONDS_FOR_ONE_WAY, take_pictures
 
 DESIGN_FOLDER = ROOT / 'ui-shots' / 'design'
 SOURCE = ROOT / 'scripts' / 'gui_pictures' / 'design_page'
-SECONDS_FOR_ALL = 900
+SECONDS_FOR_ALL = SECONDS_FOR_ONE_WAY + 300
 MANIFEST = 'files.json'
-
-
-def make_tour(arguments: argparse.Namespace) -> None:
-    "One way through the program, in a process of its own, because language and font count for a whole process."
-    with tempfile.TemporaryDirectory(prefix='moodle-dl-design-', ignore_cleanup_errors=True) as home:
-        leave_the_profile_of_the_user(Path(home))
-        from gui_pictures.first_use import make_design_pictures
-
-        make_design_pictures(
-            arguments.out, Path(home), arguments.tour, has_large_font=arguments.large_font, any_font=arguments.draft
-        )
-
-
-def run_tours(folder: Path, any_font: bool) -> None:
-    def run_tour(language: str, has_large_font: bool) -> None:
-        command = [sys.executable, __file__, '--tour', language, '--out', str(folder / language)]
-        command += ['--large-font'] * has_large_font + ['--draft'] * any_font
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
-        if result.returncode:
-            raise SystemExit(f'The way through the program in "{language}" failed:\n{result.stderr[-4000:]}')
-
-    with ThreadPoolExecutor() as pool:
-        tours = [pool.submit(run_tour, language, is_large) for language in LANGUAGES for is_large in (False, True)]
-        for tour in tours:
-            tour.result()
 
 
 def read_manifest(out: Path) -> dict[str, str]:
@@ -99,21 +73,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, default=DESIGN_FOLDER, help='the folder for the page')
     parser.add_argument('--draft', action='store_true', help='any font')
-    parser.add_argument('--tour', choices=LANGUAGES, help=argparse.SUPPRESS)
-    parser.add_argument('--large-font', action='store_true', help=argparse.SUPPRESS)
     arguments = parser.parse_args()
     arguments.out = arguments.out.resolve()
     sys.path.insert(0, str(ROOT))
     faulthandler.dump_traceback_later(SECONDS_FOR_ALL, exit=True)
-    if arguments.tour:
-        make_tour(arguments)
-        return
-
     # Before the long part, so that a wrong folder is found at once.
     read_manifest(arguments.out)
     with tempfile.TemporaryDirectory(prefix='moodle-dl-design-', ignore_cleanup_errors=True) as home:
         pictures = Path(home) / 'pictures'
-        run_tours(pictures, arguments.draft)
+        take_pictures(all_states(), pictures, arguments.draft)
         leave_the_profile_of_the_user(Path(home))
         from gui_pictures.design_content import write_page
 

@@ -1,14 +1,13 @@
 """Waits for the window and saves what it shows. Import it only after the environment is prepared."""
 
-import json
 import re
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QRectF, Qt, QTimer
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -28,7 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moodle_dl.gui.theme import DARK, LIGHT, Colors, Theme
+from gui_pictures.states import all_states
+from moodle_dl.gui.theme import DARK, LIGHT, Theme
 from moodle_dl.gui.widgets.adaptive import TextLabel
 
 SECONDS_FOR_A_STEP = 30
@@ -53,14 +53,6 @@ PICTURES_OF_THE_GUIDE = {
     'notifications',
 }
 ALSO_DARK = {'found-files'}
-DESIGN_PAGE = Path(__file__).parent / 'design_page'
-
-
-def described_states() -> set[str]:
-    "The names of all states that have a text in the design book."
-    pages = json.loads((DESIGN_PAGE / 'pages.json').read_text(encoding='utf-8'))
-    rules = json.loads((DESIGN_PAGE / 'rules.json').read_text(encoding='utf-8'))
-    return {state['id'] for page in [*pages, {'states': rules['focus']}] for state in page['states']}
 
 
 class Camera:
@@ -74,7 +66,7 @@ class Camera:
         self._real_folder = real_folder
         # Its random name finds the folder in every spelling, and also what lies beside it.
         self._name_of_the_temporary_folder = real_folder.parent.name
-        self._described_states = described_states()
+        self._known_states = all_states()
         self._errors: list[BaseException] = []
         self._focused: QWidget | None = None
         # PySide6 goes on after an error in a slot, so the next wait raises it again.
@@ -109,8 +101,8 @@ class Camera:
         @param scroll: Shows the part of the page that matters. It is called in every size of the window.
         @param focused: Has the focus in the picture. Otherwise no control has it.
         """
-        if name not in self._described_states:
-            raise ValueError(f'The state "{name}" needs a text in design_page/pages.json')
+        if name not in self._known_states:
+            raise ValueError(f'The state "{name}" is missing in states.json')
         if self.wants(name):
             self._hide_real_folder(widget)
             self._focused = focused
@@ -164,6 +156,8 @@ class Camera:
         elif focused := widget.focusWidget():
             focused.clearFocus()
         self._settle()
+        # The button that clears a field fades in and out.
+        self.wait_until(lambda: not _has_running_animation(widget), 'the end of an animation')
         picture = widget.grab()
         painter = QPainter(picture)
         painter.setPen(QColor(self._theme.colors.control))
@@ -236,32 +230,40 @@ class GuideCamera(Camera):
 
 
 class DesignCamera(Camera):
-    "The pictures of the design page: every state in every theme, and each window in every size."
+    "The pictures of the pages: these states in one theme, and each window in every size."
 
     def __init__(
-        self, *args, themes: dict[str, Colors], sizes: dict[str, tuple[int, int]], name_of_dialogs: str
+        self,
+        *args,
+        name_of_theme: str,
+        sizes: dict[str, tuple[int, int]],
+        name_of_dialogs: str,
+        states: Container[str],
     ) -> None:
         """
         @param name_of_dialogs: In place of the name of a size, because a dialog finds its size by itself.
+        @param states: Only these get a picture.
         """
         super().__init__(*args)
         self._name_of_dialogs = name_of_dialogs
-        self._themes = themes
+        self._name_of_theme = name_of_theme
         self._sizes = sizes
+        self._states = states
 
     def wants(self, name: str) -> bool:
+        "Always, because a state that gets a picture can lie behind one that gets none."
         return True
 
     def _take(self, widget: QWidget, name: str, scroll: Callable[[], None]) -> None:
+        if name not in self._states:
+            return
         size_before = widget.size()
         sizes = self._sizes if isinstance(widget, QMainWindow) else {self._name_of_dialogs: size_before.toTuple()}
         for size_name, size in sizes.items():
             widget.resize(*size)
             self._settle()
             scroll()
-            for theme_name, colors in self._themes.items():
-                self._theme.use(colors)
-                self._save(widget, f'{name}/{size_name}-{theme_name}')
+            self._save(widget, f'{name}/{size_name}-{self._name_of_theme}')
         widget.resize(size_before)
 
     @staticmethod
@@ -276,6 +278,12 @@ def _with_few_colors(image: QImage) -> QImage:
     palette = [color for color, _number in Counter(pixels).most_common(NUMBER_OF_COLORS)]
     nearest_color = Qt.ImageConversionFlag.ThresholdDither | Qt.ImageConversionFlag.AvoidDither
     return image.convertToFormat(QImage.Format.Format_Indexed8, palette, nearest_color)
+
+
+def _has_running_animation(top: QWidget) -> bool:
+    "Not the ones of the style, because the bar of an unknown progress never stops."
+    is_running = QPropertyAnimation.State.Running
+    return any(animation.state() == is_running for animation in top.findChildren(QPropertyAnimation))
 
 
 def _shown_texts(top: QWidget) -> Iterator[str]:

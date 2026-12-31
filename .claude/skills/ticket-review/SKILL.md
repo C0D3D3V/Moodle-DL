@@ -162,8 +162,8 @@ Check every point and note only real findings.
 - Tests are named after the behaviour, arrange, act, assert, assert on what the user sees.
 - **No test was weakened, skipped or deleted to get green** (`git diff main...HEAD -- tests/`). A known bug
   is an `xfail(strict=True)` with the ticket id.
-- A GUI change was agreed with a designer before it was built, if docs/gui-design.md section 1 asks for one. Run `uv run python scripts/make_design_page.py --out <scratch dir>`,
-  look at the changed pages and compare them with the agreement in the ticket and with the design book. Everything that differs without a reason is a finding.
+- A GUI change was agreed with a designer before it was built, if docs/gui-design.md section 1 asks for one. Make the pictures of the
+  touched pages only (`uv run python scripts/make_page_pictures.py <page> --out <scratch dir>`), look at them and compare them with the agreement in the ticket. Everything that differs without a reason is a finding.
 - A GUI change has a `tests/gui` test with a `shot(...)` for every changed state, and the screenshots show
   what the ticket promises.
 

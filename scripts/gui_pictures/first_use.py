@@ -5,7 +5,7 @@ import dataclasses
 import io
 import types
 import unittest.mock
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from datetime import datetime
 from pathlib import Path
 from sqlite3 import DatabaseError
@@ -14,7 +14,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
-from gui_pictures import THEMES, demo_site
+from gui_pictures import LARGE_FONT, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
@@ -84,19 +84,31 @@ def make_pictures(out: Path, home: Path, all_dark: bool, any_font: bool) -> list
     return camera.pictures
 
 
-def make_design_pictures(out: Path, home: Path, language: str, has_large_font: bool, any_font: bool) -> list[Path]:
+def make_design_pictures(
+    out: Path, home: Path, language: str, look: str, any_font: bool, states: Container[str]
+) -> list[Path]:
     """
-    All states in one language, as <name of the state>/<size>-<theme>.png. The large font is only shown in the small
-    window and the light theme, because there texts are cut first.
+    These states in one language, as <name of the state>/<size>-<theme>.png. The theme never changes on the way, because
+    Qt needs one or two seconds for that.
+
+    @param look: A theme or LARGE_FONT, which is only shown in the small window and the light theme, because there texts
+        are cut first.
     """
-    if has_large_font:
-        themes, sizes, name_of_dialogs = {'light': LIGHT}, {'large': DESIGN_SIZES['small']}, 'large'
-    else:
-        themes = dict(zip(THEMES, (LIGHT, DARK, high_contrast_colors(high_contrast_system())), strict=True))
-        sizes, name_of_dialogs = DESIGN_SIZES, 'dialog'
+    has_large_font = look == LARGE_FONT
+    name_of_theme = 'light' if has_large_font else look
+    colors = {'light': LIGHT, 'dark': DARK, 'contrast': high_contrast_colors(high_contrast_system())}[name_of_theme]
     with _demo(home, language, LARGE_FONT_FACTOR if has_large_font else 1, any_font) as (app, workdir, first_use_with):
+        theme = install_theme(app)
+        theme.use(colors)
         camera = DesignCamera(
-            app, install_theme(app), out, workdir, themes=themes, sizes=sizes, name_of_dialogs=name_of_dialogs
+            app,
+            theme,
+            out,
+            workdir,
+            name_of_theme=name_of_theme,
+            sizes={LARGE_FONT: DESIGN_SIZES['small']} if has_large_font else DESIGN_SIZES,
+            name_of_dialogs=LARGE_FONT if has_large_font else 'dialog',
+            states=states,
         )
         first_use_with(camera).run()
     return camera.pictures
