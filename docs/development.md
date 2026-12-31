@@ -191,7 +191,7 @@ against the program.
 ### The page of the design guide
 
 A private artifact, "Moodle-DL design guide", shows the maintainer the guide with one picture of each page and of the components, in light and dark. No agent has to open it: the
-guide in the repository counts. This command makes it, in less than a minute:
+guide in the repository counts. This command makes it, in about a minute:
 
 ```sh
 uv run python scripts/make_design_guide.py    # into ui-shots/design-guide, which git ignores

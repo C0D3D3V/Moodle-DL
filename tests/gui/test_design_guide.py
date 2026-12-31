@@ -1,5 +1,6 @@
 """The design guide (docs/gui-design.md) names what the program has. Whether a rule is right, only a review can say."""
 
+import ast
 import importlib
 import inspect
 import json
@@ -12,6 +13,7 @@ import pytest
 
 pytest.importorskip('PySide6')
 
+from PySide6 import QtWidgets  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
 
 from moodle_dl.gui import dialogs, i18n, widgets  # noqa: E402
@@ -67,31 +69,25 @@ def components_of_the_program() -> set[str]:
     }
 
 
-def components_that_the_guide_recommends() -> set[str]:
-    rows = [line.split('|') for line in section(4).splitlines() if line.startswith('| ')]
-    in_tables = ' '.join(row[2] for row in rows)
-    only_once = section(4).partition('### Parts that exist once')[2]
-    # Names in capital letters are sizes, and a name of Qt stands for itself.
-    names = re.findall(r'`([A-Za-z_]\w+)(?:\([^`]*\))?`', in_tables + only_once)
-    kinds = {
-        'info',
-        'success',
-        'warning',
-        'error',
-        'primary',
-        'danger',
-        'flat',
-        'title',
-        'headline',
-        'heading',
-        'label',
-    }
-    ignored = kinds | {'help', 'is_large', 'more', 'details'}
-    return {name for name in names if name not in ignored and not name.isupper() and not name.startswith('Q')}
+def names_of_the_program() -> set[str]:
+    "Every class, function and value in gui/, without loading the modules, because not all of them load everywhere"
+    trees = [ast.parse(path.read_text(encoding='utf-8')) for path in (ROOT / 'moodle_dl' / 'gui').rglob('*.py')]
+    nodes = [node for tree in trees for node in ast.walk(tree)]
+    defined = {node.name for node in nodes if isinstance(node, (ast.ClassDef, ast.FunctionDef))}
+    return defined | {node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
 
 
-def test_every_component_of_the_guide_exists():
-    assert components_that_the_guide_recommends() - public_names().keys() == set()
+def test_every_name_of_the_guide_exists_in_the_program():
+    "Classes, functions and names in capital letters. Kinds and parameters are plain words."
+    code = ' '.join(re.findall(r'`([^`\n]+)`', GUIDE))
+    functions = set(re.findall(r'(\w+)\(\)', code)) - {'tr'}
+    # Also the ones of a single word, if they stand alone
+    names = re.findall(r'(?<![.\w])[A-Z][a-z]+[A-Z]\w+', code) + re.findall(r'`([A-Z][a-z]+)`', GUIDE)
+    classes = {name for name in names if not hasattr(QtWidgets, name)}
+    values = set(re.findall(r'\b[A-Z]+_[A-Z_]+\b', code))
+
+    assert min(len(functions), len(classes), len(values)) >= 4
+    assert (functions | classes | values) - names_of_the_program() == set()
 
 
 def test_every_component_of_the_program_is_in_the_guide():
@@ -103,10 +99,9 @@ def test_every_component_of_the_program_is_in_the_guide():
 
 
 def test_the_words_of_the_guide_are_those_of_the_program():
-    catalog = {
-        message.findtext('source'): message.findtext('translation')
-        for message in ElementTree.parse(Path(i18n.__file__).parent / 'moodledl_de.ts').iter('message')
-    }
+    catalog: dict[str, set[str]] = {}
+    for message in ElementTree.parse(Path(i18n.__file__).parent / 'moodledl_de.ts').iter('message'):
+        catalog.setdefault(message.findtext('source'), set()).add(message.findtext('translation'))
     rows = [
         [cell.strip() for cell in line.strip('|').split('|')]
         for line in section(5).splitlines()
@@ -119,9 +114,8 @@ def test_the_words_of_the_guide_are_those_of_the_program():
     ]
 
     assert len(words) > 30
-    assert [
-        (english, german, catalog.get(english)) for english, german in words if catalog.get(english) != german
-    ] == []
+    # One name for one thing, also if several pages have it.
+    assert [(pair, catalog.get(pair[0])) for pair in words if catalog.get(pair[0]) != {pair[1]}] == []
 
 
 def test_every_page_has_its_section():

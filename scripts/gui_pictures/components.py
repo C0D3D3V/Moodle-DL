@@ -48,13 +48,18 @@ def sample_of_components() -> QWidget:
         columns.addLayout(column, 1)
     sample.setFixedWidth(_WIDTH)
     sample.show()
-    # The question knows the height of its text only after it has its width.
-    QApplication.processEvents()
-    question = sample.findChild(QDialog)
-    question.setFixedHeight(question.minimumSizeHint().height())
-    QApplication.processEvents()
+    _show_the_whole_question(sample.findChild(QDialog))
     sample.resize(_WIDTH, sample.minimumSizeHint().height())
     return sample
+
+
+def _show_the_whole_question(question: QDialog) -> None:
+    "It scrolls on a low screen, but here it stands in a page. The text wraps in other places without the scroll bar."
+    for _ in range(3):
+        QApplication.processEvents()
+        around_the_text = question.height() - question.scroll.viewport().height()
+        question.setFixedHeight(question.scroll.widget().minimumSizeHint().height() + around_the_text)
+    QApplication.processEvents()
 
 
 def _buttons() -> QWidget:

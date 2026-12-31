@@ -108,6 +108,10 @@ def clean_up_when_stopped() -> None:
             signal.signal(number, lambda received, _frame: sys.exit(128 + received))
 
 
+def _mails() -> set[str]:
+    return set(pages_with_states()['mails'])
+
+
 def _go_one_way(arguments: argparse.Namespace) -> None:
     faulthandler.dump_traceback_later(SECONDS_FOR_ONE_WAY, exit=True)
     language, look, home = arguments.way
@@ -118,8 +122,7 @@ def _go_one_way(arguments: argparse.Namespace) -> None:
     # Only now: on Windows, a library can hang while it is loaded if a thread already reads from standard input.
     end_together_with_the_parent()
     states = states_of(arguments.names)
-    mails = states & pages_with_states()['mails'].keys()
-    # They look the same in every way.
+    mails = states & _mails()
     if mails and look == THEMES[0]:
         write_mails(arguments.out, Path(home), language, mails)
     if states - mails:
@@ -181,7 +184,9 @@ def main() -> None:
     # Before the long part, so that a wrong folder is found at once.
     read_own_files(arguments.out, LIST_OF_THE_PICTURES)
     with tempfile.TemporaryDirectory(prefix='moodle-dl-pages-', ignore_cleanup_errors=True) as folder:
-        take_pictures(states, Path(folder), arguments.draft)
+        # Mails look the same in every look.
+        ways = ALL_WAYS if states - _mails() else [(language, THEMES[0]) for language in LANGUAGES]
+        take_pictures(states, Path(folder), arguments.draft, ways)
         changed = replace_pictures(Path(folder), arguments.out)
     print(f'The pictures of {len(states)} states are in {arguments.out}')
     print('New or different: ' + (', '.join(changed) or 'none'))

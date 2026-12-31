@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from gui_pictures.own_files import read_own_files, replace_own_files
+from gui_pictures.states import pages_with_states
 from make_gui_pictures import PIXELS_PER_POINT, ROOT
 from make_page_pictures import HELP_FOR_THE_FOLDER, clean_up_when_stopped, folder_for_pictures, take_pictures
 from markdown_it import MarkdownIt
@@ -123,9 +124,10 @@ def _html(text: str) -> Token:
 
 def _picture(state: str, size: tuple[int, int]) -> str:
     width, height = size
+    title = next(states[state] for states in pages_with_states().values() if state in states)
     images = ''.join(
         f'<img class="{theme}" src="{state}-{theme}.webp" width="{width}" height="{height}" loading="lazy"'
-        f' alt="{state} in the {theme} theme">'
+        f' alt="{html.escape(title)}, {theme}">'
         for theme in THEMES
     )
     return f'<figure>{images}</figure>'

@@ -20,7 +20,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtGui import QImage  # noqa: E402
-from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QToolButton, QWidget  # noqa: E402
+from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QToolButton, QWidget  # noqa: E402
 
 from moodle_dl.gui.theme import LIGHT  # noqa: E402
 from tests.waiting import LIMIT_SECONDS  # noqa: E402
@@ -729,6 +729,8 @@ def test_the_page_has_the_whole_guide_and_its_pictures(qapp, make_design_guide, 
     from gui_pictures.states import pages_with_states
 
     usual, states = make_design_guide.USUAL_STATES, pages_with_states()
+    pages_of_the_guide = re.findall(r'^### .+ \(`(.+)`\)$', make_design_guide.GUIDE.read_text(encoding='utf-8'), re.M)
+    assert sorted(usual) == sorted(pages_of_the_guide)
     assert [page for page, state in usual.items() if state not in states[page]] == []
     pictures, out = tmp_path / 'pictures', tmp_path / 'out'
     for state in (*usual.values(), 'components'):
@@ -747,6 +749,8 @@ def test_the_page_has_the_whole_guide_and_its_pictures(qapp, make_design_guide, 
     assert len(shown) == 2 * (len(usual) + 1)
     assert set(re.findall(r'href="#([^"]+)"', page)) <= set(re.findall(r'id="([^"]+)"', page))
     assert not re.search(r'\{\{\w+\}\}', page)
+    assert not re.search(r'<link|<script|@import|url\(|src="(?:\w+:)?//', page)
+    assert f'alt="{states["download"][usual["download"]]}, dark"' in page
     assert f'--accent: light-dark({LIGHT.accent},' in page
     assert '<td>Moodle scannen / Erneut scannen</td>' in page
 
@@ -769,6 +773,28 @@ def test_the_mails_are_shown_as_in_a_light_and_a_dark_program(make_page_pictures
     assert 'src="ribbon.png"' in dark
     assert (folder / 'ribbon.png').is_file()
     assert sorted(path.name for path in (tmp_path / 'out' / 'en').iterdir()) == ['mail-news']
+
+
+def test_the_sample_of_the_components_shows_the_whole_question(qtbot, monkeypatch, german, large_font):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    from gui_pictures.components import sample_of_components
+
+    sample = sample_of_components()
+    qtbot.addWidget(sample)
+
+    assert sample.findChild(QDialog).scroll.verticalScrollBar().maximum() == 0
+
+
+def test_mails_are_made_only_once_for_each_language(make_page_pictures, monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(make_page_pictures, 'take_pictures', lambda _states, _folder, _font, ways: asked.append(ways))
+    monkeypatch.setattr(make_page_pictures, 'clean_up_when_stopped', lambda: None)
+
+    for name in ('mail-news', 'components'):
+        monkeypatch.setattr(sys, 'argv', ['make_page_pictures.py', name, '--out', str(tmp_path / 'out')])
+        make_page_pictures.main()
+
+    assert asked == [[('en', 'light'), ('de', 'light')], make_page_pictures.ALL_WAYS]
 
 
 def test_the_sample_of_the_components_has_the_words_of_the_program():
