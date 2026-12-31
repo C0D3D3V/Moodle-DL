@@ -187,11 +187,66 @@ def test_the_arrow_keys_still_change_the_value(field_with_value, qtbot):
     assert read() == before
 
 
+@pytest.mark.parametrize('has_focus', [True, False])
+def test_the_wheel_is_passed_on_to_the_page_and_keeps_the_value(field_with_value, has_focus):
+    control, read = field_with_value
+    before = read()
+    if not has_focus:
+        control.clearFocus()
+
+    assert turn_the_wheel(control)
+
+    assert control.hasFocus() == has_focus
+    assert read() == before
+
+
+def test_the_open_list_of_a_choice_still_scrolls_with_the_wheel(page):
+    control = QComboBox()
+    control.addItems([f'Entry {number}' for number in range(100)])
+    page.content.insertWidget(1, control)
+    let_the_page_scroll_over([control])
+    control.showPopup()
+    let_qt_finish()
+
+    turn_the_wheel(control.view().viewport())
+
+    assert control.view().verticalScrollBar().value() > 0
+    control.hidePopup()
+
+
+@pytest.mark.parametrize('key', [Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_2, Qt.Key.Key_B])
+def test_the_first_key_only_brings_a_field_back_into_sight(field_with_value, qtbot, key):
+    control, read = field_with_value
+    is_typed_into_the_other_kind = key == (Qt.Key.Key_B if isinstance(control, QSpinBox) else Qt.Key.Key_2)
+    before = read()
+    for _ in range(3):
+        qtbot.keyClick(control, Qt.Key.Key_PageDown)
+    assert not is_in_sight(control)
+
+    qtbot.keyClick(control, key)
+    assert is_in_sight(control)
+    assert read() == before
+
+    qtbot.keyClick(control, key)
+    assert (read() != before) != is_typed_into_the_other_kind
+
+
+def test_tab_leaves_a_field_that_is_out_of_sight(page, field_with_value, qtbot):
+    control, _read = field_with_value
+    page.content.insertWidget(2, QPushButton('Next'))
+    qtbot.keyClick(control, Qt.Key.Key_PageDown)
+
+    qtbot.keyClick(control, Qt.Key.Key_Tab)
+
+    assert not control.hasFocus()
+
+
 def number_and_choice_fields(window: QWidget) -> list[QSpinBox | QComboBox]:
     return window.findChildren(QSpinBox) + window.findChildren(QComboBox)
 
 
-def turn_the_wheel(control: QWidget) -> None:
+def turn_the_wheel(control: QWidget) -> bool:
+    "@return: Whether Qt would pass a real event on to the page. It does not do that with an event of a test."
     middle = QPointF(control.rect().center())
     no_button, no_modifier = Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier
     phase = Qt.ScrollPhase.NoScrollPhase
@@ -199,10 +254,11 @@ def turn_the_wheel(control: QWidget) -> None:
         middle, control.mapToGlobal(middle), QPoint(), QPoint(0, -120), no_button, no_modifier, phase, False
     )
     QApplication.sendEvent(control, wheel)
+    return not wheel.isAccepted()
 
 
 def test_no_field_of_the_program_changes_its_value_while_the_page_scrolls(window_with_courses, qtbot):
-    "With the wheel while the focus is elsewhere, and with Page Up and Page Down"
+    "With the wheel, also while the field has the focus, and with Page Up and Page Down"
     dialog = CourseOptionsDialog(window_with_courses.config, window_with_courses.opts, 101, 'Algebra')
     qtbot.addWidget(dialog)
     checked = set()
@@ -225,9 +281,10 @@ def test_no_field_of_the_program_changes_its_value_while_the_page_scrolls(window
                 assert read() == before, control.objectName()
             write(1)
             before = read()
-            control.clearFocus()
-            turn_the_wheel(control)
-            assert read() == before, control.objectName()
+            for change_the_focus in (control.setFocus, control.clearFocus):
+                change_the_focus()
+                turn_the_wheel(control)
+                assert read() == before, control.objectName()
             write(saved)
             control.blockSignals(False)
             # With another policy, the wheel gives the field the focus and then changes it.
