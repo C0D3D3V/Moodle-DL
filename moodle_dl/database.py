@@ -730,6 +730,7 @@ class StateRecorder:
             for current_course in current_courses:
                 if current_course.id == stored_course.id:
                     names_of_kept_activities |= take_over_stored_versions(stored_course.files, current_course.files)
+                    current_course.drop_unread_parts_that_do_not_count(stored_course.files)
         comparisons = self._compare_courses(stored_courses, current_courses)
 
         changed_courses = self._get_modified_files(

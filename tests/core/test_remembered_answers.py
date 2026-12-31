@@ -449,7 +449,7 @@ def test_damaged_answer_is_read_again(config_and_opts, site, damaged_answer):
     assert changed_files(changes) == []
 
 
-@pytest.mark.parametrize('header', [None, '', 'yesterday'])
+@pytest.mark.parametrize('header', [None, '', 'yesterday', 'Thu, 31 Dec 2026 10:00:00'])
 def test_unusable_time_of_the_server_is_recognised(header):
     assert RequestHelper._parse_server_time(header) is None
 

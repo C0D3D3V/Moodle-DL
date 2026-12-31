@@ -12,6 +12,7 @@ from tests.conftest import changed_files, load_configured, sync
 from tests.core.test_sync import add_assignment_with_feedback_and_lesson
 from tests.fake_forum import CREATED, Forum
 from tests.fake_moodle import resource_module, section
+from tests.fake_quiz import SUMMARY, add_quiz, attempt
 
 INTRO = '<p>Read <a href="https://example.com/{}">this</a> first</p>'
 OPTIONS = (
@@ -92,7 +93,7 @@ def site(fake_moodle):
 
 def archive_without_files(folder, site, **options) -> Session:
     "Everything was downloaded, then the files were removed, and then the options were changed."
-    config, opts = load_configured(folder, site, **ALL_OPTIONS)
+    config, opts = load_configured(folder, site, **ALL_OPTIONS, download_open_quiz_attempts=True)
     _, failed = sync(config, opts)
     assert failed == []
     for path in folder.iterdir():
@@ -119,6 +120,27 @@ def test_only_what_a_sync_would_bring_is_offered(site, workdir, tmp_path, option
 
     assert offered == places(brought)
     assert offered < known
+
+
+@pytest.mark.parametrize(
+    ('options', 'is_offered'),
+    [
+        ({'download_open_quiz_attempts': True}, True),
+        ({}, False),
+        ({'options_of_courses': {'101': {'download_open_quiz_attempts': True}}}, True),
+    ],
+)
+def test_the_page_of_an_open_attempt_is_offered_only_with_its_option(workdir, fake_moodle, options, is_offered):
+    fake_moodle.add_course(101, 'Algebra', [section(11, 'Week 1', [{'id': 602, 'name': 'Quiz', 'modname': 'quiz'}])])
+    add_quiz(fake_moodle, attempt(3, 'inprogress'))
+    fake_moodle.ws[SUMMARY] = {'questions': [{'html': '<p>Question</p>'}]}
+
+    session = archive_without_files(workdir, fake_moodle, download_open_quiz_attempts=True)
+    config, opts = load_configured(workdir, fake_moodle, **ALL_OPTIONS | options)
+    offered = {file.content_filename for file in changed_files(load_missing_files(Session(opts, config)))}
+
+    assert session.open_database().get_stored_files() != []
+    assert ('Quiz (attempt 3 inprogress)' in offered) is is_offered
 
 
 @pytest.mark.parametrize('has_new_name', [False, True])
