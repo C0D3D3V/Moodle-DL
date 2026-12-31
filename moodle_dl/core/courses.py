@@ -10,7 +10,7 @@ from moodle_dl.utils import PathTools as PT
 def fetch_courses(session: Session) -> list[Course]:
     """
     The courses in which the user is enrolled
-    @raise ExpiredLoginError: The Moodle does not know the saved login any more
+    @raise LoginNeededError: The Moodle does not know the saved login any more, or it leads to another server
     """
     with MoodleService(session.config, session.opts).recognising_expired_login():
         core_handler, user_id = session.connect()

@@ -161,7 +161,7 @@ def test_move_is_still_said_after_a_login_that_had_expired(archive, tmp_path, op
     fake_moodle.expire_login()
     window = open_window(new)
     page = window.download_page
-    qtbot.waitUntil(lambda: page.expired_login_message.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: page.login_needed_message.isVisible() and not page._workers.is_running, timeout=WAIT_MS)
 
     session = open_session(new)
     save_checked_login(session, check_password(session, session.config.get_moodle_URL(), 'student', 'correct horse'))

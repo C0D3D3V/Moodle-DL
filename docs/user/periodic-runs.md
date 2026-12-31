@@ -21,6 +21,8 @@
 - A login expires after some weeks. A run without a terminal never asks for a new one: it ends with the exit code 1 and "Your login has expired", also in the
   middle of a download. Run `moodle-dl --new-token` once in a terminal, and the next run finds the files that are missing. If a
   notification has [`send_error_msg`](configuration.md), you hear about it.
+- If your Moodle has moved, a run ends in the same way with "Your Moodle is now probably at ..." or "Your Moodle is redirecting to ... at the moment". Moodle-DL never sends your login to a new address by itself.
+  Run `moodle-dl --new-token` once in a terminal and confirm the address.
 - The task planner of Windows can give a run a console that nobody sees. There Moodle-DL asks for the new login, waits two minutes for a key, and then ends
   in the same way.
 

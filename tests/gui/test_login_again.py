@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QDialog  # noqa: E402
 
 from moodle_dl.core.login_ways import LoginWay  # noqa: E402
 from moodle_dl.core.site_check import SiteCheckKind  # noqa: E402
+from moodle_dl.failures import ExpiredLoginError  # noqa: E402
 from moodle_dl.gui.gui_settings import remember_login_way  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
@@ -57,7 +58,7 @@ def scans_of(site) -> int:
 
 
 def ask_for_new_login(main_window, qtbot) -> None:
-    main_window.ask_for_new_login()
+    main_window.ask_for_new_login(ExpiredLoginError())
     wait_for_the_login(main_window.login_page, qtbot)
 
 
@@ -99,7 +100,7 @@ def test_the_saved_moodle_is_shown_while_it_is_asked(expired, qtbot, https_moodl
     answer = https_moodle.web_login._tell_public_config
     https_moodle.web_login._tell_public_config = lambda request: may_answer.wait(WAIT_MS / 1000) and answer(request)
 
-    expired.ask_for_new_login()
+    expired.ask_for_new_login(ExpiredLoginError())
     let_qt_finish()
     step = expired.login_page.saved_moodle_step
     texts = [label.text() for label in step.findChildren(TextLabel) if label.isVisibleTo(step)]

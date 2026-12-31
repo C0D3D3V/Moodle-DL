@@ -32,6 +32,13 @@ from moodle_dl.moodle.error_answers import (
     UNKNOWN_TOKEN,
     MoodleErrorAnswer,
 )
+from moodle_dl.moodle.login_guard import (
+    FileElsewhereError,
+    LoginNeededError,
+    MovedMoodleError,
+    UnencryptedFileError,
+    UnencryptedMoodleError,
+)
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
     BusyMoodleError,
@@ -39,7 +46,6 @@ from moodle_dl.moodle.request_helper import (
     RequestHelper,
     RequestRejectedError,
     RetryableRequestError,
-    UnencryptedMoodleError,
 )
 from moodle_dl.version import __version__
 
@@ -76,6 +82,10 @@ class DownloadFailureKind(Enum):
     LOGIN = auto()
     BROWSER = auto()
     MAINTENANCE = auto()
+    # The request would have taken the token or the cookies to another server, or over a connection that anybody can
+    # read.
+    ELSEWHERE = auto()
+    UNENCRYPTED = auto()
     OTHER = auto()
 
 
@@ -108,6 +118,8 @@ NEXT_TRIES = {
     DownloadFailureKind.DISK_FULL: NextTry.NEEDS_A_CHANGE,
     DownloadFailureKind.NOT_WRITABLE: NextTry.NEEDS_A_CHANGE,
     DownloadFailureKind.FILE_IN_USE: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.ELSEWHERE: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.UNENCRYPTED: NextTry.NEEDS_A_CHANGE,
     DownloadFailureKind.NEEDS_BROWSER_LOGIN: NextTry.NEEDS_THE_USER,
     DownloadFailureKind.ONCE_ONLY: NextTry.NEEDS_THE_USER,
     DownloadFailureKind.PARTLY: NextTry.NEEDS_THE_USER,
@@ -138,6 +150,8 @@ class LoginFailureKind(Enum):
     REFUSED_TOKEN = auto()
     # It would have gone on without encryption.
     UNENCRYPTED = auto()
+    # It would have gone on at another server.
+    MOVED = auto()
     # The Moodle let the user in, but the files of the program can not be changed.
     NOT_SAVED = auto()
     OTHER = auto()
@@ -163,6 +177,11 @@ _KINDS_OF_REFUSED_LOGINS = {
 
 class RunFailureKind(Enum):
     LOGIN = auto()
+    # The Moodle leads to another server, or away from encryption. Both need a new login.
+    MOVED = auto()
+    # The server says that it is not for good.
+    MOVED_FOR_NOW = auto()
+    UNENCRYPTED = auto()
     BROWSER = auto()
     CONNECTION = auto()
     # It answered, but could not do its work.
@@ -207,6 +226,8 @@ def _kind_of_failed_download(error: BaseException | None) -> tuple[DownloadFailu
         (PartlyDownloadedActivityError, kinds.PARTLY),
         (OpenedOnlyOnceError, kinds.ONCE_ONLY),
         (VideoDownloadError, kinds.VIDEO),
+        (FileElsewhereError, kinds.ELSEWHERE),
+        (UnencryptedFileError, kinds.UNENCRYPTED),
         (TimeoutError, kinds.TIMEOUT),
         ((aiohttp.ClientConnectorError, ConnectionRefusedError), kinds.NOT_CONNECTED),
         ((aiohttp.ClientConnectionError, aiohttp.ClientPayloadError), kinds.INTERRUPTED),
@@ -265,6 +286,10 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     error = _error_of_database(error)
     if isinstance(error, ExpiredLoginError):
         return kinds.LOGIN
+    if isinstance(error, MovedMoodleError):
+        return kinds.MOVED_FOR_NOW if error.is_temporary else kinds.MOVED
+    if isinstance(error, UnencryptedMoodleError):
+        return kinds.UNENCRYPTED
     if isinstance(error, UnreadableChoiceError):
         return kinds.CHOICE_OF_COURSES
     if isinstance(error, NoWebServiceError):
@@ -316,8 +341,8 @@ class RefusedTokenError(ValueError):
         super().__init__('Moodle does not accept this token. It may have expired. Log in another way to get a new one.')
 
 
-class ExpiredLoginError(Exception):
-    "The Moodle does not accept the saved login any more. Files, settings and the saved login stay."
+class ExpiredLoginError(LoginNeededError):
+    "The Moodle does not accept the saved login any more."
 
     def __init__(self) -> None:
         super().__init__('Your login has expired. Log in again with `moodle-dl --new-token`.')
@@ -329,6 +354,8 @@ def classify_failed_login(error: BaseException) -> LoginFailureKind:
         return kinds.REFUSED_TOKEN
     if isinstance(error, UnencryptedMoodleError):
         return kinds.UNENCRYPTED
+    if isinstance(error, MovedMoodleError):
+        return kinds.MOVED
     passes = classify_failed_run(error) in (RunFailureKind.MOODLE_PROBLEM, RunFailureKind.MAINTENANCE)
     if isinstance(error, RequestRejectedError):
         # It comes from the answer of a server, so it can have any type.

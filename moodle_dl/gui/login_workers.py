@@ -51,8 +51,8 @@ class _LoginEndingWorker(AsyncWorker):
     login_successful = Signal()
     # Nothing was saved. With the OldCookiesError
     old_cookies_left = Signal(object)
-    # Nothing was saved. With the LoginFailureKind and a technical text
-    login_failed = Signal(object, str)
+    # Nothing was saved. With the LoginFailureKind and the error
+    login_failed = Signal(object, object)
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
         super().__init__()
@@ -69,7 +69,7 @@ class _LoginEndingWorker(AsyncWorker):
             logging.info('The login failed: %s', kind.name)
             if kind is LoginFailureKind.OTHER:
                 logging.warning('%s: %s', type(error).__name__, describe_error(error))
-            self.login_failed.emit(kind, describe_error(error))
+            self.login_failed.emit(kind, error)
 
     def _log_in(self, session: Session) -> None:
         raise NotImplementedError

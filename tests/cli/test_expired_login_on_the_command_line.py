@@ -7,12 +7,14 @@ import sys
 from contextlib import closing
 
 import pytest
+from werkzeug.utils import redirect
 
 from moodle_dl import main
 from moodle_dl.cli import moodle_wizard
-from moodle_dl.failures import ExpiredLoginError
+from moodle_dl.failures import ExpiredLoginError, MovedMoodleError
 from tests.conftest import load_configured, make_opts, run_cli, write_config
 from tests.fake_moodle import TOKEN, add_course_with_two_files
+from tests.moved_moodle import many_names
 
 QUESTION = 'Log in again now? This question waits 2 minutes.'
 
@@ -197,3 +199,73 @@ def test_a_question_that_nobody_sees_ends_like_a_run_without_a_terminal(workdir,
     assert (workdir / 'answer').read_text() == 'None'
     assert result.returncode == 1
     assert 'log in again' in str(messenger.received)
+
+
+@pytest.fixture
+def moved_names(monkeypatch, workdir):
+    "The saved address leads to the new one, which has the same Moodle."
+    with many_names(monkeypatch) as names:
+        old, new = (names.address(f'http://{name}.uni.example:{{http_port}}') for name in ('moodle', 'learn'))
+        names.target_of = {old: new}
+        names.add_moodle(old)
+        add_course_with_two_files(names.add_moodle(new), b'%PDF-1.4 x')
+        yield names
+
+
+def run_moved(monkeypatch, workdir, names, answer):
+    questions = []
+    old, new = names.site_of.values()
+    config, opts = load_configured(workdir, old, userid=7)
+    typed = ['student', 'correct horse']
+    monkeypatch.setattr(moodle_wizard, '_is_terminal', lambda: True)
+    monkeypatch.setattr(moodle_wizard.Cutie, 'select', lambda options, selected_index: 0)
+    monkeypatch.setattr(
+        moodle_wizard.Cutie, 'prompt_yes_or_no', lambda question, **_: questions.append(question) or answer
+    )
+    monkeypatch.setattr('builtins.input', lambda _prompt: typed.pop(0))
+    monkeypatch.setattr(moodle_wizard, 'getpass', lambda _prompt: typed.pop(0))
+    main.run_main(config, opts)
+    return questions, new
+
+
+def test_after_a_move_the_login_confirms_the_address_and_the_run_goes_on(monkeypatch, workdir, moved_names, capsys):
+    questions, new = run_moved(monkeypatch, workdir, moved_names, True)
+
+    output = ''.join(capsys.readouterr())
+    # Not whether it is another account. The test servers have no encryption, and no answer before was about this one.
+    assert questions == [QUESTION, 'Continue?', 'Continue without encryption?']
+    assert f'Your Moodle is now probably at {new.domain}. Nothing was sent there.' in output
+    assert f'another address than the one you entered: {new.domain}' in output
+    assert 'Your login has expired' not in output
+    # The question does the same.
+    assert 'moodle-dl --new-token' not in output.partition('another address')[0]
+    assert saved_files(workdir) == {'done.pdf', 'stalled.pdf'}
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['moodle_domain'] == new.domain
+
+
+def test_a_no_after_a_move_changes_nothing(monkeypatch, workdir, moved_names):
+    with pytest.raises(MovedMoodleError):
+        run_moved(monkeypatch, workdir, moved_names, False)
+
+    old, new = moved_names.site_of.values()
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['moodle_domain'] == old.domain
+    assert new.requests == []
+
+
+def test_a_run_without_a_terminal_ends_and_tells_the_channels(workdir, fake_moodle, messenger, https_moodle):
+    fake_moodle.ws['core_webservice_get_site_info'] = lambda _form: redirect(https_moodle.base_url + 'x?token=a', 301)
+    channel = {'topic': 'x', 'server': messenger.url, 'send_error_msg': True}
+    write_config(workdir, fake_moodle, language='en', ntfy=channel)
+
+    result = run_cli('--path', str(workdir))
+
+    output = result.stdout + result.stderr
+    message = str(messenger.received)
+    assert result.returncode == 1
+    assert f'Your Moodle is now probably at {https_moodle.domain}. Nothing was sent there.' in output
+    assert '`moodle-dl --new-token`' in output
+    assert https_moodle.domain in message
+    assert 'Your Moodle has probably moved' in message
+    assert 'token=a' not in output + message
+    assert TOKEN not in output + message
+    assert https_moodle.requests == []

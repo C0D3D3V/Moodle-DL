@@ -168,6 +168,10 @@ def test_the_work_grows_with_the_length_of_odd_markdown(part):
         '<a ',
         '</',
         '&',
+        '<!-- --!>',
+        '<![CDATA[ >',
+        '<![if x> ',
+        '<a b="',
         '<a href="x">y',
         '\n',
         '\n ',
@@ -175,6 +179,33 @@ def test_the_work_grows_with_the_length_of_odd_markdown(part):
 )
 def test_the_work_grows_with_the_length_of_an_odd_page(part):
     check_that_work_grows_with_length(lambda length: html_to_text((part * length)[:length]))
+
+
+@pytest.mark.parametrize('part', ['<!-- ', '<!-- --!>', '<a ', '<a b="', '</', '<![CDATA[ >', '<![if x> '])
+def test_the_work_grows_with_the_length_of_an_odd_description(part):
+    check_that_work_grows_with_length(lambda length: convert_description_to_markdown((part * length)[:length]))
+
+
+@pytest.mark.parametrize(
+    ('page', 'text'),
+    [
+        ('Raum 3 <a href="https://a.inv', 'Raum 3'),
+        ('Raum 3 </b', 'Raum 3'),
+        ('Raum 3 <!-- <p>alt</p>', 'Raum 3'),
+        ('Raum 3 <![CDATA[ x > y', 'Raum 3'),
+        ('Raum <!-- a --!>3', 'Raum 3'),
+        ('Raum <!-->3', 'Raum 3'),
+        ('Raum <!--->3', 'Raum 3'),
+        ('Raum <![if !supportLists]>3<![endif]>', 'Raum 3'),
+        ('Raum <![unknown[x]>3', 'Raum 3'),
+        ('<script>x = "<!--"</script>Raum 3', 'Raum 3'),
+        ('<script>x = "<![CDATA["</script>Raum 3', 'Raum 3'),
+        ('Raum <3 und 1 < 2 <', 'Raum <3 und 1 < 2 <'),
+    ],
+)
+def test_every_python_reads_unfinished_markup_in_the_same_way(page, text):
+    assert html_to_text(page) == (text, False)
+    assert markdown_to_text(convert_description_to_markdown(page)) == text
 
 
 @pytest.mark.parametrize('part', ['<blockquote>x', '<ul><li>x', '&'])

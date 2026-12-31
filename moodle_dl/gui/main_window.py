@@ -8,6 +8,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.login import log_out
 from moodle_dl.core.moved_folder import UnreadableDatabaseError, find_move
 from moodle_dl.core.session import Session
@@ -171,7 +172,7 @@ class MainWindow(QMainWindow):
         self.login_page.back_to_files_wanted.connect(self._on_back_to_files)
         self.login_page.login_failed.connect(lambda error: logging.error('Login failed: %s', error))
         for page in (self.download_page, self.config_page):
-            page.expired_login_message.new_login_wanted.connect(self._on_new_login_wanted)
+            page.login_needed_message.new_login_wanted.connect(self._on_new_login_wanted)
         self.download_page.course_choice_wanted.connect(self._on_course_choice_wanted)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
@@ -260,7 +261,7 @@ class MainWindow(QMainWindow):
         if self.login_page.is_login_again and not self.login_page.has_account_changed:
             self._set_logged_in(True)
             self._show_page(self.PAGE_DOWNLOAD)
-            self.config_page.expired_login_message.clear()
+            self.config_page.login_needed_message.clear()
             self.download_page.scan_after_login()
             return
         if self.login_page.is_login_again:
@@ -272,15 +273,15 @@ class MainWindow(QMainWindow):
         self.download_page.log_out()
         self.config_page.forget_courses()
 
-    def _on_new_login_wanted(self) -> None:
+    def _on_new_login_wanted(self, reason: LoginNeededError) -> None:
         if self._may_leave_page():
-            self.ask_for_new_login()
+            self.ask_for_new_login(reason)
 
-    def ask_for_new_login(self) -> None:
-        "The saved login has expired. It stays until the new one is saved, and the pages keep what they show."
+    def ask_for_new_login(self, reason: LoginNeededError) -> None:
+        "The saved login stays until the new one is saved, and the pages keep what they show."
         self._set_logged_in(False)
         self._navigate(self.PAGE_LOGIN)
-        self.login_page.log_in_again()
+        self.login_page.log_in_again(reason)
 
     def _on_back_to_files(self) -> None:
         "Without a scan, which would only fail again and replace the list."

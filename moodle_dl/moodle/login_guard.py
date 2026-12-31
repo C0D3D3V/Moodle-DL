@@ -1,0 +1,222 @@
+"Token and password go only to the server that the user knows. A server can lead a request to any other one."
+
+import ipaddress
+import re
+from collections.abc import Collection
+from urllib.parse import unquote, urljoin, urlsplit
+
+import requests
+from requests.exceptions import InvalidURL
+from requests.utils import urldefragauth
+from yarl import URL
+
+from moodle_dl.moodle.hosts import host_and_port, is_other_server, is_same_host, without_password
+from moodle_dl.types import MoodleURL
+
+_PLAIN_SERVER = re.compile(
+    r'https?://(?P<host>[a-z0-9._\-\x80-\U0010ffff]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?(?=[/?#]|\Z)', re.IGNORECASE
+)
+# Its first part can not be read as a scheme or as a server.
+_PLAIN_RELATIVE_ADDRESS = re.compile(r'(?! |[/\\]{2})[^:\\/?#]*([/?#]|\Z)')
+_CONTROL_CHARACTER = re.compile(r'[\x00-\x1f\x7f]')
+# An address can be a parameter of an address, and then it is encoded once more.
+_MOST_ENCODINGS = 5
+
+
+class LoginNeededError(Exception):
+    "The saved login does not help any more. Files, settings and the saved login stay."
+
+
+class RefusedRedirectError(LoginNeededError):
+    "Raised before anything is sent there. Its text has no path and no query, because both can hold a token."
+
+    def __init__(self, explanation: str, advice: str) -> None:
+        super().__init__(f'{explanation} {advice}')
+        self.explanation = explanation
+
+
+class MovedMoodleError(RefusedRedirectError):
+    def __init__(self, host: str, is_temporary: bool = False) -> None:
+        """
+        @param host: Where the server leads to, with the port if it is a special one
+        @param is_temporary: The server itself says that it is not for good.
+        """
+        if is_temporary:
+            super().__init__(
+                f'Your Moodle is redirecting to {host} at the moment. Nothing was sent there.',
+                'If it stays like that, check the address and log in again with `moodle-dl --new-token`.',
+            )
+        else:
+            super().__init__(
+                f'Your Moodle is now probably at {host}. Nothing was sent there.',
+                'Check the address, then log in again with `moodle-dl --new-token`.',
+            )
+        self.host = host
+        self.is_temporary = is_temporary
+
+
+class UnencryptedMoodleError(RefusedRedirectError):
+    "A server leads from https to http, and the user has not accepted that."
+
+    def __init__(self, address: str) -> None:
+        "@param address: Where the server leads to. It is not in the text."
+        super().__init__(
+            'Moodle-DL stopped, because your Moodle leads to an address without encryption. Others in the same network'
+            ' could read your login. Nothing was sent there.',
+            'To decide about it, log in again with `moodle-dl --new-token`.',
+        )
+        self.address = address
+
+
+class RefusedFileError(Exception):
+    "The token or the cookies would have gone with the request for a file. It costs only this file."
+
+    def __init__(self, text: str, is_led: bool) -> None:
+        "@param is_led: By a redirect, so that the whole Moodle can have moved. Otherwise Moodle lists the file there."
+        super().__init__(text)
+        self.is_led = is_led
+
+
+class FileElsewhereError(RefusedFileError):
+    def __init__(self, host: str) -> None:
+        super().__init__(f'The file leads to {host}. Nothing was sent there.', is_led=True)
+
+
+class UnencryptedFileError(RefusedFileError):
+    def __init__(self, host: str, is_led: bool) -> None:
+        super().__init__(
+            f'The file is at {host} without encryption. Others in the same network could read your login, so nothing'
+            ' was sent there.',
+            is_led,
+        )
+
+
+def find_target_of_redirect(address: str, location: str) -> str:
+    """
+    Judges the text that the server sent before anything parses it. Clients and releases of Python repair a strange one
+    in different ways, so a check of the repaired address says nothing about where the client goes.
+    @param address: Of the request that was answered
+    @param location: As the server sent it. An empty one leads to the same address.
+    @raise InvalidURL: It is neither a plain address of a server nor a plain relative one.
+    """
+    if _CONTROL_CHARACTER.search(location):
+        raise InvalidURL()
+    if _PLAIN_SERVER.match(location):
+        return location
+    try:
+        # The saved address can have a password for the web server.
+        known_part = urldefragauth(address)
+        if _PLAIN_SERVER.match(f'https:{location}'):
+            return f'{urlsplit(known_part).scheme}:{location}'
+        if _PLAIN_RELATIVE_ADDRESS.match(location):
+            return urljoin(known_part, location)
+    except ValueError:
+        # Its text would repeat the address.
+        pass
+    raise InvalidURL()
+
+
+def check_that_login_may_go_to(address: str, known_site: MoodleURL, is_temporary: bool = False) -> None:
+    """
+    Compare with the address that the user knows and not with the last redirect, otherwise small steps lead anywhere.
+    @raise RefusedRedirectError: It is another server, or it would be the first step without encryption.
+    @raise InvalidURL: Nobody knows which server that is.
+    """
+    target = _find_server(address)
+    if _gives_up_encryption(known_site, target):
+        raise UnencryptedMoodleError(address)
+    if is_other_server(known_site, target):
+        raise MovedMoodleError(host_and_port(target), is_temporary)
+
+
+def find_address_for_secrets(listed_address: str, known_site: MoodleURL) -> str:
+    """
+    The only place that decides about files that Moodle lists without encryption.
+    @param listed_address: Of a file that is asked for with the token or the cookies
+    @return: Where it is asked for
+    @raise UnencryptedFileError: It is at another server without encryption, although the known one has it.
+    @raise InvalidURL: Nobody knows which server that is.
+    """
+    listed_site = _find_server(listed_address)
+    if known_site.use_http or not listed_site.use_http:
+        return listed_address
+    if not is_same_host(known_site, listed_site):
+        raise UnencryptedFileError(host_and_port(listed_site), is_led=False)
+    # The web service answers there in the same run. A page can show its address to the server of a video.
+    netloc = without_password(known_site.domain)
+    return urlsplit(listed_address)._replace(scheme='https', netloc=netloc).geturl()
+
+
+class TokenGuard:
+    "For downloads, whose address has the token. A server that repeats the whole address in a redirect passes it on."
+
+    def __init__(self, token: str, known_sites: Collection[MoodleURL]):
+        "@param known_sites: Each of them may get the token. At least one"
+        self._token = token
+        self._known_sites = known_sites
+
+    def is_token_in(self, text: str) -> bool:
+        "Plain or percent encoded. In any other form, for example base64, it is not found."
+        if not self._token:
+            return False
+        for _ in range(_MOST_ENCODINGS):
+            if self._token in text:
+                return True
+            text = unquote(text)
+        return self._token in text
+
+    def check(self, url: str) -> None:
+        """
+        @raise RefusedFileError: The address has the token and leads to another server.
+        @raise InvalidURL: It has the token, and nobody knows which server that is.
+        """
+        if not self.is_token_in(url):
+            return
+        target = _find_server(url)
+        gives_up_encryption = False
+        for site in self._known_sites:
+            if _gives_up_encryption(site, target):
+                gives_up_encryption = True
+            elif not is_other_server(site, target):
+                return
+        if gives_up_encryption:
+            raise UnencryptedFileError(host_and_port(target), is_led=True)
+        raise FileElsewhereError(host_and_port(target))
+
+
+def leads_to_http(address: str) -> bool:
+    "@raise InvalidURL: Nobody knows which server that is."
+    return _find_server(address).use_http
+
+
+def _find_server(address: str) -> MoodleURL:
+    """
+    Two clients can read the same strange address as two different servers. So nothing is guessed or repaired here:
+    everything that is not plain is refused, and no real server needs it.
+    @raise InvalidURL: Nobody knows which server that is.
+    """
+    match = _PLAIN_SERVER.match(address)
+    try:
+        if match is None:
+            raise InvalidURL()
+        written = URL(requests.Request('GET', match[0]).prepare().url)
+        if not _is_host_unchanged(match['host'].lower(), written):
+            raise InvalidURL()
+        target = MoodleURL(written.scheme == 'http', written.raw_authority, '/')
+        # Reads the port, which can be too large.
+        if not host_and_port(target):
+            raise InvalidURL()
+    except (requests.RequestException, ValueError):
+        # Its text would repeat the address.
+        raise InvalidURL() from None
+    return target
+
+
+def _is_host_unchanged(host: str, written: URL) -> bool:
+    if host.startswith('['):
+        return ipaddress.ip_address(host.strip('[]')) == ipaddress.ip_address(written.raw_host)
+    return host in (written.raw_host, written.host)
+
+
+def _gives_up_encryption(known_site: MoodleURL, target: MoodleURL) -> bool:
+    return target.use_http and not known_site.use_http and is_same_host(known_site, target)

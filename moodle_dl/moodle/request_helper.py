@@ -12,7 +12,6 @@ from typing import Any
 import aiohttp
 import requests
 from requests.exceptions import InvalidURL, RequestException, TooManyRedirects
-from requests.utils import urldefragauth
 from urllib3.exceptions import LocationValueError
 
 from moodle_dl.censoring import censor, censor_fields
@@ -20,6 +19,12 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_address, describe_answer, describe_error
 from moodle_dl.http_connections import HttpConnections
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
+from moodle_dl.moodle.login_guard import (
+    UnencryptedMoodleError,
+    check_that_login_may_go_to,
+    find_target_of_redirect,
+    leads_to_http,
+)
 from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
@@ -52,6 +57,35 @@ _MOST_BYTES_WITHOUT_LOGIN = 1_000_000
 _SECRET_FIELDS_OF_REQUESTS = frozenset({'key'})
 
 
+_TEMPORARY_REDIRECTS = (HTTPStatus.FOUND, HTTPStatus.SEE_OTHER, HTTPStatus.TEMPORARY_REDIRECT)
+
+
+def _keep_body(status: int) -> int:
+    """
+    Both clients go on after 301 and 302 with a GET without the token, and Moodle would take the login for expired.
+    They look at the status after the check of the redirect.
+    """
+    keeps_body = {
+        HTTPStatus.MOVED_PERMANENTLY: HTTPStatus.PERMANENT_REDIRECT,
+        HTTPStatus.FOUND: HTTPStatus.TEMPORARY_REDIRECT,
+    }
+    return int(keeps_body.get(status, status))
+
+
+def _fix_target(response: requests.Response) -> str:
+    "@return: Where the redirect leads to. requests gets this address instead of the one that the server sent."
+    try:
+        location = requests.Session().get_redirect_target(response) or ''
+    except ValueError:
+        # Its text would repeat the address.
+        raise InvalidURL() from None
+    target = find_target_of_redirect(response.url, location)
+    if location:
+        # requests reads the header as UTF-8 in the form of latin-1.
+        response.headers['Location'] = target.encode().decode('latin-1')
+    return target
+
+
 class RequestHelper:
     """
     Functions for sending out requests to the Moodle System.
@@ -75,10 +109,8 @@ class RequestHelper:
         self.opts = opts
 
         self.url_base = moodle_url.url_base
-        # Whether a login may be led from https to http
+        # Whether a question without a login may be led from https to http
         self.may_be_unencrypted = moodle_url.use_http
-        # Whether post() refuses to be led from https to http too
-        self.keeps_encryption = False
         # Of the last question without a login: how many requests it took, and where the last redirect led to
         self.sent_requests = 0
         # The caller of a function can treat this answer like one missing part, see check_that_login_is_valid().
@@ -160,9 +192,11 @@ class RequestHelper:
         guard = MoodlePageGuard(self.moodle_url)
 
         def check_redirect(response, **_):
-            target = session.get_redirect_target(response)
-            if target:
-                guard.check(urllib.parse.urljoin(response.url, target))
+            if response.is_redirect:
+                target = _fix_target(response)
+                guard.check(target)
+                # The cookies themselves know their host, but not every one of them asks for encryption.
+                self._refuse_to_give_up_encryption(response.url, target)
 
         guard.check(url)
         try:
@@ -226,7 +260,12 @@ class RequestHelper:
         url = self._get_REST_POST_URL(self.url_base, function)
 
         error_ctr = 0
-        async with self.connections.open_session() as session, self.connections.request_slots:
+        trace_config = aiohttp.TraceConfig()
+        trace_config.on_request_redirect.append(self._check_redirect_of_call)
+        async with (
+            self.connections.open_session(trace_configs=[trace_config]) as session,
+            self.connections.request_slots,
+        ):
             on_start()
             while error_ctr < self.MAX_RETRIES:
                 try:
@@ -299,11 +338,16 @@ class RequestHelper:
         session = SslHelper.custom_requests_session(
             self.opts.skip_cert_verify, self.opts.allow_insecure_ssl, self.opts.use_all_ciphers
         )
-        hooks = {'response': self._refuse_to_give_up_encryption} if self.keeps_encryption else None
         error_ctr = 0
         while error_ctr <= self.MAX_RETRIES:
             try:
-                response = session.post(url, data=data_urlencoded, headers=self.RQ_HEADER, timeout=timeout, hooks=hooks)
+                response = session.post(
+                    url,
+                    data=data_urlencoded,
+                    headers=self.RQ_HEADER,
+                    timeout=timeout,
+                    hooks={'response': self._check_redirect_of_login},
+                )
                 json_result = self._initial_parse(response, url, data)
                 break
             except RetryableRequestError as req_err:
@@ -387,7 +431,7 @@ class RequestHelper:
                 data=urllib.parse.urlencode(data),
                 headers=self.RQ_HEADER,
                 timeout=60,
-                hooks={'response': self._refuse_to_give_up_encryption},
+                hooks={'response': self._check_redirect_of_login},
             )
         except RequestException as error:
             raise ConnectionError(f"Connection error: {describe_error(error)}") from None
@@ -440,7 +484,7 @@ class RequestHelper:
                 headers=self.RQ_HEADER,
                 timeout=_TIMEOUTS_WITHOUT_LOGIN,
                 allow_redirects=most_redirects > 0,
-                hooks={'response': [self._note_redirect, self._refuse_to_give_up_encryption]},
+                hooks={'response': self._note_redirect},
                 stream=True,
             ) as response:
                 # The rest of the program takes the content from the response.
@@ -471,23 +515,28 @@ class RequestHelper:
             return
         # Otherwise requests reads its content to the end.
         response.close()
-        address = urldefragauth(response.url)
-        try:
-            self.last_target = urllib.parse.urljoin(address, response.headers['Location'])
-        except ValueError:
-            raise InvalidURL() from None
+        self.last_target = _fix_target(response)
         self.sent_requests += 1
+        self._refuse_to_give_up_encryption(response.url, self.last_target)
 
-    def _refuse_to_give_up_encryption(self, response: requests.Response, **_) -> None:
-        "Runs before a redirect is followed."
-        if self.may_be_unencrypted or not response.is_redirect:
-            return
-        try:
-            target = urllib.parse.urlsplit(urllib.parse.urljoin(response.url, response.headers['Location']))
-        except ValueError:
-            raise InvalidURL() from None
-        if response.url.startswith('https://') and target.scheme == 'http':
-            raise UnencryptedMoodleError(target.geturl())
+    def _check_redirect_of_login(self, response: requests.Response, **_) -> None:
+        "Runs before a redirect is followed, also one that would drop the body: the user has to know where it leads."
+        if response.is_redirect:
+            address = _fix_target(response)
+            check_that_login_may_go_to(address, self.moodle_url, response.status_code in _TEMPORARY_REDIRECTS)
+            response.status_code = _keep_body(response.status_code)
+
+    async def _check_redirect_of_call(self, _session, _context, params: aiohttp.TraceRequestRedirectParams) -> None:
+        "Like _check_redirect_of_login()"
+        headers = params.response.headers
+        # aiohttp follows both.
+        address = find_target_of_redirect(str(params.response.url), headers.get('Location') or headers.get('URI') or '')
+        check_that_login_may_go_to(address, self.moodle_url, params.response.status in _TEMPORARY_REDIRECTS)
+        params.response.status = _keep_body(params.response.status)
+
+    def _refuse_to_give_up_encryption(self, address: str, target: str) -> None:
+        if not self.may_be_unencrypted and address.startswith('https://') and leads_to_http(target):
+            raise UnencryptedMoodleError(target)
 
     @staticmethod
     def _check_response_code(response):
@@ -607,18 +656,6 @@ class NoWebServiceError(ConnectionError):
 
     def __init__(self):
         super().__init__('The Moodle Mobile API does not appear to be available at this time.')
-
-
-class UnencryptedMoodleError(ValueError):
-    "A server leads from https to http, and the user has not accepted that."
-
-    def __init__(self, address: str) -> None:
-        "@param address: Where the server leads to. It is not in the text."
-        super().__init__(
-            'Moodle-DL stopped this login, because it would go on without encryption. Others in the same network could'
-            ' read your password.'
-        )
-        self.address = address
 
 
 class BusyMoodleError(ConnectionError):

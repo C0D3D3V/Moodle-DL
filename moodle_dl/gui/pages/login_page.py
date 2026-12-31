@@ -7,6 +7,7 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.login import CheckedLogin, OldCookiesError, check_password, check_token
 from moodle_dl.core.login_ways import LoginWay, may_refuse_the_built_in_browser
 from moodle_dl.core.public_settings import IdentityProvider
@@ -21,7 +22,7 @@ from moodle_dl.gui.login_workers import CheckBuiltInBrowserWorker, FindMoodleWor
 from moodle_dl.gui.pages.login_address import AddressStep
 from moodle_dl.gui.pages.login_in_built_in_browser import BuiltInBrowserLogin
 from moodle_dl.gui.pages.login_in_normal_browser import NormalBrowserLogin
-from moodle_dl.gui.pages.login_texts import explain_failed_login
+from moodle_dl.gui.pages.login_texts import explain_failed_login, explain_unexpected_failure
 from moodle_dl.gui.pages.login_ways import SavedMoodleStep, WaysStep
 from moodle_dl.gui.pages.login_with_token import TokenLogin
 from moodle_dl.gui.widgets.moodle_card import MoodleCard
@@ -29,7 +30,7 @@ from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.utils import PathTools
 
 # With the kind and a technical text
-_OnFailure = Callable[[LoginFailureKind, str], None]
+_OnFailure = Callable[[LoginFailureKind, Exception], None]
 
 
 class LoginPage(QWidget):
@@ -49,8 +50,9 @@ class LoginPage(QWidget):
         self.opts = opts
         self._can_switch_folder = can_switch_folder
         self._workers = WorkerSlot(self)
-        # The login of this folder has expired, and its files are still there.
+        # The login of this folder does not help any more, and its files are still there.
         self.is_login_again = False
+        self._reason: LoginNeededError | None = None
         # The user agreed to log in as somebody else than before.
         self.has_account_changed = False
         # What the user has chosen in the second step
@@ -97,16 +99,17 @@ class LoginPage(QWidget):
         self._begin_anew(is_login_again=False)
         self.address_step.show_logged_out()
 
-    def log_in_again(self) -> None:
+    def log_in_again(self, reason: LoginNeededError) -> None:
         "The old login stays until the new one is saved."
         self._begin_anew(is_login_again=True)
+        self._reason = reason
         address = self._read_saved_address()
         self.address_step.show_address(address)
         try:
             host = name_host(address)
         except SiteCheckError:
             return
-        step = SavedMoodleStep(host, is_encrypted=not address.startswith('http://'))
+        step = SavedMoodleStep(reason, host, is_encrypted=not address.startswith('http://'))
         step.back_to_files_wanted.connect(self._go_back_to_files)
         self.saved_moodle_step = step
         self._show_new_view(step)
@@ -170,7 +173,7 @@ class LoginPage(QWidget):
 
     def _on_check_ended_unexpectedly(self, error: str) -> None:
         self._show_address_step()
-        self.address_step.show_problem(explain_failed_login(LoginFailureKind.OTHER, error))
+        self.address_step.show_problem(explain_unexpected_failure(error))
         self.login_failed.emit(error)
 
     def _show_address_step(self) -> None:
@@ -187,7 +190,7 @@ class LoginPage(QWidget):
     def _show_ways(self, found: FoundMoodle, news: str = '') -> None:
         self.address_step.show_checking(False)
         self._forget_visit()
-        step = WaysStep(found, self.is_login_again, news)
+        step = WaysStep(found, self._reason if self.is_login_again else None, news)
         step.other_address_wanted.connect(self._on_other_address)
         step.back_to_files_wanted.connect(self._go_back_to_files)
         step.password_entered.connect(self._on_password_entered)
@@ -259,12 +262,12 @@ class LoginPage(QWidget):
         self.token_login.show_running(False)
         self.token_login.login_btn.setFocus()
 
-    def _on_token_failed(self, kind: LoginFailureKind, details: str) -> None:
+    def _on_token_failed(self, kind: LoginFailureKind, error: Exception) -> None:
         if kind is LoginFailureKind.NOT_SAVED:
-            self.token_login.show_failed_save(details)
+            self.token_login.show_failed_save(error)
         else:
             self.token_login.show_error(
-                explain_failed_login(kind, details), is_token_wrong=kind is LoginFailureKind.REFUSED_TOKEN
+                explain_failed_login(kind, error), is_token_wrong=kind is LoginFailureKind.REFUSED_TOKEN
             )
 
     # --- The end of each way ---
@@ -294,16 +297,16 @@ class LoginPage(QWidget):
         )
 
     def _handlers_of_the_end(self, on_failure: _OnFailure, on_cancel: Callable[[], None]) -> dict[str, Callable]:
-        def fail(kind: LoginFailureKind, details: str) -> None:
+        def fail(kind: LoginFailureKind, error: Exception) -> None:
             self._show_busy(False)
-            on_failure(kind, details)
+            on_failure(kind, error)
             self.login_failed.emit(kind.name)
 
         return {
             'login_successful': self._on_login_success,
             'old_cookies_left': lambda error: self._on_old_cookies_left(error, on_failure, on_cancel),
             'login_failed': fail,
-            'error_occurred': lambda error: fail(LoginFailureKind.OTHER, error),
+            'error_occurred': lambda text: fail(LoginFailureKind.OTHER, RuntimeError(text)),
         }
 
     def _on_login_success(self) -> None:
@@ -427,12 +430,12 @@ class LoginPage(QWidget):
         else:
             text = self.tr('The answer of the Moodle is not complete. Open the login page again.')
         self._leave_browser()
-        self.ways_step.show_problem(self._opener, explain_failed_login(LoginFailureKind.OTHER, text))
+        self.ways_step.show_problem(self._opener, explain_unexpected_failure(text))
         self.login_failed.emit(problem.name)
 
-    def _on_browser_login_failed(self, kind: LoginFailureKind, details: str) -> None:
+    def _on_browser_login_failed(self, kind: LoginFailureKind, error: Exception) -> None:
         self._leave_browser()
-        self.ways_step.show_failure(self._opener, kind, details)
+        self.ways_step.show_failure(self._opener, kind, error)
 
     def _change_to_normal_browser(self, fault: BrowserFault | None = None) -> None:
         self._open_normal_browser(self.built_in_browser.web_view.web_login.start_again(), fault)

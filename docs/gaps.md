@@ -38,7 +38,12 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   Moodle reports a change.
 - **Missing:** a check of the web service functions (T-004). Several functions typed `read` in
   `db/services.php` also log views, so a check by type alone is not enough. A view free LTI launch (T-062).
-- **Limit:** redirects inside yt-dlp's optional `curl_cffi` client are not checked, only the first URL.
+- **Limit:** redirects inside yt-dlp's optional `curl_cffi` client are not checked, only the first URL. For some streams yt-dlp starts
+  ffmpeg, which follows redirects by itself. It gets headers and cookies as arguments, which every user of the computer can see (never the token).
+- **Limit:** if a server puts the token into a redirect in another form than plain or percent encoded, for example base64, it is not recognised.
+- **Limit:** if the web server in front of a Moodle asks for a user name and a password of its own, files and pictures in texts fail
+  with 401 in every run, because that password goes only to the web service. Nothing is lost, and each run tries them again.
+- **Limit:** a session cookie that a Moodle with https sets anew during a download, without `Secure`, can follow a redirect to http in the same answer.
 - **Evidence:** `moodle_dl/moodle/page_guard.py`, `moodle_dl/moodle/remembered_answers.py`,
   `tests/core/test_view_logging.py`, `tests/core/test_remembered_answers.py`.
 
@@ -76,6 +81,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
+  Files that a Moodle with https lists at another host with http are refused in every run, and no option allows them.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
 ## G3. Agent drivability

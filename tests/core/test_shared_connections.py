@@ -18,6 +18,7 @@ from werkzeug.utils import redirect
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.task import Task
+from moodle_dl.failures import MovedMoodleError
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import load_configured, sync
 from tests.fake_moodle import SESSION_COOKIE, TOKEN, FakeMoodle, resource_module, section
@@ -101,16 +102,16 @@ def test_token_and_cookies_do_not_reach_the_site_that_moodle_redirects_to(
     assert SESSION_COOKIE not in received_by(other_site)
 
 
-@pytest.mark.parametrize('status', [301, 302, 303])
-def test_a_redirected_web_service_call_does_not_take_the_token_along(workdir, fake_moodle, other_site, status):
+@pytest.mark.parametrize('status', [301, 302, 303, 307, 308])
+def test_a_web_service_call_does_not_follow_a_redirect_to_another_site(workdir, fake_moodle, other_site, status):
     other_site.expect_request('/server.php').respond_with_json([])
     add_courses_with_files(fake_moodle, courses=1)
     fake_moodle.ws['core_course_get_contents'] = lambda _form: redirect(other_site.url_for('/server.php'), status)
 
-    sync(*load_configured(workdir, fake_moodle))
+    with pytest.raises(MovedMoodleError, match=f'localhost:{other_site.port}'):
+        sync(*load_configured(workdir, fake_moodle))
 
-    assert other_site.log
-    assert TOKEN not in received_by(other_site)
+    assert other_site.log == []
 
 
 class AnswersHeadWithContent(socketserver.StreamRequestHandler):

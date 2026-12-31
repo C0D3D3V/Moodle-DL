@@ -6,12 +6,18 @@ from PySide6.QtCore import QCoreApplication
 
 from moodle_dl.failures import DownloadFailureKind, can_a_scan_help
 
-_REFUSED_BY_THE_SERVER = {DownloadFailureKind.REFUSED, DownloadFailureKind.BAD_STATUS, DownloadFailureKind.WEB_PAGE}
+_ONLY_THE_BROWSER_CAN_HELP = {
+    DownloadFailureKind.REFUSED,
+    DownloadFailureKind.BAD_STATUS,
+    DownloadFailureKind.WEB_PAGE,
+    DownloadFailureKind.ELSEWHERE,
+    DownloadFailureKind.UNENCRYPTED,
+}
 
 
 def is_scan_worth_it_after(kinds: Collection[DownloadFailureKind]) -> bool:
     "Whether a new scan can bring at least one file, now or after the user has done something."
-    return not set(kinds) <= {*_REFUSED_BY_THE_SERVER, DownloadFailureKind.ONCE_ONLY}
+    return not set(kinds) <= {*_ONLY_THE_BROWSER_CAN_HELP, DownloadFailureKind.ONCE_ONLY}
 
 
 def advise_after_failures(kinds: Collection[DownloadFailureKind]) -> str:
@@ -28,7 +34,7 @@ def advise_after_failures(kinds: Collection[DownloadFailureKind]) -> str:
                 len(unhelped)
             )
         return advice
-    if set(kinds) <= _REFUSED_BY_THE_SERVER:
+    if set(kinds) <= _ONLY_THE_BROWSER_CAN_HELP:
         if is_one:
             return translate(
                 'FailedFiles',

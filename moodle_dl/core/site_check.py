@@ -32,18 +32,20 @@ from moodle_dl.moodle.error_answers import CODES_OF_MAINTENANCE
 from moodle_dl.moodle.hosts import (
     ascii_host,
     host_and_port,
+    is_other_server,
+    is_same_host,
     is_same_moodle,
     port_of,
     with_or_without_www,
     without_password,
 )
+from moodle_dl.moodle.login_guard import UnencryptedMoodleError
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
     NoWebServiceError,
     RequestHelper,
     RequestRejectedError,
-    UnencryptedMoodleError,
 )
 from moodle_dl.types import MoodleURL
 
@@ -539,6 +541,6 @@ def _keep_password_of_the_web_server(typed: MoodleURL, real: MoodleURL) -> Moodl
 
 
 def _needs_a_question(typed: MoodleURL, real: MoodleURL) -> bool:
-    "Something else can answer at a special port of the same host, and at the normal one the owner of the host."
-    is_other_host = ascii_host(typed).removeprefix('www.') != ascii_host(real).removeprefix('www.')
-    return is_other_host or port_of(real) not in (None, port_of(typed))
+    "At the normal port of the typed host the owner of the host answers. The user sees the address before he logs in."
+    is_at_normal_port = is_same_host(typed, real) and port_of(real) is None
+    return is_other_server(typed, real) and not is_at_normal_port

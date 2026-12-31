@@ -11,6 +11,7 @@ import re
 import html2text
 
 from moodle_dl.downloader.address_replacer import is_list_item, split_into_code_and_text
+from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 
 # Characters of a text that are read. A book of 100 pages has about as many.
 LONGEST_TEXT = 300_000
@@ -71,6 +72,7 @@ def read_text(path: str, is_html: bool) -> tuple[str, bool]:
 
 def html_to_text(content: str) -> tuple[str, bool]:
     "@return: The text, and whether something is missing at its end"
+    content = end_unfinished_markup(content)
     converter = html2text.HTML2Text(bodywidth=0)
     converter.use_automatic_links = False
     # Without its markers, all stars and underscores are from the page, and a step can end inside of a bold word.

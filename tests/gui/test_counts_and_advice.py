@@ -60,6 +60,12 @@ K = DownloadFailureKind
             'The files are open in another program. Close them there, then scan again.',
             True,
         ),
+        (
+            [K.ELSEWHERE, K.UNENCRYPTED],
+            'Another scan does not help. Try to open the files in your browser. If that does not work either, ask your'
+            ' teacher.',
+            False,
+        ),
         ([K.FILE_IN_USE], 'The file is open in another program. Close it there, then scan again.', True),
         (
             [K.NEEDS_BROWSER_LOGIN, K.NEEDS_BROWSER_LOGIN],

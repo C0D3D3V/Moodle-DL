@@ -13,6 +13,7 @@ from werkzeug import Response  # noqa: E402
 
 from moodle_dl.core.login_ways import LoginWay  # noqa: E402
 from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind  # noqa: E402
+from moodle_dl.failures import ExpiredLoginError  # noqa: E402
 from moodle_dl.gui import login_workers  # noqa: E402
 from moodle_dl.gui.pages import login_page as login_page_module  # noqa: E402
 from moodle_dl.gui.pages import login_ways  # noqa: E402
@@ -201,7 +202,7 @@ def test_the_page_opens_no_window_of_its_own(
         https_moodle.web_login.public_config_answer = Response('Forbidden', 403)
     if is_again:
         write_config(workdir, https_moodle, use_http=False)
-        login_page.log_in_again()
+        login_page.log_in_again(ExpiredLoginError())
         wait_for_the_login(login_page, qtbot)
 
     open_ways(login_page, qtbot, https_moodle.base_url, accepts_http=False)

@@ -12,6 +12,7 @@ from moodle_dl.moodle.html_addresses import find_addresses
         ('<a href="x?a=1&amp;copy=2">x</a>', ['x?a=1&copy=2']),
         ('<img src="a&#47;b&auml;.png">', ['a/b\u00e4.png']),
         ('<![CDATA[ x > <img src="a.png">', ['a.png']),
+        ('<![unknown[ x > <img src="a.png">', ['a.png']),
         ('<!-- <img src="a.png"> --><img src="b.png">', ['b.png']),
         ('<img src="a.png"', []),
     ],

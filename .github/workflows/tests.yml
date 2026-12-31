@@ -36,7 +36,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python: ["3.11", "3.12", "3.14"]
+        # 3.11.3 is about the oldest that systems still bring. urllib.parse reads strange addresses in another way
+        # before 3.11.4 and before 3.11.10.
+        python: ["3.11.3", "3.12", "3.14"]
         include:
           - os: windows-latest
             python: "3.13"
@@ -55,7 +57,7 @@ jobs:
       - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl --cov-report=term --cov-report=xml
         env:
           # sysmon measures the same with much less overhead, but Python 3.11 lacks it.
-          COVERAGE_CORE: ${{ matrix.python == '3.11' && 'ctrace' || 'sysmon' }}
+          COVERAGE_CORE: ${{ startsWith(matrix.python, '3.11') && 'ctrace' || 'sysmon' }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with:

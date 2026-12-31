@@ -9,11 +9,12 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QPushButton, QSt
 
 from moodle_dl.bundled_tools import is_ffmpeg_missing
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
-from moodle_dl.failures import ExpiredLoginError, RunFailureKind, classify_failed_run, describe_failed_run
+from moodle_dl.failures import RunFailureKind, classify_failed_run, describe_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
@@ -34,9 +35,9 @@ from moodle_dl.gui.pages.scan_failure_texts import explain_failed_scan
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.empty_state import EmptyState
-from moodle_dl.gui.widgets.expired_login import ExpiredLoginMessage
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import button, text_label
+from moodle_dl.gui.widgets.login_needed import LoginNeededMessage
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
@@ -176,8 +177,8 @@ class DownloadPage(QWidget):
         layout.addWidget(self.browser_message)
         self.login_message = Message()
         layout.addWidget(self.login_message)
-        self.expired_login_message = ExpiredLoginMessage()
-        layout.addWidget(self.expired_login_message)
+        self.login_needed_message = LoginNeededMessage()
+        layout.addWidget(self.login_needed_message)
         self.update_message = UpdateMessage(self._updates)
         self._updates.changed.connect(self._leave_main_button_to_the_restart)
         layout.addWidget(self.update_message)
@@ -564,7 +565,7 @@ class DownloadPage(QWidget):
             self._has_followed_folder = False
         if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD):
             # It begins with the new login.
-            self.expired_login_message.clear()
+            self.login_needed_message.clear()
         elif self._phase == Phase.DOWNLOADING:
             # It goes on with the old login, so only the file that has begun can still arrive.
             self._is_scan_wanted_after_download = True
@@ -594,7 +595,7 @@ class DownloadPage(QWidget):
             # The answer starts it.
             return
         self._is_outdated = False
-        self.expired_login_message.clear()
+        self.login_needed_message.clear()
         self.browser_message.clear()
         self.update_message.withdraw()
         self._is_full_scan = is_full
@@ -632,7 +633,7 @@ class DownloadPage(QWidget):
                 'move_is_unclear': self._on_move_unclear,
                 'fetch_finished': self._on_fetch_finished,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
-                'login_expired': self._on_login_expired,
+                'login_needed': self._on_login_needed,
                 'run_failed': self._on_scan_run_failed,
                 'error_occurred': lambda text: self._on_scan_failed(RuntimeError(text)),
             },
@@ -745,7 +746,7 @@ class DownloadPage(QWidget):
                 self.tr('Your browser did not open. Open this address yourself: {}').format(address), 'error'
             )
 
-    def _on_login_expired(self) -> None:
+    def _on_login_needed(self, reason: LoginNeededError) -> None:
         "Of a scan, or of a download whose result is shown next"
         had_focus = self.window().focusWidget() in (self.panel, *self._run_buttons)
         self.login_message.clear()
@@ -753,14 +754,14 @@ class DownloadPage(QWidget):
             self.unsetCursor()
             self._phase = Phase.IDLE
             self._show_scan_without_login()
-            self.expired_login_message.show_before_a_scan()
-            self._report(ExpiredLoginError())
+            self.login_needed_message.show_before_a_scan(reason)
+            self._report(reason)
         else:
-            self.expired_login_message.show_after_a_download()
+            self.login_needed_message.show_after_a_download(reason)
             # Its worker sends it after the news.
-            self._reported_failure = RunFailureKind.LOGIN
+            self._reported_failure = classify_failed_run(reason)
         if had_focus:
-            self.expired_login_message.new_login_btn.setFocus()
+            self.login_needed_message.new_login_btn.setFocus()
 
     def _skip_again(self) -> None:
         "The user did not ask for a scan because of another run, so it does not undo what he has skipped."
@@ -887,7 +888,7 @@ class DownloadPage(QWidget):
             {
                 'download_started': self._on_download_started,
                 'download_finished': self._on_download_finished,
-                'login_expired': self._on_login_expired,
+                'login_needed': self._on_login_needed,
                 'notify_finished': self._on_notify_done,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_DOWNLOAD, error),
                 'plan_outdated': self._on_plan_outdated,
@@ -931,7 +932,7 @@ class DownloadPage(QWidget):
         icon, color_role, headline, details = self._task_model.describe_result(
             self._is_cancelled,
             self.opts.without_downloading_files,
-            can_scan_help=self.expired_login_message.isHidden(),
+            can_scan_help=self.login_needed_message.isHidden(),
         )
         if self._task_model.has_videos_of_other_websites() and is_ffmpeg_missing(
             self.config.get_valid_yt_dlp_options()
@@ -951,7 +952,7 @@ class DownloadPage(QWidget):
 
     def _show_failed_files(self, failed: list[str]) -> None:
         advice = ''
-        if self.expired_login_message.isHidden() and not self._is_scan_wanted_after_download:
+        if self.login_needed_message.isHidden() and not self._is_scan_wanted_after_download:
             advice = advise_after_failures(self._task_model.kinds_of_failures())
         tell(
             self,
@@ -971,7 +972,7 @@ class DownloadPage(QWidget):
         is_scan_worth_it = self._is_cancelled or (
             is_scan_worth_it_after(failures) if failures else self.panel.progress_bar.property('kind') != 'success'
         )
-        self._offer_scan(is_first=False, is_next_step=is_scan_worth_it and self.expired_login_message.isHidden())
+        self._offer_scan(is_first=False, is_next_step=is_scan_worth_it and self.login_needed_message.isHidden())
         self._show_buttons(self.scan_btn)
         if not self._is_cancelled:
             self.update_message.offer(self._task_model.count_failed_videos())
@@ -1191,7 +1192,7 @@ class DownloadPage(QWidget):
         self._preview_model.set_data([], [])
         self._reported_failure = None
         self.login_message.clear()
-        self.expired_login_message.clear()
+        self.login_needed_message.clear()
         self.browser_message.clear()
         self.update_message.withdraw()
         self._show_idle()

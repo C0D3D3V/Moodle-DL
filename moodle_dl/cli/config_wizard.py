@@ -17,14 +17,13 @@ from moodle_dl.core.courses import (
     is_course_chosen,
     is_section_chosen,
 )
-from moodle_dl.core.errors import RequestRejectedError
+from moodle_dl.core.errors import LoginNeededError, RequestRejectedError
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
-from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
 from moodle_dl.utils import Log
 
-_FAILURES_OF_A_REQUEST = (ExpiredLoginError, RequestRejectedError, ValueError, RuntimeError, ConnectionError)
+_FAILURES_OF_A_REQUEST = (LoginNeededError, RequestRejectedError, ValueError, RuntimeError, ConnectionError)
 
 
 class ConfigWizard:

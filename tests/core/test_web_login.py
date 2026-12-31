@@ -2,6 +2,7 @@
 
 import base64
 import dataclasses
+import io
 import logging
 import re
 from urllib.parse import parse_qs, quote, urlsplit
@@ -21,9 +22,9 @@ from moodle_dl.core.web_login import (
     check_web_answer,
     start_web_login,
 )
+from moodle_dl.moodle.login_guard import UnencryptedMoodleError
 from moodle_dl.moodle.request_helper import (
     RequestHelper,
-    UnencryptedMoodleError,
 )
 from moodle_dl.types import MoodleURL
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN
@@ -102,6 +103,14 @@ def test_with_blocked_settings_the_login_page_can_still_be_tried():
     assert login.shows_an_error_first
 
 
+def test_the_address_for_the_browser_has_no_password_of_the_web_server():
+    "Every user of the computer can see what a browser is started with."
+    site = MoodleURL(False, 'user:geheim@moodle.invalid', '/')
+    login = start_web_login(SiteCheck(site, 'https://moodle.invalid', 'Moodle'))
+
+    assert 'geheim' not in login.start_address + login.login_address + login.logout_address
+
+
 PROVIDER = IdentityProvider('Nordhaven Account', 4)
 
 
@@ -144,9 +153,10 @@ def test_a_redirect_to_a_broken_address_is_a_failed_connection(session):
     "The test server refuses to send such an address."
     response = requests.Response()
     response.status_code, response.url, response.headers['Location'] = 302, SITE.url_base, 'https://[bad/'
+    response.raw = io.BytesIO()
 
     with pytest.raises(requests.exceptions.InvalidURL):
-        RequestHelper(session.config, session.opts, SITE, None)._refuse_to_give_up_encryption(response)
+        RequestHelper(session.config, session.opts, SITE, None)._note_redirect(response)
 
 
 # --- Steps of a browser ---

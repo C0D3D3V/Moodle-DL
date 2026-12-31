@@ -50,8 +50,10 @@ from moodle_dl.moodle.error_answers import (
     has_date_of_error,
     is_saved_error_answer,
 )
+from moodle_dl.moodle.login_guard import TokenGuard, find_address_for_secrets
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError, find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
+from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
 from moodle_dl.types import (
     Course,
@@ -60,6 +62,7 @@ from moodle_dl.types import (
     DownloadSkippedError,
     File,
     HeadInfo,
+    MoodleURL,
     MovedFile,
     TaskState,
     TaskStatus,
@@ -81,7 +84,7 @@ def convert_description_to_markdown(text: str) -> str:
     # Otherwise lines are also broken after a hyphen inside an address. <address> is always broken.
     h2t_handler.wrap_links = False
     h2t_handler.use_automatic_links = False
-    return h2t_handler.handle(text).strip()
+    return h2t_handler.handle(end_unfinished_markup(text)).strip()
 
 
 class Task:
@@ -719,7 +722,7 @@ class Task:
         if self.opts.cookies_text is None:
             raise MissingCookiesError(self.MISSING_COOKIES)
 
-        url = self.file.content_fileurl
+        url = self._address_for_secrets()
         # Empty until yt_hook_after_move reports a finished file
         self.file.saved_to = ''
         ydl = self._create_youtube_dl(before_first_request=lambda: self.callback(DlEvent.WILL_LOG_VIEW, self))
@@ -842,6 +845,8 @@ class Task:
         """
         url_to_download = self.file.content_fileurl
         logging.debug('[%d] Try to download external file %s', self.task_id, url_to_download)
+        if add_token or needs_moodle_cookies:
+            url_to_download = self._address_for_secrets()
 
         if add_token:
             url_to_download = self.add_token_to_url(url_to_download)
@@ -1038,7 +1043,7 @@ class Task:
 
     async def _download_moodle_file(self):
         logging.debug('[%d] Downloading %s', self.task_id, self.file.content_fileurl)
-        url = self.add_token_to_url(self.file.content_fileurl)
+        url = self.add_token_to_url(self._address_for_secrets())
         is_embedded = self.file.content_type == EMBEDDED_FILE_TYPE
         try:
             await self.download_url(
@@ -1193,8 +1198,24 @@ class Task:
     def _page_guard(self, sends_cookies_to: Callable[[str], bool]) -> MoodlePageGuard:
         mod = self.file.view_logging_mod
         return MoodlePageGuard(
-            self.opts.moodle_url, sends_cookies_to, mod if mod in self.opts.view_logging_mods else None
+            self.opts.moodle_url,
+            sends_cookies_to,
+            mod if mod in self.opts.view_logging_mods else None,
+            TokenGuard(self.opts.token, self._sites_that_get_the_token()),
         )
+
+    def _sites_that_get_the_token(self) -> list[MoodleURL]:
+        "A Moodle with several names can list its files under another one than the saved."
+        sites = [self.opts.moodle_url]
+        if self.sends_token:
+            address = urlparse.urlparse(self._address_for_secrets())
+            if address.netloc:
+                sites.append(MoodleURL(address.scheme == 'http', address.netloc, '/'))
+        return sites
+
+    def _address_for_secrets(self) -> str:
+        "@raise UnencryptedFileError: Neither the token nor the cookies may go there."
+        return find_address_for_secrets(str(self.file.content_fileurl), self.opts.moodle_url)
 
     def _open_session(self) -> contextlib.AbstractAsyncContextManager[HttpSession]:
         cookie_jar = self.get_cookie_jar()

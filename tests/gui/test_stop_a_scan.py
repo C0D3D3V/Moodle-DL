@@ -8,6 +8,7 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from werkzeug.utils import redirect  # noqa: E402
 
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.workers import FetchWorker  # noqa: E402
@@ -130,7 +131,7 @@ def stop_when_the_result_waits(page, monkeypatch):
     return scan_and_stop
 
 
-@pytest.mark.parametrize('result', ['list', 'error', 'expired login', 'question about the folder'])
+@pytest.mark.parametrize('result', ['list', 'error', 'expired login', 'moved Moodle', 'question about the folder'])
 def test_a_result_that_arrives_after_the_stop_is_ignored(
     page, stop_when_the_result_waits, fake_moodle, monkeypatch, result
 ):
@@ -138,13 +139,15 @@ def test_a_result_that_arrives_after_the_stop_is_ignored(
         fake_moodle.ws['core_webservice_get_site_info'] = moodle_error('broken', 'It broke')
     elif result == 'expired login':
         fake_moodle.expire_login()
+    elif result == 'moved Moodle':
+        fake_moodle.ws['core_webservice_get_site_info'] = redirect('http://elsewhere.example/', 308)
     elif result == 'question about the folder':
         monkeypatch.setattr(FetchWorker, '_is_folder_settled', lambda worker, _: worker.move_is_unclear.emit(None))
 
     stop_when_the_result_waits()
 
     assert page.panel.headline.text() == STOPPED
-    assert page.expired_login_message.isHidden()
+    assert page.login_needed_message.isHidden()
 
 
 def test_a_scan_after_the_stop_waits_for_the_end_and_starts_by_itself(page, qtbot, held_worker, let_every_press_count):

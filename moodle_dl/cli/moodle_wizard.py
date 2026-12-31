@@ -5,7 +5,7 @@ from typing import NoReturn, TextIO
 
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.errors import RequestRejectedError, UnencryptedMoodleError
+from moodle_dl.core.errors import LoginNeededError, RefusedRedirectError, RequestRejectedError
 from moodle_dl.core.login import (
     CheckedLogin,
     OldCookiesError,
@@ -32,7 +32,7 @@ _DECIDE_IN_A_TERMINAL = 'To decide that, run moodle-dl --new-token once in a ter
 # lock of the folder while it asks.
 _MINUTES_TO_ANSWER = 2
 
-_FAILURES_OF_A_LOGIN = (RequestRejectedError, ValueError, RuntimeError, ConnectionError)
+_FAILURES_OF_A_LOGIN = (RequestRejectedError, RefusedRedirectError, ValueError, RuntimeError, ConnectionError)
 
 
 def _is_terminal() -> bool:
@@ -98,14 +98,17 @@ class MoodleWizard:
             self._interactively_choose_a_way(site_check)
         Log.success('Token successfully saved!')
 
-    def log_in_again(self) -> bool:
+    def log_in_again(self, reason: LoginNeededError) -> bool:
         """
-        After the login has expired during a run. A No to a question of the login itself ends the program.
+        After a run has ended because of its login. A No to a question of the login itself ends the program.
         @return: Whether the run can go on. Without a terminal, nobody is asked. No answer is a No.
         """
         if not _is_terminal():
             return False
-        Log.warning('Your login has expired. That is normal after some weeks. Your files and settings stay.')
+        if isinstance(reason, RefusedRedirectError):
+            Log.warning(f'{reason.explanation} Your files and settings stay.')
+        else:
+            Log.warning('Your login has expired. That is normal after some weeks. Your files and settings stay.')
         question = f'Log in again now? This question waits {_MINUTES_TO_ANSWER} minutes.'
         if not Cutie.prompt_yes_or_no(question, default_is_yes=True, seconds_to_answer=_MINUTES_TO_ANSWER * 60):
             return False
@@ -229,7 +232,9 @@ class MoodleWizard:
         request = ' Please try again.' if is_asked_again else ''
         if isinstance(error, RequestRejectedError):
             return f'Login Failed! ({describe_error(error)}){request}'
-        if isinstance(error, (UnencryptedMoodleError, RefusedTokenError, ConnectionError)):
+        if isinstance(error, RefusedRedirectError):
+            return f'{error.explanation} Check the address.'
+        if isinstance(error, (RefusedTokenError, ConnectionError)):
             return describe_error(error)
         return f'Error while communicating with the Moodle System! ({describe_error(error)}){request}'
 

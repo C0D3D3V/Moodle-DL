@@ -341,13 +341,13 @@ class NormalBrowserLogin(QWidget):
         # The next paste replaces it.
         self.link_input.selectAll()
 
-    def show_failed_login(self, kind: LoginFailureKind, details: str) -> None:
+    def show_failed_login(self, kind: LoginFailureKind, error: Exception) -> None:
         self._show_running(False)
         if kind is LoginFailureKind.NOT_SAVED:
-            self.status.show_failed_save(details)
+            self.status.show_failed_save(error)
             self._bring_into_sight(self.login_btn)
         else:
-            self._show_error(explain_failed_login(kind, details), self.login_btn)
+            self._show_error(explain_failed_login(kind, error), self.login_btn)
 
     def _show_error(self, text: str, control: QWidget) -> None:
         self.status.show_text(text, 'error')

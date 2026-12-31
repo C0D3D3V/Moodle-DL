@@ -9,7 +9,8 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import SIGNAL, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
-from moodle_dl.gui import main_window as main_window_module
+from moodle_dl.failures import ExpiredLoginError  # noqa: E402
+from moodle_dl.gui import main_window as main_window_module  # noqa: E402
 from moodle_dl.gui.desktop_window import DesktopWindow  # noqa: E402
 from moodle_dl.gui.dialogs import confirm  # noqa: E402
 from moodle_dl.gui.folder_memory import FolderMemory  # noqa: E402
@@ -417,12 +418,12 @@ def test_loading_the_courses_again_keeps_the_unsaved_choice(window, answers, qtb
 
 def test_a_new_login_from_the_courses_asks_first(window, answers, qtbot, workdir):
     page = change_courses(window, qtbot)
-    page._on_login_expired()
+    page._on_login_needed(ExpiredLoginError())
 
     answers[0].extend([STAY, SAVE])
-    page.expired_login_message.new_login_btn.click()
+    page.login_needed_message.new_login_btn.click()
     page_after_staying = window.stack.currentIndex()
-    page.expired_login_message.new_login_btn.click()
+    page.login_needed_message.new_login_btn.click()
 
     assert page_after_staying == window.PAGE_CONFIG
     assert window.stack.currentIndex() == window.PAGE_LOGIN

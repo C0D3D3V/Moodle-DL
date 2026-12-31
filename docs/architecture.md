@@ -44,9 +44,11 @@ moodle_dl/
     same_named_events.py      keeps events with the same time and name apart
     event_addresses.py        the address of an event, with its start and id
     html_addresses.py         finds the addresses in the tags of a text
+    unfinished_html.py        ends what a page starts and never ends, before it is converted
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
+    login_guard.py            token, password and autologin key go only to the server that the user knows
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
                               which posts a forum discussion had when it was read
     quiz_list.py              asks for the lists of quizzes, only after a change if Moodle logs an entry for it
@@ -166,10 +168,33 @@ and after that `gui/start_error.py` shows it.
 **A login that expires** ends a run with an `ExpiredLoginError`, before or in the middle of it. Moodle answers an expired token once
 with `accessexception` and then with `invalidtoken`, but `accessexception` also stands for a closed function or for apps that are switched
 off. So `MoodleService.check_that_login_is_valid()` asks once more, and only `invalidtoken` counts as expired. A scan asks also if a module
-took such a refusal for a missing right, because its files would count as deleted otherwise. After a download, `find_expired_login()`
+took such a refusal for a missing right, because its files would count as deleted otherwise. After a download, `find_needed_login()`
 separates the files that failed because of it, and the news about the others are still sent. In a terminal, `main.py` offers a new
 login once and runs again. The question ends after two minutes without a key, because a console can be one that nobody sees and the run holds
 the lock. The pages Download and Courses offer the login with a button. Without a terminal, nobody is asked.
+
+**A redirect to another server** ends a run or a login in the same way, with a `RefusedRedirectError` before anything is sent.
+`login_guard.py` compares each redirect with the saved address: `www.` more or less and http to https go on, and every other host, another port
+and the way from https to http do not. That holds for every status. After 301 and 302 the clients would send a GET without the token, which
+looks like an expired login, so an allowed redirect of them keeps the content of the request.
+An address that is not plain is refused with `InvalidURL`: another scheme, a user name, control characters, spaces or a backslash before the path,
+or a host that changes when it is parsed and written again. Two clients can read such an address as two different servers, so the guard never guesses.
+`find_target_of_redirect()` judges the text of a redirect in the same way before anything parses or joins it, for every client: it has to be a plain
+address of a server or a plain relative one. requests then gets the checked address instead of the text of the server. aiohttp and yt-dlp read the
+text again, because they offer no public way to replace it.
+Downloads have the token in their address, and a server can repeat the whole address in a redirect, so `page_guard.py` asks the same rule for
+each address that contains the token. Such a file only fails itself (`RefusedFileError`). `find_needed_login()` then asks the web service,
+and the run ends only if that leads away too.
+
+**The address of a file** may also be on another host that Moodle itself lists. `find_address_for_secrets()` is the only place that decides about
+files that a Moodle with https lists with http: on its own host they are asked for with https, on another host they fail before anything is sent.
+For a Moodle with https, `keep_cookies_encrypted()` marks its cookies as `Secure` in each run. `GuardedYoutubeDL` takes the token out of all
+headers and out of everything that it writes down, because yt-dlp names the page of a video to the server of the video and to ffmpeg.
+A user name and a password for the web server in the saved address go only to the web service and into the built-in browser of the login, never
+into the address of a file or into an address for the normal browser.
+
+**After a login at a new address,** `is_of_another_account()` takes an equal user id there for the same account only with evidence: the
+same token, or a saved address that leads to the new one. Cookies are kept only with the same token.
 
 The GUI calls the same functions, because the user chooses the files between scan and download. Each worker in
 `gui/workers.py` (`FetchWorker` for the scan, `DownloadWorker` for the download and the news) is a `QThread` with its own

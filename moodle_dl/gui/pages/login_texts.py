@@ -3,7 +3,8 @@
 from PySide6.QtCore import QCoreApplication
 
 from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind
-from moodle_dl.failures import LoginFailureKind
+from moodle_dl.error_text import describe_error
+from moodle_dl.failures import LoginFailureKind, LoginNeededError, MovedMoodleError
 
 
 def explain_missing_encryption() -> str:
@@ -69,7 +70,32 @@ def _explain_problem_of_moodle() -> str:
     return QCoreApplication.translate('Login', 'Moodle has a problem at the moment. Try again later.')
 
 
-def explain_failed_login(kind: LoginFailureKind, details: str) -> str:
+def is_only_for_now(reason: LoginNeededError) -> bool:
+    return isinstance(reason, MovedMoodleError) and reason.is_temporary
+
+
+def explain_other_address(reason: LoginNeededError) -> str:
+    "Why the login did not go where the Moodle leads to. Without what to do next"
+    if is_only_for_now(reason):
+        text = QCoreApplication.translate(
+            'Login', 'Your Moodle is redirecting to {} at the moment. Nothing was sent there.'
+        )
+        return text.format(reason.host)
+    if isinstance(reason, MovedMoodleError):
+        text = QCoreApplication.translate('Login', 'Your Moodle is now probably at {}. Nothing was sent there.')
+        return text.format(reason.host)
+    return QCoreApplication.translate(
+        'Login',
+        'Your Moodle leads to an address without encryption. Others in the same network could read your login. Nothing'
+        ' was sent there.',
+    )
+
+
+def explain_unexpected_failure(technical_text: str) -> str:
+    return QCoreApplication.translate('Login', 'The login did not work: {}').format(technical_text)
+
+
+def explain_failed_login(kind: LoginFailureKind, error: Exception) -> str:
     "All kinds but WRONG_PASSWORD, whose advice depends on what else is on the page, and NOT_SAVED."
     kinds = LoginFailureKind
     if kind is kinds.NOT_CONFIRMED:
@@ -92,6 +118,9 @@ def explain_failed_login(kind: LoginFailureKind, details: str) -> str:
         )
     if kind is kinds.UNENCRYPTED:
         return explain_missing_encryption()
+    if kind is kinds.MOVED:
+        advice = QCoreApplication.translate('Login', 'Check the address.')
+        return f'{explain_other_address(error)} {advice}'
     if kind is kinds.CONNECTION:
         text = QCoreApplication.translate(
             'Login', 'Moodle can not be reached. Check the address and your internet connection.'
@@ -101,8 +130,8 @@ def explain_failed_login(kind: LoginFailureKind, details: str) -> str:
     elif kind is kinds.MOODLE_PROBLEM:
         text = _explain_problem_of_moodle()
     else:
-        return QCoreApplication.translate('Login', 'The login did not work: {}').format(details)
-    return _with_details(text, details)
+        return explain_unexpected_failure(describe_error(error))
+    return _with_details(text, describe_error(error))
 
 
 def _with_details(text: str, details: str) -> str:

@@ -27,7 +27,7 @@ from moodle_dl.core.site_check import FoundMoodle, SiteCheck, SiteCheckError, Si
 from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem
 from moodle_dl.core.web_login import WebAnswerProblem, start_web_login
 from moodle_dl.database import StateRecorder
-from moodle_dl.failures import LoginFailureKind
+from moodle_dl.failures import ExpiredLoginError, LoginFailureKind, MovedMoodleError, UnencryptedMoodleError
 from moodle_dl.file_lock import LeftoverFile
 from moodle_dl.gui import desktop_window, gui_settings
 from moodle_dl.gui import updates as gui_updates
@@ -194,7 +194,7 @@ class _FirstUse:
         step.username_input.setText(self.site.username)
         if self.camera.wants('login-failed'):
             step.password_input.setText('wrong')
-            step.show_failed_password(LoginFailureKind.WRONG_PASSWORD, '')
+            step.show_failed_password(LoginFailureKind.WRONG_PASSWORD, ValueError())
             self.camera.take(self.window, 'login-failed')
             step.clear_messages()
         step.password_input.setText(self.site.password)
@@ -272,11 +272,26 @@ class _FirstUse:
         page = self.window.login_page
         if self.camera.wants('login-again'):
             page._begin_anew(is_login_again=True)
-            page.saved_moodle_step = SavedMoodleStep('moodle.nordhaven.example', is_encrypted=True)
+            page.saved_moodle_step = SavedMoodleStep(ExpiredLoginError(), 'moodle.nordhaven.example', is_encrypted=True)
             page._show_new_view(page.saved_moodle_step)
             self.camera.take(self.window, 'login-again-checking')
             self.show_ways()
             self.camera.take(self.window, 'login-again')
+        shown_site = parse_address(SHOWN_ADDRESS)
+        for name, reason, settings in (
+            ('login-moved', MovedMoodleError(shown_site.domain), {'is_at_another_address': True}),
+            (
+                'login-again-unencrypted',
+                UnencryptedMoodleError(SHOWN_ADDRESS),
+                {'site': dataclasses.replace(shown_site, use_http=True)},
+            ),
+        ):
+            if self.camera.wants(name):
+                page._begin_anew(is_login_again=True)
+                page._reason = reason
+                self.show_ways(**settings)
+                self.camera.take(self.window, name)
+        if page.is_login_again:
             page._begin_anew(is_login_again=False)
         if self.camera.wants('login-another-account'):
             self.show_ways()
@@ -327,7 +342,7 @@ class _FirstUse:
             self.camera.wait_until(page.fetch_again_btn.isVisible, 'the refused courses')
             self.camera.take(self.window, 'courses-failed')
         if self.camera.wants('courses-login-expired'):
-            page._on_login_expired()
+            page._on_login_needed(ExpiredLoginError())
             self.camera.take(self.window, 'courses-login-expired')
             page._on_fetch_error('')
         with self.site.waiting():
@@ -504,10 +519,10 @@ class _FirstUse:
         if self.camera.wants('update-offered'):
             self.look_at_the_offer_after_a_failed_video()
         if self.camera.wants('download-login-expired'):
-            self.page._on_login_expired()
+            self.page._on_login_needed(ExpiredLoginError())
             self.page._on_notify_done()
             self.camera.take(self.window, 'download-login-expired')
-            self.page.expired_login_message.clear()
+            self.page.login_needed_message.clear()
             self.page._on_notify_done()
 
     def look_at_states_without_files(self) -> None:
@@ -519,9 +534,17 @@ class _FirstUse:
             self._wait_for_the_end_of_the_run()
             self.camera.take(self.window, 'scan-failed')
             self.page._phase = Phase.SCANNING
-            self.page._on_login_expired()
+            self.page._on_login_needed(ExpiredLoginError())
             self.camera.take(self.window, 'scan-login-expired')
-            self.page.expired_login_message.clear()
+            host = parse_address(SHOWN_ADDRESS).domain
+            for name, reason in (
+                ('scan-moved', MovedMoodleError(host)),
+                ('scan-moved-for-now', MovedMoodleError(host, is_temporary=True)),
+                ('scan-unencrypted', UnencryptedMoodleError(SHOWN_ADDRESS)),
+            ):
+                self.page.login_needed_message.show_before_a_scan(reason)
+                self.camera.take(self.window, name)
+            self.page.login_needed_message.clear()
         for name, error in (
             ('scan-needs-the-browser', RequestRejectedError('Change your password', 'forcepasswordchangenotice')),
             ('scan-without-database', DatabaseError('database disk image is malformed')),

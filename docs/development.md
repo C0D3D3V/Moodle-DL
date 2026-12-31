@@ -10,7 +10,7 @@ uv run pre-commit install     # ruff and translation hooks on every commit
 uv run moodle-dl --version
 ```
 
-Supported Python: 3.11 and newer for the core and CLI (CI tests 3.11, 3.12, 3.14), the GUI with the
+Supported Python: 3.11 and newer for the core and CLI (CI tests 3.11.3, 3.12, 3.14), the GUI with the
 versions PySide6 supports.
 
 Optional tools: `ffmpeg` (yt-dlp merges audio and video with it, see [user/ffmpeg.md](user/ffmpeg.md)),
@@ -47,7 +47,7 @@ gates in several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=
 run in one process. Ctrl+C stops the gates and shows what each of them has printed so far.
 
 The script is close to CI, but not the same: CI uses one worker per core and runs the tests on more systems. CI
-(`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11, 3.12, 3.14) and Windows,
+(`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11.3, 3.12, 3.14) and Windows,
 and the GUI tests on both systems, and uploads the GUI screenshots as artifacts. macOS runs all tests only
 after a push of `main`, because its jobs can wait very long for a runner. A failure there shows up after the merge and is fixed like any red run of `main`.
 The tests, ruff and the translation check run in CI for every pull request and for every push of `main`. A push of

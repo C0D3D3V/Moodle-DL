@@ -27,6 +27,29 @@ def remove_cookies_of(moodle_url: MoodleURL, misc_files_path: str) -> None:
         replace_private_file(path, b''.join(others))
 
 
+def keep_cookies_encrypted(cookies_text: str, moodle_url: MoodleURL) -> str:
+    """
+    @param cookies_text: The content of a cookie file
+    @return: The same cookies. If the Moodle has https, those that fit its host are never sent over http, even if the
+        Moodle forgot to ask for that.
+    """
+    if moodle_url.use_http:
+        return cookies_text
+    return ''.join(_with_encryption(line, moodle_url) for line in cookies_text.splitlines(keepends=True))
+
+
+def _with_encryption(line: str, moodle_url: MoodleURL) -> str:
+    fields = line.split('\t')
+    if len(fields) != MoodleDLCookieJar.ENTRY_LEN:
+        return line
+    domain = fields[0].removeprefix(MoodleDLCookieJar.HTTPONLY_PREFIX).strip()
+    includes_subdomains = fields[1].strip().upper() == 'TRUE'
+    sites = (moodle_url, with_or_without_www(moodle_url))
+    if any(site is not None and _fits_host(site, domain, includes_subdomains) for site in sites):
+        fields[3] = 'TRUE'
+    return '\t'.join(fields)
+
+
 def _is_cookie_for(moodle_url: MoodleURL, line: str) -> bool:
     fields = line.rstrip('\r\n').removeprefix(MoodleDLCookieJar.HTTPONLY_PREFIX).split('\t')
     if len(fields) != MoodleDLCookieJar.ENTRY_LEN:

@@ -2,9 +2,13 @@ import logging
 import os
 from http.cookiejar import LoadError
 
+from requests.exceptions import InvalidURL
+
 from moodle_dl.config import ConfigHelper
+from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.cookie_file import remove_cookies_of
 from moodle_dl.moodle.hosts import is_same_account
+from moodle_dl.moodle.login_guard import RefusedRedirectError, UnencryptedMoodleError, check_that_login_may_go_to
 from moodle_dl.moodle.page_guard import LOGIN_CHECK_PAGE, MoodlePageRefusedError
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.types import MoodleDlOpts
@@ -56,7 +60,7 @@ class CookieHandler:
 
         try:
             response, _ = self.client.get_URL(self.moodle_test_url, self.cookies_path)
-        except MoodlePageRefusedError as err:
+        except (MoodlePageRefusedError, UnencryptedMoodleError) as err:
             logging.debug('The cookies are not valid, Moodle redirected the test: %s', err)
             return False
 
@@ -122,14 +126,22 @@ class CookieHandler:
 
         autologin_key = self.fetch_autologin_key(privatetoken)
 
-        if not isinstance(autologin_key, dict) or not autologin_key.get('autologinurl'):
+        address = autologin_key.get('autologinurl') if isinstance(autologin_key, dict) else None
+        if not isinstance(address, str) or not address:
             logging.debug('Failed to download autologin key!')
+            return False
+
+        # The key opens the account. Cookies of another server would not help, because this one does not get them.
+        try:
+            check_that_login_may_go_to(address, self.client.moodle_url)
+        except (RefusedRedirectError, InvalidURL) as err:
+            logging.warning('No Moodle cookies are fetched: %s', describe_error(err))
             return False
 
         logging.info('Downloading cookies')
 
         post_data = {'key': autologin_key.get('key', ''), 'userid': userid}
-        self.client.post_URL(autologin_key['autologinurl'], post_data, self.cookies_path)
+        self.client.post_URL(address, post_data, self.cookies_path)
         # Before the slow test, because nobody removes the cookie if the program ends during it.
         if self._has_login_ended(userid):
             self._remove_own_cookies()

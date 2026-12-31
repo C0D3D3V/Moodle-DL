@@ -1,14 +1,18 @@
 import functools
-from collections.abc import Callable
-from urllib.parse import urljoin
+from collections.abc import Callable, MutableMapping
+from typing import Any
 
 import aiohttp
 import urllib3
+from requests.exceptions import InvalidURL
 from yt_dlp import YoutubeDL
-from yt_dlp.networking import Response
+from yt_dlp.downloader import HttpFD, get_suitable_downloader
+from yt_dlp.networking import Request, Response
 from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.postprocessor import FFmpegPostProcessor
+from yt_dlp.utils import DownloadError
 
+from moodle_dl.moodle.login_guard import RefusedFileError, find_target_of_redirect
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 
 _LARGEST_PIECE_BYTES = 1 << 16
@@ -22,7 +26,8 @@ def trace_config_of_guard(guard: MoodlePageGuard) -> aiohttp.TraceConfig:
 
     async def check_redirect(_session, _context, params: aiohttp.TraceRequestRedirectParams):
         headers = params.response.headers
-        guard.check(urljoin(str(params.response.url), headers.get('Location') or headers.get('URI') or ''))
+        location = headers.get('Location') or headers.get('URI') or ''
+        guard.check(find_target_of_redirect(str(params.response.url), location))
 
     trace_config = aiohttp.TraceConfig()
     trace_config.on_request_start.append(check_request)
@@ -59,7 +64,13 @@ class GuardedYoutubeDL(YoutubeDL):
 
     def urlopen(self, req):
         self._check_skip()
-        self._check(req if isinstance(req, str) else getattr(req, 'url', None) or req.full_url)
+        if isinstance(req, str):
+            # Has the address as yt-dlp asks for it. It has a rule of its own for letters outside of ASCII.
+            req = Request(req)
+        self._check(getattr(req, 'url', None) or req.full_url)
+        self._remove_token_from(req.headers)
+        if self._guard.is_token_in(str(getattr(req, 'data', None) or '')):
+            raise RequestError('A page wanted to send the token with a form')
         if not self._has_sent_request:
             self._before_first_request()
             self._has_sent_request = True
@@ -90,6 +101,44 @@ class GuardedYoutubeDL(YoutubeDL):
 
         raw.read = read_in_pieces
 
+    def process_info(self, info_dict):
+        # Can be written into the video, by a program whose arguments every user of the computer can see.
+        for key in ('webpage_url', 'original_url'):
+            if self._guard.is_token_in(str(info_dict.get(key) or '')):
+                info_dict[key] = self._without_token(info_dict[key])
+        return super().process_info(info_dict)
+
+    def dl(self, name, info, subtitle=False, test=False):
+        "Starts each download, also those of ffmpeg, which gets the headers and the address as arguments."
+        parts = (info, *(info.get('requested_formats') or ()))
+        for part in parts:
+            if part.get('http_headers'):
+                self._remove_token_from(part['http_headers'])
+        if any(self._guard.is_token_in(part.get('url') or '') for part in parts):
+            if get_suitable_downloader(info, self.params, to_stdout=name == '-') is not HttpFD:
+                raise DownloadError('This kind of video can not be loaded from Moodle without showing the token')
+        return super().dl(name, info, subtitle, test)
+
+    def sanitize_info(self, info_dict, remove_private_keys=False):
+        "For everything that yt-dlp writes down about a video, for example with the option `writeinfojson`."
+        return self._without_token_anywhere(super().sanitize_info(info_dict, remove_private_keys))
+
+    def _without_token_anywhere(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: self._without_token_anywhere(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [self._without_token_anywhere(item) for item in value]
+        return self._without_token(value) if isinstance(value, str) and self._guard.is_token_in(value) else value
+
+    def _remove_token_from(self, headers: MutableMapping[str, str]) -> None:
+        for name, value in list(headers.items()):
+            if self._guard.is_token_in(str(value)):
+                headers[name] = self._without_token(str(value))
+
+    def _without_token(self, address: str) -> str:
+        address = address.partition('?')[0]
+        return '' if self._guard.is_token_in(address) else address
+
     @functools.cached_property
     def cookiejar(self):
         jar = super().cookiejar
@@ -99,16 +148,20 @@ class GuardedYoutubeDL(YoutubeDL):
         # redirect. yt-dlp offers no other hook for redirects.
         def extract_cookies_and_check_redirect(response, request):
             extract_cookies(response, request)
-            location = response.info().get('Location')
-            if location:
-                self._check(urljoin(request.get_full_url(), location))
+            headers = response.info()
+            locations = headers.get_all('Location') or headers.get_all('URI') or []
+            if len(locations) > 1:
+                # One client takes the first, another one joins them.
+                raise RequestError('The server leads to several addresses at once')
+            for location in locations:
+                self._check(location, request.get_full_url())
 
         jar.extract_cookies = extract_cookies_and_check_redirect
         return jar
 
-    def _check(self, url: str):
+    def _check(self, url: str, redirected_from: str | None = None):
         try:
-            self._guard.check(url)
-        except MoodlePageRefusedError as err:
+            self._guard.check(url if redirected_from is None else find_target_of_redirect(redirected_from, url))
+        except (MoodlePageRefusedError, RefusedFileError, InvalidURL) as err:
             # Only a RequestError stops yt-dlp from trying the request again with its next client.
             raise RequestError(str(err)) from err
