@@ -43,6 +43,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Quiz attempts | `tests/core/test_quiz_attempts.py` | files of answers arrive once; an open attempt is never read, and what an older version saved of it stays until it is finished; an unknown state deletes nothing |
 | Functions of the site | `tests/core/test_offered_functions.py` | a function that the site does not offer is named once in the log, a missing type of activity is normal |
 | Unusable numbers | `tests/core/test_unusable_numbers.py` | a file whose size or time is null, a text or far too big is downloaded once and costs no other file |
+| List of quizzes | `tests/core/test_quiz_list.py` | it is asked for only for a course with a new, changed or gone quiz and in a full sync; introductions still arrive; a refused list deletes nothing |
 | Submissions and lessons | `tests/core/test_remembered_answers.py` | they are read again only after a change that Moodle reports; new feedback, grades and pages arrive, also after a failed or interrupted sync; an activity that can not be read keeps its files |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, nothing of Sentry in other requests, a video through yt-dlp, no import that yt-dlp has deprecated |
 | The cookie file | `tests/core/test_cookie_file.py` | odd lines are repaired or skipped, a file that can not be read costs no normal download, values are censored |

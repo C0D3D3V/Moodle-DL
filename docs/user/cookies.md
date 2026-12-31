@@ -68,6 +68,17 @@ Lessons you never started are not saved either way. If an older version of Moodl
 stays as it is, also if the teacher corrects a page. It is updated again when you have reached all pages, or with
 `download_all_lesson_pages`.
 
+## Exams with the Safe Exam Browser
+
+If a course has an exam that needs the Safe Exam Browser, Moodle writes "access prevented" into the log of the course when Moodle-DL reads the list of
+quizzes. Teachers can see this entry with your name, as if you had tried to open the exam without that browser: once for each such exam when Moodle-DL reads
+the course for the first time, and again after a quiz of the course was added, changed or removed.
+
+- A run without such a change, also one that downloads your finished attempts, causes no entry. A [full sync](full-sync.md) always does.
+- There is no option for this, because the introductions of all quizzes come with this list. To avoid it, leave the course out.
+- If your Moodle can not say whether a quiz changed, a new introduction of a known quiz only arrives with a full sync.
+- The introductions are stored in `moodle_state.db`, also if `download_descriptions` is off.
+
 ## Your own cookies
 
 If you would like to set a cookie for other sites you can extend this `Cookies.txt` or create your own.

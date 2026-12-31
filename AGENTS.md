@@ -59,6 +59,9 @@ start or finish attempts, mark activities as viewed or completed, change prefere
   no view until there is feedback to see. Of a lesson, only pages the student has reached are read; others only
   with an option of their own, off by default. `download_submissions` also covers `feedback_downloaded`, which
   Moodle 5.1 and later log for each download of a feedback file.
+- **A known exception: the list of quizzes.** `mod_quiz_get_quizzes_by_courses` has the only introductions of quizzes, but for each quiz
+  that needs the Safe Exam Browser Moodle logs "access prevented" in the name of the student. It is called only for a course that
+  is new or in which a quiz is new, changed or gone, and in a full sync (`moodle_dl/moodle/quiz_list.py`).
 - `tests/core/test_sync.py::test_sync_only_calls_read_only_web_service_functions` enforces this for the
   sync path; extend its scenario when you add a content provider.
 

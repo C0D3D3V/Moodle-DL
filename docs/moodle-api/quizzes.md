@@ -170,7 +170,13 @@ it is finished or given up.
 
 Listing the attempts and reading a review change and log nothing. `mod_quiz_get_quizzes_by_courses` changes nothing, but it runs the access rules of each quiz.
 The one of Safe Exam Browser logs `\quizaccess_seb\event\access_prevented` in the name of the student, once per call and quiz with this rule (tried on
-4.5.17). `mod_quiz_get_attempt_summary` does the same.
+4.5.17). `mod_quiz_get_attempt_summary` does the same. `core_course_get_contents`, `core_course_check_updates`, the lists of attempts and the review of a
+finished attempt log nothing for such a quiz (tried on 4.5.17).
+
+So Moodle-DL asks for the list only after a change. `core_course_check_updates` names what changed in a quiz (`quiz_check_updates_since()` in
+`mod/quiz/lib.php`): `configuration` (settings, name, introduction) and `introfiles` count. `attempts`, `grades`, `gradeitems`, `outcomes`, `questions` and
+`completion` do not, because the list shows nothing of them. It does not report that a quiz was hidden or became available, but then the quizzes in
+`core_course_get_contents` with `uservisible` are others than before. The function takes only course ids, so one change logs one entry for each such quiz of the course.
 
 ### Files of an answer
 

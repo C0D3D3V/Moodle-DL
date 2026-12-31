@@ -154,7 +154,7 @@ class RememberedAnswers:
                 module_id,
                 request,
                 selection,
-                _includes_changes_until(server_time),
+                includes_changes_until(server_time),
                 can_change_unreported(selection),
             )
         except sqlite3.Error as err:
@@ -209,7 +209,7 @@ def _is_selection(answer: dict | None, select: Callable[[dict], dict]) -> bool:
         return False
 
 
-def _includes_changes_until(server_time: int | None) -> int:
+def includes_changes_until(server_time: int | None) -> int:
     # Moodle can work on an answer until the call times out. A change during that time may be missing in it.
     if server_time is not None:
         return server_time - CALL_TIMEOUT_SECONDS
