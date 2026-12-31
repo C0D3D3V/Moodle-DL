@@ -42,8 +42,9 @@ start or finish attempts, mark activities as viewed or completed, change prefere
 - Do not call web service functions that write or log events: in practice anything with `_view_`,
   `_submit`, `_save`, `_add`, `_create`, `_update`, `_delete`, `_start_attempt`, `_process_attempt`,
   `_launch_attempt`, `_enrol_` or `core_completion_update_` in its name. Many `*_view_*` functions
-  look harmless but trigger completion and appear in the teacher's activity logs. `mod_quiz_get_attempt_summary` is
-  not called either: its name does not show it, but it can hand in the open attempt of the student.
+  look harmless but trigger completion and appear in the teacher's activity logs. `mod_quiz_get_attempt_summary` and
+  `mod_quiz_get_attempt_access_information` belong to them too: their names do not show it, but they can hand in the open
+  attempt of the student. The first one has an exception, see below.
 - If a feature seems to need a writing call (for example temporary self enrolment in #236), stop and
   record it as a decision for the maintainer in the ticket. Do not implement it.
 - **The one exception: an opt in that logs a view.** A content kind that can only be downloaded through
@@ -62,6 +63,16 @@ start or finish attempts, mark activities as viewed or completed, change prefere
 - **A known exception: the list of quizzes.** `mod_quiz_get_quizzes_by_courses` has the only introductions of quizzes, but for each quiz
   that needs the Safe Exam Browser Moodle logs "access prevented" in the name of the student. A course with
   such a quiz is asked only if it is new, if a quiz is new, changed or gone, and in a full sync (`moodle_dl/moodle/quiz_list.py`).
+  Only with `download_open_quiz_attempts`, `mod_quiz_get_quiz_access_information` is asked which rules block a quiz, which logs two more
+  entries for one such quiz of the course, when it is new and after each change of it (`moodle_dl/moodle/quiz_rules.py`). If this
+  question fails without an answer, it is asked again after each change of the course, and otherwise at most once a day. If a quiz is
+  blocked by a rule of a plugin, the list is asked for once more when this quiz opens by its date. If this quiz can be opened then, or
+  loses its rule, and the course also has an exam, the exam is asked about too.
+- **An exception that the maintainer allowed: open quiz attempts.** With `download_open_quiz_attempts`, off by default, also for
+  existing configs, `mod_quiz_get_attempt_summary` is called for an open attempt. If its time were over, Moodle would hand it in. So
+  only `moodle_dl/moodle/open_attempts.py` calls it, never twice for one look (no repetition, no kept connection, no redirect), and only after all checks of
+  `find_reason_against_reading()` with fresh lists and the time of the server. What is missing or odd means no call. The risk that stays, a teacher who changes
+  the time in this moment, stands beside the option everywhere.
 - `tests/core/test_sync.py::test_sync_only_calls_read_only_web_service_functions` enforces this for the
   sync path; extend its scenario when you add a content provider.
 

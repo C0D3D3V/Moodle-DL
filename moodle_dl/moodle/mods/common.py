@@ -151,12 +151,15 @@ class MoodleMod(metaclass=ABCMeta):
         """
 
     @staticmethod
-    def add_unread_part(module: dict, contains: Callable[[File], bool]):
+    def add_unread_part(
+        module: dict, contains: Callable[[File], bool], only_if_stored: Callable[[File], bool] | None = None
+    ):
         """
         The stored files of the module for which contains() is true do not count as deleted if they are missing in the
         result. Name only what the refused call would have listed, because Moodle can refuse it for good.
+        @param only_if_stored: Only if the archive has a file of the module for which this is true
         """
-        module.setdefault('unread_parts', []).append(contains)
+        module.setdefault('unread_parts', []).append((contains, only_if_stored))
 
     @classmethod
     def add_refused_part(cls, module: dict, error: RequestRejectedError, contains: Callable[[File], bool]):
