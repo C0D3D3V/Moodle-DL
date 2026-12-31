@@ -1,12 +1,14 @@
 """The hint on the page Download about courses that Moodle did not give to the scan."""
 
 import sqlite3
+import threading
 
 import pytest
 
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
+from werkzeug import Response  # noqa: E402
 
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages import download_page as download_page_module  # noqa: E402
@@ -115,6 +117,12 @@ def download(qtbot, page):
         (
             [LeftOutCourse(118, Reason.NO_CONTENT, name='History')],
             f'Moodle does not give the content of the public course "History". {STAYS}',
+            False,
+        ),
+        (
+            PUBLIC_COURSES[:4],
+            '4 public courses are left out: P1, P2, P3, P4. Moodle does not show them to you, or not their content.'
+            f' {STAYS}',
             False,
         ),
         (
@@ -253,10 +261,71 @@ def test_each_way_tells_it_once_together_with_the_command_line(window, qtbot, fa
     is_still_shown = message.isVisible()
 
     assert result.returncode == 0, result.stderr
-    assert 'Courses that are still left out: 304.' in result.stderr
+    assert 'Courses that are still left out: 304 (no content).' in result.stderr
     assert len(messenger.received) == 1
     assert 'Course left out: Algebra' in str(messenger.received[0])
     assert is_still_shown
+
+
+@pytest.mark.parametrize('button', ['start_btn', 'scan_btn'])
+def test_no_button_waits_for_a_channel_that_hangs(window, qtbot, fake_moodle, monkeypatch, button):
+    page = window.download_page
+    told, is_asked, may_answer = [], threading.Event(), threading.Event()
+
+    class Channel:
+        CHANNEL = 'ntfy'
+
+        def sends_error_reports(self):
+            return True
+
+        def notify_about_changes_in_moodle(self, _changes):
+            pass
+
+        def notify_about_failed_downloads(self, _failed):
+            pass
+
+        def notify_about_left_out_courses(self, courses):
+            told.append([course.course_id for course in courses])
+            is_asked.set()
+            may_answer.wait(WAIT_MS / 1000)
+
+    monkeypatch.setattr('moodle_dl.notifications.get_all_notify_services', lambda _config: [Channel()])
+    fake_moodle.refused.add(304)
+    try:
+        scan(qtbot, page)
+        qtbot.waitUntil(is_asked.is_set, timeout=WAIT_MS)
+
+        getattr(page, button).click()
+        phase = page._phase
+        if button == 'start_btn':
+            wait_for_the_end_of_the_download(qtbot, page)
+        else:
+            wait_for_the_scan(qtbot, page)
+        is_still_hanging = page._reports_of_left_out_courses.is_running
+    finally:
+        may_answer.set()
+    qtbot.waitUntil(
+        lambda: not page._reports_of_left_out_courses.is_running and not page._workers.is_running, timeout=WAIT_MS
+    )
+    scan(qtbot, page)
+    qtbot.waitUntil(lambda: not page._reports_of_left_out_courses.is_running, timeout=WAIT_MS)
+
+    assert phase is (Phase.DOWNLOADING if button == 'start_btn' else Phase.SCANNING)
+    assert is_still_hanging
+    assert told == [[304]]
+
+
+def test_a_fault_of_the_server_shows_no_hint_but_the_panel_does_not_promise_all_files(window, qtbot, fake_moodle):
+    page = window.download_page
+    download(qtbot, page)
+    fake_moodle.ws['core_course_get_contents'] = lambda form: (
+        Response('Error', 500) if form['courseid'] == '304' else fake_moodle.course_contents.get(int(form['courseid']))
+    )
+
+    message = scan(qtbot, page)
+
+    assert message.isHidden()
+    assert page.stats_label.text() == 'You have all files of the other courses and options that you ticked.'
 
 
 def test_a_course_told_on_the_command_line_is_still_shown_in_the_window(window, qtbot, fake_moodle, workdir):

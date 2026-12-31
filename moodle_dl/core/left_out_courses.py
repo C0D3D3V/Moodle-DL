@@ -1,10 +1,11 @@
 """Tells the user once about the courses that Moodle did not give to a run."""
 
 import logging
+from collections import defaultdict
 from collections.abc import Collection
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.left_out_courses import LeftOutCourse, LeftOutCourseStore, Reason
+from moodle_dl.left_out_courses import LeftOutCourse, LeftOutCourseStore, MissedCourse, Reason
 from moodle_dl.moodle.moodle_service import ScannedCourses
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.notifications.notifier import notify_about_left_out_courses
@@ -14,6 +15,7 @@ _REASONS = {
     Reason.NO_ACCESS: 'Moodle does not let you see its content.',
     Reason.NO_CONTENT: 'Moodle does not give its content.',
 }
+_REASONS_IN_BRIEF = {Reason.NOT_SHOWN: 'not shown', Reason.NO_ACCESS: 'no access', Reason.NO_CONTENT: 'no content'}
 
 
 def remember_left_out_courses(database: StateRecorder, scanned_courses: ScannedCourses) -> None:
@@ -27,6 +29,7 @@ def remember_left_out_courses(database: StateRecorder, scanned_courses: ScannedC
     still_left_out = [_name_briefly(course) for course in left_out if course.course_id in known_ids]
     if still_left_out:
         logging.info('Courses that are still left out: %s.', ', '.join(still_left_out))
+    _log_missed_courses(scanned_courses.missed)
     store.replace(left_out, kept_ids=scanned_courses.ids_without_an_answer)
 
 
@@ -68,7 +71,7 @@ def _explain(course: LeftOutCourse) -> str:
         )
     else:
         kind = 'course' if course.is_own else 'public course'
-        name = f'"{course.name}" (ID {course.course_id})' if course.name else f'with the ID {course.course_id}'
+        name = _name(course) if course.name else f'with the ID {course.course_id}'
         reason = _REASONS[course.reason]
         text = f'The {kind} {name} is left out: {reason} Its files stay as they are, and each run tries it again.'
     return f'{text} {course.technical_text}'.strip()
@@ -77,4 +80,22 @@ def _explain(course: LeftOutCourse) -> str:
 def _name_briefly(course: LeftOutCourse) -> str:
     if course.reason is Reason.LIST_REFUSED:
         return 'all public courses'
-    return str(course.course_id) if course.is_own else f'{course.course_id} (public)'
+    reason = _REASONS_IN_BRIEF[course.reason]
+    return f'{course.course_id} ({reason})' if course.is_own else f'{course.course_id} (public, {reason})'
+
+
+def _log_missed_courses(courses: Collection[MissedCourse]) -> None:
+    names = defaultdict(list)
+    for course in courses:
+        names[course.technical_text].append(_name(course))
+    for technical_text, names_with_this_fault in names.items():
+        logging.warning(
+            'The server has failed at these courses, so only this run leaves them out: %s. Their files stay as they'
+            ' are, and the next run tries it again. %s',
+            ', '.join(names_with_this_fault),
+            technical_text,
+        )
+
+
+def _name(course: LeftOutCourse | MissedCourse) -> str:
+    return f'"{course.name}" (ID {course.course_id})' if course.name else f'ID {course.course_id}'

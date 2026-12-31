@@ -33,7 +33,7 @@ moodle_dl/
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
-    public_courses.py         asks for the chosen public courses, one by one if Moodle refuses all together
+    public_courses.py         asks for the chosen public courses, one by one if Moodle refuses all together, but not after a fault of the server
     page_guard.py             which URLs may be requested, so that no request logs a view
     pluginfile.py             recognises a file of Moodle by its address
     error_answers.py          tells an error that Moodle sends instead of a file from the file
@@ -133,7 +133,10 @@ and after that `gui/start_error.py` shows it.
    - `core_enrol_get_users_courses` (+ `core_course_get_courses_by_field` for public courses), course
      filter (whitelist or blacklist). A course in both lists is loaded once, as one of the user;
    - `core_course_get_contents` per course, in parallel. A course that Moodle does not show, or whose content it refuses, is left out of the
-     run like one that it no longer lists, so its files never count as deleted. If all are refused and the user is enrolled in one of them, the run ends with the error;
+     run like one that it no longer lists, so its files never count as deleted. If all are refused and the user is enrolled in one of them, the run ends with the error.
+     Only an answer of Moodle itself (`is_refusal_of_moodle()`) counts as a refusal and is told to the user. After a fault of the server or of what stands before it (`is_fault_of_the_server()`: any HTTP
+     status other than 200, a web page, no database), the course is asked for once more, and if the fault stays, only this run leaves it out and only the log says so (`ScannedCourses.missed`). If no course
+     arrives because of it, the run ends with the error;
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
      switched off and using the last known timestamp per module to load only newer content; submissions and
@@ -268,7 +271,7 @@ events, so who shows them reads `RunControl.download.status` at an interval of h
 A worker is deleted when it has finished: after that, only its Python attributes can be read, not `isFinished()` and other methods of Qt.
 A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
 still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
-use the database at the same time. The report about a failed run has a slot of its own, because a channel can hang and a new scan must not wait for it. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
+use the database at the same time. The report about a failed run and the one about courses that are left out have slots of their own and no run lock, because a channel can hang and no button must wait for it. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
 inside the thread of a worker, and the process crashes. Open it with `gui/dialogs/run_dialog()`, which deletes it after it was closed. A list
 of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for the Tab key, and arrow keys inside.
 

@@ -34,6 +34,15 @@ class LeftOutCourse:
     technical_text: str = ''
 
 
+@dataclass(frozen=True)
+class MissedCourse:
+    course_id: int
+    # In English and without secrets
+    technical_text: str
+    # Empty if nobody knows it
+    name: str = ''
+
+
 def whole_list_is_refused(technical_text: str) -> LeftOutCourse:
     return LeftOutCourse(ID_OF_THE_WHOLE_LIST, Reason.LIST_REFUSED, technical_text=technical_text)
 
@@ -51,8 +60,9 @@ class LeftOutCourseStore:
         "Those that the last scan left out"
         return self._load_ids('1 = 1')
 
-    def load_ids_not_shown(self) -> set[int]:
-        return self._load_ids('reason = ?', Reason.NOT_SHOWN.value)
+    def load_ids_to_ask_alone(self) -> set[int]:
+        "Those that can make Moodle refuse a question about several courses"
+        return self._load_ids('reason IN (?, ?)', Reason.NOT_SHOWN.value, Reason.NO_CONTENT.value)
 
     def load_notified_ids(self) -> set[int]:
         return self._load_ids('is_notified = 1')

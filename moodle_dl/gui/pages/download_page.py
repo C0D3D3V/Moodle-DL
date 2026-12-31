@@ -15,6 +15,7 @@ from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
+from moodle_dl.core.sync import SyncPlan
 from moodle_dl.failures import RunFailureKind, classify_failed_run, describe_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
@@ -47,7 +48,7 @@ from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage, name_servers
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import DownloadWorker, FetchWorker, ReportWorker, WaitWorker
+from moodle_dl.gui.workers import DownloadWorker, FetchWorker, LeftOutCoursesWorker, ReportWorker, WaitWorker
 from moodle_dl.left_out_courses import LeftOutCourse
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.types import Course, File
@@ -121,6 +122,7 @@ class DownloadPage(QWidget):
         self._reported_failure: RunFailureKind | None = None
         # Not among the workers of the runs: nobody waits for a report.
         self._reports = WorkerSlot(self)
+        self._reports_of_left_out_courses = WorkerSlot(self)
         self._time_since_scan_start = QElapsedTimer()
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(500)
@@ -444,7 +446,7 @@ class DownloadPage(QWidget):
                 'success',
                 self.tr('No new files'),
                 self.tr('You have all files of the other courses and options that you ticked.')
-                if self._left_out_courses
+                if self._left_out_courses or self._plan.scanned_courses.missed
                 else self.tr('You have all files of the courses and options that you ticked.'),
             )
             self.empty_state.show_reason(
@@ -707,6 +709,7 @@ class DownloadPage(QWidget):
         self._uses_files_here = False
         self._reported_failure = None
         self._plan = plan
+        self._report_left_out_courses(plan)
         self.unsetCursor()
         if self._is_outdated:
             self._scan(self._is_full_scan)
@@ -760,6 +763,11 @@ class DownloadPage(QWidget):
         if kind is not self._reported_failure:
             self._reports.start(ReportWorker(self.config, error), {})
         self._reported_failure = kind
+
+    def _report_left_out_courses(self, plan: SyncPlan) -> None:
+        # A second one would send the same again. What it can not tell comes after the next scan.
+        if not self._reports_of_left_out_courses.is_running and plan.scanned_courses.left_out:
+            self._reports_of_left_out_courses.start(LeftOutCoursesWorker(self.config, plan), {})
 
     def _on_open_moodle(self) -> None:
         self._open_in_the_browser(self.config.get_moodle_URL().url_for_links)

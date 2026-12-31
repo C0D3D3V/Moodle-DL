@@ -3,10 +3,9 @@ from collections.abc import Collection
 from PySide6.QtCore import Signal
 
 from moodle_dl.gui.widgets.forms import button
+from moodle_dl.gui.widgets.long_lists import take_first_names
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.left_out_courses import LeftOutCourse, Reason
-
-_MOST_NAMES = 3
 
 
 class LeftOutCoursesMessage(Message):
@@ -108,11 +107,12 @@ class LeftOutCoursesMessage(Message):
         return ' '.join(course.name.split()) or self.tr('course {id}').format(id=course.course_id)
 
     def _names_of(self, courses: list[LeftOutCourse], marks_public_ones: bool = False) -> str:
-        names = ', '.join(
+        names = [
             self.tr('{name} (public)').format(name=self._name_of(course))
             if marks_public_ones and not course.is_own
             else self._name_of(course)
-            for course in courses[:_MOST_NAMES]
-        )
-        more = len(courses) - _MOST_NAMES
-        return self.tr('{names} and {n} more').format(names=names, n=more) if more > 0 else names
+            for course in courses
+        ]
+        named, more = take_first_names(names)
+        text = ', '.join(named)
+        return self.tr('{names} and {n} more').format(names=text, n=more) if more else text

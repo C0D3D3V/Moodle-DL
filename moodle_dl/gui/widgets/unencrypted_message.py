@@ -3,19 +3,17 @@ from PySide6.QtCore import QCoreApplication, Signal
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.pages.text_for_support import copy_text_about_files_without_encryption
 from moodle_dl.gui.widgets.forms import button
+from moodle_dl.gui.widgets.long_lists import take_first_names
 from moodle_dl.gui.widgets.message import Message
-
-_MOST_SERVERS_IN_A_TEXT = 4
 
 
 def name_servers(servers: list[str]) -> str:
-    "A strange Moodle can list hundreds. Then only the first ones, because the buttons have to stay on the screen."
-    if len(servers) <= _MOST_SERVERS_IN_A_TEXT:
-        return ', '.join(servers)
-    named = servers[: _MOST_SERVERS_IN_A_TEXT - 1]
-    return QCoreApplication.translate('UnencryptedMessage', '{servers} and {n} more').format(
-        servers=', '.join(named), n=len(servers) - len(named)
-    )
+    "A strange Moodle can list hundreds. Then only the first ones."
+    named, more = take_first_names(servers)
+    text = ', '.join(named)
+    if not more:
+        return text
+    return QCoreApplication.translate('UnencryptedMessage', '{servers} and {n} more').format(servers=text, n=more)
 
 
 class UnencryptedMessage(Message):
