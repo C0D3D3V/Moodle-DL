@@ -69,7 +69,7 @@ same browser ends the session in the first.
 4. Sync again: the second run downloads nothing.
 5. Change something as the teacher or with `sql`, sync, and check what Moodle-DL reports.
 
-**No view or download may be logged.** The seeded state holds none of the student, so after a sync the list must be
+**Nothing may be logged in the name of the student.** The seeded state holds no such event, so after a sync the list must be
 empty:
 
 ```sh
@@ -79,8 +79,9 @@ uv run moodle-dl --path <scratch>
 python3 tools/moodle_instance.py views                 # only the CSV header: nothing was logged
 ```
 
-- Each line is a view, a download or a reviewed quiz attempt, with event, origin (`ws` a web service, `web` a
-  page) and course module id. Do not use the browser as the student between `reset` and `views`; it logs too.
+- Each line is an event with origin (`ws` a web service, `web` a page) and course module id: all of web services except
+  the call itself, for example an attempt that was handed in, and the views, downloads and reviewed quiz attempts of pages.
+  Do not use the browser as the student between `reset` and `views`; it logs too.
 - Exception: `download_submissions` and `download_lessons`, which `token --path` turns on. The first sync logs one
   `feedback_viewed` per assignment with feedback and one view per lesson page the student has reached, a second sync nothing more.
   Moodle 5.1 and later also log one `feedback_downloaded` per feedback file. Set them to

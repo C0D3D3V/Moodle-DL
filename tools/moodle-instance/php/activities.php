@@ -98,6 +98,7 @@ class showcase_activities {
             'assignsubmission_onlinetext_enabled' => 1,
         ]);
         $this->create_quiz_with_attempt($section);
+        $this->create_quiz_with_files_in_answers($section);
         $this->create_lesson_with_attempt($section);
         $this->create_closed_workshop($section);
     }
@@ -179,6 +180,49 @@ class showcase_activities {
                 $answers[] = ['name' => "{$prefix}:sequencecheck", 'value' => 1];
             }
             mod_quiz_external::process_attempt($attempt->id, $answers, true);
+        });
+    }
+
+    /** A finished and an open attempt. Both questions got a file with the same name. */
+    private function create_quiz_with_files_in_answers(int $section): void {
+        $quiz = $this->add('quiz', $section, ['name' => 'Quiz: files in answers', 'questionsperpage' => 0]);
+        $context = context_module::instance($quiz->cmid);
+        $questions = $this->generator->get_plugin_generator('core_question');
+        $category = $questions->create_question_category(['name' => 'Essay questions', 'contextid' => $context->id]);
+        foreach (['Prove the theorem.', 'Draw the graph.'] as $task) {
+            $essay = $this->create_question('essay', $category, [
+                'name' => $task,
+                'questiontext' => editor_field("<p>{$task}</p>"),
+                'responseformat' => 'editorfilepicker',
+                'responserequired' => 0,
+                'responsefieldlines' => 10,
+                'attachments' => -1,
+                'attachmentsrequired' => 0,
+                'graderinfo' => editor_field(''),
+                'responsetemplate' => editor_field(''),
+            ]);
+            quiz_add_quiz_question($essay->id, $quiz);
+        }
+        \mod_quiz\quiz_settings::create($quiz->id)->get_grade_calculator()->recompute_quiz_sumgrades();
+
+        $this->as_user($this->people->student, function () use ($quiz) {
+            global $USER;
+            $USER->ignoresesskey = true; // As the web service server sets it. Otherwise Moodle refuses the files.
+            foreach (['first' => true, 'second' => false] as $name => $isfinished) {
+                $attempt = mod_quiz_external::start_attempt($quiz->id)['attempt'];
+                $answers = [];
+                foreach ([1, 2] as $slot) {
+                    $prefix = "q{$attempt->uniqueid}:{$slot}_";
+                    $text = "Question {$slot}, {$name} attempt";
+                    $answer = editor_field("<p>{$text}. " . embedded_image('sketch.png') . '</p>', ['sketch.png' => sample_png($text)]);
+                    $answers[] = ['name' => "{$prefix}:sequencecheck", 'value' => 1];
+                    $answers[] = ['name' => "{$prefix}answer", 'value' => $answer['text']];
+                    $answers[] = ['name' => "{$prefix}answerformat", 'value' => FORMAT_HTML];
+                    $answers[] = ['name' => "{$prefix}answer:itemid", 'value' => $answer['itemid']];
+                    $answers[] = ['name' => "{$prefix}attachments", 'value' => draft_area(['solution.pdf' => sample_pdf($text)])];
+                }
+                mod_quiz_external::process_attempt($attempt->id, $answers, $isfinished);
+            }
         });
     }
 

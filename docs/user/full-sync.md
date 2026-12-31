@@ -32,8 +32,11 @@ them, and the server of your university has to answer them all.
 - If an old post or event was edited since, you get the new text. The old one stays next to it, usually with the ending `_old`.
 - A discussion that Moodle can not send is skipped with a warning, and the next full sync tries it again. If it has new posts, the
   run leaves out all posts of this forum that are as new or newer. The next normal run asks for them, so none is lost.
-- Use the same time zone as before. The name of an event contains its local time, so another time zone, for example in
-  Docker, gives a second copy of each event.
+- The name of an event contains the local time of the computer that saved it. In another time zone, for example in Docker, saved events keep
+  their names and new ones get the time there. If such an event is edited later, its file keeps the name with the old time, and the page
+  shows the time of the computer that you use now. Events that version 2.3.13 or older saved arrive one
+  more time after a change of the time zone, but only once: not again in a third time zone or back in the old one. Later edits go to the
+  copy, and the first file keeps the old text.
 - If you stop the run while it reads, the next full sync starts again from the beginning. Once the downloads have started, a
   normal run fetches the rest.
 - Submissions and lessons are not read again, because Moodle could log a view that your teacher sees. They are still read after a
