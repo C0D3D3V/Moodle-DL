@@ -6,8 +6,9 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent, QWheelEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QSpinBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QSpinBox, QWidget  # noqa: E402
 
+from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
 from moodle_dl.gui.widgets.forms import let_the_page_scroll_over  # noqa: E402
 from moodle_dl.gui.widgets.info import Explanation, InfoButton  # noqa: E402
@@ -186,10 +187,30 @@ def test_the_arrow_keys_still_change_the_value(field_with_value, qtbot):
     assert read() == before
 
 
-def test_no_field_of_any_page_changes_its_value_with_page_up_or_page_down(window_with_courses, qtbot):
+def number_and_choice_fields(window: QWidget) -> list[QSpinBox | QComboBox]:
+    return window.findChildren(QSpinBox) + window.findChildren(QComboBox)
+
+
+def turn_the_wheel(control: QWidget) -> None:
+    middle = QPointF(control.rect().center())
+    no_button, no_modifier = Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier
+    phase = Qt.ScrollPhase.NoScrollPhase
+    wheel = QWheelEvent(
+        middle, control.mapToGlobal(middle), QPoint(), QPoint(0, -120), no_button, no_modifier, phase, False
+    )
+    QApplication.sendEvent(control, wheel)
+
+
+def test_no_field_of_the_program_changes_its_value_while_the_page_scrolls(window_with_courses, qtbot):
+    "With the wheel while the focus is elsewhere, and with Page Up and Page Down"
+    dialog = CourseOptionsDialog(window_with_courses.config, window_with_courses.opts, 101, 'Algebra')
+    qtbot.addWidget(dialog)
     checked = set()
+    fields = number_and_choice_fields(dialog)
     for _name in open_every_page(window_with_courses, qtbot):
-        for control in window_with_courses.findChildren(QSpinBox) + window_with_courses.findChildren(QComboBox):
+        fields += number_and_choice_fields(window_with_courses)
+        while fields:
+            control = fields.pop()
             is_number = isinstance(control, QSpinBox)
             read, write = (
                 (control.value, control.setValue) if is_number else (control.currentIndex, control.setCurrentIndex)
@@ -202,8 +223,15 @@ def test_no_field_of_any_page_changes_its_value_with_page_up_or_page_down(window
                 before = read()
                 QApplication.sendEvent(control, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
                 assert read() == before, control.objectName()
+            write(1)
+            before = read()
+            control.clearFocus()
+            turn_the_wheel(control)
+            assert read() == before, control.objectName()
             write(saved)
             control.blockSignals(False)
+            # With another policy, the wheel gives the field the focus and then changes it.
+            assert control.focusPolicy() == Qt.FocusPolicy.StrongFocus, control.objectName()
             checked.add(control.objectName())
 
-    assert {'mail_server_port', 'language', 'channel'} <= checked
+    assert {'mail_server_port', 'language', 'channel', 'download_open_quiz_attempts'} <= checked
