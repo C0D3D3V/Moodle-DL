@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
+import double_clicks
 from double_clicks import LIMIT_SECONDS, open_window, start, stop
 from sources import ROOT, SYSTEM
 from werkzeug.serving import make_server
@@ -93,6 +94,8 @@ def main(package: Path) -> None:
             environment = environment_without_other_programs(Path(folder))
             try_command_line(programs, environment)
             try_built_in_browser(programs, environment)
+            if SYSTEM == 'macos' and 'GITHUB_ACTIONS' in os.environ:
+                try_many_first_starts(programs, environment, Path(folder))
             try_window(programs, environment)
             try_sync(programs, environment, Path(folder) / 'courses')
             try_update_for_videos(programs, environment, Path(folder))
@@ -192,6 +195,36 @@ def try_built_in_browser(programs: Programs, environment: dict[str, str]) -> Non
         site.web_login.type_of_login = 3
         run([*check_browser, site.base_url], environment)
     check('GET /login/index.php' in site.requests, 'the built-in browser shows the login page of a Moodle over https')
+
+
+def try_many_first_starts(programs: Programs, environment: dict[str, str], folder: Path) -> None:
+    "Only while the reason is searched why the first window of a run on macOS sometimes does not answer."
+    app = Path(programs.window[0]).parents[2]
+    real_library = Path.home() / 'Library'
+    failures = 0
+    for number in range(1, 26):
+        for left in (
+            real_library / 'Application Support' / 'Moodle-DL',
+            real_library / 'Saved Application State' / 'io.github.c0d3d3v.moodle-dl.savedState',
+        ):
+            shutil.rmtree(left, ignore_errors=True)
+        home, copy = folder / f'home {number}', folder / f'copy {number}' / app.name
+        home.mkdir()
+        subprocess.run(['ditto', app, copy], check=True)
+        command = [str(copy / 'Contents' / 'MacOS' / Path(programs.window[0]).name)]
+        started = time.monotonic()
+        try:
+            with open_window(command, environment | {'HOME': str(home)}) as window:
+                print(f'first start {number}: {time.monotonic() - started:.1f} s', flush=True)
+                if number == 1:
+                    print(double_clicks._native_stacks(window.pid), flush=True)
+        except SystemExit as error:
+            failures += 1
+            print(f'first start {number} failed: {error}', flush=True)
+        shutil.rmtree(copy.parent)
+        if failures == 3:
+            break
+    check(failures == 0, f'no first start fails, but {failures} did')
 
 
 def try_window(programs: Programs, environment: dict[str, str]) -> None:
