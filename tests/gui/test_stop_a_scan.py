@@ -12,12 +12,17 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.workers import FetchWorker  # noqa: E402
 from tests.fake_moodle import moodle_error  # noqa: E402
-from tests.gui.helpers import WAIT_MS, let_qt_finish, shot, wait_until_a_press_counts  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
 STOPPED = 'You stopped the scan'
 STILL_ENDING = 'The last run is still ending...'
+
+
+@pytest.fixture(autouse=True)
+def presses_count_only_when_the_test_says_so(set_double_click_interval):
+    set_double_click_interval(10 * WAIT_MS)
 
 
 @pytest.fixture
@@ -70,9 +75,13 @@ def buttons_in_sight(page) -> list[str]:
     return [button.text() for button in (*page._run_buttons, page.full_scan_btn) if button.isVisible()]
 
 
-def stop(page, qtbot) -> None:
-    wait_until_a_press_counts(page, qtbot)
-    page.stop_scan_btn.click()
+@pytest.fixture
+def stop(page, let_every_press_count):
+    def press() -> None:
+        let_every_press_count(page)
+        page.stop_scan_btn.click()
+
+    return press
 
 
 def go_away_and_come_back(page) -> None:
@@ -80,14 +89,14 @@ def go_away_and_come_back(page) -> None:
     page.window().act_download.trigger()
 
 
-def test_the_page_does_not_wait_for_a_moodle_that_does_not_answer(page, qtbot, silent_moodle, workdir, announced):
+def test_the_page_does_not_wait_for_a_moodle_that_does_not_answer(page, qtbot, silent_moodle, workdir, announced, stop):
     config = (workdir / 'config.json').read_bytes()
     page.scan_btn.click()
     qtbot.waitUntil(silent_moodle.is_asked.is_set, timeout=WAIT_MS)
     buttons_during_the_scan = buttons_in_sight(page)
     shot(page.window(), 'download-scanning')
 
-    stop(page, qtbot)
+    stop()
     shown = page.panel.headline.text(), page.stats_label.text(), page.empty_state._title.text()
     buttons_after_it = buttons_in_sight(page)
     shot(page.window(), 'download-scan-stopped')
@@ -138,11 +147,11 @@ def test_a_result_that_arrives_after_the_stop_is_ignored(
     assert page.expired_login_message.isHidden()
 
 
-def test_a_scan_after_the_stop_waits_for_the_end_and_starts_by_itself(page, qtbot, held_worker):
+def test_a_scan_after_the_stop_waits_for_the_end_and_starts_by_itself(page, qtbot, held_worker, let_every_press_count):
     page._workers.start(FetchWorker(page.config, page.opts), {})
     page.scan_btn.click()
     while_waiting = page.panel.headline.text(), buttons_in_sight(page)
-    wait_until_a_press_counts(page, qtbot)
+    let_every_press_count(page)
     page.stop_waiting_btn.click()
     after_stop_waiting = page.panel.headline.text()
 
@@ -156,9 +165,9 @@ def test_a_scan_after_the_stop_waits_for_the_end_and_starts_by_itself(page, qtbo
     assert waits_again == STILL_ENDING
 
 
-def test_only_a_saved_change_starts_a_scan_when_the_user_comes_back(page, qtbot, silent_moodle):
+def test_only_a_saved_change_starts_a_scan_when_the_user_comes_back(page, qtbot, silent_moodle, stop):
     page.scan_btn.click()
-    stop(page, qtbot)
+    stop()
     silent_moodle.may_answer.set()
 
     go_away_and_come_back(page)
@@ -179,7 +188,9 @@ def test_a_double_click_on_scan_again_does_not_stop_the_scan(page, qtbot, silent
     assert page._phase is Phase.SCANNING
 
 
-def test_the_keyboard_reaches_the_button_with_one_tab_and_two_presses_of_space_do_not(page, qtbot, silent_moodle):
+def test_the_keyboard_reaches_the_button_with_one_tab_and_two_presses_of_space_do_not(
+    page, qtbot, silent_moodle, let_every_press_count
+):
     page.scan_btn.setFocus()
 
     qtbot.keyClick(page.scan_btn, Qt.Key.Key_Space)
@@ -187,7 +198,7 @@ def test_the_keyboard_reaches_the_button_with_one_tab_and_two_presses_of_space_d
     phase_after_two_presses, focus = page._phase, QApplication.focusWidget()
     qtbot.keyClick(focus, Qt.Key.Key_Tab)
     focus_after_tab = QApplication.focusWidget()
-    wait_until_a_press_counts(page, qtbot)
+    let_every_press_count(page)
     qtbot.keyClick(focus_after_tab, Qt.Key.Key_Space)
 
     assert (phase_after_two_presses, focus) == (Phase.SCANNING, page.panel)
@@ -196,13 +207,13 @@ def test_the_keyboard_reaches_the_button_with_one_tab_and_two_presses_of_space_d
     assert QApplication.focusWidget() is page.scan_btn
 
 
-def test_after_a_stopped_full_scan_scan_again_is_a_normal_one(page, qtbot, silent_moodle, monkeypatch):
+def test_after_a_stopped_full_scan_scan_again_is_a_normal_one(page, qtbot, silent_moodle, monkeypatch, stop):
     extents = []
     start = FetchWorker.start
     monkeypatch.setattr(FetchWorker, 'start', lambda worker: (extents.append(worker.opts.full_sync), start(worker)))
     page._scan_for_the_user(is_full=True)
 
-    stop(page, qtbot)
+    stop()
     shown = page.panel.headline.text(), page.stats_label.text()
     silent_moodle.may_answer.set()
     page.scan_btn.click()

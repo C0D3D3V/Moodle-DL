@@ -62,6 +62,23 @@ def nothing_outlives_its_test(isolated_qt_settings):
 
 
 @pytest.fixture
+def set_double_click_interval(qapp):
+    "In milliseconds. The buttons that stop a scan ignore the second click of a double click that has started it."
+    interval_before = qapp.doubleClickInterval()
+    yield qapp.setDoubleClickInterval
+    qapp.setDoubleClickInterval(interval_before)
+
+
+@pytest.fixture
+def let_every_press_count(set_double_click_interval, qtbot):
+    def let(page) -> None:
+        set_double_click_interval(0)
+        qtbot.waitUntil(lambda: not page._is_second_click(), timeout=WAIT_MS)
+
+    return let
+
+
+@pytest.fixture
 def window(qtbot, workdir):
     from moodle_dl.gui.main_window import MainWindow
 

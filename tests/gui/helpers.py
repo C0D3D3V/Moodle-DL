@@ -102,11 +102,6 @@ def wait_for_the_end_of_the_download(qtbot, page) -> None:
     qtbot.waitUntil(lambda: not page.scan_btn.isHidden(), timeout=WAIT_MS)
 
 
-def wait_until_a_press_counts(page, qtbot) -> None:
-    "The buttons that stop a scan ignore the second click of a double click that has started it."
-    qtbot.waitUntil(lambda: not page._is_second_click(), timeout=WAIT_MS)
-
-
 def add_course(site):
     url = site.add_file('9/mod_resource/content/1/intro.pdf', PDF)
     site.add_course(

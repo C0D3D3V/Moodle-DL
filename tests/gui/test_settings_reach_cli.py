@@ -25,7 +25,6 @@ from tests.gui.helpers import (
     add_course,
     shot,
     wait_for_the_end_of_the_download,
-    wait_until_a_press_counts,
 )  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -611,7 +610,7 @@ def test_a_download_that_ends_with_an_error_is_in_the_log(ntfy_page, qtbot, monk
     assert 'KeyError' in page.stats_label.text()
 
 
-def test_a_scan_that_the_user_stops_sends_nothing(ntfy_page, qtbot, fake_moodle, messenger):
+def test_a_scan_that_the_user_stops_sends_nothing(ntfy_page, qtbot, fake_moodle, messenger, let_every_press_count):
     page = ntfy_page()
     wait_for_the_end_of_the_worker(qtbot, page)
     may_answer = threading.Event()
@@ -619,7 +618,7 @@ def test_a_scan_that_the_user_stops_sends_nothing(ntfy_page, qtbot, fake_moodle,
     fake_moodle.ws['core_enrol_get_users_courses'] = lambda _form: (may_answer.wait(WAIT_MS / 1000), failure)[1]
 
     qtbot.mouseClick(page.scan_btn, Qt.MouseButton.LeftButton)
-    wait_until_a_press_counts(page, qtbot)
+    let_every_press_count(page)
     page.stop_scan_btn.click()
     may_answer.set()
     wait_for_the_end_of_the_worker(qtbot, page)

@@ -24,7 +24,7 @@ from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker, FetchWorker  # noqa: E402
 from tests.conftest import changed_files, run_cli  # noqa: E402
 from tests.fake_moodle import resource_module  # noqa: E402
-from tests.gui.helpers import WAIT_MS, let_qt_finish, shot, wait_until_a_press_counts  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 from tests.other_program import OtherProgram  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -171,7 +171,9 @@ def test_skipping_all_files_ends_the_wait(page, qtbot, other_run, workdir):
 
 
 @pytest.mark.parametrize('work', ['scan', 'download'])
-def test_nothing_starts_later_after_the_user_stopped_waiting(page, qtbot, other_run, workdir, fake_moodle, work):
+def test_nothing_starts_later_after_the_user_stopped_waiting(
+    page, qtbot, other_run, workdir, fake_moodle, work, let_every_press_count
+):
     process = other_run()
     fake_moodle.requests.clear()
     started_with = page.scan_btn if work == 'scan' else page.start_btn
@@ -179,7 +181,7 @@ def test_nothing_starts_later_after_the_user_stopped_waiting(page, qtbot, other_
     started_with.click()
 
     if work == 'scan':
-        wait_until_a_press_counts(page, qtbot)
+        let_every_press_count(page)
     page.stop_waiting_btn.click()
     shown = page.panel.headline.text(), page.window().focusWidget()
     qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
