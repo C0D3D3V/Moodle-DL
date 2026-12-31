@@ -43,6 +43,7 @@ moodle_dl/
     same_named_events.py      keeps events with the same time and name apart
     event_addresses.py        the address of an event, with its start and id
     html_addresses.py         finds the addresses in the tags of a text
+    unfinished_html.py        ends what a page starts and never ends, before it is converted
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones

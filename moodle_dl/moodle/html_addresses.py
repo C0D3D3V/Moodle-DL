@@ -50,8 +50,9 @@ def _start_tags(text: str) -> Iterator[tuple[int, str]]:
     "@return: Position and source of each start tag, without those in comments and scripts."
     parser = _StartTagParser()
     # Without close(), because an unfinished tag or comment at the end has no address.
-    # A browser ends this at the next ">", the parser hides everything after it. Both texts have the same length.
-    parser.feed(text.replace('<![CDATA[', '<!DOCTYPE'))
+    # A browser ends this at the next ">", the parser hides everything after it or raises an error. Both texts have the
+    # same length.
+    parser.feed(text.replace('<![', '<!x'))
     line_starts = [0, *(match.end() for match in re.finditer('\n', text))]
     for line, column, tag in parser.tags:
         yield line_starts[line - 1] + column, tag

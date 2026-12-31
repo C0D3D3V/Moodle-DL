@@ -52,6 +52,7 @@ from moodle_dl.moodle.error_answers import (
 from moodle_dl.moodle.login_guard import TokenGuard, find_address_for_secrets
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError, find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
+from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
 from moodle_dl.types import (
     Course,
@@ -82,7 +83,7 @@ def convert_description_to_markdown(text: str) -> str:
     # Otherwise lines are also broken after a hyphen inside an address. <address> is always broken.
     h2t_handler.wrap_links = False
     h2t_handler.use_automatic_links = False
-    return h2t_handler.handle(text).strip()
+    return h2t_handler.handle(end_unfinished_markup(text)).strip()
 
 
 class Task:
