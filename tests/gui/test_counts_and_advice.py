@@ -170,6 +170,7 @@ def test_only_moved_files_are_not_called_a_download(moved_file, window, qtbot):
     assert page.stats_label.text() == (
         'It has another place on Moodle now, so your copy moves too. Nothing is downloaded.'
     )
+    assert page.skip_bar.hint.text() == 'All files in this list will be moved. Tick the ones you want to skip.'
     assert page.start_btn.text() == 'Start download'
 
 

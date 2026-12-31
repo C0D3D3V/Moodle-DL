@@ -6,8 +6,8 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtWidgets import QWidget  # noqa: E402
+from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from moodle_dl.gui import main_window as main_window_module
 from moodle_dl.gui.desktop_window import DesktopWindow  # noqa: E402
@@ -239,6 +239,20 @@ def test_a_click_on_the_navigation_gives_the_focus_back(window, answers, qtbot):
     qtbot.mouseClick(entry, Qt.MouseButton.LeftButton)
 
     assert window.focusWidget() is page.exclude_extensions_input
+
+
+def test_after_the_question_the_keyboard_goes_on_with_the_scan_and_the_download(window, qtbot):
+    "With the real exec(), because the window is not active yet when it returns."
+    change_courses(window, qtbot).opt_books.setFocus()
+    page = window.download_page
+
+    QTimer.singleShot(0, lambda: QApplication.activeModalWidget().findChild(QWidget, SAVE).click())
+    window.act_download.trigger()
+    focus_during_the_scan = window.focusWidget()
+    qtbot.waitUntil(lambda: page.start_btn.isEnabled() and not page._workers.is_running, timeout=WAIT_MS)
+
+    assert focus_during_the_scan is page.panel
+    assert window.focusWidget() is page.start_btn
 
 
 @pytest.fixture

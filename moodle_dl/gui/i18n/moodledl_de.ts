@@ -2389,6 +2389,10 @@
         <translation>Alle Dateien werden heruntergeladen, außer den durchgestrichenen. Kreuze die an, die du überspringen möchtest.</translation>
     </message>
     <message>
+        <source>All files in this list will be moved. Tick the ones you want to skip.</source>
+        <translation>Alle Dateien in dieser Liste werden verschoben. Kreuze die an, die du überspringen möchtest.</translation>
+    </message>
+    <message>
         <source>All files in this list will be downloaded. Tick the ones you want to skip.</source>
         <translation>Alle Dateien in dieser Liste werden heruntergeladen. Kreuze die an, die du überspringen möchtest.</translation>
     </message>

@@ -559,7 +559,7 @@ def test_list_stays_in_place_when_a_file_is_ticked(qtbot, german):
     # At some of these widths, one of the texts needs a line more than the others.
     for width in range(300, 1100, 20):
         for ticked in (0, 1, 40):
-            bar.show_counts(ticked, 0, 40)
+            bar.show_counts(ticked, 0, 0, 40)
             bar.resize(width, 200)
             let_qt_finish()
             heights.setdefault(width, set()).add(bar.minimumSizeHint().height())

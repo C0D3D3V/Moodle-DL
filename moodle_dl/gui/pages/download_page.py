@@ -227,7 +227,8 @@ class DownloadPage(QWidget):
 
     def _show_buttons(self, *buttons: QPushButton) -> None:
         "Only the actions that make sense now. The last one is the next step of the user, and takes over the focus."
-        had_focus = any(widget.hasFocus() for widget in (self.panel, self.full_scan_btn, *self._run_buttons))
+        # Not hasFocus(), which is false until the window is active again after a dialog.
+        had_focus = self.window().focusWidget() in (self.panel, self.full_scan_btn, *self._run_buttons)
         for run_button in self._run_buttons:
             run_button.setVisible(run_button in buttons)
             run_button.setEnabled(run_button in buttons)
@@ -729,7 +730,7 @@ class DownloadPage(QWidget):
 
     def _on_login_expired(self) -> None:
         "Of a scan, or of a download whose result is shown next"
-        had_focus = any(widget.hasFocus() for widget in (self.panel, *self._run_buttons))
+        had_focus = self.window().focusWidget() in (self.panel, *self._run_buttons)
         self.login_message.clear()
         if self._phase == Phase.SCANNING:
             self.unsetCursor()
@@ -1115,8 +1116,10 @@ class DownloadPage(QWidget):
     def _show_ticks(self) -> None:
         had_focus = self.skip_bar.skip_btn.hasFocus() or self.skip_bar.always_skip_btn.hasFocus()
         ticked = len(self._preview_model.selected_rows())
+        ids_of_moves = {id(file) for file in self._plan.files_to_move} if self._plan else set()
+        moved = sum(id(file) in ids_of_moves for _, file in self._preview_model.entries())
         self.skip_bar.show_counts(
-            ticked, len(self._preview_model.always_skipped_rows()), self._preview_model.rowCount()
+            ticked, len(self._preview_model.always_skipped_rows()), moved, self._preview_model.rowCount()
         )
         if had_focus and not ticked:
             (self.table_view if self.table_view.isVisible() else self.scan_btn).setFocus()

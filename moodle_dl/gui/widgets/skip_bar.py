@@ -37,14 +37,14 @@ class SkipBar(TextWithButtons):
             skip_button.setAccessibleDescription(f'{explanation} {all_files}')
             self.add_button(skip_button)
 
-    def show_counts(self, ticked: int, always_skipped: int, total: int) -> None:
-        self.hint.setText(self._hint_text(ticked, always_skipped, total))
+    def show_counts(self, ticked: int, always_skipped: int, moved: int, total: int) -> None:
+        self.hint.setText(self._hint_text(ticked, always_skipped, moved, total))
         # The list must not move below the mouse when a file is ticked.
-        self.hint.keep_room_for([self._hint_text(number, always_skipped, total) for number in (0, 1, total)])
+        self.hint.keep_room_for([self._hint_text(number, always_skipped, moved, total) for number in (0, 1, total)])
         for skip_button in (self.skip_btn, self.always_skip_btn):
             skip_button.setEnabled(ticked > 0)
 
-    def _hint_text(self, ticked: int, always_skipped: int, total: int) -> str:
+    def _hint_text(self, ticked: int, always_skipped: int, moved: int, total: int) -> str:
         if ticked == 1:
             return self.tr('1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded.')
         if ticked:
@@ -55,4 +55,6 @@ class SkipBar(TextWithButtons):
             return self.tr('All files in this list are always skipped. The arrow in front of a file stops that.')
         if always_skipped:
             return self.tr('All files will be downloaded, except the crossed out ones. Tick the ones you want to skip.')
+        if moved and moved == total:
+            return self.tr('All files in this list will be moved. Tick the ones you want to skip.')
         return self.tr('All files in this list will be downloaded. Tick the ones you want to skip.')
