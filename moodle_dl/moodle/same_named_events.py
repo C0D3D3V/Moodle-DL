@@ -117,8 +117,8 @@ def _remove_unchanged(listed: list[File], saved: list[File]) -> tuple[list[File]
     older = [event for event in saved if parse_event_address(event) is None]
     listed, older = _remove_pairs(listed, older, lambda event: (event.content_timemodified, event.content_filesize))
     if len(listed) == len(older) + len(with_address):
-        # The size is that of the page that Moodle-DL writes, which depends on the version and the language of the
-        # system. With another number, one can be a new event that was changed at the same time.
+        # Older versions stored a size that depends on the language of the system. With another number, one can be a new
+        # event that was changed at the same time.
         listed, older = _remove_pairs(
             listed, older, lambda event: event.content_timemodified, only_if_equally_many=True
         )

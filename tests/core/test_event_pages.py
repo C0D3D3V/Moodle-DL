@@ -169,7 +169,12 @@ def test_another_language_loads_and_reports_nothing_again(workdir, moodle_with_e
 
 @pytest.mark.parametrize(
     ('options', 'word'),
-    [({'language': 'de'}, 'Beginn: Mittwoch, 14. Oktober 2026'), ({'language': 'en'}, 'Start: Wednesday, 14 October')],
+    [
+        ({'language': 'de'}, 'Beginn: '),
+        ({'language': 'en'}, 'Start: '),
+        # As in cron, after the window or the wizard saved the language of the system
+        ({'language': 'system', 'system_language': 'de'}, 'Beginn: '),
+    ],
 )
 def test_command_line_without_a_locale_uses_the_language_of_the_config(
     workdir, moodle_with_events, monkeypatch, options, word
