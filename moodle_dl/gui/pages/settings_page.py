@@ -430,7 +430,8 @@ class SettingsPage(QWidget):
     def _show_flags_of_this_session(self) -> None:
         flags = ', '.join(format_command_line_flags(self.opts))
         if flags:
-            self.flags_label.show_text(self.tr('Set by a command line flag for this session: {}').format(flags))
+            text = self.tr('Set by a command line flag for this session: {}').format(flags)
+            self.flags_label.show_text(text, is_announced=False)
         else:
             self.flags_label.clear()
 
