@@ -12,6 +12,7 @@ from yt_dlp.downloader import external
 from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.utils import DownloadError
 
+from moodle_dl.config import view_logging_option
 from moodle_dl.core.login import check_password, check_token
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
@@ -549,3 +550,35 @@ def test_only_the_cookies_of_a_moodle_with_encryption_change():
     assert keep_cookies_encrypted(text, parse('https://m.example')) == text.replace(
         'm.example\tFALSE\t/\tFALSE', 'm.example\tFALSE\t/\tTRUE', 1
     )
+
+
+def test_a_page_that_needs_the_cookies_is_asked_for_with_encryption(names, workdir):
+    site, without_encryption = names.add_moodle(names.address(HTTPS)), names.address(HTTP)
+    site.enable_web_login()
+    site.pages['/local/files/doc.html'] = 'The page'
+    link = f'<a href="{names.address("http://moodle.uni.example:{https_port}")}/local/files/doc.html">x</a>'
+    module = {'id': 501, 'name': 'Label', 'modname': 'label', 'description': link}
+    site.add_course(101, 'A', [section(11, 'W', [module])])
+    options = {'download_links_in_descriptions': True, 'download_also_with_cookie': True}
+
+    assert run_sync(open_session(workdir, site, **options), RunControl(), []) == []
+
+    assert any('doc.html' in request for request in site.requests)
+    assert names.received_at(without_encryption) == []
+
+
+def test_an_activity_at_another_server_without_encryption_keeps_its_only_try(names, workdir):
+    other = names.address('http://tools.uni.example:{http_port}')
+    site = names.add_moodle(names.address(HTTPS))
+    site.enable_web_login()
+    names.add_moodle(other)
+    module = {'id': 501, 'name': 'Talk', 'modname': 'lti', 'url': f'{other}/mod/lti/view.php?id=501'}
+    site.add_course(101, 'A', [section(11, 'W', [module])])
+    session = open_session(workdir, site, **{view_logging_option('lti'): True})
+
+    # A page that was opened once would not be tried in the next run.
+    for _run in range(2):
+        failed = run_sync(session, RunControl(), [])
+
+        assert [type(task.status.error) for task in failed] == [UnencryptedFileError]
+    assert names.received_at(other) == []
