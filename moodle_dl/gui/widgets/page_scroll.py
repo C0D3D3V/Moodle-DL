@@ -80,6 +80,9 @@ class PageScroll(QScrollArea):
             return
         for widget in self._followed:
             self._show(widget)
+        # What they show can have grown or moved in this page only.
+        if around := page_scroll_around(self):
+            around._show_followed()
 
     def _show(self, widget: QWidget) -> None:
         "Unlike ensureWidgetVisible(), which shows only the cursor of a text field, and the middle of a high widget."
@@ -87,6 +90,22 @@ class PageScroll(QScrollArea):
         top = widget.mapTo(self.widget(), QPoint(0, 0)).y()
         at_the_lower_edge = top + widget.height() - height
         scroll_bar.setValue(min(top, max(scroll_bar.value(), at_the_lower_edge)))
+
+    def keyPressEvent(self, event) -> None:
+        directions = {Qt.Key.Key_PageDown: 1, Qt.Key.Key_PageUp: -1}
+        if event.key() not in directions or event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+            super().keyPressEvent(event)
+            return
+        # Around this page, another one can hide a part of it.
+        height_in_sight = self.viewport().visibleRegion().boundingRect().height()
+        # A line that is cut off at the edge is whole on the next page.
+        line = self.fontMetrics().lineSpacing()
+        scroll_bar = self.verticalScrollBar()
+        before = scroll_bar.value()
+        self._stop_to_follow()
+        scroll_bar.setValue(before + directions[event.key()] * max(line, height_in_sight - 2 * line))
+        # At its end, the page around this one scrolls.
+        event.setAccepted(scroll_bar.value() != before)
 
     def eventFilter(self, page, event) -> bool:
         if page is self.widget() and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
@@ -105,15 +124,15 @@ def page_scroll_around(widget: QWidget) -> PageScroll | None:
     return ancestor
 
 
-def bring_into_sight(message: QWidget, field_to_correct: QWidget | None = None) -> None:
+def bring_into_sight(message: QWidget, focused: QWidget | None = None) -> None:
     """
     Also if a page that scrolls stands inside of another one.
-    @param field_to_correct: Has the focus, and wins if there is no room for both
+    @param focused: The control with the focus. It wins if there is no room for both
     """
     scroll = page_scroll_around(message)
     while scroll is not None:
-        if field_to_correct is None:
+        if focused is None:
             scroll.follow_message(message)
         else:
-            scroll.follow(field_to_correct, until=message)
+            scroll.follow(focused, until=message)
         scroll = page_scroll_around(scroll)
