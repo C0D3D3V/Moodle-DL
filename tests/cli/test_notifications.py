@@ -103,7 +103,7 @@ def test_a_refused_course_of_the_user_is_told_once(run_with_channels, messenger,
 
     assert [run.returncode for run in runs] == [0, 0, 0]
     assert [run.stderr.count('The course "Algebra" (ID 203) is left out') for run in runs] == [1, 0, 0]
-    assert [run.stderr.count('Courses that are still left out: 203.') for run in runs] == [0, 1, 1]
+    assert [run.stderr.count('Courses that are still left out: 203 (no content).') for run in runs] == [0, 1, 1]
     assert 'Traceback' not in ''.join(run.stderr for run in runs)
     assert (workdir / 'Analysis I' / 'Notes' / 'notes.pdf').exists()
     [changes, left_out] = [body['text'] for _path, body in messenger.received]
