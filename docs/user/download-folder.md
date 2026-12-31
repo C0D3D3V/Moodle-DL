@@ -41,5 +41,9 @@ contains a text like `{"error":"Cannot read file ..."}`. The next run finds thes
 message is kept as an old version, usually with the ending `_old`. If you already replaced the message with the file
 yourself, your file stays. If Moodle does not have the file of an old forum post any more, it is asked for again once a week.
 
+In a question and answer forum, Moodle shows you the answers of others only some time after your own answer, usually 30 minutes. The
+next run after that downloads them. Older versions could save a text like "This post is currently hidden" instead. When the
+answer arrives, this text is kept as its old version, usually with the ending `_old`.
+
 A file that fails for a lasting reason, for example because its content is gone from the server, is reported in every run,
 also a dead link or a broken attachment in an old forum post.

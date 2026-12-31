@@ -168,10 +168,23 @@ To finally download all entries of a discussion, the function `mod_forum_get_for
 
 I think sorting by created ASC should return the best result.
 
-A post that was deleted, or that the student can not see (for example in a question and answer forum before the own
-post), stays in the list if it has answers. Its `timecreated` is then `null`, `message` is a placeholder text,
-`attachments` is empty, and `author.fullname` and the addresses can be `null` (`exporters/post.php`, deleted reply seen on
-4.5.17). The function before 3.7 sends deleted posts with their time and `deleted: true`.
+A post that was deleted stays in the list if it has answers. Its `timecreated` is then `null`, `isdeleted` is `true`, `message` is
+a placeholder text, `attachments` is empty, and `author.fullname` and the addresses can be `null` (`exporters/post.php`, deleted
+reply seen on 4.5.17). The function before 3.7 sends deleted posts with their time and `deleted: true`.
+
+In a question and answer forum (`type` is `qanda` in the list of forums) a student sees the answers of others only after an own answer in the
+same discussion, and only when that is older than `maxeditingtime` (30 minutes by default). Since 5.2 a forum can show them at once
+(`showimmediately`). The rule is `forum_user_can_see_post()` in `mod/forum/lib.php`. What Moodle sends for a hidden answer:
+
+| Moodle | in the list of posts |
+|---|---|
+| before 3.7 | nothing, only a warning with its id |
+| 3.7 to 3.11 | a placeholder like that of a deleted post, but `isdeleted` is `false` |
+| 4.0 and later | nothing (`builders/exported_posts.php`; seen on 4.5.17 and 5.3.2) |
+
+`numreplies` in the list of discussions counts hidden and deleted replies in all versions, but no private replies to somebody else. So it
+tells that answers are hidden. When they become visible, `timemodified` does not change. So a normal sync
+reads a discussion again only if it noted hidden answers there. What an older archive lacks, only a full sync finds.
 
 Times since 3.7: `timecreated` of a post is the start time of its discussion (`timestart` in the list) if that is later
 (`get_start_time()` in `exporters/post.php`, 4.5). Who has `mod/forum:viewhiddentimedposts`, for example a teacher, sees the discussion
