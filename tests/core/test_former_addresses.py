@@ -239,7 +239,9 @@ def test_damaged_activities_in_a_note_are_ignored():
     damaged = {
         'addresses': [OLD_SITE],
         'last_module_id': 9,
-        'not_listed': [None, [700], [600, 101, None, 5, None], [600, 101, 'label', 'Hint', 5]],
+        'not_listed': [None, [700], [600, 101, None, 5, None], [600, 101, 'label', 'Hint', 5]]
+        + [[600, 101, 'label', 'Hint', context_id] for context_id in ([], {}, 0, False)]
+        + [[600, 101, 'label', [], None], [[], 101, 'label', 'Hint', None], [600, {}, 'label', 'Hint', None]],
     }
 
     addresses = find_former_addresses(

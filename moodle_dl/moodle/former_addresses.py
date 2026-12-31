@@ -498,8 +498,9 @@ def _read_activities(noted: dict) -> Iterator[_Activity]:
         if not isinstance(values, list) or len(values) != len(_Activity._fields):
             continue
         activity = _Activity(*values)
-        ids, texts = activity[:2], (activity.modname, activity.name, activity.context_id or '')
-        if all(isinstance(id_, int) for id_ in ids) and all(isinstance(text, str) for text in texts):
+        has_ids = isinstance(activity.module_id, int) and isinstance(activity.course_id, int)
+        has_texts = isinstance(activity.modname, str) and isinstance(activity.name, str)
+        if has_ids and has_texts and isinstance(activity.context_id, str | None):
             yield activity
 
 
