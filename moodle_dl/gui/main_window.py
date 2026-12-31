@@ -172,6 +172,7 @@ class MainWindow(QMainWindow):
         self.login_page.login_failed.connect(lambda error: logging.error('Login failed: %s', error))
         for page in (self.download_page, self.config_page):
             page.expired_login_message.new_login_wanted.connect(self._on_new_login_wanted)
+        self.download_page.course_choice_wanted.connect(self._on_course_choice_wanted)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
         self.config_page.config_saved.connect(self._show_hint_about_updates)
@@ -391,6 +392,10 @@ class MainWindow(QMainWindow):
             self.settings_page.on_show()
         elif page_index == self.PAGE_NOTIFICATIONS:
             self.notifications_page.on_show()
+
+    def _on_course_choice_wanted(self) -> None:
+        self._navigate(self.PAGE_CONFIG)
+        self.config_page.show_course_choice()
 
     def _on_logout(self) -> None:
         """Log out: clear tokens, disable navigation, return to login page."""

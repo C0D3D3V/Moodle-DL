@@ -81,6 +81,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | A scan that fails | `tests/gui/test_failed_scan.py` | the advice and the main button for each kind of error |
 | Counts and advice | `tests/gui/test_counts_and_advice.py` | moved files count like in the download, the list has the order of the page Courses, the advice after failed files fits their reasons |
 | Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |
+| No course is ticked | `tests/gui/test_no_chosen_course.py` | a choice without a course can be saved, both pages say what it means, courses that Moodle does not list are counted, and the files stay |
 | Chosen courses | `tests/core/test_chosen_courses.py` | a save keeps the choice for courses that Moodle does not list at the moment |
 | Settings of a course on the command line | `tests/cli/test_config_wizard.py` | Enter keeps every saved setting, an error of Moodle costs only the question it belongs to |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |

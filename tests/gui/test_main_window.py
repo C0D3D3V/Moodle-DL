@@ -297,15 +297,25 @@ def test_an_unreadable_choice_of_courses_is_replaced_only_by_a_new_choice(
     page = main_window.config_page
     qtbot.waitUntil(lambda: 304 in page._course_checkboxes, timeout=WAIT_MS)
 
+    ticks = [checkbox.isChecked() for checkbox in page._course_checkboxes.values()]
+    explanation = page.no_course_message.text()
+    page.tabs.setCurrentWidget(page.options_tab)
     page.opt_forums.setChecked(True)
     page.save_btn.click()
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['download_forums'] is True
     assert (saved['course_filter_mode'], saved[key]) == (mode, saved_value)
+    assert ticks == [False, False]
+    assert explanation.startswith(f'{key if saved_value == 303 else "course_filter_mode"} in config.json must be')
+    assert page.no_course_message.isVisible()
+    assert page.save_bar.message.text() == 'No course is ticked'
 
-    page._course_checkboxes[303].setChecked(False)
+    page._course_checkboxes[304].setChecked(True)
     page.save_btn.click()
+
+    assert page.save_bar.message.text() == 'Your choice is saved.'
+    assert page.no_course_message.isHidden()
 
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved[new_key] == new_ids

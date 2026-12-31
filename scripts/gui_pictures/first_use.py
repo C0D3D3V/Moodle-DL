@@ -337,13 +337,8 @@ class _FirstUse:
     def choose_courses(self) -> None:
         page = self.window.config_page
         self.camera.wait_until(lambda: self._find('course_2305') is not None, 'the courses')
-        if self.camera.wants('no-course-is-ticked'):
-            # Only then a course has to be ticked.
-            page.radio_whitelist.setChecked(True)
-            page.deselect_all_btn.click()
-            self.camera.take_dialog(page.save_btn.click, 'no-course-is-ticked')
-            page.select_all_btn.click()
-            page.radio_blacklist.setChecked(True)
+        if self.camera.wants('courses-none-ticked'):
+            self._look_at_a_choice_without_a_course()
         for course_id in (2291, 2305):
             self._find(f'course_{course_id}').setChecked(False)
         self.camera.take(self.window, 'courses')
@@ -360,6 +355,20 @@ class _FirstUse:
             dialog.findChild(QCheckBox, 'section_218404').setChecked(False)
 
         self.camera.take_dialog(self._find('course_options_2184').click, 'course-options', leave_out_a_section)
+
+    def _look_at_a_choice_without_a_course(self) -> None:
+        page, config = self.window.config_page, self.window.config
+        page.radio_whitelist.setChecked(True)
+        page.deselect_all_btn.click()
+        page.save_btn.click()
+        self.camera.take(self.window, 'courses-none-ticked')
+        for name, course_ids in (('courses-none-listed', [2999]), ('courses-unreadable', 2184)):
+            config.set_property('download_course_ids', course_ids)
+            page.on_show()
+            self.camera.take(self.window, name)
+        config.remove_property('course_filter_mode')
+        config.remove_property('download_course_ids')
+        page.on_show()
 
     def _find(self, object_name: str) -> QWidget | None:
         return self.window.findChild(QWidget, object_name)
@@ -541,8 +550,16 @@ class _FirstUse:
         self._wait_for_found_files(2)
         config = self.window.config
         config.set_property('course_filter_mode', 'whitelist')
-        self._scan_again(0)
-        self.camera.take(self.window, 'no-chosen-course')
+        for course_ids, name in (([], 'no-chosen-course'), ([2999], 'chosen-course-not-listed')):
+            config.set_property('download_course_ids', course_ids)
+            self._scan_again(0)
+            self.camera.take(self.window, name)
+        config.set_property('download_course_ids', 2184)
+        self._wait_until_no_scan_runs()
+        self.page.scan_btn.click()
+        self._wait_for_the_end_of_the_run()
+        self.camera.take(self.window, 'scan-with-unreadable-choice')
+        config.remove_property('download_course_ids')
         config.set_property('course_filter_mode', 'blacklist')
         with self.site.waiting():
             self._wait_until_no_scan_runs()

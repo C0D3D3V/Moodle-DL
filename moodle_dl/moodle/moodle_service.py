@@ -3,7 +3,7 @@ import logging
 import re
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from urllib.parse import unquote, urlparse, urlsplit
 
 from moodle_dl.answer_store import AnswerStore
@@ -63,10 +63,24 @@ async def _let_a_stop_take_effect() -> None:
     await asyncio.sleep(0)
 
 
+@dataclass(frozen=True)
+class ScannedCourses:
+    # Those of the user, also the ones that he left out. Without public courses.
+    listed_ids: tuple[int, ...] = ()
+    # With public courses
+    scanned_ids: tuple[int, ...] = ()
+
+    @property
+    def are_all_left_out(self) -> bool:
+        return bool(self.listed_ids) and not self.scanned_ids
+
+
 class MoodleService:
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts):
         self.config = config
         self.opts = opts
+        # Of the last fetch_state()
+        self.scanned_courses = ScannedCourses()
 
     def obtain_login_token(self, username: str, password: str, moodle_url: MoodleURL) -> tuple[str, str | None]:
         "@return: The token, and the private token if the site gives one"
@@ -97,7 +111,11 @@ class MoodleService:
             ):
                 courses.append(course)
 
-        return courses + self._fetch_public_courses(core_handler, download_public_course_ids, naming)
+        courses += self._fetch_public_courses(core_handler, download_public_course_ids, naming)
+        self.scanned_courses = ScannedCourses(
+            tuple(course.id for course in courses_list), tuple(course.id for course in courses)
+        )
+        return courses
 
     def _fetch_public_courses(
         self, core_handler: CoreHandler, course_ids: list[int], naming: FileNaming

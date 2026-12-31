@@ -91,6 +91,7 @@ After the login you see the page **Courses** with all your courses.
 - Many courses? Type a part of the name into **Find a course**. **Tick all** and **Tick none** then change only the courses you see.
 - **When a new course appears in Moodle** you choose **Leave it out until I tick it**, or **Download it too**. At the first time, the second answer is chosen.
 - A course that Moodle does not list for a while, for example because a teacher has hidden it, keeps your choice until it comes back, as long as you do not change the answer about new courses.
+- You can also save a choice without any course, for example between two semesters. Then nothing is downloaded, and files that you already have stay. The page says so as long as no course is ticked.
 - Press **Save** at the bottom right. Moodle-DL uses your choice only after you saved it. If you forget it, Moodle-DL asks when you leave the page.
 
 ### Options of a course
@@ -172,7 +173,7 @@ At the end the list stays, so you can see what happened to each file. The next s
 | **Not finished** | The whole download stopped with an error before this file was done. |
 
 From now on this is all you do: start Moodle-DL, look at the list, press **Start download**. Each start of the program begins with a scan. **Scan again** starts
-one at any time. If there is nothing new, you read **No new files**.
+one at any time. If there is nothing new, you read **No new files**. If you read **No course is ticked**, press **Choose courses**.
 
 ### Failed files
 

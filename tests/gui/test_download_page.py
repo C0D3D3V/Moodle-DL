@@ -519,23 +519,14 @@ def test_changes_in_a_dialog_lead_to_a_new_scan_after_a_download(page, qtbot, mo
         wait_for(qtbot, page, 'No new files')
 
 
-@pytest.mark.parametrize(
-    ('config_options', 'headline'),
-    [
-        ({'course_filter_mode': 'whitelist', 'download_course_ids': []}, 'No course is ticked'),
-        ({'max_file_size': 1}, 'No new files'),
-    ],
-    ids=['no course', 'size limit'],
-)
-def test_empty_scan_does_not_promise_that_everything_is_there(window_with_courses, qtbot, config_options, headline):
+def test_empty_scan_does_not_promise_that_everything_is_there(window_with_courses, qtbot):
     page = window_with_courses.download_page
-    for key, value in config_options.items():
-        page.config.set_property(key, value)
+    page.config.set_property('max_file_size', 1)
 
     page.scan_btn.click()
-    wait_for(qtbot, page, headline)
+    wait_for(qtbot, page, 'No new files')
 
-    shot(window_with_courses, f'download-{headline.lower().replace(" ", "-")}')
+    shot(window_with_courses, 'download-no-new-files')
     texts = f'{page.stats_label.text()} {page.empty_state._text.text()}'
     assert 'Courses' in texts
     assert 'every file of your courses' not in texts

@@ -7,6 +7,8 @@ import pytest
 
 pytest.importorskip('PySide6')
 
+from PySide6.QtCore import Qt  # noqa: E402
+
 from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError  # noqa: E402
 from moodle_dl.downloader.task import Task  # noqa: E402
 from moodle_dl.failures import DownloadFailureKind  # noqa: E402
@@ -172,6 +174,29 @@ def test_only_moved_files_are_not_called_a_download(moved_file, window, qtbot):
     )
     assert page.skip_bar.hint.text() == 'All files in this list will be moved. Tick the ones you want to skip.'
     assert page.start_btn.text() == 'Start download'
+
+
+def test_the_sentence_above_moved_files_never_speaks_of_a_download(moved_file, fake_moodle, workdir, window, qtbot):
+    fake_moodle.course_contents[303][0]['modules'].append(slides(fake_moodle, 11, 'second.pdf', 100))
+    sync(*load_configured(workdir, fake_moodle))
+    first, second = fake_moodle.course_contents[303]
+    first['modules'], second['modules'] = second['modules'], first['modules']
+    page = open_list(window, qtbot)
+    hint = page.skip_bar.hint
+
+    page._preview_model.tick_all()
+    with_two = hint.text()
+    page._always_skip_entries({0})
+    with_one = hint.text()
+    model = page._preview_model
+    model.setData(model.index(1, model.COL_SELECT), Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
+    with_a_crossed_out_one = hint.text()
+
+    assert with_two == ('2 files are ticked. Choose: skip them only this time, or always. Otherwise they are moved.')
+    assert with_a_crossed_out_one == (
+        'All files will be moved, except the crossed out ones. Tick the ones you want to skip.'
+    )
+    assert with_one == '1 file is ticked. Choose: skip it only this time, or always. Otherwise it is moved.'
 
 
 def test_the_courses_stand_in_the_order_of_the_page_courses(fake_moodle, workdir, window, qtbot):

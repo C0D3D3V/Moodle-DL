@@ -4,8 +4,12 @@ import os
 
 from PySide6.QtCore import QCoreApplication
 
-from moodle_dl.config import ConfigHelper
+from moodle_dl.config import ConfigHelper, UnreadableChoiceError
 from moodle_dl.failures import RunFailureKind, classify_failed_run, find_folder_of_problem
+
+
+def advise_to_choose_courses() -> str:
+    return QCoreApplication.translate('ChosenCourses', 'Tick the courses that you want to download.')
 
 
 def explain_failed_scan(error: BaseException, config: ConfigHelper) -> str:
@@ -15,6 +19,8 @@ def explain_failed_scan(error: BaseException, config: ConfigHelper) -> str:
             'FailedScan',
             'Moodle-DL can not read your settings. Scan again. If it keeps happening, log out and log in again.',
         )
+    if isinstance(error, UnreadableChoiceError):
+        return advise_to_choose_courses()
     kinds = RunFailureKind
     unexpected = QCoreApplication.translate(
         'FailedScan',

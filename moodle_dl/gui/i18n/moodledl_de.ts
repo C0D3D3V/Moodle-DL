@@ -257,6 +257,13 @@
     </message>
 </context>
 <context>
+    <name>ChosenCourses</name>
+    <message>
+        <source>Tick the courses that you want to download.</source>
+        <translation>Kreuze die Kurse an, die du herunterladen möchtest.</translation>
+    </message>
+</context>
+<context>
     <name>ConfigPage</name>
     <message>
         <source>Courses</source>
@@ -431,6 +438,10 @@
         <translation>Kurse erscheinen hier, sobald du in sie eingeschrieben bist.</translation>
     </message>
     <message>
+        <source>No course is ticked, so none of these courses is downloaded. Files that you already have stay.</source>
+        <translation>Kein Kurs ist angekreuzt, deshalb wird keiner dieser Kurse heruntergeladen. Dateien, die du schon hast, bleiben.</translation>
+    </message>
+    <message>
         <source>Your courses could not be loaded</source>
         <translation>Deine Kurse konnten nicht geladen werden</translation>
     </message>
@@ -497,10 +508,6 @@
     <message>
         <source>Your choice is saved.</source>
         <translation>Deine Auswahl ist gespeichert.</translation>
-    </message>
-    <message>
-        <source>Tick at least one course, then save again.</source>
-        <translation>Kreuze mindestens einen Kurs an und speichere dann erneut.</translation>
     </message>
     <message>
         <source>Moodle offers these videos only through the page of the activity. Opening it is logged as if you had looked at the activity yourself.</source>
@@ -572,6 +579,17 @@
     <message>
         <source>Section {}</source>
         <translation>Abschnitt {}</translation>
+    </message>
+</context>
+<context>
+    <name>CoursesNotListed</name>
+    <message>
+        <source>Moodle does not list 1 ticked course at the moment. It is downloaded as soon as it is back.</source>
+        <translation>Moodle listet 1 angekreuzten Kurs gerade nicht auf. Er wird heruntergeladen, sobald er wieder da ist.</translation>
+    </message>
+    <message>
+        <source>Moodle does not list {} ticked courses at the moment. They are downloaded as soon as they are back.</source>
+        <translation>Moodle listet {} angekreuzte Kurse gerade nicht auf. Sie werden heruntergeladen, sobald sie wieder da sind.</translation>
     </message>
 </context>
 <context>
@@ -735,6 +753,10 @@
         <translation>Moodle öffnen</translation>
     </message>
     <message>
+        <source>Choose courses</source>
+        <translation>Kurse auswählen</translation>
+    </message>
+    <message>
         <source>Stop waiting</source>
         <translation>Nicht mehr warten</translation>
     </message>
@@ -893,10 +915,6 @@
     <message>
         <source>{} files could not be downloaded</source>
         <translation>{} Dateien konnten nicht heruntergeladen werden</translation>
-    </message>
-    <message>
-        <source>Go to Courses and tick the courses that you want to download.</source>
-        <translation>Gehe zu Kurse und kreuze die Kurse an, die du herunterladen möchtest.</translation>
     </message>
     <message>
         <source>{} in 1 course.</source>
@@ -2373,6 +2391,14 @@
         <translation>Die Datei wird nie heruntergeladen, bis du das mit dem Pfeil davor oder mit der Leertaste beendest.</translation>
     </message>
     <message>
+        <source>1 file is ticked. Choose: skip it only this time, or always. Otherwise it is moved.</source>
+        <translation>1 Datei ist angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst wird sie verschoben.</translation>
+    </message>
+    <message>
+        <source>{} files are ticked. Choose: skip them only this time, or always. Otherwise they are moved.</source>
+        <translation>{} Dateien sind angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst werden sie verschoben.</translation>
+    </message>
+    <message>
         <source>1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded.</source>
         <translation>1 Datei ist angekreuzt. Wähle: nur diesmal überspringen oder immer. Sonst wird sie heruntergeladen.</translation>
     </message>
@@ -2383,6 +2409,10 @@
     <message>
         <source>All files in this list are always skipped. The arrow in front of a file stops that.</source>
         <translation>Alle Dateien in dieser Liste werden immer übersprungen. Der Pfeil vor einer Datei beendet das.</translation>
+    </message>
+    <message>
+        <source>All files will be moved, except the crossed out ones. Tick the ones you want to skip.</source>
+        <translation>Alle Dateien werden verschoben, außer den durchgestrichenen. Kreuze die an, die du überspringen möchtest.</translation>
     </message>
     <message>
         <source>All files will be downloaded, except the crossed out ones. Tick the ones you want to skip.</source>

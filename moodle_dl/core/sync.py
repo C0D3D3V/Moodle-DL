@@ -20,7 +20,7 @@ from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
-from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.moodle_service import MoodleService, ScannedCourses
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.moodle.saved_placeholders import replace_saved_placeholders
 from moodle_dl.notifications.notification_service import NotificationService
@@ -41,6 +41,7 @@ class SyncPlan:
     known_state: str
     # Those of the courses that are not downloaded, see find_files_to_move()
     files_to_move: tuple[File, ...] = ()
+    scanned_courses: ScannedCourses = ScannedCourses()
 
 
 class OutdatedPlanError(Exception):
@@ -53,7 +54,7 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     @param keep_always_skipped: Also list the files in always_skip_files, for a preview that can restore them
     @raise RunStoppedError: The user has stopped it
     @raise ExpiredLoginError: The Moodle does not know the saved login any more
-    @raise ValueError: The choice of courses in config.json can not be read. Moodle was not asked for anything.
+    @raise UnreadableChoiceError: Moodle was not asked for anything.
     """
     with control.scan():
         session.config.check_choice_of_courses()
@@ -63,7 +64,7 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
         async with moodle.recognising_expired_login_in_a_scan():
             connection = await wait_for_blocking_call(session.connect)
             courses = await moodle.fetch_state(database, keep_always_skipped, connection)
-    return SyncPlan(courses, database, database.get_state_of_current_files())
+    return SyncPlan(courses, database, database.get_state_of_current_files(), scanned_courses=moodle.scanned_courses)
 
 
 def find_files_to_move(session: Session, plan: SyncPlan) -> tuple[File, ...]:

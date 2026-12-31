@@ -3,12 +3,12 @@ import sqlite3
 from dataclasses import replace
 from enum import Enum, auto
 
-from PySide6.QtCore import QElapsedTimer, Qt, QTimer
+from PySide6.QtCore import QElapsedTimer, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from moodle_dl.bundled_tools import is_ffmpeg_missing
-from moodle_dl.config import ConfigHelper
+from moodle_dl.config import ConfigHelper, UnreadableChoiceError
 from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
@@ -27,9 +27,10 @@ from moodle_dl.gui.dialogs.moved_folder import MoveAnswer, ask_about_move
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.open_link import open_link
+from moodle_dl.gui.pages.courses_not_listed_text import describe_courses_not_listed
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
 from moodle_dl.gui.pages.failed_files_texts import advise_after_failures, is_scan_worth_it_after
-from moodle_dl.gui.pages.scan_failure_texts import explain_failed_scan
+from moodle_dl.gui.pages.scan_failure_texts import advise_to_choose_courses, explain_failed_scan
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.empty_state import EmptyState
@@ -74,6 +75,8 @@ START_KEY = 'Ctrl+D'
 
 
 class DownloadPage(QWidget):
+    course_choice_wanted = Signal()
+
     def __init__(self, config: ConfigHelper, opts, updates: Updates) -> None:
         super().__init__()
         self.config = config
@@ -150,6 +153,8 @@ class DownloadPage(QWidget):
         self.start_btn.clicked.connect(self._on_start_download)
         self.open_moodle_btn = button('open_moodle', self.tr('Open Moodle'), 'globe', 'primary')
         self.open_moodle_btn.clicked.connect(self._on_open_moodle)
+        self.choose_courses_btn = button('choose_courses', self.tr('Choose courses'), 'graduation-cap', 'primary')
+        self.choose_courses_btn.clicked.connect(self.course_choice_wanted)
         self.stop_waiting_btn = button('stop_waiting', self.tr('Stop waiting'), 'x')
         self.stop_waiting_btn.clicked.connect(self._on_stop_waiting)
         self.go_on_btn = go_on_anyway_button()
@@ -162,6 +167,7 @@ class DownloadPage(QWidget):
             self.scan_btn,
             self.start_btn,
             self.open_moodle_btn,
+            self.choose_courses_btn,
         )
         for run_button in self._run_buttons:
             self.panel.add_button(run_button)
@@ -370,9 +376,13 @@ class DownloadPage(QWidget):
         )
         self._show_list(False)
         self.progress_bar.hide()
-        is_browser_needed = classify_failed_run(error) is RunFailureKind.BROWSER
-        self._offer_scan(is_first=False, is_next_step=not is_browser_needed)
-        self._show_buttons(self.scan_btn, *([self.open_moodle_btn] if is_browser_needed else []))
+        next_steps = []
+        if classify_failed_run(error) is RunFailureKind.BROWSER:
+            next_steps = [self.open_moodle_btn]
+        elif isinstance(error, UnreadableChoiceError):
+            next_steps = [self.choose_courses_btn]
+        self._offer_scan(is_first=False, is_next_step=not next_steps)
+        self._show_buttons(self.scan_btn, *next_steps)
         self._report_state(details)
 
     def _show_scan_without_login(self) -> None:
@@ -409,9 +419,11 @@ class DownloadPage(QWidget):
         self.progress_bar.hide()
         remaining = [file for course in self._preview_model.get_remaining_courses() for file in course.files]
         skipped = self._preview_model.rowCount() - len(remaining)
-        if not self._preview_model.rowCount() and not self._has_skipped_files and self.config.has_no_chosen_course():
+        has_found_nothing = not self._preview_model.rowCount() and not self._has_skipped_files
+        is_no_course_chosen = has_found_nothing and self._plan.scanned_courses.are_all_left_out
+        if is_no_course_chosen:
             self._show_that_no_course_is_chosen()
-        elif not self._preview_model.rowCount() and not self._has_skipped_files:
+        elif has_found_nothing:
             self.panel.show_state(
                 'circle-check',
                 'success',
@@ -477,17 +489,20 @@ class DownloadPage(QWidget):
             self.panel.show_details(f'{self.panel.details.text()} {sentence}')
         self._show_list(self._preview_model.rowCount() > 0)
         self._offer_scan(is_first=False, is_next_step=False)
-        self._show_buttons(*([self.scan_btn, self.start_btn] if remaining else [self.scan_btn]))
+        next_steps = [self.start_btn] if remaining else [self.choose_courses_btn] if is_no_course_chosen else []
+        self._show_buttons(self.scan_btn, *next_steps)
         self._show_ticks()
         if not remaining:
             self._is_full_scan = False
 
     def _show_that_no_course_is_chosen(self) -> None:
+        listed_ids = list(self._plan.scanned_courses.listed_ids)
+        not_listed = len(self.config.get_course_ids_not_offered(listed_ids, 'whitelist'))
         self.panel.show_state(
             'circle-alert',
             'warning',
             self.tr('No course is ticked'),
-            self.tr('Go to Courses and tick the courses that you want to download.'),
+            f'{advise_to_choose_courses()} {describe_courses_not_listed(not_listed)}'.strip(),
         )
         self.empty_state.show_reason(
             'graduation-cap',

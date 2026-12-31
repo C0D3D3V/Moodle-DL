@@ -45,6 +45,13 @@ class SkipBar(TextWithButtons):
             skip_button.setEnabled(ticked > 0)
 
     def _hint_text(self, ticked: int, always_skipped: int, moved: int, total: int) -> str:
+        are_only_moved = bool(moved) and moved == total
+        if ticked == 1 and are_only_moved:
+            return self.tr('1 file is ticked. Choose: skip it only this time, or always. Otherwise it is moved.')
+        if ticked and are_only_moved:
+            return self.tr(
+                '{} files are ticked. Choose: skip them only this time, or always. Otherwise they are moved.'
+            ).format(ticked)
         if ticked == 1:
             return self.tr('1 file is ticked. Choose: skip it only this time, or always. Otherwise it is downloaded.')
         if ticked:
@@ -53,8 +60,10 @@ class SkipBar(TextWithButtons):
             ).format(ticked)
         if always_skipped and always_skipped == total:
             return self.tr('All files in this list are always skipped. The arrow in front of a file stops that.')
+        if always_skipped and are_only_moved:
+            return self.tr('All files will be moved, except the crossed out ones. Tick the ones you want to skip.')
         if always_skipped:
             return self.tr('All files will be downloaded, except the crossed out ones. Tick the ones you want to skip.')
-        if moved and moved == total:
+        if are_only_moved:
             return self.tr('All files in this list will be moved. Tick the ones you want to skip.')
         return self.tr('All files in this list will be downloaded. Tick the ones you want to skip.')
