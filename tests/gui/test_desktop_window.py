@@ -2,6 +2,7 @@
 
 import errno
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -58,11 +59,11 @@ def options_without_a_folder() -> MoodleDlOpts:
 def start(qtbot, language_of_the_test, root_log_level):
     "Each call is one double click."
 
-    def start_window() -> DesktopWindow:
+    def start_window(**options) -> DesktopWindow:
         memory, place = FolderMemory(), WindowOfAFolder()
         last = memory.last()
         assert place.take(Path(last.path) if last else None) is Window.THIS_ONE
-        window = DesktopWindow(options_without_a_folder(), memory, place)
+        window = DesktopWindow(replace(options_without_a_folder(), **options), memory, place)
         window.closing.connect(place.leave)
         qtbot.addWidget(window)
         window.resize(800, 600)
@@ -353,6 +354,24 @@ def test_switching_shows_nothing_of_the_first_folder(
     assert not window.config.is_present()
     assert not any(str(last_folder) in label.text() for label in window.findChildren(QLabel))
     assert FolderMemory().last().path == str(home / 'Second account')
+
+
+def test_a_flag_for_a_server_without_encryption_counts_only_for_the_first_folder(
+    start, last_folder, home, choose_in_the_system_window
+):
+    window = start(send_token_unencrypted_to=['files.uni.example'])
+    servers_in_the_first = window.opts.send_token_unencrypted_to
+
+    (home / 'second').mkdir()
+    choose_in_the_system_window(home / 'second')
+
+    window.settings_page.switch_folder_btn.click()
+    page_of(window).other_btn.click()
+    page_of(window).continue_btn.click()
+
+    assert window.opts.path == str(home / 'second')
+    assert servers_in_the_first == ['files.uni.example']
+    assert window.opts.send_token_unencrypted_to == []
 
 
 def test_way_back_to_a_used_folder(start, qtbot, fake_moodle, last_folder, home):

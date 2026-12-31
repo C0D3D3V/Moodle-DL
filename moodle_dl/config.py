@@ -490,15 +490,31 @@ class ConfigHelper:
 
     def get_servers_allowed_without_encryption(self) -> list[str]:
         # return the servers that get the token without encryption, none if one of them is unreadable
-        servers = self.get_property_or('send_token_unencrypted_to', [])
-        if isinstance(servers, list) and all(isinstance(server, str) for server in servers):
-            with contextlib.suppress(NoServerError):
-                return list(dict.fromkeys(map(read_unencrypted_server, servers)))
+        servers, is_damaged = self._read_unencrypted_servers()
+        if not is_damaged:
+            return servers
         self._report_once(
             'send_token_unencrypted_to in config.json must be a list of servers, for example ["files.uni.example"].'
             ' It is ignored.'
         )
         return []
+
+    def is_list_of_unencrypted_servers_damaged(self) -> bool:
+        return self._read_unencrypted_servers()[1]
+
+    def _read_unencrypted_servers(self) -> tuple[list[str], bool]:
+        "@return: The readable entries, and whether anything else is there"
+        saved = self.get_property_or('send_token_unencrypted_to', [])
+        if not isinstance(saved, list):
+            return [], True
+        servers = []
+        is_damaged = False
+        for entry in saved:
+            try:
+                servers.append(read_unencrypted_server(entry if isinstance(entry, str) else ''))
+            except NoServerError:
+                is_damaged = True
+        return list(dict.fromkeys(servers)), is_damaged
 
     def load_cookies_text(self) -> str | None:
         "Return the readable part of the cookie file, if there is one. Censors its values in all logs."
@@ -767,9 +783,12 @@ class ConfigHelper:
             self.set_property('send_token_unencrypted_to', read_servers)
 
     def allow_servers_without_encryption(self, servers: list[str]):
-        "In addition to those that are allowed already. @raise NoServerError: Nothing is saved."
+        "In addition to the readable ones of the saved list. @raise NoServerError: Nothing is saved."
         with self._lock:
-            self.set_servers_allowed_without_encryption([*self.get_servers_allowed_without_encryption(), *servers])
+            self.set_servers_allowed_without_encryption([*self._read_unencrypted_servers()[0], *servers])
+
+    def withdraw_servers_allowed_without_encryption(self):
+        self.remove_property('send_token_unencrypted_to')
 
     def save_login(
         self, moodle_url: MoodleURL, moodle_token: str, moodle_privatetoken: str | None, userid: int, version: int

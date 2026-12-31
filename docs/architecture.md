@@ -190,6 +190,7 @@ and the run ends only if that leads away too.
 files that a Moodle with https lists with http: on its own host they are asked for with https, on another host they fail before anything is sent.
 The user can allow such a server by name (`send_token_unencrypted_to`). `read_unencrypted_server()` reads the name by the same strict rules as a listed address, and only exactly this host and port counts,
 only for a file that Moodle lists there and that is asked for with the token. Then `TokenGuard` lets the token stay at this server, and all redirects, cookies and activities are treated as without a permission.
+`save_checked_login()` takes the permissions away in the same write as the new login, unless it is certain that the same account has allowed them.
 For a Moodle with https, `keep_cookies_encrypted()` marks its cookies as `Secure` in each run. `GuardedYoutubeDL` takes the token out of all
 headers and out of everything that it writes down, because yt-dlp names the page of a video to the server of the video and to ffmpeg.
 A user name and a password for the web server in the saved address go only to the web service and into the built-in browser of the login, never
