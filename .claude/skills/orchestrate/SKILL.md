@@ -206,9 +206,9 @@ Then, per ticket:
    branch that is still checked out in a worktree).
 4. Set the ticket (in a group, each merged one) to done, update `plan/STATUS.md` (row out of "In progress", next tickets), and append
    the result to `log/devlog.md`.
-5. `git push origin --delete <branch>`, and look at the CI run of `main` (`gh run list --branch main --limit 3`); a
-   red run is handled like a red gate in point 2. macOS is optional: it is mostly not available and no reason to wait,
-   but a red run that ran is looked at.
+5. `git fetch --prune origin`: GitHub deletes the merged branch on `origin` by itself. Look at the CI run of `main`
+   (`gh run list --branch main --limit 3`); a red run is handled like a red gate in point 2. macOS is optional: it is mostly
+   not available and no reason to wait, but a red run that ran is looked at.
 6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`, make the design book on `main` and publish the new version
    (docs/development.md section 8, with the slug and the steps).
 
