@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import sqlite3
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
@@ -18,6 +19,7 @@ from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler, NoAccountError
 from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
+from moodle_dl.moodle.former_addresses import NAME_OF_NOTE, FormerAddresses, find_former_addresses
 from moodle_dl.moodle.mods import (
     ALL_MODS,
     fetch_mods_files,
@@ -36,6 +38,7 @@ from moodle_dl.moodle.request_helper import (
 )
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.same_named_events import separate_same_named_events
+from moodle_dl.moodle.saved_addresses import use_saved_addresses
 from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
 from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.moodle.view_logging import (
@@ -247,8 +250,12 @@ class MoodleService:
 
         async with request_helper.connections:
             core_contents = await core_handler.async_load_core_contents(courses)
+            former_addresses = self._find_former_addresses(core_contents, database, moodle_url, user_id)
             remembered_answers = RememberedAnswers(
-                request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
+                request_helper,
+                version,
+                AnswerStore(database.db_file, moodle_url.url_base, user_id, former_addresses.has_same_answer),
+                former_addresses.to_current_files,
             )
             mods = get_all_mods(
                 request_helper,
@@ -274,12 +281,14 @@ class MoodleService:
 
         await _let_a_stop_take_effect()
         logging.debug('Combine API results...')
-        ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(
+        ResultBuilder(moodle_url, version, get_mod_plurals(), former_addresses.to_current_address).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
 
         await _let_a_stop_take_effect()
         logging.debug('Checking for changes...')
+        always_skip_files = self.config.get_always_skip_files()
+        use_saved_addresses(courses, database, former_addresses, always_skip_files)
         use_places_of_saved_posts(courses, database, self.opts.full_sync)
         separate_same_named_events(courses, database)
         database.restore_reappeared_activities(
@@ -287,8 +296,8 @@ class MoodleService:
         )
         changes = database.changes_of_new_version(courses)
         if not self.opts.without_downloading_files:
-            changes = add_files_with_saved_error(changes, courses, database, moodle_url)
-        changes = add_pending_files(changes, courses, database, self.config, moodle_url)
+            changes = add_files_with_saved_error(changes, courses, database, moodle_url, former_addresses)
+        changes = add_pending_files(changes, courses, database, self.config, moodle_url, former_addresses)
         changes = self.add_options_to_courses(changes)
         changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
         changes = remove_files_that_would_log_a_view(
@@ -296,8 +305,7 @@ class MoodleService:
         )
         if view_logging_mods:
             log_activities_without_file(database, {course.id for course in courses}, view_logging_mods)
-        always_skip_files = self.config.get_always_skip_files()
-        changes = settle_embedded_files(changes, database, moodle_url, always_skip_files)
+        changes = settle_embedded_files(changes, database, moodle_url, always_skip_files, former_addresses)
         # The user can stop skipping them at any time.
         note_files_listed_only_once(
             ((course.id, file) for course in changes for file in find_always_skipped_files(course, always_skip_files)),
@@ -307,6 +315,24 @@ class MoodleService:
             changes = remove_always_skipped_files(changes, always_skip_files)
 
         return _in_the_order_of_moodle(changes, courses)
+
+    @staticmethod
+    def _find_former_addresses(
+        core_contents: dict[int, list[dict]], database: StateRecorder, moodle_url: MoodleURL, user_id: int
+    ) -> FormerAddresses:
+        store = AnswerStore(database.db_file, moodle_url.url_base, user_id)
+        notes = {}
+        try:
+            notes = store.load_note_of_each_site(NAME_OF_NOTE)
+        except sqlite3.Error as err:
+            logging.warning('What is known about former addresses of the Moodle can not be loaded: %s', err)
+        found = find_former_addresses(moodle_url, core_contents, database.get_stored_files(), notes)
+        if note := found.to_note():
+            try:
+                store.save(0, NAME_OF_NOTE, note, 0, True)
+            except sqlite3.Error as err:
+                logging.warning('The former addresses of the Moodle can not be stored: %s', err)
+        return found
 
     def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"

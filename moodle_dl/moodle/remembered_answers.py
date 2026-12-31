@@ -12,7 +12,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from typing import NamedTuple
 
-from moodle_dl.answer_store import AnswerStore
+from moodle_dl.answer_store import AnswerStore, StoredAnswer
 from moodle_dl.censoring import censor_nested, censor_registered
 from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.activity_updates import fetch_activity_updates
@@ -52,10 +52,18 @@ class RememberedAnswers:
     do not depend on fetch_changes().
     """
 
-    def __init__(self, client: RequestHelper, moodle_version: int, store: AnswerStore):
+    def __init__(
+        self,
+        client: RequestHelper,
+        moodle_version: int,
+        store: AnswerStore,
+        to_current_files: Callable[[dict], dict] = lambda answer: answer,
+    ):
+        "@param to_current_files: For an answer that the store has from a former address, see FormerAddresses"
         self.client = client
         self.moodle_version = moodle_version
         self.store = store
+        self._to_current_files = to_current_files
         self._store_lock = asyncio.Lock()
         self._used_answers: set[tuple[int, str]] = set()
         self._activities_with_refused_calls: set[str] = set()
@@ -125,7 +133,7 @@ class RememberedAnswers:
         """
         request = json.dumps([function, data], sort_keys=True)
         try:
-            stored = await self._run_in_store(self.store.load, module_id, request)
+            stored = await self._load(module_id, request)
         except sqlite3.Error as err:
             # A new call could log a view of something that is known.
             raise ActivityNotReadError(f'The last answer can not be loaded: {err}') from err
@@ -214,7 +222,7 @@ class RememberedAnswers:
         "@return: What save_note() stored under this name, empty if there is nothing, None if it can not be loaded"
         self._used_answers.add((module_id, name))
         try:
-            stored = await self._run_in_store(self.store.load, module_id, name)
+            stored = await self._load(module_id, name)
         except sqlite3.Error as err:
             logging.warning('What is known about activity %d can not be loaded: %s', module_id, err)
             return None
@@ -243,6 +251,12 @@ class RememberedAnswers:
             await self._run_in_store(self.store.delete_unused_for, DAYS_TO_KEEP_UNUSED_ANSWERS)
         except sqlite3.Error as err:
             logging.warning('Old answers of Moodle could not be removed from the database: %s', err)
+
+    async def _load(self, module_id: int, request: str) -> StoredAnswer | None:
+        stored = await self._run_in_store(self.store.load, module_id, request)
+        if stored is None or stored.answer is None or not stored.is_from_another_address:
+            return stored
+        return stored._replace(answer=self._to_current_files(stored.answer))
 
     async def _run_in_store(self, method: Callable, *args):
         # One after the other, because parallel writes would wait for the lock of the database until they time out.

@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_comparison import can_be_listed_only_once
+from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file, parse_pluginfile_url
 from moodle_dl.moodle.saved_posts import parse_post_id
 from moodle_dl.types import Course, File, MoodleURL
@@ -38,6 +39,7 @@ def add_pending_files(
     database: StateRecorder,
     config: ConfigHelper,
     moodle_url: MoodleURL,
+    former_addresses: FormerAddresses,
 ) -> list[Course]:
     """
     @param changes: From StateRecorder.changes_of_new_version(), so its files are those of courses
@@ -67,7 +69,7 @@ def add_pending_files(
             continue
         if find_copied_file(file) is not None:
             # The token must not reach the site that was configured when the file was noted.
-            download_url = build_download_url(moodle_url, file.content_fileurl)
+            download_url = build_download_url(moodle_url, former_addresses.current_address_of(file))
             if download_url is None:
                 skipped_files += 1
                 continue
@@ -81,7 +83,11 @@ def add_pending_files(
         change_of[pending.course_id].files.append(file)
 
     if skipped_files > 0:
-        logging.warning('%d files of earlier runs are skipped, because they are on another site', skipped_files)
+        logging.warning(
+            '%d files of earlier runs are skipped, because they are on another site.'
+            ' A full scan (`moodle-dl --full-sync`) finds those that this Moodle still has.',
+            skipped_files,
+        )
     return changes
 
 

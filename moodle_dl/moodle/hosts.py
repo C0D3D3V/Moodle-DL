@@ -42,7 +42,7 @@ def host_and_port(moodle_url: MoodleURL) -> str:
 def is_same_moodle(one: MoodleURL, other: MoodleURL) -> bool:
     "Neither the scheme nor `www.` makes it another one. An address with a port that is no number is never the same."
     try:
-        return _name_of(one) == _name_of(other)
+        return name_of(one) == name_of(other)
     except ValueError:
         return False
 
@@ -65,7 +65,11 @@ def is_same_account(one: MoodleURL, user_id: Any, other: MoodleURL, other_user_i
     return user_id is not None and str(user_id) == str(other_user_id) and is_same_moodle(one, other)
 
 
-def _name_of(moodle_url: MoodleURL) -> tuple[str, int | None, str]:
+def name_of(moodle_url: MoodleURL) -> tuple[str, int | None, str]:
+    """
+    Equal for all addresses of one Moodle, see is_same_moodle()
+    @raise ValueError: The port is no number
+    """
     return _comparable_host(moodle_url), port_of(moodle_url), moodle_url.path
 
 

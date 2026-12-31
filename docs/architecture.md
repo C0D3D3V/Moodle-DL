@@ -44,6 +44,8 @@ moodle_dl/
     same_named_events.py      keeps events with the same time and name apart
     event_addresses.py        the address of an event, with its start and id
     html_addresses.py         finds the addresses in the tags of a text
+    former_addresses.py       decides with evidence which other addresses in the archive are former ones of this Moodle
+    saved_addresses.py        compares the texts and links of a moved Moodle as if it had stayed
     unfinished_html.py        ends what a page starts and never ends, before it is converted
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
@@ -139,6 +141,7 @@ and after that `gui/start_error.py` shows it.
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
+   - `use_saved_addresses()` gives texts and links that only have another address of the Moodle the values of the archive;
    - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
      those whose entry has the instance id of the forum;
    - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
@@ -184,7 +187,8 @@ address of a server or a plain relative one. requests then gets the checked addr
 text again, because they offer no public way to replace it.
 Downloads have the token in their address, and a server can repeat the whole address in a redirect, so `page_guard.py` asks the same rule for
 each address that contains the token. Such a file only fails itself (`RefusedFileError`). `find_needed_login()` then asks the web service,
-and the run ends only if that leads away too.
+and the run ends only if that leads away too. After a stop it asks nothing, and a stop also ends the question (`RunControl.ask()`), because a
+silent Moodle would hold the window for minutes.
 
 **The address of a file** may also be on another host that Moodle itself lists. `find_address_for_secrets()` is the only place that decides about
 files that a Moodle with https lists with http: on its own host they are asked for with https, on another host they fail before anything is sent.
@@ -334,6 +338,12 @@ goes on in the normal browser.
   counts. Python has no time zone files on Windows, so `tzdata` (Apache-2.0) is a dependency there, and a part of the package for Windows.
 - **The page of an event** (`event_pages.py`) is in the language of the config, never in that of the process. `measure_event_page()` gives the size of its entry, which
   is the same in every language, so another language is no change.
+- **A Moodle that has moved** (`former_addresses.py`) is the same one only with evidence: a file of the archive that it still lists with the same course, activity,
+  path, size and time. One activity whose id now has another type, course or context refutes it for that address. Texts, links, noted files, saved error messages
+  and remembered answers all ask this one place. An answer also needs the same activity: Moodle counts ids up, so an activity up to the last one with such a file is the same,
+  and a later one needs the same name. So the new activities of a copied Moodle are not mixed up, although the copy has all files of the time before. A note in `remembered_answers`
+  keeps what is proven, because the files can change later and a Moodle can move back. Of several answers the one that was used last counts.
+  No stored row gets the new address, except if the file itself changes.
 - **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has
   none of its own. If Moodle does not have it, or it is above `max_file_size`, no notification says so, because old courses contain many dead
   pictures. If an activity lists it later, it arrives a second time, because the listed one has a size and a time and can be newer.

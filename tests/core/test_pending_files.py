@@ -16,6 +16,7 @@ from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.always_skip import always_skip_key
+from moodle_dl.moodle.former_addresses import find_former_addresses
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.types import Course, File
@@ -524,8 +525,11 @@ def test_many_notes_are_compared_quickly(tmp_path, fake_moodle):
 
     def compare(length):
         config, database, files = runs[length]
+        moodle_url = config.get_moodle_URL()
         course = Course(101, 'Linear Algebra', files[: len(files) // 2], naming=FileNaming(restricted=False))
-        changes = add_pending_files([course], [course], database, config, config.get_moodle_URL())
+        changes = add_pending_files(
+            [course], [course], database, config, moodle_url, find_former_addresses(moodle_url, {}, [], {})
+        )
         assert len(changes[0].files) == len(files)
 
     check_that_work_grows_with_length(compare)

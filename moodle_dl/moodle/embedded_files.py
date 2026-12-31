@@ -10,13 +10,18 @@ from urllib.parse import quote
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import load_saved_error_answer
+from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, find_copied_file, parse_pluginfile_url
 from moodle_dl.moodle.saved_error_answers import has_error_instead_of_file
 from moodle_dl.types import Course, File, MoodleURL
 
 
 def settle_embedded_files(
-    changes: list[Course], database: StateRecorder, moodle_url: MoodleURL, always_skip_files: list[str]
+    changes: list[Course],
+    database: StateRecorder,
+    moodle_url: MoodleURL,
+    always_skip_files: list[str],
+    former_addresses: FormerAddresses,
 ) -> list[Course]:
     """
     Decide which of the new embedded files are downloaded, and what happens to the links that older versions saved for
@@ -37,7 +42,7 @@ def settle_embedded_files(
         archive = archived_files.get(course.id, [])
         skipped_ids = {id(file) for file in find_always_skipped_files(course, always_skip_files)}
         _remove_known_files(course, archive, skipped_ids)
-        _replace_links(course, archive, skipped_ids, database, moodle_url)
+        _replace_links(course, archive, skipped_ids, database, moodle_url, former_addresses)
     return [course for course in changes if course.files]
 
 
@@ -66,14 +71,19 @@ def _remove_known_files(course: Course, archive: list[File], skipped_ids: Collec
 
 
 def _replace_links(
-    course: Course, archive: list[File], skipped_ids: Collection[int], database: StateRecorder, moodle_url: MoodleURL
+    course: Course,
+    archive: list[File],
+    skipped_ids: Collection[int],
+    database: StateRecorder,
+    moodle_url: MoodleURL,
+    former_addresses: FormerAddresses,
 ) -> None:
     """
     A link that an older version saved is a shortcut, an error message, or the file itself. The file is taken over.
     Everything else becomes the old version of the new file.
     """
     new_paths = {_path_on_moodle(file) for file in course.files if _is_new_embedded_file(file)}
-    links_by_path = _find_links_to_files(archive, new_paths, moodle_url)
+    links_by_path = _find_links_to_files(archive, new_paths, moodle_url, former_addresses)
     settled_link_ids = set()
     kept_files = []
     for file in course.files:
@@ -96,7 +106,10 @@ def _replace_links(
 
 
 def _find_links_to_files(
-    archive: list[File], new_paths: Collection[str | None], moodle_url: MoodleURL
+    archive: list[File],
+    new_paths: Collection[str | None],
+    moodle_url: MoodleURL,
+    former_addresses: FormerAddresses,
 ) -> dict[str, list[File]]:
     "@return: The links by the path of the new file they lead to. Each link leads to one file only."
     links_by_path: dict[str, list[File]] = {}
@@ -105,7 +118,7 @@ def _find_links_to_files(
             continue
         # Older versions stored the address decoded, so a "#" or "?" in it most likely belongs to the name.
         for address in (quote(link.content_fileurl, safe=':/'), link.content_fileurl):
-            url = build_download_url(moodle_url, address)
+            url = build_download_url(moodle_url, former_addresses.to_current_address(address))
             path = parse_pluginfile_url(url).path if url is not None else None
             if path is not None and path in new_paths:
                 links_by_path.setdefault(path, []).append(link)

@@ -81,6 +81,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
+  After a move of the Moodle, texts and links arrive once more and answers of submissions and lessons are read again if no file of a resource, folder or book in the archive proves
+  that it is the same Moodle, and always for a new activity that has got another name meanwhile. Files of forums that failed before the move then need a full sync.
+  A university can also copy its Moodle. If somebody uses one folder for both by turns, activities that are older than the copy count as the same, so a change of a submission or lesson can be missed.
   Files that a Moodle with https lists at another host with http are refused in every run, and no option allows them.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.
 
