@@ -209,7 +209,6 @@ def test_public_courses_that_can_not_be_listed_cost_only_themselves(workdir, fak
 
     assert [course.id for course in changes] == [202]
     assert (workdir / 'Analysis' / 'Week 1' / 'new.pdf').is_file()
-    assert 'The public courses are left out of this run' in caplog.text
     assert 'no longer available' not in caplog.text
     assert (workdir / 'Public' / 'Week 1' / 'rules.pdf').read_bytes() == b'rules'
     stored = {course.id: course.files for course in StateRecorder(config, opts).get_stored_files()}
@@ -227,5 +226,5 @@ def test_an_expired_login_at_the_public_courses_ends_the_run(workdir, fake_moodl
     with pytest.raises(ExpiredLoginError):
         sync(config, opts)
 
-    assert 'left out of this run' not in caplog.text
+    assert 'left out' not in caplog.text
     assert 'mod_' not in ''.join(fake_moodle.requests)

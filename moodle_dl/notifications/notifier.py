@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
+from moodle_dl.left_out_courses import LeftOutCourse
 from moodle_dl.notifications.notification_service import NotificationService
 
 
@@ -33,6 +34,13 @@ def notify_about_failed_downloads(services: list[NotificationService], failed_do
 
 def notify_about_error(services: list[NotificationService], error: BaseException) -> None:
     _notify_each(services, lambda service: service.notify_about_error(error))
+
+
+def notify_about_left_out_courses(services: list[NotificationService], courses: list[LeftOutCourse]) -> bool:
+    "@return: Whether a channel has received it"
+    channels = [service for service in services if service.CHANNEL and service.sends_error_reports()]
+    failed = _notify_each(channels, lambda service: service.notify_about_left_out_courses(courses))
+    return len(failed) < len(channels)
 
 
 def _notify_each(

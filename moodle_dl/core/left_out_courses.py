@@ -1,0 +1,80 @@
+"""Tells the user once about the courses that Moodle did not give to a run."""
+
+import logging
+from collections.abc import Collection
+
+from moodle_dl.database import StateRecorder
+from moodle_dl.left_out_courses import LeftOutCourse, LeftOutCourseStore, Reason
+from moodle_dl.moodle.moodle_service import ScannedCourses
+from moodle_dl.notifications.notification_service import NotificationService
+from moodle_dl.notifications.notifier import notify_about_left_out_courses
+
+_REASONS = {
+    Reason.NOT_SHOWN: 'Moodle does not show it. It is gone, or you may not see it.',
+    Reason.NO_ACCESS: 'Moodle does not let you see its content.',
+    Reason.NO_CONTENT: 'Moodle does not give its content.',
+}
+
+
+def remember_left_out_courses(database: StateRecorder, scanned_courses: ScannedCourses) -> None:
+    "Call it after a scan that has worked. The log explains each course only the first time."
+    store = LeftOutCourseStore(database.db_file)
+    known_ids = store.load_known_ids()
+    left_out = scanned_courses.left_out
+    for course in left_out:
+        if course.course_id not in known_ids:
+            logging.warning('%s', _explain(course))
+    still_left_out = [_name_briefly(course) for course in left_out if course.course_id in known_ids]
+    if still_left_out:
+        logging.info('Courses that are still left out: %s.', ', '.join(still_left_out))
+    store.replace(left_out, kept_ids=scanned_courses.ids_without_an_answer)
+
+
+def find_untold_courses(database: StateRecorder, scanned_courses: ScannedCourses) -> list[LeftOutCourse]:
+    "Those that no channel has received yet"
+    if not scanned_courses.left_out:
+        return []
+    notified_ids = LeftOutCourseStore(database.db_file).load_notified_ids()
+    return [course for course in scanned_courses.left_out if course.course_id not in notified_ids]
+
+
+def tell_about_left_out_courses(
+    services: list[NotificationService], database: StateRecorder, scanned_courses: ScannedCourses
+) -> None:
+    "What no channel receives is sent again after the next run."
+    untold = find_untold_courses(database, scanned_courses)
+    if untold and notify_about_left_out_courses(services, untold):
+        LeftOutCourseStore(database.db_file).mark_as_notified([course.course_id for course in untold])
+
+
+def find_courses_for_the_hint(database: StateRecorder, scanned_courses: ScannedCourses) -> list[LeftOutCourse]:
+    "Without those whose hint the user has closed"
+    if not scanned_courses.left_out:
+        return []
+    hidden_ids = LeftOutCourseStore(database.db_file).load_hidden_ids()
+    return [course for course in scanned_courses.left_out if course.course_id not in hidden_ids]
+
+
+def close_the_hint(database: StateRecorder, courses: Collection[LeftOutCourse]) -> None:
+    "It comes back when a course fails that has worked in between."
+    LeftOutCourseStore(database.db_file).mark_as_hidden([course.course_id for course in courses])
+
+
+def _explain(course: LeftOutCourse) -> str:
+    if course.reason is Reason.LIST_REFUSED:
+        text = (
+            'The public courses are left out: Moodle does not answer the question about them. Their files stay as they'
+            ' are, and each run tries it again.'
+        )
+    else:
+        kind = 'course' if course.is_own else 'public course'
+        name = f'"{course.name}" (ID {course.course_id})' if course.name else f'with the ID {course.course_id}'
+        reason = _REASONS[course.reason]
+        text = f'The {kind} {name} is left out: {reason} Its files stay as they are, and each run tries it again.'
+    return f'{text} {course.technical_text}'.strip()
+
+
+def _name_briefly(course: LeftOutCourse) -> str:
+    if course.reason is Reason.LIST_REFUSED:
+        return 'all public courses'
+    return str(course.course_id) if course.is_own else f'{course.course_id} (public)'

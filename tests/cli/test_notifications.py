@@ -11,7 +11,7 @@ from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter
 from moodle_dl.notifications.xmpp.xmpp_service import XmppService
 from moodle_dl.notifications.xmpp.xmpp_shooter import XmppShooter
 from tests.conftest import run_cli, write_config
-from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, file_error, resource_module, section
+from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, file_error, moodle_error, resource_module, section
 
 PDF = b'%PDF-1.4 notes\n'
 TELEGRAM_TOKEN = '110201543:AAfaketokenfaketoken'
@@ -89,6 +89,26 @@ def test_a_dead_channel_does_not_stop_the_others_or_repeat_their_messages(run_wi
     assert 'TelegramService failed' in first.stderr
     assert second.returncode == 0, second.stderr
     assert [path for path, _body in messenger.received] == ['/hook']
+
+
+def test_a_refused_course_of_the_user_is_told_once(run_with_channels, messenger, fake_moodle, workdir):
+    fake_moodle.add_course(203, 'Algebra', [])
+    refusal = moodle_error('codingerror', 'Invalid availability text')
+    fake_moodle.ws['core_course_get_contents'] = lambda form: (
+        refusal if form['courseid'] == '203' else fake_moodle.course_contents[202]
+    )
+    channels = {'telegram': {**telegram(), 'send_error_msg': True}}
+
+    runs = [run_with_channels(prepare=messenger.redirect_telegram, **channels) for _ in range(3)]
+
+    assert [run.returncode for run in runs] == [0, 0, 0]
+    assert [run.stderr.count('The course "Algebra" (ID 203) is left out') for run in runs] == [1, 0, 0]
+    assert [run.stderr.count('Courses that are still left out: 203.') for run in runs] == [0, 1, 1]
+    assert 'Traceback' not in ''.join(run.stderr for run in runs)
+    assert (workdir / 'Analysis I' / 'Notes' / 'notes.pdf').exists()
+    [changes, left_out] = [body['text'] for _path, body in messenger.received]
+    assert 'notes.pdf' in changes
+    assert 'Course left out: Algebra' in left_out
 
 
 def test_changes_are_sent_again_if_the_only_channel_was_dead(run_with_channels, messenger):

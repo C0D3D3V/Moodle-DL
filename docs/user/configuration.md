@@ -24,7 +24,7 @@ These keys apply to all channels (Telegram, Discord, mail, ntfy and XMPP). In th
 If you use Moodle-DL only on the command line and want German messages from cron, add `"language": "de"`. The log and the output on the
 command line are always in English.
 
-Each channel has the key `send_error_msg`: `true` also reports failed downloads and errors that stop a run. If the key is missing, Telegram, mail
+Each channel has the key `send_error_msg`: `true` also reports failed downloads, courses that are left out and errors that stop a run. If the key is missing, Telegram, mail
 and XMPP report them, Discord and ntfy do not. The GUI and the wizard always write the key.
 
 A paused channel stands with all its settings in `paused_notifications` and no longer under its own key, for example

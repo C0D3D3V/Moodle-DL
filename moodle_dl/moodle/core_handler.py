@@ -1,14 +1,24 @@
+import functools
 import json
 import logging
 import math
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from moodle_dl.failures import is_fault_of_one_function
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
+
+# 3.2
+FIRST_VERSION_WITH_PUBLIC_COURSES = 2016120500
+
+
+class DamagedAnswerError(RuntimeError):
+    "Moodle did not answer with what was asked for."
 
 
 class NoAccountError(RuntimeError):
@@ -38,10 +48,10 @@ def _has_id(entry: Any) -> bool:
 def _read_courses(answer: Any, naming: FileNaming) -> list[Course]:
     """
     @return: Every course that has an id
-    @raise RuntimeError: The answer is no list
+    @raise DamagedAnswerError: The answer is no list
     """
     if not isinstance(answer, list):
-        raise RuntimeError('Moodle did not answer with a list of courses.')
+        raise DamagedAnswerError('Moodle did not answer with a list of courses.')
     courses = [
         Course(course['id'], str(course.get('fullname') or ''), naming=naming) for course in answer if _has_id(course)
     ]
@@ -106,7 +116,7 @@ class CoreHandler:
         Queries the Moodle system for all courses available on the system and returns:
         @return: A list of all visible courses
         """
-        if self.version < 2016120500:  # 3.2
+        if self.version < FIRST_VERSION_WITH_PUBLIC_COURSES:
             return []
 
         result = self.client.post('core_course_get_courses_by_field', timeout=1200)
@@ -124,11 +134,12 @@ class CoreHandler:
         @param course_ids: A list of courses ids
         @return: A list of courses
         """
-        if len(course_ids) == 0 or self.version < 2016120500:  # 3.2
+        if len(course_ids) == 0 or self.version < FIRST_VERSION_WITH_PUBLIC_COURSES:
             return []
 
         data = {
-            "field": "ids",
+            # Only `id` has an answer for a course that does not exist.
+            "field": "id" if len(course_ids) == 1 else "ids",
             "value": ",".join(list(map(str, course_ids))),
         }
 
@@ -158,26 +169,30 @@ class CoreHandler:
         # Without its id, a section can not be left out.
         return [{'id': section['id'], 'name': section.get('name')} for section in course_sections if _has_id(section)]
 
-    async def async_load_core_contents(self, courses: list[Course]) -> dict[int, list[dict]]:
+    async def async_load_core_contents(
+        self, courses: list[Course]
+    ) -> tuple[dict[int, list[dict]], dict[int, Exception]]:
         """
         Loads all course core structures for every given course
-        @param entries: List of all section entries, indexed by course id
+        @return: The sections of each course, and the errors of the courses whose content Moodle refuses. Both by
+            course id.
         """
         total_courses = len(courses)
 
         if total_courses == 0:
-            return {}
+            return {}, {}
         ctr_digits = int(math.log10(total_courses)) + 1
 
-        async_features = []
+        loads = []
         for ctr, course in enumerate(courses):
             # Example: [ 5/16] Loaded course core 123 "Best course"
             loaded_message = (
                 f'[%(ctr){ctr_digits}d/%(total){ctr_digits}d] Loaded course core %(course_id)d "%(course_name)s"'
             )
 
-            async_features.append(
-                run_with_final_message(
+            loads.append(
+                functools.partial(
+                    run_with_final_message,
                     self.async_load_course_core,
                     course,
                     loaded_message,
@@ -190,13 +205,30 @@ class CoreHandler:
                 )
             )
 
-        cores = await gather_or_cancel(*async_features)
+        cores = await gather_or_cancel(*map(_load_unless_refused, loads))
 
-        result = {}
-        for idx, course in enumerate(courses):
-            result[course.id] = cores[idx]
-        return result
+        contents, refusals = {}, {}
+        for course, (content, refusal) in zip(courses, cores, strict=True):
+            if refusal is None:
+                contents[course.id] = content
+            else:
+                refusals[course.id] = refusal
+        return contents, refusals
 
     async def async_load_course_core(self, course: Course) -> list[dict]:
+        "@raise DamagedAnswerError: The answer is no list"
         data = {'courseid': course.id}
-        return await self.client.async_post('core_course_get_contents', data)
+        course_sections = await self.client.async_post('core_course_get_contents', data)
+        if not isinstance(course_sections, list):
+            raise DamagedAnswerError('Moodle did not answer with a list of sections.')
+        return course_sections
+
+
+async def _load_unless_refused(load: Callable[[], Awaitable[list[dict]]]) -> tuple[list[dict], Exception | None]:
+    "Every other error, for example of the connection or the login, concerns all courses."
+    try:
+        return await load(), None
+    except Exception as error:
+        if not isinstance(error, DamagedAnswerError) and not is_fault_of_one_function(error):
+            raise
+        return [], error

@@ -28,10 +28,12 @@ moodle_dl/
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
-  sqlite_transaction.py   L0  commit, roll back and close, for both
+  left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them
+  sqlite_transaction.py   L0  commit, roll back and close, for all three
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
+    public_courses.py         asks for the chosen public courses, one by one if Moodle refuses all together
     page_guard.py             which URLs may be requested, so that no request logs a view
     pluginfile.py             recognises a file of Moodle by its address
     error_answers.py          tells an error that Moodle sends instead of a file from the file
@@ -129,8 +131,9 @@ and after that `gui/start_error.py` shows it.
    - `core_webservice_get_site_info` -> user id and Moodle version (or taken from the config);
    - optionally `tool_mobile_get_autologin_key` -> session cookie;
    - `core_enrol_get_users_courses` (+ `core_course_get_courses_by_field` for public courses), course
-     filter (whitelist or blacklist);
-   - `core_course_get_contents` per course, in parallel;
+     filter (whitelist or blacklist). A course in both lists is loaded once, as one of the user;
+   - `core_course_get_contents` per course, in parallel. A course that Moodle does not show, or whose content it refuses, is left out of the
+     run like one that it no longer lists, so its files never count as deleted. If all are refused and the user is enrolled in one of them, the run ends with the error;
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
      switched off and using the last known timestamp per module to load only newer content; submissions and

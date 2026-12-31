@@ -17,6 +17,7 @@ from moodle_dl.config import UnreadableChoiceError
 from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError, PartlyDownloadedActivityError
 from moodle_dl.failures import DownloadFailureKind, MovedMoodleError, RunFailureKind, UnencryptedMoodleError
 from moodle_dl.file_naming import FileNaming
+from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused
 from moodle_dl.main import get_parser
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.login_guard import UnencryptedFileError
@@ -269,6 +270,82 @@ def test_failed_downloads(send, channel, language, title, texts):
         assert text in sent.text
     has_sign = '⚠️' in sent.title or (channel == 'ntfy' and sent.items[0]['is_problem'])
     assert has_sign == (channel != 'mail')
+
+
+OWN = LeftOutCourse(101, Reason.NO_CONTENT, True, 'Algebra')
+SECOND_OWN = LeftOutCourse(102, Reason.NO_CONTENT, True, 'Databases')
+GONE = LeftOutCourse(103, Reason.NOT_SHOWN, name='History')
+SECOND_GONE = LeftOutCourse(4711, Reason.NOT_SHOWN)
+CLOSED = LeftOutCourse(104, Reason.NO_ACCESS, name='Python')
+DAMAGED = LeftOutCourse(105, Reason.NO_CONTENT, name='Logic')
+LIST = whole_list_is_refused('It broke')
+TITLES_OF_LEFT_OUT_COURSES = [
+    ([OWN], 'Course left out: Algebra', 'Kurs ausgelassen: Algebra'),
+    ([OWN, SECOND_OWN], '2 courses left out', '2 Kurse ausgelassen'),
+    ([OWN, GONE, CLOSED], '3 courses left out', '3 Kurse ausgelassen'),
+    ([OWN, LIST], 'Courses left out', 'Kurse ausgelassen'),
+    ([GONE], 'Public course left out: History', 'Öffentlicher Kurs ausgelassen: History'),
+    ([SECOND_GONE], 'Public course left out: course 4711', 'Öffentlicher Kurs ausgelassen: Kurs 4711'),
+    ([GONE, CLOSED], '2 public courses left out', '2 öffentliche Kurse ausgelassen'),
+    ([LIST], 'Your public courses are left out', 'Deine öffentlichen Kurse werden ausgelassen'),
+]
+
+
+@all_channels
+@pytest.mark.parametrize(('courses', 'title_en', 'title_de'), TITLES_OF_LEFT_OUT_COURSES)
+def test_left_out_courses(send, channel, courses, title_en, title_de):
+    english = send(channel, 'left_out_courses', courses)
+    german = send(channel, 'left_out_courses', courses, language='de')
+
+    assert title_en in english.title
+    assert title_de in german.title
+    assert english.text.count('Your files stay. ') == 1
+    assert 'sagt es dir nur einmal.' in german.text
+    for course in courses:
+        if course.reason is not Reason.LIST_REFUSED:
+            assert f'ID {course.course_id}' in english.text
+    if not any(not course.is_own for course in courses):
+        assert 'public' not in english.title.lower() + english.text.lower()
+        assert 'öffentlich' not in german.title.lower() + german.text.lower()
+
+
+def test_left_out_courses_stand_below_their_reason(send):
+    sent = send('xmpp', 'left_out_courses', [OWN, SECOND_OWN, GONE, SECOND_GONE, CLOSED, DAMAGED])
+
+    assert [line.strip('*') for line in sent.text.splitlines()[1:] if line] == [
+        'Moodle does not give the content of these courses of yours.',
+        '- Algebra (ID 101)',
+        '- Databases (ID 102)',
+        'If it stays like that, open them in your browser and tell the support of your university.',
+        'Moodle does not show them. They are gone, or you may not see them.',
+        '- History (ID 103)',
+        '- ID 4711',
+        'Moodle does not let you see its content.',
+        '- Python (ID 104)',
+        'Moodle does not give its content.',
+        '- Logic (ID 105)',
+        'Your files stay. Moodle-DL tries again each time, and tells you only once.',
+    ]
+
+
+@all_channels
+def test_hundreds_of_left_out_courses_are_one_message(send, channel):
+    courses = [
+        LeftOutCourse(number, reason, is_own, HOSTILE_NAMES[number % len(HOSTILE_NAMES)])
+        for number, (reason, is_own) in enumerate(
+            [(Reason.NO_CONTENT, True), (Reason.NOT_SHOWN, False), (Reason.NO_ACCESS, False)] * 100, start=1
+        )
+    ]
+
+    sent = send(channel, 'left_out_courses', courses)
+
+    assert sent.count == 1
+    check_limits(channel, sent)
+    assert 'more' in sent.text
+
+
+def test_a_channel_without_error_reports_hears_nothing_about_left_out_courses(send):
+    assert send('telegram', 'left_out_courses', [OWN], channel_options={'send_error_msg': False}) is None
 
 
 RETRY = 'Moodle-DL tries again next time.'

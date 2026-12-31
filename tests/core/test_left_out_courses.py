@@ -1,0 +1,465 @@
+"""A course that Moodle does not give costs only itself, its files stay, and the user is told once."""
+
+import logging
+import shutil
+import sqlite3
+
+import pytest
+
+from moodle_dl.core.run_control import RunControl
+from moodle_dl.core.session import Session
+from moodle_dl.core.sync import sync as run_sync
+from moodle_dl.database import StateRecorder
+from moodle_dl.failures import ExpiredLoginError
+from moodle_dl.left_out_courses import LeftOutCourseStore, Reason
+from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.notifications.notification_service import NotificationService
+from tests.conftest import load_configured, sync
+from tests.fake_moodle import moodle_error, resource_module, section
+
+NO_ACCESS = moodle_error('errorcoursecontextnotvalid', 'Course or activity not accessible.')
+BROKEN = moodle_error('codingerror', 'Invalid availability text')
+OWN, OTHER, PUBLIC, SECOND_PUBLIC, THIRD_PUBLIC = 101, 102, 103, 104, 105
+NAMES = {OWN: 'Algebra', OTHER: 'Databases', PUBLIC: 'History', SECOND_PUBLIC: 'Python', THIRD_PUBLIC: 'Logic'}
+
+
+class Channel(NotificationService):
+    CHANNEL = 'telegram'
+
+    def __init__(self, wants_errors=True, fails=False):
+        self.channel_config = {'send_error_msg': wants_errors}
+        self.fails = fails
+        self.told = []
+
+    def notify_about_changes_in_moodle(self, changes):
+        pass
+
+    def notify_about_error(self, error):
+        pass
+
+    def notify_about_failed_downloads(self, failed_downloads):
+        pass
+
+    def notify_about_left_out_courses(self, courses):
+        if self.fails:
+            raise ConnectionError('no way')
+        self.told.append([(course.course_id, course.reason, course.is_own, course.name) for course in courses])
+
+
+@pytest.fixture
+def site(fake_moodle):
+    "Two own courses and three public ones with one file each. Answers like Moodle 4.5 and 5.3."
+    refused, hidden = {}, set()
+    for course_id, name in NAMES.items():
+        url = fake_moodle.add_file(f'{course_id}/mod_resource/content/1/{course_id}.pdf', b'%PDF')
+        file = resource_module(course_id * 10, 'File', url, f'{course_id}.pdf', 4, 1)
+        sections = [section(course_id, 'Week 1', [file])]
+        if course_id in (OWN, OTHER):
+            fake_moodle.add_course(course_id, name, sections)
+        else:
+            fake_moodle.course_contents[course_id] = sections
+
+    def list_public_courses(form):
+        ids = [int(course_id) for course_id in form['value'].split(',')]
+        gone = [course_id for course_id in ids if course_id in hidden or course_id not in NAMES]
+        if gone and form['field'] == 'ids':
+            return {'exception': 'Error', 'message': 'Attempt to assign property "contextvalidated" on null'}
+        return {'courses': [{'id': i, 'fullname': NAMES[i], 'visible': 1} for i in ids if i not in gone]}
+
+    fake_moodle.ws['core_course_get_courses_by_field'] = list_public_courses
+    fake_moodle.ws['core_course_get_contents'] = lambda form: refused.get(
+        int(form['courseid']), fake_moodle.course_contents[int(form['courseid'])]
+    )
+    fake_moodle.refused, fake_moodle.hidden = refused, hidden
+    return fake_moodle
+
+
+@pytest.fixture
+def run(workdir, site, caplog):
+    "@return: Runs the whole sync and gives what the log says about left out courses. The options are for config.json."
+    caplog.set_level(logging.INFO)
+
+    def run(*services, **options):
+        config, opts = load_configured(workdir, site, **({'download_public_course_ids': [PUBLIC]} | options))
+        caplog.clear()
+        run_sync(Session(opts, config), RunControl(), list(services))
+        return [record.getMessage() for record in caplog.records if 'left out' in record.getMessage()]
+
+    return run
+
+
+def files_on_disk(workdir):
+    return sorted(path.stem for path in workdir.rglob('*.pdf'))
+
+
+def deleted_files(workdir):
+    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        return connection.execute('SELECT content_filename FROM files WHERE deleted = 1').fetchall()
+
+
+def saved_rows(workdir):
+    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        return connection.execute('SELECT course_id, reason, is_notified, is_hidden FROM left_out_courses').fetchall()
+
+
+@pytest.mark.parametrize('options', [{}, {'course_filter_mode': 'whitelist', 'download_course_ids': [OWN, OTHER]}])
+@pytest.mark.parametrize(
+    ('course_id', 'refusal', 'reason', 'explanation'),
+    [
+        (OWN, NO_ACCESS, Reason.NO_CONTENT, 'The course "Algebra" (ID 101) is left out: Moodle does not give its'),
+        (OWN, BROKEN, Reason.NO_CONTENT, 'The course "Algebra" (ID 101) is left out: Moodle does not give its'),
+        (OWN, None, Reason.NO_CONTENT, 'The course "Algebra" (ID 101) is left out: Moodle does not give its'),
+        (PUBLIC, NO_ACCESS, Reason.NO_ACCESS, 'The public course "History" (ID 103) is left out: Moodle does not let'),
+        (PUBLIC, BROKEN, Reason.NO_CONTENT, 'The public course "History" (ID 103) is left out: Moodle does not give'),
+        (PUBLIC, 'hidden', Reason.NOT_SHOWN, 'The public course "History" (ID 103) is left out: Moodle does not show'),
+    ],
+)
+def test_a_course_that_fails_costs_only_itself(
+    run, site, workdir, caplog, options, course_id, refusal, reason, explanation
+):
+    run(**options)
+    channel = Channel()
+    url = site.add_file('9/mod_resource/content/1/new.pdf', b'%PDF')
+    site.course_contents[OTHER][0]['modules'].append(resource_module(9, 'New', url, 'new.pdf', 4, 1))
+    if refusal == 'hidden':
+        site.hidden.add(course_id)
+    else:
+        site.refused[course_id] = refusal
+
+    [warning] = run(channel, **options)
+
+    assert warning.startswith(explanation)
+    assert 'Its files stay as they are, and each run tries it again.' in warning
+    assert channel.told == [[(course_id, reason, course_id == OWN, NAMES[course_id])]]
+    assert 'is not in the list of courses of this run' not in caplog.text
+    assert files_on_disk(workdir) == ['101', '102', '103', 'new']
+    assert deleted_files(workdir) == []
+
+    site.hidden.clear()
+    site.refused.clear()
+    site.downloads.clear()
+    assert run(channel, **options) == []
+    assert site.downloads == []
+    assert files_on_disk(workdir) == ['101', '102', '103', 'new']
+    assert deleted_files(workdir) == []
+
+
+def test_a_course_that_comes_back_with_another_name_keeps_its_files(run, site, workdir):
+    run()
+    site.refused[OWN] = BROKEN
+    run()
+    site.refused.clear()
+    site.ws['core_enrol_get_users_courses'][0]['fullname'] = 'Algebra II'
+    site.downloads.clear()
+
+    run()
+
+    assert site.downloads == []
+    assert files_on_disk(workdir) == ['101', '102', '103']
+    assert deleted_files(workdir) == []
+
+
+def test_a_gone_course_does_not_take_the_others_with_it(run, site, workdir):
+    site.hidden.add(SECOND_PUBLIC)
+    channel = Channel()
+    public_ids = [PUBLIC, SECOND_PUBLIC, THIRD_PUBLIC, 99999]
+
+    warnings = run(channel, download_public_course_ids=public_ids)
+
+    assert files_on_disk(workdir) == ['101', '102', '103', '105']
+    assert [reported[0] for reported in channel.told[0]] == [SECOND_PUBLIC, 99999]
+    assert warnings[1].startswith('The public course with the ID 99999 is left out: Moodle does not show it.')
+
+    site.calls.clear()
+    assert run(channel, download_public_course_ids=public_ids) == [
+        'Courses that are still left out: 104 (public), 99999 (public).'
+    ]
+    questions = [(call['field'], call['value']) for call in site.calls_of('core_course_get_courses_by_field')]
+    assert questions == [('ids', '103,105'), ('id', '104'), ('id', '99999')]
+
+
+@pytest.mark.parametrize('answer', [None, {'courses': None}, BROKEN, moodle_error('accessexception', 'No')], ids=str)
+def test_a_refused_list_is_told_once_and_keeps_what_is_known_about_each_course(run, site, workdir, answer):
+    public_ids = [PUBLIC, SECOND_PUBLIC, THIRD_PUBLIC]
+    run(download_public_course_ids=public_ids)
+    site.hidden.add(PUBLIC)
+    channel = Channel()
+    run(channel, download_public_course_ids=public_ids)
+    list_public_courses = site.ws['core_course_get_courses_by_field']
+    site.ws['core_course_get_courses_by_field'] = answer
+    site.calls.clear()
+
+    [warning] = run(channel, download_public_course_ids=public_ids)
+    [still] = run(channel, download_public_course_ids=public_ids)
+
+    assert warning.startswith('The public courses are left out: Moodle does not answer the question about them.')
+    assert still == 'Courses that are still left out: all public courses.'
+    assert len(channel.told) == 2
+    assert channel.told[1] == [(0, Reason.LIST_REFUSED, False, '')]
+    assert saved_rows(workdir) == [(0, 'list_refused', 1, 0), (PUBLIC, 'not_shown', 1, 0)]
+    assert len(site.calls_of('core_course_get_courses_by_field')) <= 8
+    assert files_on_disk(workdir) == ['101', '102', '103', '104', '105']
+    assert deleted_files(workdir) == []
+
+    site.ws['core_course_get_courses_by_field'] = list_public_courses
+    run(channel, download_public_course_ids=public_ids)
+    assert len(channel.told) == 2
+    assert saved_rows(workdir) == [(PUBLIC, 'not_shown', 1, 0)]
+
+
+def test_it_is_told_again_only_after_the_course_has_worked(run, site):
+    channel = Channel()
+    site.refused[PUBLIC] = NO_ACCESS
+    first = run(channel)
+    site.refused[PUBLIC] = BROKEN
+    with_another_reason = run(channel)
+    site.refused.clear()
+    run(channel)
+    site.refused[PUBLIC] = BROKEN
+
+    again = run(channel)
+
+    assert len(channel.told) == 2
+    assert first[0].startswith('The public course "History"')
+    assert with_another_reason == ['Courses that are still left out: 103 (public).']
+    assert again[0].startswith('The public course "History"')
+
+
+@pytest.mark.parametrize(
+    'services', [[], [Channel(wants_errors=False)], [Channel(fails=True)]], ids=['none', 'off', 'fails']
+)
+def test_what_no_channel_has_received_is_sent_later(run, site, services):
+    site.refused[OWN] = BROKEN
+    run(*services)
+    channel = Channel()
+
+    run(channel, *services)
+    run(channel, *services)
+
+    assert channel.told == [[(OWN, Reason.NO_CONTENT, True, 'Algebra')]]
+
+
+def test_only_what_is_new_is_told(run, site):
+    channel = Channel()
+    site.refused[OWN] = BROKEN
+    run(channel)
+    site.hidden.add(PUBLIC)
+
+    run(channel)
+
+    assert [[reported[0] for reported in told] for told in channel.told] == [[OWN], [PUBLIC]]
+
+
+@pytest.mark.parametrize('public_ids', [[], [PUBLIC]])
+def test_if_every_course_with_an_own_one_is_refused_the_run_ends_with_its_error(run, site, workdir, public_ids):
+    run(download_public_course_ids=public_ids)
+    site.refused.update({OWN: BROKEN, OTHER: BROKEN, PUBLIC: NO_ACCESS})
+    channel = Channel()
+
+    with pytest.raises(RequestRejectedError, match='Invalid availability text'):
+        run(channel, download_public_course_ids=public_ids)
+
+    assert channel.told == []
+    assert LeftOutCourseStore(str(workdir / 'moodle_state.db')).load_known_ids() == set()
+    assert files_on_disk(workdir)[:2] == ['101', '102']
+
+
+def test_an_expired_login_says_nothing_about_single_courses(run, site, workdir):
+    site.hidden.add(PUBLIC)
+    site.expires_before = 'core_course_get_contents'
+    channel = Channel()
+
+    with pytest.raises(ExpiredLoginError):
+        run(channel)
+
+    assert channel.told == []
+    assert LeftOutCourseStore(str(workdir / 'moodle_state.db')).load_known_ids() == set()
+
+
+def test_a_login_that_expires_at_the_last_course_ends_the_run(run, site):
+    "Moodle says so with the code that also stands for a refused function."
+
+    def answer(form):
+        if int(form['courseid']) == OTHER:
+            site.expire_login()
+            return moodle_error('accessexception', 'Invalid token - token expired')
+        return site.course_contents[int(form['courseid'])]
+
+    site.ws['core_course_get_contents'] = answer
+
+    with pytest.raises(ExpiredLoginError):
+        run()
+
+
+def test_maintenance_ends_the_run(run, site, workdir):
+    run()
+    site.refused[OWN] = moodle_error('sitemaintenance', 'The site is undergoing maintenance')
+
+    with pytest.raises(RequestRejectedError, match='maintenance'):
+        run()
+
+    assert LeftOutCourseStore(str(workdir / 'moodle_state.db')).load_known_ids() == set()
+
+
+@pytest.mark.parametrize('mode', ['blacklist', 'whitelist'])
+def test_a_course_in_both_lists_is_loaded_once_and_counts_as_an_own_one(run, site, workdir, mode):
+    options = {
+        'course_filter_mode': mode,
+        'download_course_ids': [OWN, OTHER],
+        'download_public_course_ids': [OWN, PUBLIC, PUBLIC],
+    }
+    run(**options)
+
+    assert files_on_disk(workdir) == ['101', '102', '103']
+    assert sorted(call['courseid'] for call in site.calls_of('core_course_get_contents')) == ['101', '102', '103']
+    assert [call['value'] for call in site.calls_of('core_course_get_courses_by_field')] == ['103']
+
+    channel = Channel()
+    site.refused[OWN] = NO_ACCESS
+    [warning] = run(channel, **options)
+    assert channel.told == [[(OWN, Reason.NO_CONTENT, True, 'Algebra')]]
+    assert 'public' not in warning
+    assert deleted_files(workdir) == []
+
+
+def test_an_own_course_that_is_only_ticked_as_a_public_one_still_arrives(run, workdir):
+    run(course_filter_mode='whitelist', download_course_ids=[OTHER], download_public_course_ids=[OWN])
+
+    assert files_on_disk(workdir) == ['101', '102']
+
+
+def test_a_course_that_the_user_has_unticked_is_not_asked_for_and_not_told(run, site, workdir):
+    site.hidden.add(PUBLIC)
+    channel = Channel()
+
+    reported = run(channel, dont_download_course_ids=[OWN, PUBLIC], download_public_course_ids=[OWN, PUBLIC])
+
+    assert (reported, channel.told) == ([], [])
+    assert site.calls_of('core_course_get_courses_by_field') == []
+    assert files_on_disk(workdir) == ['102']
+
+
+def test_an_archive_with_the_files_twice_stays_as_it_is(run, site, workdir):
+    "As an older version left it, which loaded a course in both lists twice."
+    options = {'download_public_course_ids': [OWN]}
+    run(**options)
+    [path] = workdir.rglob('101.pdf')
+    copy = path.with_name('101_01.pdf')
+    shutil.copy(path, copy)
+    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        connection.row_factory = sqlite3.Row
+        row = dict(connection.execute('SELECT * FROM files WHERE content_filename = ?', ('101.pdf',)).fetchone())
+        row |= {'file_id': None, 'saved_to': str(copy)}
+        connection.execute(f'INSERT INTO files VALUES ({", ".join("?" * len(row))})', list(row.values()))
+    site.downloads.clear()
+
+    run(**options)
+    run(**options)
+
+    assert files_on_disk(workdir) == ['101', '101_01', '102']
+    assert site.downloads == []
+    assert deleted_files(workdir) == []
+
+    content = site.course_contents[OWN][0]['modules'][0]['contents'][0]
+    content.update(timemodified=2, filesize=8)
+    [new_file] = [file for path, file in site.files.items() if path.endswith('/101.pdf')]
+    new_file.content = b'%PDF new'
+    # An older version also needs two runs for this.
+    run(**options)
+    run(**options)
+    site.downloads.clear()
+    run(**options)
+
+    assert site.downloads == []
+    assert (path.read_bytes(), copy.read_bytes()) == (b'%PDF new', b'%PDF new')
+    assert b'%PDF' in [old_version.read_bytes() for old_version in path.parent.glob('*_old*.pdf')]
+    assert deleted_files(workdir) == []
+
+
+@pytest.mark.parametrize('ending', ['works', 'unticked', 'not listed'])
+def test_a_course_is_forgotten_when_it_does_not_fail_any_more(run, site, workdir, ending):
+    site.refused[OWN] = BROKEN
+    run()
+    options = {}
+    if ending == 'works':
+        site.refused.clear()
+    elif ending == 'unticked':
+        options = {'dont_download_course_ids': [OWN]}
+    else:
+        site.ws['core_enrol_get_users_courses'].pop(0)
+
+    assert run(**options) == []
+
+    assert saved_rows(workdir) == []
+
+
+@pytest.mark.parametrize(
+    ('options', 'name'),
+    [
+        ({'original_name': 'History of Mathematics', 'overwrite_name_with': 'Maths'}, 'Maths'),
+        ({'original_name': 'History of Mathematics', 'overwrite_name_with': None}, 'History of Mathematics'),
+        ({'original_name': 7}, ''),
+    ],
+)
+def test_the_name_of_a_course_that_moodle_does_not_show(run, site, options, name):
+    site.hidden.add(PUBLIC)
+    channel = Channel()
+
+    run(channel, options_of_courses={str(PUBLIC): options})
+
+    assert channel.told[0][0][3] == name
+
+
+def test_public_courses_need_a_newer_moodle(run, site):
+    site.site_version = '2016052300'
+
+    [warning] = run()
+
+    assert warning.endswith('Public courses need Moodle 3.2 or later.')
+    assert site.calls_of('core_course_get_courses_by_field') == []
+
+
+def test_a_run_without_a_left_out_course_does_not_touch_the_database(run, workdir):
+    run()
+
+    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        tables = {name for (name,) in connection.execute('SELECT name FROM sqlite_master')}
+        version = connection.execute('PRAGMA user_version').fetchone()
+
+    assert 'left_out_courses' not in tables
+    assert version == (StateRecorder._CURRENT_VERSION,)
+
+
+def test_the_new_table_needs_no_new_version_of_the_database(run, site, workdir):
+    site.refused[OWN] = BROKEN
+    run()
+    run()
+
+    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        assert StateRecorder._is_complete(connection.cursor())
+        assert connection.execute('PRAGMA user_version').fetchone() == (StateRecorder._CURRENT_VERSION,)
+
+
+def test_a_table_that_can_not_be_used_only_repeats_the_message(run, site, workdir):
+    run()
+    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        connection.execute('CREATE TABLE left_out_courses (something text)')
+    site.refused[OWN] = BROKEN
+    channel = Channel()
+
+    run(channel)
+    run(channel)
+
+    assert len(channel.told) == 2
+    assert files_on_disk(workdir) == ['101', '102', '103']
+
+
+def test_a_damaged_answer_with_the_content_deletes_nothing(workdir, site):
+    config, opts = load_configured(workdir, site)
+    sync(config, opts)
+    site.refused[OWN] = {'sections': 'none'}
+
+    changes, failed = sync(config, opts)
+
+    assert (changes, failed) == ([], [])
+    assert deleted_files(workdir) == []
