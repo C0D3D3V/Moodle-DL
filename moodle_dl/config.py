@@ -41,6 +41,10 @@ def exclude_sections(excluded_ids: list[int], offered_ids: list[int], chosen_ids
     return not_offered + [section_id for section_id in offered_ids if section_id not in chosen_ids]
 
 
+class UnreadableChoiceError(ValueError):
+    "Nobody knows which courses the user wants, because course_filter_mode or its list is unreadable."
+
+
 def default_options_of_course(fullname: str) -> dict:
     return {
         'original_name': fullname,
@@ -358,7 +362,7 @@ class ConfigHelper:
         return self._is_saved_mode_known() and self._read_course_ids(self._key_of_saved_choice()) is not None
 
     def check_choice_of_courses(self) -> None:
-        "@raise ValueError: Nobody knows which courses the user wants, because the mode or its list is unreadable"
+        "@raise UnreadableChoiceError: With what the user can do"
         if self.is_choice_of_courses_readable():
             return
         if self._is_saved_mode_known():
@@ -367,7 +371,7 @@ class ConfigHelper:
             )
         else:
             problem = f'course_filter_mode in config.json {_ALLOWED_MODES}.'
-        raise ValueError(
+        raise UnreadableChoiceError(
             f'{problem} Nothing was downloaded. Correct the setting, or choose your courses again, in the window or'
             ' with `moodle-dl --config`.'
         )
@@ -461,12 +465,6 @@ class ConfigHelper:
             logging.error('excluded_sections of course %s in config.json must be a list. It is ignored.', course_id)
             return []
         return excluded_sections
-
-    def has_no_chosen_course(self) -> bool:
-        # return True if the settings leave out every course
-        return self.get_course_filter_mode() == 'whitelist' and not (
-            self.get_download_course_ids() or self.get_download_public_course_ids()
-        )
 
     def switched_off_parts_of_a_full_sync(self) -> set[str]:
         # return which of 'forums' and 'calendars' a full sync does not read again

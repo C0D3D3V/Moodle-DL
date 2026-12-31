@@ -26,6 +26,7 @@ from moodle_dl.gui.pages.login_ways import SavedMoodleStep, WaysStep
 from moodle_dl.gui.pages.login_with_token import TokenLogin
 from moodle_dl.gui.widgets.moodle_card import MoodleCard
 from moodle_dl.gui.worker_slot import WorkerSlot
+from moodle_dl.utils import PathTools
 
 # With the kind and a technical text
 _OnFailure = Callable[[LoginFailureKind, str], None]
@@ -339,7 +340,7 @@ class LoginPage(QWidget):
             self.tr(
                 'The folder {} belongs to another account, with its files and its choice of courses. Both would be'
                 ' mixed.'
-            ).format(self.opts.path)
+            ).format(PathTools.absolute_path(self.opts.path))
         ]
         if name:
             sentences.insert(0, self.tr('You are now {}.').format(name))

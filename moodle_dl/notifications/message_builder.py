@@ -7,8 +7,10 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from moodle_dl.failures import (
+    NEXT_TRIES,
     DownloadFailure,
     DownloadFailureKind,
+    NextTry,
     RunFailureKind,
     classify_failed_run,
     describe_for_a_bug_report,
@@ -105,28 +107,6 @@ _ADVICE = {
     DownloadFailureKind.LOGIN: (_LOG_IN_AGAIN, _COMMAND_FOR_A_NEW_LOGIN),
     DownloadFailureKind.BROWSER: (_OPEN_MOODLE, ''),
 }
-_CAN_PASS_BY_THEMSELVES = frozenset(
-    {
-        DownloadFailureKind.TIMEOUT,
-        DownloadFailureKind.NOT_CONNECTED,
-        DownloadFailureKind.CERTIFICATE,
-        DownloadFailureKind.INTERRUPTED,
-        DownloadFailureKind.MISSING,
-        DownloadFailureKind.TOO_MANY_REQUESTS,
-        DownloadFailureKind.SERVER,
-        DownloadFailureKind.MAINTENANCE,
-    }
-)
-# Another try is useless or does not happen before the user has done something.
-_NEED_THE_USER = frozenset(
-    {
-        DownloadFailureKind.NEEDS_BROWSER_LOGIN,
-        DownloadFailureKind.ONCE_ONLY,
-        DownloadFailureKind.PARTLY,
-        DownloadFailureKind.LOGIN,
-        DownloadFailureKind.BROWSER,
-    }
-)
 
 # Title, what happened, what to do
 _RUN_FAILURES = {
@@ -173,6 +153,16 @@ _RUN_FAILURES = {
         N_('Moodle-DL may not write to its files, so it stopped.'),
         N_('Check the rights of the folder {folder} and of the files in it.'),
     ),
+    RunFailureKind.DATABASE: (
+        N_('Moodle-DL can not read its database'),
+        N_('Your files are not changed. Moodle-DL tries again next time.'),
+        N_('If this keeps happening, restart the computer that runs Moodle-DL.'),
+    ),
+    RunFailureKind.CHOICE_OF_COURSES: (
+        N_('Moodle-DL can not read your choice of courses'),
+        N_('Nothing was downloaded. The files you already have stay as they are.'),
+        N_('Choose your courses again on the page Courses, or run moodle-dl --config.'),
+    ),
     RunFailureKind.UNEXPECTED: (
         N_('Moodle-DL stopped unexpectedly'),
         N_('The files you already have stay as they are. Moodle-DL tries again next time.'),
@@ -185,6 +175,8 @@ _WITH_TECHNICAL_TEXT = (
     RunFailureKind.CERTIFICATE,
     RunFailureKind.APP_ACCESS,
     RunFailureKind.NOT_WRITABLE,
+    RunFailureKind.DATABASE,
+    RunFailureKind.CHOICE_OF_COURSES,
     RunFailureKind.UNEXPECTED,
 )
 
@@ -418,10 +410,10 @@ class MessageBuilder:
 
         retry = self._gettext('Moodle-DL tries again next time.')
         retry_for_all = retry_for_some = ''
-        kinds = {file.failure.kind for file in files}
-        if kinds <= _CAN_PASS_BY_THEMSELVES:
+        next_tries = {NEXT_TRIES[file.failure.kind] for file in files}
+        if next_tries == {NextTry.CAN_WORK_BY_ITSELF}:
             retry_for_all = self._gettext('Moodle-DL tries again next time. You do not have to do anything.')
-        elif not kinds & _NEED_THE_USER:
+        elif NextTry.NEEDS_THE_USER not in next_tries:
             retry_for_all = retry
         else:
             retry_for_some = retry
@@ -446,7 +438,7 @@ class MessageBuilder:
         kind = files[0].failure.kind
         advice, command = _ADVICE.get(kind, ('', ''))
         advice = self._gettext(advice).format(command=command) if advice else ''
-        if kind not in _NEED_THE_USER:
+        if NEXT_TRIES[kind] is not NextTry.NEEDS_THE_USER:
             advice = f'{retry} {advice}'.strip()
         return Group(
             heading=reason,

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from moodle_dl.config import UnreadableChoiceError
 from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError, PartlyDownloadedActivityError
 from moodle_dl.failures import DownloadFailureKind, RunFailureKind
 from moodle_dl.file_naming import FileNaming
@@ -24,7 +25,7 @@ from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter
 from moodle_dl.notifications.mail import mail_shooter
 from moodle_dl.notifications.mail.mail_formatter import write_html, write_plain_text
 from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind
-from moodle_dl.notifications.message_builder import _ADVICE, _REASONS, _RUN_FAILURES
+from moodle_dl.notifications.message_builder import _ADVICE, _REASONS, _RUN_FAILURES, BUG_TRACKER
 from moodle_dl.notifications.news import State
 from moodle_dl.notifications.readable_text import LONGEST_TEXT
 from moodle_dl.types import Course, File, TaskStatus
@@ -350,9 +351,11 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
     assert {DownloadFailureKind.VIDEO, DownloadFailureKind.PARTLY} <= set(_ADVICE)
     commands = {command for _advice, command in _ADVICE.values() if command}
     login = send('mail', 'error', RequestRejectedError('x', 'invalidtoken')).text
-    commands |= set(re.findall(r'moodle-dl --[\w-]+', login))
+    choice = send('mail', 'error', UnreadableChoiceError('x')).text
+    commands |= set(re.findall(r'moodle-dl --[\w-]+', login + choice))
 
-    assert len(commands) == 3
+    assert len(commands) == 4
+    assert BUG_TRACKER not in choice
     # parse_args() would also take the start of an option.
     options = {option for action in get_parser()._actions for option in action.option_strings}
     assert {command.split()[1] for command in commands} <= options
@@ -377,6 +380,18 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
             True,
         ),
         (OSError(errno.ENOSPC, 'x'), 'No space left for Moodle-DL', 'Kein Platz mehr für Moodle-DL', False),
+        (
+            sqlite3.DatabaseError('file is not a database'),
+            'Moodle-DL can not read its database',
+            'Moodle-DL kann seine Datenbank nicht lesen',
+            True,
+        ),
+        (
+            UnreadableChoiceError('download_course_ids must be a list'),
+            'Moodle-DL can not read your choice of courses',
+            'Moodle-DL kann deine Kursauswahl nicht lesen',
+            True,
+        ),
         (KeyError('timemodified'), 'Moodle-DL stopped unexpectedly', 'Moodle-DL wurde unerwartet beendet', True),
     ],
 )
@@ -1085,7 +1100,7 @@ def mails(monkeypatch):
                 raise smtplib.SMTPDataError(*received.refusal)
             received.append(message_from_string(message.as_string()))
 
-    monkeypatch.setattr(mail_shooter.smtplib, 'SMTP', FakeSmtp)
+    monkeypatch.setattr(mail_shooter, 'SmtpConnection', FakeSmtp)
     return received
 
 

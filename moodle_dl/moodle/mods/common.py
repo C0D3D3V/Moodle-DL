@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import math
 from abc import ABCMeta, abstractmethod
@@ -6,6 +5,7 @@ from collections.abc import Callable
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.file_naming import FileNaming
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.error_answers import CODES_OF_HIDDEN_CONTENT
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
@@ -240,7 +240,7 @@ class MoodleMod(metaclass=ABCMeta):
                     )
                 )
 
-        await asyncio.gather(*async_features)
+        await gather_or_cancel(*async_features)
 
     @classmethod
     async def run_async_collect_function_on_list(
@@ -281,7 +281,7 @@ class MoodleMod(metaclass=ABCMeta):
             )
 
         result = []
-        for feature_result in await asyncio.gather(*async_features):
+        for feature_result in await gather_or_cancel(*async_features):
             if isinstance(feature_result, list):
                 result.extend(feature_result)
             elif feature_result is not None:

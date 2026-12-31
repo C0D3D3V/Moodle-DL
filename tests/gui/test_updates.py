@@ -763,10 +763,12 @@ def test_a_start_loads_nothing_of_an_update_that_could_still_fail(request, fake_
         repository=repository, prepare=with_an_own_profile(tmp_path), start=start, result=str(result)
     )
 
-    command = [sys.executable, '-P', '-c', program, '--path', str(workdir)]
+    command = [sys.executable, '-P', '-c', program, '--path', str(workdir), '--verbose']
     finished = subprocess.run(command, capture_output=True, text=True, timeout=4 * LIMIT_SECONDS, check=False)
 
     assert finished.returncode == 0, finished.stdout + finished.stderr
+    # A window whose worker hangs ends at once, without the result. Then the log says where the worker is.
+    assert result.exists(), finished.stdout + finished.stderr
     used, later = result.read_text().splitlines()
     assert used.startswith(str(folder_of_updates()))
     assert later == '[]'

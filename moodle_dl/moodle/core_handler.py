@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 import math
@@ -6,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from moodle_dl.file_naming import FileNaming
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
@@ -190,7 +190,7 @@ class CoreHandler:
                 )
             )
 
-        cores = await asyncio.gather(*async_features)
+        cores = await gather_or_cancel(*async_features)
 
         result = {}
         for idx, course in enumerate(courses):

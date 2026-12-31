@@ -435,9 +435,7 @@ FAILED_LOGINS = {
 
 
 @pytest.mark.parametrize(('fail', 'beginning', 'focus'), FAILED_LOGINS.values(), ids=FAILED_LOGINS)
-def test_a_failed_login_is_explained(
-    messages_are_followed_long, login_page, qtbot, fake_moodle, monkeypatch, fail, beginning, focus
-):
+def test_a_failed_login_is_explained(login_page, qtbot, fake_moodle, monkeypatch, fail, beginning, focus):
     fail(fake_moodle, monkeypatch)
     open_ways(login_page, qtbot, fake_moodle.base_url)
     step = login_page.ways_step
@@ -530,9 +528,7 @@ def test_forgotten_and_expired_passwords_lead_to_the_moodle(login_page, qtbot, f
     assert step.open_moodle_btn.isVisible()
 
 
-def test_the_other_ways_come_into_sight_also_if_a_click_gives_no_focus(
-    messages_are_followed_long, login_page, qtbot, fake_moodle
-):
+def test_the_other_ways_come_into_sight_also_if_a_click_gives_no_focus(login_page, qtbot, fake_moodle):
     open_ways(login_page, qtbot, fake_moodle.base_url)
     login_page.resize(800, 420)
     let_qt_finish()

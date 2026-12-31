@@ -17,13 +17,14 @@ from urllib.error import ContentTooShortError
 import aiohttp
 from requests.exceptions import RequestException
 
+from moodle_dl.config import UnreadableChoiceError
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
     PartlyDownloadedActivityError,
     VideoDownloadError,
 )
-from moodle_dl.error_text import describe_error
+from moodle_dl.error_text import describe_error, describe_error_with_type
 from moodle_dl.moodle.error_answers import (
     CODES_FOR_THE_BROWSER,
     CODES_OF_MAINTENANCE,
@@ -78,6 +79,48 @@ class DownloadFailureKind(Enum):
     OTHER = auto()
 
 
+class NextTry(Enum):
+    "What the next run, or a new scan in the window, can do about a failed file."
+
+    # The user does not have to do anything.
+    CAN_WORK_BY_ITSELF = auto()
+    CAN_WORK = auto()
+    # Moodle-DL tries it again, but that is useless before the user or the teacher has changed something.
+    NEEDS_A_CHANGE = auto()
+    # There is no next try before the user has done something, or it is useless.
+    NEEDS_THE_USER = auto()
+
+
+NEXT_TRIES = {
+    DownloadFailureKind.TIMEOUT: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.NOT_CONNECTED: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.CERTIFICATE: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.INTERRUPTED: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.MISSING: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.TOO_MANY_REQUESTS: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.SERVER: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.MAINTENANCE: NextTry.CAN_WORK_BY_ITSELF,
+    DownloadFailureKind.VIDEO: NextTry.CAN_WORK,
+    DownloadFailureKind.OTHER: NextTry.CAN_WORK,
+    DownloadFailureKind.REFUSED: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.BAD_STATUS: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.WEB_PAGE: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.DISK_FULL: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.NOT_WRITABLE: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.FILE_IN_USE: NextTry.NEEDS_A_CHANGE,
+    DownloadFailureKind.NEEDS_BROWSER_LOGIN: NextTry.NEEDS_THE_USER,
+    DownloadFailureKind.ONCE_ONLY: NextTry.NEEDS_THE_USER,
+    DownloadFailureKind.PARTLY: NextTry.NEEDS_THE_USER,
+    DownloadFailureKind.LOGIN: NextTry.NEEDS_THE_USER,
+    DownloadFailureKind.BROWSER: NextTry.NEEDS_THE_USER,
+}
+
+
+def can_a_scan_help(kind: DownloadFailureKind) -> bool:
+    "Without anything else that the user has to do before"
+    return NEXT_TRIES[kind] in (NextTry.CAN_WORK_BY_ITSELF, NextTry.CAN_WORK)
+
+
 class LoginFailureKind(Enum):
     # The user name or the password is wrong.
     WRONG_PASSWORD = auto()
@@ -129,6 +172,10 @@ class RunFailureKind(Enum):
     APP_ACCESS = auto()
     DISK_FULL = auto()
     NOT_WRITABLE = auto()
+    # It is damaged, or another program holds it.
+    DATABASE = auto()
+    # config.json does not say which courses the user wants.
+    CHOICE_OF_COURSES = auto()
     UNEXPECTED = auto()
 
 
@@ -208,10 +255,18 @@ def _kind_of_status(status: int) -> tuple[DownloadFailureKind, str]:
     return kind_of_status.get(status, other_kind), str(int(status))
 
 
+def _error_of_database(error: BaseException) -> BaseException:
+    "StateRecorder raises a RuntimeError if it can not open the database."
+    return error.__cause__ if isinstance(error.__cause__, sqlite3.Error) else error
+
+
 def classify_failed_run(error: BaseException) -> RunFailureKind:
     kinds = RunFailureKind
+    error = _error_of_database(error)
     if isinstance(error, ExpiredLoginError):
         return kinds.LOGIN
+    if isinstance(error, UnreadableChoiceError):
+        return kinds.CHOICE_OF_COURSES
     if isinstance(error, NoWebServiceError):
         return kinds.APP_ACCESS
     if isinstance(error, BadStatusError):
@@ -234,7 +289,15 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
         return kinds.CONNECTION
     if _is_full_disk(error):
         return kinds.DISK_FULL
-    return kinds.NOT_WRITABLE if _is_not_writable(error) else kinds.UNEXPECTED
+    if _is_not_writable(error):
+        return kinds.NOT_WRITABLE
+    return kinds.DATABASE if isinstance(error, sqlite3.Error) else kinds.UNEXPECTED
+
+
+def describe_failed_run(error: BaseException) -> str:
+    "In English and without secrets, for the page. The text of an unexpected error says nothing without its type."
+    explains_itself = isinstance(error, (OSError, ValueError, RuntimeError, sqlite3.Error, RequestRejectedError))
+    return describe_error(error) if explains_itself else describe_error_with_type(error)
 
 
 def is_fault_of_one_function(error: BaseException) -> bool:
@@ -305,7 +368,7 @@ def _is_full_disk(error: BaseException | None) -> bool:
 
 def find_folder_of_problem(error: BaseException, download_folder: str, database_folder: str) -> str:
     "@return: The folder that is full or must not be written to"
-    if isinstance(error, sqlite3.Error):
+    if isinstance(_error_of_database(error), sqlite3.Error):
         return database_folder
     path = getattr(error, 'filename', None)
     if not isinstance(path, str):

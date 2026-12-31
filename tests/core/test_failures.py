@@ -12,6 +12,8 @@ import pytest
 
 import moodle_dl
 from moodle_dl.censoring import register_secret
+from moodle_dl.config import UnreadableChoiceError
+from moodle_dl.core.moved_folder import UnreadableDatabaseError
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
@@ -19,14 +21,17 @@ from moodle_dl.downloader.errors import (
     VideoDownloadError,
 )
 from moodle_dl.failures import (
+    NEXT_TRIES,
     DownloadFailureKind,
     ExpiredLoginError,
     LoginFailureKind,
     RunFailureKind,
+    can_a_scan_help,
     classify_failed_download,
     classify_failed_login,
     classify_failed_run,
     describe_for_a_bug_report,
+    find_folder_of_problem,
 )
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.request_helper import (
@@ -158,11 +163,24 @@ def test_the_text_of_an_error_is_only_kept_if_its_kind_says_nothing(error, text)
         (database_error(sqlite3.SQLITE_FULL), 'DISK_FULL'),
         (PermissionError(errno.EACCES, 'x'), 'NOT_WRITABLE'),
         (database_error(sqlite3.SQLITE_READONLY), 'NOT_WRITABLE'),
+        (database_error(sqlite3.SQLITE_CORRUPT), 'DATABASE'),
+        (sqlite3.OperationalError('no such table: files'), 'DATABASE'),
+        (UnreadableDatabaseError(Path('x'), database_error(sqlite3.SQLITE_CANTOPEN)), 'DATABASE'),
+        (UnreadableChoiceError('x'), 'CHOICE_OF_COURSES'),
         (KeyError('x'), 'UNEXPECTED'),
     ],
 )
 def test_kind_of_a_failed_run(error, kind):
     assert classify_failed_run(error) == RunFailureKind[kind]
+
+
+@pytest.mark.parametrize(('code', 'kind'), [(sqlite3.SQLITE_NOTADB, 'DATABASE'), (sqlite3.SQLITE_FULL, 'DISK_FULL')])
+def test_a_database_that_can_not_be_opened_has_the_kind_of_its_own_error(code, kind):
+    error = RuntimeError('Could not create database!')
+    error.__cause__ = database_error(code)
+
+    assert classify_failed_run(error) == RunFailureKind[kind]
+    assert find_folder_of_problem(error, 'downloads', 'database') == 'database'
 
 
 @pytest.mark.parametrize(
@@ -205,3 +223,16 @@ def test_a_bug_report_names_the_place_but_no_secret_and_no_folder():
     assert 'secret-in-a-bug-report' not in in_the_test + long_text
     assert '\n' not in long_text
     assert len(long_text) < 400
+
+
+def test_every_kind_of_failure_says_what_a_next_try_can_do():
+    assert set(NEXT_TRIES) == set(DownloadFailureKind)
+
+
+def test_a_scan_does_not_help_against_what_the_user_or_the_teacher_has_to_change():
+    helped = {kind.name for kind in DownloadFailureKind if can_a_scan_help(kind)}
+
+    assert helped == {
+        *('TIMEOUT', 'NOT_CONNECTED', 'CERTIFICATE', 'INTERRUPTED', 'MISSING', 'TOO_MANY_REQUESTS', 'SERVER'),
+        *('MAINTENANCE', 'VIDEO', 'OTHER'),
+    }

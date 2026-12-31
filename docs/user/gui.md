@@ -91,7 +91,8 @@ After the login you see the page **Courses** with all your courses.
 - Many courses? Type a part of the name into **Find a course**. **Tick all** and **Tick none** then change only the courses you see.
 - **When a new course appears in Moodle** you choose **Leave it out until I tick it**, or **Download it too**. At the first time, the second answer is chosen.
 - A course that Moodle does not list for a while, for example because a teacher has hidden it, keeps your choice until it comes back, as long as you do not change the answer about new courses.
-- Press **Save** at the bottom right. Moodle-DL uses your choice only after you saved it.
+- You can also save a choice without any course, for example between two semesters. Then nothing is downloaded, and files that you already have stay. The page says so as long as no course is ticked.
+- Press **Save** at the bottom right. Moodle-DL uses your choice only after you saved it. If you forget it, Moodle-DL asks when you leave the page.
 
 ### Options of a course
 
@@ -134,7 +135,8 @@ Nothing is submitted, answered or changed. All these options are off until you t
 
 ## Scan and download
 
-Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a scan. It downloads nothing yet.
+Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a scan. It downloads nothing yet. **Stop scan** ends it at once. Nothing is lost, and
+**Scan again** starts from the beginning.
 
 <img src="https://github.com/user-attachments/assets/67099162-8572-42fd-bc65-cb312390c41a" width="800" alt="The page Download after a scan. At the top: 8 files to download, 64.4 MB in 5 courses, 1 more file is always skipped, with the buttons Scan again and Start download. Below is a list of files with a check box, the course, the size and the state.">
 
@@ -144,7 +146,7 @@ Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a sca
    |---|---|
    | **New** | You do not have this file yet. |
    | **Changed** | There is a newer version on Moodle. Your old version is kept next to it, see [Outdated copies](#outdated-copies). |
-   | **Moved** | The file is in another place on Moodle now. Your copy moves too. |
+   | **Moved** | The file is in another place on Moodle now. Your copy moves too, and nothing is downloaded. |
    | **Always skipped** | You decided that you never want this file. It is crossed out. |
 
 2. Press **Start download**. **You do not need to tick anything.** Everything that is not crossed out is downloaded.
@@ -153,7 +155,8 @@ Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a sca
 <img src="https://github.com/user-attachments/assets/1a51ea8c-bdb5-4692-8bd2-e7e107342fe0" width="800" alt="A running download: 3 of 8 files are done, 35.1 MB of 64.2 MB. Files in the list are Done, Downloading with a progress bar and a button Skip, or Waiting.">
 
 While it runs, you can use the other pages. **Skip** next to a file leaves out only this file, for example a large video. **Cancel all** stops everything after a
-question. In both cases the next scan finds the missing files again. If you close the window, the download stops too.
+question. Both work at once, with two exceptions: a video can need up to 20 seconds, or longer
+while its parts are joined or converted, and a file that is just moved to another drive is moved to the end. In both cases the next scan finds the missing files again. If you close the window, the download stops too.
 
 Moodle-DL works in a folder only once at a time. If a run in the background is busy, the window waits and goes on by itself.
 On some network drives it can look after a crash as if Moodle-DL was still running. Then the window also offers **Go on anyway...**.
@@ -170,7 +173,7 @@ At the end the list stays, so you can see what happened to each file. The next s
 | **Not finished** | The whole download stopped with an error before this file was done. |
 
 From now on this is all you do: start Moodle-DL, look at the list, press **Start download**. Each start of the program begins with a scan. **Scan again** starts
-one at any time. If there is nothing new, you read **No new files**.
+one at any time. If there is nothing new, you read **No new files**. If you read **No course is ticked**, press **Choose courses**.
 
 ### Failed files
 
@@ -178,12 +181,13 @@ If files could not be downloaded, a window lists them with the reason. After tha
 
 <img src="https://github.com/user-attachments/assets/6dd2c1d4-53a3-493b-b12d-2d0556512371" width="800" alt="The end of a download: Finished, 1 of 8 files not downloaded. 7 downloaded, 1 failed. The failed file stands at the top of the list, all others are Done.">
 
-Press **Scan again** and start the download once more. Often the connection was only lost for a moment. If the same file fails again and again, open it in the browser. If that does not
-work either, tell your teacher. Hold the mouse over the word **Failed** to read the reason again.
+The window and the page also say what helps. Often the connection was only lost for a moment: press **Scan again** and start the download once more. Sometimes you have to do something
+first, for example free up space or close a file. If the server refuses a file, open it in the browser. If that does not work either, ask your teacher. Hold the mouse over the word **Failed** to read the reason again.
 
 If a video from another website failed, the page can offer an update that often helps. [More about updates](updates.md).
 
-If the scan itself does not work, check your internet connection. If it keeps happening, log out and log in again.
+If the scan itself does not work, the page says why and what you can do, for example check your internet connection or free up space. If Moodle first wants something
+from you, for example a new password, **Open Moodle** leads you there. The text below is technical and helps whoever looks for the error.
 
 If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
 
@@ -251,7 +255,7 @@ Most students need only the first three groups.
 - **Connection and log:** only for problems. **Detailed log** helps if you want to report an error. Do not tick **Do not check certificates** without a good reason:
   others in your network could then read your data.
 
-Press **Save settings** at the end. If you started Moodle-DL with flags on the command line, the page names them at the top. They count only until you close the program.
+Press **Save settings** at the end. If you forget it, Moodle-DL asks when you leave the page or close the window. If you started Moodle-DL with flags on the command line, the page names them at the top. They count only until you close the program.
 
 ## Notifications
 
@@ -262,7 +266,7 @@ Moodle-DL can send you a message when it has found something new. This is most u
 1. Choose a channel in the list: Telegram, Discord, Email, ntfy or XMPP. For Telegram there is [a guide](telegram.md). In a narrow window or with a large font, a field at
    the top takes the place of the list.
 2. Fill in the fields and press **Send a test**. Look whether the message arrives.
-3. Press **Save**, or Ctrl+S. The list now says **On**.
+3. Press **Save**, or Ctrl+S. The list now says **On**. If you forget it, Moodle-DL asks when you open another channel or page.
 
 | In the list | Meaning |
 |---|---|
@@ -273,8 +277,8 @@ Moodle-DL can send you a message when it has found something new. This is most u
 **Pause** stops the messages for a while, also those of runs on the command line. The button then says **Turn on**: one press, and the messages start again. What was new during the
 pause is not sent later. **Delete data...** removes everything that is saved for this channel. It asks first, and you cannot undo it.
 
-With **Also send error reports** you also get a message about files that could not be downloaded, and about errors that stop a run on the command line. The message says why, and what
-you can do.
+With **Also send error reports** you also get a message about files that could not be downloaded, and about errors that stop a scan or a download, here in the window or on
+the command line. The message says why, and what you can do. While the window is open, the same reason is sent only once, until a scan has worked.
 
 The passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else. With ntfy, everyone who knows the name of the topic can read along, so
 choose one that nobody guesses.
@@ -309,7 +313,6 @@ window, the page names on the left become icons. Hold the mouse over an icon to 
 
 ## What is not there
 
-- **A scan can not be stopped.** Wait until it is done, or close the program.
 - **You can not open files from the program.** Open them in your folder. Every course has a folder of its own.
 - **What to download is the same for all courses.** For a single course you can only leave out sections or the whole course.
 - **It does not run by itself.** You start it, or you set up [runs in the background](periodic-runs.md). They use the same settings and the same files.

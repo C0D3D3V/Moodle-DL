@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLineEdit,
+    QPushButton,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -14,7 +15,9 @@ from PySide6.QtWidgets import (
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.i18n import key_text
+from moodle_dl.gui.later import call_later
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM, current_theme
+from moodle_dl.gui.unsaved_changes import describe_loss, settle_changes, values_of_controls, words_for_leaving
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.channel_list import ChannelEntry, ChannelList
 from moodle_dl.gui.widgets.channel_panel import ChannelPanel
@@ -246,6 +249,9 @@ class LengthPanel(QWidget):
     def __init__(self, config: ConfigHelper) -> None:
         super().__init__()
         self.config = config
+        self.title = self.tr('Length of messages')
+        # What was loaded or saved last
+        self._saved_values: list = []
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE)
@@ -288,16 +294,33 @@ class LengthPanel(QWidget):
         self.status.clear()
         self.complete_lists.setChecked(self.config.has_complete_lists_in_notifications())
         self.complete_texts.setChecked(self.config.has_complete_texts_in_notifications())
+        self._saved_values = values_of_controls(self)
+
+    def discard_changes(self) -> None:
+        self.load()
+
+    def has_unsaved_changes(self) -> bool:
+        return values_of_controls(self) != self._saved_values
+
+    def describe_unsaved_changes(self, is_closing: bool) -> str:
+        return describe_loss(self.title)
 
     def _on_save(self) -> None:
+        if self.save():
+            self.status.show_text(self.tr('Saved. It applies from the next message on.'), 'success')
+            bring_into_sight(self.status)
+
+    def save(self) -> bool:
         try:
             with self.config.in_one_write():
                 for checkbox in (self.complete_lists, self.complete_texts):
                     self.config.set_property(checkbox.objectName(), checkbox.isChecked())
-            self.status.show_text(self.tr('Saved. It applies from the next message on.'), 'success')
         except OSError as error:
             self.status.show_failed_save(error)
-        bring_into_sight(self.status)
+            bring_into_sight(self.status)
+            return False
+        self._saved_values = values_of_controls(self)
+        return True
 
 
 class NotificationsPage(QWidget):
@@ -305,6 +328,8 @@ class NotificationsPage(QWidget):
         super().__init__()
         self.config = config
         self.opts = opts
+        # While the user is asked about the changes of the open one
+        self._wanted_channel: int | None = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -356,20 +381,61 @@ class NotificationsPage(QWidget):
         layout.addLayout(columns, 1)
 
         self._show_which_channels_are_on()
-        self.channel_list.currentRowChanged.connect(self.tabs.setCurrentIndex)
-        self.channel_choice.currentIndexChanged.connect(self.tabs.setCurrentIndex)
-        self.tabs.currentChanged.connect(self.channel_list.setCurrentRow)
-        self.tabs.currentChanged.connect(self.channel_choice.setCurrentIndex)
-        self.channel_list.setCurrentRow(0)
+        self.channel_list.currentRowChanged.connect(self._on_channel_wanted)
+        self.channel_choice.currentIndexChanged.connect(self._on_channel_wanted)
+        self.tabs.currentChanged.connect(self._mark_open_channel)
+        self._mark_open_channel()
         current_theme().changed.connect(self._choose_list_or_choice)
         QShortcut(QKeySequence(SAVE_KEY), self).activated.connect(lambda: self.open_panel().save_btn.click())
 
     def open_panel(self) -> ChannelPanel | LengthPanel:
         return [*(panel for _icon, panel in self._channels), self.length][self.tabs.currentIndex()]
 
+    def _on_channel_wanted(self, number: int) -> None:
+        if number == self.tabs.currentIndex():
+            return
+        if not self.has_unsaved_changes():
+            self.tabs.setCurrentIndex(number)
+            return
+        if self._wanted_channel is None:
+            # The list still handles the key or the click, and a question would stop it halfway.
+            call_later(self, self._leave_channel)
+        self._wanted_channel = number
+
+    def _leave_channel(self) -> None:
+        if settle_changes(self, self.open_panel(), words_for_leaving()):
+            self.tabs.setCurrentIndex(self._wanted_channel)
+        self._wanted_channel = None
+        self._mark_open_channel()
+
+    def _mark_open_channel(self) -> None:
+        for control in (self.channel_list, self.channel_choice):
+            control.blockSignals(True)
+        self.channel_list.setCurrentRow(self.tabs.currentIndex())
+        self.channel_choice.setCurrentIndex(self.tabs.currentIndex())
+        for control in (self.channel_list, self.channel_choice):
+            control.blockSignals(False)
+
+    @property
+    def save_btn(self) -> QPushButton:
+        return self.open_panel().save_btn
+
+    def has_unsaved_changes(self) -> bool:
+        "Only the open channel can have some."
+        return self.open_panel().has_unsaved_changes()
+
+    def describe_unsaved_changes(self, is_closing: bool) -> str:
+        return self.open_panel().describe_unsaved_changes(is_closing)
+
+    def save(self) -> bool:
+        return self.open_panel().save()
+
+    def discard_changes(self) -> None:
+        self.open_panel().discard_changes()
+
     def _show_which_channels_are_on(self) -> None:
         entries = [ChannelEntry(panel.title, icon, panel.state()) for icon, panel in self._channels]
-        entries.append(ChannelEntry(self.tr('Length of messages'), 'sliders-horizontal', has_line_above=True))
+        entries.append(ChannelEntry(self.length.title, 'sliders-horizontal', has_line_above=True))
         self.channel_list.set_entries(entries)
         self._show_damage()
         for number, entry in enumerate(entries):

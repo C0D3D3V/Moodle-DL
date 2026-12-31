@@ -1,10 +1,10 @@
-import asyncio
 import logging
 import re
 from collections.abc import Callable
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.answer_fields import (
     get_number,
     get_object,
@@ -166,7 +166,7 @@ class LessonMod(MoodleMod):
                 lambda answer: {'attemptscount': int(get_number(answer, 'attemptscount') or 0)},
             )
             current_attempt = access['attemptscount']
-            pages_of_attempts = await asyncio.gather(
+            pages_of_attempts = await gather_or_cancel(
                 *[
                     self._fetch_reached_page_ids_of_attempt(lesson, attempt)
                     for attempt in range(max(0, current_attempt + 1 - MAX_ATTEMPTS_TO_ASK_FOR), current_attempt + 1)

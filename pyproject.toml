@@ -134,6 +134,7 @@ name = "Core never imports a front end (CLI, GUI), Qt or terminal prompts"
 type = "forbidden"
 source_modules = [
     "moodle_dl.answer_store",
+    "moodle_dl.blocking_call",
     "moodle_dl.bundled_tools",
     "moodle_dl.censoring",
     "moodle_dl.config",
@@ -176,6 +177,7 @@ layers = [
     "core",
     """
     answer_store :
+    blocking_call :
     bundled_tools :
     censoring :
     config :

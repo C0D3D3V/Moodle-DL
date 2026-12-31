@@ -1,11 +1,10 @@
 import shiboken6
-from PySide6.QtCore import QElapsedTimer, QEvent, QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from moodle_dl.gui.later import call_later
 from moodle_dl.gui.theme import SPACE, SPACE_SMALL, set_kind
 
-_FOLLOW_MILLISECONDS = 1000
 _SEEN_AROUND_THE_FOCUS = 64
 
 
@@ -14,7 +13,7 @@ class PageScroll(QScrollArea):
     Scrolls a page from top to bottom. `content` is the layout of a new page, unless `page` is given.
 
     A field that just got the focus stays in sight while the page around it still changes, for example because a
-    message appears.
+    message appears. This ends when the user scrolls or the focus moves on.
     """
 
     def __init__(
@@ -24,7 +23,6 @@ class PageScroll(QScrollArea):
         # The last one wins if there is no room for all of them.
         self._followed: list[QWidget] = []
         self._followed_with_focus_on: QWidget | None = None
-        self._followed_since = QElapsedTimer()
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -37,6 +35,8 @@ class PageScroll(QScrollArea):
         set_kind(page, 'page')
         self.setWidget(page)
         page.installEventFilter(self)
+        # Only for the mouse and the keyboard, not for setValue().
+        self.verticalScrollBar().actionTriggered.connect(self._stop_to_follow)
 
     def follow(self, focused: QWidget, until: QWidget | None = None) -> None:
         "`until` is a widget below that should be in sight too, for example a message."
@@ -58,18 +58,21 @@ class PageScroll(QScrollArea):
 
     def _start_to_follow(self, focused: QWidget | None) -> None:
         self._followed_with_focus_on = focused
-        self._followed_since.start()
         self._show_followed()
 
-    def show_top(self) -> None:
+    def _stop_to_follow(self) -> None:
         self._followed = []
+
+    def show_top(self) -> None:
+        self._stop_to_follow()
         self.verticalScrollBar().setValue(0)
 
     def _show_followed(self) -> None:
-        if not self._followed or not all(shiboken6.isValid(widget) for widget in self._followed):
-            return
-        has_focus_moved = self._followed_with_focus_on is not self.window().focusWidget()
-        if self._followed_since.elapsed() >= _FOLLOW_MILLISECONDS or has_focus_moved:
+        if self._followed_with_focus_on is not self.window().focusWidget():
+            self._stop_to_follow()
+        # A message can be closed in the meantime.
+        self._followed = [widget for widget in self._followed if shiboken6.isValid(widget) and not widget.isHidden()]
+        if not self._followed:
             return
         if self._followed == [self._followed_with_focus_on]:
             # The control after it is in sight too, for example the button below the last field.

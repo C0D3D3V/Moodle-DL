@@ -24,7 +24,7 @@ def gui_main(opts):
     app, _held_window = app_and_window
     exit_status = app.exec()
     if not AsyncWorker.wait_for_running(SECONDS_FOR_WORKERS_AT_EXIT):
-        logging.warning('A background task did not end in time and is stopped')
+        AsyncWorker.log_running()
         AsyncWorker.cancel_running()
         AsyncWorker.wait_for_running(SECONDS_FOR_CANCELLED_WORKERS)
         sentry_sdk.flush(timeout=1)

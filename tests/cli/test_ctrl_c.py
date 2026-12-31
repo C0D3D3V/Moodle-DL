@@ -1,4 +1,7 @@
-"""Ctrl+C ends a real `moodle-dl` run at once. Nobody gets a message about it, and the next run goes on from there."""
+"""
+Ctrl+C ends a real `moodle-dl` run at once, or after up to 3 seconds if an answer whose request logs a view is still
+missing. Nobody gets a message about it, and the next run goes on from there.
+"""
 
 import signal
 import sqlite3

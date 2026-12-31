@@ -14,7 +14,6 @@ from moodle_dl.core.site_check import SiteCheckKind  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages import download_page as download_page_module  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
-from moodle_dl.gui.workers import DownloadWorker  # noqa: E402
 from tests.conftest import make_opts, write_config  # noqa: E402
 from tests.fake_moodle import add_course_with_two_files, moodle_error  # noqa: E402
 from tests.gui.helpers import WAIT_MS, enter_password, let_qt_finish, shot, wait_for_the_login  # noqa: E402
@@ -161,7 +160,7 @@ def test_a_login_while_the_news_are_sent_starts_the_scan(open_window, qtbot, sit
         is_sending.set()
         may_end.wait(WAIT_MS / 1000)
 
-    monkeypatch.setattr(DownloadWorker, '_send_news', send_slowly)
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', send_slowly)
     site.expires_before = 'stalled.pdf'
     page.start_btn.click()
     try:
@@ -229,7 +228,8 @@ def test_a_login_from_the_courses_during_a_download_leads_to_a_scan(open_window,
 
     monkeypatch.setattr(site, '_handle_file', hold_first_file)
     reported = []
-    monkeypatch.setattr(DownloadWorker, '_send_news', lambda _worker, *news: reported.append(news))
+    monkeypatch.setattr('moodle_dl.gui.workers.send_news', lambda _services, _database, failed: reported.append(failed))
+    monkeypatch.setattr('moodle_dl.gui.workers.report_failed_run', lambda _services, error: reported.append(error))
     download.start_btn.click()
     try:
         qtbot.waitUntil(has_begun.is_set, timeout=WAIT_MS)
@@ -251,7 +251,7 @@ def test_a_login_from_the_courses_during_a_download_leads_to_a_scan(open_window,
     assert len(saved_files(workdir)) == 1
     assert download._preview_model.rowCount() == 1
     assert window.told == []
-    assert reported == [([], None)]
+    assert reported == [[]]
     assert download.login_message.text() == 'You are logged in again.'
     assert download.expired_login_message.isHidden()
 

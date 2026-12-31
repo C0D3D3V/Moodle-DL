@@ -4,15 +4,17 @@ about other activities.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import sqlite3
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from typing import NamedTuple
 
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.censoring import censor_nested, censor_registered
+from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.activity_updates import fetch_activity_updates
 from moodle_dl.moodle.request_helper import (
     CALL_TIMEOUT_SECONDS,
@@ -24,6 +26,8 @@ from moodle_dl.moodle.request_helper import (
 MARGIN_FOR_LOCAL_CLOCK_SECONDS = 24 * 60 * 60
 # Long enough for an activity that a teacher hides until the next semester. A new call for it would log a view.
 DAYS_TO_KEEP_UNUSED_ANSWERS = 365
+# Less than what a window that closes waits for its workers
+SECONDS_FOR_AN_ANSWER_AFTER_A_STOP = 3
 
 
 class ActivityNotReadError(Exception):
@@ -55,6 +59,7 @@ class RememberedAnswers:
         self._store_lock = asyncio.Lock()
         self._used_answers: set[tuple[int, str]] = set()
         self._activities_with_refused_calls: set[str] = set()
+        self._open_requests: dict[asyncio.Future[Reading], asyncio.Event] = {}
 
     async def fetch_changes(
         self, module_ids_of_courses: Mapping[int, Collection[int]], relevant_areas: Collection[str]
@@ -74,7 +79,7 @@ class RememberedAnswers:
             since_of_activity = {module_id: times[module_id] for module_id in module_ids if module_id in times}
             if since_of_activity:
                 checks.append(self._fetch_changes_of_course(course_id, since_of_activity, relevant_areas))
-        await asyncio.gather(*checks)
+        await gather_or_cancel(*checks)
 
     async def _fetch_changes_of_course(
         self, course_id: int, since_of_activity: Mapping[int, int], relevant_areas: Collection[str]
@@ -133,8 +138,52 @@ class RememberedAnswers:
                 raise ActivityNotReadError('There is no remembered answer')
             return Reading(remembered, is_up_to_date=False)
 
+        is_sent = asyncio.Event()
+        asking = asyncio.ensure_future(
+            self._ask_and_remember(
+                module_id, activity_name, function, data, request, select, can_change_unreported, remembered, is_sent
+            )
+        )
+        self._open_requests[asking] = is_sent
+        # A stop ends only this wait, see finishing_sent_requests().
+        await asyncio.wait({asking})
+        del self._open_requests[asking]
+        return asking.result()
+
+    @contextlib.asynccontextmanager
+    async def finishing_sent_requests(self) -> AsyncIterator[None]:
+        """
+        If the block ends early, by a stop or an error, the answers of requests that Moodle has already got are still
+        remembered. Otherwise the next sync would ask once more, and teachers would see a second view.
+        """
         try:
-            answer, server_time = await self.client.async_post_with_server_time(function, dict(data))
+            yield
+        finally:
+            for asking, is_sent in self._open_requests.items():
+                if not is_sent.is_set():
+                    asking.cancel()
+            if self._open_requests:
+                _, unanswered = await asyncio.wait(self._open_requests, timeout=SECONDS_FOR_AN_ANSWER_AFTER_A_STOP)
+                for asking in unanswered:
+                    asking.cancel()
+                await asyncio.gather(*self._open_requests, return_exceptions=True)
+
+    async def _ask_and_remember(
+        self,
+        module_id: int,
+        activity_name: str,
+        function: str,
+        data: Mapping[str, object],
+        request: str,
+        select: Callable[[dict], dict],
+        can_change_unreported: Callable[[dict], bool],
+        remembered: dict | None,
+        is_sent: asyncio.Event,
+    ) -> Reading:
+        try:
+            answer, server_time = await self.client.async_post_with_server_time(
+                function, dict(data), on_start=is_sent.set
+            )
             if not isinstance(answer, dict):
                 raise RequestRejectedError(f'Moodle answered {function} with something else than an object.')
             # Moodle should send no token, but what is stored here can be shared with others.

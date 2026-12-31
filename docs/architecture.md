@@ -23,6 +23,7 @@ moodle_dl/
   part_for_videos.py      L0  which yt-dlp a package uses: the included one or an installed update
   bundled_tools.py        L0  finds ffmpeg, ffprobe and a JavaScript runtime and gives their places to yt-dlp
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
+  blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
@@ -64,6 +65,7 @@ moodle_dl/
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
                               external_program.py (runs a program of external_file_downloaders),
+                              skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
                               which address_replacer.py finds in HTML and Markdown)
@@ -221,13 +223,21 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
 which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
-Ctrl+C is different: it ends the process, and the next run sends the news. The numbers of a download change too often for
+A scan ends at once while it waits for Moodle, else after the current step (comparing, writing to the database). The cookies are the exception: they are
+written to a file, so a stop waits until they are fetched, for several minutes if Moodle does not answer then.
+The answer to a request that logs a view is still remembered if it comes within three seconds, so that the next scan does not ask again.
+An error that ends a scan starts no more requests either, see `gather_or_cancel()`.
+A file ends at once while it waits for a server. yt-dlp waits in a thread that nobody can interrupt, so it looks at the wish with each
+request and each piece of data, after 20 seconds without data at the latest, unless `socket_timeout` in `yt_dlp_options` says otherwise.
+ffmpeg, which joins, converts or loads a video for yt-dlp, and the move of a file to another drive are not interrupted.
+An activity whose page logs a view counts as opened directly before the first request, so a skip before it does not use up the only try.
+Ctrl+C is different: it ends the process, during a scan after up to three seconds for the answer to a request that logs a view, and the next run sends the news. The numbers of a download change too often for
 events, so who shows them reads `RunControl.download.status` at an interval of his own.
 
 A worker is deleted when it has finished: after that, only its Python attributes can be read, not `isFinished()` and other methods of Qt.
 A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
 still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
-use the database at the same time. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
+use the database at the same time. The report about a failed run has a slot of its own, because a channel can hang and a new scan must not wait for it. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
 inside the thread of a worker, and the process crashes. Open it with `gui/dialogs/run_dialog()`, which deletes it after it was closed. A list
 of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for the Tab key, and arrow keys inside.
 
