@@ -41,6 +41,7 @@ moodle_dl/
     saved_placeholders.py     replaces the placeholders of hidden posts that older versions saved
     places_of_saved_posts.py  finds saved posts that Moodle lists again under another name or id
     same_named_events.py      keeps events with the same time and name apart
+    event_addresses.py        the address of an event, with its start and id
     html_addresses.py         finds the addresses in the tags of a text
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
@@ -284,8 +285,12 @@ goes on in the normal browser.
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
   brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such
   files and folders are not renamed: the comparison accepts the longer name, and new files go into the existing folder (`existing_folders.py`).
-- **Events with the same time and name** (`same_named_events.py`) are separate files, because the archive has no id of an event. If nothing tells which
+- **Events with the same time and name** (`same_named_events.py`) are separate files. If nothing tells which
   one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
+- **An event is recognised by its start, its title and its id** (`event_addresses.py`), not by its file name, which holds the local time. The start and the id are
+  part of its address in `content_fileurl`. An event keeps the file name that it has. An entry up to 2.3.13 has no address and never gets one, so its
+  file name decides. Nothing guesses its time zone, because a wrong guess hides an event that Moodle shows, and a second copy is harmless. That copy has an
+  address, so it comes only once. The dates in the page have a fixed format, because the length of the page counts as its size.
 - **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has
   none of its own. If Moodle does not have it, or it is above `max_file_size`, no notification says so, because old courses contain many dead
   pictures. If an activity lists it later, it arrives a second time, because the listed one has a size and a time and can be newer.
