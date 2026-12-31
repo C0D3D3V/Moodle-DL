@@ -47,6 +47,7 @@ from moodle_dl.gui.updates import Step
 from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused
 from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.sqlite_transaction import transaction
@@ -617,7 +618,25 @@ class _FirstUse:
             self.camera.take(self.window, 'full-scan-running')
         self._wait_for_found_files(2)
         self._wait_until_no_scan_runs()
+        self._look_at_left_out_courses()
         self._look_at_a_moved_folder()
+
+    def _look_at_left_out_courses(self) -> None:
+        own = LeftOutCourse(2184, Reason.NO_CONTENT, True, 'Linear Algebra')
+        gone = LeftOutCourse(118, Reason.NOT_SHOWN, name='History of Mathematics')
+        closed = LeftOutCourse(127, Reason.NO_ACCESS, name='Introduction to Python')
+        for name, courses in (
+            ('own-course-left-out', [own]),
+            ('public-course-left-out', [gone]),
+            ('courses-left-out', [own, gone, closed, LeftOutCourse(4711, Reason.NOT_SHOWN)]),
+            ('public-courses-left-out', [own, whole_list_is_refused('')]),
+            ('', []),
+        ):
+            self.page.left_out_courses_message.clear()
+            self.page._left_out_courses = courses
+            self.page._show_preview()
+            if courses:
+                self.camera.take(self.window, name)
 
     def _look_at_a_moved_folder(self) -> None:
         for kind, name in ((MoveKind.TWO_PLACES, 'files-in-two-places'), (MoveKind.FEW_FILES, 'many-files-not-here')):

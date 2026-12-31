@@ -175,6 +175,17 @@ At the end the list stays, so you can see what happened to each file. The next s
 From now on this is all you do: start Moodle-DL, look at the list, press **Start download**. Each start of the program begins with a scan. **Scan again** starts
 one at any time. If there is nothing new, you read **No new files**. If you read **No course is ticked**, press **Choose courses**.
 
+### Courses that are left out
+
+If something is wrong with one course, Moodle-DL leaves out only this course, and says so after the scan. All others are downloaded, and your files of the course stay.
+
+- **One of your courses:** if Moodle does not give the content of one of your courses, Moodle-DL leaves out only this course. Your files of it stay, and each scan tries it again. If it stays
+  like that, open the course in your browser and tell the support of your university. **Open in Moodle** leads there.
+- **A [public course](public-courses.md):** it is gone, or you may not see it or its content any more. Each scan looks for it again.
+- **All public courses:** Moodle does not answer the question about them at the moment.
+
+You see the hint after each scan until you press **Do not show again**. After that it comes back only if the course has worked in between and then fails again, or if another course fails.
+
 ### Failed files
 
 If files could not be downloaded, a window lists them with the reason. After that they stand at the top of the list.
@@ -291,8 +302,8 @@ Moodle-DL can send you a message when it has found something new. This is most u
 **Pause** stops the messages for a while, also those of runs on the command line. The button then says **Turn on**: one press, and the messages start again. What was new during the
 pause is not sent later. **Delete data...** removes everything that is saved for this channel. It asks first, and you cannot undo it.
 
-With **Also send error reports** you also get a message about files that could not be downloaded, and about errors that stop a scan or a download, here in the window or on
-the command line. The message says why, and what you can do. While the window is open, the same reason is sent only once, until a scan has worked.
+With **Also send error reports** you also get a message about files that could not be downloaded, about courses that are left out, and about errors that stop a scan or a download, here in the window or on
+the command line. The message says why, and what you can do. While the window is open, the same reason is sent only once, until a scan has worked. A course that is left out is always reported only once, until it works again.
 
 The passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else. With ntfy, everyone who knows the name of the topic can read along, so
 choose one that nobody guesses.

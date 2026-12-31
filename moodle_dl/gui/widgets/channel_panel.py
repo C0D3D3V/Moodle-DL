@@ -161,7 +161,7 @@ class ChannelPanel(QWidget):
         self.fields.addLayout(
             option(
                 self.send_errors,
-                self.tr('Failed files, and errors that stop a run.'),
+                self.tr('Failed files, courses that are left out, and errors that stop a run.'),
             )
         )
 

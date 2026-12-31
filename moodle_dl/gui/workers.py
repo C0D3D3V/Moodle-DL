@@ -16,6 +16,7 @@ from PySide6.QtCore import QThread, Signal
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.errors import LoginNeededError
+from moodle_dl.core.left_out_courses import find_untold_courses, tell_about_left_out_courses
 from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
@@ -226,11 +227,14 @@ class _RunWorker(AsyncWorker):
         if not self._was_left:
             _send_to_channels(self.config, send)
 
+    def _tell_about_left_out_courses(self, plan: SyncPlan) -> None:
+        self._use_channels(lambda services: tell_about_left_out_courses(services, plan.database, plan.scanned_courses))
+
 
 class FetchWorker(_RunWorker):
     """
     Fetches current Moodle state and emits changed courses for preview. Also sends what an earlier run could not send,
-    if there is nothing to download.
+    if there is nothing to download, and tells the channels about courses that are left out.
     """
 
     fetch_finished = Signal(list, object)  # emits (changed_courses, plan)
@@ -278,13 +282,16 @@ class FetchWorker(_RunWorker):
         else:
             # Without the lock, because the user can start the download at once.
             self.fetch_finished.emit(plan.courses, plan)
-            self._send_overdue_news(session, plan)
+            self._send_what_waits(session, plan)
 
-    def _send_overdue_news(self, session: Session, plan: SyncPlan) -> None:
+    def _send_what_waits(self, session: Session, plan: SyncPlan) -> None:
         try:
-            if is_news_overdue(session, plan):
+            has_news = is_news_overdue(session, plan)
+            if has_news or find_untold_courses(plan.database, plan.scanned_courses):
                 with run_lock(session):
-                    self._use_channels(lambda services: send_news(services, plan.database, []))
+                    if has_news:
+                        self._use_channels(lambda services: send_news(services, plan.database, []))
+                    self._tell_about_left_out_courses(plan)
         except RunLockedError:
             logging.debug('Another run has begun, and it sends the news of the earlier ones')
         except Exception as e:
@@ -353,6 +360,9 @@ class DownloadWorker(_RunWorker):
                 self._use_channels(lambda services: send_news(services, self.plan.database, failed_tasks))
                 if needed_login is not None:
                     self._use_channels(lambda services: report_failed_run(services, needed_login))
+                else:
+                    # The download can start before the scan has told it.
+                    self._tell_about_left_out_courses(self.plan)
         except RunLockedError as e:
             self.folder_is_busy.emit(e)
         except OutdatedPlanError:
