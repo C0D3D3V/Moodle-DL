@@ -717,7 +717,7 @@ class DownloadPage(QWidget):
         self._skip_again()
         self._show_preview()
         self._report_state(self.panel.details.text())
-        if self.isVisible():
+        if self.left_out_courses_message.isVisible():
             announce(self, self.left_out_courses_message.text())
 
     def _on_moved_folder_followed(self) -> None:
