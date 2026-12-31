@@ -51,6 +51,8 @@ moodle_dl/
                               which posts a forum discussion had when it was read
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
+    event_pages.py            the page of a calendar event, in the language of the user
+    site_time_zone.py         the time zone of the Moodle, for the times of events
     mods/                     one class per activity type (assign, book, calendar, data, folder,
                               forum, lesson, page, quiz, workshop), listed in mods/__init__.py
     result_builder.py         merges course contents and mod results into Course.files
@@ -297,10 +299,15 @@ goes on in the normal browser.
   files and folders are not renamed: the comparison accepts the longer name, and new files go into the existing folder (`existing_folders.py`).
 - **Events with the same time and name** (`same_named_events.py`) are separate files. If nothing tells which
   one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
-- **An event is recognised by its start, its title and its id** (`event_addresses.py`), not by its file name, which holds the local time. The start and the id are
+- **An event is recognised by its start, its title and its id** (`event_addresses.py`), not by its file name, which holds the local time of the Moodle. The start and the id are
   part of its address in `content_fileurl`. An event keeps the file name that it has. An entry up to 2.3.13 has no address and never gets one, so its
   file name decides. Nothing guesses its time zone, because a wrong guess hides an event that Moodle shows, and a second copy is harmless. That copy has an
-  address, so it comes only once. The dates in the page have a fixed format, because the length of the page counts as its size.
+  address, so it comes only once.
+- **The time of an event** (`site_time_zone.py`) is that of the Moodle (`tool_mobile_get_config`), so all computers give an event the same name. The last zone that it told
+  is a note in `remembered_answers`, so a failed call changes nothing. Without one, for example if Moodle has only an old offset like `5.5`, the time of the computer
+  counts. Python has no time zone files on Windows, so `tzdata` (Apache-2.0) is a dependency there, and a part of the package for Windows.
+- **The page of an event** (`event_pages.py`) is in the language of the config, never in that of the process. `measure_event_page()` gives the size of its entry, which
+  is the same in every language, so another language is no change.
 - **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has
   none of its own. If Moodle does not have it, or it is above `max_file_size`, no notification says so, because old courses contain many dead
   pictures. If an activity lists it later, it arrives a second time, because the listed one has a size and a time and can be newer.

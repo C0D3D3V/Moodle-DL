@@ -1,6 +1,6 @@
 """
 The address of a calendar event on Moodle. It holds the start and the id, which are the same in every time zone, while
-the file name holds the local time of the computer that saved the event. Entries of older versions have no address.
+the file name can hold the time of the Moodle or of a computer. Entries of older versions have no address.
 """
 
 from urllib.parse import parse_qs, urlsplit
