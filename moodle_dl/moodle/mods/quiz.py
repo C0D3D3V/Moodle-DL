@@ -1,4 +1,6 @@
+import logging
 import re
+import time
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
@@ -7,6 +9,9 @@ from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_he
 from moodle_dl.moodle.pluginfile import build_download_url
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File
+
+# A call can wait for others and for a slow server before Moodle reads it.
+_SECONDS_BEFORE_THE_END = 600
 
 
 class QuizMod(MoodleMod):
@@ -82,19 +87,26 @@ class QuizMod(MoodleMod):
 
     async def load_quiz_files(self, quiz: dict):
         data = {'quizid': quiz.get('id', 0), 'userid': self.user_id, 'status': 'all'}
-        attempts = (await self.client.async_post('mod_quiz_get_user_attempts', data)).get('attempts', [])
+        # Since Moodle 5.0. The other one is deprecated there.
+        function = 'mod_quiz_get_user_quiz_attempts'
+        if not self.client.offers(function):
+            function = 'mod_quiz_get_user_attempts'
+        answer, server_time = await self.client.async_post_with_server_time(function, data)
+        attempts = answer.get('attempts', [])
+        if server_time is None:
+            server_time = int(time.time())
         quiz_name = quiz.get('name', '')
         for attempt in attempts:
             attempt['_quiz_name'] = quiz_name
 
         quiz['files'] += await self.run_async_collect_function_on_list(
             attempts,
-            partial(self.load_files_of_attempt, quiz),
+            partial(self.load_files_of_attempt, quiz, server_time),
             'attempt',
             {'collect_id': 'id', 'collect_name': '_quiz_name'},
         )
 
-    async def load_files_of_attempt(self, quiz: dict, attempt: dict) -> list[dict]:
+    async def load_files_of_attempt(self, quiz: dict, server_time: int, attempt: dict) -> list[dict]:
         result = []
 
         attempt_id = attempt.get('id', 0)
@@ -105,14 +117,17 @@ class QuizMod(MoodleMod):
             quiz_name + ' (attempt ' + str(attempt_id) + ' ' + attempt_state + ')', is_file=False
         )
 
-        data = {'attemptid': attempt_id}
+        if attempt_state in ('finished', 'abandoned'):
+            function = 'mod_quiz_get_attempt_review'
+        elif attempt_state in ('inprogress', 'overdue') and not _can_time_be_over(attempt, server_time):
+            function = 'mod_quiz_get_attempt_summary'
+        else:
+            logging.debug('Attempt %s of the quiz %r can not be read now: %s', attempt_id, quiz_name, attempt_state)
+            self.add_unread_part(quiz, partial(_can_be_from_attempt, attempt_id))
+            return result
+
         try:
-            if attempt_state == 'finished':
-                questions = (await self.client.async_post('mod_quiz_get_attempt_review', data)).get('questions', [])
-            elif attempt_state == 'inprogress':
-                questions = (await self.client.async_post('mod_quiz_get_attempt_summary', data)).get('questions', [])
-            else:
-                return result
+            questions = (await self.client.async_post(function, {'attemptid': attempt_id})).get('questions', [])
         except RequestRejectedError as err:
             self.add_refused_part(quiz, err, partial(_can_be_from_attempt, attempt_id))
             return result
@@ -146,6 +161,18 @@ class QuizMod(MoodleMod):
         )
 
         return result
+
+
+def _can_time_be_over(attempt: dict, server_time: int) -> bool:
+    """
+    Whether a call for the open attempt could change it. If its time is over, mod_quiz_get_attempt_summary hands it in
+    or gives it up in the name of the student, later than the task of Moodle that does the same.
+    """
+    if 'timecheckstate' not in attempt:
+        return True
+    end = attempt['timecheckstate']
+    # Without a time limit there is no end.
+    return end is not None and (type(end) is not int or end <= server_time + _SECONDS_BEFORE_THE_END)
 
 
 def _get_files_of_answer(question: dict) -> list[dict]:

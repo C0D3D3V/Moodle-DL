@@ -56,7 +56,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-20 | Assignment: description and attachments | done | `mod_assign_get_assignments` | |
 | COV-21 | Assignment: own submissions, feedback files, grade and comments | done | `mod_assign_get_submission_status`, optional | |
 | COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text; `--full-sync` fetches what older versions missed; new posts are found whatever discussions are pinned, starred or scheduled; one broken discussion aborts the forum load of a normal sync | T-005, #240 |
-| COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML; question media not checked; `mod_quiz_get_user_attempts` is deprecated since 5.0 | T-019, T-040 |
+| COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML, with the files of the student's answers; question media not checked; an open attempt is read only as long as its time is not over ([quizzes.md](moodle-api/quizzes.md)) | T-019 |
 | COV-24 | Lesson: pages and own attempts | partial | content pages the student has reached, all with an option; feedback missing | T-019, #148 |
 | COV-25 | Workshop: instructions, own submissions, assessments | done | `mod_workshop_*`, optional | |
 | COV-26 | Database (`data`): entries and files | done | `mod_data_get_entries`, optional | |
@@ -133,6 +133,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 
 | Date | Change |
 |---|---|
+| 2026-12-31 | COV-23: files of the student's answers and given up attempts arrive, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-10: an error that Moodle sends instead of a file is a failure and no longer saved, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-04, COV-13, COV-15, COV-22, COV-58: files embedded in texts are downloaded once, on every site; the breadth numbers do not change |
 | 2026-12-27 | COV-91: a moved file moves once on disk, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |

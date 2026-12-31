@@ -21,6 +21,14 @@ class Account:
     full_name: str = ''
 
 
+def _parse_offered_functions(functions: object) -> frozenset[str] | None:
+    if not isinstance(functions, list):
+        return None
+    names = [function.get('name') for function in functions if isinstance(function, dict)]
+    # An empty list is no answer, because each Moodle offers at least the function that gave it.
+    return frozenset(name for name in names if isinstance(name, str)) or None
+
+
 class CoreHandler:
     """
     Fetches and parses the various endpoints in Moodle.
@@ -53,6 +61,7 @@ class CoreHandler:
             raise NoAccountError(f'Error could not parse version string: "{version}" Error: {e}') from e
 
         self.version = version
+        self.client.offered_functions = _parse_offered_functions(result.get('functions'))
         full_name = result.get('fullname')
         return Account(userid, version, full_name if isinstance(full_name, str) else '')
 

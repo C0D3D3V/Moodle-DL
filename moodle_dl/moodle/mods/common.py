@@ -28,6 +28,8 @@ class MoodleMod(metaclass=ABCMeta):
     MOD_NAME = None
     MOD_PLURAL_NAME = None
     MOD_MIN_VERSION = None
+    # Whether a Moodle can lack it, because it is a type of activity
+    IS_ACTIVITY_TYPE = True
 
     # What a sync normally reads only after a change, and a full sync always
     READ_AFTER_CHANGE: str | None = None
@@ -100,10 +102,24 @@ class MoodleMod(metaclass=ABCMeta):
     ) -> dict[int, dict[int, dict]]:
         if self.version < self.MOD_MIN_VERSION:
             return {}
+        if self._is_missing_on_the_site(core_contents):
+            logging.debug('The Moodle has no %s', self.MOD_PLURAL_NAME)
+            return {}
 
         result = await self.real_fetch_mod_entries(courses, core_contents)
         logging.info('Loaded all %s', self.MOD_PLURAL_NAME)
         return result
+
+    def _is_missing_on_the_site(self, core_contents: dict[int, list[dict]]) -> bool:
+        if not self.IS_ACTIVITY_TYPE or not self.client.lacks_activity_type(self.MOD_NAME):
+            return False
+        # If a course has such an activity, its functions are only closed. Then its saved files are not deleted.
+        return not any(
+            module.get('modname') == self.MOD_NAME
+            for sections in core_contents.values()
+            for section in sections
+            for module in section.get('modules', [])
+        )
 
     def get_indexed_ids_of_mod_instances(self, mod_instances: dict[int, dict[int, dict]]):
         """

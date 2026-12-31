@@ -6,6 +6,7 @@ To download quizzes the following functions are of interest:
 | --- | --- | --- | --- |
 | mod_quiz |	mod_quiz_get_quizzes_by_courses |	3.1 (2016052300)|	Returns a list of quizzes in a provided list of courses, if no list is provided all quizzes that the user can view will be returned. |
 | mod_quiz |	mod_quiz_get_user_attempts |	3.1 (2016052300) |	Return a list of attempts for the given quiz and user. |
+| mod_quiz |	mod_quiz_get_user_quiz_attempts |	5.0 |	The same with all states. Since 5.0, `mod_quiz_get_user_attempts` is deprecated and leaves out or renames the new ones. |
 | mod_quiz |	mod_quiz_get_attempt_summary |	3.1 (2016052300) |	Returns a summary of a quiz attempt before it is submitted. |
 | mod_quiz |	mod_quiz_get_attempt_review |	3.1 (2016052300) |	Returns review information for the given finished attempt, can be used by users or teachers. |
 
@@ -135,7 +136,40 @@ Important attributes:
 
 
 
-To get a list of all questions in the attempt there are two functions. `mod_quiz_get_attempt_summary` is used if `state="inprogress"` and `mod_quiz_get_attempt_review` is used if `state="finished"`. Both functions work identically and return in `questions` all questions.
+To get a list of all questions in the attempt there are two functions. Both return them in `questions`. The state decides which one answers
+(4.5.17 and 5.3.2, `mod/quiz/classes/quiz_attempt.php`):
+
+| State | Meaning | Function |
+| --- | --- | --- |
+| `inprogress` | open | `mod_quiz_get_attempt_summary` |
+| `overdue` | the time is over, but the student can still hand it in for a while | `mod_quiz_get_attempt_summary` |
+| `finished` | handed in | `mod_quiz_get_attempt_review` |
+| `abandoned` | never handed in | `mod_quiz_get_attempt_review` |
+| `submitted` | since 5.0: handed in and not graded yet, usually for a moment | none, the review refuses with `attemptclosed` |
+| `notstarted` | since 5.0: prepared by Moodle, the student has not seen it | none |
+
+### Reading an attempt whose time is over changes it
+
+`mod_quiz_get_attempt_summary` calls `handle_if_time_expired(time(), true)` before it answers. Tried on 4.5.17 and 5.3.2 with an attempt whose quiz was closed
+an hour ago:
+
+| Setting for expired attempts | What the call does |
+| --- | --- |
+| submitted automatically | hands the attempt in, grades it, logs `attempt_submitted` as the student, and can complete the activity |
+| grace period | sets the state `overdue` and logs `attempt_becameoverdue`; after the grace period `abandoned` |
+| not counted | sets the state `abandoned` and logs `attempt_abandoned` |
+
+The task `update_overdue_attempts` does the same, usually within a minute, but it sets the end of the quiz as the time of handing in. The call sets
+the current time, so the attempt looks late. Listing the attempts and reading a review change nothing.
+
+`timecheckstate` in the list of attempts is the end of an open attempt, including extra time for a student or a group, or `null` without a limit. So
+Moodle-DL does not make the call if this time is over or near by the clock of the server.
+
+### Files of an answer
+
+`responsefileareas` of a question lists areas (for an essay `attachments` and `answer`, the pictures in the text), and each one has its files in
+`files`. Their `fileurl` leads to `pluginfile.php`, which does not accept the token, so `webservice/pluginfile.php` is needed. The path is
+`<context>/question/response_<area>/<usage>/<slot>/<step>/<name>` and stays the same when the attempt is finished. A download logs nothing.
  
 
 ### mod_quiz_get_attempt_summary
