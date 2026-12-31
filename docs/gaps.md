@@ -81,19 +81,12 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
-  After a move of the Moodle, texts and links arrive once more and answers of submissions and lessons are read again if no file of a resource, folder or book in the archive proves
-  that it is the same Moodle. Files of forums that failed before the move then need a full sync. With such a file, this is only so for activities that are newer than the last one that is the same at both
-  addresses, and that got another name during the move or left nothing in the archive, for example a new assignment without a description and without anything handed in. Each logs one view, once.
-  Without such a proof, a picture in a text that keeps the old address is also reported as deleted, and a link to it arrives. The same holds with a proof for a picture
-  of a course that is newer than the last course with an activity that is known to be the same, for example a new course without activities, or only with a renamed one or a new assignment without a text.
-  The file on the disk stays.
-  If a folder also has texts of a third Moodle, one of them can end the search for what is the same too early. Then newer submissions and lessons log one view.
-  A link in a text that still has the old address, and that leads to such an activity outside of the synced courses, or to a hidden or deleted one, can arrive once as a shortcut.
-  A university can also copy its Moodle and use both. What was read of an activity from before the copy then counts at both. A change that was made only in the copy, before the same activity was read at the original,
-  is missed until the activity changes again, and after a sync of both by turns each one can show the state of the other. The same holds for a newer activity that by chance has the same id, course, type
-  and name in both, and for all below it. The log says once that answers of the old address are used. A full sync does not help, because it does not read submissions and lessons again. A folder of its own for each Moodle does.
-  Links in texts of a copy to a course, a discussion or another page without an activity id lead to the copy, also if only the original has it.
-  If the old address later belongs to another Moodle, and that one is synced into the same folder, answers of the moved Moodle can count there.
+  After a move of the Moodle, texts and links with its address arrive once more and submissions and lessons are read again, which logs one view for each, once: if the old Moodle still runs at its address and does not lead to the new one, if
+  no file of a resource, folder or book in the archive proves that it is the same Moodle, or if a Moodle calls itself by whatever name it is asked at. A picture in a text that keeps the old address is then also reported as deleted, and a link to it
+  arrives. The file on the disk stays. Files of forums that failed before the move then need a full sync.
+  An activity that was renamed, and that is newer than the last file with an unchanged name, logs one view after a move. A text of a third Moodle in the folder can have the same effect for all newer activities.
+  If nobody answers at the old address of a Moodle and the new one is a copy, the submission of an activity with the same id, course, type and name in both, or without any trace in the archive, can be that of the original, until it changes or the old
+  address answers again. The same holds for a copy that leads to its original now, if both were never used while the other one ran. A folder of its own for each Moodle avoids it.
   A page that a post links and that failed at a Moodle that is not proven to be the same is never asked for again, but each run counts it in a warning, also after a full sync.
   Files that a Moodle with https lists at another host with http are refused in every run, and no option allows them.
 - **Impact:** unattended runs lose work or stop early; students don't learn what failed.

@@ -16,7 +16,7 @@ from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.always_skip import always_skip_key
-from moodle_dl.moodle.former_addresses import find_former_addresses
+from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.moved_addresses import MovedAddresses
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
@@ -534,7 +534,7 @@ def test_many_notes_are_compared_quickly(tmp_path, fake_moodle):
             database,
             config,
             moodle_url,
-            MovedAddresses(find_former_addresses(moodle_url, {}, [], {})),
+            MovedAddresses(FormerAddresses(moodle_url, set())),
         )
         assert len(changes[0].files) == len(files)
 

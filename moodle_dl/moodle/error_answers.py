@@ -28,6 +28,9 @@ _REQUIRED_KEYS_WITHOUT_CODE = frozenset({'error', 'stacktrace', 'debuginfo'})
 # Moodle sends this date with errors, never with a file.
 _EXPIRES_OF_ERROR_ANSWER = 'Mon, 20 Aug 1969 09:23:00 GMT'
 
+# Each script of a Moodle answers so if it is asked at an address that is not its own.
+CALLED_BY_ANOTHER_NAME = 'redirecterrordetected'
+
 # Moodle checks these before it looks at the file: webservice::authenticate_user() and lib/setup.php
 _CODES_FOR_ALL_FILES = frozenset(
     {
@@ -57,7 +60,7 @@ _CODES_OF_FILES_NOT_THERE = frozenset(
         'nopermissions',
         'requireloginerror',
         # A user without a picture
-        'redirecterrordetected',
+        CALLED_BY_ANOTHER_NAME,
     }
 )
 

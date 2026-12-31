@@ -44,7 +44,8 @@ moodle_dl/
     same_named_events.py      keeps events with the same time and name apart
     event_addresses.py        the address of an event, with its start and id
     html_addresses.py         finds the addresses in the tags of a text
-    former_addresses.py       decides with evidence which other addresses in the archive are former ones of this Moodle, and what is the same there
+    former_addresses.py       decides which other addresses in the archive are former ones of this Moodle, and what is the same there
+    question_to_old_address.py asks an address of the archive whether the Moodle was there
     moved_addresses.py        writes the addresses of a moved Moodle in the way of today, or as they were before
     saved_addresses.py        compares the texts and links of a moved Moodle as if it had stayed
     unfinished_html.py        ends what a page starts and never ends, before it is converted
@@ -339,20 +340,16 @@ goes on in the normal browser.
   counts. Python has no time zone files on Windows, so `tzdata` (Apache-2.0) is a dependency there, and a part of the package for Windows.
 - **The page of an event** (`event_pages.py`) is in the language of the config, never in that of the process. `measure_event_page()` gives the size of its entry, which
   is the same in every language, so another language is no change.
-- **A Moodle that has moved** (`former_addresses.py`) is the same one only with evidence: a file of the archive that it still lists with the same course, activity,
-  path, size and time. All others ask this one place whether an activity or the target of a link is the same. Moodle counts ids up, so there is one border for each former address: everything up to
-  the last activity with the same id, course, type and name is the same, also what has got another name. The search stops at the first id with another type, course or context of its files. Nothing newer counts, so
-  new activities of a copied Moodle are not mixed up. A type that the Moodle does not list now does not stop it, because older versions stored types that are none. Only a file of an activity below the border that can not
-  be the same refutes the whole address: then it is another Moodle.
-  `moved_addresses.py` then only writes addresses. In a text, an address that leads to something else here stays an external link. A file
-  counts if its context is old enough or listed, or if the archive has it from an activity or a course that is the same, for example a picture of a section.
-- **What is proven about former addresses** stands in a note in `remembered_answers`, because the files can change later and a Moodle can move back or once more. A Moodle also knows what its former
-  addresses have noted, but only what is the same in all of them. The note that was used last tells where the last run was. Texts do not tell where they come from. So each note also has the
-  ids of the courses that this Moodle was the last one to list, and the texts of a course count for that Moodle. If no note has the course, they come from the time before the first note.
-  Activities that this Moodle has not listed yet, because they or their course are hidden, stand in the note with id, course, type and name, and are compared when they appear.
-  A run in an archive with files of another address leaves a note also if it finds no former address, so the next run knows that the texts are its own.
-- **A copy of a Moodle** has all activities of the time before, and their answers count there too. Nothing decides that a Moodle as a whole is a copy: each sign, like another name, can also follow a real move, and
-  then all submissions and lessons would log a view again. The log says once that answers came from the old address, and what that means for a copy.
+- **A Moodle that has moved** (`former_addresses.py`). A folder can also have files of other Moodles, and a university can copy its Moodle and use both. So two things make another address of the archive a former one: a file
+  that the Moodle still lists with the same course, activity, path, size and time, and no other Moodle that answers there. All others ask this one place whether an activity is the same.
+- **The question to an old address** (`question_to_old_address.py`) goes only to an address with such a file, or to one that was compared before. It asks for `tool_mobile_get_public_config`, which every Moodle tells everybody, and for the
+  target of the login page if the Moodle there says that it has another name. No token, cookie, user name or address of today is sent, and nothing that logs a view. Three answers:
+  it names or leads to the address of today (a move), it names another one (two Moodles: nothing of it is used, and that stays so in both directions), or nobody answers like a Moodle, also one under maintenance. Then the file alone decides.
+  The answer is noted. After an unknown answer the address is asked again on later days, at most five times, and each address once after a change of the address. The question ends after 15 seconds or with a stop of the run.
+- **What is the same there and here:** Moodle counts ids up and never gives an activity another type, course or context. So the first id that has one ends what counts. An activity with another name counts only if a later file shows that it was renamed.
+  Everything else is asked for again, which logs one view. This also holds after a redirect, because a university can lead a copy that it gives up to the original. Texts do not tell which Moodle they come from, so they can only make less count, never more.
+- **Notes about former addresses** stand in `remembered_answers`, because the files can change later and a Moodle can move back or once more. They have only what servers have answered and the first other id, so a preview or a stopped run can
+  write them too. The note that was used last tells where the last run was. Answers of an old address are only read, never copied to the new one: if another Moodle answers there later, everything is asked for once more.
 - **No stored row gets the new address,** except if the file itself changes. Links have their saved address only during the comparison, so nothing is asked for at the old one with a token or cookies.
   An archive that never moved pays only for one search in the database (`has_moodle_files_outside_of()`).
 - **A file of Moodle in a text** (`embedded_files.py`) is saved next to it, like the Moodle app does for offline use. The options of the text decide, so it has

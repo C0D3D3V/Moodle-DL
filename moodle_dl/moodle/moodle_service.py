@@ -2,9 +2,11 @@ import asyncio
 import logging
 import re
 import sqlite3
+import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from urllib.parse import unquote, urlparse, urlsplit
 
 from moodle_dl.answer_store import AnswerStore
@@ -30,6 +32,7 @@ from moodle_dl.moodle.mods import (
 from moodle_dl.moodle.moved_addresses import MovedAddresses
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.moodle.places_of_saved_posts import use_places_of_saved_posts
+from moodle_dl.moodle.question_to_old_address import ask_old_address
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
@@ -66,8 +69,7 @@ def _log_answers_of_former_addresses(number_of_activities: int) -> None:
     if number_of_activities:
         logging.info(
             'Your Moodle now has another address. What was read of %d submissions and lessons at the old one is used'
-            ' again, so your teachers see no new view. If this is a copy, and the old Moodle is also still in use, a'
-            ' change that was made only in the copy can be missing. Then use a folder of its own for each of the two.',
+            ' again, so your teachers see no new view.',
             number_of_activities,
         )
 
@@ -261,7 +263,7 @@ class MoodleService:
 
         async with request_helper.connections:
             core_contents = await core_handler.async_load_core_contents(courses)
-            former_addresses = self._find_former_addresses(core_contents, database, moodle_url, user_id)
+            former_addresses = await self._find_former_addresses(core_contents, database, moodle_url, user_id)
             moved_addresses = MovedAddresses(former_addresses)
             remembered_answers = RememberedAnswers(
                 request_helper,
@@ -332,9 +334,8 @@ class MoodleService:
 
         return _in_the_order_of_moodle(changes, courses)
 
-    @staticmethod
-    def _find_former_addresses(
-        core_contents: dict[int, list[dict]], database: StateRecorder, moodle_url: MoodleURL, user_id: int
+    async def _find_former_addresses(
+        self, core_contents: dict[int, list[dict]], database: StateRecorder, moodle_url: MoodleURL, user_id: int
     ) -> FormerAddresses:
         store = AnswerStore(database.db_file, moodle_url.url_base, user_id)
         notes = {}
@@ -344,13 +345,19 @@ class MoodleService:
             logging.warning('What is known about former addresses of the Moodle can not be loaded: %s', err)
         if not notes and not database.has_moodle_files_outside_of(moodle_url.url_for_links):
             # Most archives. Reading all entries takes a noticeable time.
-            return find_former_addresses(moodle_url, {}, [], {})
-        found = find_former_addresses(moodle_url, core_contents, database.get_stored_files(), notes)
-        note = found.to_note()
+            return FormerAddresses(moodle_url, {moodle_url.url_for_links.rstrip('/')})
+        found = await find_former_addresses(
+            moodle_url,
+            core_contents,
+            database.get_stored_files(),
+            notes,
+            partial(ask_old_address, self.config, self.opts),
+            int(time.time()),
+        )
         try:
             # The note that was used last tells where the last run was.
-            if found.is_first_run_here or note != notes.get(moodle_url.url_base):
-                store.save(0, NAME_OF_NOTE, note, 0, True)
+            if found.note != notes.get(moodle_url.url_base) or next(reversed(notes)) != moodle_url.url_base:
+                store.save(0, NAME_OF_NOTE, found.note, 0, True)
             else:
                 store.mark_as_used([(0, NAME_OF_NOTE)])
         except sqlite3.Error as err:

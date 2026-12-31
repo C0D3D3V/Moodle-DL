@@ -28,7 +28,7 @@ from moodle_dl.core.public_settings import (
 from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import RunFailureKind, classify_failed_run
-from moodle_dl.moodle.error_answers import CODES_OF_MAINTENANCE
+from moodle_dl.moodle.error_answers import CALLED_BY_ANOTHER_NAME, CODES_OF_MAINTENANCE
 from moodle_dl.moodle.hosts import (
     ascii_host,
     host_and_port,
@@ -465,7 +465,7 @@ class _Search:
 def _read_error_of_moodle(error: RequestRejectedError) -> _Result:
     if error.error_code in CODES_OF_MAINTENANCE:
         raise SiteCheckError(SiteCheckKind.MAINTENANCE) from None
-    if error.error_code == 'redirecterrordetected':
+    if error.error_code == CALLED_BY_ANOTHER_NAME:
         return _Result(_Reaction.MOODLE_ELSEWHERE, error=error)
     # Without a code it can be any other program.
     return _Result(_Reaction.MOODLE if error.error_code else _Reaction.WEBSITE)

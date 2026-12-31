@@ -1,7 +1,11 @@
 """After a login at the new address of a Moodle, nothing known arrives again, and no view is logged again."""
 
 import asyncio
-from contextlib import contextmanager
+import contextlib
+import json
+import sqlite3
+import threading
+from contextlib import contextmanager, nullcontext
 
 import pytest
 from werkzeug import Response
@@ -14,6 +18,7 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
+from tests.fake_web_login import PUBLIC_CONFIG
 from tests.moved_moodle import many_names
 
 HTTP, HTTPS = 'http://moodle.uni.example:{http_port}', 'https://moodle.uni.example:{https_port}'
@@ -46,6 +51,7 @@ OPTIONS = {
 @pytest.fixture
 def names(monkeypatch):
     with many_names(monkeypatch) as names:
+        names.are_running = False
         yield names
 
 
@@ -164,18 +170,28 @@ def views_of_activities(site):
     return [function for function in views(site) if function != 'mod_quiz_get_quizzes_by_courses']
 
 
+def requests_for_more_than_the_public_config(names, site):
+    return [text for text in names.received_at(site.base_url.rstrip('/')) if not text.startswith(PUBLIC_CONFIG)]
+
+
 def describe(changes):
     return [(file.content_type, file.content_filename, file.deleted, file.modified) for file in changed_files(changes)]
 
 
-def test_nothing_that_is_known_arrives_again(workdir, move):
+@pytest.mark.parametrize('answer_of_old_address', [None, 'new address', 'redirect'])
+def test_nothing_that_is_known_arrives_again(workdir, move, names, answer_of_old_address):
     old, new = move
+    old_address, new_address = (site.base_url.rstrip('/') for site in move)
     first, _ = sync(*configure(workdir, old))
     files = [path for path in workdir.rglob('*') if path.is_file() and path.suffix not in ('.db', '.json')]
     before = {path: path.read_bytes() for path in files}
     assert len(describe(first)) > 10
     assert sorted(views(old)) == sorted(LOGGING_FUNCTIONS)
     fill(new)
+    if answer_of_old_address == 'redirect':
+        names.target_of[old_address] = new_address
+    elif answer_of_old_address:
+        names.public_config_of[old_address] = {'wwwroot': new_address}
 
     for _run in range(2):
         changes, failed = sync(*configure(workdir, new))
@@ -294,7 +310,7 @@ def test_a_file_of_a_remembered_answer_comes_from_the_new_address(workdir, move,
 
     assert failed == []
     assert new.downloads == [f'/webservice/pluginfile.php/{ESSAY}']
-    assert names.received_at(old.base_url.rstrip('/')) == []
+    assert requests_for_more_than_the_public_config(names, old) == []
     assert views(new) == []
 
 
@@ -474,7 +490,7 @@ def test_a_file_of_a_forum_that_failed_before_the_move_arrives_after_it(workdir,
 
     assert failed == []
     assert new.downloads == [f'/webservice/pluginfile.php/{ATTACHMENT}']
-    assert names.received_at(old.base_url.rstrip('/')) == []
+    assert requests_for_more_than_the_public_config(names, old) == []
     assert 'on another site' not in caplog.text
 
 
@@ -510,6 +526,8 @@ def become_a_copy(site):
     "It has the notes of the time before the copy. Then it got other activities than the original, with the same ids."
     for module in site.course_contents[101][0]['modules'][1:]:
         module['name'] = f'{module["name"]} of the copy'
+    for quiz in site.ws['mod_quiz_get_quizzes_by_courses']['quizzes']:
+        quiz['name'] += ' of the copy'
 
 
 def test_new_activities_of_a_copy_get_their_own_answers(workdir, renamed):
@@ -574,47 +592,194 @@ def add_assignment(site, name, file_name):
     )
 
 
-@pytest.mark.parametrize('course_of_file', [101, 102], ids=['course of both', 'course only at the original'])
-def test_a_new_file_of_the_original_does_not_part_it_from_its_copy(workdir, names, course_of_file):
-    original, copied, moved = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
-    slides = fill(original).add_file('99/mod_resource/content/1/slides.pdf', b'%PDF-1.4 slides')
-    add_activities(original, resource_module(600, 'Slides', slides, 'slides.pdf', 15, 2), course_id=course_of_file)
-    add_assignment(original, 'Essay of the original', 'original.pdf')
-    for site in (copied, moved):
-        add_activities(fill(site), {'id': 600, 'name': 'Talk', 'modname': 'forum'})
-        add_assignment(site, 'Essay of the copy', 'copy.pdf')
-    sync(*configure(workdir, original))
-
-    first, _ = sync(*configure(workdir, copied))
-    assert not any(modified for *_, modified in describe(first))
-    assert views(copied) == ['mod_assign_get_submission_status']
-
-    second, _ = sync(*configure(workdir, copied))
-    assert (describe(second), len(views(copied))) == ([], 1)
-
-    after_move, _ = sync(*configure(workdir, moved))
-    assert (describe(after_move), views(moved)) == ([], [])
-
-    original.calls.clear()
-    back, _ = sync(*configure(workdir, original))
-    assert ('submission_file', 'original.pdf', False, False) in describe(back)
-    assert views_of_activities(original) == []
+def views_at_every_turn(workdir, sites):
+    seen = []
+    for site in sites:
+        site.calls.clear()
+        sync(*configure(workdir, site))
+        seen.append(sorted(views_of_activities(site)))
+    return seen
 
 
-def test_a_text_in_a_course_that_only_the_original_has_is_not_taken_for_one_of_the_copy(workdir, renamed):
+@pytest.fixture
+def original_and_copy(renamed, names):
+    "Both run. Each got another assignment with the same id after the copy."
     original, copied = renamed
     add_assignment(original, 'Essay of the original', 'original.pdf')
-    room = {'id': 700, 'name': 'Room', 'modname': 'label', 'description': 'Room 5'}
-    add_activities(original, room, course_id=102)
     add_assignment(fill(copied), 'Essay of the copy', 'copy.pdf')
-    sync(*configure(workdir, original))
-    sync(*configure(workdir, copied))
-    original.calls.clear()
+    names.let_run(original, copied)
+    return original, copied
+
+
+def test_an_original_and_its_copy_get_their_own_answers_by_turns(workdir, original_and_copy):
+    original, copied = original_and_copy
+    first_two_turns = views_at_every_turn(workdir, original_and_copy)
+    assert [len(seen) for seen in first_two_turns] == [3, 3]
+
+    assert views_at_every_turn(workdir, original_and_copy * 2) == [[]] * 4
+
+
+@pytest.mark.parametrize('kind', ['forum', 'label'])
+def test_a_text_that_only_the_copy_has_changes_nothing_for_the_original(workdir, names, original_and_copy, kind):
+    original, copied = original_and_copy
+    original.ws['mod_assign_get_assignments']['courses'][0]['assignments'].pop()
+    del original.course_contents[101][0]['modules'][-1]
+    add_assignment(moved := fill(names.add_moodle(names.address(NEWEST))), 'Essay of the copy', 'copy.pdf')
+    for site in (copied, moved):
+        add_activities(site, {'id': 700, 'name': 'Talk', 'modname': kind, 'description': 'Talk here'})
+        if kind == 'forum':
+            talk = {'id': 77, 'course': 101, 'cmid': 700, 'name': 'Talk', 'intro': 'Talk here'}
+            site.ws['mod_forum_get_forums_by_courses'].append(talk)
+    views_at_every_turn(workdir, (original, copied, original))
+    names.target_of[copied.base_url.rstrip('/')] = moved.base_url.rstrip('/')
+    names.let_run(moved)
+    assert views_at_every_turn(workdir, (moved,)) == [[]]
+    add_assignment(original, 'Essay of the original', 'original.pdf')
 
     changes, _ = sync(*configure(workdir, original))
 
     assert ('submission_file', 'original.pdf', False, False) in describe(changes)
-    assert views_of_activities(original) == []
+
+
+@pytest.mark.parametrize('is_stopped', [True, False], ids=['stopped', 'preview'])
+def test_a_run_at_the_copy_that_saves_nothing_changes_nothing_for_the_original(
+    workdir, original_and_copy, is_stopped, monkeypatch
+):
+    original, copied = original_and_copy
+    sync(*configure(workdir, original))
+    config, opts = configure(workdir, copied)
+    with monkeypatch.context() as patch:
+        if is_stopped:
+            patch.setattr(RememberedAnswers, 'finish_sync', raise_interrupt)
+        with pytest.raises(KeyboardInterrupt) if is_stopped else nullcontext():
+            asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts)))
+
+    changes, _ = sync(*configure(workdir, original))
+
+    assert describe(changes) == []
+
+
+def test_answers_of_an_address_that_was_silent_only_for_a_moment_do_not_stay(workdir, original_and_copy, names):
+    original, copied = original_and_copy
+    for site in original_and_copy:
+        site.course_contents[101][0]['modules'][-1]['name'] = 'Essay'
+    names.public_config_of.clear()
+    assert views_at_every_turn(workdir, original_and_copy)[1] == []
+    names.let_run(original, copied)
+    let_a_day_pass(workdir)
+
+    changes, _ = sync(*configure(workdir, copied))
+
+    assert ('submission_file', 'copy.pdf', False, False) in describe(changes)
+    assert views_at_every_turn(workdir, original_and_copy * 2) == [[]] * 4
+
+
+def let_a_day_pass(workdir):
+    with sqlite3.connect(workdir / 'moodle_state.db') as database:
+        [[answer]] = database.execute('SELECT answer FROM remembered_answers WHERE request = ?', (NAME_OF_NOTE,))
+        note = json.loads(answer)
+        for moodle in note['moodles']:
+            moodle['asked_at'] -= 24 * 60 * 60
+        database.execute('UPDATE remembered_answers SET answer = ? WHERE request = ?', (json.dumps(note), NAME_OF_NOTE))
+    database.close()
+
+
+def test_a_move_while_the_old_moodle_still_runs_logs_each_view_once_more_and_never_again(workdir, renamed, names):
+    old, new = renamed
+    fill(new)
+    names.let_run(old, new)
+    sync(*configure(workdir, old))
+
+    changes, failed = sync(*configure(workdir, new))
+    assert failed == []
+    assert not any(name == 'notes.pdf' for _, name, *_ in describe(changes))
+    assert sorted(views(new)) == sorted(LOGGING_FUNCTIONS)
+
+    names.public_config_of.clear()
+    new.calls.clear()
+    for _run in range(2):
+        changes, _ = sync(*configure(workdir, new))
+        assert (describe(changes), views(new)) == ([], [])
+
+
+def test_a_former_address_that_another_moodle_got_later_is_another_moodle(workdir, renamed, names):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    sync(*configure(workdir, fill(new)))
+    names.let_run(old, new)
+
+    sync(*configure(workdir, old))
+    [note] = [text for text in notes_of(workdir) if new.base_url.rstrip('/') in text]
+
+    assert 'other moodle' in note
+
+
+def notes_of(workdir):
+    with contextlib.closing(sqlite3.connect(workdir / 'moodle_state.db')) as database:
+        rows = database.execute('SELECT answer FROM remembered_answers WHERE request = ?', (NAME_OF_NOTE,))
+        return [answer for (answer,) in rows]
+
+
+def test_an_old_address_is_asked_once_a_day_and_only_a_few_times(workdir, renamed, names):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+
+    def count_questions(runs):
+        names.received.clear()
+        for _run in range(runs):
+            sync(*configure(workdir, new))
+        return len(names.received_at(old.base_url.rstrip('/')))
+
+    questions = [count_questions(2)]
+    for _day in range(6):
+        let_a_day_pass(workdir)
+        questions.append(count_questions(2))
+
+    assert questions == [1, 1, 1, 1, 1, 0, 0]
+
+
+def test_the_question_has_nothing_of_the_student_and_not_the_new_address(workdir, renamed, names):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+    names.received.clear()
+    config, opts = configure(workdir, new)
+
+    sync(config, opts)
+
+    [question] = names.received_at(old.base_url.rstrip('/'))
+    assert question.startswith(PUBLIC_CONFIG)
+    assert 'Cookie' not in question
+    assert not any(secret in question for secret in (config.get_token(), 'learn.uni.example', 'wstoken'))
+
+
+def test_a_stop_does_not_wait_for_an_old_address_that_hangs(workdir, renamed, names):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    fill(new)
+    is_asked, may_answer = threading.Event(), threading.Event()
+
+    def hang():
+        is_asked.set()
+        may_answer.wait(30)
+        return Response('{}')
+
+    names.public_config_of[old.base_url.rstrip('/')] = hang
+    config, opts = configure(workdir, new)
+
+    async def stop_during_the_question():
+        run = asyncio.create_task(MoodleService(config, opts).fetch_state(StateRecorder(config, opts)))
+        assert await asyncio.to_thread(is_asked.wait, 30)
+        run.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await run
+
+    try:
+        asyncio.run(stop_during_the_question())
+        assert not may_answer.is_set()
+    finally:
+        may_answer.set()
 
 
 def test_courses_that_are_listed_only_after_the_first_run_at_the_new_address_log_nothing(workdir, renamed):
@@ -634,25 +799,9 @@ def test_courses_that_are_listed_only_after_the_first_run_at_the_new_address_log
         assert views_of_activities(new) == []
 
 
-def test_texts_of_the_copy_do_not_count_as_those_of_the_original_if_the_proof_comes_late(workdir, renamed):
-    original, copied = renamed
-    add_assignment(fill(original), 'Essay', 'original.pdf')
-    add_assignment(fill(copied), 'Essay of the copy', 'copy.pdf')
-    sync(*configure(workdir, original))
-    modules = copied.course_contents[101][0]['modules']
-    notes = modules.pop(0)
-    sync(*configure(workdir, copied))
-    modules.insert(0, notes)
-    sync(*configure(workdir, copied))
-    original.calls.clear()
-
-    changes, _ = sync(*configure(workdir, original))
-
-    assert ('submission_file', 'original.pdf', False, False) in describe(changes)
-
-
-def test_a_change_by_turns_does_not_ask_for_the_quizzes_again(workdir, renamed):
+def test_a_change_by_turns_does_not_ask_for_the_quizzes_again(workdir, renamed, names):
     sites = renamed
+    names.let_run(*sites)
     for site in sites:
         become_a_copy(fill(site))
         site.course_contents[101][0]['modules'][-1]['name'] = site.base_url

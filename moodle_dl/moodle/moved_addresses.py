@@ -10,7 +10,8 @@ from itertools import permutations
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from moodle_dl.moodle.former_addresses import FormerAddresses, parse_site, site_of
+from moodle_dl.moodle.former_addresses import FormerAddresses, site_of
+from moodle_dl.moodle.hosts import parse_site
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import parse_pluginfile_url
 from moodle_dl.moodle.quiz_list import NAME_OF_NOTE as NOTE_OF_QUIZZES
@@ -29,13 +30,11 @@ class MovedAddresses:
 
     def to_current_address(self, address: str) -> str:
         """
-        @return: The same page or file at the address of today. An address that leads to something else here, or maybe
-            to nothing, stays as it is, like all others.
+        @return: The same page or file at the address of today. All other addresses stay as they are.
         """
-        for site, former_url in self._former_urls.items():
+        for former_url in self._former_urls.values():
             moved_address = self._move(address, former_url)
-            path = find_path_on_moodle(address, former_url) or ''
-            if moved_address is not None and self._former.is_same_target(site, address, path):
+            if moved_address is not None:
                 return moved_address
         return address
 

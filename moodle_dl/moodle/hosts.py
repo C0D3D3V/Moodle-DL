@@ -1,5 +1,7 @@
 "Which server an address belongs to, however it is written."
 
+from collections.abc import Hashable
+from functools import lru_cache
 from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urlsplit
@@ -71,6 +73,24 @@ def name_of(moodle_url: MoodleURL) -> tuple[str, int | None, str]:
     @raise ValueError: The port is no number
     """
     return _comparable_host(moodle_url), port_of(moodle_url), moodle_url.path
+
+
+def parse_site(address: str) -> MoodleURL:
+    "@param address: Of the front page of a Moodle"
+    scheme, _, site = address.partition('://')
+    domain, _, path = site.partition('/')
+    return MoodleURL(scheme.lower() == 'http', domain, f'/{path.strip("/")}/' if path.strip('/') else '/')
+
+
+@lru_cache(maxsize=1000)
+def name_of_address(address: str) -> Hashable | None:
+    "@return: Like name_of(), None if there can be no such address"
+    try:
+        name = name_of(parse_site(address))
+    except ValueError:
+        return None
+    host = name[0]
+    return name if host else None
 
 
 def _comparable_host(moodle_url: MoodleURL) -> str:
