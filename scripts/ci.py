@@ -7,8 +7,9 @@
 The output of each gate is printed as one block, always in the same order. Exit status 1 means that a gate
 failed, 128 plus the number of the signal that the run was interrupted (130 for Ctrl+C).
 
-The tests without GUI are spread over at most 5 worker processes; PYTEST_XDIST_AUTO_NUM_WORKERS=<n> asks for
-fewer. The GUI tests run in one process, on the Qt `offscreen` platform unless QT_QPA_PLATFORM is already set.
+The tests are spread over worker processes: at most 5 for those without GUI, and at the same time 6 for those with GUI.
+PYTEST_XDIST_AUTO_NUM_WORKERS=<n> asks for fewer of both. The GUI tests run on the Qt `offscreen` platform unless
+QT_QPA_PLATFORM is already set.
 """
 
 import argparse
@@ -25,8 +26,8 @@ from dataclasses import dataclass, field
 
 # More workers gain little and take the cores from gates that run in other worktrees.
 MAX_TEST_WORKERS = 5
+MAX_GUI_TEST_WORKERS = 6
 PYTEST = [sys.executable, '-u', '-m', 'pytest', '-q']
-WORKERS = ['-n', 'auto', '--maxprocesses', str(MAX_TEST_WORKERS), '--dist', 'worksteal', '-p', 'tests.worker_exits']
 # Not for the tests: they would hand it to moodle-dl and hide its encoding errors.
 PYTHON_TOOL_ENV = {'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1'}
 
@@ -43,6 +44,11 @@ class Gate:
     env: Mapping[str, str] = field(default_factory=dict)
 
 
+def workers(at_most: int) -> list[str]:
+    "Without the plugin, a worker that crashes in Qt while it ends would stay unnoticed."
+    return ['-n', 'auto', '--maxprocesses', str(at_most), '--dist', 'worksteal', '-p', 'tests.worker_exits']
+
+
 FIXES = [
     Gate('ruff format', ['ruff', 'format']),
     Gate('ruff fix', ['ruff', 'check', '--fix']),
@@ -56,14 +62,13 @@ def gates(fast: bool) -> list[Gate]:
         Gate('import layers', ['lint-imports'], PYTHON_TOOL_ENV),
         Gate('writing style', [sys.executable, 'scripts/check_style.py'], PYTHON_TOOL_ENV),
         Gate('translations (core)', [sys.executable, 'scripts/core_translations.py'], PYTHON_TOOL_ENV),
-        Gate('tests (without GUI)', [*PYTEST, *WORKERS, '-m', 'not gui']),
+        Gate('tests (without GUI)', [*PYTEST, *workers(MAX_TEST_WORKERS), '-m', 'not gui']),
     ]
     if fast:
         return fast_gates
     return [
         *fast_gates,
-        # In one process, because a worker that crashes in Qt while it ends is harder to notice.
-        Gate('tests (GUI)', [*PYTEST, '-m', 'gui']),
+        Gate('tests (GUI)', [*PYTEST, *workers(MAX_GUI_TEST_WORKERS), '-m', 'gui']),
         Gate('translations', [sys.executable, 'scripts/check_translations.py'], PYTHON_TOOL_ENV),
     ]
 

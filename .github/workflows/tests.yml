@@ -96,7 +96,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --all-extras
-      - run: uv run pytest -m gui --durations=15
+      - run: uv run pytest -m gui ${{ env.TEST_WORKERS }} --durations=15
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -121,7 +121,7 @@ jobs:
       # The last 6.5. pyproject.toml allows the first one too.
       - run: uv pip install "PySide6==6.5.*"
       - run: uv run --no-sync python -c "import PySide6; print(PySide6.__version__)"
-      - run: uv run --no-sync pytest -m gui --durations=15
+      - run: uv run --no-sync pytest -m gui ${{ env.TEST_WORKERS }} --durations=15
 
   macos:
     # Runners are scarce: a job often waits longer than it runs, or gets no runner at all.
@@ -144,7 +144,7 @@ jobs:
       - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }}
       - run: uv sync --all-extras
         if: ${{ !cancelled() }}
-      - run: uv run pytest -m gui --durations=15
+      - run: uv run pytest -m gui ${{ env.TEST_WORKERS }} --durations=15
         if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

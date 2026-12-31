@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Merges a reviewed pull request into main and runs all gates on the result, the GUI tests in parallel.
+# Merges a reviewed pull request into main and runs all gates on the result.
 set -u
 
 usage() {
@@ -73,39 +73,17 @@ git merge-base --is-ancestor "$branch" main || failed_after_merge "main does not
 git log --oneline -1
 timeout 300 uv sync --all-extras > "$log_dir/sync.log" 2>&1 || failed_after_merge "uv sync failed, see $log_dir/sync.log"
 
-names=() pids=()
-start_gate() {
-  local name=$1 seconds=$2
-  shift 2
-  timeout "$seconds" "$@" > "$log_dir/$name.log" 2>&1 &
-  names+=("$name") pids+=("$!")
-}
-trap 'kill "${pids[@]}" 2> /dev/null; failed_after_merge "interrupted"' INT TERM
-
-export QT_QPA_PLATFORM=offscreen
-start_gate fast 900 uv run python scripts/ci.py --fast
-start_gate translations 300 uv run python scripts/check_translations.py
-start_gate gui-rest 500 uv run pytest -m gui -q tests --ignore=tests/gui
-gui_tests=(tests/gui/test_*.py)
-shards=5
-for ((shard = 0; shard < shards; shard++)); do
-  part=()
-  for ((i = shard; i < ${#gui_tests[@]}; i += shards)); do part+=("${gui_tests[i]}"); done
-  # Without a file, pytest would run all tests.
-  [ ${#part[@]} -eq 0 ] || start_gate "gui-$shard" 500 uv run pytest -m gui -q "${part[@]}"
-done
-
-failed=()
-for i in "${!pids[@]}"; do
-  wait "${pids[i]}"
-  status=$?
-  echo "${names[i]}: status $status"
-  [ "$status" -eq 0 ] || failed+=("${names[i]}")
-done
-grep -E ' passed| failed|^FAILED|All gates' "$log_dir"/*.log
+gates_log=$log_dir/gates.log
+timeout 1200 uv run python scripts/ci.py > "$gates_log" 2>&1 &
+gates_pid=$!
+trap 'kill "$gates_pid" 2> /dev/null; wait "$gates_pid"; failed_after_merge "interrupted"' INT TERM
+wait "$gates_pid"
+gates_status=$?
+trap - INT TERM
+grep -E '^<== |^FAILED|^ERROR| passed| failed|^Failed gates|^All gates' "$gates_log"
 git status --short
 timeout 40 gh run list --branch main --workflow Tests --limit 1 --json databaseId,headSha,status \
   -q '.[] | [.databaseId, .headSha, .status] | join(" ")'
 
-[ ${#failed[@]} -eq 0 ] || failed_after_merge "red gates: ${failed[*]}, see $log_dir"
+[ "$gates_status" -eq 0 ] || failed_after_merge "the gates ended with status $gates_status, see $gates_log"
 echo "Merged, all gates are green."
