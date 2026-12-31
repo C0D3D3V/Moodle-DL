@@ -190,9 +190,8 @@ class RememberedAnswers:
                 ', '.join(sorted(self._activities_with_refused_calls)),
             )
         try:
-            if await self._run_in_store(self.store.exists):
-                await self._run_in_store(self.store.mark_as_used, self._used_answers)
-                await self._run_in_store(self.store.delete_unused_for, DAYS_TO_KEEP_UNUSED_ANSWERS)
+            await self._run_in_store(self.store.mark_as_used, self._used_answers)
+            await self._run_in_store(self.store.delete_unused_for, DAYS_TO_KEEP_UNUSED_ANSWERS)
         except sqlite3.Error as err:
             logging.warning('Old answers of Moodle could not be removed from the database: %s', err)
 

@@ -76,8 +76,9 @@ the course for the first time, and again after a quiz of the course was added, c
 
 - A run without such a change, also one that downloads your finished attempts, causes no entry. A [full sync](full-sync.md) always does.
 - There is no option for this, because the introductions of all quizzes come with this list. To avoid it, leave the course out.
-- If your Moodle can not say whether a quiz changed, a new introduction of a known quiz only arrives with a full sync.
-- The introductions are stored in `moodle_state.db`, also if `download_descriptions` is off.
+- In such a course, and in one with a quiz that you can not open at the moment, some changes only arrive with a full sync: a new quiz in a section that
+  your teacher hid, and a changed introduction if your Moodle can not say whether a quiz changed.
+- The introductions of these courses are stored in `moodle_state.db`, also if `download_descriptions` is off.
 
 ## Your own cookies
 

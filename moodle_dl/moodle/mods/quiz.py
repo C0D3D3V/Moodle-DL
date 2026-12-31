@@ -3,6 +3,7 @@ import re
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.activity_updates import FIRST_VERSION_WITH_UPDATES
 from moodle_dl.moodle.answer_fields import get_objects, get_text, select_files
 from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
@@ -19,6 +20,10 @@ class QuizMod(MoodleMod):
     MOD_NAME = 'quiz'
     MOD_PLURAL_NAME = 'quizzes'
     MOD_MIN_VERSION = 2016052300  # 3.1
+    READ_AFTER_CHANGE = 'introductions of quizzes'
+
+    def is_switched_on(self) -> bool:
+        return self.version >= FIRST_VERSION_WITH_UPDATES
 
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
@@ -42,13 +47,7 @@ class QuizMod(MoodleMod):
         )
 
         result = {}
-        for course_id, modules in on_course_pages.items():
-            if course_id not in quizzes_of_courses:
-                for module_id, module in modules.items():
-                    quiz = {'id': module.get('instance', 0), 'name': module.get('name', ''), 'files': []}
-                    self.add_unread_part(quiz, _is_not_from_attempt)
-                    self.add_module(result, course_id, module_id, quiz)
-                continue
+        for course_id, visible_quizzes in on_course_pages.items():
             for quiz in quizzes_of_courses[course_id]:
                 self.add_module(
                     result,
@@ -56,6 +55,11 @@ class QuizMod(MoodleMod):
                     quiz['coursemodule'],
                     {'id': quiz['id'], 'name': quiz['name'], 'files': self._get_files_of_introduction(quiz)},
                 )
+            for module_id in visible_quizzes.keys() - result.get(course_id, {}).keys():
+                module = visible_quizzes[module_id]
+                quiz = {'id': module.get('instance', 0), 'name': module.get('name', ''), 'files': []}
+                self.add_unread_part(quiz, _is_not_from_attempt)
+                self.add_module(result, course_id, module_id, quiz)
 
         await self.add_quizzes_files(result)
         return result

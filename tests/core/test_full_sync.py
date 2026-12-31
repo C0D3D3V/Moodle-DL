@@ -712,7 +712,7 @@ def test_forum_that_is_switched_off_is_not_read(workdir, fake_moodle, configured
     full_sync(*load_configured(workdir, fake_moodle, download_forums=False))
 
     assert fake_moodle.calls_of(LISTING) == []
-    assert 'nothing is read again' in caplog.text
+    assert 'all introductions of quizzes are read again' in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -720,10 +720,14 @@ def test_forum_that_is_switched_off_is_not_read(workdir, fake_moodle, configured
     [
         (
             {'download_forums': True, 'download_calendars': True},
-            'all calendars and forums are read again',
+            'all calendars and forums and introductions of quizzes are read again',
             'log a view',
         ),
-        ({'download_forums': True, 'download_lessons': True}, 'all forums are read again', 'submissions'),
+        (
+            {'download_forums': True, 'download_lessons': True},
+            'all forums and introductions of quizzes are read again',
+            'submissions',
+        ),
         (
             {'download_submissions': True, 'download_lessons': True},
             'submissions and lessons are still',

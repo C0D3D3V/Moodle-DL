@@ -1,6 +1,7 @@
 """
-Moodle logs "access prevented" in the name of the student when it lists a quiz that needs the Safe Exam Browser. So a
-sync asks for the list of a course only after one of its quizzes changed.
+Moodle logs "access prevented" in the name of the student when it lists a quiz that needs the Safe Exam Browser, and
+leaves out `hasquestions`. So a sync asks for the list of such a course only after one of its quizzes changed. Here the
+course 101 has such an exam, and 202 has none.
 """
 
 import json
@@ -38,11 +39,15 @@ class Quizzes:
             'name': name,
             'intro': f'Welcome to {name}',
             'introfiles': [],
+            'hasquestions': 1,
             **fields,
         }
         self.site.course_contents[course_id][0]['modules'].append(
             {'id': module_id, 'name': name, 'modname': 'quiz', 'instance': module_id - 700, 'uservisible': True}
         )
+
+    def need_exam_browser(self, module_id):
+        del self.quizzes[module_id]['hasquestions']
 
     def remove(self, course_id, module_id):
         del self.quizzes[module_id]
@@ -68,6 +73,7 @@ def quizzes(fake_moodle):
         fake_moodle.add_course(course_id, name, [section(course_id, 'Week 1', [])])
     quizzes = Quizzes(fake_moodle)
     quizzes.add(101, EXAM, 'Exam')
+    quizzes.need_exam_browser(EXAM)
     quizzes.add(101, EXERCISE, 'Exercise')
     quizzes.add(202, OTHER, 'Other')
     return quizzes
@@ -93,20 +99,20 @@ def texts(workdir):
     return {path.parent.name: path.read_text(encoding='utf-8').strip() for path in workdir.rglob('Quiz intro.md')}
 
 
-def test_a_sync_without_a_change_does_not_ask_for_the_list(workdir, quizzes, configured):
+def test_a_sync_without_a_change_does_not_ask_for_the_course_with_the_exam(workdir, quizzes, configured):
     sync(*configured)
     assert quizzes.asked_courses() == [[101, 202]]
     assert texts(workdir)['Exam'] == 'Welcome to Exam'
 
     changes, failed = sync(*configured)
 
-    assert quizzes.asked_courses() == []
+    assert quizzes.asked_courses() == [[202]]
     assert changed_files(changes) == failed == []
     assert deleted_modules(configured) == set()
 
 
 @pytest.mark.parametrize('area', ['configuration', 'introfiles'])
-def test_a_changed_introduction_arrives_and_only_its_course_is_asked_for(workdir, quizzes, configured, area):
+def test_a_changed_introduction_arrives(workdir, quizzes, configured, area):
     sync(*configured)
     quizzes.asked_courses()
     quizzes.quizzes[EXAM]['intro'] = 'Now in room 5'
@@ -116,7 +122,7 @@ def test_a_changed_introduction_arrives_and_only_its_course_is_asked_for(workdir
 
     changes, _ = sync(*configured)
 
-    assert quizzes.asked_courses() == [[101]]
+    assert quizzes.asked_courses() == [[101, 202]]
     assert {file.content_filename for file in changed_files(changes)} == {'Quiz intro', 'plan.pdf'}
     assert texts(workdir)['Exam'] == 'Now in room 5'
 
@@ -129,7 +135,7 @@ def test_what_the_list_does_not_show_is_no_reason_to_ask(quizzes, configured, ar
 
     sync(*configured)
 
-    assert quizzes.asked_courses() == []
+    assert quizzes.asked_courses() == [[202]]
 
 
 def test_a_new_attempt_arrives_without_the_list(workdir, quizzes):
@@ -146,7 +152,7 @@ def test_a_new_attempt_arrives_without_the_list(workdir, quizzes):
 
     changes, failed = sync(*configured)
 
-    assert quizzes.asked_courses() == []
+    assert quizzes.asked_courses() == [[202]]
     assert failed == []
     assert 'answer.pdf' in {file.content_filename for file in changed_files(changes)}
 
@@ -154,25 +160,25 @@ def test_a_new_attempt_arrives_without_the_list(workdir, quizzes):
 def test_a_new_quiz_arrives(workdir, quizzes, configured):
     sync(*configured)
     quizzes.asked_courses()
-    quizzes.add(202, 704, 'Second')
+    quizzes.add(101, 704, 'Second')
 
     sync(*configured)
 
-    assert quizzes.asked_courses() == [[202]]
+    assert quizzes.asked_courses() == [[101, 202]]
     assert 'Second' in texts(workdir)
 
 
 def test_a_quiz_that_is_gone_counts_as_deleted_and_the_others_stay(quizzes, configured):
     sync(*configured)
     quizzes.asked_courses()
-    quizzes.remove(101, EXAM)
+    quizzes.remove(101, EXERCISE)
 
     sync(*configured)
-    assert quizzes.asked_courses() == [[101]]
-    assert deleted_modules(configured) == {EXAM}
+    assert quizzes.asked_courses() == [[101, 202]]
+    assert deleted_modules(configured) == {EXERCISE}
 
     sync(*configured)
-    assert quizzes.asked_courses() == []
+    assert quizzes.asked_courses() == [[202]]
 
 
 def test_a_quiz_that_is_not_available_yet_is_asked_for_when_it_opens(workdir, quizzes, configured):
@@ -180,16 +186,14 @@ def test_a_quiz_that_is_not_available_yet_is_asked_for_when_it_opens(workdir, qu
     module = quizzes.site.course_contents[101][0]['modules'][0]
     module['uservisible'] = False
     sync(*configured)
-    quizzes.asked_courses()
-    sync(*configured)
-    assert quizzes.asked_courses() == []
     assert 'Exam' not in texts(workdir)
+    quizzes.asked_courses()
 
     module['uservisible'] = True
     quizzes.quizzes[EXAM] = hidden
     sync(*configured)
 
-    assert quizzes.asked_courses() == [[101]]
+    assert quizzes.asked_courses() == [[101, 202]]
     assert 'Exam' in texts(workdir)
 
 
@@ -199,12 +203,12 @@ def test_a_quiz_that_moodle_lists_but_does_not_show_on_the_course_page_stays(qui
     quizzes.asked_courses()
 
     sync(*configured)
-    assert quizzes.asked_courses() == []
+    assert quizzes.asked_courses() == [[202]]
     assert deleted_modules(configured) == set()
 
     quizzes.site.report_change(EXAM, 'configuration')
     sync(*configured)
-    assert quizzes.asked_courses() == [[101]]
+    assert quizzes.asked_courses() == [[101, 202]]
 
 
 def test_a_quiz_that_was_missing_in_the_list_is_asked_for_again(workdir, quizzes, configured):
@@ -215,7 +219,7 @@ def test_a_quiz_that_was_missing_in_the_list_is_asked_for_again(workdir, quizzes
 
     sync(*configured)
 
-    assert quizzes.asked_courses() == [[101]]
+    assert quizzes.asked_courses() == [[101, 202]]
     assert 'Exam' in texts(workdir)
 
 
@@ -245,12 +249,12 @@ def test_without_an_answer_about_changes_the_known_introduction_stays(quizzes, c
     quizzes.site.ws[CHECK] = answer
 
     changes, _ = sync(*configured)
-    assert quizzes.asked_courses() == []
+    assert quizzes.asked_courses() == [[202]]
     assert changed_files(changes) == []
 
     quizzes.add(101, 704, 'Second')
     sync(*configured)
-    assert quizzes.asked_courses() == [[101]]
+    assert quizzes.asked_courses() == [[101, 202]]
 
 
 def test_a_moodle_that_can_not_report_changes_is_asked_every_time(workdir, quizzes):
@@ -333,7 +337,7 @@ def test_an_archive_of_an_older_version_is_asked_once_and_gets_nothing_again(qui
     assert changed_files(changes) == []
 
     sync(*configured)
-    assert quizzes.asked_courses() == []
+    assert quizzes.asked_courses() == [[202]]
 
 
 DAMAGED_NOTES = ['{', '{}', '{"quizzes": [{}], "visible_ids": [701, 702], "includes_changes_until": 1}']
@@ -346,21 +350,98 @@ def test_a_damaged_note_is_replaced(quizzes, configured, note):
     quizzes.asked_courses()
 
     changes, _ = sync(*configured)
-    assert quizzes.asked_courses() == [[101]]
+    assert quizzes.asked_courses() == [[101, 202]]
     assert changed_files(changes) == []
 
     sync(*configured)
-    assert quizzes.asked_courses() == []
+    assert quizzes.asked_courses() == [[202]]
 
 
-@pytest.mark.parametrize('method', ['load', 'save'])
-def test_an_error_of_the_database_costs_no_introduction(workdir, quizzes, configured, monkeypatch, method):
-    def fail(*_args):
-        raise sqlite3.OperationalError('disk I/O error')
+def test_courses_without_an_exam_are_asked_in_one_call_and_nothing_is_remembered(workdir, quizzes, configured):
+    quizzes.quizzes[EXAM]['hasquestions'] = 1
+    sync(*configured)
+    quizzes.asked_courses()
+    quizzes.quizzes[EXAM]['intro'] = 'Unreported'
+    quizzes.add(101, 704, 'In a hidden section')
+    quizzes.remove_from_page(101, 704)
 
-    monkeypatch.setattr(AnswerStore, method, fail)
+    sync(*configured)
+
+    assert quizzes.site.calls_of(CHECK) == []
+    assert quizzes.asked_courses() == [[101, 202]]
+    assert texts(workdir)['Exam'] == 'Unreported'
+    assert 'In a hidden section' in texts(workdir)
+    assert execute(configured, 'SELECT * FROM remembered_answers') == []
+
+
+def test_a_quiz_that_gets_the_exam_browser_is_listed_once_more_and_then_only_after_a_change(quizzes, configured):
+    sync(*configured)
+    quizzes.need_exam_browser(OTHER)
+    quizzes.asked_courses()
+
+    sync(*configured)
+    sync(*configured)
+
+    assert quizzes.asked_courses() == [[202]]
+
+
+def test_a_course_whose_exam_no_longer_needs_the_browser_is_asked_every_time(quizzes, configured):
+    sync(*configured)
+    quizzes.quizzes[EXAM]['hasquestions'] = 1
+    quizzes.site.report_change(EXAM, 'configuration')
+    sync(*configured)
+    quizzes.site.changes.clear()
+    quizzes.asked_courses()
+
+    sync(*configured)
+
+    assert quizzes.asked_courses() == [[101, 202]]
+
+
+def test_a_damaged_quiz_costs_only_its_course(workdir, quizzes, configured):
+    quizzes.quizzes[OTHER]['intro'] = 5
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert set(texts(workdir)) == {'Exam', 'Exercise'}
+
+
+def test_a_new_quiz_brings_its_attempts_while_the_list_is_refused(quizzes, configured):
+    site = quizzes.site
+    site.ws[REVIEW] = {'questions': [answered_question(site, 5, 'answer.pdf')]}
+    sync(*configured)
+    quizzes.add(101, 704, 'Second')
+    site.ws[LIST] = REFUSALS['refused']
+    site.ws['mod_quiz_get_user_attempts'] = lambda form: {
+        'attempts': [attempt(5, 'finished')] if form['quizid'] == '4' else []
+    }
+
+    changes, _ = sync(*configured)
+
+    assert 'answer.pdf' in {file.content_filename for file in changed_files(changes)}
+
+
+def fail(*_args):
+    raise sqlite3.OperationalError('disk I/O error')
+
+
+def test_an_answer_that_can_not_be_stored_is_still_used(workdir, quizzes, configured, monkeypatch):
+    monkeypatch.setattr(AnswerStore, 'save', fail)
 
     _, failed = sync(*configured)
 
     assert failed == []
     assert set(texts(workdir)) == {'Exam', 'Exercise', 'Other'}
+
+
+def test_nothing_is_asked_for_while_the_notes_can_not_be_read(workdir, quizzes, configured, monkeypatch):
+    sync(*configured)
+    quizzes.asked_courses()
+    with monkeypatch.context() as patch:
+        patch.setattr(AnswerStore, 'load', fail)
+        changes, failed = sync(*configured)
+
+    assert quizzes.asked_courses() == []
+    assert changed_files(changes) == failed == []
+    assert deleted_modules(configured) == set()
