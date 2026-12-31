@@ -307,6 +307,19 @@ def test_a_run_that_finds_no_former_address_still_knows_its_own_texts():
     assert [second.is_same_activity(OLD_SITE, id_) for id_ in (501, 600)] == [True, False]
 
 
+@pytest.mark.parametrize('is_listed', [True, False])
+def test_a_file_tells_more_about_an_activity_than_its_description(is_listed):
+    file = resource(OLD_SITE, 600, '12/mod_resource/content/1/b.pdf', name='B')
+    archive = [course([resource(OLD_SITE), file, activity(600, 'B', 'resource')])]
+    listed = listing(activity(600, 'B', 'resource')) if is_listed else listing()
+    listed[101][0]['modules'][-1]['contextid'] = 13 if is_listed else None
+
+    addresses = find_former_addresses(parse(NEW_SITE), listed, archive, {})
+
+    assert not addresses.is_same_activity(OLD_SITE, 600)
+    assert len(addresses.to_note()['moodles'][0]['not_listed']) == (0 if is_listed else 2)
+
+
 def test_the_note_has_only_what_is_not_listed_yet():
     archive = [resource(OLD_SITE), *(activity(id_) for id_ in (400, 600, 700))]
 
@@ -491,6 +504,8 @@ def test_a_file_of_the_original_in_a_text_of_the_copy_is_no_proof():
         # Only the original has the course or the activity of the text.
         (OLD_SITE, 102, 0, False),
         (OLD_SITE, 101, 700, False),
+        # Found here after the move
+        (NEW_SITE, 102, 0, True),
         ('http://third.example/', 101, 0, False),
     ],
 )

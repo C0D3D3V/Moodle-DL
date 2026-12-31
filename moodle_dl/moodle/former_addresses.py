@@ -160,7 +160,7 @@ class FormerAddresses:
                 'addresses': sorted(moodle.addresses),
                 'last_module_id': moodle.last_module_id,
                 'last_context_id': moodle.last_context_id,
-                'not_listed': [list(activity) for activity in sorted(moodle.not_listed)],
+                'not_listed': [list(activity) for activity in sorted(moodle.not_listed, key=repr)],
             }
             for name, moodle in self._moodles.items()
             if name not in current_names
@@ -313,10 +313,10 @@ class _Archive:
             activities, module = activities_by_id[module_id], self.listed_modules.get(module_id)
             if module is None:
                 not_listed |= activities
+            elif not all(self._can_be_same(activity, module) for activity in activities):
+                break
             elif any(self._is_same(activity, module) for activity in activities):
                 last_module_id = module_id
-            elif not any(self._can_be_same(activity, module) for activity in activities):
-                break
         return replace(
             moodle,
             last_module_id=last_module_id,
@@ -358,6 +358,8 @@ class _Archive:
 
     def _find_last_shared_course_id(self, moodle: _KnownMoodle) -> int:
         "Moodle also counts courses up, so each one before that of a shared activity is shared."
+        if moodle.last_module_id == _LARGEST_ID:
+            return _LARGEST_ID
         return max(
             (module.course_id for id_, module in self.listed_modules.items() if id_ <= moodle.last_module_id), default=0
         )
