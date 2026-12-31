@@ -295,6 +295,20 @@ def test_a_refused_list_costs_only_the_quizzes_and_arrives_later(workdir, quizze
     assert texts(workdir)['Exam'] == 'Changed'
 
 
+def test_a_quiz_that_is_gone_does_not_move_while_the_list_is_refused(workdir, quizzes, configured):
+    quizzes.add(101, 704, 'Off the page')
+    quizzes.remove_from_page(101, 704)
+    sync(*configured)
+    folders = {path.parent for path in workdir.rglob('Quiz intro.md')}
+    quizzes.remove(101, EXAM)
+    quizzes.site.ws[LIST] = REFUSALS['refused']
+
+    sync(*configured)
+
+    assert deleted_modules(configured) == {EXAM}
+    assert {path.parent for path in workdir.rglob('Quiz intro.md')} == folders
+
+
 def test_a_known_attempt_is_read_although_the_list_is_refused(workdir, quizzes):
     site = quizzes.site
     site.ws['mod_quiz_get_user_attempts'] = lambda form: {

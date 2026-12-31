@@ -57,7 +57,10 @@ class QuizList:
             fetched, changes_until = await self._ask(outdated)
         except RequestRejectedError as err:
             logging.warning('Moodle refuses the list of quizzes, so their last known state is kept: %s', err)
-            return quizzes_of_courses
+            return {
+                course_id: _without_gone_quizzes(note, visible_ids_of_courses[course_id])
+                for course_id, note in known.items()
+            }
 
         for course_id, quizzes in fetched.items():
             quizzes_of_courses[course_id] = quizzes
@@ -110,6 +113,12 @@ def _select_quiz(quiz: dict) -> dict:
         'intro': get_text(quiz, 'intro') or '',
         'introfiles': select_files(quiz, 'introfiles'),
     }
+
+
+def _without_gone_quizzes(note: dict, visible_ids: Collection[int]) -> list[dict]:
+    "The files of a hidden quiz would move to the folder for quizzes that are not on the course page."
+    gone_ids = set(note['visible_ids']).difference(visible_ids)
+    return [quiz for quiz in note['quizzes'] if quiz['coursemodule'] not in gone_ids]
 
 
 def _is_usable(note: dict) -> bool:
