@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 from requests.exceptions import InvalidURL
 from yt_dlp.downloader import external
 from yt_dlp.networking import Request
@@ -41,6 +42,7 @@ from moodle_dl.moodle.login_guard import (
     TokenGuard,
     check_that_login_may_go_to,
     find_address_for_secrets,
+    find_target_of_redirect,
 )
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.page_guard import MoodlePageGuard
@@ -186,6 +188,11 @@ ODD_ADDRESSES = {
     'no slash': '{to}:{other}/x',
     'comma': '{to}://{known},{other}/x',
     'another scheme': 'ftp://{other}/x',
+    'four slashes': '////{other}/x',
+    'four slashes after the scheme': '{to}:////{other}/x',
+    'control character before two slashes': '\x1f//{other}/x',
+    'tab between two slashes': '/\t/{other}/x',
+    'slash and backslash': '/\\{other}/x',
 }
 
 
@@ -294,7 +301,11 @@ def test_a_moodle_with_a_password_for_the_web_server_can_lead_to_itself(
         ('https://m.example', 'https://m.example', None),
         ('https://m.example', 'HTTPS://M.example?a b', None),
         ('https://[::1]', 'https://[::1]/x', None),
-        ('https://[::1]', 'https://[0:0:0:0:0:0:0:1]/x', InvalidURL),
+        ('https://[::1]', 'https://[0:0:0:0:0:0:0:1]/x', None),
+        ('https://[2001:db8:0:0:0:0:0:1]', 'https://[2001:DB8::1]/x', None),
+        ('https://[2001:db8:0:0:0:0:0:1]', 'https://[2001:db8:0:0:0:0:0:1]/x', None),
+        ('https://[2001:db8:0:0:0:0:0:1]', 'https://[2001:db8::2]/x', MovedMoodleError),
+        ('https://[::1]', 'https://[::1%25eth0]/x', InvalidURL),
         ('https://m\u00f6.example', 'https://xn--m-1ga.example/x', None),
         ('https://m.example', 'https://evil.example#@m.example/x', MovedMoodleError),
         ('https://m.example', 'https://evil.example\\@m.example/x', InvalidURL),
@@ -315,6 +326,85 @@ def test_the_known_address_decides(known, target, error):
         return
     with pytest.raises(error):
         check_that_login_may_go_to(target, parse(known))
+
+
+@pytest.mark.parametrize(
+    ('location', 'target'),
+    [
+        ('/x', 'https://m.example/x'),
+        ('x.php?a=b c', 'https://m.example/moodle/x.php?a=b c'),
+        ('My file.pdf', 'https://m.example/moodle/My file.pdf'),
+        ('./x', 'https://m.example/moodle/x'),
+        ('../x', 'https://m.example/x'),
+        ('?x=1', 'https://m.example/moodle/a.php?x=1'),
+        ('', 'https://m.example/moodle/a.php?old=1'),
+        ('index.php?u=http://other.example/', 'https://m.example/moodle/index.php?u=http://other.example/'),
+        ('/a:b\\c//d@e', 'https://m.example/a:b\\c//d@e'),
+        ('/\u00f6', 'https://m.example/\u00f6'),
+        ('/.//other.example/x', 'https://m.example//other.example/x'),
+        ('//other.example:8443/x', 'https://other.example:8443/x'),
+        ('HTTP://other.example/a b\\c', 'HTTP://other.example/a b\\c'),
+        ('https://[::1]?x', 'https://[::1]?x'),
+    ],
+)
+def test_a_plain_redirect_leads_where_the_server_says(location, target):
+    assert find_target_of_redirect('https://user:geheim@m.example/moodle/a.php?old=1', location) == target
+
+
+@pytest.mark.parametrize(
+    'location',
+    [
+        '///other.example/x',
+        '////other.example/x',
+        'https:////other.example/x',
+        'https:/x',
+        'https:x',
+        '/\\other.example/x',
+        '\\/other.example/x',
+        '\\\\other.example/x',
+        '\\x',
+        ' //other.example/x',
+        ' https://other.example/x',
+        '/\t/other.example/x',
+        '/x\n',
+        *(
+            f'{chr(code)}{address}'
+            for code in (0, 1, 11, 31, 127)
+            for address in ('//other.example/x', 'https://m.example/')
+        ),
+        '//user@other.example/x',
+        '//m.example\\@other.example/x',
+        'mailto:x',
+    ],
+)
+def test_a_redirect_that_is_not_plain_is_refused_before_it_is_parsed(location):
+    with pytest.raises(InvalidURL) as error:
+        find_target_of_redirect('https://m.example/a.php', location)
+    assert str(error.value) == ''
+
+
+@pytest.mark.parametrize('path', ['/.//evil.example/x', '//m.example/\u00f6 b', 'x?a=\u00f6'])
+def test_requests_is_led_to_the_address_that_was_checked(workdir, names, path):
+    config, opts = load_configured(workdir, names.add_moodle('https://m.example'))
+    response = requests.Response()
+    response.url, response.status_code = 'https://m.example/moodle/a.php', 308
+    response.headers['Location'] = path.encode().decode('latin-1')
+
+    RequestHelper(config, opts, parse('https://m.example'), TOKEN)._check_redirect_of_login(response)
+
+    assert requests.Session().get_redirect_target(response) == find_target_of_redirect(response.url, path)
+
+
+def test_yt_dlp_is_asked_with_the_address_that_was_checked():
+    "yt-dlp and Moodle-DL have different rules for this letter."
+    site = parse('https://stra\u00dfe.example')
+    guard = MoodlePageGuard(site, token_guard=TokenGuard(TOKEN, [site]))
+    with GuardedYoutubeDL({'quiet': True, 'cachedir': False, 'proxy': ''}, guard) as client:
+        with pytest.raises(RequestError, match=r'strasse\.example') as error:
+            client.urlopen(f'https://stra\u00dfe.example/webservice/pluginfile.php/1/a/b/c?token={TOKEN}')
+
+    # Not only because there is no such server
+    assert isinstance(error.value.__cause__, FileElsewhereError)
 
 
 def test_the_name_of_the_new_server_can_not_look_like_another_one():

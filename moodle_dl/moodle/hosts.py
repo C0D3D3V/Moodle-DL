@@ -1,5 +1,6 @@
 "Which server an address belongs to, however it is written."
 
+from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -48,7 +49,7 @@ def is_same_moodle(one: MoodleURL, other: MoodleURL) -> bool:
 
 def is_same_host(one: MoodleURL, other: MoodleURL) -> bool:
     "Also with or without `www.`, and at any port"
-    return ascii_host(one).removeprefix('www.') == ascii_host(other).removeprefix('www.')
+    return _comparable_host(one) == _comparable_host(other)
 
 
 def is_other_server(known: MoodleURL, other: MoodleURL) -> bool:
@@ -65,7 +66,13 @@ def is_same_account(one: MoodleURL, user_id: Any, other: MoodleURL, other_user_i
 
 
 def _name_of(moodle_url: MoodleURL) -> tuple[str, int | None, str]:
-    return ascii_host(moodle_url).removeprefix('www.'), port_of(moodle_url), moodle_url.path
+    return _comparable_host(moodle_url), port_of(moodle_url), moodle_url.path
+
+
+def _comparable_host(moodle_url: MoodleURL) -> str:
+    host = ascii_host(moodle_url).removeprefix('www.')
+    # The same number can be written in several ways.
+    return str(ip_address(host)) if ':' in host else host
 
 
 def with_or_without_www(site: MoodleURL) -> MoodleURL | None:

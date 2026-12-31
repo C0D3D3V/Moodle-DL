@@ -1,11 +1,13 @@
 "Token and password go only to the server that the user knows. A server can lead a request to any other one."
 
+import ipaddress
 import re
 from collections.abc import Collection
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
 from requests.exceptions import InvalidURL
+from requests.utils import urldefragauth
 from yarl import URL
 
 from moodle_dl.moodle.hosts import host_and_port, is_other_server, is_same_host, without_password
@@ -14,6 +16,9 @@ from moodle_dl.types import MoodleURL
 _PLAIN_SERVER = re.compile(
     r'https?://(?P<host>[a-z0-9._\-\x80-\U0010ffff]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?(?=[/?#]|\Z)', re.IGNORECASE
 )
+# Its first part can not be read as a scheme or as a server.
+_PLAIN_RELATIVE_ADDRESS = re.compile(r'(?! |[/\\]{2})[^:\\/?#]*([/?#]|\Z)')
+_CONTROL_CHARACTER = re.compile(r'[\x00-\x1f\x7f]')
 # An address can be a parameter of an address, and then it is encoded once more.
 _MOST_ENCODINGS = 5
 
@@ -84,6 +89,31 @@ class UnencryptedFileError(RefusedFileError):
             ' was sent there.',
             is_led,
         )
+
+
+def find_target_of_redirect(address: str, location: str) -> str:
+    """
+    Judges the text that the server sent before anything parses it. Clients and releases of Python repair a strange one
+    in different ways, so a check of the repaired address says nothing about where the client goes.
+    @param address: Of the request that was answered
+    @param location: As the server sent it. An empty one leads to the same address.
+    @raise InvalidURL: It is neither a plain address of a server nor a plain relative one.
+    """
+    if _CONTROL_CHARACTER.search(location):
+        raise InvalidURL()
+    if _PLAIN_SERVER.match(location):
+        return location
+    try:
+        # The saved address can have a password for the web server.
+        known_part = urldefragauth(address)
+        if _PLAIN_SERVER.match(f'https:{location}'):
+            return f'{urlsplit(known_part).scheme}:{location}'
+        if _PLAIN_RELATIVE_ADDRESS.match(location):
+            return urljoin(known_part, location)
+    except ValueError:
+        # Its text would repeat the address.
+        pass
+    raise InvalidURL()
 
 
 def check_that_login_may_go_to(address: str, known_site: MoodleURL, is_temporary: bool = False) -> None:
@@ -170,8 +200,7 @@ def _find_server(address: str) -> MoodleURL:
         if match is None:
             raise InvalidURL()
         written = URL(requests.Request('GET', match[0]).prepare().url)
-        host = match['host'].strip('[]').lower()
-        if host not in (written.raw_host, written.host):
+        if not _is_host_unchanged(match['host'].lower(), written):
             raise InvalidURL()
         target = MoodleURL(written.scheme == 'http', written.raw_authority, '/')
         # Reads the port, which can be too large.
@@ -181,6 +210,12 @@ def _find_server(address: str) -> MoodleURL:
         # Its text would repeat the address.
         raise InvalidURL() from None
     return target
+
+
+def _is_host_unchanged(host: str, written: URL) -> bool:
+    if host.startswith('['):
+        return ipaddress.ip_address(host.strip('[]')) == ipaddress.ip_address(written.raw_host)
+    return host in (written.raw_host, written.host)
 
 
 def _gives_up_encryption(known_site: MoodleURL, target: MoodleURL) -> bool:

@@ -172,6 +172,9 @@ and the way from https to http do not. That holds for every status. After 301 an
 looks like an expired login, so an allowed redirect of them keeps the content of the request.
 An address that is not plain is refused with `InvalidURL`: another scheme, a user name, control characters, spaces or a backslash before the path,
 or a host that changes when it is parsed and written again. Two clients can read such an address as two different servers, so the guard never guesses.
+`find_target_of_redirect()` judges the text of a redirect in the same way before anything parses or joins it, for every client: it has to be a plain
+address of a server or a plain relative one. requests then gets the checked address instead of the text of the server. aiohttp and yt-dlp read the
+text again, because they offer no public way to replace it.
 Downloads have the token in their address, and a server can repeat the whole address in a redirect, so `page_guard.py` asks the same rule for
 each address that contains the token. Such a file only fails itself (`RefusedFileError`). `find_needed_login()` then asks the web service,
 and the run ends only if that leads away too.

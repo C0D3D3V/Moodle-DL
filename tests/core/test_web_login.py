@@ -2,6 +2,7 @@
 
 import base64
 import dataclasses
+import io
 import logging
 import re
 from urllib.parse import parse_qs, quote, urlsplit
@@ -152,9 +153,10 @@ def test_a_redirect_to_a_broken_address_is_a_failed_connection(session):
     "The test server refuses to send such an address."
     response = requests.Response()
     response.status_code, response.url, response.headers['Location'] = 302, SITE.url_base, 'https://[bad/'
+    response.raw = io.BytesIO()
 
     with pytest.raises(requests.exceptions.InvalidURL):
-        RequestHelper(session.config, session.opts, SITE, None)._refuse_to_give_up_encryption(response)
+        RequestHelper(session.config, session.opts, SITE, None)._note_redirect(response)
 
 
 # --- Steps of a browser ---

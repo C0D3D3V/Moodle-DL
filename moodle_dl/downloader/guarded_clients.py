@@ -1,17 +1,17 @@
 import functools
 from collections.abc import MutableMapping
 from typing import Any
-from urllib.parse import urljoin
 
 import aiohttp
 from requests.exceptions import InvalidURL
 from yt_dlp import YoutubeDL
 from yt_dlp.downloader import HttpFD, get_suitable_downloader
+from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.postprocessor import FFmpegPostProcessor
 from yt_dlp.utils import DownloadError
 
-from moodle_dl.moodle.login_guard import RefusedFileError
+from moodle_dl.moodle.login_guard import RefusedFileError, find_target_of_redirect
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 
 
@@ -23,7 +23,8 @@ def trace_config_of_guard(guard: MoodlePageGuard) -> aiohttp.TraceConfig:
 
     async def check_redirect(_session, _context, params: aiohttp.TraceRequestRedirectParams):
         headers = params.response.headers
-        guard.check(urljoin(str(params.response.url), headers.get('Location') or headers.get('URI') or ''))
+        location = headers.get('Location') or headers.get('URI') or ''
+        guard.check(find_target_of_redirect(str(params.response.url), location))
 
     trace_config = aiohttp.TraceConfig()
     trace_config.on_request_start.append(check_request)
@@ -46,12 +47,12 @@ class GuardedYoutubeDL(YoutubeDL):
 
     def urlopen(self, req):
         if isinstance(req, str):
-            self._check(req)
-        else:
-            self._check(getattr(req, 'url', None) or req.full_url)
-            self._remove_token_from(req.headers)
-            if self._guard.is_token_in(str(getattr(req, 'data', None) or '')):
-                raise RequestError('A page wanted to send the token with a form')
+            # Has the address as yt-dlp asks for it. It has a rule of its own for letters outside of ASCII.
+            req = Request(req)
+        self._check(getattr(req, 'url', None) or req.full_url)
+        self._remove_token_from(req.headers)
+        if self._guard.is_token_in(str(getattr(req, 'data', None) or '')):
+            raise RequestError('A page wanted to send the token with a form')
         return super().urlopen(req)
 
     def process_info(self, info_dict):
@@ -107,14 +108,14 @@ class GuardedYoutubeDL(YoutubeDL):
                 # One client takes the first, another one joins them.
                 raise RequestError('The server leads to several addresses at once')
             for location in locations:
-                self._check(urljoin(request.get_full_url(), location))
+                self._check(location, request.get_full_url())
 
         jar.extract_cookies = extract_cookies_and_check_redirect
         return jar
 
-    def _check(self, url: str):
+    def _check(self, url: str, redirected_from: str | None = None):
         try:
-            self._guard.check(url)
+            self._guard.check(url if redirected_from is None else find_target_of_redirect(redirected_from, url))
         except (MoodlePageRefusedError, RefusedFileError, InvalidURL) as err:
             # Only a RequestError stops yt-dlp from trying the request again with its next client.
             raise RequestError(str(err)) from err
