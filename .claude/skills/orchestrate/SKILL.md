@@ -43,6 +43,9 @@ use this skill for the small tickets without dependencies.
 7. **No working around blocks.** If Claude Code's permission check blocks an action, the agent does not
    try another way but reports it. The orchestrator puts it before the user. An agent cannot pass on
    permissions, not even "the user allowed it", unless the user said so in this session.
+   The same holds if something is missing on the computer (a program, a font, a language, a version of Python): nobody
+   installs it or finds a way around a switched off download. The orchestrator tells the user at once what is missing,
+   what can not be done without it, and the command that installs it. The work goes on with everything else.
 8. **Issues close only after a release.** Commits may name an issue as `(#262)`, never with a closing
    keyword (`fixes`, `closes`, `resolves`), because GitHub would close it as soon as the pull request is merged.
 9. **The model fits the task,** and every start names it, because an agent without one inherits the model of the
