@@ -40,6 +40,7 @@ For a GUI change also write and open the screenshots:
 
 ```sh
 QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=<scratch dir> uv run pytest tests/gui -q
+uv run python scripts/make_page_pictures.py <page> --out <scratch dir>    # only the touched pages; without a page it lists all
 ```
 
 When the ticket depends on Moodle behaviour (a content provider, login, a web service call), also check it

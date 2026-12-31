@@ -64,6 +64,21 @@ def pytest_sessionfinish():
     if 'PYTEST_XDIST_WORKER' in os.environ:
         os._exit(0)
 """
+QT_CRASH_WHILE_PYTHON_ENDS = """
+import threading
+from PySide6.QtCore import QThread
+from PySide6.QtWidgets import QApplication
+class Endless(QThread):
+    def run(self):
+        threading.Event().wait()
+def test_passes():
+    global app, thread
+    app = QApplication(['tests', '-platform', 'offscreen'])
+    # Python deletes the application at its end, and that the thread. Qt aborts if a deleted thread still runs.
+    thread = Endless(app)
+    thread.start()
+"""
+WORKERS = ci.workers(at_most=2)
 
 
 def python(code: str, *args) -> list[str]:
@@ -179,8 +194,8 @@ def test_the_two_test_gates_run_all_tests_and_get_no_environment_of_their_own():
     gates = {gate.name: gate for gate in ci.gates(fast=False)}
     without_gui, gui = gates['tests (without GUI)'], gates['tests (GUI)']
 
-    assert without_gui.command == [*ci.PYTEST, *ci.WORKERS, '-m', 'not gui']
-    assert gui.command == [*ci.PYTEST, '-m', 'gui']
+    assert without_gui.command == [*ci.PYTEST, *ci.workers(ci.MAX_TEST_WORKERS), '-m', 'not gui']
+    assert gui.command == [*ci.PYTEST, *ci.workers(ci.MAX_GUI_TEST_WORKERS), '-m', 'gui']
     assert without_gui.env == gui.env == {}
 
 
@@ -284,7 +299,7 @@ def test_a_red_gate_is_red_if_the_caller_ignores_the_end_of_children():
     assert '<== red: FAILED (exit 3)' in output
 
 
-@pytest.mark.parametrize('options', [[], ci.WORKERS], ids=['one process', 'workers'])
+@pytest.mark.parametrize('options', [[], WORKERS], ids=['one process', 'workers'])
 def test_a_crash_after_the_last_test_is_red(tmp_path, options):
     result = run_tests_like_the_gate(tmp_path, options, test_crash=CRASH_AFTER_THE_LAST_TEST)
 
@@ -292,17 +307,28 @@ def test_a_crash_after_the_last_test_is_red(tmp_path, options):
     assert result.returncode != 0
 
 
+@pytest.mark.gui
+def test_a_worker_that_crashes_in_qt_while_it_ends_is_red(tmp_path):
+    pytest.importorskip('PySide6')
+
+    result = run_tests_like_the_gate(tmp_path, WORKERS, test_crash=QT_CRASH_WHILE_PYTHON_ENDS)
+
+    assert '1 passed' in result.stdout
+    assert 'Test workers that did not end normally: gw' in result.stdout
+    assert result.returncode == 1
+
+
 def test_a_worker_that_is_lost_in_the_last_hook_is_red(tmp_path):
     files = {'conftest': CRASH_IN_THE_LAST_HOOK, 'test_one': 'def test_passes(): pass'}
 
-    result = run_tests_like_the_gate(tmp_path, ci.WORKERS, **files)
+    result = run_tests_like_the_gate(tmp_path, WORKERS, **files)
 
     assert result.returncode == 1
     assert 'Test workers that did not end normally: gw' in result.stdout
 
 
 def test_workers_that_end_normally_are_green(tmp_path):
-    result = run_tests_like_the_gate(tmp_path, ci.WORKERS, test_one='def test_passes(): pass')
+    result = run_tests_like_the_gate(tmp_path, WORKERS, test_one='def test_passes(): pass')
 
     assert result.returncode == 0, result.stdout + result.stderr
 

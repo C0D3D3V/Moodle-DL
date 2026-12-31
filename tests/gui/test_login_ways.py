@@ -246,7 +246,7 @@ def test_foreign_names_are_plain_text_and_fit(request, qtbot, fake_moodle, name,
     assert provider_btn.accessibleName() == f'Log in with {shown}'
     assert '<img' not in provider_btn.toolTip()
     assert cut_off_texts(page) + pages_that_scroll_sideways(page) == []
-    shot(page, f'login-hostile-{shown[:3]}-{font}')
+    shot(page, 'login-hostile')
 
 
 # --- The check of the address ---
@@ -699,7 +699,7 @@ def test_every_state_fits_into_a_small_window(request, qtbot, fake_moodle, monke
 
     for state in states_of_the_login(page, qtbot, fake_moodle, monkeypatch):
         let_qt_finish()
-        shot(page, f'login-{language}-{font}-{state}')
+        shot(page, f'login-{state}')
         found = cut_off_texts(page) + pages_that_scroll_sideways(page) + problems_of(page)
         if found:
             problems[state] = found

@@ -76,28 +76,35 @@ def _draw(target: QObject, name: str, color_role: str, is_alone: bool) -> None:
     if isinstance(target, QLabel):
         target.setPixmap(themed_pixmap(name, color_role, target.width(), target.devicePixelRatioF()))
         return
+    colors = current_theme().colors
+    size = (icon_size(), icon_size()) if is_alone else button_icon_size().toTuple()
+    target.setIcon(_icon(name, getattr(colors, color_role), colors.on_accent, colors.muted, *size))
+    if isinstance(target, QAbstractButton):
+        target.setIconSize(QSize(*size))
+
+
+@lru_cache(maxsize=128)
+def _icon(name: str, color: str, color_if_checked: str, color_if_disabled: str, width: int, height: int) -> QIcon:
+    "Has a gap behind the picture if it is wider than high."
     icon = QIcon()
     for size in _ICON_SIZES:
-        for role, mode, state in (
-            (color_role, QIcon.Mode.Normal, QIcon.State.Off),
-            ('on_accent', QIcon.Mode.Normal, QIcon.State.On),
-            ('muted', QIcon.Mode.Disabled, QIcon.State.Off),
+        for shown_color, mode, state in (
+            (color, QIcon.Mode.Normal, QIcon.State.Off),
+            (color_if_checked, QIcon.Mode.Normal, QIcon.State.On),
+            (color_if_disabled, QIcon.Mode.Disabled, QIcon.State.Off),
         ):
-            pixmap = themed_pixmap(name, role, size)
-            icon.addPixmap(pixmap if is_alone else _with_gap(pixmap), mode, state)
-    target.setIcon(icon)
-    if isinstance(target, QAbstractButton):
-        target.setIconSize(QSize(icon_size(), icon_size()) if is_alone else button_icon_size())
+            pixmap = icon_pixmap(name, shown_color, size)
+            icon.addPixmap(pixmap if width == height else _with_gap(pixmap, width / height), mode, state)
+    return icon
 
 
 def button_icon_size() -> QSize:
     return QSize(round(icon_size() * 1.3), icon_size())
 
 
-def _with_gap(pixmap: QPixmap) -> QPixmap:
+def _with_gap(pixmap: QPixmap, factor: float) -> QPixmap:
     "A style sheet can not set the gap between the icon and the text of a button, so it is a part of the icon."
-    size = button_icon_size()
-    wide = QPixmap(round(pixmap.width() * size.width() / size.height()), pixmap.height())
+    wide = QPixmap(round(pixmap.width() * factor), pixmap.height())
     wide.fill(Qt.GlobalColor.transparent)
     painter = QPainter(wide)
     painter.drawPixmap(0, 0, pixmap)

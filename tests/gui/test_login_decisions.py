@@ -202,7 +202,7 @@ def test_a_login_waits_for_the_cookies_of_somebody_else(
         if dialog.accessibleName() == 'This is another account':
             return QDialog.DialogCode.Accepted
         shown.append((dialog.accessibleName(), dialog.findChild(QPlainTextEdit).toPlainText()))
-        shot(dialog, 'login-old-cookies')
+        shot(dialog, f'login-old-cookies-{len(shown)}')
         fake_moodle.requests.clear()
         if len(shown) == 2:
             failure.undo()
@@ -264,7 +264,7 @@ def test_a_logout_that_fails_can_be_tried_again(logged_in, workdir, monkeypatch,
 
     def answer(dialog):
         shown.append((dialog.accessibleName(), dialog.details.toPlainText()))
-        shot(dialog, 'logout-failed')
+        shot(dialog, f'logout-failed-{len(shown)}')
         if not tries_again:
             return QDialog.DialogCode.Rejected
         if len(shown) == 2:
