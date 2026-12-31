@@ -52,6 +52,8 @@ RESULT_SCHEMA = {
 UNATTENDED_RULES = """You run unattended: nobody answers questions. Decisions that docs/agents.md section 6 reserves for
 the maintainer go into the ticket's "Questions for the maintainer" and into plan/STATUS.md; then continue
 with everything that does not depend on them, or finish with outcome "blocked".
+Never create a new ticket: work that fits the topic of the ticket is done in it, everything else is a
+proposal under "Open questions for the maintainer" in plan/STATUS.md.
 Git: follow AGENTS.md section 6 exactly (a branch per ticket from main, green commits `T-<n>: ...`, merge
 into main with --no-ff when done; push only the ticket branch, never main; unfinished work stays
 committed and pushed on its branch). No force push, no tags, no releases. End with a clean
