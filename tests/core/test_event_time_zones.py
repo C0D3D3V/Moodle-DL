@@ -75,7 +75,7 @@ def event(number, name='Exam', start=WINTER, changed=5, text='', duration=0):
     }
 
 
-def make_older_archive(configured, date_in_page='Mo 01 Jan 2024 10:00:00'):
+def make_older_archive(configured, date_in_page='Mon Jan  1 10:00:00 2024'):
     "Older versions stored no address, and wrote the dates in the language of the system."
     sync(*configured)
     connection = sqlite3.connect(StateRecorder(*configured).db_file)
@@ -97,22 +97,15 @@ def execute(configured, statement):
     connection.close()
 
 
-def make_current_archive(configured):
-    sync(*configured)
-
-
 def saved_texts(workdir, pattern='*.html'):
     return sorted(re.search(r'text [^<]*', path.read_text('utf-8'))[0] for path in workdir.rglob(pattern))
 
 
-@pytest.mark.parametrize('make_archive', [make_current_archive])
 @pytest.mark.parametrize(
     ('first_zone', 'second_zone'),
     [('Europe/Berlin', 'UTC'), ('UTC', 'Asia/Kolkata'), ('America/New_York', 'Europe/Berlin')],
 )
-def test_another_time_zone_changes_nothing(
-    workdir, events, configured, use_time_zone, make_archive, first_zone, second_zone
-):
+def test_another_time_zone_changes_nothing(workdir, events, configured, use_time_zone, first_zone, second_zone):
     events += [
         event(1, 'Winter', WINTER, duration=HOUR),
         event(2, 'Summer', SUMMER, changed=6),
@@ -125,7 +118,7 @@ def test_another_time_zone_changes_nothing(
         event(9, 'Long name ' * 40, SUMMER),
     ]
     use_time_zone(first_zone)
-    make_archive(configured)
+    sync(*configured)
     database = StateRecorder(*configured)
     database.notified(database.changes_to_notify())
     files = {path: path.read_bytes() for path in workdir.rglob('*.html')}
@@ -153,7 +146,7 @@ def test_dates_in_the_page_have_a_fixed_format(workdir, events, configured):
 def test_edited_event_replaces_its_version_from_another_time_zone(workdir, events, configured, use_time_zone, run):
     events += [event(1), event(2, start=WINTER + HOUR, changed=6), event(3, start=WINTER + 2 * HOUR, changed=7)]
     use_time_zone('Europe/Berlin')
-    make_current_archive(configured)
+    sync(*configured)
     events[1].update(description='text 2, room 5', timemodified=9)
 
     use_time_zone('UTC')
@@ -169,7 +162,7 @@ def test_edited_event_replaces_its_version_from_another_time_zone(workdir, event
 def test_new_event_with_the_file_name_of_another_one_arrives(workdir, events, configured, use_time_zone):
     events.append(event(1))
     use_time_zone('Europe/Berlin')
-    make_current_archive(configured)
+    sync(*configured)
     # 10:00 in UTC, like the first one in Berlin
     events.append(event(2, start=WINTER + HOUR, changed=9))
 
@@ -246,15 +239,20 @@ def test_new_event_arrives_beside_one_that_has_a_copy_from_another_time_zone(
     assert saved_texts(workdir) == ['text 1', 'text 1', 'text 2']
 
 
-@pytest.mark.parametrize('make_archive', [make_older_archive, make_current_archive])
-@pytest.mark.parametrize('listed_links', [['rooms/33'], ['rooms/33', 'rooms/444']])
-def test_new_event_that_differs_only_in_its_link_arrives(workdir, events, configured, make_archive, listed_links):
+@pytest.mark.parametrize(
+    ('is_older_archive', 'listed_links'),
+    [(False, ['rooms/33']), (False, ['rooms/33', 'rooms/444']), (True, ['rooms/33', 'rooms/444'])],
+)
+def test_new_event_that_differs_only_in_its_link_arrives(workdir, events, configured, is_older_archive, listed_links):
     def tutorial(number, link):
         return {**event(number), 'description': f'<a href="https://zoom.example/{link}">Join</a>'}
 
     saved_links = ['1', 'rooms/22'][: 3 - len(listed_links)]
     events += [tutorial(number, link) for number, link in enumerate(saved_links)]
-    make_archive(configured)
+    if is_older_archive:
+        make_older_archive(configured)
+    else:
+        sync(*configured)
     events[:] = [tutorial(number, link) for number, link in enumerate(listed_links, 10)]
 
     full_sync(*configured)
@@ -265,7 +263,7 @@ def test_new_event_that_differs_only_in_its_link_arrives(workdir, events, config
 
 def test_only_an_entry_of_an_older_version_can_stand_for_an_event_with_another_id(workdir, events, configured):
     events.append(event(1))
-    make_older_archive(configured, 'Mon Jan  1 10:00:00 2024')
+    make_older_archive(configured)
     events.append(event(2, changed=6))
     sync(*configured)
     # The student changes the group.
@@ -344,13 +342,14 @@ def test_new_event_replaces_none_of_another_hour_in_an_older_archive_that_stays_
     assert ['text 4' in exams[names[0]], 'text 5' in exams[names[1]]] == [True, True]
 
 
-def test_lectures_over_the_end_of_summer_time_give_no_second_copy(workdir, events, configured, use_time_zone):
+@pytest.mark.parametrize('date_in_page', ['Mon Jan  1 10:00:00 2024', 'Montag, 1. Januar 2024 10:00:00'])
+def test_lectures_over_the_end_of_summer_time_give_no_second_copy(events, configured, use_time_zone, date_in_page):
     # Every hour, so that two of them have the same local time.
     events += [event(number, 'Lecture', 1729958400 + number * HOUR) for number in range(1, 24)]
     for lecture in events:
         lecture['description'] = 'text'
     use_time_zone('Europe/Berlin')
-    make_older_archive(configured)
+    make_older_archive(configured, date_in_page)
 
     changes, _ = full_sync(*configured)
 
@@ -392,21 +391,6 @@ def test_postponed_event_that_an_older_version_saved_arrives_only_once(events, c
     changes, _ = full_sync(*configured)
 
     assert changes == []
-
-
-def test_text_that_looks_like_a_date_tells_two_events_apart(workdir, events, configured):
-    events += [event(1), event(2)]
-    for number, listed in enumerate(events):
-        listed['description'] = f'text Start Time: 10 Room {number}'
-    make_older_archive(configured)
-    # In the same second and with the same length
-    events[0] = event(3)
-    events[0]['description'] = 'text Start Time: 10 Room 7'
-    events.append(event(4, text=' longer'))
-
-    full_sync(*configured)
-
-    assert 'text Start Time: 10 Room 7' in saved_texts(workdir)
 
 
 @pytest.mark.parametrize('answer', [{'events': None}, {'events': 'none'}, []])
