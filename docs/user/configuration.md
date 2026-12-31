@@ -76,7 +76,7 @@ size of 10485760 bytes.
 | `verbose` | `--verbose`, `--no-verbose` (`--quiet` also wins over the saved value) | false |
 
 `--send-token-unencrypted-to SERVER` is different: it can be given several times and counts for this run in addition to the servers in
-`send_token_unencrypted_to`. If this list is damaged, Moodle-DL reports it and allows none of its servers. In the window, the flag counts only until another account logs in or another folder is opened.
+`send_token_unencrypted_to`. If this list is damaged, Moodle-DL reports it and allows none of its servers. In the window, the flag counts only until another account logs in, another folder is opened or Moodle-DL restarts itself.
 
 If a server answers that it is overloaded (HTTP status 503), a download is tried up to three times. While Moodle stays overloaded, each
 further file is asked for only once. If only some files are refused, the run takes about a second longer for each of them. A linked file on your Moodle is asked for once. The next run
