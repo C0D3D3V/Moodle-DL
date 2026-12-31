@@ -5,9 +5,14 @@ They replace and remove only these files. Everything else in the folder belongs 
 
 import hashlib
 import json
+import os
+import re
 import shutil
 from collections.abc import Callable, Collection
-from pathlib import Path
+from pathlib import Path, PurePath
+
+# In place of a SHA-256: the script was about to write the file, so whatever lies there is its own.
+UNKNOWN_AFTER_AN_INTERRUPTION = ''
 
 
 def read_own_files(out: Path, name_of_the_list: str, always_made: Collection[str] = ()) -> dict[str, str]:
@@ -23,10 +28,10 @@ def read_own_files(out: Path, name_of_the_list: str, always_made: Collection[str
             files = json.loads(path.read_text(encoding='utf-8'))
         except ValueError:
             raise SystemExit(f'{path} can not be read. Choose an empty or a new folder.') from None
-        if isinstance(files, dict) and files.keys() >= set(always_made):
+        if _is_list_of_files(files) and files.keys() >= set(always_made):
             _stop_at_files_of_somebody_else(out, files, files)
             return files
-    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+    if out.exists() and (not out.is_dir() or any(other != _unfinished(path) for other in out.iterdir())):
         raise SystemExit(f'{out} has files that this script did not make. Choose an empty or a new folder.')
     return {}
 
@@ -45,7 +50,7 @@ def replace_own_files(
     to_write = [name for name in now if before.get(name) != now[name] or not _is_file_itself(out / name)]
     out.mkdir(parents=True, exist_ok=True)
     # First, and without the SHA-256 of what is written now, so that the next run knows its files after an interruption.
-    _write_list(out / name_of_the_list, before | dict.fromkeys(to_write, ''))
+    _write_list(out / name_of_the_list, before | dict.fromkeys(to_write, UNKNOWN_AFTER_AN_INTERRUPTION))
     for name in gone:
         (out / name).unlink(missing_ok=True)
     for name in to_write:
@@ -53,8 +58,21 @@ def replace_own_files(
         # Otherwise the copy goes to where a link leads.
         (out / name).unlink(missing_ok=True)
         shutil.copyfile(made / name, out / name)
-    _write_list(out / name_of_the_list, {name: before[name] for name in before.keys() - set(gone)} | now)
+    kept = {name: before[name] for name in before.keys() - set(gone)}
+    for name in [name for name, sha256 in kept.items() if sha256 == UNKNOWN_AFTER_AN_INTERRUPTION]:
+        if _is_file_itself(out / name):
+            kept[name] = _sha256(out / name)
+        else:
+            del kept[name]
+    _write_list(out / name_of_the_list, kept | now)
     return now, gone
+
+
+def _is_list_of_files(content: object) -> bool:
+    return isinstance(content, dict) and all(
+        isinstance(value, str) and (value == UNKNOWN_AFTER_AN_INTERRUPTION or re.fullmatch('[0-9a-f]{64}', value))
+        for value in content.values()
+    )
 
 
 def _stop_at_files_of_somebody_else(out: Path, names: Collection[str], own: dict[str, str]) -> None:
@@ -68,14 +86,17 @@ def _stop_at_files_of_somebody_else(out: Path, names: Collection[str], own: dict
 
 def _belongs_to_somebody_else(out: Path, name: str, own: dict[str, str]) -> bool:
     path = out / name
-    if path.parent.resolve() != (out.resolve() / name).parent:
-        # A link leads to a folder somewhere else.
+    folder = path.parent.resolve()
+    if folder != (out.resolve() / name).parent or not folder.is_relative_to(out.resolve()):
+        # A link or the name itself leads to a folder somewhere else.
+        return True
+    if any((out / above).exists() and not (out / above).is_dir() for above in PurePath(name).parents):
         return True
     if path.is_symlink():
         return name not in own
     if not path.exists():
         return False
-    return not path.is_file() or name not in own or own[name] not in ('', _sha256(path))
+    return not path.is_file() or name not in own or own[name] not in (UNKNOWN_AFTER_AN_INTERRUPTION, _sha256(path))
 
 
 def _is_file_itself(path: Path) -> bool:
@@ -83,8 +104,14 @@ def _is_file_itself(path: Path) -> bool:
 
 
 def _write_list(path: Path, files: dict[str, str]) -> None:
-    path.unlink(missing_ok=True)
-    path.write_text(json.dumps(dict(sorted(files.items())), indent=1), encoding='utf-8')
+    unfinished = _unfinished(path)
+    unfinished.unlink(missing_ok=True)
+    unfinished.write_text(json.dumps(dict(sorted(files.items())), indent=1), encoding='utf-8')
+    os.replace(unfinished, path)
+
+
+def _unfinished(path_of_the_list: Path) -> Path:
+    return path_of_the_list.with_name(f'{path_of_the_list.name}.unfinished')
 
 
 def _sha256(path: Path) -> str:

@@ -19,7 +19,7 @@ from pathlib import Path
 from gui_pictures.own_files import read_own_files, replace_own_files
 from gui_pictures.states import all_states
 from make_gui_pictures import ROOT, leave_the_profile_of_the_user
-from make_page_pictures import clean_up_when_stopped, take_pictures
+from make_page_pictures import HELP_FOR_THE_FOLDER, clean_up_when_stopped, folder_for_pictures, take_pictures
 
 # Not ui-shots/design: the main checkout keeps the last complete book there.
 DESIGN_FOLDER = ROOT / 'ui-shots' / 'new-design'
@@ -45,10 +45,9 @@ def replace_page(made: Path, out: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--out', type=Path, default=DESIGN_FOLDER, help='the folder for the page')
+    parser.add_argument('--out', type=folder_for_pictures, default=DESIGN_FOLDER, help=HELP_FOR_THE_FOLDER)
     parser.add_argument('--draft', action='store_true', help='any font')
     arguments = parser.parse_args()
-    arguments.out = arguments.out.resolve()
     sys.path.insert(0, str(ROOT))
     clean_up_when_stopped()
     # Before the long part, so that a wrong folder is found at once.

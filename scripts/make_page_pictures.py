@@ -28,6 +28,7 @@ from gui_pictures.states import all_states, pages_with_states, states_of
 from make_gui_pictures import ROOT, leave_the_profile_of_the_user
 
 PICTURE_FOLDER = ROOT / 'ui-shots' / 'pages'
+HELP_FOR_THE_FOLDER = 'where the result goes, only one run at a time for each folder'
 LIST_OF_THE_PICTURES = 'pictures.json'
 SECONDS_FOR_ONE_WAY = 900
 SECONDS_BETWEEN_LOOKS = 0.05
@@ -116,6 +117,16 @@ def _go_one_way(arguments: argparse.Namespace) -> None:
     make_pictures_of_pages(arguments.out, Path(home), language, look, any_font=arguments.draft, states=states)
 
 
+def folder_for_pictures(text: str) -> Path:
+    "For argparse. Refuses the folder in every checkout, because the book lies in the main one."
+    folder = Path(text)
+    for spelling in (folder.absolute(), folder.resolve()):
+        names = [name.lower() for name in spelling.parts]
+        if ('ui-shots', 'design') in zip(names, names[1:], strict=False):
+            raise argparse.ArgumentTypeError('ui-shots/design holds the last book of the old kind, which is kept.')
+    return folder.resolve()
+
+
 def replace_pictures(made: Path, out: Path) -> list[str]:
     """
     The pictures of an earlier run go if their state was made again without them, or if there is no such state any more.
@@ -139,7 +150,7 @@ def main() -> None:
     parser.add_argument(
         'names', nargs='*', metavar='NAME', help='a page or a single state; a name that is both stands for the page'
     )
-    parser.add_argument('--out', type=Path, default=PICTURE_FOLDER, help='the folder for the pictures')
+    parser.add_argument('--out', type=folder_for_pictures, default=PICTURE_FOLDER, help=HELP_FOR_THE_FOLDER)
     parser.add_argument('--draft', action='store_true', help='any font')
     parser.add_argument('--way', nargs=3, help=argparse.SUPPRESS)
     arguments = parser.parse_args()
@@ -151,7 +162,6 @@ def main() -> None:
         states = states_of(arguments.names)
     except ValueError as error:
         raise SystemExit(str(error)) from None
-    arguments.out = arguments.out.resolve()
     sys.path.insert(0, str(ROOT))
     if arguments.way:
         _go_one_way(arguments)

@@ -362,6 +362,105 @@ def test_a_picture_that_somebody_else_put_in_the_way_stays(replace_pictures, tmp
     assert texts_in(tmp_path / 'out') == before
 
 
+@pytest.mark.parametrize(
+    'content',
+    ['{"title": "my album", "pictures": ["a", "b"]}', '{"title": "my album"}'],
+)
+def test_a_list_of_somebody_else_with_the_same_name_stays(replace_pictures, tmp_path, content):
+    write_files(tmp_path / 'out', {'pictures.json': content})
+
+    with pytest.raises(SystemExit, match='did not make'):
+        replace_pictures({'en/settings/wide-light.png': 'new'})
+
+    assert (tmp_path / 'out' / 'pictures.json').read_text(encoding='utf-8') == content
+
+
+@pytest.mark.parametrize('is_absolute', [True, False], ids=['absolute', 'dots'])
+def test_a_list_can_not_name_a_file_outside_of_the_folder(replace_pictures, tmp_path, is_absolute):
+    victim = tmp_path / 'other' / 'victim.txt'
+    write_files(tmp_path, {'other/victim.txt': 'mine'})
+    name = victim.as_posix() if is_absolute else '../other/victim.txt'
+    write_files(tmp_path / 'out', {'pictures.json': json.dumps({name: ''})})
+
+    with pytest.raises(SystemExit, match=re.escape(name)):
+        replace_pictures({'en/settings/wide-light.png': 'new'})
+
+    assert victim.read_text(encoding='utf-8') == 'mine'
+
+
+@pytest.mark.parametrize('has_older_run', [True, False], ids=['later run', 'first run'])
+def test_the_next_run_goes_on_after_an_interruption_while_the_list_is_saved(
+    replace_pictures, tmp_path, monkeypatch, has_older_run
+):
+    if has_older_run:
+        replace_pictures({'en/settings/wide-light.png': 'old'})
+    write_text = Path.write_text
+
+    def write_half(path: Path, text: str, **how) -> None:
+        if path.parent != tmp_path / 'out':
+            write_text(path, text, **how)
+            return
+        write_text(path, text[: len(text) // 2], **how)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'write_text', write_half)
+        with pytest.raises(KeyboardInterrupt):
+            replace_pictures({'en/settings/wide-light.png': 'new'})
+
+    replace_pictures({'en/settings/wide-light.png': 'new'})
+
+    assert texts_in(tmp_path / 'out') == {'en/settings/wide-light.png': 'new'}
+
+
+@pytest.mark.parametrize('name', ['en/settings/wide-dark.png', 'en/settings/wide-light.png'], ids=['missing', 'old'])
+def test_a_picture_is_protected_again_after_the_run_that_follows_an_interruption(
+    replace_pictures, tmp_path, monkeypatch, name
+):
+    both = ['en/settings/wide-dark.png', 'en/settings/wide-light.png']
+    replace_pictures(dict.fromkeys(both, 'old'))
+    with monkeypatch.context() as patch:
+        # The first picture is already removed then.
+        patch.setattr(shutil, 'copyfile', lambda *_: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            replace_pictures(dict.fromkeys(both, 'new'))
+    replace_pictures({'en/login/wide-light.png': 'other page'})
+    write_files(tmp_path / 'out', {name: 'mine'})
+
+    with pytest.raises(SystemExit, match=name):
+        replace_pictures(dict.fromkeys(both, 'new'))
+
+    assert texts_in(tmp_path / 'out')[name] == 'mine'
+
+
+def test_a_file_in_place_of_a_folder_stops_the_script_before_it_removes_anything(replace_pictures, tmp_path):
+    replace_pictures({'en/old-name/wide-light.png': 'renamed'})
+    write_files(tmp_path / 'out', {'en/settings': 'mine'})
+
+    with pytest.raises(SystemExit, match='en/settings/wide-light.png'):
+        replace_pictures({'en/settings/wide-light.png': 'new'})
+
+    assert texts_in(tmp_path / 'out') == {'en/old-name/wide-light.png': 'renamed', 'en/settings': 'mine'}
+
+
+@pytest.mark.parametrize('script', ['make_design_page.py', 'make_page_pictures.py'])
+@pytest.mark.parametrize('spelling', ['ui-shots/design', 'ui-shots/pages/../design', 'UI-Shots/Design', 'link'])
+def test_the_last_book_of_the_old_kind_is_never_a_target(tmp_path, script, spelling):
+    book = tmp_path / 'ui-shots' / 'design'
+    (tmp_path / 'ui-shots' / 'pages').mkdir(parents=True)
+    write_files(book, {'design.js': 'book'})
+    if spelling == 'link':
+        make_link(tmp_path / 'link', book)
+    names = ['focus'] if script == 'make_page_pictures.py' else []
+    command = [sys.executable, str(SCRIPTS / script), *names, '--out', str(tmp_path / spelling)]
+
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+
+    assert result.returncode == 2
+    assert 'holds the last book of the old kind, which is kept' in ' '.join(result.stderr.split())
+    assert texts_in(book) == {'design.js': 'book'}
+
+
 def make_link(link: Path, target: Path) -> None:
     try:
         link.symlink_to(target, target_is_directory=target.is_dir())
