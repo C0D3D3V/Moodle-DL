@@ -10,7 +10,7 @@ from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_he
 from moodle_dl.moodle.pluginfile import build_download_url
 from moodle_dl.moodle.quiz_list import QuizList
 from moodle_dl.moodle.request_helper import RequestRejectedError
-from moodle_dl.types import Course, File
+from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, File
 
 # Never read an open attempt: mod_quiz_get_attempt_summary hands it in if Moodle thinks that its time is over.
 _STATES_WITH_REVIEW = ('finished', 'abandoned')
@@ -48,7 +48,7 @@ class QuizMod(MoodleMod):
 
         result = {}
         for course_id, visible_quizzes in on_course_pages.items():
-            for quiz in quizzes_of_courses[course_id]:
+            for quiz in quizzes_of_courses.get(course_id, []):
                 self.add_module(
                     result,
                     course_id,
@@ -62,6 +62,10 @@ class QuizMod(MoodleMod):
                 self.add_module(result, course_id, module_id, quiz)
 
         await self.add_quizzes_files(result)
+        for course_id in on_course_pages.keys() - quizzes_of_courses.keys():
+            quizzes_off_course_page = {'files': []}
+            self.add_unread_part(quizzes_off_course_page, _is_off_course_page)
+            result.setdefault(course_id, {})[None] = quizzes_off_course_page
         return result
 
     def _get_files_of_introduction(self, quiz: dict) -> list[dict]:
@@ -189,6 +193,10 @@ def _get_folder(attempt_id: int) -> str:
 
 def _is_from_attempt(file: File) -> bool:
     return file.content_type in ('html', 'quiz_file')
+
+
+def _is_off_course_page(file: File) -> bool:
+    return file.section_id == SECTION_ID_OFF_COURSE_PAGE
 
 
 def _is_not_from_attempt(file: File) -> bool:

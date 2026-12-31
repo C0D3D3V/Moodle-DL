@@ -1,6 +1,7 @@
 """
 Asks for the lists of quizzes. For each quiz that needs the Safe Exam Browser, Moodle then logs "access prevented" in
-the name of the student, so a course with such a quiz is asked only after a change.
+the name of the student. The list does not say why a quiz can not be opened, so each course with a quiz that the student
+can not open is asked only after a change.
 """
 
 import asyncio
@@ -30,8 +31,8 @@ class QuizList:
         """
         @param visible_ids_of_courses: By course id, the course module ids of the quizzes on the course page that the
             student can open
-        @return: By course id, what is known about its quizzes, see _select_quiz(). A quiz can be missing if Moodle
-            refused the list.
+        @return: By course id, what is known about its quizzes, see _select_quiz(). If Moodle refused the list, new
+            quizzes are missing, and also each course of which nothing is noted.
         """
         course_ids = list(visible_ids_of_courses)
         loaded = await asyncio.gather(*[self._load_note(course_id) for course_id in course_ids])
@@ -51,12 +52,12 @@ class QuizList:
             if course_id in fetched:
                 result[course_id] = fetched[course_id]
                 await self._save_note(course_id, note, fetched[course_id], visible_ids, changes_until)
-            else:
-                result[course_id] = _get_quizzes_that_are_not_gone(note, visible_ids) if note else []
+            elif note:
+                result[course_id] = _get_quizzes_that_are_not_gone(note, visible_ids)
         return result
 
     async def _load_note(self, course_id: int) -> dict | None:
-        "@return: Empty if the course has no quiz that can log something, None if the database can not be read"
+        "@return: Empty if nothing usable is noted, so that the course is asked. None if the database can not be read"
         note = await self.notes.load_note(course_id, NAME_OF_NOTE)
         return note if note is None or _is_usable(note) else {}
 

@@ -398,6 +398,46 @@ def test_a_course_whose_exam_no_longer_needs_the_browser_is_asked_every_time(qui
     assert quizzes.asked_courses() == [[101, 202]]
 
 
+@pytest.mark.parametrize('refusal', [REFUSALS['refused'], REFUSALS['damaged quiz']], ids=['refused', 'damaged quiz'])
+def test_quizzes_off_the_course_page_stay_while_nothing_is_known_about_the_course(quizzes, configured, refusal):
+    site = quizzes.site
+    quizzes.quizzes[EXAM]['hasquestions'] = 1
+    quizzes.remove_from_page(101, EXAM)
+    site.ws['mod_quiz_get_user_attempts'] = lambda form: {
+        'attempts': [attempt(5, 'finished')] if form['quizid'] == '1' else []
+    }
+    site.ws[REVIEW] = {'questions': [answered_question(site, 5, 'answer.pdf')]}
+    sync(*configured)
+    quizzes.remove_from_page(101, EXERCISE)
+    working, site.ws[LIST] = site.ws[LIST], refusal
+
+    sync(*configured)
+    assert deleted_modules(configured) == {EXERCISE}
+
+    site.ws[LIST] = working
+    del quizzes.quizzes[EXERCISE]
+    changes, _ = sync(*configured)
+    assert changed_files(changes) == []
+
+
+def test_a_quiz_that_closes_brings_a_note_and_gives_it_back(quizzes, configured):
+    quizzes.quizzes[EXAM]['hasquestions'] = 1
+    sync(*configured)
+    del quizzes.quizzes[EXERCISE]['hasquestions']
+    sync(*configured)
+    quizzes.asked_courses()
+    sync(*configured)
+    assert quizzes.asked_courses() == [[202]]
+
+    quizzes.quizzes[EXERCISE]['hasquestions'] = 1
+    quizzes.site.report_change(EXERCISE, 'configuration')
+    sync(*configured)
+    quizzes.site.changes.clear()
+    quizzes.asked_courses()
+    sync(*configured)
+    assert quizzes.asked_courses() == [[101, 202]]
+
+
 def test_a_damaged_quiz_costs_only_its_course(workdir, quizzes, configured):
     quizzes.quizzes[OTHER]['intro'] = 5
 
