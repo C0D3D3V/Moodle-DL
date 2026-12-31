@@ -1,23 +1,39 @@
 """
-Several events of a course can have the same time and name. The archive has no id of an event, so the comparison would
-take them for versions of one, and one would replace the other.
+Several events of a course can have the same time and name, or got the same file name in two time zones. The comparison
+would take them for versions of one, and one would replace the other.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.moodle.event_addresses import parse_event_address
 from moodle_dl.types import Course, File
+
+_LENGTH_OF_LOCAL_TIME = len('2024.01.31 10_00')
 
 
 def separate_same_named_events(courses: list[Course], database: StateRecorder) -> None:
     """
     Remove the events that the archive has from what Moodle lists. The others are removed too and noted as missing, see
-    pending_files.py, if the comparison could take them for a version of the wrong event.
+    pending_files.py, if the comparison could take them for a version of the wrong event. An edited event gets the file
+    name that it has in the archive, which can come from another time zone.
     @param courses: What Moodle lists now
     """
     if not any(_is_event(file) for course in courses for file in course.files):
         return
+    saved_events = _load_saved_events(database)
+    missing_events = []
+    for course in courses:
+        kept, missing = _separate([file for file in course.files if _is_event(file)], saved_events[course.id])
+        kept_ids = {id(event) for event in kept}
+        course.files = [file for file in course.files if not _is_event(file) or id(file) in kept_ids]
+        missing_events += [(course.id, event) for event in missing]
+    if missing_events:
+        database.store_pending_files(missing_events)
+
+
+def _load_saved_events(database: StateRecorder) -> dict[int, list[File]]:
     saved_events = defaultdict(list)
     for pending in database.get_pending_files():
         if _is_event(pending.file):
@@ -28,28 +44,61 @@ def separate_same_named_events(courses: list[Course], database: StateRecorder) -
         saved_events[course.id] += [
             file for file in course.files if _is_event(file) and file.file_id not in replaced_ids
         ]
+    return saved_events
 
-    missing_events = []
-    for course in courses:
-        listed_of_name = _group([file for file in course.files if _is_event(file)], _name)
-        saved_of_name = _group(saved_events[course.id], _name)
-        kept_ids = set()
-        for name, listed in listed_of_name.items():
-            saved = saved_of_name.get(name, [])
-            others, other_saved = _remove_unchanged(listed, saved)
-            if not saved or len(saved) == len(listed) == 1:
-                # They are new, or the only event with this name was edited.
-                kept_ids.update(id(event) for event in others)
-                continue
-            if len(others) == len(other_saved) == 1:
-                _make_new_version(others[0], other_saved[0])
-            missing_events += [(course.id, event) for event in others]
-        course.files = [file for file in course.files if not _is_event(file) or id(file) in kept_ids]
-    if missing_events:
-        database.store_pending_files(missing_events)
+
+def _separate(listed_events: list[File], saved_events: list[File]) -> tuple[list[File], list[File]]:
+    "@return: The new and edited events that the comparison takes for the right ones, and the other new and edited ones"
+    saved_of_key = _group(saved_events, _key)
+    uses_of_names = Counter(_name(event) for event in saved_events)
+    kept, missing = [], []
+    for name, listed in _group(listed_events, _name).items():
+        keys = dict.fromkeys([name, *map(_key, listed)])
+        saved = [event for key in keys for event in saved_of_key.get(key, [])]
+        new, edited = _find_changes(name, listed, saved)
+        for event, saved_event in edited:
+            if len(listed) == uses_of_names[name] == 1 and _name(saved_event) == name:
+                kept.append(event)
+            else:
+                _make_new_version(event, saved_event)
+                missing.append(event)
+        if uses_of_names[name] == 0:
+            kept += new
+        else:
+            missing += new
+    return kept, missing
+
+
+def _find_changes(name: str, listed: list[File], saved: list[File]) -> tuple[list[File], list[tuple[File, File]]]:
+    """
+    @param name: The file name of the listed events
+    @param saved: Those with this file name, and those with the same start and title from another time zone
+    @return: The new events, and the edited ones with the saved event that each of them replaces
+    """
+    saved_at = {address: event for event in saved if (address := parse_event_address(event)) is not None}
+    pairs = [(event, saved_at.get(parse_event_address(event))) for event in listed]
+    edited = [
+        (event, saved_event)
+        for event, saved_event in pairs
+        if saved_event is not None and saved_event.content_timemodified != event.content_timemodified
+    ]
+    unknown = [event for event, saved_event in pairs if saved_event is None]
+    known_from_other_zone = [event for event, saved_event in pairs if saved_event and _name(saved_event) != name]
+
+    found_ids = {id(saved_event) for _, saved_event in pairs}
+    gone = [event for event in saved if _name(event) == name and id(event) not in found_ids]
+    # The known ones come first, because each can have an entry of an older version too. That one explains no new event.
+    others, gone = _remove_unchanged(known_from_other_zone + unknown, gone)
+    new = [event for event in others if event not in known_from_other_zone]
+    is_only_change = new and not edited and len(others) == len(gone) == 1
+    # Events with other ids from the same second were imported together, so they are not versions of one.
+    if is_only_change and new[0].content_timemodified != gone[0].content_timemodified:
+        return [], [(new[0], gone[0])]
+    return new, edited
 
 
 def _make_new_version(event: File, saved_event: File) -> None:
+    event.content_filename = saved_event.content_filename
     if saved_event.pending_id is not None:
         # The noted version did not arrive, so the new one takes its place.
         event.pending_id = saved_event.pending_id
@@ -60,15 +109,20 @@ def _make_new_version(event: File, saved_event: File) -> None:
 
 
 def _remove_unchanged(listed: list[File], saved: list[File]) -> tuple[list[File], list[File]]:
-    "@return: The listed events that no saved one explains, and the saved ones that explain nothing"
-    listed, saved = _remove_pairs(listed, saved, lambda event: (event.content_timemodified, event.content_filesize))
-    if len(listed) == len(saved):
+    """
+    @return: The listed events that no entry of an older version explains, and the saved ones that explain nothing. An
+        entry with an address explains only the event with its id.
+    """
+    with_address = [event for event in saved if parse_event_address(event) is not None]
+    older = [event for event in saved if parse_event_address(event) is None]
+    listed, older = _remove_pairs(listed, older, lambda event: (event.content_timemodified, event.content_filesize))
+    if len(listed) == len(older) + len(with_address):
         # The size is that of the page that Moodle-DL writes, which depends on the version and the language of the
         # system. With another number, one can be a new event that was changed at the same time.
-        listed, saved = _remove_pairs(
-            listed, saved, lambda event: event.content_timemodified, only_if_equally_many=True
+        listed, older = _remove_pairs(
+            listed, older, lambda event: event.content_timemodified, only_if_equally_many=True
         )
-    return listed, saved
+    return listed, older + with_address
 
 
 def _remove_pairs(
@@ -92,6 +146,12 @@ def _group(events: list[File], key_of: Callable[[File], Hashable]) -> dict[Hasha
     for event in events:
         groups[key_of(event)].append(event)
     return groups
+
+
+def _key(event: File) -> Hashable:
+    "What an event has in common with those that it could be mistaken for: the start and the title, or the file name"
+    address = parse_event_address(event)
+    return _name(event) if address is None else (address[0], _name(event)[_LENGTH_OF_LOCAL_TIME:])
 
 
 def _name(event: File) -> str:

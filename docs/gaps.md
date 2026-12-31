@@ -69,8 +69,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   older version missed in calendars, and in forums only what is on the first pages of the list of discussions. `--full-sync` finds
   the rest. It also finds an edit that was made during a run that saved a newer post, and a discussion that became visible without a new time, and maybe scheduled
   discussions before Moodle 3.7 (not checked). If the
-  server sends no `Date` or a wrong one, a full sync can miss a post that is written while it runs. An event that is added for a date before the last change of a saved one is not found either. A run in another time zone
-  saves each event again, because its name contains the local time.
+  server sends no `Date` or a wrong one, a full sync can miss a post that is written while it runs. An event that is added for a date before the last change of a saved one is not found either.
+  Events that version 2.3.13 or older saved arrive a second time, once, after a change of the time zone.
+  An event that Moodle sent damaged is skipped, and after its repair a normal sync finds it only if no newer event was saved meanwhile.
   Answers of a question and answer forum that become visible without an own answer, because the student got another role, or later than seven days after the own
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
