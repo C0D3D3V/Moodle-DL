@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import SIGNAL, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from moodle_dl.gui import main_window as main_window_module
@@ -204,6 +204,17 @@ def test_a_change_that_was_taken_back_or_saved_is_no_change(window, changed, ans
     window.act_settings.trigger()
 
     assert window.stack.currentIndex() == window.PAGE_SETTINGS
+    assert answers[1] == []
+
+
+def test_an_emptied_number_is_no_change(window, answers):
+    window.act_settings.trigger()
+    field = window.settings_page.spin_downloads
+    field.lineEdit().clear()
+
+    window.act_download.trigger()
+
+    assert window.stack.currentIndex() == window.PAGE_DOWNLOAD
     assert answers[1] == []
 
 
@@ -540,6 +551,16 @@ def test_during_a_download_there_is_one_question_too(window, answers, qtbot, res
         assert (title, buttons[0]) == ('Restart Moodle-DL?', 'Not now')
     assert is_download_running
     assert is_left(window)
+
+
+def test_the_window_hears_of_the_end_of_the_session(qapp, qtbot, workdir):
+    end_of_the_session = SIGNAL('commitDataRequest(QSessionManager&)')
+    receivers_before = qapp.receivers(end_of_the_session)
+
+    window = MainWindow(make_opts(workdir))
+    qtbot.addWidget(window)
+
+    assert qapp.receivers(end_of_the_session) == receivers_before + 1
 
 
 def test_a_shutdown_of_the_computer_is_not_held_up(window, answers, qtbot, qapp):

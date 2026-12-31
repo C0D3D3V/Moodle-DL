@@ -98,7 +98,7 @@ def values_of_controls(parent: QWidget) -> list:
             values.append(control.isChecked())
         elif isinstance(control, QSpinBox):
             values.append(control.value())
-        elif isinstance(control, QLineEdit):
+        elif isinstance(control, QLineEdit) and not isinstance(control.parent(), QSpinBox):
             values.append(control.text())
         elif isinstance(control, QTextEdit):
             values.append(control.toPlainText())
