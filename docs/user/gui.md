@@ -264,9 +264,10 @@ Most students need only the first three groups.
 - **Updates:** what is new, and whether Moodle-DL looks for it once a week. [More about updates](updates.md).
 - **Speed:** how much happens at the same time. If your Moodle or your internet connection is slow, smaller numbers can help.
 - **Connection and log:** only for problems. **Detailed log** helps if you want to report an error. Do not tick **Do not check certificates** without a good reason:
-  others in your network could then read your data. **Servers without encryption** get the key to your account although others in the same network could read it there. Remove a line to
-  withdraw the permission. If you think that somebody has read the key, ask the support of your university to end it. A log out in Moodle-DL only removes it from this computer, by default
-  it is valid for 12 weeks, and a new password ends it only if the university has set Moodle up like that.
+  others in your network could then read your data. **Servers without encryption** get the key to your account although others in the same network could read it there and could
+  replace the files. Remove a line to withdraw the permission. A login of another account empties the list, and so does the first login after a log out, because it can be somebody
+  else. If you think that somebody has read the key, ask the support of your university to end it. A log out in Moodle-DL only removes it from this computer, by default it is valid
+  for 12 weeks, and a new password ends it only if the university has set Moodle up like that.
 
 Press **Save settings** at the end. If you forget it, Moodle-DL asks when you leave the page or close the window. If you started Moodle-DL with flags on the command line, the page names them at the top. They count only until you close the program.
 

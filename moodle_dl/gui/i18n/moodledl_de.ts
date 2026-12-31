@@ -954,12 +954,16 @@
         <translation>Den Schlüssel zu deinem Konto ohne Verschlüsselung senden?</translation>
     </message>
     <message>
-        <source>Moodle-DL then loads the files from {}. Others in the same network, for example in an open Wi-Fi, can read the key. With it they can see your courses, grades and messages, and act in your name.</source>
-        <translation>Moodle-DL lädt die Dateien dann von {}. Andere im selben Netz, zum Beispiel in einem offenen WLAN, können den Schlüssel mitlesen. Damit können sie deine Kurse, Noten und Nachrichten sehen und in deinem Namen handeln.</translation>
-    </message>
-    <message>
         <source>This also holds for runs in the background, wherever your computer is then, until you remove the server in the settings. Other servers stay refused.</source>
         <translation>Das gilt auch für Läufe im Hintergrund, egal wo dein Computer dann ist, bis du den Server in den Einstellungen entfernst. Andere Server bleiben gesperrt.</translation>
+    </message>
+    <message>
+        <source>This also holds for runs in the background, wherever your computer is then, until you remove the servers in the settings. Other servers stay refused.</source>
+        <translation>Das gilt auch für Läufe im Hintergrund, egal wo dein Computer dann ist, bis du die Server in den Einstellungen entfernst. Andere Server bleiben gesperrt.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL then loads the files from {}. Others in the same network, for example in an open Wi-Fi, can read the key. With it they can see your courses, grades and messages, and act in your name. They could also replace the files.</source>
+        <translation>Moodle-DL lädt die Dateien dann von {}. Andere im selben Netz, zum Beispiel in einem offenen WLAN, können den Schlüssel mitlesen. Damit können sie deine Kurse, Noten und Nachrichten sehen und in deinem Namen handeln. Sie könnten auch die Dateien austauschen.</translation>
     </message>
     <message>
         <source>Allow and scan again</source>
@@ -2350,6 +2354,14 @@
         <translation>Zertifikate nicht prüfen</translation>
     </message>
     <message>
+        <source>The saved list is damaged, so no server is allowed. Write the servers into the field again and save.</source>
+        <translation>Die gespeicherte Liste ist beschädigt, deshalb ist kein Server erlaubt. Schreib die Server noch einmal in das Feld und speichere.</translation>
+    </message>
+    <message>
+        <source>&quot;{line}&quot; begins with https and needs no permission. For files without encryption, write only the server, like files.uni.example.</source>
+        <translation>&quot;{line}&quot; beginnt mit https und braucht keine Erlaubnis. Für Dateien ohne Verschlüsselung schreib nur den Server, zum Beispiel files.uni.example.</translation>
+    </message>
+    <message>
         <source>&quot;{line}&quot; is not a server. Write it like files.uni.example, one per line.</source>
         <translation>&quot;{line}&quot; ist kein Server. Schreib ihn wie files.uni.example, einen pro Zeile.</translation>
     </message>
@@ -2729,6 +2741,10 @@
 </context>
 <context>
     <name>UnencryptedMessage</name>
+    <message>
+        <source>{servers} and {n} more</source>
+        <translation>{servers} und {n} weiteren</translation>
+    </message>
     <message>
         <source>Copy a text for the support</source>
         <translation>Text für den Support kopieren</translation>

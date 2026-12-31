@@ -5,6 +5,7 @@ import logging
 from types import SimpleNamespace
 
 import pytest
+from requests.exceptions import InvalidURL
 
 from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.core.run_control import RunControl
@@ -12,6 +13,7 @@ from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.core.unencrypted_servers import NoServerError, read_unencrypted_server
 from moodle_dl.failures import DownloadFailureKind, MovedMoodleError, classify_failed_download
 from moodle_dl.moodle.login_guard import (
+    AddressForSecrets,
     FileElsewhereError,
     RefusedFileError,
     TokenGuard,
@@ -61,6 +63,7 @@ def server_of(address: str) -> str:
         ('10.0.0.5:8080', '10.0.0.5:8080'),
         ('[::1]:8080', '[::1]:8080'),
         ('[2001:DB8:0:0:0:0:0:1]', '[2001:db8::1]'),
+        (f'{"a" * 63}.example:8080', f'{"a" * 63}.example:8080'),
     ],
 )
 def test_the_name_of_a_server_is_read_in_one_form(text, server):
@@ -92,6 +95,10 @@ def test_the_name_of_a_server_is_read_in_one_form(text, server):
         '\uff46iles.uni.example',
         '::1',
         '[fe80::1%25eth0]',
+        f'{"a" * 64}.example',
+        f'{"a" * 64}.example:8080',
+        '.'.join(['a' * 60] * 5) + ':8080',
+        '\u00fc' * 60 + '.example:8080',
     ],
 )
 def test_what_is_no_plain_server_is_refused_without_repeating_it(text):
@@ -118,22 +125,27 @@ def test_what_is_no_plain_server_is_refused_without_repeating_it(text):
 def test_a_permission_counts_only_for_exactly_this_server(listed, is_allowed):
     allowed = {read_unencrypted_server('files.uni.example')}
     if is_allowed:
-        assert find_address_for_secrets(listed, SITE, allowed) == listed
+        assert find_address_for_secrets(listed, SITE, allowed) == AddressForSecrets(listed, 'files.uni.example')
     else:
         with pytest.raises(UnencryptedFileError) as error:
             find_address_for_secrets(listed, SITE, allowed)
         # What the user would have to allow
-        assert find_address_for_secrets(listed, SITE, {error.value.server_to_allow}) == listed
+        assert find_address_for_secrets(listed, SITE, {error.value.server_to_allow}).address == listed
     # No permission counts for cookies, so none is offered.
     with pytest.raises(UnencryptedFileError) as error:
         find_address_for_secrets(listed, SITE)
     assert error.value.server_to_allow == ''
 
 
+def test_a_name_that_is_too_long_is_never_offered():
+    with pytest.raises(InvalidURL):
+        find_address_for_secrets(f'http://{"a" * 64}.example:8080/x', SITE, {':8080'})
+
+
 def test_the_moodle_itself_stays_encrypted_even_if_it_is_allowed():
     address = find_address_for_secrets('http://moodle.uni.example/x', SITE, {'moodle.uni.example'})
 
-    assert address == 'https://moodle.uni.example/x'
+    assert address == AddressForSecrets('https://moodle.uni.example/x')
 
 
 @pytest.mark.parametrize(
@@ -303,6 +315,17 @@ def test_a_permission_is_added_to_those_before_and_to_nothing_else(fake_moodle, 
     assert after == before | {KEY: ['a.example', 'b.example:8080']}
 
 
+def test_a_permission_keeps_the_readable_entries_of_a_damaged_list(fake_moodle, workdir):
+    config, _opts = load_configured(workdir, fake_moodle, **{KEY: ['good.example', 'a b', 5]})
+    was_damaged = config.is_list_of_unencrypted_servers_damaged()
+
+    config.allow_servers_without_encryption(['files.uni.example'])
+
+    assert was_damaged
+    assert not config.is_list_of_unencrypted_servers_damaged()
+    assert config.get_servers_allowed_without_encryption() == ['good.example', 'files.uni.example']
+
+
 def test_the_flag_counts_in_addition_to_the_saved_servers(fake_moodle, workdir):
     config, _opts = load_configured(workdir, fake_moodle, **{KEY: ['a.example']})
     flag = '--send-token-unencrypted-to'
@@ -315,10 +338,11 @@ def test_the_flag_counts_in_addition_to_the_saved_servers(fake_moodle, workdir):
     assert make_opts(workdir).send_token_unencrypted_to == []
 
 
+@pytest.mark.parametrize('value', [f'user@{TOKEN}', TOKEN])
 @pytest.mark.parametrize('form', ['{} {}', '{}={}'])
-def test_a_wrong_flag_ends_the_start_without_repeating_it(workdir, capsys, form):
+def test_a_wrong_flag_ends_the_start_without_repeating_it(workdir, capsys, form, value):
     with pytest.raises(SystemExit) as error:
-        make_opts(workdir, *form.format('--send-token-unencrypted-to', f'user@{TOKEN}').split())
+        make_opts(workdir, *form.format('--send-token-unencrypted-to', value).split())
 
     assert error.value.code == 2
     text = capsys.readouterr().err

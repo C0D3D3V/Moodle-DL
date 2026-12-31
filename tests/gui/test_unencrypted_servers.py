@@ -190,6 +190,32 @@ def test_the_text_for_the_support_has_no_secret(fail_with, monkeypatch, fake_moo
     assert 'pluginfile' not in text
 
 
+def test_many_servers_leave_the_buttons_on_the_screen(german, fail_with, answer, monkeypatch):
+    page = fail_with(refused(), refused())
+    message = page.unencrypted_message
+    servers = sorted(f'files-{number:03}.uni.example' for number in range(200))
+    questions = answer('keep')
+    dialogs = []
+
+    def remember(dialog):
+        dialogs.append((dialog.height(), dialog.details.toPlainText().splitlines()))
+        dialog.done(0)
+
+    monkeypatch.setattr(confirm_module._MessageDialog, 'reject', remember)
+    message.offer(servers, 'https://moodle.uni.example')
+    shot(page.window(), 'download-many-unencrypted')
+    message.allow_btn.click()
+
+    [(height, named)] = dialogs
+    assert named == servers
+    assert height <= page.window().height()
+    for text in (questions[0], message.text()):
+        assert 'files-002.uni.example und 197 weiteren' in text
+        assert 'files-003' not in text
+    assert 'bis du die Server in den Einstellungen entfernst' in questions[0]
+    assert 'Sie könnten auch die Dateien austauschen.' in questions[0]
+
+
 def test_allowing_saves_the_server_and_scans_once(fail_with, answer, workdir, qtbot, monkeypatch):
     page = fail_with(refused(), refused())
     page.config.set_property(KEY, ['old.example'])
@@ -259,12 +285,17 @@ def test_the_keyboard_leads_through_the_message_to_the_list(fail_with, qtbot):
 
 
 @pytest.mark.parametrize('place', ['download', 'settings'])
-def test_nothing_is_cut_off_in_german_with_a_large_font(german, large_font, fail_with, place):
+def test_nothing_is_cut_off_in_german_with_a_large_font(german, large_font, fail_with, answer, place):
     page = fail_with(refused(), refused())
+    if place == 'settings':
+        page.config.set_property(KEY, ['a b'])
+    else:
+        answer('keep')
+        page.unencrypted_message.allow_btn.click()
     window, widget = page.window(), page.unencrypted_message
     if place == 'settings':
         window.act_settings.trigger()
-        widget = window.settings_page.unencrypted_servers_input
+        widget = window.settings_page.damaged_servers_message
     let_qt_finish()
     page_scroll_around(widget).ensureWidgetVisible(widget)
     let_qt_finish()
@@ -333,10 +364,30 @@ def test_a_pasted_address_becomes_a_server(settings, workdir):
     assert saved_servers(workdir) == []
 
 
-def test_a_line_that_is_no_server_saves_nothing(settings, workdir):
+@pytest.mark.parametrize(
+    ('line', 'text'),
+    [
+        (
+            f'https://b.example/x?token={TOKEN}',
+            '"https://b.example/x?..." begins with https and needs no permission. For files without encryption, write'
+            ' only the server, like files.uni.example.',
+        ),
+        ('a b', '"a b" is not a server. Write it like files.uni.example, one per line.'),
+        (
+            'student:ge@heim@files.uni.example',
+            '"...@files.uni.example" is not a server. Write it like files.uni.example, one per line.',
+        ),
+        (
+            f'{"a" * 64}.example:8080',
+            f'"{"a" * 64}.example:8080" is not a server. Write it like files.uni.example, one per line.',
+        ),
+    ],
+    ids=['https', 'space', 'password', 'too long'],
+)
+def test_a_line_that_is_no_server_saves_nothing(settings, workdir, line, text):
     before = (workdir / 'config.json').read_text(encoding='utf-8')
     settings.spin_api_calls.setValue(3)
-    settings.unencrypted_servers_input.setPlainText(f'files.uni.example\nhttps://b.example/x?token={TOKEN}')
+    settings.unencrypted_servers_input.setPlainText(f'files.uni.example\n{line}\nc.example')
 
     settings.save_btn.click()
     let_qt_finish()
@@ -345,9 +396,8 @@ def test_a_line_that_is_no_server_saves_nothing(settings, workdir):
     message = settings.save_bar.message
     assert (workdir / 'config.json').read_text(encoding='utf-8') == before
     assert message.level == 'error'
-    assert message.text() == (
-        '"https://b.example/x?..." is not a server. Write it like files.uni.example, one per line.'
-    )
+    assert message.text() == text
+    assert settings.unencrypted_servers_input.textCursor().block().text() == line
     assert settings.window().focusWidget() is settings.unencrypted_servers_input
     assert settings.has_unsaved_changes()
 
@@ -359,8 +409,21 @@ def test_saving_other_settings_leaves_the_servers_alone(settings, workdir):
 
     settings.save_btn.click()
 
-    assert settings.unencrypted_servers_input.toPlainText() == ''
+    field, message = settings.unencrypted_servers_input, settings.damaged_servers_message
+    assert field.toPlainText() == ''
     assert saved_servers(workdir) == ['Files.Uni.Example', 5]
+    assert message.isVisible()
+    assert message.text().startswith('The saved list is damaged, so no server is allowed.')
+    assert field.accessibleDescription().endswith(message.text())
+    page_scroll_around(message).ensureWidgetVisible(message)
+    shot(settings.window(), 'settings-damaged-unencrypted-servers')
+
+    field.setPlainText(SERVER)
+    settings.save_btn.click()
+
+    assert saved_servers(workdir) == [SERVER]
+    assert message.isHidden()
+    assert field.accessibleDescription().endswith('Empty means none.')
 
 
 def test_a_flag_is_named_but_not_saved(window_with_courses, root_log_level, workdir):

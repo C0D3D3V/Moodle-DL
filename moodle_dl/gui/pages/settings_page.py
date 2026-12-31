@@ -1,8 +1,9 @@
 import math
+import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
@@ -41,6 +42,8 @@ from moodle_dl.run_options import (
     use_changed_run_options,
 )
 from moodle_dl.utils import PathTools
+
+_BEFORE_THE_LAST_AT = re.compile(r'\A([a-z][a-z0-9+.\-]*://)?.*@', re.IGNORECASE)
 
 
 class SettingsPage(QWidget):
@@ -281,15 +284,23 @@ class SettingsPage(QWidget):
 
     def _build_unencrypted_servers(self) -> QVBoxLayout:
         self.unencrypted_servers_input = lines_field('files.uni.example')
-        return field(
+        self.damaged_servers_message = Message()
+        self.damaged_servers_message.setObjectName('damaged_servers_message')
+        help_text = self.tr(
+            'Dangerous: the key to your account is sent there, and others in the same network could read it. One'
+            ' server per line. Empty means none.'
+        )
+        self.damaged_servers_message.text_changed.connect(
+            lambda text: self.unencrypted_servers_input.setAccessibleDescription(f'{help_text} {text}'.strip())
+        )
+        layout = field(
             'send_token_unencrypted_to',
             self.tr('Servers without encryption'),
             self.unencrypted_servers_input,
-            self.tr(
-                'Dangerous: the key to your account is sent there, and others in the same network could read it. One'
-                ' server per line. Empty means none.'
-            ),
+            help_text,
         )
+        layout.addWidget(self.damaged_servers_message)
+        return layout
 
     def _setup_shortcuts(self) -> None:
         """Set up keyboard shortcuts."""
@@ -358,6 +369,17 @@ class SettingsPage(QWidget):
         servers = '\n'.join(self.config.get_servers_allowed_without_encryption())
         if servers != self.unencrypted_servers_input.toPlainText():
             self.unencrypted_servers_input.setPlainText(servers)
+        if self.config.is_list_of_unencrypted_servers_damaged():
+            self.damaged_servers_message.show_text(
+                self.tr(
+                    'The saved list is damaged, so no server is allowed. Write the servers into the field again and'
+                    ' save.'
+                ),
+                'warning',
+                is_announced=False,
+            )
+        else:
+            self.damaged_servers_message.clear()
 
     def show_updates(self) -> None:
         button_of_a_card = self.updates_section.first_button()
@@ -401,13 +423,7 @@ class SettingsPage(QWidget):
             self.save_bar.message.show_failed_save(error)
             return False
         except NoServerError as error:
-            self.unencrypted_servers_input.setFocus()
-            self.save_bar.message.show_text(
-                self.tr('"{line}" is not a server. Write it like files.uni.example, one per line.').format(
-                    line=shorten_addresses(error.given.strip())
-                ),
-                'error',
-            )
+            self._show_wrong_server(error)
             return False
         self._show_unencrypted_servers()
         # For this computer and not for this folder, so it is not in config.json.
@@ -420,6 +436,29 @@ class SettingsPage(QWidget):
         self._saved_values = values_of_controls(self)
         self.config_saved.emit()
         return True
+
+    def _show_wrong_server(self, error: NoServerError) -> None:
+        self._go_to_line(error.given)
+        self.unencrypted_servers_input.setFocus()
+        if error.is_encrypted:
+            text = self.tr(
+                '"{line}" begins with https and needs no permission. For files without encryption, write only the'
+                ' server, like files.uni.example.'
+            )
+        else:
+            text = self.tr('"{line}" is not a server. Write it like files.uni.example, one per line.')
+        # The message is also read out loud, and before an @ can stand a password.
+        line = _BEFORE_THE_LAST_AT.sub(r'\1...@', error.given.strip())
+        self.save_bar.message.show_text(text.format(line=shorten_addresses(line)), 'error')
+
+    def _go_to_line(self, line: str) -> None:
+        "A screen reader reads the line with the cursor."
+        block = self.unencrypted_servers_input.document().begin()
+        while block.isValid():
+            if block.text() == line:
+                self.unencrypted_servers_input.setTextCursor(QTextCursor(block))
+                return
+            block = block.next()
 
     def _remember_shown_paths(self) -> None:
         self._shown_paths = self.download_path_input.text(), self.misc_path_input.text()

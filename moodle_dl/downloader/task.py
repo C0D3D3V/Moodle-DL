@@ -50,12 +50,7 @@ from moodle_dl.moodle.error_answers import (
     has_date_of_error,
     is_saved_error_answer,
 )
-from moodle_dl.moodle.login_guard import (
-    TokenGuard,
-    find_address_for_secrets,
-    leads_to_http,
-    read_unencrypted_server,
-)
+from moodle_dl.moodle.login_guard import AddressForSecrets, TokenGuard, find_address_for_secrets
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError, find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.unfinished_html import end_unfinished_markup
@@ -727,7 +722,7 @@ class Task:
         if self.opts.cookies_text is None:
             raise MissingCookiesError(self.MISSING_COOKIES)
 
-        url = self._address_for_secrets()
+        url = self._address_for_secrets().address
         # Empty until yt_hook_after_move reports a finished file
         self.file.saved_to = ''
         ydl = self._create_youtube_dl(before_first_request=lambda: self.callback(DlEvent.WILL_LOG_VIEW, self))
@@ -853,7 +848,7 @@ class Task:
         if add_token:
             url_to_download = self._address_with_token()
         elif needs_moodle_cookies:
-            url_to_download = self._address_for_secrets()
+            url_to_download = self._address_for_secrets().address
 
         if delete_if_successful:
             # If temporary file is not needed delete it as soon as possible
@@ -1213,29 +1208,24 @@ class Task:
         sites = [self.opts.moodle_url]
         allowed_server = ''
         if self.sends_token:
-            address = self._address_for_secrets()
-            allowed_server = self._unencrypted_server_of(address)
-            parts = urlparse.urlparse(address)
+            target = self._address_for_secrets()
+            allowed_server = target.allowed_server
+            parts = urlparse.urlparse(target.address)
             if parts.netloc and not allowed_server:
                 sites.append(MoodleURL(parts.scheme == 'http', parts.netloc, '/'))
         return TokenGuard(self.opts.token, sites, allowed_server)
 
-    def _address_for_secrets(self) -> str:
+    def _address_for_secrets(self) -> AddressForSecrets:
         "@raise UnencryptedFileError: Neither the token nor the cookies may go there."
         allowed_servers = self.opts.servers_allowed_without_encryption if self.sends_token else None
         return find_address_for_secrets(str(self.file.content_fileurl), self.opts.moodle_url, allowed_servers)
 
-    def _unencrypted_server_of(self, address: str) -> str:
-        "@return: The server that gets the token without encryption although the Moodle has it, otherwise empty"
-        is_unencrypted = not self.opts.moodle_url.use_http and leads_to_http(address)
-        return read_unencrypted_server(address) if is_unencrypted else ''
-
     def _address_with_token(self) -> str:
         "Call it directly before the address is asked for."
-        address = self._address_for_secrets()
-        if server := self._unencrypted_server_of(address):
-            self.callback(DlEvent.SENDS_TOKEN_UNENCRYPTED, self, server=server)
-        return self.add_token_to_url(address)
+        target = self._address_for_secrets()
+        if target.allowed_server:
+            self.callback(DlEvent.SENDS_TOKEN_UNENCRYPTED, self, server=target.allowed_server)
+        return self.add_token_to_url(target.address)
 
     def _open_session(self) -> contextlib.AbstractAsyncContextManager[HttpSession]:
         cookie_jar = self.get_cookie_jar()

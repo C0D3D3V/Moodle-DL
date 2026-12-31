@@ -42,7 +42,7 @@ from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
-from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage
+from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage, name_servers
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, ReportWorker, WaitWorker
@@ -988,21 +988,31 @@ class DownloadPage(QWidget):
             self._leave_main_button_to_the_restart()
 
     def _ask_to_allow_servers(self, servers: list[str]) -> None:
+        if len(servers) == 1:
+            how_long = self.tr(
+                'This also holds for runs in the background, wherever your computer is then, until you remove the'
+                ' server in the settings. Other servers stay refused.'
+            )
+        else:
+            how_long = self.tr(
+                'This also holds for runs in the background, wherever your computer is then, until you remove the'
+                ' servers in the settings. Other servers stay refused.'
+            )
+        named_servers = name_servers(servers)
         if not confirm(
             self,
             self.tr('Send the key to your account without encryption?'),
             self.tr(
                 'Moodle-DL then loads the files from {}. Others in the same network, for example in an open Wi-Fi, can'
-                ' read the key. With it they can see your courses, grades and messages, and act in your name.'
-            ).format(', '.join(servers))
+                ' read the key. With it they can see your courses, grades and messages, and act in your name. They'
+                ' could also replace the files.'
+            ).format(named_servers)
             + '\n\n'
-            + self.tr(
-                'This also holds for runs in the background, wherever your computer is then, until you remove the'
-                ' server in the settings. Other servers stay refused.'
-            ),
+            + how_long,
             action=self.tr('Allow and scan again'),
             keep=self.tr('Do not allow'),
             is_dangerous=True,
+            details='' if named_servers == ', '.join(servers) else '\n'.join(servers),
         ):
             return
         try:
