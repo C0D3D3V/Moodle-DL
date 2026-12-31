@@ -1,9 +1,10 @@
 """Building blocks of the pages: headings, fields with a label above them, options with an explanation."""
 
 import html
+from collections.abc import Iterable
 
-from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt
-from PySide6.QtGui import QFontMetrics, QPainter
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
+from PySide6.QtGui import QFontMetrics, QKeyEvent, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
     QButtonGroup,
@@ -41,6 +42,7 @@ from moodle_dl.gui.theme import (
 )
 from moodle_dl.gui.widgets.adaptive import FieldLayout, LabelBesideAnIcon, TextLabel, make_room_for_an_info_icon
 from moodle_dl.gui.widgets.info import Explanation, InfoButton
+from moodle_dl.gui.widgets.page_scroll import bring_into_sight
 from moodle_dl.gui.widgets.painting import paint_icon
 
 GAP_BELOW_A_LABEL = 3
@@ -330,11 +332,54 @@ class ElidedButton(QPushButton):
         painter.drawControl(QStyle.ControlElement.CE_PushButton, style_option)
 
 
-class WheelScrollsThePage(QObject):
-    "Without it, a wheel that scrolls the page changes every number field that passes below the mouse."
+_KEYS_WITHOUT_TEXT_THAT_CHANGE_A_VALUE = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Home, Qt.Key.Key_End)
+_KEYS_WITH_TEXT_THAT_CHANGE_NO_VALUE = (
+    Qt.Key.Key_Tab,
+    Qt.Key.Key_Backtab,
+    Qt.Key.Key_Escape,
+    Qt.Key.Key_Return,
+    Qt.Key.Key_Enter,
+)
+
+
+class _PageScrollsInstead(QObject):
+    """
+    Without it, a wheel that scrolls the page changes every number field that passes below the mouse, and Page Up and
+    Page Down change the value of the field with the focus. The open list of a choice is a window of its own and still
+    scrolls.
+    """
 
     def eventFilter(self, widget, event) -> bool:
-        if event.type() == QEvent.Type.Wheel and not widget.hasFocus():
+        is_key = event.type() == QEvent.Type.KeyPress
+        is_page_key = is_key and event.key() in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown)
+        if event.type() == QEvent.Type.Wheel or is_page_key:
+            # Qt passes it on to the page around the field.
             event.ignore()
             return True
-        return False
+        # The page can have scrolled away from the field, and nobody would see the new value.
+        return is_key and _can_change_a_value(event) and _scrolls_into_sight(widget)
+
+
+def _can_change_a_value(event: QKeyEvent) -> bool:
+    if event.key() in _KEYS_WITHOUT_TEXT_THAT_CHANGE_A_VALUE:
+        return True
+    return bool(event.text()) and event.key() not in _KEYS_WITH_TEXT_THAT_CHANGE_NO_VALUE
+
+
+def _scrolls_into_sight(field: QWidget) -> bool:
+    "@return: False if it was in sight already, or if no page can scroll to it"
+    before = field.mapTo(field.window(), QPoint(0, 0))
+    bring_into_sight(field)
+    return field.mapTo(field.window(), QPoint(0, 0)) != before
+
+
+def let_the_page_scroll_over(fields: Iterable[QWidget]) -> None:
+    """
+    Every field with a number or a choice needs this: the page scrolls with the wheel and with Page Up and Page Down,
+    and these never change the value. The arrow keys, Home and End in a choice, the mouse and typing still do. If the
+    field is not in sight, the first key only brings it into sight.
+    """
+    for number_or_choice in fields:
+        # By default the wheel gives such a field the focus.
+        number_or_choice.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        number_or_choice.installEventFilter(_PageScrollsInstead(number_or_choice))

@@ -7,7 +7,7 @@ To download quizzes the following functions are of interest:
 | mod_quiz |	mod_quiz_get_quizzes_by_courses |	3.1 (2016052300)|	Returns a list of quizzes in a provided list of courses, if no list is provided all quizzes that the user can view will be returned. |
 | mod_quiz |	mod_quiz_get_user_attempts |	3.1 (2016052300) |	Return a list of attempts for the given quiz and user. |
 | mod_quiz |	mod_quiz_get_user_quiz_attempts |	5.0 |	The same with all states. Since 5.0, `mod_quiz_get_user_attempts` is deprecated and leaves out or renames the new ones. |
-| mod_quiz |	mod_quiz_get_attempt_summary |	3.1 (2016052300) |	Returns a summary of a quiz attempt before it is submitted. **Moodle-DL never calls it**, see below. |
+| mod_quiz |	mod_quiz_get_attempt_summary |	3.1 (2016052300) |	Returns a summary of a quiz attempt before it is submitted. **It can hand the attempt in**, so Moodle-DL calls it only with an option and after a check, see below. |
 | mod_quiz |	mod_quiz_get_attempt_review |	3.1 (2016052300) |	Returns review information for the given finished attempt, can be used by users or teachers. |
 
 
@@ -141,7 +141,7 @@ To get a list of all questions in the attempt there are two functions. Both retu
 
 | State | Meaning | Function |
 | --- | --- | --- |
-| `inprogress` | open | `mod_quiz_get_attempt_summary`, not used |
+| `inprogress` | open | `mod_quiz_get_attempt_summary`, only with `download_open_quiz_attempts` |
 | `overdue` | the time is over, but the student can still hand it in for a while | `mod_quiz_get_attempt_summary`, not used |
 | `finished` | handed in | `mod_quiz_get_attempt_review` |
 | `abandoned` | never handed in | `mod_quiz_get_attempt_review` |
@@ -163,8 +163,66 @@ The task `update_overdue_attempts` does the same, usually within a minute, but i
 the current time, so the attempt looks late.
 
 The end can not be known for certain before the call. `timecheckstate` in the list of attempts is the end including extra time for a student or a group,
-but Moodle does not update it when such an exception is deleted, and a teacher can change the settings at any moment. So Moodle-DL reads an attempt only when
-it is finished or given up.
+but Moodle does not update it when such an exception is deleted, and a teacher can change the settings at any moment. So by default Moodle-DL reads an attempt
+only when it is finished or given up.
+
+With `download_open_quiz_attempts` it also reads open ones (`moodle_dl/moodle/open_attempts.py`). Right before the call it reads both lists again and computes the end
+from `timeclose` and `timelimit` of the quiz, which include the exceptions of the student, and `timestart` of the attempt. It calls only if
+
+- the state is `inprogress`, and the quiz has `hasquestions`,
+- `timecheckstate` is exactly this end. After a deleted exception it is not, and then the call would also correct the field, so that the task of Moodle ends the
+  attempt earlier,
+- the end is more than ten minutes away by the clock of the server, or all three values say that there is none (`timecheckstate` null, the others 0),
+- `activerulenames` of `mod_quiz_get_quiz_access_information` has only rules that come with Moodle. A plugin can set another end, and once a teacher saves the quiz,
+  `timecheckstate` does not show it any more. This function touches no attempt, and it logs nothing for a quiz that the student may open,
+- all this was asked within the last two minutes, measured again when the connection for the call is open.
+
+The call is sent once: on a new connection, without a repetition and without following a redirect. A kept connection can be dead, for example after the computer
+slept, and then a request is sent again without a look.
+
+A quiz without `hasquestions` can not be opened now: it is closed, not open yet, allowed only in the network of the university (`quizaccess_ipaddress`), or needs the Safe
+Exam Browser. The list does not say which of them it is, but `activerulenames` names all rules of the quiz, also those that do not refuse it at the moment
+(`access_manager::get_active_rule_names()`). `prevent_access()` always runs every rule, so a closed exam logs an entry too. What this means for the list of quizzes that is read
+right before the call (`moodle_dl/moodle/quiz_rules.py`, read in 4.5 and main):
+
+| Rules of the blocked quiz | Does the list log something? | Open attempts of the course |
+| --- | --- | --- |
+| only `openclosedate`, `ipaddress`, `password`, `timelimit`, `numattempts`, `delaybetweenattempts`, `offlineattempts`, `securewindow`, `safebrowser` (before 3.9) | no | are read |
+| `seb` among them | "access prevented" each time | left out |
+| a rule of a plugin among them, or no usable answer | unknown | left out |
+
+For an exam, the answer usually is the error `invalidresponse` and not the names: `preventaccessreasons` then holds the button that downloads the browser, and HTML does not fit
+its declared type (4.5.17 and 5.3.2). The entries are logged all the same, so this error counts as an exam. If the site shows no such button, the names arrive.
+A rule of a plugin that puts HTML into its reason causes the same error, so its quiz counts as an exam too. Then its opening date is not noticed, and the open attempts of the
+course stay left out until the quiz changes or a full sync. This costs no entry.
+
+The question itself logs two entries for an exam, one in `describe_rules()` and one in `prevent_access()`. So it is asked once and the answer is noted until
+`core_course_check_updates` reports a change of this quiz, and after the first exam of a course no other quiz of it is asked.
+If the question fails without an answer of Moodle (HTTP error, no JSON, lost connection, busy), the entries can be logged all the same. So this is noted with the time of the server,
+and the open attempts of the course are left out. It is asked again after a change of the course, and otherwise at most once a day, also with full syncs. Without a time of the server
+nothing is asked, because then no attempt can be read anyway. While Moodle can not say whether a blocked quiz changed, the course is left out.
+If all rules log nothing, the list is read in each sync. This also shows a quiz that opened by its date and extra time for one student, which `core_course_check_updates` does not report.
+Entries for one exam (tried on 4.5.17 and 5.3.2):
+
+| Event | Option off | Option on |
+| --- | --- | --- |
+| first sync, or the exam changed | 1 | 3, and 1 for each further exam of the course |
+| another quiz of the course is new, changed or gone | 1 | 1 |
+| the exam that was asked about is gone, and the course has another one | 1 for the other one | 3 for the other one |
+| an opening or closing date passes | 0 | 0, but 1 when a quiz blocked by a plugin opens, and 3 if the course also has an exam that was not asked about because of this quiz |
+| the quiz with the plugin loses this rule, and the course has such an exam | 1 | 3 |
+| the question failed without an answer | | 2 more after each change of the course, otherwise 2 at most once a day |
+| full sync | 1 | 1 |
+| nothing changed | 0 | 0 |
+| the option is switched on later | | 2 |
+
+A scan within about a minute after a change can not know whether it has seen it, so the next scan asks once more.
+
+`mod_quiz_get_attempt_access_information` tells the end as Moodle computes it, but it also calls `handle_if_time_expired()`, so it is no help.
+What stays is a change by a teacher between the lists and the call. Tried on 4.5.17 and 5.3.2: an end in the past, set in this moment, hands the attempt in.
+
+`timemodified` of an open attempt changes when answers are saved with a page of the quiz, not with an automatic save in the background. So the saved page follows
+the pages of the quiz.
 
 ### What the other calls log
 

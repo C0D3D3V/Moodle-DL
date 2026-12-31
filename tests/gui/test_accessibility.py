@@ -139,6 +139,8 @@ TAB_ORDER_OF_PAGES = {
         'download_calendars',
         'download_forums',
         'download_quizzes',
+        # Works although its option can not be ticked yet.
+        'info_download_open_quiz_attempts',
         'download_databases',
         'download_workshops',
         'download_submissions',
@@ -320,6 +322,8 @@ def dialog(request, qtbot, window_with_courses):
             [
                 'overwrite_name_with',
                 'create_directory_structure',
+                'info_download_open_quiz_attempts',
+                'download_open_quiz_attempts',
                 'section_31',
                 'load_sections',
                 'cancel',

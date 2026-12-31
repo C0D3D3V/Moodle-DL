@@ -32,7 +32,9 @@ def load_missing_files(session: Session) -> list[Course]:
     courses = session.open_database().get_stored_files(NAMING_IN_LISTS)
     # First, because filter_courses() keeps a link that several texts share only for the oldest activity.
     for course in courses:
-        course.files = [file for file in course.files if not belongs_to_a_switched_off_option(session.config, file)]
+        course.files = [
+            file for file in course.files if not belongs_to_a_switched_off_option(session.config, course.id, file)
+        ]
     courses = MoodleService(session.config, session.opts).add_options_to_courses(courses)
     courses = MoodleService.filter_courses(courses, session.config)
     for course in courses:
