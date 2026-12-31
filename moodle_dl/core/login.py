@@ -155,7 +155,9 @@ def _has_permissions_of_somebody_else(session: Session, login: CheckedLogin) -> 
     has_permissions = (
         session.config.get_property_or('send_token_unencrypted_to') or session.opts.send_token_unencrypted_to
     )
-    was_somebody_logged_in = session.config.get_property_or('moodle_domain') is not None
+    was_somebody_logged_in = any(
+        session.config.get_property_or(name) is not None for name in ('moodle_domain', 'token', 'userid')
+    )
     return bool(has_permissions) and was_somebody_logged_in and _is_of_the_same_account(session, login) is not True
 
 

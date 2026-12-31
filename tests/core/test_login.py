@@ -402,6 +402,18 @@ def test_the_same_number_at_another_moodle_gets_no_allowed_servers(allowed, work
     assert allowed_servers(allowed, workdir) == (None, [])
 
 
+@pytest.mark.parametrize('left', ['token', 'userid'])
+def test_a_damaged_login_was_a_login_of_somebody(allowed, workdir, left):
+    site = allowed.config.get_moodle_URL()
+    allowed.config.set_property('userid', OTHER_USER)
+    for key in {'moodle_domain', 'moodle_path', 'token', 'userid'} - {left}:
+        allowed.config.remove_property(key)
+
+    log_in_with_token(allowed, site, TOKEN)
+
+    assert allowed_servers(allowed, workdir) == (None, [])
+
+
 def test_the_first_login_keeps_what_was_allowed_before_it(allowed, workdir):
     site = allowed.config.get_moodle_URL()
     allowed.config.remove_login()
