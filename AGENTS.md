@@ -151,7 +151,7 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    - A pull request for a ticket branch exists so that the CI and the maintainer can check the branch before
      it reaches `main`. When the review is done and its CI is green, the orchestrator asks the maintainer.
      Only after the maintainer's ok, for this pull request or for the whole run with conditions that it meets, it is merged, with a merge commit
-     (`gh pr merge <n> --merge`). Then the merged branch is deleted, locally and on `origin`.
+     (`gh pr merge <n> --merge`). Then the merged branch is deleted locally; GitHub deletes it on `origin` by itself.
    - A comment is short, factual and in English, never promises a date, contains no personal data, and
      ends with the line `(Written by an AI agent for the maintainer.)`.
    - An issue is closed only after a release contains the fix (with a comment that names the version),
