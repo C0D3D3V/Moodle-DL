@@ -1,8 +1,8 @@
 import asyncio
 import logging
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from urllib.parse import unquote, urlparse, urlsplit
 
@@ -143,6 +143,16 @@ class MoodleService:
                 self.check_that_login_is_valid()
             raise
 
+    @asynccontextmanager
+    async def recognising_expired_login_in_a_scan(self) -> AsyncIterator[None]:
+        "Like recognising_expired_login(), and a stop does not wait for the answer of the Moodle."
+        try:
+            yield
+        except RequestRejectedError as error:
+            if error.error_code in (UNKNOWN_TOKEN, REFUSED_ACCESS):
+                await wait_for_blocking_call(self.check_that_login_is_valid)
+            raise
+
     def check_that_login_is_valid(self) -> None:
         """
         Asks the Moodle after it refused something. It deletes an expired token with the first refusal, so it does not
@@ -227,7 +237,7 @@ class MoodleService:
                 fetched_mods_files = await fetch_mods_files(mods, courses, core_contents)
             if request_helper.has_doubt_about_token:
                 # Otherwise the files behind the refused calls would count as deleted.
-                self.check_that_login_is_valid()
+                await wait_for_blocking_call(self.check_that_login_is_valid)
             await remembered_answers.finish_sync()
 
         await _let_a_stop_take_effect()

@@ -17,7 +17,7 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
 from tests.conftest import changed_files, load_configured
-from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error, resource_module, section
+from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error, moodle_error, resource_module, section
 from tests.waiting import LIMIT_SECONDS, wait_to_be_cancelled, wait_until, wait_until_async
 
 PDF = b'%PDF-1.4 notes\n'
@@ -506,6 +506,39 @@ def test_a_stop_does_not_wait_for_a_moodle_that_never_answers(new_session, workd
     assert has_ended
     assert isinstance(run.error, RunStoppedError)
     site.ws[function] = answer
+    check_that_the_next_sync_completes_it(session, workdir)
+
+
+@pytest.mark.parametrize('refused', ['core_enrol_get_users_courses', 'mod_assign_get_assignments'])
+def test_a_stop_does_not_wait_for_the_check_of_the_login(new_session, workdir, site, refused):
+    is_checked, may_answer = threading.Event(), threading.Event()
+    account = site.ws['core_webservice_get_site_info']
+    answer = site.ws.get(refused)
+    questions = []
+
+    def answer_only_the_first(form):
+        questions.append(form)
+        if len(questions) > 1:
+            is_checked.set()
+            may_answer.wait(LIMIT_SECONDS)
+        return account(form) if callable(account) else account
+
+    site.ws['core_webservice_get_site_info'] = answer_only_the_first
+    site.ws[refused] = moodle_error('accessexception', 'Access control exception')
+    session, control = new_session(), RunControl()
+    run = Run(session, control)
+    run.start()
+    assert is_checked.wait(LIMIT_SECONDS)
+
+    control.request_stop()
+    run.join(LIMIT_SECONDS / 3)
+    has_ended = not run.is_alive()
+    may_answer.set()
+
+    assert has_ended
+    assert isinstance(run.error, RunStoppedError)
+    site.ws['core_webservice_get_site_info'] = account
+    site.ws[refused] = answer
     check_that_the_next_sync_completes_it(session, workdir)
 
 

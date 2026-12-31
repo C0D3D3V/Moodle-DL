@@ -10,7 +10,8 @@ T = TypeVar('T')
 async def wait_for_blocking_call(call: Callable[[], T]) -> T:
     """
     Only for calls that change nothing: if the task is cancelled, nobody waits for the call any more, and it ends by
-    itself some time later. asyncio.to_thread() is no replacement, because asyncio.run() waits for its threads.
+    itself some time later. Its late answer can still be written to responses.log. asyncio.to_thread() is no
+    replacement, because asyncio.run() waits for its threads.
     """
     loop = asyncio.get_running_loop()
     result: asyncio.Future[T] = loop.create_future()

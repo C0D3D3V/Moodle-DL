@@ -57,7 +57,7 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
         logging.debug('Checking for changes for the configured Moodle-Account....')
         database = session.open_database()
         moodle = MoodleService(session.config, session.opts)
-        with moodle.recognising_expired_login():
+        async with moodle.recognising_expired_login_in_a_scan():
             connection = await wait_for_blocking_call(session.connect)
             courses = await moodle.fetch_state(database, keep_always_skipped, connection)
     return SyncPlan(courses, database, database.get_state_of_current_files())
