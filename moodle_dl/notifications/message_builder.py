@@ -53,6 +53,10 @@ _ALLOW_THE_SERVER = N_(
     'Moodle-DL can load it all the same, but then others could read the key to your account. The program offers this'
     ' after a download, and the command line has {command}.'
 )
+_ALLOW_SOME_SERVERS = N_(
+    'Moodle-DL can load some of these files all the same, but then others could read the key to your account. The'
+    ' program offers this after a download, and the command line has {command}.'
+)
 _FOUND_NOTHING = N_('Moodle-DL could not look for new files. It tries again next time.')
 
 # In Chinese or Japanese, the text goes on without a space.
@@ -437,10 +441,9 @@ class MessageBuilder:
 
     def build_failed_downloads(self, files: list[FailedFile], room: Room) -> Message:
         "@param files: At least one"
-        # The same reason stands there twice if only some of its files have another way.
-        by_reason: dict[tuple[str, bool], list[FailedFile]] = {}
+        by_reason: dict[str, list[FailedFile]] = {}
         for file in files:
-            by_reason.setdefault((self._reason_of(file), bool(file.failure.server_to_allow)), []).append(file)
+            by_reason.setdefault(self._reason_of(file), []).append(file)
         count = sum(1 + file.other_files for file in files)
         title = self._ngettext('{n} download failed', '{n} downloads failed', count).format(n=count)
         if count == 1:
@@ -456,7 +459,7 @@ class MessageBuilder:
         else:
             retry_for_some = retry
 
-        reasons = [(reason, group) for (reason, _), group in by_reason.items()]
+        reasons = list(by_reason.items())
         shown, _hidden = _first_ones(reasons, room.groups)
         hidden_files = sum(1 + file.other_files for _reason, group in reasons[len(shown) :] for file in group)
         return self._create_message(
@@ -476,8 +479,10 @@ class MessageBuilder:
         kind = files[0].failure.kind
         advice, command = _ADVICE.get(kind, ('', ''))
         advice = self._gettext(advice).format(command=command) if advice else ''
-        if files[0].failure.server_to_allow:
-            advice += ' ' + self._gettext(_ALLOW_THE_SERVER).format(command='--send-token-unencrypted-to')
+        helped_by_a_permission = [bool(file.failure.server_to_allow) for file in files]
+        if any(helped_by_a_permission):
+            way = _ALLOW_THE_SERVER if all(helped_by_a_permission) else _ALLOW_SOME_SERVERS
+            advice += ' ' + self._gettext(way).format(command='--send-token-unencrypted-to')
         if NEXT_TRIES[kind] is not NextTry.NEEDS_THE_USER:
             advice = f'{retry} {advice}'.strip()
         return Group(

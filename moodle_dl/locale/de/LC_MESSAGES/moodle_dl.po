@@ -229,6 +229,15 @@ msgstr ""
 "bietet das nach einem Download an, auf der Kommandozeile geht es mit {command}."
 
 #: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid ""
+"Moodle-DL can load some of these files all the same, but then others could read the key to your account. The program "
+"offers this after a download, and the command line has {command}."
+msgstr ""
+"Moodle-DL kann einen Teil dieser Dateien trotzdem laden, aber dann könnten andere den Schlüssel zu deinem Konto "
+"mitlesen. Das Programm bietet das nach einem Download an, auf der Kommandozeile geht es mit {command}."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL can not read its database"
 msgstr "Moodle-DL kann seine Datenbank nicht lesen"
 

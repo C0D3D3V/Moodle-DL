@@ -355,23 +355,28 @@ def test_a_moodle_that_has_moved_is_named_with_the_way_on(send, language, button
 
 @all_channels
 @pytest.mark.parametrize(
-    ('language', 'support', 'other_way'),
+    ('language', 'support', 'other_way', 'way_for_some'),
     [
         (
             'en',
             'Tell the support of your university. If you open the file in your browser, do not log in on a page without'
             ' https.',
             'Moodle-DL can load it all the same, but then others could read the key to your account.',
+            'Moodle-DL can load some of these files all the same, but then others could read the key to your account.',
         ),
         (
             'de',
             'Sag dem Support deiner Hochschule Bescheid. Wenn du die Datei im Browser öffnest, melde dich nicht auf'
             ' einer Seite ohne https an.',
             'Moodle-DL kann sie trotzdem laden, aber dann könnten andere den Schlüssel zu deinem Konto mitlesen.',
+            'Moodle-DL kann einen Teil dieser Dateien trotzdem laden, aber dann könnten andere den Schlüssel zu deinem'
+            ' Konto mitlesen.',
         ),
     ],
 )
-def test_only_a_file_whose_server_can_be_allowed_names_the_option(send, channel, language, support, other_way):
+def test_only_a_file_whose_server_can_be_allowed_names_the_option(
+    send, channel, language, support, other_way, way_for_some
+):
     tasks = [
         failed_task('a.pdf', UnencryptedFileError('files.example', is_led=True)),
         failed_task('b.pdf', UnencryptedFileError('files.example', is_led=False, server_to_allow='files.example')),
@@ -380,8 +385,9 @@ def test_only_a_file_whose_server_can_be_allowed_names_the_option(send, channel,
     sent = [send(channel, 'failed_downloads', some, language=language).text for some in (tasks[:1], tasks[1:], tasks)]
 
     texts = [' '.join(html.unescape(text).split()) for text in sent]
-    assert [text.count(support) for text in texts] == [1, 1, 2]
-    assert [text.count(other_way) for text in texts] == [0, 1, 1]
+    assert [text.count(support) for text in texts] == [1, 1, 1]
+    assert [text.count(other_way) for text in texts] == [0, 1, 0]
+    assert [text.count(way_for_some) for text in texts] == [0, 0, 1]
     assert ['--send-token-unencrypted-to' in text for text in texts] == [False, True, True]
     assert all('files.example' not in text for text in texts)
 
