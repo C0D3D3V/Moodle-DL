@@ -13,6 +13,7 @@ import subprocess
 import sys
 import unittest.mock
 from pathlib import Path, PureWindowsPath
+from xml.etree import ElementTree
 
 import pytest
 
@@ -144,14 +145,6 @@ def test_no_picture_lies_in_the_docs_folder():
 
 
 @pytest.fixture
-def design_content(monkeypatch):
-    monkeypatch.syspath_prepend(str(SCRIPTS))
-    from gui_pictures import design_content
-
-    return design_content
-
-
-@pytest.fixture
 def make_page_pictures(monkeypatch):
     monkeypatch.syspath_prepend(str(SCRIPTS))
     import make_page_pictures
@@ -166,55 +159,10 @@ def all_states(make_page_pictures) -> set[str]:
     return all_states()
 
 
-@pytest.fixture
-def pictures(tmp_path, all_states) -> Path:
-    "Small pictures in place of those of the program, for every state."
-    folder = tmp_path / 'pictures'
-    for number, state in enumerate(sorted(all_states)):
-        for language in ('en', 'de'):
-            (folder / language / state).mkdir(parents=True)
-            for theme in ('light', 'dark', 'contrast'):
-                image = QImage(20, 10, QImage.Format.Format_RGB32)
-                image.fill(number)
-                assert image.save(str(folder / language / state / f'wide-{theme}.png'))
-    return folder
-
-
-def test_design_page_has_everything_it_shows(qapp, design_content, pictures, tmp_path):
-    out, home = tmp_path / 'design', tmp_path / 'home'
-    home.mkdir()
-
-    design_content.write_page(SCRIPTS / 'gui_pictures' / 'design_page', pictures, out, home)
-
-    design = json.loads((out / 'design.js').read_text(encoding='utf-8').removeprefix('window.DESIGN = ')[:-2])
-    sheets = [size for of in design['pictures'].values() for sizes in of.values() for size in sizes.values()]
-    assert all((out / sheet['file']).is_file() for sheet in sheets)
-    assert sheets[0]['tops'] == {'light': 0, 'dark': 5, 'contrast': 10}
-    assert design['principles'][0]['title'] == 'Ask what the student wants to do, not what the setting is called.'
-    assert len(design['principles']) >= 10
-    assert not re.search(r'`|section \d| \.', json.dumps(design['principles']))
-    assert design['colors']['light']['values']['accent'] == LIGHT.accent
-    assert ['Pause', 'Pausieren'] in [word for group in design['words'] for word in group['words']]
-    mails = {f'{mail["kind"]}-{mail["language"]}' for mail in design['mails']}
-    assert mails == {f'{kind}-{language}' for kind in ('news', 'post', 'failed', 'error') for language in ('en', 'de')}
-    dark, light = (
-        (out / 'mails' / f'news-de-{scheme}.html').read_text(encoding='utf-8') for scheme in ('dark', 'light')
-    )
-    assert '@media all{' in dark.replace(' {', '{')
-    assert '@media not all{' in light.replace(' {', '{')
-    assert 'cid:' not in dark
-
-
-def test_design_page_stops_if_a_state_has_no_text(design_content, pictures, tmp_path):
-    (pictures / 'en' / 'new-state').mkdir()
-
-    with pytest.raises(SystemExit, match=r"Without a text: \['new-state'\]"):
-        design_content.write_page(SCRIPTS / 'gui_pictures' / 'design_page', pictures, tmp_path / 'out', tmp_path)
-
-
 def names_in_the_way_through_the_program() -> tuple[set[str], set[str]]:
     "@return: Every text in the code, and the names that are given to the camera directly."
-    tree = ast.parse((SCRIPTS / 'gui_pictures' / 'first_use.py').read_text(encoding='utf-8'))
+    files = [SCRIPTS / 'gui_pictures' / name for name in ('first_use.py', 'mails.py')]
+    tree = ast.parse('\n'.join(path.read_text(encoding='utf-8') for path in files))
     is_text = lambda node: isinstance(node, ast.Constant) and isinstance(node.value, str)  # noqa: E731
     given = {
         argument.value
@@ -233,16 +181,6 @@ def test_the_list_has_every_state_of_the_way_through_the_program(all_states):
     assert len(given_to_the_camera) > 30
     assert given_to_the_camera - all_states == set()
     assert all_states - all_texts == set()
-
-
-def test_every_state_of_the_list_has_a_text_in_the_design_book():
-    texts = SCRIPTS / 'gui_pictures' / 'design_page'
-    pages = json.loads((texts / 'pages.json').read_text(encoding='utf-8'))
-    pages.append({'id': 'focus', 'states': json.loads((texts / 'rules.json').read_text(encoding='utf-8'))['focus']})
-
-    states = json.loads((SCRIPTS / 'gui_pictures' / 'states.json').read_text(encoding='utf-8'))
-
-    assert states == {page['id']: {state['id']: state['title'] for state in page['states']} for page in pages}
 
 
 def run_page_pictures(*names: str) -> subprocess.CompletedProcess:
@@ -443,12 +381,12 @@ def test_a_file_in_place_of_a_folder_stops_the_script_before_it_removes_anything
     assert texts_in(tmp_path / 'out') == {'en/old-name/wide-light.png': 'renamed', 'en/settings': 'mine'}
 
 
-@pytest.mark.parametrize('script', ['make_design_page.py', 'make_page_pictures.py'])
+@pytest.mark.parametrize('script', ['make_design_guide.py', 'make_page_pictures.py'])
 @pytest.mark.parametrize('spelling', ['ui-shots/design', 'ui-shots/pages/../design', 'UI-Shots/Design', 'link'])
 def test_the_last_book_of_the_old_kind_is_never_a_target(tmp_path, script, spelling):
     book = tmp_path / 'ui-shots' / 'design'
     (tmp_path / 'ui-shots' / 'pages').mkdir(parents=True)
-    write_files(book, {'design.js': 'book'})
+    write_files(book, {'index.html': 'book'})
     if spelling == 'link':
         make_link(tmp_path / 'link', book)
     names = ['focus'] if script == 'make_page_pictures.py' else []
@@ -458,7 +396,7 @@ def test_the_last_book_of_the_old_kind_is_never_a_target(tmp_path, script, spell
 
     assert result.returncode == 2
     assert 'holds the last book of the old kind, which is kept' in ' '.join(result.stderr.split())
-    assert texts_in(book) == {'design.js': 'book'}
+    assert texts_in(book) == {'index.html': 'book'}
 
 
 def make_link(link: Path, target: Path) -> None:
@@ -713,31 +651,31 @@ def test_no_picture_shows_the_real_folder(camera, qtbot, tmp_path, kind):
 
 
 @pytest.fixture
-def make_design_page(monkeypatch):
+def make_design_guide(monkeypatch):
     monkeypatch.syspath_prepend(str(SCRIPTS))
-    import make_design_page
+    import make_design_guide
 
-    return make_design_page
+    return make_design_guide
 
 
 @pytest.fixture
 def made(tmp_path) -> Path:
     folder = tmp_path / 'made'
     (folder / 'pictures').mkdir(parents=True)
-    for name in ('design.js', 'pictures/a.webp', 'pictures/b.webp'):
+    for name in ('index.html', 'pictures/a.webp', 'pictures/b.webp'):
         (folder / name).write_text(name, encoding='utf-8')
     return folder
 
 
-def test_design_page_takes_only_its_own_files_away(make_design_page, made, tmp_path, capsys):
+def test_the_page_of_the_guide_takes_only_its_own_files_away(make_design_guide, made, tmp_path, capsys):
     out = tmp_path / 'out'
-    make_design_page.replace_page(made, out)
+    make_design_guide.replace_page(made, out)
     (out / 'pictures' / 'of-the-user.png').write_text('mine', encoding='utf-8')
     (made / 'pictures' / 'a.webp').unlink()
     (made / 'pictures' / 'b.webp').write_text('new', encoding='utf-8')
     capsys.readouterr()
 
-    make_design_page.replace_page(made, out)
+    make_design_guide.replace_page(made, out)
 
     assert sorted(path.name for path in (out / 'pictures').iterdir()) == ['b.webp', 'of-the-user.png']
     printed = capsys.readouterr().out
@@ -746,32 +684,34 @@ def test_design_page_takes_only_its_own_files_away(make_design_page, made, tmp_p
 
 
 def test_after_an_interruption_the_files_that_are_missing_count_as_changed(
-    make_design_page, made, tmp_path, monkeypatch, capsys
+    make_design_guide, made, tmp_path, monkeypatch, capsys
 ):
     out = tmp_path / 'out'
-    make_design_page.replace_page(made, out)
+    make_design_guide.replace_page(made, out)
     (made / 'pictures' / 'b.webp').write_text('new', encoding='utf-8')
     (made / 'pictures' / 'c.webp').write_text('c', encoding='utf-8')
     with monkeypatch.context() as patch:
         patch.setattr(shutil, 'copyfile', lambda *_: 1 / 0)
         with pytest.raises(ZeroDivisionError):
-            make_design_page.replace_page(made, out)
+            make_design_guide.replace_page(made, out)
     capsys.readouterr()
 
-    make_design_page.replace_page(made, out)
+    make_design_guide.replace_page(made, out)
 
     assert 'Changed: pictures/b.webp, pictures/c.webp\n' in capsys.readouterr().out
 
 
-def test_design_page_does_not_guess_what_a_damaged_list_of_files_contained(make_design_page, made, tmp_path):
-    (tmp_path / 'files.json').write_text('{"design.js": "a', encoding='utf-8')
+def test_the_page_of_the_guide_does_not_guess_what_a_damaged_list_of_files_contained(make_design_guide, made, tmp_path):
+    (tmp_path / 'files.json').write_text('{"index.html": "a', encoding='utf-8')
 
     with pytest.raises(SystemExit, match='can not be read'):
-        make_design_page.replace_page(made, tmp_path)
+        make_design_guide.replace_page(made, tmp_path)
 
 
 @pytest.mark.parametrize('manifest', [None, '["a"]', '{"other.js": ""}'])
-def test_design_page_is_never_written_into_a_folder_of_somebody_else(make_design_page, made, tmp_path, manifest):
+def test_the_page_of_the_guide_is_never_written_into_a_folder_of_somebody_else(
+    make_design_guide, made, tmp_path, manifest
+):
     out = tmp_path / 'home'
     (out / 'pictures').mkdir(parents=True)
     (out / 'pictures' / 'holiday.png').write_text('mine', encoding='utf-8')
@@ -780,16 +720,66 @@ def test_design_page_is_never_written_into_a_folder_of_somebody_else(make_design
     before = sorted(out.rglob('*'))
 
     with pytest.raises(SystemExit, match='did not make'):
-        make_design_page.replace_page(made, out)
+        make_design_guide.replace_page(made, out)
 
     assert sorted(out.rglob('*')) == before
 
 
-def test_design_page_and_guide_name_the_same_keys():
-    rules = json.loads((SCRIPTS / 'gui_pictures' / 'design_page' / 'rules.json').read_text(encoding='utf-8'))
-    guide = (ROOT / 'docs' / 'user' / 'gui.md').read_text(encoding='utf-8')
-    keys_of_the_guide = re.findall(r'^\| ((?:Ctrl|Alt)\+\w|F\d|Escape)', guide, re.MULTILINE)
+def test_the_page_has_the_whole_guide_and_its_pictures(qapp, make_design_guide, tmp_path):
+    from gui_pictures.states import pages_with_states
 
-    keys = [key.partition(' ')[0] for key, _use in rules['keys']]
+    usual, states = make_design_guide.USUAL_STATES, pages_with_states()
+    assert [page for page, state in usual.items() if state not in states[page]] == []
+    pictures, out = tmp_path / 'pictures', tmp_path / 'out'
+    for state in (*usual.values(), 'components'):
+        (pictures / state).mkdir(parents=True)
+        for theme in ('light', 'dark'):
+            image = QImage(40, 20, QImage.Format.Format_RGB32)
+            image.fill(0)
+            size = 'dialog' if state in ('components', usual['dialogs']) else 'wide'
+            assert image.save(str(pictures / state / f'{size}-{theme}.png'))
 
-    assert sorted(key for key in keys if key != 'Space') == sorted(keys_of_the_guide)
+    make_design_guide.write_page(make_design_guide.GUIDE.read_text(encoding='utf-8'), pictures, out)
+
+    page = (out / 'index.html').read_text(encoding='utf-8')
+    shown = re.findall(r'src="([^"]+)"', page)
+    assert sorted(shown) == sorted(path.name for path in out.glob('*.webp'))
+    assert len(shown) == 2 * (len(usual) + 1)
+    assert set(re.findall(r'href="#([^"]+)"', page)) <= set(re.findall(r'id="([^"]+)"', page))
+    assert not re.search(r'\{\{\w+\}\}', page)
+    assert f'--accent: light-dark({LIGHT.accent},' in page
+    assert '<td>Moodle scannen / Erneut scannen</td>' in page
+
+
+def test_no_html_of_the_guide_gets_into_its_page(make_design_guide):
+    page = make_design_guide._guide_as_html('Text <script>alert(1)</script> and [a link](user/gui.md).', {})
+
+    assert '<script>' not in page
+    assert 'href="https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/gui.md"' in page
+
+
+def test_the_mails_are_shown_as_in_a_light_and_a_dark_program(make_page_pictures, tmp_path):
+    result = run_page_pictures('mail-news', '--draft', '--out', str(tmp_path / 'out'))
+
+    assert result.returncode == 0, result.stderr
+    folder = tmp_path / 'out' / 'de' / 'mail-news'
+    dark, light = ((folder / f'mail-{theme}.html').read_text(encoding='utf-8') for theme in ('dark', 'light'))
+    assert '@media all{' in dark.replace(' {', '{')
+    assert '@media not all{' in light.replace(' {', '{')
+    assert 'src="ribbon.png"' in dark
+    assert (folder / 'ribbon.png').is_file()
+    assert sorted(path.name for path in (tmp_path / 'out' / 'en').iterdir()) == ['mail-news']
+
+
+def test_the_sample_of_the_components_has_the_words_of_the_program():
+    "A text that the catalog does not have in this context would stay English in the German picture."
+    contexts = ElementTree.parse(ROOT / 'moodle_dl' / 'gui' / 'i18n' / 'moodledl_de.ts').iter('context')
+    catalog = {(context.findtext('name'), text.text) for context in contexts for text in context.iter('source')}
+    tree = ast.parse((SCRIPTS / 'gui_pictures' / 'components.py').read_text(encoding='utf-8'))
+    calls = [
+        node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == '_translate'
+    ]
+    texts = {tuple(argument.value for argument in call.args if isinstance(argument, ast.Constant)) for call in calls}
+
+    assert len(texts) > 15
+    assert {text for text in texts if len(text) == 2} - catalog == set()

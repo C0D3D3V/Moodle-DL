@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Moodle-DL design guide</title>
+<meta name="claude:search" content="The design guide of the window of Moodle-DL: principles, rules for texts and accessibility, components, words in English and German, the rules of each page and the reasons for decisions. A long page to read, with a picture of each page of the program, in its teal colours, light and dark.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&display=swap">
+<style>
+:root {
+  color-scheme: light dark;
+{{colors}}
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 24px; }
+body { margin: 0; background: var(--background); color: var(--ink); font: 16px/1.6 'Noto Sans', system-ui, sans-serif; overflow-x: clip; }
+header, nav, main, footer { padding-inline: max(16px, (100vw - 1180px) / 2); }
+header { background: var(--welcome); color: var(--on-welcome); padding-block: clamp(32px, 6vw, 72px) 28px; }
+h1 { font-size: clamp(32px, 5vw, 50px); line-height: 1.05; margin: 0 0 12px; text-wrap: balance; }
+header p { margin: 0; }
+nav { display: flex; gap: 4px; overflow-x: auto; background: var(--side); }
+nav a { flex: none; padding: 12px 14px; font-weight: 600; text-decoration: none; }
+a { color: var(--accent); }
+a:focus-visible, .scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+main { padding-block: 24px 64px; }
+main > p, main > ul, main > ol { max-width: 78ch; }
+h2 { font-size: 30px; line-height: 1.15; margin: 64px 0 16px; padding-top: 24px; border-top: 1px solid var(--line); }
+h3 { font-size: 21px; line-height: 1.25; margin: 40px 0 12px; }
+li { margin-block: 6px; }
+code { font: 0.9em ui-monospace, monospace; background: var(--soft); border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; margin-block: 16px; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 15px; }
+th, td { text-align: start; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+th { background: var(--side); }
+tr:last-child td { border-bottom: 0; }
+figure { margin: 20px 0 28px; }
+img { display: block; max-width: 100%; height: auto; border-radius: 8px; }
+img.dark { display: none; }
+@media (prefers-color-scheme: dark) { img.dark { display: block; } img.light { display: none; } }
+:root[data-theme=dark] img.dark, :root[data-theme=light] img.light { display: block; }
+:root[data-theme=dark] img.light, :root[data-theme=light] img.dark { display: none; }
+footer { background: var(--side); padding-block: 24px; }
+</style>
+</head>
+<body>
+<header>
+<h1>{{title}}</h1>
+<p>A view of docs/gui-design.md, made on {{made}}. The file in the repository counts. The pictures are from the real program.</p>
+</header>
+<nav aria-label="Sections">{{sections}}</nav>
+<main>{{guide}}</main>
+<footer>The last <a href="https://claude.ai/artifact/Qf6YHbb32Huq3zySG3sKE7">design book</a> shows all states up to 2026-12-31. It is kept, but not made again.</footer>
+</body>
+</html>

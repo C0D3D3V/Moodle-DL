@@ -165,6 +165,7 @@ Check every point and note only real findings.
   is an `xfail(strict=True)` with the ticket id.
 - A GUI change was agreed with a designer before it was built, if docs/gui-design.md section 1 asks for one. Make the pictures of the
   touched pages only (`uv run python scripts/make_page_pictures.py <page> --out <scratch dir>`), look at them and compare them with the agreement in the ticket. Everything that differs without a reason is a finding.
+- The change follows docs/gui-design.md. A new rule, word or component that has no line there, or a line that the change made untrue, is a finding.
 - A GUI change has a `tests/gui` test with a `shot(...)` for every changed state, and the screenshots show
   what the ticket promises.
 

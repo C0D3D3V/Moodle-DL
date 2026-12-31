@@ -163,7 +163,7 @@ without the picture. `tests/gui/test_gui_pictures.py` compares the script, the l
 | the pictures in `uploads.json` | Moodle-DL contributors, made by `scripts/make_gui_pictures.py`; all courses, files and names in them are invented | GPL-3.0, like Moodle-DL |
 | icons in these pictures | [Lucide](https://lucide.dev), see `moodle_dl/gui/icons/LICENSE` | ISC |
 
-## 8. Pictures of the GUI and the design book
+## 8. Pictures of the GUI and the design guide
 
 After a change of the GUI, only the pictures of the pages that it touches are made and looked at:
 
@@ -182,37 +182,32 @@ long as a small page. `login`, `courses`, `settings` and `notifications` are a p
 `scripts/gui_pictures/states.json` lists the pages and states. A new state gets its name there and its picture in
 `scripts/gui_pictures/first_use.py`, like those of the guide. A state without a name in the list stops the script.
 
-### The design book
+`components` shows the parts that pages are built from. It has no window size, like a dialog. `mails` makes web pages (`mail-light.html`, `mail-dark.html`) in place of
+pictures, with real mails about invented news.
 
-A private artifact shows all pages, states and dialogs of the GUI in light, dark and high contrast, English and German, two window sizes and with a font of
-200 percent, with their rules and decisions. Only the maintainer can open the artifact. Everybody else can make the same pages with the command below.
-The book is not made for a single ticket, but once at the end of a run of tickets that changed the GUI, or before a release. For now it is only made and
-not published: an artifact holds at most 512 files, and the book has 556. That stays so until the maintainer has decided whether a design guide takes its place. The pictures, colours, icons, words and mails come from the program:
+The rules of the design, and the way a change of the GUI takes, stand in [gui-design.md](gui-design.md). `tests/gui/test_design_guide.py` checks its components, words and pages
+against the program.
+
+### The page of the design guide
+
+A private artifact, "Moodle-DL design guide", shows the maintainer the guide with one picture of each page and of the components, in light and dark. No agent has to open it: the
+guide in the repository counts. This command makes it, in less than a minute:
 
 ```sh
-uv run python scripts/make_design_page.py    # into ui-shots/new-design, which git ignores
+uv run python scripts/make_design_guide.py    # into ui-shots/design-guide, which git ignores
 ```
 
-The script writes only into a new or empty folder, or one that it made before, and takes only its own files away. `ui-shots/design` in the main checkout
-holds the last complete book, which is kept: never make a new one there.
+It has no texts of its own. The orchestrator makes it once at the end of a run that changed the GUI or the guide, and before a release, on `main` in the main checkout, and
+publishes it with the tools of the `claude-artifacts` server. It is never made for a single ticket.
 
-The texts lie in `scripts/gui_pictures/design_page/`: `pages.json` (states and rules of each page), `rules.json` (icons, texts, accessibility, keys),
-`words.json`, `decisions.json` and `open.json`. The principles come from section 2 of [gui-design.md](gui-design.md).
-Each state of `states.json` needs a text in `pages.json`, those of the focus in `rules.json`.
+- The first time: `publish_files` with a title, an icon and each file in `files.json`, `as` (its name there) and `path` (its absolute path). Then the slug goes into this section.
+- Later: `get_artifact` with the slug gives the live version, which is the `base_version`. Only the files that the script names as changed are sent, and those that are not made any
+  more go into `remove`. If nobody knows what was published last, `list_files` has the SHA-256 of each file.
+- `files.json` itself is not published. The tool only reads files below the folder of the session. An artifact holds at most 512 files, one call takes 256 files and 64 MB.
+- It stays private.
 
-After each change of the GUI:
-
-1. The implementer adapts the texts and the way through the program in the same branch, makes the pictures of the touched pages and looks at them.
-2. The reviewer makes them too and compares them with the agreed design in the ticket.
-
-When the book can be published again, the orchestrator runs the script on `main` in the main checkout and updates the artifact "Moodle-DL design book"
-(<https://claude.ai/artifact/Qf6YHbb32Huq3zySG3sKE7>, slug `bf93ddc1-01f9-496c-bf53-1b421c261f10`) with the tools of the `claude-artifacts` server:
-
-- `get_artifact` with the slug gives the live version, `list_files` its files with their SHA-256. `ui-shots/new-design/files.json` has the same for the new ones.
-- `publish_files` with the slug, `base_version` and, for each file that differs, `as` (the path as in `files.json`) and `path` (its absolute path). Files that
-  are not made any more go into `remove`. `files.json` itself is not published. One call takes 256 files and 64 MB. The tool only reads files below the
-  folder of the session.
-- It stays private. Variants that were rejected leave the texts now.
+`ui-shots/design` in the main checkout and the artifact "Moodle-DL design book" (slug `bf93ddc1-01f9-496c-bf53-1b421c261f10`) hold the last book of all states, which is kept.
+The scripts refuse this folder. Never write into it, and never publish to this slug.
 
 ## 9. Packages
 
@@ -262,7 +257,7 @@ and `packages.yml` (the packages for students).
 
 1. Check that the jobs of the commit on `main` are green, above all the macOS job, and that the last weekly run of "Packages" is green.
 2. Check that `moodle_dl/version.py` has the new version. The packages and PyPI take it from there, not from the tag.
-3. If the GUI changed since the last release, make the design book on `main` (section 8). It is not published for now.
+3. If the GUI changed since the last release, make the page of the design guide on `main` and publish it (section 8).
 4. On GitHub, open **Releases**, **Draft a new release**, create the tag (the version, for example `2.4.0`) on `main`, and write the text. Link
    [the installation guide](user/install.md) and [the form for problems](https://github.com/C0D3D3V/Moodle-DL/issues/new?template=installation.yml) in it. Then press
    **Publish release**. All three workflows start then, not before, so you can save the release as a draft and publish it later.
