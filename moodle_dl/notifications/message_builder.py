@@ -146,8 +146,11 @@ _RUN_FAILURES = {
         _LOG_IN_AND_CHECK_THE_ADDRESS,
     ),
     RunFailureKind.MOVED_FOR_NOW: (
-        N_('Moodle leads to another address at the moment'),
-        N_('Your Moodle leads to {host} at the moment. Nothing was sent there, so Moodle-DL finds no new files.'),
+        N_('Moodle is redirecting to another address at the moment'),
+        N_(
+            'Your Moodle is redirecting to {host} at the moment. Nothing was sent there, so Moodle-DL finds no new'
+            ' files.'
+        ),
         N_(
             'Moodle-DL tries again next time. If it stays like that, open Moodle-DL, choose "Log in again" and check'
             ' the address, or run {command}.'

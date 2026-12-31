@@ -41,6 +41,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Limit:** redirects inside yt-dlp's optional `curl_cffi` client are not checked, only the first URL. For some streams yt-dlp starts
   ffmpeg, which follows redirects by itself. It gets headers and cookies as arguments, which every user of the computer can see (never the token).
 - **Limit:** if a server puts the token into a redirect in another form than plain or percent encoded, for example base64, it is not recognised.
+- **Limit:** a session cookie that a Moodle with https sets anew during a download, without `Secure`, can follow a redirect to http in the same answer.
 - **Evidence:** `moodle_dl/moodle/page_guard.py`, `moodle_dl/moodle/remembered_answers.py`,
   `tests/core/test_view_logging.py`, `tests/core/test_remembered_answers.py`.
 

@@ -17,6 +17,7 @@ from PySide6.QtCore import QUrl  # noqa: E402
 
 # Not skipped: PySide6 always brings the browser, so its absence is a fault of the computer.
 from moodle_dl.gui.web_login_view import WebLoginView  # noqa: E402
+from moodle_dl.types import MoodleURL  # noqa: E402
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN  # noqa: E402
 from tests.fake_web_login import LAUNCH_PAGE, LOGIN_PAGE, make_answer  # noqa: E402
 
@@ -58,6 +59,18 @@ def saved_tokens(folder) -> tuple[str, str] | None:
         return None
     config = json.loads(path.read_text(encoding='utf-8'))
     return config['token'], config['privatetoken']
+
+
+@pytest.mark.parametrize('user_info', ['', 'user:geheim@'])
+def test_the_built_in_browser_gets_the_password_of_the_web_server(user_info):
+    opened = []
+    login = SimpleNamespace(
+        site=MoodleURL(False, f'{user_info}moodle.invalid', '/'), start_address='https://moodle.invalid/launch?a=1'
+    )
+
+    WebLoginView.open(SimpleNamespace(web_login=login, _page=SimpleNamespace(setUrl=opened.append)))
+
+    assert [address.toString() for address in opened] == [f'https://{user_info}moodle.invalid/launch?a=1']
 
 
 @pytest.mark.parametrize(

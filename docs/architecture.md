@@ -168,6 +168,8 @@ the lock. The pages Download and Courses offer the login with a button. Without 
 `login_guard.py` compares each redirect with the saved address: `www.` more or less and http to https go on, and every other host, another port
 and the way from https to http do not. That holds for every status. After 301 and 302 the clients would send a GET without the token, which
 looks like an expired login, so an allowed redirect of them keeps the content of the request.
+An address that is not plain is refused with `InvalidURL`: another scheme, a user name, control characters, spaces or a backslash before the path,
+or a host that changes when it is parsed and written again. Two clients can read such an address as two different servers, so the guard never guesses.
 Downloads have the token in their address, and a server can repeat the whole address in a redirect, so `page_guard.py` asks the same rule for
 each address that contains the token. Such a file only fails itself (`RefusedFileError`). `find_needed_login()` then asks the web service,
 and the run ends only if that leads away too.
@@ -175,7 +177,9 @@ and the run ends only if that leads away too.
 **The address of a file** may also be on another host that Moodle itself lists. `find_address_for_secrets()` is the only place that decides about
 files that a Moodle with https lists with http: on its own host they are asked for with https, on another host they fail before anything is sent.
 For a Moodle with https, `keep_cookies_encrypted()` marks its cookies as `Secure` in each run. `GuardedYoutubeDL` takes the token out of all
-headers, because yt-dlp names the page of a video to the server of the video and to ffmpeg.
+headers and out of everything that it writes down, because yt-dlp names the page of a video to the server of the video and to ffmpeg.
+A user name and a password for the web server in the saved address go only to the web service and into the built-in browser of the login, never
+into the address of a file or into an address for the normal browser.
 
 **After a login at a new address,** `is_of_another_account()` takes an equal user id there for the same account only with evidence: the
 same token, or a saved address that leads to the new one. Cookies are kept only with the same token.

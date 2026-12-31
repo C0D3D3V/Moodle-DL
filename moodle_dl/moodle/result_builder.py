@@ -211,7 +211,7 @@ class ResultBuilder:
             if address == '':
                 continue
             if address.startswith('/') and not address.startswith('//'):
-                address = urlparse.urljoin(self.moodle_url.url_base, address)
+                address = urlparse.urljoin(self.moodle_url.url_for_links, address)
 
             download_url = build_download_url(self.moodle_url, address)
             if download_url is not None:

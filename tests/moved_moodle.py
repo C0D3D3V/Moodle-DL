@@ -71,29 +71,41 @@ class Names:
 class RawRedirect:
     "A server that sends its address byte by byte, because werkzeug repairs strange ones. It answers every request."
 
-    def __init__(self) -> None:
+    def __init__(self, has_encryption: bool = False) -> None:
+        self._context = _server_context() if has_encryption else None
         self._socket = socket.create_server(('127.0.0.1', 0))
         self.port = self._socket.getsockname()[1]
         self.location = b''
+        self.name_of_header = 'Location'
         self.status = 308
         self.received: list[bytes] = []
+        # Also of a client that wants encryption where there is none, and the other way round
+        self.connections = 0
+        self._is_closed = False
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
 
     def _serve(self) -> None:
         while True:
-            try:
-                connection, _ = self._socket.accept()
-            except OSError:
-                return
+            connection, _ = self._socket.accept()
             with connection:
+                if self._is_closed:
+                    return
+                self.connections += 1
                 connection.settimeout(5)
                 try:
-                    self.received.append(self._read(connection))
-                    is_first = len(self.received) == 1
-                    connection.sendall(self._redirect() if is_first else b'HTTP/1.1 404 X\r\nContent-Length: 0\r\n\r\n')
+                    if self._context is None:
+                        self._answer(connection)
+                    else:
+                        with self._context.wrap_socket(connection, server_side=True) as encrypted:
+                            self._answer(encrypted)
                 except OSError:
                     continue
+
+    def _answer(self, connection: socket.socket) -> None:
+        self.received.append(self._read(connection))
+        is_first = len(self.received) == 1
+        connection.sendall(self._redirect() if is_first else b'HTTP/1.1 404 X\r\nContent-Length: 0\r\n\r\n')
 
     @staticmethod
     def _read(connection: socket.socket) -> bytes:
@@ -109,14 +121,21 @@ class RawRedirect:
         return data
 
     def _redirect(self) -> bytes:
-        head = f'HTTP/1.1 {self.status} X\r\nContent-Length: 0\r\nConnection: close\r\nLocation: '
+        head = f'HTTP/1.1 {self.status} X\r\nContent-Length: 0\r\nConnection: close\r\n{self.name_of_header}: '
         return head.encode() + self.location + b'\r\n\r\n'
 
     def close(self) -> None:
-        # Wakes the thread up, unlike close() alone.
-        self._socket.shutdown(socket.SHUT_RDWR)
-        self._socket.close()
+        self._is_closed = True
+        # Wakes the thread up on every system, unlike shutdown().
+        socket.create_connection(('127.0.0.1', self.port), 5).close()
         self._thread.join(5)
+        self._socket.close()
+
+
+def _server_context() -> ssl.SSLContext:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(CERTIFICATE)
+    return context
 
 
 @contextmanager
@@ -130,11 +149,9 @@ def many_names(monkeypatch: pytest.MonkeyPatch) -> Iterator[Names]:
     monkeypatch.setattr(socket, 'getaddrinfo', resolve_example)
     # The other resolver of aiohttp does not ask the function above.
     monkeypatch.setattr(aiohttp, 'AsyncResolver', aiohttp.ThreadedResolver)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(CERTIFICATE)
     with (
         HTTPServer(host='127.0.0.1', port=0) as http,
-        HTTPServer(host='127.0.0.1', port=0, ssl_context=context) as https,
+        HTTPServer(host='127.0.0.1', port=0, ssl_context=_server_context()) as https,
     ):
         names = Names(http, https)
         for server in (http, https):

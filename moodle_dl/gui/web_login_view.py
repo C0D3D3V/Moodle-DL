@@ -100,7 +100,12 @@ class WebLoginView(QWidget):
         self._view.setAccessibleName(name)
 
     def open(self) -> None:
-        self._page.setUrl(QUrl(self.web_login.start_address))
+        address = QUrl(self.web_login.start_address)
+        user_info, at_sign, _ = self.web_login.site.domain.rpartition('@')
+        if at_sign:
+            # This browser can not ask for the password of the web server.
+            address.setUserInfo(user_info)
+        self._page.setUrl(address)
 
     def close_pages(self) -> None:
         "The answer of this login is worth nothing afterwards."

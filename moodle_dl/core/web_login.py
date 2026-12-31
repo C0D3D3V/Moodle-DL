@@ -74,9 +74,9 @@ class WebLogin:
         self.type_of_login = site_check.type_of_login
         self.launch_page = site_check.launch_page
         self.may_be_unencrypted = site_check.may_be_unencrypted
-        self.login_address = site.url_base + LOGIN_PAGE
+        self.login_address = site.url_for_links + LOGIN_PAGE
         # Moodle asks there once more.
-        self.logout_address = site.url_base + LOGOUT_PAGE
+        self.logout_address = site.url_for_links + LOGOUT_PAGE
         self._passport = secrets.token_hex(_PASSPORT_BYTES)
         register_secret(self._passport)
         # Without `confirmed`, Moodle redirects to the answer, and a browser does not show where to.
@@ -88,7 +88,7 @@ class WebLogin:
         }
         if provider is not None:
             query['oauthsso'] = provider.oauth_id
-        self.start_address = f'{site.url_base}{self.launch_page}?{urlencode(query)}'
+        self.start_address = f'{site.url_for_links}{self.launch_page}?{urlencode(query)}'
         self._signatures = {
             hashlib.md5((scheme + site_check.wwwroot.partition('://')[2] + self._passport).encode()).hexdigest()
             for scheme in ('https://', 'http://')

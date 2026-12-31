@@ -477,8 +477,8 @@ def test_a_redirect_that_is_not_for_good_does_not_ask_for_a_login_at_once(open_w
 
     host = names.address(NEW).partition('://')[2]
     assert window.download_page.login_needed_message.text() == (
-        f'Your Moodle leads to {host} at the moment. Nothing was sent there. If it stays like that, log in again and'
-        ' check the address.'
+        f'Your Moodle is redirecting to {host} at the moment. Nothing was sent there. If it stays like that, log in'
+        ' again and check the address.'
     )
 
 

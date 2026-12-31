@@ -117,6 +117,10 @@ msgid "Moodle has a problem at the moment"
 msgstr "Moodle hat gerade ein Problem"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle is redirecting to another address at the moment"
+msgstr "Moodle leitet gerade auf eine andere Adresse um"
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle is under maintenance"
 msgstr "Moodle wird gerade gewartet"
 
@@ -127,10 +131,6 @@ msgstr "Moodle wird gerade gewartet."
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle is waiting for you in the browser"
 msgstr "Moodle wartet im Browser auf dich"
-
-#: moodle_dl/notifications/message_builder.py
-msgid "Moodle leads to another address at the moment"
-msgstr "Moodle führt gerade zu einer anderen Adresse"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle no longer accepts your login, so Moodle-DL finds no new files."
@@ -435,8 +435,8 @@ msgstr ""
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
-msgid "Your Moodle leads to {host} at the moment. Nothing was sent there, so Moodle-DL finds no new files."
-msgstr "Dein Moodle führt gerade zu {host}. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine neuen Dateien."
+msgid "Your Moodle is redirecting to {host} at the moment. Nothing was sent there, so Moodle-DL finds no new files."
+msgstr "Dein Moodle leitet gerade auf {host} um. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine neuen Dateien."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format

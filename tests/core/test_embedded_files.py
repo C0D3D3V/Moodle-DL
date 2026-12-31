@@ -114,6 +114,19 @@ def test_embedded_files_are_found_on_a_site_with_and_without_a_port(domain, scri
     ]
 
 
+def test_the_address_of_a_file_or_link_has_no_password_of_the_web_server():
+    text = '<img src="/pluginfile.php/17/mod_label/intro/a.png"><a href="/local/files/doc.html">x</a>'
+    builder = ResultBuilder(MoodleURL(False, 'user:geheim@moodle.invalid', '/'), 2024100700, get_mod_plurals())
+    label_with_text = {'id': 501, 'modname': 'label', 'name': 'Label', 'description': text}
+
+    files = builder.get_files_in_sections([section(11, 'Week 1', [label_with_text])], {})
+
+    assert [file.content_fileurl for file in files if file.content_type != 'description'] == [
+        'https://moodle.invalid/webservice/pluginfile.php/17/mod_label/intro/a.png',
+        'https://moodle.invalid/local/files/doc.html',
+    ]
+
+
 def test_link_before_an_embedded_file_does_not_change_its_module(config_and_opts, fake_moodle):
     add_picture(fake_moodle, LABEL_PICTURE)
     link = '<a href="https://example.com/">Example</a>'

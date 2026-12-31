@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from requests.exceptions import InvalidURL
 from yt_dlp.downloader import external
+from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.utils import DownloadError
 
@@ -17,7 +18,7 @@ from moodle_dl.core.login import check_password, check_token
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync as run_sync
-from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL
+from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.failures import (
     DownloadFailureKind,
     ExpiredLoginError,
@@ -31,11 +32,20 @@ from moodle_dl.failures import (
     classify_failed_login,
     classify_failed_run,
 )
+from moodle_dl.http_connections import HttpConnections
 from moodle_dl.moodle.cookie_file import keep_cookies_encrypted
-from moodle_dl.moodle.login_guard import TokenGuard, check_that_login_may_go_to
+from moodle_dl.moodle.cookie_handler import CookieHandler
+from moodle_dl.moodle.login_guard import (
+    RefusedFileError,
+    RefusedRedirectError,
+    TokenGuard,
+    check_that_login_may_go_to,
+    find_address_for_secrets,
+)
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.moodle.request_helper import RequestHelper
+from moodle_dl.types import MoodleURL
 from tests.conftest import load_configured
 from tests.fake_moodle import SESSION_COOKIE, TOKEN, resource_module, section
 from tests.moved_moodle import RawRedirect, Website, many_names, parse
@@ -128,38 +138,130 @@ def test_harmless_redirects_go_on(names, lead, client, case, status):
 
 
 @pytest.fixture
-def raw_redirect():
-    server = RawRedirect()
-    yield server
-    server.close()
+def start_raw_redirect():
+    servers = []
+
+    def start(has_encryption=False):
+        servers.append(RawRedirect(has_encryption))
+        return servers[-1]
+
+    yield start
+    for server in servers:
+        server.close()
+
+
+def download_with_aiohttp(session, site):
+    guard = MoodlePageGuard(site, token_guard=TokenGuard(TOKEN, [site]))
+
+    async def download():
+        async with HttpConnections(1, session.opts) as connections:
+            async with connections.open_session(None, [trace_config_of_guard(guard)]) as http:
+                async with http.request('GET', f'{site.url_for_links}webservice/pluginfile.php/1/a/b/c?token={TOKEN}'):
+                    pass
+
+    asyncio.run(download())
 
 
 def download_with_yt_dlp(session, site):
     guard = MoodlePageGuard(site, token_guard=TokenGuard(TOKEN, [site]))
-    with GuardedYoutubeDL({'quiet': True, 'cachedir': False, 'proxy': ''}, guard) as client:
-        client.urlopen(f'{site.url_base}webservice/pluginfile.php/1/a/b/c?token={TOKEN}')
+    params = {'quiet': True, 'cachedir': False, 'proxy': '', 'nocheckcertificate': True}
+    with GuardedYoutubeDL(params, guard) as client:
+        client.urlopen(f'{site.url_for_links}webservice/pluginfile.php/1/a/b/c?token={TOKEN}')
 
 
-@pytest.mark.parametrize('status', STATUSES)
-@pytest.mark.parametrize('order', ['known host first', 'other host first'])
-@pytest.mark.parametrize('client', [*CLIENTS, 'yt-dlp'])
-def test_a_backslash_leads_nowhere(names, raw_redirect, workdir, monkeypatch, client, order, status):
-    "requests reads such an address in one way before a redirect and in another way when it follows it."
+ALL_CLIENTS = CLIENTS | {'download with aiohttp': download_with_aiohttp, 'yt-dlp': download_with_yt_dlp}
+# {to} is the other scheme than the one of the Moodle.
+ODD_ADDRESSES = {
+    'control character': '\x1f{to}://{other}/x',
+    'another control character': '\x01{to}://{other}/x',
+    'vertical tab': '\x0b{to}://{other}/x',
+    'space in the host': '{to}://{known} @{other}/x',
+    'backslash after the known host': '{to}://{known}\\@{other}/x',
+    'backslash after the other host': '{to}://{other}\\@{known}/x',
+    'only backslashes': '{to}:\\\\{other}/x',
+    'user name': '{to}://{known}@{other}/x',
+    'encoded slash': '{to}://{known}%2f@{other}/x',
+    'one slash': '{to}:/{other}/x',
+    'three slashes': '{to}:///{other}/x',
+    'no slash': '{to}:{other}/x',
+    'comma': '{to}://{known},{other}/x',
+    'another scheme': 'ftp://{other}/x',
+}
+
+
+@pytest.mark.parametrize('has_encryption', [False, True], ids=['from http', 'from https'])
+@pytest.mark.parametrize('case', ODD_ADDRESSES)
+@pytest.mark.parametrize('client', ALL_CLIENTS)
+def test_an_odd_address_leads_nowhere(names, start_raw_redirect, workdir, monkeypatch, client, case, has_encryption):
+    "Two clients can read it as two different servers."
     monkeypatch.setattr(RequestHelper, 'MAX_RETRIES', 1)
-    port = raw_redirect.port
-    hosts = [f'moodle.uni.example:{port}', f'evil.example:{port}']
-    first, second = hosts if order == 'known host first' else reversed(hosts)
-    raw_redirect.status = status
-    raw_redirect.location = f'http://{first}\\@{second}/x?token={TOKEN}'.encode()
-    site = parse(f'http://moodle.uni.example:{port}')
+    server = start_raw_redirect(has_encryption)
+    known, other = (f'{host}.uni.example:{server.port}' for host in ('moodle', 'evil'))
+    scheme, to = ('https', 'http') if has_encryption else ('http', 'https')
+    location = ODD_ADDRESSES[case].format(to=to, known=known, other=other)
+    server.location = f'{location}?token={TOKEN}'.encode()
+    server.status = 302 if client == 'yt-dlp' else 308
+    site = parse(f'{scheme}://{known}')
     config, opts = load_configured(workdir, names.add_moodle(site.url_base.rstrip('/')))
-    call = download_with_yt_dlp if client == 'yt-dlp' else CLIENTS[client]
+    opts.skip_cert_verify = True
 
-    with pytest.raises((ConnectionError, RequestError)) as error:
-        call(Session(opts, config), site)
+    with pytest.raises((ConnectionError, RequestError, InvalidURL, RefusedRedirectError, RefusedFileError)) as error:
+        ALL_CLIENTS[client](Session(opts, config), site)
 
-    assert len(raw_redirect.received) == 1
+    assert server.connections == 1
     assert TOKEN not in str(error.value)
+
+
+@pytest.mark.parametrize('client', ['first call of a run', 'login with a password', 'yt-dlp'])
+def test_two_addresses_at_once_lead_nowhere(names, start_raw_redirect, workdir, monkeypatch, client):
+    "These clients read them as one, aiohttp takes the first."
+    monkeypatch.setattr(RequestHelper, 'MAX_RETRIES', 1)
+    server = start_raw_redirect()
+    known, other = (f'{host}.uni.example:{server.port}' for host in ('moodle', 'evil'))
+    server.location = f'http://{known}\r\nLocation: x@{other}/x?token={TOKEN}'.encode()
+    server.status = 302
+    config, opts = load_configured(workdir, names.add_moodle(f'http://{known}'))
+    # The page guard would refuse the first address if it were a page of the Moodle.
+    site = MoodleURL(True, known, '/moodle/')
+
+    with pytest.raises((ConnectionError, RequestError)):
+        ALL_CLIENTS[client](Session(opts, config), site)
+
+    assert server.connections == 1
+
+
+def test_the_old_name_of_the_header_leads_nowhere_else(names, start_raw_redirect):
+    server = start_raw_redirect()
+    server.name_of_header, server.status = 'URI', 302
+    server.location = f'http://evil.uni.example:{server.port}/x?token={TOKEN}'.encode()
+    site = parse(f'http://moodle.uni.example:{server.port}')
+    guard = MoodlePageGuard(site, token_guard=TokenGuard(TOKEN, [site]))
+
+    with GuardedYoutubeDL({'quiet': True, 'cachedir': False, 'proxy': ''}, guard) as client:
+        # Only this client of yt-dlp follows it.
+        director = client._request_director
+        director.handlers = {key: handler for key, handler in director.handlers.items() if key == 'Urllib'}
+        with pytest.raises(RequestError):
+            client.urlopen(f'{site.url_base}webservice/pluginfile.php/1/a/b/c?token={TOKEN}')
+
+    assert server.connections == 1
+
+
+@pytest.mark.parametrize('location', ['/x', '?x=1', '//{known}/x', 'http://{known}/x', 'http://{known}/a b\\c'])
+@pytest.mark.parametrize('client', CLIENTS)
+def test_a_moodle_with_a_password_for_the_web_server_can_lead_to_itself(
+    names, start_raw_redirect, workdir, monkeypatch, client, location
+):
+    monkeypatch.setattr(RequestHelper, 'MAX_RETRIES', 1)
+    server = start_raw_redirect()
+    known = f'moodle.uni.example:{server.port}'
+    server.location = location.format(known=known).encode()
+    config, opts = load_configured(workdir, names.add_moodle(f'http://{known}'))
+
+    with pytest.raises(ConnectionError, match='404'):
+        CLIENTS[client](Session(opts, config), parse(f'http://user:geheim@{known}'))
+
+    assert len(server.received) == 2
 
 
 @pytest.mark.parametrize(
@@ -177,8 +279,23 @@ def test_a_backslash_leads_nowhere(names, raw_redirect, workdir, monkeypatch, cl
         ('https://m.example', 'https://m.example:8443/x', MovedMoodleError),
         ('https://m.example', 'https://www.www.m.example/x', MovedMoodleError),
         ('https://m.example', 'https://m.example.evil.example/x', MovedMoodleError),
-        ('https://m.example', 'https://m.example@evil.example/x', MovedMoodleError),
-        ('https://m.example', 'https://m.example:443@evil.example/x', MovedMoodleError),
+        ('https://m.example', 'https://m.example@evil.example/x', InvalidURL),
+        ('https://m.example', 'https://m.example:443@evil.example/x', InvalidURL),
+        ('https://m.example', 'https://user@m.example/x', InvalidURL),
+        ('https://m.example', '\x1fhttps://m.example/x', InvalidURL),
+        ('https://m.example', 'https://m.example\t/x', InvalidURL),
+        ('https://m.example', 'https://m.example\n', InvalidURL),
+        ('https://m.example', 'https://m%2eexample/x', InvalidURL),
+        ('https://m.example', 'https://m\u3002example/x', InvalidURL),
+        ('https://m.example', 'https://m\u00adm.example/x', InvalidURL),
+        ('https://m.example', 'https:///m.example/x', InvalidURL),
+        ('https://m.example', 'ftp://m.example/x', InvalidURL),
+        ('https://m.example', '//m.example/x', InvalidURL),
+        ('https://m.example', 'https://m.example', None),
+        ('https://m.example', 'HTTPS://M.example?a b', None),
+        ('https://[::1]', 'https://[::1]/x', None),
+        ('https://[::1]', 'https://[0:0:0:0:0:0:0:1]/x', InvalidURL),
+        ('https://m\u00f6.example', 'https://xn--m-1ga.example/x', None),
         ('https://m.example', 'https://evil.example#@m.example/x', MovedMoodleError),
         ('https://m.example', 'https://evil.example\\@m.example/x', InvalidURL),
         ('https://m.example', 'https://m.example\\@evil.example/x', InvalidURL),
@@ -202,10 +319,10 @@ def test_the_known_address_decides(known, target, error):
 
 def test_the_name_of_the_new_server_can_not_look_like_another_one():
     with pytest.raises(MovedMoodleError) as error:
-        check_that_login_may_go_to('https://user:geheim@m\u0455.example/secret?key=1', parse('https://m.example'))
+        check_that_login_may_go_to('https://m\u0455.example/secret?key=1', parse('https://m.example'))
 
     assert error.value.host == 'xn--m-dvb.example'
-    assert all(text not in str(error.value) for text in ('secret', 'geheim', 'key'))
+    assert all(text not in str(error.value) for text in ('secret', 'key'))
 
 
 @pytest.mark.parametrize('token', [TOKEN, f'%{ord(TOKEN[0]):x}{TOKEN[1:]}'], ids=['plain', 'encoded'])
@@ -390,6 +507,12 @@ def test_a_link_without_a_secret_may_have_no_encryption(names, workdir):
     assert [path.read_bytes() for path in workdir.rglob('*.pdf')] == [CONTENT]
 
 
+@pytest.mark.parametrize('address', ['http://m.example\\@evil.example/x', 'https://m.example@evil.example/x', '/x'])
+def test_a_file_that_is_listed_at_an_odd_address_is_not_asked_for(address):
+    with pytest.raises(InvalidURL):
+        find_address_for_secrets(address, parse('https://m.example'))
+
+
 # --- Videos ---
 
 VIDEO = b'\0\0\0\x18ftypmp42' + b'0' * 2000
@@ -452,6 +575,54 @@ def test_a_video_of_another_server_does_not_learn_the_token(names, workdir, ffmp
     assert 'Referer: ' + names.address(HTTP) in str(ffmpeg_arguments or requests)
 
 
+def test_a_video_of_another_server_does_not_learn_the_password_of_the_web_server(names, workdir):
+    site, video_server = names.add_moodle(names.address(HTTPS)), names.address('https://video.example:{https_port}')
+    names.site_of[video_server] = Website(**{'v.mp4': (VIDEO, 'video/mp4')})
+    content = f'<html><head><title>Lesson</title></head><body>{PAGES["video tag"].format(video_server)}</body></html>'
+    address = site.add_file('11/mod_moodecvideo/content/1/index.html', content.encode(), 'text/html')
+    listed = address.replace(names.address(HTTPS), names.address(HTTP))
+    module = resource_module(501, 'V', listed, 'index.html', len(content), 1) | {'modname': 'moodecvideo'}
+    site.add_course(101, 'A', [section(11, 'W', [module])])
+    session = open_session(workdir, site)
+    session.config.set_property('moodle_domain', 'user:geheim@' + names.address(HTTPS).partition('://')[2])
+
+    run_sync(session, RunControl(), [])
+
+    requests = str(names.received_at(video_server))
+    assert 'Referer: ' + names.address(HTTPS) in requests
+    assert 'geheim' not in requests
+
+
+def test_the_token_is_in_no_file_beside_a_video(names, workdir):
+    site, video_server = names.add_moodle(names.address(HTTP)), names.address('http://video.example:{http_port}')
+    names.site_of[video_server] = Website(**{'v.mp4': (VIDEO, 'video/mp4'), 'w.mp4': (VIDEO, 'video/mp4')})
+    videos = ''.join(f'<video src="{video_server}/{name}.mp4"></video>' for name in 'vw')
+    content = f'<html><head><title>Lesson</title></head><body>{videos}</body></html>'
+    address = site.add_file('11/mod_moodecvideo/content/1/index.html', content.encode(), 'text/html')
+    module = resource_module(501, 'V', address, 'index.html', len(content), 1) | {'modname': 'moodecvideo'}
+    site.add_course(101, 'A', [section(11, 'W', [module])])
+
+    run_sync(open_session(workdir, site, yt_dlp_options={'writeinfojson': True}), RunControl(), [])
+
+    written = [path.read_text(encoding='utf-8') for path in workdir.rglob('*.info.json')]
+    assert written
+    assert TOKEN not in str(written)
+
+
+def test_a_page_can_not_send_the_token_with_a_form(names):
+    site = parse(names.address(HTTP))
+    guard = MoodlePageGuard(site, token_guard=TokenGuard(TOKEN, [site]))
+    form = Request(
+        names.address('http://video.example:{http_port}'), data=f'page={site.url_base}?token={TOKEN}'.encode()
+    )
+
+    with GuardedYoutubeDL({'quiet': True, 'cachedir': False, 'proxy': ''}, guard) as client:
+        with pytest.raises(RequestError, match='form'):
+            client.urlopen(form)
+
+    assert names.received == []
+
+
 @pytest.mark.parametrize('is_native', [True, False])
 def test_ffmpeg_gets_no_address_with_the_token(names, workdir, ffmpeg_arguments, is_native):
     guard = MoodlePageGuard(parse('https://m.example'), token_guard=TokenGuard(TOKEN, [parse('https://m.example')]))
@@ -503,6 +674,35 @@ def test_cookies_are_not_tested_without_encryption(names, workdir):
     run_sync(Session(opts, config), RunControl(), [])
 
     assert names.received_at(new) == []
+
+
+@pytest.mark.parametrize('scheme', ['http', 'HTTP', '\x1fhttp'])
+def test_the_test_of_the_cookies_keeps_the_encryption(names, start_raw_redirect, workdir, scheme):
+    server = start_raw_redirect(has_encryption=True)
+    known = f'moodle.uni.example:{server.port}'
+    server.location = f'{scheme}://{known}/user/preferences.php'.encode()
+    server.status = 302
+    config, opts = load_configured(workdir, names.add_moodle(f'https://{known}'))
+    opts.skip_cert_verify = True
+    row = f'moodle.uni.example\tFALSE\t/\tFALSE\t0\tMoodleSession\t{SESSION_COOKIE}\n'
+    (workdir / 'Cookies.txt').write_text('# Netscape HTTP Cookie File\n' + row, encoding='utf-8')
+    client = RequestHelper(config, opts, parse(f'https://{known}'), TOKEN)
+
+    assert not CookieHandler(client, 2024100700, config, opts).check_and_fetch_cookies(None, 7)
+
+    assert server.connections == 1
+
+
+@pytest.mark.parametrize('address', [123, ['a'], '\x1fhttps://evil.example/x', 'ftp://moodle.uni.example/x'])
+def test_a_strange_address_of_the_autologin_costs_only_the_cookies(names, session_with_a_file, workdir, address):
+    names.target_of = {}
+    site = names.site_of[names.address(HTTP)]
+    site.ws['tool_mobile_get_autologin_key'] = {'key': 'k', 'autologinurl': address}
+    session_with_a_file.config.set_property('download_also_with_cookie', True)
+
+    assert run_sync(session_with_a_file, RunControl(), []) == []
+
+    assert [path.read_bytes() for path in workdir.rglob('*.pdf')] == [CONTENT]
 
 
 def test_a_check_of_the_login_reports_a_move_too(names, lead):

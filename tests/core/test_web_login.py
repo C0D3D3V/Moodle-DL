@@ -102,6 +102,14 @@ def test_with_blocked_settings_the_login_page_can_still_be_tried():
     assert login.shows_an_error_first
 
 
+def test_the_address_for_the_browser_has_no_password_of_the_web_server():
+    "Every user of the computer can see what a browser is started with."
+    site = MoodleURL(False, 'user:geheim@moodle.invalid', '/')
+    login = start_web_login(SiteCheck(site, 'https://moodle.invalid', 'Moodle'))
+
+    assert 'geheim' not in login.start_address + login.login_address + login.logout_address
+
+
 PROVIDER = IdentityProvider('Nordhaven Account', 4)
 
 

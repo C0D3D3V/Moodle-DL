@@ -1,5 +1,6 @@
 import functools
 from collections.abc import MutableMapping
+from typing import Any
 from urllib.parse import urljoin
 
 import aiohttp
@@ -49,6 +50,8 @@ class GuardedYoutubeDL(YoutubeDL):
         else:
             self._check(getattr(req, 'url', None) or req.full_url)
             self._remove_token_from(req.headers)
+            if self._guard.is_token_in(str(getattr(req, 'data', None) or '')):
+                raise RequestError('A page wanted to send the token with a form')
         return super().urlopen(req)
 
     def process_info(self, info_dict):
@@ -69,6 +72,17 @@ class GuardedYoutubeDL(YoutubeDL):
                 raise DownloadError('This kind of video can not be loaded from Moodle without showing the token')
         return super().dl(name, info, subtitle, test)
 
+    def sanitize_info(self, info_dict, remove_private_keys=False):
+        "For everything that yt-dlp writes down about a video, for example with the option `writeinfojson`."
+        return self._without_token_anywhere(super().sanitize_info(info_dict, remove_private_keys))
+
+    def _without_token_anywhere(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: self._without_token_anywhere(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [self._without_token_anywhere(item) for item in value]
+        return self._without_token(value) if isinstance(value, str) and self._guard.is_token_in(value) else value
+
     def _remove_token_from(self, headers: MutableMapping[str, str]) -> None:
         for name, value in list(headers.items()):
             if self._guard.is_token_in(str(value)):
@@ -87,8 +101,12 @@ class GuardedYoutubeDL(YoutubeDL):
         # redirect. yt-dlp offers no other hook for redirects.
         def extract_cookies_and_check_redirect(response, request):
             extract_cookies(response, request)
-            location = response.info().get('Location')
-            if location:
+            headers = response.info()
+            locations = headers.get_all('Location') or headers.get_all('URI') or []
+            if len(locations) > 1:
+                # One client takes the first, another one joins them.
+                raise RequestError('The server leads to several addresses at once')
+            for location in locations:
                 self._check(urljoin(request.get_full_url(), location))
 
         jar.extract_cookies = extract_cookies_and_check_redirect

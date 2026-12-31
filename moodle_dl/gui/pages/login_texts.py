@@ -77,7 +77,9 @@ def is_only_for_now(reason: LoginNeededError) -> bool:
 def explain_other_address(reason: LoginNeededError) -> str:
     "Why the login did not go where the Moodle leads to. Without what to do next"
     if is_only_for_now(reason):
-        text = QCoreApplication.translate('Login', 'Your Moodle leads to {} at the moment. Nothing was sent there.')
+        text = QCoreApplication.translate(
+            'Login', 'Your Moodle is redirecting to {} at the moment. Nothing was sent there.'
+        )
         return text.format(reason.host)
     if isinstance(reason, MovedMoodleError):
         text = QCoreApplication.translate('Login', 'Your Moodle is now probably at {}. Nothing was sent there.')

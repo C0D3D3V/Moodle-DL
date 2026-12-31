@@ -1290,8 +1290,8 @@
         <translation>Moodle hat gerade ein Problem. Versuche es später noch einmal.</translation>
     </message>
     <message>
-        <source>Your Moodle leads to {} at the moment. Nothing was sent there.</source>
-        <translation>Dein Moodle führt gerade zu {}. Dorthin wurde nichts gesendet.</translation>
+        <source>Your Moodle is redirecting to {} at the moment. Nothing was sent there.</source>
+        <translation>Dein Moodle leitet gerade auf {} um. Dorthin wurde nichts gesendet.</translation>
     </message>
     <message>
         <source>Your account is not confirmed yet. Open the mail that Moodle sent you and click the link in it.</source>

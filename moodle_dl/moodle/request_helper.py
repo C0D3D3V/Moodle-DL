@@ -19,7 +19,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_address, describe_answer, describe_error
 from moodle_dl.http_connections import HttpConnections
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
-from moodle_dl.moodle.login_guard import UnencryptedMoodleError, check_that_login_may_go_to
+from moodle_dl.moodle.login_guard import UnencryptedMoodleError, check_that_login_may_go_to, leads_to_http
 from moodle_dl.moodle.page_guard import MoodlePageGuard
 from moodle_dl.types import MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar, SslHelper
@@ -78,7 +78,8 @@ def _read_target(response: requests.Response) -> str:
 
 def _join(address: str, target: str) -> str:
     try:
-        return urllib.parse.urljoin(address, target)
+        # The saved address can have a password for the web server.
+        return urllib.parse.urljoin(urldefragauth(address), target)
     except ValueError:
         # Its text would repeat the address.
         raise InvalidURL() from None
@@ -511,8 +512,8 @@ class RequestHelper:
         "Runs before a redirect is followed."
         if self.may_be_unencrypted or not response.is_redirect:
             return
-        target = _join(response.url, response.headers['Location'])
-        if response.url.startswith('https://') and target.startswith('http://'):
+        target = _join(response.url, _read_target(response))
+        if response.url.startswith('https://') and leads_to_http(target):
             raise UnencryptedMoodleError(target)
 
     @staticmethod

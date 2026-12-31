@@ -6,13 +6,14 @@ from urllib.parse import unquote, urlsplit
 
 import requests
 from requests.exceptions import InvalidURL
-from requests.utils import requote_uri
+from yarl import URL
 
-from moodle_dl.moodle.hosts import ascii_host, host_and_port, is_other_server, is_same_host
+from moodle_dl.moodle.hosts import host_and_port, is_other_server, is_same_host, without_password
 from moodle_dl.types import MoodleURL
 
-_BEFORE_THE_PATH = re.compile(r'[^/?#]*(//[^/?#]*)?')
-_ENCODED_LETTERS_OUTSIDE_OF_ASCII = re.compile(r'(%[89A-Fa-f][0-9A-Fa-f])+')
+_PLAIN_SERVER = re.compile(
+    r'https?://(?P<host>[a-z0-9._\-\x80-\U0010ffff]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?(?=[/?#]|\Z)', re.IGNORECASE
+)
 # An address can be a parameter of an address, and then it is encoded once more.
 _MOST_ENCODINGS = 5
 
@@ -37,7 +38,7 @@ class MovedMoodleError(RefusedRedirectError):
         """
         if is_temporary:
             super().__init__(
-                f'Your Moodle leads to {host} at the moment. Nothing was sent there.',
+                f'Your Moodle is redirecting to {host} at the moment. Nothing was sent there.',
                 'If it stays like that, check the address and log in again with `moodle-dl --new-token`.',
             )
         else:
@@ -92,8 +93,6 @@ def check_that_login_may_go_to(address: str, known_site: MoodleURL, is_temporary
     @raise InvalidURL: Nobody knows which server that is.
     """
     target = _find_server(address)
-    if target is None:
-        return
     if _gives_up_encryption(known_site, target):
         raise UnencryptedMoodleError(address)
     if is_other_server(known_site, target):
@@ -106,15 +105,16 @@ def find_address_for_secrets(listed_address: str, known_site: MoodleURL) -> str:
     @param listed_address: Of a file that is asked for with the token or the cookies
     @return: Where it is asked for
     @raise UnencryptedFileError: It is at another server without encryption, although the known one has it.
+    @raise InvalidURL: Nobody knows which server that is.
     """
-    parts = urlsplit(listed_address)
-    if parts.scheme != 'http' or known_site.use_http:
+    listed_site = _find_server(listed_address)
+    if known_site.use_http or not listed_site.use_http:
         return listed_address
-    listed_site = MoodleURL(True, parts.netloc, '/')
     if not is_same_host(known_site, listed_site):
         raise UnencryptedFileError(host_and_port(listed_site), is_led=False)
-    # The web service answers there in the same run.
-    return parts._replace(scheme='https', netloc=known_site.domain).geturl()
+    # The web service answers there in the same run. A page can show its address to the server of a video.
+    netloc = without_password(known_site.domain)
+    return urlsplit(listed_address)._replace(scheme='https', netloc=netloc).geturl()
 
 
 class TokenGuard:
@@ -143,8 +143,6 @@ class TokenGuard:
         if not self.is_token_in(url):
             return
         target = _find_server(url)
-        if target is None:
-            return
         gives_up_encryption = False
         for site in self._known_sites:
             if _gives_up_encryption(site, target):
@@ -156,28 +154,29 @@ class TokenGuard:
         raise FileElsewhereError(host_and_port(target))
 
 
-def _find_server(address: str) -> MoodleURL | None:
+def leads_to_http(address: str) -> bool:
+    "@raise InvalidURL: Nobody knows which server that is."
+    return _find_server(address).use_http
+
+
+def _find_server(address: str) -> MoodleURL:
     """
-    @return: None if no client sends a request there
+    Two clients can read the same strange address as two different servers. So nothing is guessed or repaired here:
+    everything that is not plain is refused, and no real server needs it.
     @raise InvalidURL: Nobody knows which server that is.
     """
-    # Libraries end the host at different places there.
-    if '\\' in _BEFORE_THE_PATH.match(address)[0]:
-        raise InvalidURL()
+    match = _PLAIN_SERVER.match(address)
     try:
-        # requests encodes the address of a redirect before it sends it. That can move the end of the host.
-        encoded = requote_uri(address)
-        end_of_host = _BEFORE_THE_PATH.match(encoded).end()
-        # A name with such letters is meant, not one with percent signs.
-        host = _ENCODED_LETTERS_OUTSIDE_OF_ASCII.sub(lambda match: unquote(match[0]), encoded[:end_of_host])
-        parts = urlsplit(requests.Request('GET', host + encoded[end_of_host:]).prepare().url)
-        target = MoodleURL(parts.scheme == 'http', parts.netloc, '/')
-        if parts.scheme not in ('http', 'https'):
-            return None
-        if not ascii_host(target):
+        if match is None:
             raise InvalidURL()
-        # Reads the port, which can be no number.
-        host_and_port(target)
+        written = URL(requests.Request('GET', match[0]).prepare().url)
+        host = match['host'].strip('[]').lower()
+        if host not in (written.raw_host, written.host):
+            raise InvalidURL()
+        target = MoodleURL(written.scheme == 'http', written.raw_authority, '/')
+        # Reads the port, which can be too large.
+        if not host_and_port(target):
+            raise InvalidURL()
     except (requests.RequestException, ValueError):
         # Its text would repeat the address.
         raise InvalidURL() from None

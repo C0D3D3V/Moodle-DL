@@ -383,8 +383,8 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
         ),
         (
             MovedMoodleError('learn.example', is_temporary=True),
-            'Moodle leads to another address at the moment',
-            'Moodle führt gerade zu einer anderen Adresse',
+            'Moodle is redirecting to another address at the moment',
+            'Moodle leitet gerade auf eine andere Adresse um',
             False,
         ),
         (

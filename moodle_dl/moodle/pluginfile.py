@@ -90,7 +90,7 @@ def build_download_url(moodle_url: MoodleURL, address: str) -> str | None:
     # A client resolves dots, so the token could reach another application on the same host.
     if script is None or file is None or not {'.', '..'}.isdisjoint(file.path.split('/')):
         return None
-    base = f'{moodle_url.url_base}webservice/pluginfile.php'
+    base = f'{moodle_url.url_for_links}webservice/pluginfile.php'
     if script['arguments'] is None:
         return f'{base}?{urlencode({"file": f"/{file.path}"})}'
     return f'{base}/{quote(file.path)}'
