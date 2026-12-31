@@ -542,8 +542,10 @@ from pathlib import Path
 sys.path.insert(0, {scripts!r})
 import make_page_pictures
 
-# Background jobs ignore it, and children inherit that.
+# Background jobs ignore the first one and nohup the second one, and children inherit that.
 signal.signal(signal.SIGINT, signal.default_int_handler)
+if hasattr(signal, 'SIGHUP'):
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
 make_page_pictures.clean_up_when_stopped()
 os.cpu_count = lambda: 2
 make_page_pictures.__file__ = {way!r}
