@@ -13,9 +13,8 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QPropertyAnimation  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
-from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QWidget  # noqa: E402
+from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QMainWindow, QPlainTextEdit, QToolButton, QWidget  # noqa: E402
 
 from moodle_dl.gui.theme import LIGHT  # noqa: E402
 
@@ -329,20 +328,21 @@ def test_camera_refuses_a_state_that_is_not_in_the_list(camera, qtbot):
 
 
 def test_camera_waits_until_the_button_that_clears_a_field_can_be_seen(camera, qtbot):
-    page = QLineEdit()
-    page.setClearButtonEnabled(True)
+    page = QWidget()
+    field = QLineEdit(page)
+    field.setClearButtonEnabled(True)
     qtbot.addWidget(page)
     page.show()
+    (button,) = field.findChildren(QToolButton)
+    assert button.property('opacity') == 0
 
-    page.setText('text')
-    animations = page.findChildren(QPropertyAnimation)
-    ended = []
-    for animation in animations:
-        animation.finished.connect(lambda: ended.append(True))
+    field.setText('text')
+    camera.take(page, 'settings')
+    opacity_with_text = button.property('opacity')
+    field.clear()
     camera.take(page, 'settings')
 
-    assert animations
-    assert len(ended) == len(animations)
+    assert (opacity_with_text, button.property('opacity')) == (1, 0)
 
 
 @pytest.mark.parametrize('kind', ['list', 'label'])

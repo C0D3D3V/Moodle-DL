@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Callable, Container, Iterator
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPropertyAnimation, QRectF, Qt, QTimer
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QTextEdit,
+    QToolButton,
     QTreeView,
     QTreeWidget,
     QTreeWidgetItemIterator,
@@ -156,8 +157,7 @@ class Camera:
         elif focused := widget.focusWidget():
             focused.clearFocus()
         self._settle()
-        # The button that clears a field fades in and out.
-        self.wait_until(lambda: not _has_running_animation(widget), 'the end of an animation')
+        self.wait_until(lambda: not _fades_a_clear_button(widget), 'the button that clears a field')
         picture = widget.grab()
         painter = QPainter(picture)
         painter.setPen(QColor(self._theme.colors.control))
@@ -280,10 +280,16 @@ def _with_few_colors(image: QImage) -> QImage:
     return image.convertToFormat(QImage.Format.Format_Indexed8, palette, nearest_color)
 
 
-def _has_running_animation(top: QWidget) -> bool:
-    "Not the ones of the style, because the bar of an unknown progress never stops."
-    is_running = QPropertyAnimation.State.Running
-    return any(animation.state() == is_running for animation in top.findChildren(QPropertyAnimation))
+def _fades_a_clear_button(top: QWidget) -> bool:
+    "Qt fades the button in with the first letter of a field and out with the last one."
+    for field in (*top.findChildren(QLineEdit), *([top] if isinstance(top, QLineEdit) else [])):
+        for button in field.findChildren(QToolButton):
+            action = button.defaultAction()
+            # The name that Qt gives it. PySide6 6.5 does not show the animation itself.
+            if action is not None and action.objectName() == '_q_qlineeditclearaction':
+                if button.property('opacity') != (1 if field.text() else 0):
+                    return True
+    return False
 
 
 def _shown_texts(top: QWidget) -> Iterator[str]:
