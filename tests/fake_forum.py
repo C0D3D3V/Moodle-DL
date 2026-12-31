@@ -74,6 +74,7 @@ class Forum:
                     {
                         'id': post['id'],
                         'parent': post.get('parentid', 0),
+                        'userid': post.get('author', {}).get('id'),
                         'userfullname': None,
                         'message': post['message'],
                         # The time of writing, also for a scheduled discussion
@@ -110,6 +111,7 @@ class Forum:
                     'timestart': self.start_times.get(number, 0),
                     'pinned': number in self.pinned,
                     'starred': number in self.starred,
+                    'numreplies': len(self.replies.get(number, [])),
                 }
                 for number in numbers
             ]

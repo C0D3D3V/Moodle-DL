@@ -645,7 +645,8 @@ def test_edited_post_arrives_although_a_preview_saw_it_first(fake_moodle, config
     assert sync_ids(configured) == [3]
 
 
-def test_sync_goes_on_although_the_note_can_not_be_used(fake_moodle, configured, monkeypatch, caplog):
+@pytest.mark.parametrize(('method', 'action'), [('load', 'loaded'), ('save', 'stored')])
+def test_sync_goes_on_although_the_note_can_not_be_used(fake_moodle, configured, monkeypatch, caplog, method, action):
     forum = Forum(fake_moodle, 2)
     sync(*configured)
     forum.add_reply(1, 50, CREATED + 100)
@@ -653,12 +654,10 @@ def test_sync_goes_on_although_the_note_can_not_be_used(fake_moodle, configured,
     def refuse(*_args):
         raise sqlite3.OperationalError('database is locked')
 
-    monkeypatch.setattr(AnswerStore, 'load', refuse)
-    monkeypatch.setattr(AnswerStore, 'save', refuse)
+    monkeypatch.setattr(AnswerStore, method, refuse)
 
     assert sync_ids(configured) == [50]
-    assert 'What is known about activity 601 can not be loaded: database is locked' in caplog.text
-    assert 'What is known about activity 601 can not be stored: database is locked' in caplog.text
+    assert f'What is known about activity 601 can not be {action}: database is locked' in caplog.text
 
 
 def test_moodle_is_not_asked_for_changes_of_an_activity_with_only_a_note(fake_moodle, configured):

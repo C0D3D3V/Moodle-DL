@@ -652,6 +652,11 @@ class PathTools:
         return PathParts(destination, filename, file_extension)
 
     @classmethod
+    def get_unused_path_of_old_version(cls, file_path: str) -> str:
+        destination, filename, file_extension = cls.get_path_parts(file_path)
+        return cls.get_unused_file_path(cls.make_path(destination, f'{filename}_old.{file_extension}'))
+
+    @classmethod
     def get_unused_file_path(cls, file_path: str) -> str:
         return cls._first_unused_path(
             cls.get_path_as_saved(file_path), lambda number: cls.get_numbered_path(file_path, number)
