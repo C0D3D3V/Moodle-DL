@@ -199,45 +199,96 @@ def test_a_window_that_hangs_says_where(window_that_hangs, tmp_path):
     assert 'in use_part_for_videos' in description
 
 
-def test_a_trial_without_an_answer_describes_both_starts(window_that_hangs, monkeypatch, capsys):
+@pytest.fixture
+def started_programs(monkeypatch) -> list[subprocess.Popen]:
+    "Those of open_window(), whose looks at the native stacks are quick"
+    import double_clicks
+    import trial
+
+    programs = []
+
+    def start(*args):
+        programs.append(trial.start(*args))
+        return programs[-1]
+
+    monkeypatch.setattr(trial, 'LIMIT_SECONDS', LIMIT_SECONDS)
+    monkeypatch.setattr(double_clicks, 'start', start)
+    monkeypatch.setattr(double_clicks, 'SYSTEM', 'macos')
+    monkeypatch.setattr(double_clicks, '_native_stacks', lambda _process: 'waits for the system')
+    yield programs
+    for program in programs:
+        program.kill()
+        program.wait()
+
+
+def test_a_trial_without_an_answer_describes_both_starts(window_that_hangs, started_programs, monkeypatch, capsys):
     import double_clicks
     import trial
 
     monkeypatch.setattr(trial, 'LIMIT_SECONDS', 0)
-    monkeypatch.setattr(double_clicks, 'SYSTEM', 'macos')
-    monkeypatch.setattr(double_clicks, '_native_stacks', lambda _process: 'waits for the system')
+    monkeypatch.setattr(double_clicks, '_SECONDS_UNTIL_THE_FIRST_LOOK', -1)
 
     with pytest.raises(SystemExit, match='It took too long'):
         with double_clicks.open_window(*window_that_hangs):
             pytest.fail('No window has answered')
 
+    assert [program.returncode is None for program in started_programs] == [False, False]
     description = capsys.readouterr().out
+    assert 'Statuses before the look at all stacks: [None, None]' in description
     assert 'The first start (process' in description
     assert 'The second start (process' in description
+    assert description.count('--- All its stacks after 0 s:\nwaits for the system') == 2
     assert description.count('--- All its stacks at the end:\nwaits for the system') == 2
 
 
-@pytest.mark.parametrize(
-    ('gets_to_python', 'reason'),
-    [(True, 'none, it got to Python, but the first ones come 2 s later'), (False, 'none, it did not get to Python')],
-)
-def test_a_program_that_ends_early_says_whether_it_got_to_python(window_that_hangs, tmp_path, gets_to_python, reason):
+def test_a_trial_gives_the_program_that_stays_and_stops_it(started_programs, tmp_path):
     import double_clicks
 
-    (tmp_path / 'modules' / 'moodle_dl' / 'part_for_videos.py').write_text('raise SystemExit(3)', encoding='utf-8')
-    window, environment = window_that_hangs
-    command = window if gets_to_python else [sys.executable, '-c', 'raise SystemExit(3)']
-    double_click = double_clicks._start('first start', command, environment, tmp_path)
-    double_click.program.wait(LIMIT_SECONDS)
+    code = """
+import os, sys, threading
+try:
+    os.close(os.open(sys.argv[1], os.O_CREAT | os.O_EXCL))
+except FileExistsError:
+    sys.exit(0)
+threading.Event().wait()
+"""
+    command = [sys.executable, '-c', code, str(tmp_path / 'window')]
 
-    description = double_click.describe()
+    with double_clicks.open_window(command, dict(os.environ)) as window:
+        assert window.poll() is None
+        assert [program.returncode for program in started_programs if program is not window] == [0]
 
+    assert window.returncode is not None
+
+
+def test_a_trial_whose_programs_fail_describes_both(started_programs, capsys):
+    import double_clicks
+
+    command = [sys.executable, '-c', 'raise SystemExit(3)']
+
+    with pytest.raises(SystemExit, match='Not true'):
+        with double_clicks.open_window(command, dict(os.environ)):
+            pytest.fail('No window has answered')
+
+    description = capsys.readouterr().out
+    assert 'The first start (process' in description
+    assert 'The second start (process' in description
     assert 'has ended with status 3' in description
-    assert f'--- Its stacks of Python:\n{reason}' in description
+
+
+def test_a_program_without_stacks_says_whether_it_got_to_python(tmp_path):
+    from double_clicks import _DoubleClick
+
+    double_click = _DoubleClick('first start', None, tmp_path / 'output', tmp_path / 'stacks')
+
+    assert double_click._describe_stacks_of_python() == 'none, it did not get to Python'
+    double_click.stacks.touch()
+    assert double_click._describe_stacks_of_python().startswith('none, it got to Python')
 
 
 def test_a_program_that_the_window_starts_leaves_its_stacks_alone(window_that_hangs, tmp_path):
     import double_clicks
+    import trial
 
     code = '''
 import subprocess, sys
@@ -246,7 +297,10 @@ raise SystemExit(3)
 '''
     (tmp_path / 'modules' / 'moodle_dl' / 'part_for_videos.py').write_text(code, encoding='utf-8')
     double_click = double_clicks._start('first start', *window_that_hangs, tmp_path)
-    double_click.program.wait(LIMIT_SECONDS)
+    try:
+        double_click.program.wait(LIMIT_SECONDS)
+    finally:
+        trial.stop(double_click.program)
 
     assert double_clicks._read(double_click.output).strip() == 'False'
 
@@ -283,6 +337,27 @@ def test_a_program_is_stopped_without_its_group(monkeypatch, has_groups):
     finally:
         program.kill()
         program.wait()
+
+
+@pytest.mark.skipif(not hasattr(os, 'killpg'), reason='Windows has no groups of processes')
+def test_what_a_program_has_started_is_stopped_too():
+    import select
+
+    import trial
+
+    # Ends by itself if the test fails.
+    child = 'import threading; print("started", flush=True); threading.Event().wait(60)'
+    code = f'import subprocess, sys; subprocess.run([sys.executable, "-c", {child!r}])'
+    program = trial.start([sys.executable, '-c', code], dict(os.environ), subprocess.PIPE)
+    with program.stdout:
+        try:
+            assert program.stdout.readline() == b'started\n'
+        finally:
+            trial.stop(program)
+
+        # The pipe ends with the last program that has it.
+        assert select.select([program.stdout], [], [], LIMIT_SECONDS)[0]
+        assert program.stdout.read() == b''
 
 
 def test_a_program_that_can_not_be_stopped_holds_up_nobody(monkeypatch, capsys):

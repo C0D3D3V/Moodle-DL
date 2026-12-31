@@ -87,6 +87,8 @@ class Programs:
 
 
 def main(package: Path) -> None:
+    # The output of a program can have letters that the encoding of a job on Windows lacks.
+    sys.stdout.reconfigure(errors='backslashreplace')
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     openers = {'.AppImage': open_appimage, '.exe': install_with_setup, '.dmg': install_from_dmg}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

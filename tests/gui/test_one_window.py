@@ -162,6 +162,22 @@ def test_window_listens_only_after_its_first_painting(qtbot, new_place, workdir,
     assert answers[0] is one_window._Answer.NOBODY_LISTENS
 
 
+def test_time_before_a_window_listens_begins_with_its_first_event(new_place, workdir, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        one_window, 'call_later', lambda _owner, function, milliseconds=0: calls.append((function, milliseconds))
+    )
+    place = new_place()
+    place.answer_calls(lambda: None)
+    place.take(workdir)
+    [(handle_first_event, milliseconds)] = calls
+    assert milliseconds == 0
+
+    handle_first_event()
+
+    assert calls[-1][1] == one_window.MILLISECONDS_BEFORE_IT_LISTENS
+
+
 def test_window_that_never_starts_is_named(new_place, workdir, monkeypatch):
     new_place().take(workdir)
     monkeypatch.setattr(one_window, 'SECONDS_TO_START', 0.2)

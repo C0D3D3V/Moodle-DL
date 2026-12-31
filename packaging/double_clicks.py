@@ -65,6 +65,9 @@ def open_window(command: list[str], environment: dict[str, str]) -> Iterator[sub
                 statuses = [double_click.program.poll() for double_click in double_clicks]
                 check(sorted(statuses, key=str) == [0, None], f'one window answers a second start: {statuses}')
             except SystemExit:
+                # The look takes so long that a program can end meanwhile.
+                statuses = [double_click.program.poll() for double_click in double_clicks]
+                print(f'Statuses before the look at all stacks: {statuses}', flush=True)
                 _look_at_native_stacks(double_clicks, 'at the end')
                 print(*(double_click.describe() for double_click in double_clicks), sep='\n', flush=True)
                 raise
