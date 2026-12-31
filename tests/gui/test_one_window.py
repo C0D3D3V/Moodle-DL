@@ -109,11 +109,13 @@ def test_window_with_a_new_folder_leaves_the_old_one(new_place, tmp_path):
 
 
 def test_window_that_hangs_is_named(new_place, workdir, monkeypatch):
+    monkeypatch.setattr(one_window, 'MILLISECONDS_BEFORE_IT_LISTENS', 0)
     # Nobody handles the events of the first one.
     hanging = new_place()
     hanging.answer_calls(lambda: None)
     hanging.take(workdir)
     let_qt_finish()
+    assert hanging._server is not None
     monkeypatch.setattr(one_window, 'SECONDS_TO_ANSWER', 0.2)
 
     assert new_place().take(workdir) is Window.DOES_NOT_ANSWER
@@ -136,6 +138,46 @@ def test_window_that_still_starts_is_waited_for(qtbot, new_place, workdir, tmp_p
     assert calls == ['called']
 
 
+def test_window_listens_only_after_its_first_painting(qtbot, new_place, workdir, monkeypatch):
+    "The first painting can take longer than a caller waits for an answer."
+    an_hour = 3_600_000
+    monkeypatch.setattr(one_window, 'SECONDS_TO_ANSWER', 0.2)
+    monkeypatch.setattr(one_window, 'MILLISECONDS_BEFORE_IT_LISTENS', an_hour)
+    answers = []
+
+    class PaintedWindow(QWidget):
+        def paintEvent(self, _event) -> None:
+            answers.append(one_window._ask_for_the_window(one_window._name_of(workdir)))
+
+    window = PaintedWindow()
+    qtbot.addWidget(window)
+    place = new_place()
+    place.take(workdir)
+    place.answer_calls(lambda: None)
+    # A slow window handles events long before it is painted.
+    let_qt_finish()
+    window.show()
+
+    qtbot.waitUntil(lambda: bool(answers), timeout=WAIT_MS)
+    assert answers[0] is one_window._Answer.NOBODY_LISTENS
+
+
+def test_time_before_a_window_listens_begins_with_its_first_event(new_place, workdir, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        one_window, 'call_later', lambda _owner, function, milliseconds=0: calls.append((function, milliseconds))
+    )
+    place = new_place()
+    place.answer_calls(lambda: None)
+    place.take(workdir)
+    [(handle_first_event, milliseconds)] = calls
+    assert milliseconds == 0
+
+    handle_first_event()
+
+    assert calls[-1][1] == one_window.MILLISECONDS_BEFORE_IT_LISTENS
+
+
 def test_window_that_never_starts_is_named(new_place, workdir, monkeypatch):
     new_place().take(workdir)
     monkeypatch.setattr(one_window, 'SECONDS_TO_START', 0.2)
@@ -145,6 +187,7 @@ def test_window_that_never_starts_is_named(new_place, workdir, monkeypatch):
 
 def test_window_that_can_not_listen_holds_up_nobody(new_place, workdir, monkeypatch):
     monkeypatch.setattr(one_window, 'SECONDS_TO_START', 0)
+    monkeypatch.setattr(one_window, 'MILLISECONDS_BEFORE_IT_LISTENS', 0)
     monkeypatch.setattr(one_window.QLocalServer, 'listen', lambda *_: False)
     first = new_place()
     first.answer_calls(lambda: None)

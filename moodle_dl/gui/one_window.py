@@ -24,6 +24,8 @@ SECONDS_TO_ANSWER = 5
 # While it starts, a window does not answer yet. A computer can be busy then.
 SECONDS_TO_START = 60
 _SECONDS_BETWEEN_TRIES = 0.05
+# From its first event on. Usually the first painting comes in this time. It can take longer than SECONDS_TO_ANSWER.
+MILLISECONDS_BEFORE_IT_LISTENS = 500
 
 
 class Window(Enum):
@@ -100,7 +102,8 @@ class WindowOfAFolder(QObject):
         "Only when the window handles its events, so that a caller can tell a slow start from a window that hangs."
         name = self._name
         if name is not None and self._come_to_front is not None:
-            call_later(self, lambda: self._listen(name))
+            # The time begins only with the first event, because building the window can take longer.
+            call_later(self, lambda: call_later(self, lambda: self._listen(name), MILLISECONDS_BEFORE_IT_LISTENS))
 
     def _listen(self, name: str) -> None:
         if name != self._name or self._server is not None:
