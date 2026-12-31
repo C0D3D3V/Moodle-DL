@@ -35,9 +35,18 @@ def configured(workdir, site):
 
 @pytest.fixture
 def archive_with_open_attempt(workdir, site, configured, monkeypatch):
-    "Older versions also saved the page of an open attempt."
+    "Older versions also saved the page of an open attempt, but not its files."
     add_quiz(site, attempt(2, 'finished'), attempt(3, 'inprogress'))
+    review = site.ws[REVIEW]
+
+    def review_without_files_of_open_attempt(form):
+        questions = review(form)['questions']
+        if form['attemptid'] == '3':
+            questions = [{**question, 'responsefileareas': []} for question in questions]
+        return {'questions': questions}
+
     with monkeypatch.context() as patch:
+        patch.setitem(site.ws, REVIEW, review_without_files_of_open_attempt)
         patch.setattr(quiz, '_STATES_WITH_REVIEW', ('finished', 'inprogress'))
         sync(*configured)
     assert 'Quiz (attempt 3 inprogress).html' in saved_files(workdir)
@@ -114,8 +123,13 @@ def test_the_finished_attempt_takes_the_place_of_the_open_one(workdir, site, con
 
     sync(*configured)
 
-    assert site.downloads == []
-    assert set(saved_files(workdir)) == {*files, 'Quiz (attempt 3 finished).html'}
+    assert set(saved_files(workdir)) == {
+        *files,
+        'Quiz (attempt 3 finished).html',
+        'attempt 3/question 1/solution.pdf',
+        'attempt 3/question 2/solution.pdf',
+    }
+    assert len(site.downloads) == 2
     assert deleted_names(workdir) == {'Quiz (attempt 3 inprogress)'}
 
 
@@ -180,14 +194,28 @@ def test_a_file_without_name_or_address_costs_no_other_file(workdir, site, confi
     assert {'Quiz (attempt 2 finished).html', 'attempt 2/question 1/solution.pdf'} <= set(saved_files(workdir))
 
 
-@pytest.mark.parametrize('attempts', [None, ['5'], [None]], ids=str)
-def test_a_damaged_list_of_attempts_deletes_nothing(workdir, site, configured, attempts):
+@pytest.mark.parametrize(
+    'answer',
+    [
+        {'attempts': None},
+        {'attempts': ['5']},
+        {'attempts': [None]},
+        moodle_error('accessexception', 'Access control exception'),
+        moodle_error('nopermissions', 'You may not see this'),
+    ],
+    ids=str,
+)
+def test_a_list_of_attempts_that_can_not_be_read_costs_only_its_quiz(workdir, site, configured, answer):
     sync(*configured)
     files = saved_files(workdir)
-    site.ws[OLD_LIST] = {'attempts': attempts}
+    quizzes = site.ws['mod_quiz_get_quizzes_by_courses']['quizzes']
+    quizzes.append({**quizzes[0], 'id': 9, 'coursemodule': 603, 'name': 'Other quiz'})
+    site.course_contents[101][0]['modules'].append({'id': 603, 'name': 'Other quiz', 'modname': 'quiz'})
+    site.ws[OLD_LIST] = lambda form: {'attempts': [attempt(3, 'finished')]} if form['quizid'] == '9' else answer
 
     sync(*configured)
 
+    assert (workdir / 'Algebra' / 'Week 1' / 'Other quiz' / 'Other quiz (attempt 3 finished).html').is_file()
     assert saved_files(workdir) == files
     assert deleted_names(workdir) == set()
 

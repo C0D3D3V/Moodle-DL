@@ -3,7 +3,7 @@ import re
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.moodle.answer_fields import MalformedAnswerError, get_objects, get_text, select_files
+from moodle_dl.moodle.answer_fields import get_objects, get_text, select_files
 from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
 from moodle_dl.moodle.pluginfile import build_download_url
@@ -92,10 +92,9 @@ class QuizMod(MoodleMod):
         if not self.client.offers(function):
             function = 'mod_quiz_get_user_attempts'
         quiz_name = quiz.get('name', '')
-        answer = await self.client.async_post(function, data)
         try:
-            attempts = get_objects(answer, 'attempts')
-        except MalformedAnswerError as err:
+            attempts = get_objects(await self.client.async_post(function, data), 'attempts')
+        except RequestRejectedError as err:
             logging.warning('The attempts of the quiz %r can not be read: %s', quiz_name, err)
             self.add_unread_part(quiz, _is_from_attempt)
             return
@@ -110,28 +109,23 @@ class QuizMod(MoodleMod):
         )
 
     async def load_files_of_attempt(self, quiz: dict, attempt: dict) -> list[dict]:
-        result = []
-
         attempt_id = attempt.get('id', 0)
         attempt_state = attempt.get('state', 'unknown')
         quiz_name = attempt.get('_quiz_name', '')
 
-        attempt_filename = self.naming.to_valid_name(
-            f'{quiz_name} (attempt {attempt_id} {attempt_state})', is_file=False
-        )
-
         if attempt_state not in _STATES_WITH_REVIEW:
             logging.debug('Attempt %s of the quiz %r is not read now: %s', attempt_id, quiz_name, attempt_state)
             self.add_unread_part(quiz, partial(_can_be_from_attempt, attempt_id))
-            return result
+            return []
 
         try:
             answer = await self.client.async_post('mod_quiz_get_attempt_review', {'attemptid': attempt_id})
             questions = [_select_question(question) for question in get_objects(answer, 'questions')]
         except RequestRejectedError as err:
             self.add_refused_part(quiz, err, partial(_can_be_from_attempt, attempt_id))
-            return result
+            return []
 
+        result = []
         # build quiz HTML
         quiz_html = moodle_html_header
         for question in questions:
@@ -149,7 +143,9 @@ class QuizMod(MoodleMod):
         quiz_html += moodle_html_footer
         result.append(
             {
-                'filename': attempt_filename,
+                'filename': self.naming.to_valid_name(
+                    f'{quiz_name} (attempt {attempt_id} {attempt_state})', is_file=False
+                ),
                 'filepath': '/',
                 'timemodified': attempt.get('timemodified', 0),
                 'html': quiz_html,
