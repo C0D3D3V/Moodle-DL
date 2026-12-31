@@ -11,7 +11,7 @@ from typing import Any
 
 from moodle_dl.censoring import register_secret, register_webhook
 from moodle_dl.config_migrations import move_flat_notification_keys
-from moodle_dl.file_naming import FileNaming
+from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.language import (
     DEFAULT_LANGUAGE,
     SYSTEM_LANGUAGE,
@@ -22,6 +22,9 @@ from moodle_dl.private_file import create_private_file, replace_private_file
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
+
+_LIST_OF_MODE = {'whitelist': 'download_course_ids', 'blacklist': 'dont_download_course_ids'}
+_ALLOWED_MODES = 'must be "whitelist" or "blacklist"'
 
 
 def view_logging_option(mod: str) -> str:
@@ -36,6 +39,40 @@ def exclude_sections(excluded_ids: list[int], offered_ids: list[int], chosen_ids
     """
     not_offered = [section_id for section_id in excluded_ids if section_id not in offered_ids]
     return not_offered + [section_id for section_id in offered_ids if section_id not in chosen_ids]
+
+
+def default_options_of_course(fullname: str) -> dict:
+    return {
+        'original_name': fullname,
+        'overwrite_name_with': None,
+        'create_directory_structure': True,
+        'excluded_sections': [],
+    }
+
+
+def own_name_from(typed_name: str, fullname: str) -> str | None:
+    """
+    @param fullname: Course.fullname from a list of courses. Some characters of the name in Moodle are replaced there.
+    @return: The new overwrite_name_with, None for the name in Moodle, also if nothing was typed
+    @raise ValueError: No folder can have this name, for example "..."
+    """
+    name = typed_name.strip()
+    name_of_folder = NAMING_IN_LISTS.to_valid_name(name, is_file=False)
+    if not name or fullname in (name, name_of_folder):
+        return None
+    if not name_of_folder:
+        raise ValueError('This name can not be used for a folder.')
+    return name
+
+
+def _is_course_id(value: Any) -> bool:
+    return type(value) is int or (isinstance(value, str) and value.strip().isdecimal())
+
+
+def _key_of_course_list(course_filter_mode: str) -> str:
+    if course_filter_mode not in _LIST_OF_MODE:
+        raise ValueError(f'course_filter_mode {_ALLOWED_MODES}')
+    return _LIST_OF_MODE[course_filter_mode]
 
 
 def problem_of_yt_dlp_options(options: Any) -> str | None:
@@ -273,15 +310,86 @@ class ConfigHelper:
 
     def get_course_filter_mode(self) -> str:
         # return the course filter mode ("whitelist" or "blacklist")
-        return self.get_property_or("course_filter_mode", "blacklist")
+        mode = self.get_property_or('course_filter_mode')
+        if mode is None:
+            return 'blacklist'
+        if not isinstance(mode, str) or mode not in _LIST_OF_MODE:
+            self._report_once(f'course_filter_mode in config.json {_ALLOWED_MODES}. "blacklist" is used.')
+            return 'blacklist'
+        return mode
 
-    def get_download_course_ids(self) -> str:
+    def get_download_course_ids(self) -> list[int]:
         # return a stored list of course ids hat should be downloaded
-        return self.get_property_or('download_course_ids', [])
+        return self._get_course_ids('download_course_ids')
 
-    def get_download_public_course_ids(self) -> str:
+    def get_download_public_course_ids(self) -> list[int]:
         # return a stored list of public course ids hat should be downloaded
-        return self.get_property_or('download_public_course_ids', [])
+        return self._get_course_ids('download_public_course_ids')
+
+    def save_chosen_courses(self, offered_ids: list[int], chosen_ids: list[int], course_filter_mode: str) -> None:
+        """
+        Saves which of the offered courses are downloaded. A course that was not offered, because Moodle does not
+        list it at the moment, stays chosen or left out if the mode stays the same.
+        @param course_filter_mode: 'whitelist' or 'blacklist'
+        @raise ValueError: An unknown mode, or a chosen course that was not offered
+        """
+        kept_key = _key_of_course_list(course_filter_mode)
+        if not set(chosen_ids) <= set(offered_ids):
+            raise ValueError('chosen_ids must only contain ids of offered_ids')
+
+        is_whitelist = course_filter_mode == 'whitelist'
+        removed_key = _LIST_OF_MODE['blacklist' if is_whitelist else 'whitelist']
+        with self.in_one_write():
+            not_offered = self.get_course_ids_not_offered(offered_ids, course_filter_mode)
+            listed = [course_id for course_id in offered_ids if (course_id in chosen_ids) is is_whitelist]
+            self.set_property('course_filter_mode', course_filter_mode)
+            self.set_property(kept_key, not_offered + listed)
+            self.remove_property(removed_key)
+
+    def get_course_ids_not_offered(self, offered_ids: list[int], course_filter_mode: str) -> list[int]:
+        "The ids that save_chosen_courses() keeps in the list of this mode, none if the saved mode is another one."
+        key = _key_of_course_list(course_filter_mode)
+        if course_filter_mode != self.get_course_filter_mode():
+            return []
+        return [course_id for course_id in self._get_course_ids(key) if course_id not in offered_ids]
+
+    def is_choice_of_courses_readable(self) -> bool:
+        "Whether the mode and its list say which courses the user has chosen"
+        return self._is_saved_mode_known() and self._read_course_ids(self._key_of_saved_choice()) is not None
+
+    def check_choice_of_courses(self) -> None:
+        "@raise ValueError: Nobody knows which courses the user wants, because the mode or its list is unreadable"
+        if self.is_choice_of_courses_readable():
+            return
+        if self._is_saved_mode_known():
+            problem = (
+                f'{self._key_of_saved_choice()} in config.json must be a list of course ids, for example [101, 102].'
+            )
+        else:
+            problem = f'course_filter_mode in config.json {_ALLOWED_MODES}.'
+        raise ValueError(
+            f'{problem} Nothing was downloaded. Correct the setting, or choose your courses again, in the window or'
+            ' with `moodle-dl --config`.'
+        )
+
+    def _is_saved_mode_known(self) -> bool:
+        return self.get_property_or('course_filter_mode') in (None, *_LIST_OF_MODE)
+
+    def _key_of_saved_choice(self) -> str:
+        return _LIST_OF_MODE[self.get_course_filter_mode()]
+
+    def _get_course_ids(self, key: str) -> list[int]:
+        course_ids = self._read_course_ids(key)
+        if course_ids is None:
+            self._report_once(f'{key} in config.json must be a list of course ids. It is ignored.')
+        return course_ids or []
+
+    def _read_course_ids(self, key: str) -> list[int] | None:
+        "@return: None if one entry or the whole value can not be read"
+        values = self.get_property_or(key) or []
+        if not isinstance(values, list) or not all(_is_course_id(value) for value in values):
+            return None
+        return [int(value) for value in values]
 
     def get_token(self) -> str:
         # return a stored token
@@ -340,8 +448,11 @@ class ConfigHelper:
 
     def get_name_of_course(self, course_id: int, fullname: str) -> str:
         # return the name the user gave the course, or else its name on Moodle
+        return self.get_own_name_of_course(course_id) or fullname
+
+    def get_own_name_of_course(self, course_id: int) -> str | None:
         own_name = self.get_options_of_course(course_id).get('overwrite_name_with')
-        return own_name if isinstance(own_name, str) and own_name.strip() else fullname
+        return own_name if isinstance(own_name, str) and own_name.strip() else None
 
     def get_excluded_sections(self, course_id: int) -> list[int]:
         # return the ids of the sections of a course that should not be downloaded
@@ -362,9 +473,9 @@ class ConfigHelper:
         parts = {'forums': self.get_download_forums(), 'calendars': self.get_download_calendars()}
         return {name for name, is_on in parts.items() if not is_on}
 
-    def get_dont_download_course_ids(self) -> list:
+    def get_dont_download_course_ids(self) -> list[int]:
         # return a stored list of ids that should not be downloaded
-        return self.get_property_or('dont_download_course_ids', [])
+        return self._get_course_ids('dont_download_course_ids')
 
     def get_download_linked_files(self) -> bool:
         # return if linked files should be downloaded

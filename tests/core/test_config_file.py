@@ -20,6 +20,7 @@ CHANGES = {
     'pause': lambda config: config.pause_notifications('telegram'),
     'delete': lambda config: config.delete_notification_config('telegram'),
     'save a channel': lambda config: config.update_notification_config('telegram', {'chat_id': '43'}),
+    'chosen courses': lambda config: config.save_chosen_courses([1, 2], [1], 'whitelist'),
     'options of a course': lambda config: config.update_options_of_course(1, {'a': 2}),
 }
 
