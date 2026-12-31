@@ -130,7 +130,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G11. Large downloads and incremental sync
 - **Missing:** size preflight for external media and a confirmation or limit for huge playlists and
   channels (#209, #237); incremental checks with `core_course_get_updates_since` instead of a full
-  rescan. The first calls of a run (account, list of courses) and the cookie login still open a connection each (T-081).
+  rescan. The first calls of a run (account, list of courses) and the cookie login still open a connection each.
 - **Evidence (measured 2026-10-23, `scripts/bench_sync.py`, 50 courses, 2000 files, 200 external
   links):** first sync 21.3 s at 0 ms latency, 44.5 s at 50 ms. The second sync makes 161 web
   service calls (a full rescan). Each external HTML link costs a HEAD and two GETs and a new `YoutubeDL`
