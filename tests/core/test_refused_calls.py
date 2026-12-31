@@ -11,6 +11,7 @@ import pytest
 from moodle_dl.moodle.mods import common
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
+from tests.fake_quiz import answered_question
 
 PICTURE = '<p>{0}<img src="{1}"></p>'
 REVIEW = 'mod_quiz_get_attempt_review'
@@ -31,7 +32,7 @@ GENERAL_REFUSALS = {
 # What the student sees of the activities without the refused call
 FILES_OF_CALLS = {
     REVIEW: {'Quiz (attempt 5 finished)', 'answer.pdf'},
-    SUMMARY: {'Quiz (attempt 6 inprogress)'},
+    SUMMARY: {'Quiz (attempt 6 inprogress)', 'draft.pdf'},
     SUBMISSIONS: {'My text', 'mine.pdf'},
     ASSESSMENTS: {'Their text', 'theirs.pdf', 'review.pdf', 'praise.png', 'Feedback for the author'},
     SUBMISSION: {'Their text', 'theirs.pdf'},
@@ -60,14 +61,17 @@ def site(fake_moodle):
     )
     quiz = {'id': 1, 'course': 101, 'coursemodule': 701, 'name': 'Quiz', 'intro': 'Read this'}
     workshop = {'id': 1, 'course': 101, 'coursemodule': 702, 'name': 'Workshop', 'intro': 'Hello'}
-    attempts = [{'id': 5, 'state': 'finished', 'timemodified': 1}, {'id': 6, 'state': 'inprogress', 'timemodified': 1}]
-    question = {'html': '<p>Question</p>', 'responsefileareas': [file('answer.pdf')]}
+    attempts = [
+        {'id': 5, 'state': 'finished', 'timemodified': 1},
+        {'id': 6, 'state': 'inprogress', 'timemodified': 1, 'timecheckstate': None},
+    ]
+    question = answered_question(fake_moodle, 5, 'answer.pdf')
     praise = PICTURE.format('Good', file('praise.png')['fileurl'])
     fake_moodle.ws |= {
         'mod_quiz_get_quizzes_by_courses': {'quizzes': [quiz]},
         'mod_quiz_get_user_attempts': {'attempts': attempts},
         REVIEW: {'questions': [question]},
-        SUMMARY: {'questions': [{'html': '<p>Open question</p>'}]},
+        SUMMARY: {'questions': [answered_question(fake_moodle, 6, 'draft.pdf')]},
         'mod_workshop_get_workshops_by_courses': {'workshops': [{**workshop, 'conclusion': 'Well done'}]},
         SUBMISSIONS: {
             'submissions': [{'id': 9, 'title': 'My text', 'content': 'Mine', 'contentfiles': [file('mine.pdf')]}]
@@ -172,7 +176,7 @@ def test_a_hidden_attempt_is_noticed_although_another_one_is_refused(workdir, si
 
     sync(*configured)
 
-    assert names_in_archive(configured, deleted=True) == {hidden}
+    assert names_in_archive(configured, deleted=True) == {hidden, 'answer.pdf'}
 
 
 def test_a_page_whose_shortened_name_lacks_the_attempt_stays(site, configured):

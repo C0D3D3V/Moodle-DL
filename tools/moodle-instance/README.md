@@ -75,7 +75,8 @@ with `up --port N`.
 ## The seeded state
 
 - **Every Activity: A Showcase** has every standard activity and resource. The student submitted and got
-  a grade, finished a quiz, a lesson and a workshop, answered a choice and a feedback, and wrote in forum,
+  a grade, finished a quiz, a lesson and a workshop, handed in files with the answers of a second quiz (one attempt
+  is finished, one is open), answered a choice and a feedback, and wrote in forum,
   glossary and database. Section 6 has the access cases: locked by date, hidden, stealth, completed by
   viewing. Its last label links to Moodle pages that log a view or a download when they are opened.
 - **Lineare Algebra I / Übungen: "WS 26/27"** has names that are hard on a file system, and two sections

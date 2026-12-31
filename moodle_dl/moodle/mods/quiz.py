@@ -2,8 +2,9 @@ import re
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.moodle.mods.common import MoodleMod
+from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.moodle_constants import moodle_html_footer, moodle_html_header
+from moodle_dl.moodle.pluginfile import build_download_url
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course, File
 
@@ -119,14 +120,18 @@ class QuizMod(MoodleMod):
         # build quiz HTML
         quiz_html = moodle_html_header
         for question in questions:
-            question_html = question.get('html', '').split('<script>')[0]
-            if question_html is None:
-                question_html = ''
-            quiz_html += question_html + '\n'
+            quiz_html += (question.get('html') or '').split('<script>')[0] + '\n'
 
-            question_files = question.get('responsefileareas', [])
-            self.set_props_of_files(question_files, type='quiz_file')
-            result.extend(question_files)
+            answer_files = _get_files_of_answer(question)
+            for file in answer_files:
+                # Moodle gives the address for a browser, which refuses the token.
+                address = file.get('fileurl', '')
+                file['fileurl'] = build_download_url(self.client.moodle_url, address) or address
+            self.set_props_of_files(answer_files, type='quiz_file')
+            self.set_base_file_path_of_files(
+                answer_files, f'{_get_folder(attempt_id)}question {_get_shown_number(question)}/'
+            )
+            result.extend(answer_files)
 
         quiz_html += moodle_html_footer
         result.append(
@@ -143,14 +148,29 @@ class QuizMod(MoodleMod):
         return result
 
 
+def _get_files_of_answer(question: dict) -> list[dict]:
+    return [file for area in question.get('responsefileareas') or [] for file in area.get('files') or []]
+
+
+def _get_shown_number(question: dict) -> str:
+    "The number above the question. It can differ from the slot, and a teacher can choose it."
+    number = question.get('questionnumber') or question.get('number') or question.get('slot', 0)
+    return str(number).strip().replace('/', '_')
+
+
+def _get_folder(attempt_id: int) -> str:
+    # Without the state, so that the files stay in their place when the attempt is finished.
+    return f'/attempt {attempt_id}/'
+
+
 def _is_from_attempt(file: File) -> bool:
     return file.content_type in ('html', 'quiz_file')
 
 
 def _can_be_from_attempt(attempt_id: int, file: File) -> bool:
-    "The file of an answer and a page with a shortened name do not tell their attempt."
+    "A page with a shortened name does not tell its attempt."
     if file.content_type != 'html':
-        return _is_from_attempt(file)
+        return _is_from_attempt(file) and path_starts_with(_get_folder(attempt_id), file)
     # A restricted name has underscores and no brackets. The state at the end can have changed.
     name = re.search(r'attempt[ _](\d+)[ _]\w+\)?$', file.content_filename)
     return name is None or name[1] == str(attempt_id)
