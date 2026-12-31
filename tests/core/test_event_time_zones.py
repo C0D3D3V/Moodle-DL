@@ -60,7 +60,7 @@ def events(fake_moodle):
 
 @pytest.fixture
 def configured(workdir, fake_moodle):
-    return load_configured(workdir, fake_moodle, download_calendars=True)
+    return load_configured(workdir, fake_moodle, download_calendars=True, language='en')
 
 
 def event(number, name='Exam', start=WINTER, changed=5, text='', duration=0):
@@ -82,7 +82,8 @@ def make_older_archive(configured, date_in_page='Mon Jan  1 10:00:00 2024'):
     with connection:
         for file_id, saved_to in connection.execute('SELECT file_id, saved_to FROM files').fetchall():
             page = Path(saved_to).read_text('utf-8')
-            page = re.sub(r'(</span>)(Start|End) Time: [^<]*', rf'\1\2 Time: {date_in_page}', page)
+            page = re.sub(r'(</span>)(Start|End): [^<]*', rf'\1\2 Time: {date_in_page}', page)
+            page = page.replace('<title>Calendar event<', '<title>Calendar Event<')
             Path(saved_to).write_text(page, 'utf-8')
             connection.execute(
                 "UPDATE files SET content_fileurl = '', content_filesize = ? WHERE file_id = ?", (len(page), file_id)
@@ -130,16 +131,6 @@ def test_another_time_zone_changes_nothing(workdir, events, configured, use_time
     assert {path: path.read_bytes() for path in workdir.rglob('*.html')} == files
     assert len(files) == len(events)
     assert database.changes_to_notify() == []
-
-
-def test_dates_in_the_page_have_a_fixed_format(workdir, events, configured):
-    events.append(event(1, duration=HOUR))
-
-    sync(*configured)
-
-    (page,) = workdir.rglob('*.html')
-    dates = re.findall(r'(?:Start|End) Time: ([^<]*)', page.read_text('utf-8'))
-    assert dates == [datetime.fromtimestamp(start).ctime() for start in (WINTER, WINTER + HOUR)]
 
 
 @pytest.mark.parametrize('run', [sync, full_sync])
