@@ -547,7 +547,7 @@ def test_a_report_ends_after_the_channel_that_hangs_when_the_window_closes(open_
 
     monkeypatch.setattr('moodle_dl.notifications.get_all_notify_services', lambda _config: [Service(), Service()])
     page = open_page(MainWindow.PAGE_DOWNLOAD).download_page
-    page._on_run_failed(ConnectionError('x'))
+    page._on_scan_run_failed(ConnectionError('x'))
     qtbot.waitUntil(is_asked.is_set, timeout=WAIT_MS)
 
     page.stop_work()

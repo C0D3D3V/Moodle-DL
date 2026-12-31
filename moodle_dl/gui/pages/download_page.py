@@ -632,7 +632,7 @@ class DownloadPage(QWidget):
                 'fetch_finished': self._on_fetch_finished,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
                 'login_expired': self._on_login_expired,
-                'run_failed': self._on_run_failed,
+                'run_failed': self._on_scan_run_failed,
                 'error_occurred': lambda text: self._on_scan_failed(RuntimeError(text)),
             },
         )
@@ -721,11 +721,12 @@ class DownloadPage(QWidget):
         self._show_scan_error(error, self._is_full_scan)
         self._is_full_scan = False
 
-    def _on_run_failed(self, error: BaseException) -> None:
-        if self._phase == Phase.SCANNING:
-            self._on_scan_failed(error)
-        else:
-            self._on_download_error(describe_failed_run(error))
+    def _on_scan_run_failed(self, error: BaseException) -> None:
+        self._on_scan_failed(error)
+        self._report(error)
+
+    def _on_download_run_failed(self, error: BaseException) -> None:
+        self._on_download_error(describe_failed_run(error))
         self._report(error)
 
     def _report(self, error: BaseException) -> None:
@@ -889,7 +890,7 @@ class DownloadPage(QWidget):
                 'notify_finished': self._on_notify_done,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_DOWNLOAD, error),
                 'plan_outdated': self._on_plan_outdated,
-                'run_failed': self._on_run_failed,
+                'run_failed': self._on_download_run_failed,
                 'error_occurred': self._on_download_error,
             },
         )
