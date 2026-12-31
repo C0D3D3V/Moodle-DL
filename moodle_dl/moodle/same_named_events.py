@@ -88,9 +88,7 @@ def _find_changes(name: str, listed: list[File], saved: list[File]) -> tuple[lis
     found_ids = {id(saved_event) for _, saved_event in pairs}
     gone = [event for event in saved if _name(event) == name and id(event) not in found_ids]
     # The known ones come first, because each can have an entry of an older version too. That one explains no new event.
-    others = known_from_other_zone + unknown
-    if any(parse_event_address(event) is None for event in gone):
-        others, gone = _remove_unchanged(others, gone)
+    others, gone = _remove_unchanged(known_from_other_zone + unknown, gone)
     new = [event for event in others if event not in known_from_other_zone]
     is_only_change = new and not edited and len(others) == len(gone) == 1
     # Events with other ids from the same second were imported together, so they are not versions of one.
@@ -111,15 +109,20 @@ def _make_new_version(event: File, saved_event: File) -> None:
 
 
 def _remove_unchanged(listed: list[File], saved: list[File]) -> tuple[list[File], list[File]]:
-    "@return: The listed events that no saved one explains, and the saved ones that explain nothing"
-    listed, saved = _remove_pairs(listed, saved, lambda event: (event.content_timemodified, event.content_filesize))
-    if len(listed) == len(saved):
+    """
+    @return: The listed events that no entry of an older version explains, and the saved ones that explain nothing. An
+        entry with an address explains only the event with its id.
+    """
+    with_address = [event for event in saved if parse_event_address(event) is not None]
+    older = [event for event in saved if parse_event_address(event) is None]
+    listed, older = _remove_pairs(listed, older, lambda event: (event.content_timemodified, event.content_filesize))
+    if len(listed) == len(older) + len(with_address):
         # The size is that of the page that Moodle-DL writes, which depends on the version and the language of the
         # system. With another number, one can be a new event that was changed at the same time.
-        listed, saved = _remove_pairs(
-            listed, saved, lambda event: event.content_timemodified, only_if_equally_many=True
+        listed, older = _remove_pairs(
+            listed, older, lambda event: event.content_timemodified, only_if_equally_many=True
         )
-    return listed, saved
+    return listed, older + with_address
 
 
 def _remove_pairs(

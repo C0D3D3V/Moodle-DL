@@ -263,6 +263,19 @@ def test_new_event_that_differs_only_in_its_link_arrives(workdir, events, config
     assert all(f'/{link}"' in pages for link in [*saved_links, *listed_links])
 
 
+def test_only_an_entry_of_an_older_version_can_stand_for_an_event_with_another_id(workdir, events, configured):
+    events.append(event(1))
+    make_older_archive(configured, 'Mon Jan  1 10:00:00 2024')
+    events.append(event(2, changed=6))
+    sync(*configured)
+    # The student changes the group.
+    events[:] = [event(3), event(4, changed=6)]
+
+    full_sync(*configured)
+
+    assert saved_texts(workdir) == ['text 1', 'text 2', 'text 4']
+
+
 def test_new_event_does_not_replace_a_deleted_one_beside_an_edited_one(workdir, events, configured):
     events += [event(1), event(2)]
     sync(*configured)
