@@ -1,7 +1,9 @@
 import asyncio
 import json
+import logging
 import math
 from dataclasses import dataclass
+from typing import Any
 
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.request_helper import RequestHelper
@@ -19,6 +21,29 @@ class Account:
     version_of_the_moodle: int
     # As the Moodle writes it, empty if it does not tell it
     full_name: str = ''
+
+
+def _has_id(entry: Any) -> bool:
+    return isinstance(entry, dict) and type(entry.get('id')) is int
+
+
+def _read_courses(answer: Any, naming: FileNaming) -> list[Course]:
+    """
+    @return: Every course that has an id
+    @raise RuntimeError: The answer is no list
+    """
+    if not isinstance(answer, list):
+        raise RuntimeError('Moodle did not answer with a list of courses.')
+    courses = [
+        Course(course['id'], str(course.get('fullname') or ''), naming=naming) for course in answer if _has_id(course)
+    ]
+    if len(courses) < len(answer):
+        logging.warning('Moodle lists courses without a usable id. They are left out: %d', len(answer) - len(courses))
+    return courses
+
+
+def _list_in(answer: Any) -> Any:
+    return answer.get('courses', []) if isinstance(answer, dict) else None
 
 
 class CoreHandler:
@@ -65,12 +90,7 @@ class CoreHandler:
         """
         data = {'userid': userid}
 
-        courses = self.client.post('core_enrol_get_users_courses', data)
-
-        results = []
-        for course in courses:
-            results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
-        return results
+        return _read_courses(self.client.post('core_enrol_get_users_courses', data), naming)
 
     def fetch_all_visible_courses(self, naming: FileNaming, log_all_courses_to: str = None) -> list[Course]:
         """
@@ -84,13 +104,10 @@ class CoreHandler:
         if log_all_courses_to is not None:
             with open(log_all_courses_to, 'w', encoding='utf-8') as log_file:
                 log_file.write(json.dumps(result, indent=4, ensure_ascii=False))
-        courses = result.get('courses', [])
-
-        results = []
-        for course in courses:
-            if course.get('visible', 0) == 1:
-                results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
-        return results
+        courses = _list_in(result)
+        if isinstance(courses, list):
+            courses = [course for course in courses if not isinstance(course, dict) or course.get('visible', 0) == 1]
+        return _read_courses(courses, naming)
 
     def fetch_courses_info(self, course_ids: list[int], naming: FileNaming) -> list[Course]:
         """
@@ -107,18 +124,14 @@ class CoreHandler:
         }
 
         result = self.client.post('core_course_get_courses_by_field', data)
-        courses = result.get('courses', [])
-
-        results = []
-        for course in courses:
-            results.append(Course(course.get('id', 0), course.get('fullname', ''), naming=naming))
-        return results
+        return _read_courses(_list_in(result), naming)
 
     def fetch_sections(self, course_id: int) -> list[dict]:
         """
         Fetches the Sections List for a course from the Moodle system
         @param course_id: The id of the requested course.
-        @return: A List of all section dictionaries
+        @return: The id and the name of every section that has an id
+        @raise RuntimeError: The answer is no list
         """
         data = {'courseid': course_id}
         if self.version >= 2015051100:  # 2.9
@@ -130,12 +143,11 @@ class CoreHandler:
                 'options[1][value]': 'true',
             }
         course_sections = self.client.post('core_course_get_contents', data)
+        if not isinstance(course_sections, list):
+            raise RuntimeError('Moodle did not answer with a list of sections.')
 
-        sections = []
-        for section in course_sections:
-            sections.append({"id": section.get("id"), "name": section.get("name")})
-
-        return sections
+        # Without its id, a section can not be left out.
+        return [{'id': section['id'], 'name': section.get('name')} for section in course_sections if _has_id(section)]
 
     async def async_load_core_contents(self, courses: list[Course]) -> dict[int, list[dict]]:
         """

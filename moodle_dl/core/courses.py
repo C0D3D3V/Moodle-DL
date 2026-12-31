@@ -29,7 +29,10 @@ def fetch_all_visible_courses(session: Session) -> list[Course]:
 
 
 def fetch_sections(session: Session, course_id: int) -> list[dict]:
-    "@return: The `id` and the `name` of each section"
+    """
+    @return: The `id` and the `name` of each section that has an id
+    @raise RuntimeError: Moodle did not answer with a list
+    """
     if not isinstance(course_id, int) or isinstance(course_id, bool) or course_id < 1:
         raise ValueError('course_id must be a whole number above 0')
     core_handler, _ = session.connect()

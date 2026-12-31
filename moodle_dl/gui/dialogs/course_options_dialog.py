@@ -1,8 +1,10 @@
+from contextlib import suppress
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from moodle_dl.config import ConfigHelper, exclude_sections
+from moodle_dl.config import ConfigHelper, exclude_sections, own_name_from
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM, SPACE_SMALL, set_kind
 from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, text_label
 from moodle_dl.gui.widgets.message import Message
@@ -87,7 +89,8 @@ class CourseOptionsDialog(QDialog):
     def _load_options(self) -> None:
         """Load existing per-course options from config."""
         course_opts = self.config.get_options_of_course(self.course_id)
-        self.custom_name_input.setText(course_opts.get('overwrite_name_with') or '')
+        self.custom_name_input.setText(self.config.get_own_name_of_course(self.course_id) or '')
+        self._loaded_name = self.custom_name_input.text()
         self.cb_create_dir.setChecked(course_opts.get('create_directory_structure', True))
         excluded = len(self.config.get_excluded_sections(self.course_id))
         if excluded:
@@ -152,10 +155,11 @@ class CourseOptionsDialog(QDialog):
 
     def _on_save(self) -> None:
         """Save per-course options to config."""
-        changes = {
-            'overwrite_name_with': self.custom_name_input.text().strip() or None,
-            'create_directory_structure': self.cb_create_dir.isChecked(),
-        }
+        changes = {'create_directory_structure': self.cb_create_dir.isChecked()}
+        typed_name = self.custom_name_input.text()
+        if typed_name != self._loaded_name:
+            with suppress(ValueError):  # An unusable name changes nothing.
+                changes['overwrite_name_with'] = own_name_from(typed_name, self.course_name)
         if self._section_checkboxes:
             chosen_ids = [section_id for section_id, cb in self._section_checkboxes.items() if cb.isChecked()]
             changes['excluded_sections'] = exclude_sections(

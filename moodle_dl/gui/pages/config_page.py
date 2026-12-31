@@ -61,6 +61,7 @@ class ConfigPage(QWidget):
         self._course_checkboxes: dict[int, QCheckBox] = {}
         self._course_rows: dict[int, CourseRow] = {}
         self._courses_loaded = False
+        self._loaded_choice: tuple[str, list[int]] | None = None
 
         self._setup_ui()
         self._setup_shortcuts()
@@ -412,6 +413,7 @@ class ConfigPage(QWidget):
 
         rows = [[row.checkbox, row.options_btn] for row in self._course_rows.values()]
         self._row_keys.set_rows(rows, after=self.deselect_all_btn)
+        self._loaded_choice = self._current_choice()
         self._show_number_of_chosen_courses()
         self._on_filter_changed(self.course_filter_input.text())
 
@@ -509,10 +511,9 @@ class ConfigPage(QWidget):
 
     def _on_save(self) -> None:
         """Save course selection and download options."""
-        # Without loaded courses, saving keeps the old choice.
-        has_courses = bool(self._course_checkboxes)
-        ticked = [course_id for course_id, cb in self._course_checkboxes.items() if cb.isChecked()]
-        if has_courses and not ticked and self.radio_whitelist.isChecked():
+        mode, ticked = self._current_choice()
+        saves_courses = self._has_choice_to_save()
+        if saves_courses and not ticked and mode == 'whitelist':
             self.tabs.setCurrentIndex(0)
             tell(
                 self,
@@ -523,8 +524,8 @@ class ConfigPage(QWidget):
             return
         try:
             with self.config.in_one_write():
-                if has_courses:
-                    self._save_chosen_courses(ticked)
+                if saves_courses:
+                    self.config.save_chosen_courses(list(self._course_checkboxes), ticked, mode)
                 # The object name of an option is its key in config.json.
                 for checkbox in self.options_tab.findChildren(QCheckBox):
                     self.config.set_property(checkbox.objectName(), checkbox.isChecked())
@@ -535,13 +536,13 @@ class ConfigPage(QWidget):
         self.save_bar.message.show_text(self.tr('Your choice is saved.'), 'success')
         self.config_saved.emit()
 
-    def _save_chosen_courses(self, ticked: list[int]) -> None:
-        if self.radio_blacklist.isChecked():
-            not_ticked = [course_id for course_id in self._course_checkboxes if course_id not in ticked]
-            self.config.set_property('dont_download_course_ids', not_ticked)
-            self.config.remove_property('download_course_ids')
-            self.config.set_property('course_filter_mode', 'blacklist')
-        else:
-            self.config.set_property('download_course_ids', ticked)
-            self.config.remove_property('dont_download_course_ids')
-            self.config.set_property('course_filter_mode', 'whitelist')
+    def _current_choice(self) -> tuple[str, list[int]]:
+        "@return: The mode and the ticked courses"
+        mode = 'blacklist' if self.radio_blacklist.isChecked() else 'whitelist'
+        return mode, [course_id for course_id, cb in self._course_checkboxes.items() if cb.isChecked()]
+
+    def _has_choice_to_save(self) -> bool:
+        if not self._course_checkboxes:
+            return False
+        # The ticks do not show an unreadable list, so only a choice that the user made here may replace it.
+        return self.config.is_choice_of_courses_readable() or self._current_choice() != self._loaded_choice

@@ -3,7 +3,13 @@ import sys
 
 from moodle_dl.bundled_tools import find_ffmpeg
 from moodle_dl.cli.prompts import Cutie
-from moodle_dl.config import ConfigHelper, exclude_sections, view_logging_option
+from moodle_dl.config import (
+    ConfigHelper,
+    default_options_of_course,
+    exclude_sections,
+    own_name_from,
+    view_logging_option,
+)
 from moodle_dl.core.courses import (
     fetch_all_visible_courses,
     fetch_courses,
@@ -16,6 +22,8 @@ from moodle_dl.core.session import Session
 from moodle_dl.error_text import describe_error
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course, MoodleDlOpts
 from moodle_dl.utils import Log
+
+_FAILURES_OF_A_REQUEST = (LoginNeededError, RequestRejectedError, ValueError, RuntimeError, ConnectionError)
 
 
 class ConfigWizard:
@@ -37,7 +45,7 @@ class ConfigWizard:
         try:
             courses = fetch_courses(self.session)
 
-        except (LoginNeededError, RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
+        except _FAILURES_OF_A_REQUEST as error:
             Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')
             sys.exit(1)
 
@@ -99,7 +107,7 @@ class ConfigWizard:
             courses = fetch_courses(self.session)
             all_visible_courses = fetch_all_visible_courses(self.session)
 
-        except (LoginNeededError, RequestRejectedError, ValueError, RuntimeError, ConnectionError) as error:
+        except _FAILURES_OF_A_REQUEST as error:
             Log.error(f'Error while communicating with the Moodle System! ({describe_error(error)})')
             sys.exit(1)
 
@@ -123,11 +131,7 @@ class ConfigWizard:
 
             # create default settings
             if current_course_settings is None:
-                current_course_settings = {
-                    'original_name': course.fullname,
-                    'overwrite_name_with': None,
-                    'create_directory_structure': True,
-                }
+                current_course_settings = default_options_of_course(course.fullname)
 
                 options_of_courses.update({str(course.id): current_course_settings})
 
@@ -183,25 +187,34 @@ class ConfigWizard:
             Log.info('If you select no course, none of these courses is downloaded.')
         else:
             Log.blue('Which of the courses should NOT be downloaded?')
-            Log.info('If you select no course, all courses are downloaded.')
+            Log.info('If you select no course, all of these courses are downloaded.')
+        mode = 'whitelist' if use_whitelist else 'blacklist'
+        offered_ids = [course.id for course in courses]
+        self._tell_about_courses_not_offered(offered_ids, mode)
         Log.info('[You can select with the space bar and confirm your selection with the enter key]')
         print('')
         selected_courses = Cutie.select_multiple(options=choices, ticked_indices=defaults)
 
-        course_ids = []
-        for i, course in enumerate(courses):
-            if i in selected_courses:
-                course_ids.append(course.id)
+        ticked_ids = [offered_ids[i] for i in selected_courses]
+        if use_whitelist:
+            chosen_ids = ticked_ids
+        else:
+            chosen_ids = [course_id for course_id in offered_ids if course_id not in ticked_ids]
+        self.config.save_chosen_courses(offered_ids, chosen_ids, mode)
 
-        with self.config.in_one_write():
-            if use_whitelist:
-                self.config.set_property('course_filter_mode', 'whitelist')
-                self.config.set_property('download_course_ids', course_ids)
-                self.config.remove_property('dont_download_course_ids')
-            else:
-                self.config.set_property('course_filter_mode', 'blacklist')
-                self.config.set_property('dont_download_course_ids', course_ids)
-                self.config.remove_property('download_course_ids')
+    def _tell_about_courses_not_offered(self, offered_ids: list[int], new_mode: str):
+        saved_mode = self.config.get_course_filter_mode()
+        count = len(self.config.get_course_ids_not_offered(offered_ids, saved_mode))
+        state = 'chosen' if new_mode == 'whitelist' else 'left out'
+        if count and new_mode != saved_mode:
+            Log.info(
+                'Your old list also has courses that Moodle does not list at the moment.'
+                f' They will be forgotten: {count}'
+            )
+        elif count == 1:
+            Log.info(f'1 course that Moodle does not list at the moment stays {state}.')
+        elif count > 1:
+            Log.info(f'{count} courses that Moodle does not list at the moment stay {state}.')
 
     def _select_sections_to_download(self, sections: list[dict], excluded: list[int]) -> list[int]:
         """
@@ -246,32 +259,17 @@ class ConfigWizard:
             choices = []
             choices_courses = []
 
-            options_of_courses = self.config.get_options_of_courses()
-
             choices.append('None, continue with the settings for all courses')
 
             for course in courses:
                 if is_course_chosen(self.session, course.id):
-                    current_course_settings = options_of_courses.get(str(course.id), None)
+                    options = self.config.get_options_of_course(course.id)
+                    create_directory_structure = options.get('create_directory_structure', True)
+                    name = self.config.get_name_of_course(course.id, course.fullname)
 
-                    # create default settings
-                    if current_course_settings is None:
-                        current_course_settings = {
-                            'original_name': course.fullname,
-                            'overwrite_name_with': None,
-                            'create_directory_structure': True,
-                            'excluded_sections': [],
-                        }
-
-                    # create list of options
-                    overwrite_name_with = current_course_settings.get('overwrite_name_with', None)
-
-                    create_directory_structure = current_course_settings.get('create_directory_structure', True)
-
-                    if overwrite_name_with is not None and overwrite_name_with != course.fullname:
+                    if name != course.fullname:
                         choices.append(
-                            f'{int(course.id):5}\t{overwrite_name_with} ({course.fullname})'
-                            + f' cfs={create_directory_structure}'
+                            f'{int(course.id):5}\t{name} ({course.fullname}) cfs={create_directory_structure}'
                         )
 
                     else:
@@ -296,74 +294,78 @@ class ConfigWizard:
 
     def _change_settings_of(self, course: Course):
         """
-        Ask for a new Name for the course.
-        Then asks if a file structure should be created.
+        Asks for the name of the course, whether it gets a directory structure, and for its sections.
         """
+        saved_options = self.config.get_options_of_course(course.id)
+        defaults = default_options_of_course(course.fullname)
+        old_options = {
+            **defaults,
+            **saved_options,
+            'excluded_sections': self.config.get_excluded_sections(course.id),
+        }
+        answers = {
+            'overwrite_name_with': self._ask_for_name_of(course, old_options['overwrite_name_with']),
+            'create_directory_structure': Cutie.prompt_yes_or_no(
+                Log.blue_str('Should a directory structure be created for this course?'),
+                default_is_yes=old_options['create_directory_structure'],
+            ),
+            'excluded_sections': self._ask_for_excluded_sections_of(course, old_options['excluded_sections']),
+        }
+        changes = {key: answer for key, answer in answers.items() if answer != old_options[key]}
+        if changes:
+            self.config.update_options_of_course(course.id, changes if saved_options else {**defaults, **changes})
 
-        current_course_settings = self.config.get_options_of_course(course.id)
+    def _ask_for_name_of(self, course: Course, own_name: str | None) -> str | None:
+        "@return: The new own name, None for the name in Moodle"
+        name = self.config.get_name_of_course(course.id, course.fullname)
+        has_own_name = self.config.get_own_name_of_course(course.id) is not None
 
-        # create default settings
-        if not current_course_settings:
-            current_course_settings = {
-                'original_name': course.fullname,
-                'overwrite_name_with': None,
-                'create_directory_structure': True,
-                'excluded_sections': [],
-            }
+        Log.blue('Do you want to change the name of this course? Its folder is named after it.')
+        Log.info(f'Name now: {name}')
+        if has_own_name:
+            Log.info(f'Name in Moodle: {course.fullname}')
+        print('[Confirm your selection with the Enter key]')
+        print('')
+        keep, enter_another, use_name_in_moodle = range(3)
+        choices = ['Keep the name', 'Enter another name']
+        if has_own_name:
+            choices.append('Go back to the name in Moodle')
 
-        changed = False
+        choice = Cutie.select(options=choices, selected_index=keep)
+        if choice == use_name_in_moodle:
+            return None
+        if choice == enter_another:
+            new_name = input('New name [leave blank to keep the name]:   ').strip()
+            try:
+                return own_name_from(new_name, course.fullname) if new_name else own_name
+            except ValueError as error:
+                Log.error(f'{error} The name stays.')
+        return own_name
 
-        # Ask for new name
-        overwrite_name_with = input(f'Enter a new name for this Course [leave blank for "{course.fullname}"]:   ')
-
-        if overwrite_name_with == '':
-            overwrite_name_with = None
-
-        if (
-            overwrite_name_with != course.fullname
-            and current_course_settings.get('overwrite_name_with', None) != overwrite_name_with
-        ):
-            current_course_settings.update({'overwrite_name_with': overwrite_name_with})
-            changed = True
-
-        # Ask if a file structure should be created
-        create_directory_structure = current_course_settings.get('create_directory_structure', True)
-
-        create_directory_structure = Cutie.prompt_yes_or_no(
-            Log.blue_str('Should a directory structure be created for this course?'),
-            default_is_yes=create_directory_structure,
-        )
-
-        if create_directory_structure is not current_course_settings.get('create_directory_structure', True):
-            changed = True
-            current_course_settings.update({'create_directory_structure': create_directory_structure})
-
-        excluded_sections = self.config.get_excluded_sections(course.id)
-
-        change_excluded_sections_prompt = 'Do you want to exclude individual sections of this course from download?'
-        if len(excluded_sections) > 0:
-            change_excluded_sections_prompt = (
+    def _ask_for_excluded_sections_of(self, course: Course, excluded_sections: list[int]) -> list[int]:
+        "@return: The old ones if the user keeps them or the sections can not be loaded"
+        question = 'Do you want to exclude individual sections of this course from download?'
+        if excluded_sections:
+            question = (
                 'Do you want to change the selection of sections that should not be'
                 + f' downloaded? Currently {len(excluded_sections)} sections of this course are excluded from download.'
             )
+        if not Cutie.prompt_yes_or_no(Log.blue_str(question), default_is_yes=bool(excluded_sections)):
+            return excluded_sections
 
-        change_excluded_sections = Cutie.prompt_yes_or_no(
-            Log.blue_str(change_excluded_sections_prompt),
-            default_is_yes=(len(excluded_sections) > 0),
-        )
-
-        if change_excluded_sections:
-            Log.info('Please wait for a moment, the information about the course sections gets downloaded.')
+        Log.info('Please wait for a moment, the information about the course sections gets downloaded.')
+        try:
             sections = fetch_sections(self.session, course.id)
-
-            dont_download_section_ids = self._select_sections_to_download(sections, excluded_sections)
-
-            if dont_download_section_ids != current_course_settings.get('excluded_sections', []):
-                changed = True
-                current_course_settings.update({'excluded_sections': dont_download_section_ids})
-
-        if changed:
-            self.config.update_options_of_course(course.id, current_course_settings)
+        except _FAILURES_OF_A_REQUEST as error:
+            Log.error(
+                f'The sections of this course could not be loaded. ({describe_error(error)})'
+                ' Their selection stays as it was, your other answers are kept.'
+            )
+            return excluded_sections
+        if not sections:
+            Log.info('Moodle lists no sections for this course.')
+            return excluded_sections
+        return self._select_sections_to_download(sections, excluded_sections)
 
     def _select_should_download_submissions(self):
         """

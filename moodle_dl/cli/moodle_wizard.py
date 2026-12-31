@@ -75,6 +75,15 @@ class MoodleWizard:
         self.session = Session(opts, config)
 
     def interactively_acquire_token(self, use_stored_url: bool = False) -> None:
+        try:
+            self._interactively_log_in(use_stored_url)
+        except EOFError:
+            message = 'The login has ended, because an answer is missing.'
+            if not _is_terminal():
+                message += ' Without a terminal, use --username and --password, or --token.'
+            _end_with_error(message)
+
+    def _interactively_log_in(self, use_stored_url: bool) -> None:
         site_check = self._check_saved_address() if use_stored_url else self._interactively_find_moodle()
         host = site_check.host
         Log.info(f'Found: {site_check.name}, {host}' if site_check.name != host else f'Found: {host}')
@@ -171,7 +180,7 @@ class MoodleWizard:
             except WebAnswerError as error:
                 Log.error(f'{describe_error(error)} Nothing was saved. Copy the link with a right click.')
             except _FAILURES_OF_A_LOGIN as error:
-                Log.error(self._explain_failure(error))
+                Log.error(self._explain_failure(error, is_asked_again=True))
 
     def _name_ways(self, site_check: SiteCheck) -> list[tuple[str, Callable[[], None]]]:
         "In the order of the window. The login page needs the normal browser here, so both are one way."
@@ -205,6 +214,7 @@ class MoodleWizard:
 
     def _interactively_log_in_with_password(self, site_check: SiteCheck) -> None:
         is_automated = self.opts.username is not None and self.opts.password is not None
+        is_asked_again = not is_automated and _is_terminal()
         while True:
             try:
                 self._log_in_with_password(site_check, may_ask=not is_automated)
@@ -212,19 +222,21 @@ class MoodleWizard:
             except OldCookiesError as error:
                 _end_with_error(describe_error(error))
             except _FAILURES_OF_A_LOGIN as error:
-                Log.error(self._explain_failure(error))
-            if is_automated:
-                sys.exit(1)
+                explanation = self._explain_failure(error, is_asked_again)
+                if not is_asked_again:
+                    _end_with_error(explanation)
+                Log.error(explanation)
 
     @staticmethod
-    def _explain_failure(error: Exception) -> str:
+    def _explain_failure(error: Exception, is_asked_again: bool) -> str:
+        request = ' Please try again.' if is_asked_again else ''
         if isinstance(error, RequestRejectedError):
-            return f'Login Failed! ({describe_error(error)}) Please try again.'
+            return f'Login Failed! ({describe_error(error)}){request}'
         if isinstance(error, RefusedRedirectError):
             return f'{error.explanation} Check the address.'
         if isinstance(error, (RefusedTokenError, ConnectionError)):
             return describe_error(error)
-        return f'Error while communicating with the Moodle System! ({describe_error(error)}) Please try again.'
+        return f'Error while communicating with the Moodle System! ({describe_error(error)}){request}'
 
     def _log_in_with_password(self, site_check: SiteCheck, may_ask: bool) -> None:
         username, password = self.opts.username, self.opts.password

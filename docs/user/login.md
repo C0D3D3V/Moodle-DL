@@ -85,7 +85,7 @@ Some options skip the menu:
 | `--token YOUR_TOKEN` | Save this token. Moodle-DL asks your Moodle first whether it is valid. |
 
 The history of your terminal keeps what you type as an option. Without a terminal, for example in a script, there is no menu: Moodle-DL asks for user name and
-password, unless an option says something else.
+password, unless an option says something else, and it asks only once. A login that fails there ends with a message and the exit code 1.
 
 ### With your normal browser
 

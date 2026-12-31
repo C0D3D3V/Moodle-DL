@@ -9,7 +9,7 @@ As in [the wiki entry for config.json](configuration.md), now add the following 
 
 ```
     "download_public_course_ids": [
-        123,
+        123
     ],
 ```
 
