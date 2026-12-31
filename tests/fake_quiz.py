@@ -3,6 +3,7 @@
 from tests.fake_moodle import FakeMoodle
 
 REVIEW = 'mod_quiz_get_attempt_review'
+# Can hand in the attempt of the student
 SUMMARY = 'mod_quiz_get_attempt_summary'
 
 
@@ -42,6 +43,5 @@ def add_quiz(site: FakeMoodle, *attempts: dict) -> None:
     site.ws['mod_quiz_get_user_attempts'] = {'attempts': list(attempts), 'warnings': []}
 
 
-def attempt(attempt_id: int, state: str, ends: int | None = None) -> dict:
-    "@param ends: When Moodle checks whether the time of the attempt is over"
-    return {'id': attempt_id, 'quiz': 2, 'state': state, 'timemodified': 1_790_000_000, 'timecheckstate': ends}
+def attempt(attempt_id: int, state: str) -> dict:
+    return {'id': attempt_id, 'quiz': 2, 'state': state, 'timemodified': 1_790_000_000, 'timecheckstate': None}

@@ -289,7 +289,7 @@ goes on in the normal browser.
 - **The site tells which functions it offers** (`functions` of `core_webservice_get_site_info`). `RequestHelper` logs the first call of each function that is
   missing there, so a function that a new Moodle removed is noticed. A type of activity without any function is left out quietly if no course has such an
   activity. Where Moodle replaced a function, `offers()` chooses, like the Moodle app does.
-- **An open quiz attempt is read only as long as its time is not over**, because later the call would hand it in ([quizzes.md](moodle-api/quizzes.md)).
+- **An open quiz attempt is not read**, because the call for it can hand it in ([quizzes.md](moodle-api/quizzes.md)). It arrives when it is finished.
 - **A size or a time that is no usable number** counts as unknown (`get_file_size()` and `get_file_time()` in `answer_fields.py`), and the file is saved like any other.
 - **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.

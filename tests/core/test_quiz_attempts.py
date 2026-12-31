@@ -1,36 +1,48 @@
 """Attempts of a quiz and the files that a student handed in with an answer"""
 
 import sqlite3
-import time
 from contextlib import closing
 
 import pytest
 
-from moodle_dl.moodle.request_helper import RequestHelper
-from tests.conftest import load_configured, sync
+from moodle_dl.moodle.mods import quiz
+from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
 from tests.fake_quiz import REVIEW, SUMMARY, add_quiz, answered_question, attempt
 
 OLD_LIST = 'mod_quiz_get_user_attempts'
 NEW_LIST = 'mod_quiz_get_user_quiz_attempts'
-HOUR = 3600
+OPEN_STATES = ['inprogress', 'overdue', 'submitted', 'notstarted', 'someday']
 
 
 @pytest.fixture
 def site(fake_moodle):
-    "A finished attempt and an open one. Two questions of each have a file with the same name."
+    "A finished attempt and one that was given up. Two questions of each have a file with the same name."
     fake_moodle.add_course(101, 'Algebra', [section(11, 'Week 1', [{'id': 602, 'name': 'Quiz', 'modname': 'quiz'}])])
-    add_quiz(fake_moodle, attempt(2, 'finished'), attempt(3, 'inprogress'))
-    for function, attempt_id in ((REVIEW, 2), (SUMMARY, 3)):
-        fake_moodle.ws[function] = {
-            'questions': [answered_question(fake_moodle, attempt_id, 'solution.pdf', slot=slot) for slot in (1, 2)]
-        }
+    add_quiz(fake_moodle, attempt(2, 'finished'), attempt(3, 'abandoned'))
+    questions = {
+        attempt_id: [answered_question(fake_moodle, int(attempt_id), 'solution.pdf', slot=slot) for slot in (1, 2)]
+        for attempt_id in ('2', '3')
+    }
+    fake_moodle.ws[REVIEW] = lambda form: {'questions': questions[form['attemptid']]}
     return fake_moodle
 
 
 @pytest.fixture
 def configured(workdir, site):
     return load_configured(workdir, site, download_quizzes=True)
+
+
+@pytest.fixture
+def archive_with_open_attempt(workdir, site, configured, monkeypatch):
+    "Older versions also saved the page of an open attempt."
+    add_quiz(site, attempt(2, 'finished'), attempt(3, 'inprogress'))
+    with monkeypatch.context() as patch:
+        patch.setattr(quiz, '_STATES_WITH_REVIEW', ('finished', 'inprogress'))
+        sync(*configured)
+    assert 'Quiz (attempt 3 inprogress).html' in saved_files(workdir)
+    site.calls.clear()
+    site.downloads.clear()
 
 
 def saved_files(workdir) -> dict[str, bytes]:
@@ -47,7 +59,7 @@ def test_files_of_answers_arrive_next_to_each_other(workdir, site, configured):
     _, failed = sync(*configured)
 
     files = saved_files(workdir)
-    pages = {'Quiz (attempt 2 finished).html', 'Quiz (attempt 3 inprogress).html'}
+    pages = {'Quiz (attempt 2 finished).html', 'Quiz (attempt 3 abandoned).html'}
     assert failed == []
     assert pages <= set(files)
     assert {name: content for name, content in files.items() if name not in pages} == {
@@ -70,23 +82,47 @@ def test_a_second_sync_downloads_nothing(workdir, site, configured):
     assert deleted_names(workdir) == set()
 
 
-def test_files_stay_in_their_place_when_the_attempt_is_finished(workdir, site, configured):
-    sync(*configured)
-    summary = site.ws[SUMMARY]
-    review = site.ws[REVIEW]
+@pytest.mark.parametrize('state', OPEN_STATES)
+def test_an_attempt_that_is_not_finished_is_not_read(workdir, site, configured, state):
+    add_quiz(site, attempt(2, 'finished'), attempt(3, state))
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert site.calls_of(SUMMARY) == []
+    assert [call['attemptid'] for call in site.calls_of(REVIEW)] == ['2']
+    assert not any('attempt 3' in name for name in saved_files(workdir))
+
+
+@pytest.mark.usefixtures('archive_with_open_attempt')
+@pytest.mark.parametrize('state', OPEN_STATES)
+def test_what_is_saved_of_an_open_attempt_stays(workdir, site, configured, state):
+    files = saved_files(workdir)
+    add_quiz(site, attempt(2, 'finished'), attempt(3, state))
+
+    changes, _ = sync(*configured)
+
+    assert changed_files(changes) == []
+    assert saved_files(workdir) == files
+    assert deleted_names(workdir) == set()
+
+
+@pytest.mark.usefixtures('archive_with_open_attempt')
+def test_the_finished_attempt_takes_the_place_of_the_open_one(workdir, site, configured):
+    files = saved_files(workdir)
     add_quiz(site, attempt(2, 'finished'), attempt(3, 'finished'))
-    site.ws[REVIEW] = lambda form: summary if form['attemptid'] == '3' else review
-    site.downloads.clear()
 
     sync(*configured)
 
     assert site.downloads == []
+    assert set(saved_files(workdir)) == {*files, 'Quiz (attempt 3 finished).html'}
     assert deleted_names(workdir) == {'Quiz (attempt 3 inprogress)'}
 
 
 def test_the_folder_has_the_number_that_the_student_sees(workdir, site, configured):
     question = answered_question(site, 2, 'solution.pdf', slot=4)
     site.ws[REVIEW] = {'questions': [{**question, 'questionnumber': '1/a'}]}
+    add_quiz(site, attempt(2, 'finished'))
 
     sync(*configured)
 
@@ -117,79 +153,6 @@ def test_attempts_are_listed_with_the_newest_function_of_the_site(workdir, site,
     assert len(site.calls_of(used)) == 1
     assert site.calls_of(unused) == []
     assert 'Quiz (attempt 2 finished).html' in saved_files(workdir)
-
-
-@pytest.mark.parametrize('state', ['inprogress', 'overdue'])
-@pytest.mark.parametrize('seconds_left', [-HOUR, 60], ids=['over', 'over soon'])
-def test_an_attempt_whose_time_can_be_over_is_not_read(workdir, site, configured, state, seconds_left):
-    sync(*configured)
-    files = saved_files(workdir)
-    site.calls.clear()
-    add_quiz(site, attempt(2, 'finished'), attempt(3, state, ends=int(time.time()) + seconds_left))
-
-    sync(*configured)
-
-    assert site.calls_of(SUMMARY) == []
-    assert saved_files(workdir) == files
-    assert deleted_names(workdir) == set()
-
-
-@pytest.mark.parametrize('ends', ['soon', 0], ids=str)
-def test_an_open_attempt_without_a_clear_end_is_not_read(site, configured, ends):
-    add_quiz(site, attempt(3, 'inprogress', ends=ends))
-
-    sync(*configured)
-
-    assert site.calls_of(SUMMARY) == []
-
-
-def test_an_open_attempt_that_does_not_tell_its_end_is_not_read(site, configured):
-    without_end = attempt(3, 'inprogress')
-    del without_end['timecheckstate']
-    add_quiz(site, without_end)
-
-    sync(*configured)
-
-    assert site.calls_of(SUMMARY) == []
-
-
-@pytest.mark.parametrize(('site_is_ahead_by', 'calls'), [(0, 1), (2 * HOUR, 0), (None, 1)], ids=str)
-def test_the_clock_of_the_site_decides_whether_the_time_is_over(site, configured, monkeypatch, site_is_ahead_by, calls):
-    now = int(time.time())
-    add_quiz(site, attempt(3, 'inprogress', ends=now + HOUR))
-    site_time = None if site_is_ahead_by is None else now + site_is_ahead_by
-    monkeypatch.setattr(RequestHelper, '_parse_server_time', staticmethod(lambda _date: site_time))
-
-    sync(*configured)
-
-    assert len(site.calls_of(SUMMARY)) == calls
-
-
-@pytest.mark.parametrize(
-    ('state', 'function'), [('inprogress', SUMMARY), ('overdue', SUMMARY), ('finished', REVIEW), ('abandoned', REVIEW)]
-)
-def test_each_state_that_a_student_can_open_is_saved(workdir, site, configured, state, function):
-    site.ws[function] = {'questions': [answered_question(site, 3, 'solution.pdf')]}
-    add_quiz(site, attempt(3, state, ends=int(time.time()) + HOUR))
-
-    sync(*configured)
-
-    assert set(saved_files(workdir)) == {f'Quiz (attempt 3 {state}).html', 'attempt 3/question 1/solution.pdf'}
-
-
-@pytest.mark.parametrize('state', ['submitted', 'notstarted', 'someday'])
-def test_a_state_that_can_not_be_read_deletes_nothing(workdir, site, configured, state):
-    sync(*configured)
-    files = saved_files(workdir)
-    site.calls.clear()
-    add_quiz(site, attempt(2, 'finished'), attempt(3, state))
-
-    sync(*configured)
-
-    assert site.calls_of(SUMMARY) == []
-    assert [call['attemptid'] for call in site.calls_of(REVIEW)] == ['2']
-    assert saved_files(workdir) == files
-    assert deleted_names(workdir) == set()
 
 
 def test_an_unknown_state_hides_no_change_of_another_attempt(workdir, site, configured):

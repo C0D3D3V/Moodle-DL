@@ -42,7 +42,8 @@ start or finish attempts, mark activities as viewed or completed, change prefere
 - Do not call web service functions that write or log events: in practice anything with `_view_`,
   `_submit`, `_save`, `_add`, `_create`, `_update`, `_delete`, `_start_attempt`, `_process_attempt`,
   `_launch_attempt`, `_enrol_` or `core_completion_update_` in its name. Many `*_view_*` functions
-  look harmless but trigger completion and appear in the teacher's activity logs.
+  look harmless but trigger completion and appear in the teacher's activity logs. `mod_quiz_get_attempt_summary` is
+  not called either: its name does not show it, but it can hand in the open attempt of the student.
 - If a feature seems to need a writing call (for example temporary self enrolment in #236), stop and
   record it as a decision for the maintainer in the ticket. Do not implement it.
 - **The one exception: an opt in that logs a view.** A content kind that can only be downloaded through

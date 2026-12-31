@@ -7,7 +7,7 @@ To download quizzes the following functions are of interest:
 | mod_quiz |	mod_quiz_get_quizzes_by_courses |	3.1 (2016052300)|	Returns a list of quizzes in a provided list of courses, if no list is provided all quizzes that the user can view will be returned. |
 | mod_quiz |	mod_quiz_get_user_attempts |	3.1 (2016052300) |	Return a list of attempts for the given quiz and user. |
 | mod_quiz |	mod_quiz_get_user_quiz_attempts |	5.0 |	The same with all states. Since 5.0, `mod_quiz_get_user_attempts` is deprecated and leaves out or renames the new ones. |
-| mod_quiz |	mod_quiz_get_attempt_summary |	3.1 (2016052300) |	Returns a summary of a quiz attempt before it is submitted. |
+| mod_quiz |	mod_quiz_get_attempt_summary |	3.1 (2016052300) |	Returns a summary of a quiz attempt before it is submitted. **Moodle-DL never calls it**, see below. |
 | mod_quiz |	mod_quiz_get_attempt_review |	3.1 (2016052300) |	Returns review information for the given finished attempt, can be used by users or teachers. |
 
 
@@ -141,14 +141,14 @@ To get a list of all questions in the attempt there are two functions. Both retu
 
 | State | Meaning | Function |
 | --- | --- | --- |
-| `inprogress` | open | `mod_quiz_get_attempt_summary` |
-| `overdue` | the time is over, but the student can still hand it in for a while | `mod_quiz_get_attempt_summary` |
+| `inprogress` | open | `mod_quiz_get_attempt_summary`, not used |
+| `overdue` | the time is over, but the student can still hand it in for a while | `mod_quiz_get_attempt_summary`, not used |
 | `finished` | handed in | `mod_quiz_get_attempt_review` |
 | `abandoned` | never handed in | `mod_quiz_get_attempt_review` |
 | `submitted` | since 5.0: handed in and not graded yet, usually for a moment | none, the review refuses with `attemptclosed` |
 | `notstarted` | since 5.0: prepared by Moodle, the student has not seen it | none |
 
-### Reading an attempt whose time is over changes it
+### Reading an open attempt can change it
 
 `mod_quiz_get_attempt_summary` calls `handle_if_time_expired(time(), true)` before it answers. Tried on 4.5.17 and 5.3.2 with an attempt whose quiz was closed
 an hour ago:
@@ -160,10 +160,17 @@ an hour ago:
 | not counted | sets the state `abandoned` and logs `attempt_abandoned` |
 
 The task `update_overdue_attempts` does the same, usually within a minute, but it sets the end of the quiz as the time of handing in. The call sets
-the current time, so the attempt looks late. Listing the attempts and reading a review change nothing.
+the current time, so the attempt looks late.
 
-`timecheckstate` in the list of attempts is the end of an open attempt, including extra time for a student or a group, or `null` without a limit. So
-Moodle-DL does not make the call if this time is over or near by the clock of the server.
+The end can not be known for certain before the call. `timecheckstate` in the list of attempts is the end including extra time for a student or a group,
+but Moodle does not update it when such an exception is deleted, and a teacher can change the settings at any moment. So Moodle-DL reads an attempt only when
+it is finished or given up.
+
+### What the other calls log
+
+Listing the attempts and reading a review change and log nothing. `mod_quiz_get_quizzes_by_courses` changes nothing, but it runs the access rules of each quiz.
+The one of Safe Exam Browser logs `\quizaccess_seb\event\access_prevented` in the name of the student, once per call and quiz with this rule (tried on
+4.5.17). `mod_quiz_get_attempt_summary` does the same.
 
 ### Files of an answer
 
