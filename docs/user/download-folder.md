@@ -35,8 +35,12 @@ files to the folder with the new name, and nothing is downloaded again. Files th
 You get one message for each file, for example "moved, was in Essay".
 
 - Files that you have changed move with your changes. If a file of yours already has the name in the new folder, it stays, and the one of Moodle-DL gets a number, like `sheet_01.pdf`.
-- Files that you have deleted do not come back.
+- Files that you have deleted do not come back. If you put one back at its old place, the next run moves it.
+- If the drive with your files is not connected, nothing is lost. The files move in the first run that finds them again.
+- This also moves what you have switched off in the settings by now. Only the files of sections that you left out stay where they are.
+- If you gave the folder the new name yourself, Moodle-DL does not know your files there. Give it the old name back, and the next run moves them.
 - Your own files, older `_old` copies and the old folder stay where they are. You can move or delete them yourself.
+- Forum posts stay in their section, as described above. If a forum gets a new name and moves to another section at once, its old posts go to a folder with the new name in the old section.
 - If a file changed on Moodle at the same time, the new version and the `_old` copy of the one before are both in the new folder.
 
 Older versions left the files in the folder with the old name. **The first run after the update moves them once**, also for names that changed long ago. If they saved a description

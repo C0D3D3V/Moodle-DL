@@ -363,15 +363,21 @@ goes on in the normal browser.
   pictures of an intro and of a page, the address on Moodle decides. A file that is gone from its path has moved to the place with the same address,
   then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one. In doubt it is
   downloaded again: a second copy costs little, but a wrong match hides a new file for good, and files that arrive together often have the same
-  time. If several entries name one path, nothing tells whose file is there, so it is neither moved nor renamed.
+  time. If several entries name one path, the file belongs to the one that took the path last, because a download and a move only
+  take a free path. If entries can share a file, or one was stored without a download, nothing tells whose file is there, so it is neither moved nor renamed.
+- **Moves on disk** (`stored_paths.py`): before a file moves, its old and new path are noted in `moves_with_outdated_links`, under the negative id of the entry. The transaction
+  that stores the new path deletes the note. The next scan completes what a killed run left (`complete_interrupted_moves()`), so nothing is guessed from names.
+  A file that moved to another section and is gone is downloaded again, but only if `is_out_of_reach()` finds no doubt: an error, a dead link, an empty folder,
+  or a folder of the course that has only newer files can mean that a drive is not connected. Then the move fails, and the entry keeps its path.
 - **A new name of an activity** (`names_of_activities.py`) is no new path: the comparison finds the entry without the name. Then `is_path_outdated()` asks whether the path
   contains it, as the folder of the activity or as the name of its text or page. If so, the file moves or its new version arrives in the new folder, together with the `_old` copy.
   Names are compared after `FileNaming`, so a space more moves nothing.
-  - For the name alone nothing is downloaded (`File.has_renamed_activity`). A file that the student removed stays away, without a message, and its entry has no path any more.
+  - For the name alone nothing is downloaded (`File.has_renamed_activity`). If the file is not at its path, entry and file stay as they are,
+    also in the preview, and the next sync tries again (`StoredPaths.leave_out_waiting_moves()`). So it makes no difference whether the student deleted it or its drive is away.
   - What Moodle does not list, like old posts or the content of a switched off option, moves as a copy of its entry (`follow_new_name()`, `File.is_only_in_archive`).
+    No option holds back such a move, except an excluded section and a file that is always skipped.
   - Older versions saved a text once for each name of its activity. One entry goes to the present name, if possible the one that has it. The others are reported as deleted,
     and their files stay.
-  - If two entries name the path of a file that moves with its activity, the file belongs to the one that took the path last, because a download and a move only take a free path.
 - **Names** (`file_naming.py`): `FileNaming` makes the names of files and folders. It carries the option `restricted_filenames` and has no default. The
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
   brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such
