@@ -125,6 +125,7 @@ TAB_ORDER_OF_PAGES = {
         # The arrow keys lead to the other courses.
         'course_303',
         'course_options_303',
+        'add_public_course',
         'download_new_courses',
         'save_courses_and_options',
     ],
