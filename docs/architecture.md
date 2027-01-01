@@ -65,7 +65,9 @@ moodle_dl/
     site_time_zone.py         the time zone of the Moodle, for the times of events
     mods/                     one class per activity type (assign, book, calendar, data, folder,
                               forum, lesson, page, quiz, workshop), listed in mods/__init__.py
-    subsections.py            finds the section in which a subsection lies, and its name without the tag of Moodle
+    course_sections.py        reads the sections of a course and leaves out what has a wrong type
+    subsections.py            finds the section in which a subsection lies
+    texts_in_flat_courses.py  without folders for sections, a text stays at its place when its section gets another name
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login with a password, fetch_state(), course and file filters
@@ -155,7 +157,8 @@ and after that `gui/start_error.py` shows it.
    - after a move, `take_over_texts_before_a_move()` finds texts that differ only by the address of the Moodle;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
    - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
-     those whose entry has the instance id of the forum;
+     those whose entry has the instance id of the forum or the section name of an older version;
+   - `follow_sections_of_texts_in_flat_courses()` gives entries of texts the new name of their section, if the course has no folders for sections;
    - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
      with the same time and name;
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
@@ -367,6 +370,8 @@ goes on in the normal browser.
 - **A subsection lies in the folder of its section** (`moodle/subsections.py`), as on the course page. Without a listed parent, for example a hidden one, it lies in the
   folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
   does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.
+- **A damaged part of a course page costs only itself** (`moodle/course_sections.py`). Nothing tells which files were in it, so no file of this course counts as
+  deleted in this run.
 - **Events with the same time and name** (`same_named_events.py`) are separate files. If nothing tells which
   one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
 - **An event is recognised by its start, its title and its id** (`event_addresses.py`), not by its file name, which holds the local time of the Moodle. The start and the id are
