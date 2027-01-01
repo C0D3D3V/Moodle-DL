@@ -148,7 +148,12 @@ class Task:
 
         self._stored_paths = stored_paths
         # Asked before any task runs, because later another file can be at the old path.
-        self._previous = stored_paths.claim_previous_place(file, self._find_path_without_download())
+        self._previous = stored_paths.claim_previous_place(
+            file,
+            PT.get_path_as_saved(str(Path(self.destination) / self._name_from_moodle()))
+            if self._has_name_from_moodle()
+            else None,
+        )
 
     def request_skip(self) -> None:
         "From any thread. A download that waits for a server ends at once, yt-dlp with its next request or data."
@@ -176,16 +181,6 @@ class Task:
             return None
         return MovedFile(self._previous.path_in_links, self.file.saved_to)
 
-    def _find_path_without_download(self) -> str | None:
-        "@return: None if the name is not known before the download"
-        if self._has_name_from_moodle():
-            name = self._name_from_moodle()
-        elif self.file.has_renamed_activity:
-            name = self._name_after_move(self.file.old_file.saved_to)
-        else:
-            return None
-        return PT.get_path_as_saved(str(Path(self.destination) / name))
-
     def _has_name_from_moodle(self) -> bool:
         "All other files get their name or extension during the download."
         return not self.file.module_modname.startswith(('url', 'index_mod', 'cookie_mod')) and not str(
@@ -200,7 +195,7 @@ class Task:
     @property
     def is_local_move(self) -> bool:
         "The file only changes its place on disk, nothing is downloaded."
-        return bool(self.file.moved and (self._previous.current_path or self.file.has_renamed_activity))
+        return bool(self.file.moved and self._previous.current_path)
 
     @classmethod
     def gen_path(cls, storage_path: str, course: Course, file: File) -> str:
@@ -747,11 +742,6 @@ class Task:
             )
         self.report_success()
 
-    def _keep_entry_without_file(self) -> None:
-        "The student has removed the file, or nothing tells whose file is at its path. So only the name changes."
-        self.file.saved_to = self.file.old_file.saved_to if self._previous.is_shared else ''
-        self.report_success()
-
     async def _move_old_file(self):
         "Move the file on disk and store its new path. After an error, the file is still at its old path."
         old_path = self._previous.current_path
@@ -763,6 +753,7 @@ class Task:
 
         logging.debug('[%d] Moving old file %r to %r', self.task_id, old_path, wanted_path)
         new_path = PT.get_unused_file_path(wanted_path)
+        self.callback(DlEvent.WILL_MOVE_OLD_FILE, self, new_path=new_path)
         try:
             os.replace(old_path, new_path)
         except OSError as err:
@@ -1122,9 +1113,10 @@ class Task:
     async def real_run(self) -> None:
         try:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
-            if self.is_local_move and not self._previous.current_path:
-                self._keep_entry_without_file()
-                return
+            if self._previous.has_to_wait:
+                raise FileNotFoundError(
+                    f'{self.file.old_file.saved_to} can not be found now, so it did not move. Is its drive connected?'
+                )
 
             PT.make_dirs(self.destination)
 

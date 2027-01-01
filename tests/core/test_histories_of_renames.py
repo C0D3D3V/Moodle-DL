@@ -3,6 +3,7 @@
 import itertools
 import random
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -12,17 +13,21 @@ from moodle_dl.file_naming import FileNaming
 from tests.conftest import changed_files, load_configured, sync
 from tests.core.test_moved_files import MODIFIED, assert_next_syncs_do_nothing
 from tests.fake_moodle import section
+from tests.fake_quiz import REVIEW, add_quiz, answered_question, attempt
 
 NAMES = ('Essay', 'Notes', 'notes: part 2', 'Essay intro')
 WEEKS = ('Week 1', 'Week 2')
+ACTIVITIES = {'assign': (501, 502, 503), 'page': (504, 505, 506), 'folder': (507, 508), 'quiz': (602,)}
+OPTIONS = {'download_descriptions': True, 'download_submissions': True, 'download_quizzes': True}
 STEPS = 7
 MARK = re.compile(rb'MARK-\d+')
+REFUSAL = {'exception': 'moodle_exception', 'errorcode': 'nopermission', 'message': 'x'}
 
 
 class History:
     """
-    Three assignments with an intro and an attachment, and three pages. Each content has a mark of its own, so a file
-    can be told apart from all others wherever it is.
+    Three assignments with an intro and an attachment, three pages, two folders and a quiz with an attempt. Each content
+    has a mark of its own, so a file can be told apart from all others wherever it is.
     """
 
     def __init__(self, seed, site, workdir, configured):
@@ -33,14 +38,16 @@ class History:
         self.numbers = itertools.count(1)
         self.activities = {
             number: {
-                'modname': 'assign' if number < 504 else 'page',
+                'modname': modname,
                 'name': self.random.choice(NAMES),
                 'week': WEEKS[0],
                 'text': self.new_mark(),
                 'file': self.new_mark(),
                 'time': MODIFIED,
+                'file_time': MODIFIED,
             }
-            for number in range(501, 507)
+            for modname, numbers in ACTIVITIES.items()
+            for number in numbers
         }
         self.own_files = {}
         self.deleted = set()
@@ -51,31 +58,41 @@ class History:
     def new_mark(self):
         return f'MARK-{next(self.numbers)}'
 
-    def publish(self):
-        assignments, pages, sections = [], [], {week: [] for week in WEEKS}
+    def publish(self, refuses_attempts=False):
+        assignments, pages, folders, sections = [], [], [], {week: [] for week in WEEKS}
         for number, activity in self.activities.items():
             name, modname = activity['name'], activity['modname']
-            sections[activity['week']].append({'id': number, 'name': name, 'modname': modname})
+            module = {'id': number, 'name': name, 'modname': modname}
+            sections[activity['week']].append(module)
             # Different sizes, because a file of Moodle has no other content with the same size and time.
-            content = activity['file'].encode().ljust(20 + number % 500 + activity['time'] % 97, b'.')
+            content = activity['file'].encode().ljust(20 + number % 500 + activity['file_time'] % 97, b'.')
             url = self.site.add_file(f'{number}/mod_{modname}/introattachment/0/sheet.pdf', content)
             file = {
                 'filename': 'sheet.pdf',
                 'filepath': '/',
                 'filesize': len(content),
                 'fileurl': url,
-                'timemodified': activity['time'],
+                'timemodified': activity['file_time'],
             }
             text = f'<p>{activity["text"]}</p>'
             common = {'id': number, 'course': 101, 'name': name, 'timemodified': activity['time']}
             if modname == 'assign':
                 assignments.append({**common, 'cmid': number, 'intro': text, 'introattachments': [file]})
-            else:
+            elif modname == 'page':
                 pages.append({**common, 'coursemodule': number, 'intro': '', 'content': text, 'contentfiles': [file]})
+            elif modname == 'quiz':
+                add_quiz(self.site, attempt(7, 'finished', timemodified=activity['file_time']), name=name, intro='')
+                question = {**answered_question(self.site, 7), 'html': text}
+                question['responsefileareas'][0]['files'] = [file]
+                self.site.ws[REVIEW] = REFUSAL if refuses_attempts else {'questions': [question]}
+            else:
+                folders.append({**common, 'coursemodule': number, 'intro': text})
+                module['contents'] = [{'type': 'file', **file}]
         self.site.ws['mod_assign_get_assignments'] = {'courses': [{'id': 101, 'assignments': assignments}]}
         self.site.ws['mod_assign_get_submissions'] = {'assignments': []}
         self.site.ws['mod_assign_get_submission_status'] = {'lastattempt': {}}
         self.site.ws['mod_page_get_pages_by_courses'] = {'pages': pages}
+        self.site.ws['mod_folder_get_folders_by_courses'] = {'folders': folders}
         self.site.ws['core_enrol_get_users_courses'] = []
         self.site.add_course(
             101,
@@ -91,21 +108,30 @@ class History:
                     found.setdefault(mark.decode(), []).append(path)
         return found
 
+    @staticmethod
+    def rename(activity, name):
+        "Moodle counts it as a change of the activity, but not of its files."
+        activity['time'] += activity['name'] != name
+        activity['name'] = name
+
     def change_something(self):
         one, other = self.random.sample(list(self.activities.values()), 2)
         files = sorted(path for path in self.root.rglob('*') if path.is_file() and path not in self.own_files)
         file = self.random.choice(files)
         match self.random.choice(('rename', 'rename', 'swap', 'move', 'change', 'edit', 'shorten', 'delete', 'add')):
             case 'rename':
-                one['name'] = self.random.choice(NAMES)
+                self.rename(one, self.random.choice(NAMES))
             case 'swap':
-                one['name'], other['name'] = other['name'], one['name']
+                name = one['name']
+                self.rename(one, other['name'])
+                self.rename(other, name)
             case 'move':
                 one['week'] = self.random.choice(WEEKS)
-                self.downloaded_marks.add(one['file'])
+                self.downloaded_marks.update((one['file'], one['text']))
             case 'change':
-                one.update({'text': self.new_mark(), 'file': self.new_mark(), 'time': one['time'] + 1})
-                self.downloaded_marks.add(one['file'])
+                one.update({'text': self.new_mark(), 'file': self.new_mark()})
+                one.update({'time': one['time'] + 1, 'file_time': one['file_time'] + 1})
+                self.downloaded_marks.update((one['file'], one['text']))
             case 'edit':
                 file.write_bytes(file.read_bytes() + b' and my notes')
             case 'shorten':
@@ -116,7 +142,7 @@ class History:
             case 'add':
                 folder = self.root / self.random.choice(WEEKS) / FileNaming(False).to_valid_name(one['name'], False)
                 path = folder / self.random.choice(('sheet.pdf', 'Assignment intro.md', 'mine.txt'))
-                # At the path of a deleted file, it would count as the changed file.
+                # At the path in the entry of a deleted file, it would count as the changed file.
                 if not path.exists() and path not in self.find_paths_of_entries():
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(self.new_mark().encode())
@@ -125,15 +151,16 @@ class History:
     def find_paths_of_entries(self):
         return {Path(entry.saved_to) for entry in changed_files(StateRecorder(*self.configured).get_stored_files())}
 
-    def stop_after(self, count, monkeypatch):
-        "The process ends after a file has its new place and before the database knows it."
+    def stop_at_a_file(self, monkeypatch):
+        "The process ends after the file has its new place and before the database knows it."
+        entries = changed_files(StateRecorder(*self.configured).get_stored_files())
+        entry = self.random.choice(sorted(entries, key=lambda entry: (entry.module_id, entry.content_filename)))
         save_file = StateRecorder.save_file
-        calls = itertools.count(1)
 
-        def save_or_stop(*args, **kwargs):
-            if next(calls) > count:
+        def save_or_stop(database, file, *args, **kwargs):
+            if (file.module_id, file.content_filename) == (entry.module_id, entry.content_filename):
                 raise KeyboardInterrupt
-            save_file(*args, **kwargs)
+            save_file(database, file, *args, **kwargs)
 
         with monkeypatch.context() as patch:
             patch.setattr(StateRecorder, 'save_file', save_or_stop)
@@ -142,23 +169,47 @@ class History:
             except KeyboardInterrupt:
                 return
 
+    def rename_without_the_drive(self):
+        "Pages keep their name, because a new version of a page would arrive in the empty folder."
+        activities = [activity for activity in self.activities.values() if activity['modname'] != 'page']
+        self.rename(self.random.choice(activities), self.random.choice(NAMES))
+        self.publish()
+        away = self.root.with_name('away')
+        self.root.rename(away)
+        if self.random.random() < 0.5:
+            self.root.mkdir()
+        _, failed = sync(*self.configured)
+        assert failed == []
+        assert not [path for path in self.root.rglob('*') if path.is_file()]
+        shutil.rmtree(self.root, ignore_errors=True)
+        away.rename(self.root)
+
     def check_files(self, marks_before):
         found = self.find_marks()
         assert marks_before - set(found) - self.deleted == set(), 'lost'
         for path, content in self.own_files.items():
             assert path.read_bytes() == content, 'overwritten'
-        marks_of_files = {activity['file'] for activity in self.activities.values()}
+        # Each new time of a page gives it a new version.
+        marks_of_files = {activity['file'] for activity in self.activities.values()} | {
+            activity['text'] for activity in self.activities.values() if activity['modname'] != 'page'
+        }
         for mark in marks_of_files:
             assert len(found.get(mark, [])) <= 1 or mark in self.downloaded_marks, 'in two places'
             assert mark in found or mark in self.deleted, 'missing'
 
     def check_places(self):
-        for entry in changed_files(StateRecorder(*self.configured).get_stored_files()):
-            path = Path(entry.saved_to)
+        entries = changed_files(StateRecorder(*self.configured).get_stored_files())
+        # The path of a deleted file is free, so a later entry can have the file there.
+        entry_at = {entry.saved_to: entry for entry in sorted(entries, key=lambda entry: entry.file_id)}
+        found = self.find_marks()
+        for activity in self.activities.values():
+            for mark in {activity['file'], activity['text']} - self.deleted:
+                assert any(str(path) in entry_at for path in found[mark]), f'unknown to the database: {mark}'
+        for path, entry in entry_at.items():
             activity = self.activities[entry.module_id]
-            if entry.saved_to and path.is_file():
+            if path and Path(path).is_file():
                 name = FileNaming(False).to_valid_name(activity['name'], is_file=False)
-                assert path.parent == self.root / activity['week'] / name, 'wrong folder'
+                assert Path(path).is_relative_to(self.root / activity['week'] / name), f'wrong folder: {path}'
 
 
 def play_history(seed, site, workdir, configured, monkeypatch):
@@ -170,16 +221,24 @@ def play_history(seed, site, workdir, configured, monkeypatch):
         history.publish()
         marks = set(history.find_marks())
         if history.random.random() < 0.3:
-            history.stop_after(history.random.randint(0, 5), monkeypatch)
+            history.stop_at_a_file(monkeypatch)
+        if history.random.random() < 0.3:
+            history.publish(refuses_attempts=True)
+            sync(*configured)
+            history.publish()
         _, failed = sync(*configured)
         assert failed == []
         history.check_files(marks)
         history.check_places()
+        if history.random.random() < 0.3:
+            history.rename_without_the_drive()
+    sync(*configured)
+    history.check_places()
     assert_next_syncs_do_nothing(*configured, site)
 
 
 @pytest.mark.parametrize('seed', range(8))
 def test_history_loses_and_repeats_nothing(workdir, fake_moodle, monkeypatch, seed):
-    configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_submissions=True)
+    configured = load_configured(workdir, fake_moodle, **OPTIONS)
 
     play_history(seed, fake_moodle, workdir, configured, monkeypatch)

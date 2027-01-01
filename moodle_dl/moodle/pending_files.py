@@ -79,7 +79,7 @@ def add_pending_files(
         file.may_be_gone = True
         course = course_of[pending.course_id]
         if not file.has_instance_id:
-            file.module_name = course.names_of_activities.get(file.module_id, file.module_name)
+            file.module_name = course.names_of_activities.get(file.module_id) or file.module_name
         if file.old_file is not None:
             file.has_renamed_activity = is_path_outdated(course, file, file.old_file)
         if pending.course_id not in change_of:

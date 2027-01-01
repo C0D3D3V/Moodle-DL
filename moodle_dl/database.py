@@ -15,6 +15,7 @@ from moodle_dl.file_comparison import (
     files_are_different,
     has_same_text,
     ignore_deleted,
+    is_intro,
     take_over_stored_versions,
 )
 from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
@@ -41,6 +42,12 @@ class SavedFile(NamedTuple):
 
 class StoredMove(NamedTuple):
     move_id: int
+    old_path: str
+    new_path: str
+
+
+class PlannedMove(NamedTuple):
+    file_id: int
     old_path: str
     new_path: str
 
@@ -421,7 +428,10 @@ class StateRecorder:
         file.has_optional_text = content['has_optional_text']
         old_row = cursor.execute('SELECT * FROM files WHERE file_id = ?;', (content['old_file_id'],)).fetchone()
         while old_row is not None and old_row['moved']:
-            old_row = cursor.execute('SELECT * FROM files WHERE old_file_id = ?;', (old_row['file_id'],)).fetchone()
+            # A later entry has a larger id, so a damaged database can not lead in a circle.
+            old_row = cursor.execute(
+                'SELECT * FROM files WHERE old_file_id = :id AND file_id > :id;', {'id': old_row['file_id']}
+            ).fetchone()
         if old_row is not None and (old_row['modified'] or old_row['deleted']):
             old_row = None
         if old_row is None:
@@ -625,7 +635,7 @@ class StateRecorder:
         "@return: The comparison of each current course that is stored, by the id() of the current course."
         stored_files_of = {course.id: course.files for course in stored_courses}
         return {
-            id(course): CourseComparison(stored_files_of[course.id], course.files, course.is_unread)
+            id(course): CourseComparison(stored_files_of[course.id], course.files, course.is_unread, course.naming)
             for course in current_courses
             if course.id in stored_files_of
         }
@@ -673,7 +683,9 @@ class StateRecorder:
                     # Test for modification
                     has_other_path = is_path_outdated(same_course_in_current, matching_file, stored_file)
                     # Moodle counts a new name of the activity as a change of its texts.
-                    is_same_text = has_other_path and has_same_text(matching_file, stored_file)
+                    is_same_text = (has_other_path or is_intro(stored_file)) and has_same_text(
+                        matching_file, stored_file
+                    )
                     if files_are_different(matching_file, stored_file) and not is_same_text:
                         # file is modified
                         matching_file.modified = True
@@ -690,13 +702,12 @@ class StateRecorder:
 
                 if matching_file is None:
                     is_unread = same_course_in_current.is_unread(stored_file)
-                    if is_unread:
-                        names_of_kept_activities.add(stored_file.module_name)
-
                     if is_unread or (ignore_deleted(stored_file) and not comparison.is_saved_again(stored_file)):
                         renamed_file = follow_new_name(same_course_in_current, stored_file)
                         if renamed_file is not None and not comparison.stays_behind(stored_file):
                             changed_course.files.append(_move_to_new_name(renamed_file, stored_file))
+                        elif is_unread:
+                            names_of_kept_activities.add(stored_file.module_name)
                         continue
 
                     # No matching file was found --> file was deleted
@@ -977,10 +988,46 @@ class StateRecorder:
                 (moved_file.new_path, moved_file.old_path),
             )
 
+    def note_planned_move(self, entry: File, new_path: str):
+        """
+        Before the file moves, so that the next run knows where a killed one left it. The note is a move with the
+        negative id of the entry, because correct_paths() has to know its paths too.
+        """
+        with self._transaction() as cursor:
+            cursor.execute(
+                'INSERT OR REPLACE INTO moves_with_outdated_links (move_id, old_path, new_path) VALUES (?, ?, ?);',
+                (-entry.file_id, entry.saved_to, new_path),
+            )
+
+    def get_planned_moves(self) -> list[PlannedMove]:
+        "The moves that no run has finished"
+        with self._transaction() as cursor:
+            cursor.execute('SELECT -move_id, old_path, new_path FROM moves_with_outdated_links WHERE move_id < 0;')
+            return [PlannedMove(*row) for row in cursor.fetchall()]
+
+    def complete_planned_move(self, move: PlannedMove):
+        with self._transaction() as cursor:
+            self._forget_planned_move(cursor, move.file_id)
+            cursor.execute(
+                'UPDATE files SET saved_to = ? WHERE file_id = ? AND saved_to = ?;',
+                (move.new_path, move.file_id, move.old_path),
+            )
+            self._remember_outdated_links(cursor, MovedFile(move.old_path, move.new_path))
+
+    def forget_planned_move(self, move: PlannedMove):
+        with self._transaction() as cursor:
+            self._forget_planned_move(cursor, move.file_id)
+
+    @staticmethod
+    def _forget_planned_move(cursor: sqlite3.Cursor, file_id: int):
+        cursor.execute('DELETE FROM moves_with_outdated_links WHERE move_id = ?;', (-file_id,))
+
     def get_moves_with_outdated_links(self) -> list[StoredMove]:
         "The moves that the links of at least one saved document do not know yet, oldest first."
         with self._transaction() as cursor:
-            cursor.execute('SELECT move_id, old_path, new_path FROM moves_with_outdated_links ORDER BY move_id;')
+            cursor.execute(
+                'SELECT move_id, old_path, new_path FROM moves_with_outdated_links WHERE move_id > 0 ORDER BY move_id;'
+            )
             return [StoredMove(*row) for row in cursor.fetchall()]
 
     def get_last_moves_known_to_documents(self) -> dict[str, int]:
@@ -1013,7 +1060,7 @@ class StateRecorder:
     def forget_moves_with_outdated_links(self):
         "Only if the links of all documents are current"
         with self._transaction() as cursor:
-            cursor.execute('DELETE FROM moves_with_outdated_links;')
+            cursor.execute('DELETE FROM moves_with_outdated_links WHERE move_id > 0;')
             cursor.execute('DELETE FROM documents_with_updated_links;')
 
     def get_ids_of_modules_with_logged_view(self) -> set[int]:
@@ -1125,6 +1172,7 @@ class StateRecorder:
             data_new.update(file.getMap())
 
             if file.old_file is not None:
+                self._forget_planned_move(cursor, file.old_file.file_id)
                 # insert a new file, but it is already notified because the same file already exists as moved
                 data_new.update(
                     {'old_file_id': file.old_file.file_id, 'modified': 0, 'moved': 0, 'deleted': 0, 'notified': 1}
@@ -1134,7 +1182,7 @@ class StateRecorder:
                 data_old = {'course_id': course_id, 'course_fullname': course_fullname}
                 data_old.update(file.old_file.getMap())
                 # Without a new path, nothing changed for the user.
-                data_old['notified'] = 1 if file.saved_to in ('', file.old_file.saved_to) else 0
+                data_old['notified'] = 1 if file.saved_to == file.old_file.saved_to else 0
 
                 cursor.execute(
                     """UPDATE files

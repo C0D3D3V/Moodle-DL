@@ -3,9 +3,9 @@
 import re
 from collections.abc import Callable, Hashable
 
-from moodle_dl.file_naming import NAMING_IN_LISTS, is_longer_cut_of
+from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming, is_longer_cut_of
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, parse_pluginfile_url
-from moodle_dl.names_of_activities import find_role, has_own_folder
+from moodle_dl.names_of_activities import find_role, has_own_folder, is_other_name
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
@@ -16,7 +16,13 @@ class _FilesAtSamePath:
     path, for example pictures of the intro and of the content. Then the address on Moodle tells which one it is.
     """
 
-    def __init__(self, stored_files: list[File], current_files: list[File], is_unread: Callable[[File], bool]):
+    def __init__(
+        self,
+        stored_files: list[File],
+        current_files: list[File],
+        is_unread: Callable[[File], bool],
+        naming: FileNaming,
+    ):
         moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
         candidates_of = self._find_candidates(stored_files, current_files)
 
@@ -45,7 +51,7 @@ class _FilesAtSamePath:
                         found_moodle_paths.add(moodle_path)
                     break
 
-        self._replaced_ids = self._drop_all_but_one_entry_with_an_old_name(stored_files)
+        self._replaced_ids = self._drop_all_but_one_entry_with_an_old_name(stored_files, naming)
 
         # Moodle can list a file twice. Then both belong to the entry.
         self._stored_current_files = {
@@ -56,7 +62,7 @@ class _FilesAtSamePath:
             if moodle_paths[id(file)] in (None, moodle_paths[id(found_file)])
         }
 
-    def _drop_all_but_one_entry_with_an_old_name(self, stored_files: list[File]) -> set[int]:
+    def _drop_all_but_one_entry_with_an_old_name(self, stored_files: list[File], naming: FileNaming) -> set[int]:
         """
         An archive can have a file once for each name that its activity had. Only one of them goes to the present name.
         @return: The id() of the other entries with an old name, which stay where they are
@@ -71,7 +77,7 @@ class _FilesAtSamePath:
             if len(entries) < 2:
                 continue
             file = self.current_file_of(entries[0])
-            outdated = [entry for entry in entries if _has_old_name_of_activity(file, entry)]
+            outdated = [entry for entry in entries if _has_old_name_of_activity(file, entry, naming)]
             if len(outdated) == len(entries):
                 outdated.remove(max(outdated, key=lambda entry: entry.file_id or 0))
             replaced_ids.update(map(id, outdated))
@@ -87,12 +93,9 @@ class _FilesAtSamePath:
         positions_of_cut_names: dict[str, list[int]] = {}
         positions_of_former_paths: dict[tuple, int] = {}
         positions_of_roles: dict[tuple, int] = {}
-        stored_paths = set()
-        stored_texts = set()
-        for file in stored_files:
-            path = (str(file.module_id), str(file.content_filepath), str(file.content_filename))
-            stored_paths.add(path)
-            stored_texts.add((*path, str(file.content_type)))
+        stored_paths = {
+            (str(file.module_id), str(file.content_filepath), str(file.content_filename)) for file in stored_files
+        }
         for position, file in enumerate(current_files):
             # str(), because Moodle can send values of any type
             path = (str(file.module_id), str(file.content_filepath), str(file.content_filename))
@@ -103,9 +106,8 @@ class _FilesAtSamePath:
                 for name in file.former_filenames:
                     # An entry has only one successor.
                     positions_of_former_paths.setdefault((*path[:2], name), position)
-            if (*path, str(file.content_type)) not in stored_texts:
-                for role in _find_roles(file):
-                    positions_of_roles.setdefault((*path[:2], str(file.content_type), role), position)
+            for role in _find_roles(file):
+                positions_of_roles.setdefault((*path[:2], str(file.content_type), role), position)
 
         result = {}
         for stored_file in stored_files:
@@ -218,9 +220,10 @@ class CourseComparison:
         stored_files: list[File],
         current_files: list[File],
         is_unread: Callable[[File], bool] = lambda _file: False,
+        naming: FileNaming = NAMING_IN_LISTS,
     ):
         "@param is_unread: Whether Moodle did not list the part of an activity that a stored file belongs to"
-        self._at_same_path = _FilesAtSamePath(stored_files, current_files, is_unread)
+        self._at_same_path = _FilesAtSamePath(stored_files, current_files, is_unread, naming)
         self._moved = _MovedFiles(
             [
                 file
@@ -230,7 +233,7 @@ class CourseComparison:
             [file for file in current_files if not self._at_same_path.is_stored(file)],
             is_unread,
         )
-        self._texts = {_key(file.activity_key, file.content_filename) for file in current_files if _is_intro(file)}
+        self._texts = {_key(file.activity_key, file.content_filename) for file in current_files if is_intro(file)}
         self._stored_urls = {
             str(file.content_fileurl)
             for file in stored_files
@@ -254,7 +257,7 @@ class CourseComparison:
     def is_saved_again(self, stored_file: File) -> bool:
         "Whether it is an intro that Moodle lists at another place. This holds for a forum too, unlike for its posts."
         return (
-            _is_intro(stored_file)
+            is_intro(stored_file)
             and self.current_file_at_same_path(stored_file) is None
             and _key(stored_file.activity_key, stored_file.content_filename) in self._texts
         )
@@ -299,7 +302,7 @@ def _key_of_generated_page(file: File) -> tuple[str, ...] | None:
     return _key(file.activity_key, file.content_filepath, find_role(file) or file.content_filename)
 
 
-def _is_intro(file: File) -> bool:
+def is_intro(file: File) -> bool:
     # Each post of a forum lies in the folder of its discussion. All summaries of sections have the module id 0.
     return file.content_type == 'description' and file.module_id != 0 and not file.content_filepath.strip('/')
 
@@ -312,11 +315,11 @@ def _is_shown_again_in_a_new_post(file: File) -> bool:
     )
 
 
-def _has_old_name_of_activity(file: File, entry: File) -> bool:
+def _has_old_name_of_activity(file: File, entry: File, naming: FileNaming) -> bool:
     # Without an own folder, only the files that are named after the activity have its name in their path.
-    return (has_own_folder(file) or find_role(entry) is not None) and NAMING_IN_LISTS.to_valid_name(
-        str(file.module_name), is_file=False
-    ) != NAMING_IN_LISTS.to_valid_name(str(entry.module_name), is_file=False)
+    return (has_own_folder(file) or find_role(entry) is not None) and is_other_name(
+        naming, file.module_name, entry.module_name, is_file=False
+    )
 
 
 def _find_roles(file: File) -> set[str]:
@@ -327,8 +330,7 @@ def _find_roles(file: File) -> set[str]:
 def _have_same_filename(current_file: File, stored_file: File) -> bool:
     if _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename):
         return True
-    # A filename also differs under another naming rule, see FileNaming.
-    role = find_role(stored_file) if current_file.module_name != stored_file.module_name else None
+    role = find_role(stored_file)
     return role is not None and role in _find_roles(current_file)
 
 

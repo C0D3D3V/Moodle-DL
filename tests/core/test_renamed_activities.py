@@ -820,3 +820,134 @@ def test_error_message_that_was_saved_as_an_attachment_is_replaced_in_the_new_fo
     assert [content for path, content in on_disk.items() if path.endswith('/2.pdf')] == [PDF]
     assert all(path.startswith('Week 1/Answers/') for path in on_disk if path.endswith('/2.pdf'))
     assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+KINDS_WITH_A_FOLDER = {
+    501: 'assign',
+    502: 'folder',
+    503: 'page',
+    504: 'book',
+    505: 'database',
+    506: 'workshop',
+    507: 'lesson',
+    602: 'quiz',
+}
+
+
+@pytest.mark.parametrize(
+    'options',
+    [
+        {'download_descriptions': False},
+        {'download_links_in_descriptions': False},
+        {'download_descriptions': False, 'download_links_in_descriptions': False},
+        dict.fromkeys(OPTIONS, False),
+        {'exclude_file_extensions': ['pdf', 'png']},
+        {'max_file_size': 1},
+    ],
+    ids=lambda options: ', '.join(options),
+)
+def test_no_option_splits_the_folder_of_a_renamed_activity(workdir, configured, fake_moodle, course, options):
+    for module_id, kind in KINDS_WITH_A_FOLDER.items():
+        course.add(module_id, getattr(course, kind), f'Essay {module_id}')
+    sync(*configured)
+    configured = load_configured(workdir, fake_moodle, **{**OPTIONS, **options})
+
+    def rename():
+        for module_id in KINDS_WITH_A_FOLDER:
+            course.rename(module_id, f'Renamed {module_id}')
+
+    assert_rename_moves_all(configured, fake_moodle, workdir, rename)
+
+
+def test_files_of_an_excluded_section_stay(workdir, configured, fake_moodle, course):
+    course.add(501, course.assign)
+    sync(*configured)
+    before = files_on_disk(workdir)
+    options = {'101': {'original_course_name': 'Linear Algebra', 'excluded_sections': [12]}}
+    configured = load_configured(workdir, fake_moodle, **OPTIONS, options_of_courses=options)
+
+    course.rename(501, 'Renamed')
+    sync(*configured)
+
+    assert files_on_disk(workdir) == before
+
+
+@pytest.mark.parametrize(('kind', 'option'), [('quiz', 'download_quizzes'), ('lesson', 'download_lessons')])
+def test_page_that_is_listed_again_after_the_rename_is_the_same_one(
+    workdir, configured, fake_moodle, course, kind, option
+):
+    course.add(602, getattr(course, kind))
+    sync(*configured)
+    names = {path.replace('Essay', 'Renamed') for path in files_on_disk(workdir)}
+    downloads = len(fake_moodle.downloads)
+
+    course.rename(602, 'Renamed')
+    sync(*load_configured(workdir, fake_moodle, **{**OPTIONS, option: False}))
+    configured = load_configured(workdir, fake_moodle, **OPTIONS)
+    pending_notifications(*configured)
+    sync(*configured)
+
+    assert set(files_on_disk(workdir)) == names
+    assert pending_notifications(*configured) == []
+    assert len(fake_moodle.downloads) == downloads
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+@pytest.mark.parametrize(
+    ('kind', 'function'), [('quiz', 'mod_quiz_get_attempt_review'), ('lesson', 'mod_lesson_get_pages')]
+)
+def test_page_that_moodle_refused_during_the_rename_arrives_only_once(
+    configured, fake_moodle, course, workdir, kind, function
+):
+    course.add(602, getattr(course, kind))
+    sync(*configured)
+    names = {path.replace('Essay', 'Renamed') for path in files_on_disk(workdir)}
+
+    course.rename(602, 'Renamed')
+    fake_moodle.ws[function] = {'exception': 'moodle_exception', 'errorcode': 'nopermission', 'message': 'x'}
+    sync(*configured)
+    course.publish()
+    sync(*configured)
+
+    assert set(files_on_disk(workdir)) == names
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def test_noted_file_of_a_forum_without_a_name_stays_in_its_folder(configured, fake_moodle, forum, workdir):
+    address = f'/webservice/pluginfile.php/{forum.attachment(2)}'
+    content = fake_moodle.files.pop(address)
+    sync(*configured)
+    fake_moodle.files[address] = content
+
+    rename_forum(fake_moodle, '')
+    sync(*configured)
+    [attachment] = [path for path in files_on_disk(workdir) if path.endswith('/2.pdf')]
+    assert attachment.startswith('Week 1/Questions/')
+
+    rename_forum(fake_moodle, 'Answers')
+    sync(*configured)
+    assert all(path.startswith('Week 1/Answers/') for path in files_on_disk(workdir))
+
+
+def test_entry_with_the_present_name_is_found_with_the_naming_of_the_course(workdir, fake_moodle, forum):
+    "Both names give the same folder with restricted names."
+    configured = load_configured(workdir, fake_moodle, **OPTIONS, restricted_filenames=True)
+    sync(*configured)
+    database = StateRecorder(*configured)
+    [intro] = [file for file in changed_files(database.get_stored_files()) if file.content_filename == 'Forum intro']
+    for name in ('Help me', 'Old'):
+        path = Path(intro.saved_to).parents[1] / name.replace(' ', '_') / 'Forum intro.md'
+        path.parent.mkdir()
+        path.write_bytes(name.encode())
+        intro.module_name, intro.saved_to = name, str(path)
+        database.new_file(intro, 101, 'Linear Algebra')
+
+    rename_forum(fake_moodle, 'Help_me')
+    sync(*configured)
+
+    intros = [
+        Path(entry.saved_to)
+        for entry in changed_files(StateRecorder(*configured).get_stored_files())
+        if entry.content_filename == 'Forum intro'
+    ]
+    assert [(path.parent.name, path.read_bytes()) for path in intros] == [('Help_me', b'Help me')]

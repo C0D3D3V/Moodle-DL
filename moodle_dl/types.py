@@ -151,8 +151,7 @@ class File:
         # The row of a file that Moodle lists only once and that did not arrive yet
         self.pending_id = None
 
-        # The path of old_file contains a former name of the activity. That alone is no reason for a download, also if
-        # the file is gone.
+        # The path of old_file contains a former name of the activity. A move with a new name never leads to a download.
         self.has_renamed_activity = False
         # For a deleted intro: Moodle lists it at another place.
         self.is_saved_again = False
@@ -521,6 +520,7 @@ class DlEvent(Enum):
     PARTLY_FINISHED = 'PARTLY_FINISHED'
     NOT_AVAILABLE = 'NOT_AVAILABLE'
     OLD_FILE_RENAMED = 'OLD_FILE_RENAMED'
+    WILL_MOVE_OLD_FILE = 'WILL_MOVE_OLD_FILE'
     WILL_REPLACE_ERROR_ANSWER = 'WILL_REPLACE_ERROR_ANSWER'
     ERROR_ANSWER_STAYS = 'ERROR_ANSWER_STAYS'
     SENDS_TOKEN_UNENCRYPTED = 'SENDS_TOKEN_UNENCRYPTED'

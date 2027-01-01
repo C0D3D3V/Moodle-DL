@@ -3,6 +3,7 @@
 import re
 from copy import copy
 
+from moodle_dl.file_naming import FileNaming
 from moodle_dl.types import Course, File
 
 MODULES_WITH_OWN_FOLDER = ('assign', 'book', 'data', 'folder', 'forum', 'lesson', 'page', 'quiz', 'workshop')
@@ -40,16 +41,14 @@ def is_path_outdated(course: Course, file: File, entry: File) -> bool:
     @param entry: Of the same file in the archive
     @return: Whether the path of the entry contains a former name of the activity
     """
-    if file.module_name == entry.module_name:
-        return False
     role = find_role(entry)
     if role is not None and role == find_role(file):
-        if _is_other_name(course, file.content_filename, entry.content_filename, is_file=True):
+        if is_other_name(course.naming, file.content_filename, entry.content_filename, is_file=True):
             return True
     return (
         course.create_directory_structure
         and has_own_folder(file)
-        and _is_other_name(course, file.module_name, entry.module_name, is_file=False)
+        and is_other_name(course.naming, file.module_name, entry.module_name, is_file=False)
     )
 
 
@@ -64,10 +63,10 @@ def has_other_name(course: Course, file: File, entry: File) -> bool:
     return is_path_outdated(course, file, entry) or (is_renamed_link and file.module_name != entry.module_name)
 
 
-def _is_other_name(course: Course, name: object, old_name: object, is_file: bool) -> bool:
+def is_other_name(naming: FileNaming, name: object, old_name: object, is_file: bool) -> bool:
     if name == old_name or not isinstance(name, str) or not isinstance(old_name, str):
         return False
-    valid_name, old_valid_name = (course.naming.to_valid_name(text, is_file) for text in (name, old_name))
+    valid_name, old_valid_name = (naming.to_valid_name(text, is_file) for text in (name, old_name))
     return '' not in (valid_name, old_valid_name) and valid_name != old_valid_name
 
 
@@ -80,5 +79,19 @@ def follow_new_name(course: Course, entry: File) -> File | None:
         return None
     file = copy(entry)
     file.module_name = course.names_of_activities[entry.module_id]
+    file.content_filename = _build_new_filename(course, file, entry)
     file.is_only_in_archive = True
     return file if is_path_outdated(course, file, entry) else None
+
+
+def _build_new_filename(course: Course, file: File, entry: File) -> str:
+    "For a file that is named after its activity"
+    filename = entry.content_filename
+    if find_role(entry) is None or not isinstance(file.module_name, str):
+        return filename
+    if filename == entry.module_name:
+        return file.module_name
+    old_start = course.naming.to_valid_name(entry.module_name, is_file=False)
+    if not filename.startswith(old_start):
+        return filename
+    return course.naming.to_valid_name(file.module_name + filename.removeprefix(old_start), is_file=False)

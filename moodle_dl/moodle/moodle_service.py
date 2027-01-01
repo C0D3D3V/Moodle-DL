@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import logging
 import re
 from collections.abc import AsyncIterator, Collection, Iterable, Iterator
@@ -10,6 +11,7 @@ from moodle_dl.answer_store import AnswerStore
 from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.stored_paths import StoredPaths, complete_interrupted_moves
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ExpiredLoginError, is_fault_of_one_function
 from moodle_dl.file_comparison import take_over_texts_before_a_move
@@ -335,13 +337,15 @@ class MoodleService:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
-        again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, of always
-        skipped files, see pending_files.py, and of public courses, see PublicCourseStore.
+        again, for files that a killed run has moved, and for notes: of files that turn out to be saved, of missing
+        events, see same_named_events.py, of always skipped files, see pending_files.py, and of public courses, see
+        PublicCourseStore.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @param connection: What connect() has returned, if it was already called
         @return: List with detected changes between the new and old state
         """
         logging.debug('Fetching current Moodle state...')
+        complete_interrupted_moves(database, self.config.get_download_path())
         naming = self.config.get_file_naming()
         privatetoken = self.config.get_privatetoken()
         core_handler, user_id = connection or self.connect()
@@ -423,7 +427,8 @@ class MoodleService:
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
         self._keep_files_of_renamed_activities(courses)
-        changes = database.changes_of_new_version(courses)
+        stored_paths = StoredPaths(database, self.config.get_download_path())
+        changes = stored_paths.leave_out_waiting_moves(database.changes_of_new_version(courses))
         if not self.opts.without_downloading_files:
             changes = add_files_with_saved_error(changes, courses, database, moodle_url)
         changes = add_pending_files(changes, courses, database, self.config, moodle_url)
@@ -454,13 +459,13 @@ class MoodleService:
     def _keep_files_of_renamed_activities(self, courses: list[Course]) -> None:
         "What an option has switched off is not listed. It moves too, so that the files of an activity stay together."
         for course in courses:
+            is_left_behind = functools.partial(self._is_switched_off_and_renamed, course)
+            course.unread_parts.append(UnreadPart(module_modname='', module_id=None, contains=is_left_behind))
 
-            def is_switched_off(entry: File, course: Course = course) -> bool:
-                return follow_new_name(course, entry) is not None and belongs_to_a_switched_off_option(
-                    self.config, course.id, entry
-                )
-
-            course.unread_parts.append(UnreadPart(module_modname='', module_id=None, contains=is_switched_off))
+    def _is_switched_off_and_renamed(self, course: Course, entry: File) -> bool:
+        return follow_new_name(course, entry) is not None and belongs_to_a_switched_off_option(
+            self.config, course.id, entry
+        )
 
     def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"
@@ -534,6 +539,13 @@ class MoodleService:
 
             course_files = []
             for file in course.files:
+                if not MoodleService.should_download_section(file.section_id, course.excluded_sections):
+                    continue
+                if file.moved and file.has_renamed_activity:
+                    # Nothing is downloaded, and no option splits the folder of an activity.
+                    course_files.append(file)
+                    continue
+
                 # Filter files based on module options
                 modules_conditions_met = True
                 for mod in ALL_MODS:
@@ -557,8 +569,6 @@ class MoodleService:
                     )
                     # Exclude files whose file extension is blacklisted
                     and (determine_ext(file.content_filename).lower() not in exclude_file_extensions)
-                    # Exclude files that are in excluded sections
-                    and (MoodleService.should_download_section(file.section_id, course.excluded_sections))
                     # Exclude files that are bigger than max_file_size
                     and (max_file_size == 0 or file.content_filesize < max_file_size)
                 ):
@@ -573,8 +583,7 @@ class MoodleService:
                     course_files.append(file)
 
                 elif file.moved and file.has_renamed_activity:
-                    if download_links_in_descriptions:
-                        course_files.append(file)
+                    course_files.append(file)
 
                 elif download_links_in_descriptions:
                     add_description_url = True
