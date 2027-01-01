@@ -1659,6 +1659,10 @@
         <translation>In Moodle öffnen</translation>
     </message>
     <message>
+        <source>Show public courses</source>
+        <translation>Öffentliche Kurse zeigen</translation>
+    </message>
+    <message>
         <source>Do not show again</source>
         <translation>Nicht mehr anzeigen</translation>
     </message>

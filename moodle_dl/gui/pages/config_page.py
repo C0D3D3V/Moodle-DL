@@ -64,6 +64,7 @@ class ConfigPage(QWidget):
         self._course_checkboxes: dict[int, QCheckBox] = {}
         self._course_rows: dict[int, CourseRow] = {}
         self._courses_loaded = False
+        self._public_course_to_show: int | None = None
         # With its number in the list and its place in config.json
         self._removed_course: tuple[ChosenPublicCourse, int, int] | None = None
         # What the page showed when it was loaded or saved last
@@ -372,6 +373,18 @@ class ConfigPage(QWidget):
         self.tabs.setCurrentIndex(0)
         self.tabs.tabBar().setFocus()
 
+    def show_public_course(self, course_id: int) -> None:
+        "Also if the courses still load"
+        self.show_course_choice()
+        self.course_filter_input.clear()
+        self._public_course_to_show = None
+        row = self.public_courses.row_of(course_id)
+        if row is not None:
+            row.remove_btn.setFocus()
+            bring_into_sight(self.public_courses, row.remove_btn)
+        elif self._workers.is_running:
+            self._public_course_to_show = course_id
+
     def has_unsaved_changes(self) -> bool:
         return (
             values_of_controls(self.options_tab) != self._saved_options
@@ -531,6 +544,9 @@ class ConfigPage(QWidget):
         self._show_number_of_chosen_courses()
         self._show_if_no_course_is_ticked(is_announced=False)
         self._on_filter_changed(self.course_filter_input.text())
+        if self._public_course_to_show is not None and self.tabs.tabBar().hasFocus():
+            self.show_public_course(self._public_course_to_show)
+        self._public_course_to_show = None
 
     def _explain_list(self, has_own_courses: bool, are_public_courses_checked: bool) -> None:
         texts, level = [], 'info'

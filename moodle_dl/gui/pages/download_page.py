@@ -82,6 +82,8 @@ START_KEY = 'Ctrl+D'
 
 class DownloadPage(QWidget):
     course_choice_wanted = Signal()
+    # With the id of a public course
+    public_course_wanted = Signal(object)
 
     def __init__(self, config: ConfigHelper, opts, updates: Updates) -> None:
         super().__init__()
@@ -192,6 +194,7 @@ class DownloadPage(QWidget):
         layout.addWidget(self.unencrypted_message)
         self.left_out_courses_message = LeftOutCoursesMessage()
         self.left_out_courses_message.course_wanted.connect(self._open_course)
+        self.left_out_courses_message.public_course_wanted.connect(self.public_course_wanted)
         self.left_out_courses_message.hide_btn.clicked.connect(self._stop_showing_left_out_courses)
         layout.addWidget(self.left_out_courses_message)
         self.update_message = UpdateMessage(self._updates)

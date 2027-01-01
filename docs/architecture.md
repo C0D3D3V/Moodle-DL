@@ -238,6 +238,9 @@ double click finds the lock taken, calls the open window to the front and ends. 
 minute. An open window that switches its folder waits only 5 seconds, because it does not react meanwhile. A window that can not listen gives its lock back. A window that listens but does not answer within 5 seconds is named as one that hangs, also if it is only busy for so long. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
 about work in the folder, so an open window never holds up cron. A start from the terminal always opens its own window.
 
+**Public courses** (`core/public_courses.py`). `parse_question()` recognises a name, an address or a number, `find_courses()` asks Moodle, and `check_public_course()` asks for the content before
+`ConfigHelper.add_public_course()` saves. None of them saves by itself, so a window that is closed during a check adds nothing. The window (`AddPublicCourseDialog`) and `cli/public_courses.py` use the same functions.
+
 **A moved folder** (`core/moved_folder.py`). `saved_to` has whole paths, and config.json can have them too. Before each scan of the window and each command, `find_move()` looks
 at the files whose path is not in the folder for the downloads. Nothing remembers the old folder: the end of an old path that leads to a file here (at least the course folder and the
 name) gives it away. `follow()` corrects config.json first and then the paths in one transaction, under the lock of the run. If it is interrupted,

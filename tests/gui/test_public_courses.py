@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from moodle_dl.gui.dialogs import add_public_course_dialog as dialog_module  # noqa: E402
 from moodle_dl.gui.dialogs.add_public_course_dialog import AddPublicCourseDialog  # noqa: E402
 from moodle_dl.gui.pages import config_page as config_page_module  # noqa: E402
+from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused  # noqa: E402
 from tests.fake_moodle import moodle_error  # noqa: E402
 from tests.fake_public_courses import OWN_ID, add_catalogue  # noqa: E402
 from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
@@ -313,6 +314,32 @@ def test_the_window_leads_back_to_the_page(open_page, monkeypatch):
     assert [row.course_id for row in page.public_courses.rows] == [103]
     assert page._course_checkboxes[304].hasFocus()
     assert page.course_filter_input.text() == ''
+
+
+def test_the_hint_about_a_left_out_course_leads_to_it(window_with_courses, site, qtbot):
+    window = window_with_courses
+    window.config.add_public_course(103)
+    window.config.add_public_course(4711)
+    with qtbot.waitActive(window, timeout=WAIT_MS):
+        window.activateWindow()
+    message = window.download_page.left_out_courses_message
+    message.show_courses([LeftOutCourse(4711, Reason.NOT_SHOWN)], is_announced=False)
+
+    message.show_public_btn.click()
+    page = window.config_page
+    qtbot.waitUntil(lambda: page._courses_loaded and not page._workers.is_running, timeout=WAIT_MS)
+
+    assert page.isVisible()
+    assert page.public_courses.row_of(4711).remove_btn.hasFocus()
+
+
+@pytest.mark.parametrize('course', [LeftOutCourse(304, Reason.NO_CONTENT, True), whole_list_is_refused('')])
+def test_the_hint_has_no_way_to_what_can_not_be_removed(window_with_courses, course):
+    message = window_with_courses.download_page.left_out_courses_message
+
+    message.show_courses([course], is_announced=False)
+
+    assert message.show_public_btn.isHidden()
 
 
 @pytest.mark.parametrize('font', ['usual', 'large'])

@@ -107,6 +107,11 @@ After the login you see the page **Courses** with all your courses.
 
 This window has its own **Save**.
 
+### Public courses
+
+You can also download courses in which you are not enrolled, if Moodle lets you open them. Press **Add public course...** below the list, and search for the name, the address or the number of the course.
+They stand below your own courses, each with a button to remove it. What the states mean: [Public courses](public-courses.md).
+
 ## Choose what to download
 
 The second tab of the page **Courses** is **What to download**. It applies to all your courses.
@@ -205,7 +210,7 @@ If something is wrong with one course, Moodle-DL leaves out only this course, an
 - **A [public course](public-courses.md):** it is gone, or you may not see it or its content any more. Each scan looks for it again.
 - **All public courses:** Moodle does not answer the question about them at the moment.
 
-You see the hint after each scan until you press **Do not show again**. After that it comes back only if the course has worked in between and then fails again, or if another course fails.
+You see the hint after each scan until you press **Do not show again**. After that it comes back only if the course has worked in between and then fails again, or if another course fails. **Show public courses** leads to the button that removes a public course.
 
 If only the server had a problem for a moment, the sentence below the result of the scan names the course. Only this scan leaves it out, and the next one tries it again. If the problem lasts for more than
 a day and at least three scans, the course gets the same hint and message as the others.
@@ -367,5 +372,4 @@ window, the page names on the left become icons. Hold the mouse over an icon to 
 - **You can not open files from the program.** Open them in your folder. Every course has a folder of its own.
 - **What to download is the same for all courses.** For a single course you can only leave out sections or the whole course, and choose whether open quiz attempts are saved.
 - **It does not run by itself.** You start it, or you set up [runs in the background](periodic-runs.md). They use the same settings and the same files.
-- **Courses you are not enrolled in** are not in the list, see [public courses](public-courses.md).
 - **Rare options** are only in the file `config.json`, see [all options](configuration.md).

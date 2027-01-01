@@ -13,6 +13,8 @@ class LeftOutCoursesMessage(Message):
 
     # With the id of the course
     course_wanted = Signal(int)
+    # With the id of the first public course
+    public_course_wanted = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -21,6 +23,11 @@ class LeftOutCoursesMessage(Message):
         self.open_btn = button('open_left_out_course', self.tr('Open in Moodle'), 'globe')
         self.open_btn.clicked.connect(lambda: self.course_wanted.emit(self._named_courses()[0].course_id))
         self.add_button(self.open_btn)
+        self.show_public_btn = button('show_public_courses', self.tr('Show public courses'), 'graduation-cap')
+        self.show_public_btn.clicked.connect(
+            lambda: self.public_course_wanted.emit(self._removable_courses()[0].course_id)
+        )
+        self.add_button(self.show_public_btn)
         self.hide_btn = button('hide_left_out_courses', self.tr('Do not show again'), 'x')
         self.add_button(self.hide_btn)
 
@@ -32,6 +39,7 @@ class LeftOutCoursesMessage(Message):
             return
         named = self._named_courses()
         self.open_btn.setVisible(len(named) == 1 and (named[0].is_own or named[0].reason is Reason.SERVER_FAILS))
+        self.show_public_btn.setVisible(bool(self._removable_courses()))
         self.show_text(self._describe(), 'warning', is_announced)
 
     def describe_missed_courses(self, courses: Sequence[LeftOutCourse]) -> str:
@@ -48,6 +56,9 @@ class LeftOutCoursesMessage(Message):
 
     def _named_courses(self) -> list[LeftOutCourse]:
         return [course for course in self.courses if course.reason is not Reason.LIST_REFUSED]
+
+    def _removable_courses(self) -> list[LeftOutCourse]:
+        return [course for course in self._named_courses() if not course.is_own]
 
     def _describe(self) -> str:
         named = self._named_courses()
