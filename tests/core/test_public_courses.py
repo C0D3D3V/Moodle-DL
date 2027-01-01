@@ -1,0 +1,403 @@
+"""Public courses are found by what the user typed, checked and saved, in the window and on the command line alike."""
+
+import json
+
+import pytest
+from werkzeug import Response
+
+from moodle_dl.core.errors import LoginNeededError
+from moodle_dl.core.public_courses import (
+    AddressOfAnotherServerError,
+    ChosenPublicCourse,
+    CourseQuestion,
+    CourseState,
+    NoAddressOfACourseError,
+    NothingTypedError,
+    OldMoodleError,
+    ProblemOfAChosenCourse,
+    SearchRefusedError,
+    check_public_course,
+    fetch_chosen_public_courses,
+    find_courses,
+    find_more_courses,
+    parse_question,
+)
+from moodle_dl.core.session import Session
+from moodle_dl.types import MoodleURL
+from tests.conftest import load_configured, run_cli, sync
+from tests.fake_moodle import moodle_error, resource_module, section
+from tests.fake_public_courses import OWN_ID, add_catalogue
+
+SITE = MoodleURL(False, 'moodle.uni.example', '/m/')
+TOKEN_IN_ADDRESS = '0123456789abcdef0123456789abcdef'
+
+
+@pytest.fixture
+def site(fake_moodle):
+    return add_catalogue(fake_moodle)
+
+
+@pytest.fixture
+def session(workdir, site):
+    config, opts = load_configured(workdir, site)
+    return Session(opts, config)
+
+
+def find(session, text):
+    return find_courses(session, parse_question(text, session.config.get_moodle_URL()))
+
+
+def states_by_id(result):
+    return {course.course_id: course.state for course in result.courses}
+
+
+@pytest.mark.parametrize(
+    ('text', 'question'),
+    [
+        ('103', CourseQuestion('id', '103', '103')),
+        (' 007 ', CourseQuestion('id', '7', '007')),
+        ('https://moodle.uni.example/m/course/view.php?id=103', CourseQuestion('id', '103')),
+        ('http://moodle.uni.example/m/course/view.php?id=103&section=2#tab', CourseQuestion('id', '103')),
+        ('HTTPS://user:pass@Moodle.Uni.Example:443/m/enrol/index.php?id=103', CourseQuestion('id', '103')),
+        ('moodle.uni.example/m/course/info.php?id=103', CourseQuestion('id', '103')),
+        (
+            f'https://moodle.uni.example/m/course/view.php?token={TOKEN_IN_ADDRESS}&id=103',
+            CourseQuestion('id', '103'),
+        ),
+        ('https://moodle.uni.example/m/course/view.php?name=Py+101', CourseQuestion('shortname', 'Py 101')),
+        ('https://moodle.uni.example/m/course/view.php?idnumber=A%2F7', CourseQuestion('idnumber', 'A/7')),
+        ('Calculus I/II', CourseQuestion(words='Calculus I/II')),
+        ('AC/DC', CourseQuestion(words='AC/DC')),
+        ('Summer 2024', CourseQuestion(words='Summer 2024')),
+        ('9' * 30, CourseQuestion(words='9' * 30)),
+    ],
+)
+def test_what_was_typed_is_recognised(text, question):
+    assert parse_question(text, SITE) == question
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'https://moodle.uni.example/m/mod/resource/view.php?id=7',
+        'https://moodle.uni.example/m/course/section.php?id=7',
+        'https://moodle.uni.example/m/course/view.php',
+        'https://moodle.uni.example/m/course/view.php?id=x',
+        'https://moodle.uni.example/m/enrol/index.php?name=Py',
+        'moodle.uni.example',
+        f'moodledlmobile://token={TOKEN_IN_ADDRESS}',
+        f'https://{TOKEN_IN_ADDRESS}/course/view.php?id=1',
+        'https://user:pa/ss@moodle.uni.example/m/course/view.php?id=1',
+        'https://user:12/ss@moodle.uni.example/m/course/view.php?id=1',
+        'https://[broken/course/view.php?id=1',
+    ],
+)
+def test_an_address_of_no_course_is_refused_without_repeating_it(text):
+    with pytest.raises(NoAddressOfACourseError) as caught:
+        parse_question(text, SITE)
+
+    assert str(caught.value) == 'This is not the address of a course.'
+
+
+@pytest.mark.parametrize(
+    ('text', 'host', 'own_host'),
+    [
+        (
+            f'https://me:secret@other.example:8443/course/view.php?id=1&token={TOKEN_IN_ADDRESS}',
+            'other.example:8443',
+            'moodle.uni.example',
+        ),
+        (
+            'https://moodle.uni.example/old/course/view.php?id=1',
+            'moodle.uni.example/old',
+            'moodle.uni.example/m',
+        ),
+    ],
+)
+def test_an_address_of_another_moodle_names_only_the_two_places(text, host, own_host):
+    with pytest.raises(AddressOfAnotherServerError) as caught:
+        parse_question(text, SITE)
+
+    assert (caught.value.host, caught.value.own_host) == (host, own_host)
+    assert 'secret' not in str(caught.value) and TOKEN_IN_ADDRESS not in str(caught.value)
+
+
+@pytest.mark.parametrize('text', ['', ' \n '])
+def test_nothing_typed_is_no_question(text):
+    with pytest.raises(NothingTypedError):
+        parse_question(text, SITE)
+
+
+def test_a_search_by_name_says_what_can_be_done_with_each_course(session):
+    session.config.add_public_course(118, 'History of Mathematics')
+
+    result = find(session, 'introduction')
+
+    assert states_by_id(result) == {
+        103: CourseState.CAN_BE_ADDED,
+        118: CourseState.ADDED,
+        120: CourseState.NO_ACCESS,
+        OWN_ID: CourseState.OWN,
+    }
+    assert (result.total, result.has_more) == (4, False)
+    assert (result.courses[0].name, result.courses[0].category) == ('Introduction to Python', 'Computer Science')
+
+
+def test_a_pasted_address_is_not_requested_and_not_sent(session, site):
+    result = find(session, f'{site.base_url}course/view.php?id=103&key={TOKEN_IN_ADDRESS}')
+
+    assert [course.course_id for course in result.courses] == [103]
+    assert not any('course/view.php' in request for request in site.requests)
+    assert TOKEN_IN_ADDRESS not in str(site.calls) + str(site.requests)
+    assert not site.calls_of('core_course_search_courses')
+
+
+@pytest.mark.parametrize('name', ['name=Int-103', 'idnumber=Int-103'])
+def test_an_address_with_the_short_name_finds_the_course(session, site, name):
+    result = find(session, f'{site.base_url}course/view.php?{name}')
+
+    assert states_by_id(result) == {103: CourseState.CAN_BE_ADDED}
+
+
+def test_a_number_finds_its_course_first_and_then_names(session, site):
+    site.add_to_catalogue(2024, 'Zoology', 'Biology')
+    site.add_to_catalogue(130, 'Exams 2024', 'Law')
+
+    result = find(session, '2024')
+
+    assert [course.course_id for course in result.courses] == [2024, 130]
+    assert result.total == 2
+
+
+def test_a_number_works_although_the_search_is_refused(session, site):
+    del site.ws['core_course_search_courses']
+
+    assert states_by_id(find(session, '103')) == {103: CourseState.CAN_BE_ADDED}
+    with pytest.raises(SearchRefusedError):
+        find(session, 'introduction')
+
+
+def test_an_unknown_number_finds_nothing(session):
+    assert find(session, '4711').courses == ()
+
+
+def test_more_courses_follow_page_by_page_and_none_twice(session, site):
+    for number in range(500, 545):
+        site.add_to_catalogue(number, f'Seminar {number}', 'Law')
+
+    first = find(session, 'seminar')
+    second = find_more_courses(session, first)
+    third = find_more_courses(session, second)
+
+    assert [len(result.courses) for result in (first, second, third)] == [20, 40, 45]
+    assert [result.has_more for result in (first, second, third)] == [True, True, False]
+    assert len({course.course_id for course in third.courses}) == 45
+    assert third.total == 45
+
+
+def test_a_next_page_without_courses_is_the_last_one(session, site):
+    for number in range(500, 521):
+        site.add_to_catalogue(number, f'Seminar {number}', 'Law')
+    first = find(session, 'seminar')
+    site.ws['core_course_search_courses'] = {'total': 21, 'courses': [], 'warnings': []}
+
+    assert not find_more_courses(session, first).has_more
+
+
+@pytest.mark.parametrize('answer', [moodle_error('codingerror', 'Broken'), Response('', status=503)])
+def test_without_an_answer_about_access_each_course_can_be_tried(session, site, answer):
+    site.ws['core_course_get_courses_by_field'] = answer
+
+    states = states_by_id(find(session, 'introduction'))
+
+    assert states[103] is states[120] is CourseState.UNKNOWN
+    assert states[OWN_ID] is CourseState.OWN
+
+
+def test_an_old_moodle_and_an_expired_login_are_told_apart(workdir, site, session):
+    site.expire_login()
+    with pytest.raises(LoginNeededError):
+        find(session, 'introduction')
+
+    site.accepted_tokens.add(session.config.get_token())
+    site.site_version = '2016052300'
+    with pytest.raises(OldMoodleError):
+        find(Session(session.opts, session.config), 'introduction')
+
+
+def test_a_login_that_expires_during_the_search_is_no_refused_search(session, site):
+    site.expires_before = 'core_course_search_courses'
+
+    with pytest.raises(LoginNeededError):
+        find(session, 'introduction')
+
+
+def test_only_the_content_decides_whether_a_course_can_be_added(session, site):
+    course = find(session, '103').courses[0]
+    assert check_public_course(session, course).state is CourseState.CAN_BE_ADDED
+
+    site.openable_ids.discard(103)
+
+    assert course.state is CourseState.CAN_BE_ADDED
+    assert check_public_course(session, course).state is CourseState.NO_ACCESS
+    assert not site.requests_that_log_a_view
+
+
+def test_an_own_course_is_never_checked_as_a_public_one(session):
+    with pytest.raises(ValueError, match='enrolled'):
+        check_public_course(session, find(session, str(OWN_ID)).courses[0])
+
+
+def test_adding_and_removing_keep_everything_else(workdir, fake_moodle):
+    own_options = {'overwrite_name_with': 'Hist', 'excluded_sections': [3]}
+    config, _ = load_configured(
+        workdir,
+        fake_moodle,
+        download_public_course_ids=[5, '118', 9],
+        options_of_courses={'118': own_options},
+        unknown_key={'a': 1},
+    )
+    before = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+
+    place = config.remove_public_course(118)
+    removed = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    config.add_public_course(118, place=place)
+    undone = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+
+    assert removed['download_public_course_ids'] == [5, 9]
+    assert undone == {**before, 'download_public_course_ids': [5, 118, 9]}
+    assert removed['unknown_key'] == {'a': 1}
+
+
+def test_an_added_course_gets_the_usual_options_only_if_it_has_none(configured):
+    config, _ = configured
+    config.update_options_of_course(118, {'overwrite_name_with': 'Hist'})
+
+    for course_id in (103, 118):
+        config.add_public_course(course_id, 'From Moodle')
+
+    assert config.get_options_of_course(103)['original_name'] == 'From Moodle'
+    assert config.get_options_of_course(118) == {'overwrite_name_with': 'Hist'}
+
+
+def test_adding_replaces_an_unreadable_list_and_keeps_a_copy(workdir, fake_moodle):
+    config, _ = load_configured(workdir, fake_moodle, download_public_course_ids=[118, 'x'])
+    damaged = (workdir / 'config.json').read_bytes()
+
+    config.add_public_course(103, 'Python')
+
+    assert config.get_download_public_course_ids() == [103]
+    assert (workdir / 'config.json.broken').read_bytes() == damaged
+
+
+@pytest.mark.parametrize('course_id', [0, -1, True, '103'])
+def test_only_a_number_of_a_course_can_be_added(configured, course_id):
+    with pytest.raises(ValueError, match='course_id'):
+        configured[0].add_public_course(course_id)
+
+
+def test_the_chosen_courses_say_how_they_are_doing(workdir, session, site):
+    for course_id in (103, 120, 4711, OWN_ID):
+        session.config.add_public_course(course_id)
+    session.config.update_options_of_course(4711, {'original_name': 'Gone'})
+
+    chosen = fetch_chosen_public_courses(session, [OWN_ID])
+
+    assert chosen.are_checked
+    assert chosen.courses == (
+        ChosenPublicCourse(103, 'Introduction to Python'),
+        ChosenPublicCourse(120, 'Introduction to Law', ProblemOfAChosenCourse.NO_ACCESS),
+        ChosenPublicCourse(4711, 'Gone', ProblemOfAChosenCourse.NOT_SHOWN),
+        ChosenPublicCourse(OWN_ID, '', ProblemOfAChosenCourse.OWN),
+    )
+    assert not site.calls_of('core_course_get_contents')
+
+
+@pytest.mark.parametrize('answer', [moodle_error('codingerror', 'Broken'), {'courses': None}])
+def test_chosen_courses_stay_without_a_state_if_moodle_does_not_answer(session, site, answer):
+    site.ws['core_course_get_courses_by_field'] = answer
+    session.config.add_public_course(103, 'Python')
+
+    chosen = fetch_chosen_public_courses(session, [])
+
+    assert chosen.courses == (ChosenPublicCourse(103, 'Python'),)
+    assert not chosen.are_checked
+
+
+@pytest.mark.parametrize('mode', ['blacklist', 'whitelist'])
+def test_an_added_course_is_downloaded_once_and_its_files_stay_after_removing(workdir, site, mode, caplog):
+    url = site.add_file('9/mod_resource/content/1/python.pdf', b'%PDF-1.4 python\n')
+    module = resource_module(900, 'Script', url, 'python.pdf', 16, 1)
+    site.course_contents[103] = [section(90, 'Week 1', [module])]
+    left_out = {'dont_download_course_ids': [103]} if mode == 'blacklist' else {}
+    config, opts = load_configured(workdir, site, course_filter_mode=mode, **left_out)
+    session = Session(opts, config)
+    config.add_public_course(103, check_public_course(session, find(session, '103').courses[0]).name)
+
+    sync(config, opts)
+    [saved] = workdir.glob('Introduction to Python/**/python.pdf')
+    again, _ = sync(config, opts)
+    assert again == []
+
+    config.remove_public_course(103)
+    caplog.clear()
+    after_removing, _ = sync(config, opts)
+    assert after_removing == []
+    assert saved.is_file()
+    assert 'not in the list of courses' not in caplog.text
+
+    config.add_public_course(103)
+    assert sync(config, opts)[0] == []
+
+
+def saved_ids(workdir):
+    return json.loads((workdir / 'config.json').read_text(encoding='utf-8')).get('download_public_course_ids')
+
+
+def run(workdir, *args):
+    result = run_cli('--path', str(workdir), *args)
+    return result.returncode, result.stdout + result.stderr
+
+
+def test_the_command_line_adds_what_it_can_and_explains_the_rest(workdir, session, site):
+    other_server = f'https://a.example/?k={"b" * 32}'
+    wanted = ('103', 'mathematics', '120', str(OWN_ID), '4711', 'introduction', 'xyz', other_server)
+
+    code, output = run(workdir, *(part for text in wanted for part in ('--add-public-course', text)))
+
+    assert code == 1
+    assert saved_ids(workdir) == [103, 118]
+    for line in (
+        'Added: "Introduction to Python" (ID 103). The next run downloads it.',
+        'Added: "Introduction to Mathematics" (ID 118). The next run downloads it.',
+        'Moodle does not let you see the content of "Introduction to Law" (ID 120) without enrolling.',
+        'You are enrolled in "Introduction to Databases" (ID 303), so it is no public course.',
+        'Moodle shows no course with the number 4711. It does not exist, or you may not see it.',
+        'Several courses fit to "introduction". Run the command again with the number of the right one:',
+        '120  Introduction to Law (Law), no access',
+        'Moodle found no course for "xyz".',
+        'This address leads to a.example, but you are logged in to',
+    ):
+        assert line in output
+    assert 'b' * 32 not in output
+
+
+def test_the_command_line_never_takes_a_name_for_a_wrong_number(workdir, session, site):
+    site.add_to_catalogue(130, 'Exams 2024', 'Law')
+
+    code, output = run(workdir, '--add-public-course', '2024')
+
+    assert (code, saved_ids(workdir)) == (1, None)
+    assert 'Moodle shows no course with the number 2024.' in output
+    assert '130  Exams 2024 (Law)' in output
+
+
+def test_the_command_line_removes_public_courses(workdir, session):
+    session.config.add_public_course(103, 'Introduction to Python')
+
+    code, output = run(workdir, '--remove-public-course', '103', '--remove-public-course', '118')
+
+    assert (code, saved_ids(workdir)) == (1, [])
+    assert 'Removed: "Introduction to Python" (ID 103). Its files stay.' in output
+    assert '118 is not among your public courses.' in output
+    assert run(workdir, '--add-public-course', '103')[0] == 0

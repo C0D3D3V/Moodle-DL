@@ -29,7 +29,7 @@ from moodle_dl.moodle.core_handler import (
     is_refusal_of_moodle,
 )
 from moodle_dl.moodle.embedded_files import settle_embedded_files
-from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
+from moodle_dl.moodle.error_answers import NO_ACCESS_TO_THE_COURSE, REFUSED_ACCESS, UNKNOWN_TOKEN
 from moodle_dl.moodle.mods import (
     ALL_MODS,
     fetch_mods_files,
@@ -63,8 +63,6 @@ _LABEL = r'[^\s\x00-,./:-@\[-^`{-\x7f]+'
 _HOST_NAME = re.compile(rf'{_LABEL}(\.{_LABEL})*\.?')
 # Moodle creates tokens with 32 letters and digits.
 _MIN_TOKEN_LENGTH = 32
-# The course is hidden, or the user would have to enrol in it first.
-_NO_ACCESS_TO_THE_COURSE = 'errorcoursecontextnotvalid'
 
 
 def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> list[Course]:
@@ -76,7 +74,7 @@ def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> lis
 def _describe_failed_course(course_id: int, error: Exception, is_own: bool = False, name: str = '') -> LeftOutCourse:
     if is_fault_of_the_server(error):
         reason = Reason.SERVER_FAILS
-    elif getattr(error, 'error_code', '') == _NO_ACCESS_TO_THE_COURSE and not is_own:
+    elif getattr(error, 'error_code', '') == NO_ACCESS_TO_THE_COURSE and not is_own:
         reason = Reason.NO_ACCESS
     else:
         reason = Reason.NO_CONTENT
@@ -237,12 +235,7 @@ class MoodleService:
 
     def _find_saved_name(self, course_id: int, database: StateRecorder) -> str:
         "@return: Empty if there is none"
-        original_name = self.config.get_options_of_course(course_id).get('original_name')
-        return (
-            self.config.get_own_name_of_course(course_id)
-            or (original_name.strip() if isinstance(original_name, str) else '')
-            or database.get_name_of_course(course_id)
-        )
+        return self.config.get_saved_name_of_course(course_id) or database.get_name_of_course(course_id)
 
     def connect(self) -> tuple[CoreHandler, int]:
         """
@@ -493,7 +486,7 @@ class MoodleService:
                         not_online = False
                         break
                 if not_online:
-                    if course.id not in reported_ids:
+                    if course.id not in reported_ids and not config.is_removed_public_course(course.id):
                         logging.warning(
                             'The course with id %d is not in the list of courses of this run. Its files stay as they'
                             ' are.',

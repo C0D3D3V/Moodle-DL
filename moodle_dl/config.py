@@ -46,6 +46,10 @@ class UnreadableChoiceError(ValueError):
     "Nobody knows which courses the user wants, because course_filter_mode or its list is unreadable."
 
 
+# In options_of_courses, after the user has removed a public course
+_REMOVED_PUBLIC_COURSE = 'is_removed_public_course'
+
+
 def default_options_of_course(fullname: str) -> dict:
     return {
         'original_name': fullname,
@@ -362,6 +366,54 @@ class ConfigHelper:
             return []
         return [course_id for course_id in self._get_course_ids(key) if course_id not in offered_ids]
 
+    def is_choice_of_public_courses_readable(self) -> bool:
+        return self._read_course_ids('download_public_course_ids') is not None
+
+    def add_public_course(self, course_id: int, fullname: str = '', place: int | None = None) -> None:
+        """
+        Writes at once. An unreadable list is replaced, and a copy of the file is kept.
+        @param fullname: Course.fullname. Only with it, a course without options gets the ones of every new course.
+        @param place: In the list, at its end by default
+        """
+        if type(course_id) is not int or course_id < 1:
+            raise ValueError('course_id must be a whole number above 0')
+        with self.in_one_write():
+            course_ids = self.get_download_public_course_ids()
+            if course_id not in course_ids:
+                course_ids.insert(len(course_ids) if place is None else place, course_id)
+            self._save_public_course_ids(course_ids)
+            left_out_ids = self.get_dont_download_course_ids()
+            if course_id in left_out_ids:
+                # It would keep the course out in the mode "blacklist", and there no box could change that.
+                self.set_property('dont_download_course_ids', [id_ for id_ in left_out_ids if id_ != course_id])
+            has_options = bool(self.get_options_of_course(course_id).keys() - {_REMOVED_PUBLIC_COURSE})
+            new_options = default_options_of_course(fullname) if fullname and not has_options else {}
+            if new_options or self.is_removed_public_course(course_id):
+                self.update_options_of_course(course_id, new_options, [_REMOVED_PUBLIC_COURSE])
+
+    def remove_public_course(self, course_id: int) -> int:
+        """
+        Writes at once. The files and the options of the course stay.
+        @return: Its place in the list
+        @raise ValueError: The course is not in the list
+        """
+        course_ids = self.get_download_public_course_ids()
+        place = course_ids.index(course_id)
+        with self.in_one_write():
+            self._save_public_course_ids([id_ for id_ in course_ids if id_ != course_id])
+            self.update_options_of_course(course_id, {_REMOVED_PUBLIC_COURSE: True})
+        return place
+
+    def is_removed_public_course(self, course_id: int) -> bool:
+        "Whether the user knows why the course does not arrive any more, although he has files of it"
+        return self.get_options_of_course(course_id).get(_REMOVED_PUBLIC_COURSE) is True
+
+    def _save_public_course_ids(self, course_ids: list[int]) -> None:
+        key = 'download_public_course_ids'
+        damaged_values = [] if self.is_choice_of_public_courses_readable() else [self.get_property_or(key)]
+        with self._lock:
+            self._save({**self._whole_config, key: course_ids}, *damaged_values)
+
     def is_choice_of_courses_readable(self) -> bool:
         "Whether the mode and its list say which courses the user has chosen"
         return self._is_saved_mode_known() and self._read_course_ids(self._key_of_saved_choice()) is not None
@@ -470,6 +522,13 @@ class ConfigHelper:
     def get_name_of_course(self, course_id: int, fullname: str) -> str:
         # return the name the user gave the course, or else its name on Moodle
         return self.get_own_name_of_course(course_id) or fullname
+
+    def get_saved_name_of_course(self, course_id: int) -> str:
+        "@return: The own name, else the one in Moodle when its options were saved first. Empty if there is none"
+        original_name = self.get_options_of_course(course_id).get('original_name')
+        return self.get_own_name_of_course(course_id) or (
+            original_name.strip() if isinstance(original_name, str) else ''
+        )
 
     def get_own_name_of_course(self, course_id: int) -> str | None:
         own_name = self.get_options_of_course(course_id).get('overwrite_name_with')

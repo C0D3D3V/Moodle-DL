@@ -70,6 +70,8 @@ UNKNOWN_TOKEN = 'invalidtoken'
 # Whatever the token may not do: one function, or everything if the service for apps is switched off. Also the first
 # answer to an expired token, which Moodle deletes with it.
 REFUSED_ACCESS = 'accessexception'
+# The course is hidden, or the user would have to enrol in it first.
+NO_ACCESS_TO_THE_COURSE = 'errorcoursecontextnotvalid'
 # Moodle wants something from the user first.
 CODES_FOR_THE_BROWSER = frozenset(
     {

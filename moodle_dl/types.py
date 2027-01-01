@@ -388,6 +388,8 @@ class MoodleDlOpts:
     delete_old_files: bool
     log_responses: bool
     add_all_visible_courses: bool
+    add_public_courses: list[str] | None
+    remove_public_courses: list[int] | None
     sso: bool
     username: str
     password: str

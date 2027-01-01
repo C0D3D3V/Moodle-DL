@@ -314,6 +314,14 @@ def test_left_out_courses(send, channel, courses, title_en, title_de):
         assert 'öffentlich' not in german.title.lower() + german.text.lower()
 
 
+def test_a_notification_says_how_to_remove_one_public_course_but_not_the_whole_list(send):
+    advice = 'If you do not want it any more, remove it in Moodle-DL under Courses, or run moodle-dl'
+
+    assert f'{advice} --remove-public-course 103.' in send('xmpp', 'left_out_courses', [GONE]).text
+    for courses in ([OWN], [whole_list_is_refused('')]):
+        assert '--remove-public-course' not in send('xmpp', 'left_out_courses', courses).text
+
+
 def test_left_out_courses_stand_below_their_reason(send):
     sent = send('xmpp', 'left_out_courses', [OWN, SECOND_OWN, GONE, SECOND_GONE, CLOSED, DAMAGED])
 
@@ -329,6 +337,8 @@ def test_left_out_courses_stand_below_their_reason(send):
         '- Python (ID 104)',
         'Moodle does not give its content.',
         '- Logic (ID 105)',
+        'If you do not want them any more, remove them in Moodle-DL under Courses, or run moodle-dl'
+        ' --remove-public-course NUMBER.',
         'Your files stay. Moodle-DL tries again each time, and tells you only once.',
     ]
 

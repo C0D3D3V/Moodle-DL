@@ -151,6 +151,13 @@ msgid "If this stays, ask the support of your university whether the Moodle app 
 msgstr "Wenn das so bleibt, frag den Support deiner Hochschule, ob die Moodle-App erlaubt ist."
 
 #: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "If you do not want it any more, remove it in Moodle-DL under Courses, or run {command}."
+msgid_plural "If you do not want them any more, remove them in Moodle-DL under Courses, or run {command}."
+msgstr[0] "Wenn du ihn nicht mehr willst, entferne ihn in Moodle-DL unter Kurse, oder führe {command} aus."
+msgstr[1] "Wenn du sie nicht mehr willst, entferne sie in Moodle-DL unter Kurse, oder führe {command} aus."
+
+#: moodle_dl/notifications/message_builder.py
 msgid ""
 "If your browser warns you about Moodle too, just wait. Otherwise check the date and the time of the computer that "
 "runs Moodle-DL."
