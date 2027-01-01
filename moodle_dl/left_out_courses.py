@@ -180,8 +180,8 @@ class LeftOutCourseStore:
 class PublicCourseStore:
     """
     The courses that were public ones in the last run that saw them. If such a course is in no list any more, the user
-    has removed it, because nothing else takes it out of the settings. Not in config.json, where a run could overwrite
-    newer settings of another program.
+    has removed it. A damaged list in config.json looks the same, but the log names that. Not in config.json, where a
+    run could overwrite newer settings of another program.
     """
 
     def __init__(self, db_file: str):
@@ -189,21 +189,35 @@ class PublicCourseStore:
 
     def update(self, public_ids: Collection[int], own_ids: Collection[int]) -> set[int]:
         """
+        Writes only what differs, so most runs need no write access.
         @param public_ids: The chosen ones in which the user is not enrolled
         @param own_ids: All courses in which the user is enrolled. If one of them vanishes, he has to hear about it.
-        @return: The remembered ones, also those that are not chosen any more
+        @return: The public ones that the user has removed, also if the database can only be read
         """
+        removed_ids = set()
         try:
             with transaction(self._db_file) as cursor:
-                cursor.execute('CREATE TABLE IF NOT EXISTS public_courses (course_id INTEGER PRIMARY KEY);')
-                cursor.executemany(
-                    'DELETE FROM public_courses WHERE course_id = ?;', [(course_id,) for course_id in own_ids]
-                )
-                cursor.executemany(
-                    'INSERT OR IGNORE INTO public_courses (course_id) VALUES (?);',
-                    [(course_id,) for course_id in public_ids],
-                )
-                return {course_id for (course_id,) in cursor.execute('SELECT course_id FROM public_courses;')}
-        except (sqlite3.Error, OverflowError) as error:
+                known_ids = self._load_ids(cursor)
+                removed_ids = known_ids - set(public_ids) - set(own_ids)
+                new_ids = set(filter(fits_into_database, public_ids)) - known_ids
+                if new_ids:
+                    cursor.execute('CREATE TABLE IF NOT EXISTS public_courses (course_id INTEGER PRIMARY KEY);')
+                    cursor.executemany(
+                        'INSERT OR IGNORE INTO public_courses (course_id) VALUES (?);',
+                        [(course_id,) for course_id in new_ids],
+                    )
+                enrolled_ids = known_ids & set(own_ids)
+                if enrolled_ids:
+                    cursor.executemany(
+                        'DELETE FROM public_courses WHERE course_id = ?;', [(course_id,) for course_id in enrolled_ids]
+                    )
+        except sqlite3.Error as error:
             logging.warning('The database can not keep which courses are public ones: %s', error)
+        return removed_ids
+
+    @staticmethod
+    def _load_ids(cursor: sqlite3.Cursor) -> set[int]:
+        cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'public_courses';")
+        if cursor.fetchone() is None:
             return set()
+        return {course_id for (course_id,) in cursor.execute('SELECT course_id FROM public_courses;')}

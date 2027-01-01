@@ -435,8 +435,39 @@ def test_a_run_goes_on_if_the_public_courses_can_not_be_remembered(workdir, warn
 def test_a_number_that_no_database_can_hold_is_not_remembered(workdir):
     store = PublicCourseStore(str(workdir / 'moodle_state.db'))
 
-    assert store.update([2**70], []) == set()
-    assert store.update([103], []) == {103}
+    store.update([2**70, 103], [])
+
+    assert store.update([2**70], []) == {103}
+
+
+@pytest.fixture
+def state_database(workdir):
+    with closing(sqlite3.connect(workdir / 'moodle_state.db', isolation_level=None)) as connection:
+        yield connection
+
+
+def test_a_removed_course_is_no_warning_if_the_database_can_only_be_read(warnings_of_a_run, state_database, caplog):
+    warnings_of_a_run(103)
+    state_database.execute(
+        "CREATE TRIGGER full BEFORE INSERT ON public_courses BEGIN SELECT RAISE(ABORT, 'disk is full'); END;"
+    )
+
+    assert warnings_of_a_run(118) == []
+    assert 'The database can not keep which courses are public ones: disk is full' in caplog.text
+
+
+def test_a_removed_course_is_known_while_another_program_writes(workdir, state_database):
+    store = PublicCourseStore(str(workdir / 'moodle_state.db'))
+    store.update([103, 118], [OWN_ID])
+    state_database.execute('BEGIN IMMEDIATE;')
+
+    assert store.update([118], [OWN_ID]) == {103}
+
+
+def test_without_public_courses_there_is_no_table_of_them(workdir, site, state_database):
+    sync(*load_configured(workdir, site))
+
+    assert state_database.execute("SELECT name FROM sqlite_master WHERE name = 'public_courses'").fetchall() == []
 
 
 def test_an_added_course_gets_the_usual_options_only_if_it_has_none(configured):
