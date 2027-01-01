@@ -5,9 +5,9 @@
     uv run python scripts/make_page_pictures.py                      # lists all pages and states
 
 The pictures come from the real window, on its way through a first use of an invented Moodle site on this computer. They
-are named <language>/<state>/<size>-<theme>.png and replace those of an earlier run, but no other files. At the end the
-script names the states that look different from then. Needs the font Noto Sans, but no network and no display. The
-settings of the user are neither read nor changed.
+are named <language>/<state>/<size>-<theme>.png, the mails are web pages beside them. They replace those of an earlier
+run, but no other files. At the end the script names the states that look different from then. Needs the font Noto Sans,
+but no network and no display. The settings of the user are neither read nor changed.
 """
 
 import argparse
@@ -27,6 +27,7 @@ from gui_pictures.own_files import read_own_files, replace_own_files
 from gui_pictures.states import all_states, pages_with_states, states_of
 from make_gui_pictures import ROOT, leave_the_profile_of_the_user
 
+ALL_WAYS = tuple((language, look) for language in LANGUAGES for look in (*THEMES, LARGE_FONT))
 PICTURE_FOLDER = ROOT / 'ui-shots' / 'pages'
 HELP_FOR_THE_FOLDER = 'where the result goes, only one run at a time for each folder'
 LIST_OF_THE_PICTURES = 'pictures.json'
@@ -34,12 +35,14 @@ SECONDS_FOR_ONE_WAY = 900
 SECONDS_BETWEEN_LOOKS = 0.05
 
 
-def take_pictures(states: Collection[str], folder: Path, any_font: bool) -> None:
+def take_pictures(
+    states: Collection[str], folder: Path, any_font: bool, ways: Collection[tuple[str, str]] = ALL_WAYS
+) -> None:
     """
     As <language>/<state>/<size>-<theme>.png. Each language and each look has a way through the program in a process of
     its own, because language, theme and font count for a whole process. None of them outlives this function.
     """
-    waiting = [(language, look) for language in LANGUAGES for look in (*THEMES, LARGE_FONT)]
+    waiting = list(ways)
     running: list[_Way] = []
     # The parent removes the folders of the ways, because Qt still writes when a process ends.
     with tempfile.TemporaryDirectory(prefix='moodle-dl-pages-', ignore_cleanup_errors=True) as homes:
@@ -105,20 +108,31 @@ def clean_up_when_stopped() -> None:
             signal.signal(number, lambda received, _frame: sys.exit(128 + received))
 
 
+def _mails() -> set[str]:
+    return set(pages_with_states()['mails'])
+
+
 def _go_one_way(arguments: argparse.Namespace) -> None:
     faulthandler.dump_traceback_later(SECONDS_FOR_ONE_WAY, exit=True)
     language, look, home = arguments.way
     leave_the_profile_of_the_user(Path(home))
     from gui_pictures.first_use import make_pictures_of_pages
+    from gui_pictures.mails import write_mails
 
     # Only now: on Windows, a library can hang while it is loaded if a thread already reads from standard input.
     end_together_with_the_parent()
     states = states_of(arguments.names)
-    make_pictures_of_pages(arguments.out, Path(home), language, look, any_font=arguments.draft, states=states)
+    mails = states & _mails()
+    if mails and look == THEMES[0]:
+        write_mails(arguments.out, Path(home), language, mails)
+    if states - mails:
+        make_pictures_of_pages(
+            arguments.out, Path(home), language, look, any_font=arguments.draft, states=states - mails
+        )
 
 
 def folder_for_pictures(text: str) -> Path:
-    "For argparse. Refuses the folder in every checkout, because the book lies in the main one."
+    "For argparse. Refuses the folder in every checkout, because the last book of the old kind lies in the main one."
     folder = Path(text)
     for spelling in (folder.absolute(), folder.resolve()):
         names = [name.lower() for name in spelling.parts]
@@ -133,7 +147,7 @@ def replace_pictures(made: Path, out: Path) -> list[str]:
     @return: The states that had other pictures before or none, as <language>/<state>.
     """
     before = read_own_files(out, LIST_OF_THE_PICTURES)
-    states = {picture.parent.relative_to(made).as_posix() for picture in made.rglob('*.png')}
+    states = {picture.parent.relative_to(made).as_posix() for picture in made.rglob('*') if picture.is_file()}
     known_states = all_states()
 
     def is_outdated(name: str) -> bool:
@@ -150,7 +164,7 @@ def main() -> None:
     parser.add_argument(
         'names', nargs='*', metavar='NAME', help='a page or a single state; a name that is both stands for the page'
     )
-    parser.add_argument('--out', type=folder_for_pictures, default=PICTURE_FOLDER, help=HELP_FOR_THE_FOLDER)
+    parser.add_argument('--out', type=folder_for_pictures, default=str(PICTURE_FOLDER), help=HELP_FOR_THE_FOLDER)
     parser.add_argument('--draft', action='store_true', help='any font')
     parser.add_argument('--way', nargs=3, help=argparse.SUPPRESS)
     arguments = parser.parse_args()
@@ -170,7 +184,9 @@ def main() -> None:
     # Before the long part, so that a wrong folder is found at once.
     read_own_files(arguments.out, LIST_OF_THE_PICTURES)
     with tempfile.TemporaryDirectory(prefix='moodle-dl-pages-', ignore_cleanup_errors=True) as folder:
-        take_pictures(states, Path(folder), arguments.draft)
+        # Mails look the same in every look.
+        ways = ALL_WAYS if states - _mails() else [(language, THEMES[0]) for language in LANGUAGES]
+        take_pictures(states, Path(folder), arguments.draft, ways)
         changed = replace_pictures(Path(folder), arguments.out)
     print(f'The pictures of {len(states)} states are in {arguments.out}')
     print('New or different: ' + (', '.join(changed) or 'none'))

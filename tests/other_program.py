@@ -47,17 +47,27 @@ class OtherProgram:
                 stdout=output,
                 stderr=subprocess.STDOUT,
             )
-        self._wait_until(lambda: self._pid_file.exists() or not self.is_running, 'get ready')
-        if not self._pid_file.exists():
-            pytest.fail(f'The other program ended before it was ready:\n{self._read_output()}')
+        self._pid: int | None = None
+        self._wait_until(self._is_ready_or_gone, 'get ready')
+        if self._pid is None:
+            pytest.fail(f'The other program ended before it was ready. {self._describe_end()}')
 
     @property
     def is_running(self) -> bool:
         return self._process.poll() is None
 
-    @property
-    def _pid_file(self) -> Path:
-        return self._signs / 'pid'
+    def _is_ready_or_gone(self) -> bool:
+        # Asked before the look at the file, because a program can get ready and end in between.
+        has_ended = not self.is_running
+        self._pid = self._read_pid()
+        return self._pid is not None or has_ended
+
+    def _read_pid(self) -> int | None:
+        "@return: None if the program is not ready yet"
+        # On Windows, a renamed file has its new name already while its writer still keeps all others from opening it.
+        with contextlib.suppress(FileNotFoundError, PermissionError):
+            return int((self._signs / 'pid').read_text())
+        return None
 
     def let_it_end(self) -> None:
         "Returns when it has ended."
@@ -67,7 +77,7 @@ class OtherProgram:
     def kill(self) -> None:
         "Returns when it has ended. Its children go on until clean_up()."
         # On Windows, the process of a virtual environment only starts the real one, so its own number is of no use.
-        os.kill(int(self._pid_file.read_text()), getattr(signal, 'SIGKILL', signal.SIGTERM))
+        os.kill(self._pid, getattr(signal, 'SIGKILL', signal.SIGTERM))
         self._wait_until(lambda: not self.is_running, 'end after it was killed')
 
     def clean_up(self) -> None:
@@ -80,8 +90,10 @@ class OtherProgram:
         try:
             wait_until(condition)
         except AssertionError:
+            end = self._describe_end()
             self._process.kill()
-            pytest.fail(f'The other program did not {what} in {LIMIT_SECONDS} seconds:\n{self._read_output()}')
+            pytest.fail(f'The other program did not {what} in {LIMIT_SECONDS} seconds. {end}')
 
-    def _read_output(self) -> str:
-        return self._output.read_text(encoding='utf-8', errors='replace')
+    def _describe_end(self) -> str:
+        status = 'It still runs' if self.is_running else f'It ended with status {self._process.returncode}'
+        return f'{status} and wrote:\n{self._output.read_text(encoding="utf-8", errors="replace")}'

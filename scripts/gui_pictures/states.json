@@ -161,5 +161,14 @@
     "focus-button": "A button",
     "focus-list": "A list",
     "focus-dialog": "A dialog"
+  },
+  "components": {
+    "components": "All kinds of components"
+  },
+  "mails": {
+    "mail-news": "New files",
+    "mail-post": "A post",
+    "mail-failed": "Failed files",
+    "mail-error": "A run that failed"
   }
 }

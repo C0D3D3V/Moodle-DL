@@ -75,6 +75,7 @@ Check with `git diff main...HEAD --stat` and the ticket:
   `docs/roadmap.md` and the numbers in ROADMAP.md (measured or estimated, docs/agents.md "Reporting progress
   honestly"), user docs under `docs/user/` when behaviour or options changed, the document of its
   topic for a choice about how something works (docs/agents.md section 6).
+- **Design guide:** every new rule, word and component of a GUI change stands in `docs/gui-design.md`, as its section 1 says, and nothing there became untrue.
 - **GUI strings:** new `tr()` strings are in the `.ts` catalogs and the gate's translation check passes.
 - **Comments in the diff** follow docs/code-guidelines.md section 4: no history, no ticket numbers.
 - **log/devlog.md:** one entry: what landed, what is open, which branch. With `--orchestrated` put the

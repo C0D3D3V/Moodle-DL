@@ -1,4 +1,4 @@
-"""The pages of the program and their states. Needs neither Qt nor the texts of the design book."""
+"""The pages of the program and their states. Needs no Qt."""
 
 import json
 from collections.abc import Collection

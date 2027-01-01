@@ -274,7 +274,7 @@ of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for
 The look of the GUI has one source: `gui/theme.py` holds the colours of the light, dark and high contrast theme, the
 spacing and the style sheet, and `gui/icons/` the icons. Pages are built from the parts in `gui/widgets/` and only name the
 kind of a widget (`primary`, `danger`, `flat`...). A long explanation goes as `more` to `option()` or `field()`, which put it behind an info
-icon ([gui-design.md](gui-design.md)). Do not install a Python event filter on the application: PySide6
+icon. Which part is for what: [gui-design.md](gui-design.md) section 4. Do not install a Python event filter on the application: PySide6
 then sees every event of the web view of the SSO login, and the process crashes.
 
 **Does the built-in browser start?** Chromium ends its whole process if it can not start, for example without a sandbox. So
