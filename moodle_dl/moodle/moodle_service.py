@@ -12,6 +12,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ExpiredLoginError, is_fault_of_one_function
+from moodle_dl.file_comparison import take_over_texts_before_a_move
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.left_out_courses import (
     LeftOutCourse,
@@ -30,6 +31,7 @@ from moodle_dl.moodle.core_handler import (
 )
 from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
+from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.mods import (
     ALL_MODS,
     fetch_mods_files,
@@ -55,6 +57,7 @@ from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
 )
+from moodle_dl.moved_database import load_former_addresses
 from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, MoodleDlOpts, MoodleURL, is_off_course_page_excluded
 from moodle_dl.utils import determine_ext
 
@@ -394,12 +397,17 @@ class MoodleService:
 
         await _let_a_stop_take_effect()
         logging.debug('Combine API results...')
-        ResultBuilder(moodle_url, version, get_mod_plurals()).add_files_to_courses(
+        former_addresses = FormerAddresses(moodle_url, load_former_addresses(database.db_file))
+        ResultBuilder(moodle_url, version, get_mod_plurals(), former_addresses).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
 
         await _let_a_stop_take_effect()
         logging.debug('Checking for changes...')
+        if former_addresses:
+            stored_files = {course.id: course.files for course in database.get_stored_files()}
+            for course in courses:
+                take_over_texts_before_a_move(stored_files.get(course.id, []), course.files)
         use_places_of_saved_posts(courses, database, self.opts.full_sync)
         separate_same_named_events(courses, database)
         database.restore_reappeared_activities(

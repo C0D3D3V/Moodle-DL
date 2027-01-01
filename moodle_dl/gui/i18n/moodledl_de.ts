@@ -810,6 +810,14 @@
         <translation>Moodle-DL ist inzwischen auch woanders gelaufen, deshalb stimmte deine Liste nicht mehr. Dein Download hat noch nicht begonnen.</translation>
     </message>
     <message>
+        <source>Your files are getting the new address...</source>
+        <translation>Deine Dateien bekommen die neue Adresse...</translation>
+    </message>
+    <message>
+        <source>Then the scan goes on by itself.</source>
+        <translation>Danach geht der Scan von selbst weiter.</translation>
+    </message>
+    <message>
         <source>You stopped the full scan</source>
         <translation>Du hast den vollständigen Scan abgebrochen</translation>
     </message>
@@ -924,6 +932,10 @@
     <message>
         <source>Your folder is in another place now. Moodle-DL has adjusted to that, your files are unchanged.</source>
         <translation>Dein Ordner liegt jetzt an einem anderen Ort. Moodle-DL hat sich darauf eingestellt, deine Dateien sind unverändert.</translation>
+    </message>
+    <message>
+        <source>Your Moodle has a new address now. Moodle-DL has adjusted to that, your files are unchanged.</source>
+        <translation>Dein Moodle hat jetzt eine neue Adresse. Moodle-DL hat sich darauf eingestellt, deine Dateien sind unverändert.</translation>
     </message>
     <message>
         <source>No course is ticked</source>
@@ -1202,6 +1214,10 @@
     <message>
         <source>Moodle-DL can not read its database, the list of what it has already downloaded. Scan again. If it keeps happening, restart the computer.</source>
         <translation>Moodle-DL kann seine Datenbank nicht lesen, die Liste der Dateien, die es schon heruntergeladen hat. Scanne erneut. Wenn es wieder passiert, starte den Computer neu.</translation>
+    </message>
+    <message>
+        <source>Your files do not have the new address yet. Nothing was changed, and you stay logged in.</source>
+        <translation>Deine Dateien haben die neue Adresse noch nicht. Es wurde nichts geändert, und du bleibst angemeldet.</translation>
     </message>
 </context>
 <context>
@@ -1730,6 +1746,38 @@
     <message>
         <source>Nothing was changed.</source>
         <translation>Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>Has your Moodle moved?</source>
+        <translation>Ist dein Moodle umgezogen?</translation>
+    </message>
+    <message>
+        <source>Another Moodle</source>
+        <translation>Anderes Moodle</translation>
+    </message>
+    <message>
+        <source>Yes, it has moved</source>
+        <translation>Ja, umgezogen</translation>
+    </message>
+    <message>
+        <source>The files in this folder are from {}. Now you are logging in at {}.</source>
+        <translation>Die Dateien in diesem Ordner sind von {}. Jetzt meldest du dich bei {} an.</translation>
+    </message>
+    <message>
+        <source>The old address already leads to the new one.</source>
+        <translation>Die alte Adresse leitet schon zur neuen.</translation>
+    </message>
+    <message>
+        <source>Has your university only given its Moodle a new address? Then Moodle-DL goes on with your files.</source>
+        <translation>Hat deine Hochschule ihrem Moodle nur eine neue Adresse gegeben? Dann macht Moodle-DL mit deinen Dateien weiter.</translation>
+    </message>
+    <message>
+        <source>Is it another Moodle, for example the archive of an old semester? Then better use a folder of its own for it, otherwise the files get mixed.</source>
+        <translation>Ist es ein anderes Moodle, zum Beispiel das Archiv eines alten Semesters? Dann nimm dafür besser einen eigenen Ordner, sonst vermischen sich die Dateien.</translation>
+    </message>
+    <message>
+        <source>Not sure? Then do not log in yet and ask the support of your university.</source>
+        <translation>Nicht sicher? Dann melde dich noch nicht an und frag den Support deiner Hochschule.</translation>
     </message>
     <message>
         <source>The folder {} belongs to another account, with its files and its choice of courses. Both would be mixed.</source>

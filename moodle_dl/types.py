@@ -116,6 +116,8 @@ class File:
             self.notified = False
 
         self.hash = file_hash
+        # Hash and size of the same text at the former addresses of the Moodle, for a text that Moodle lists now
+        self.texts_before_a_move: list[tuple[str | None, int]] = []
 
         # For text label
         self.text_content = None
@@ -392,6 +394,8 @@ class MoodleDlOpts:
     username: str
     password: str
     token: str
+    # The address that the Moodle had before, for a run without a person
+    moodle_moved_from: str | None
     # None only until the window has asked for a folder, see start_window_program() in main.py
     path: str | None
     max_parallel_api_calls: int

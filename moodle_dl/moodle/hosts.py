@@ -85,5 +85,12 @@ def with_or_without_www(site: MoodleURL) -> MoodleURL | None:
     return MoodleURL(site.use_http, other, site.path)
 
 
+def parse_site(address: str) -> MoodleURL:
+    "@param address: MoodleURL.url_base or url_for_links"
+    scheme, _, site = address.partition('://')
+    domain, slash, path = site.partition('/')
+    return MoodleURL(scheme.lower() == 'http', domain, slash + path)
+
+
 def without_password(domain: str) -> str:
     return domain.rpartition('@')[2]

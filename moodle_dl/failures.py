@@ -283,8 +283,20 @@ def _kind_of_status(status: int) -> tuple[DownloadFailureKind, str]:
     return kind_of_status.get(status, other_kind), str(int(status))
 
 
+class ArchiveNotMovedError(Exception):
+    "Its cause is the failure. See follow_moved_moodle()"
+
+    def __str__(self) -> str:
+        return (
+            'Your files do not have the new address yet. Nothing was changed, and you stay logged in.'
+            f' {describe_error(self.__cause__)}'
+        )
+
+
 def _error_of_database(error: BaseException) -> BaseException:
     "StateRecorder raises a RuntimeError if it can not open the database."
+    if isinstance(error, ArchiveNotMovedError):
+        error = error.__cause__
     return error.__cause__ if isinstance(error.__cause__, sqlite3.Error) else error
 
 
@@ -328,7 +340,17 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
 
 def describe_failed_run(error: BaseException) -> str:
     "In English and without secrets, for the page. The text of an unexpected error says nothing without its type."
-    explains_itself = isinstance(error, (OSError, ValueError, RuntimeError, sqlite3.Error, RequestRejectedError))
+    explains_itself = isinstance(
+        error,
+        (
+            OSError,
+            ValueError,
+            RuntimeError,
+            sqlite3.Error,
+            RequestRejectedError,
+            ArchiveNotMovedError,
+        ),
+    )
     return describe_error(error) if explains_itself else describe_error_with_type(error)
 
 
@@ -402,7 +424,8 @@ def _is_full_disk(error: BaseException | None) -> bool:
 
 def find_folder_of_problem(error: BaseException, download_folder: str, database_folder: str) -> str:
     "@return: The folder that is full or must not be written to"
-    if isinstance(_error_of_database(error), sqlite3.Error):
+    error = _error_of_database(error)
+    if isinstance(error, sqlite3.Error):
         return database_folder
     path = getattr(error, 'filename', None)
     if not isinstance(path, str):

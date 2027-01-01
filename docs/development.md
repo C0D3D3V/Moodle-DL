@@ -200,9 +200,9 @@ uv run python scripts/make_design_guide.py    # into ui-shots/design-guide, whic
 It has no texts of its own. The orchestrator makes it once at the end of a run that changed the GUI or the guide, and before a release, on `main` in the main checkout, and
 publishes it with the tools of the `claude-artifacts` server. It is never made for a single ticket.
 
-- The first time: `publish_files` with a title, an icon and each file in `files.json`, `as` (its name there) and `path` (its absolute path). Then the slug goes into this section.
-- Later: `get_artifact` with the slug gives the live version, which is the `base_version`. Only the files that the script names as changed are sent, and those that are not made any
-  more go into `remove`. If nobody knows what was published last, `list_files` has the SHA-256 of each file.
+- Its slug is `ab7f5ff4-dc7f-4250-ab73-3eb7d6c3cf3c` (<https://claude.ai/artifact/NBHGXEjT3P8HDRkeF984Wf>). `get_artifact` with it gives the live version, which is the `base_version`.
+- `publish_files` gets each file as in `files.json`: `as` (its name there) and `path` (its absolute path). Only the files that the script names as changed are sent, and those that are
+  not made any more go into `remove`. If nobody knows what was published last, `list_files` has the SHA-256 of each file.
 - `files.json` itself is not published. The tool only reads files below the folder of the session. An artifact holds at most 512 files, one call takes 256 files and 64 MB.
 - It stays private.
 

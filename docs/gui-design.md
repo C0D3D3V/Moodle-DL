@@ -209,6 +209,8 @@ The names in brackets are for `make_page_pictures.py`. All pages behind the logi
 - What would send something without encryption needs a red button of its own. Before it was pressed, Enter and the main button only check the address again.
 - Before a password is typed, the page shows the name and the host of the Moodle that gets it, and warns if that is another address than the entered one.
 - "Log in again" says that the files stay, and leads back to them, with another account to Courses.
+- Whether a Moodle has moved is asked after the check of the login and before anything is saved. The files get the new address with the next scan, not in the login, so
+  waiting, stop and another try are those of a scan.
 
 ### Folder (`folder`)
 
@@ -281,7 +283,8 @@ A list of channels at the left, the form of the chosen one at the right. In a na
 - The question about a dangerous permission names who gets what, what others could do with it, for how long, and where it ends. It counts only for the named servers.
 - Files are chosen with ticks, never only by their colour. The button counts them, and a question comes before they are deleted or downloaded again.
 - If a question and unsaved changes come together, they are one question.
-- A question that the program can not answer for the user (files in two places, another account) explains both answers. The safe one is the default.
+- A question that the program can not answer for the user (files in two places, another account, a Moodle that has moved) explains each answer. The safe one is the
+  default. What the program finds out by itself is only a hint in the text and never changes the default.
 
 ## 7. Decisions
 

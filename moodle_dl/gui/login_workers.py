@@ -7,7 +7,14 @@ from collections.abc import Callable
 from PySide6.QtCore import Signal
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.login import CheckedLogin, OldCookiesError, is_of_another_account, save_checked_login
+from moodle_dl.core.login import (
+    CheckedLogin,
+    OldCookiesError,
+    find_former_moodle,
+    is_of_another_account,
+    leads_to_login,
+    save_checked_login,
+)
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import CheckStoppedError, SiteCheckError, find_moodle
 from moodle_dl.core.web_login import WebAnswerError
@@ -82,6 +89,9 @@ class _LoginEndingWorker(AsyncWorker):
 class LoginWorker(_LoginEndingWorker):
     # The user has to agree first. With the CheckedLogin, which SaveLoginWorker saves
     another_account_found = Signal(object)
+    # The user has to say whether his Moodle has moved. With the CheckedLogin, the former address, and whether the
+    # server there leads to the new one
+    former_moodle_found = Signal(object, object, bool)
     # With the WebAnswerProblem
     answer_refused = Signal(object)
 
@@ -98,7 +108,10 @@ class LoginWorker(_LoginEndingWorker):
         except WebAnswerError as error:
             self.answer_refused.emit(error.problem)
             return
-        if is_of_another_account(session, login):
+        former_site = find_former_moodle(session, login)
+        if former_site is not None:
+            self.former_moodle_found.emit(login, former_site, leads_to_login(session, former_site, login))
+        elif is_of_another_account(session, login):
             self.another_account_found.emit(login)
         else:
             self._save(session, login)
