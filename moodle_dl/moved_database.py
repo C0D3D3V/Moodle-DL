@@ -176,40 +176,50 @@ def _change_answers(
     """
     @param last_answer: On a way back, the last one from before the move. The later ones can be of another Moodle with
         the same ids, and would hide own submissions for good. They are read again. What is stored for all users stays,
-        because it says what the saved files lack.
+        because it says what the saved files lack, and is joined if there is more than one note.
     @return: The answers to change, and those to delete with an empty text
     """
-    changed, read_since_the_move = [], []
+    changed, to_delete = [], []
     if not _has_table(cursor, 'remembered_answers'):
-        return changed, read_since_the_move
-    notes_at_the_new_address = {
-        (module_id, request): (row_id, answer)
-        for row_id, module_id, request, answer in cursor.execute(
-            'SELECT rowid, module_id, request, answer FROM remembered_answers WHERE site_url = ? AND user_id = ?;',
-            (change.new.url_base, ALL_USERS),
-        )
-    }
+        return changed, to_delete
+    notes_of_archive: dict[tuple[int, str], list[tuple[str, int, str]]] = {}
     # If the same answer is there with http and with https, the one that was used last counts.
     cursor.execute(
         'SELECT rowid, site_url, user_id, module_id, request, answer FROM remembered_answers ORDER BY last_used DESC;'
     )
     for row_id, site_url, user_id, module_id, request, answer in cursor:
-        if site_url == change.new.url_base or not is_same_moodle(parse_site(str(site_url)), change.old):
+        is_at_the_new_address = site_url == change.new.url_base
+        if not is_at_the_new_address and not is_same_moodle(parse_site(str(site_url)), change.old):
             continue
-        is_for_all_users = user_id == ALL_USERS
-        if last_answer is not None and row_id > last_answer and not is_for_all_users:
-            read_since_the_move.append((row_id, ''))
+        if user_id == ALL_USERS:
+            notes_of_archive.setdefault((module_id, request), []).append((site_url, row_id, answer))
+        elif is_at_the_new_address:
             continue
-        with contextlib.suppress(ValueError, TypeError, RecursionError):
-            answer = json.dumps(change.apply_to_values(json.loads(answer)))
-        if is_for_all_users and (module_id, request) in notes_at_the_new_address:
-            other_row_id, other_note = notes_at_the_new_address[module_id, request]
+        elif last_answer is not None and row_id > last_answer:
+            to_delete.append((row_id, ''))
+        else:
             with contextlib.suppress(ValueError, TypeError, RecursionError):
-                changed.append(
-                    (change.new.url_base, json.dumps({**json.loads(answer), **json.loads(other_note)}), other_row_id)
-                )
-        changed.append((change.new.url_base, answer, row_id))
-    return changed, read_since_the_move
+                answer = json.dumps(change.apply_to_values(json.loads(answer)))
+            changed.append((change.new.url_base, answer, row_id))
+    for notes in notes_of_archive.values():
+        # What was noted at the new address counts more.
+        notes.sort(key=lambda note: note[0] != change.new.url_base)
+        (_, first_row_id, _), *others = notes
+        if others or notes[0][0] != change.new.url_base:
+            changed.append((change.new.url_base, _join_notes([answer for *_, answer in notes]), first_row_id))
+            to_delete += [(row_id, '') for _, row_id, _ in others]
+    return changed, to_delete
+
+
+def _join_notes(texts: list[str]) -> str:
+    "@return: All entries. Of two with the same key, the one of the first text. A damaged text counts only if all are."
+    joined = {}
+    is_readable = False
+    for text in texts:
+        with contextlib.suppress(ValueError, TypeError, RecursionError):
+            joined = {**json.loads(text), **joined}
+            is_readable = True
+    return json.dumps(joined) if is_readable else texts[0]
 
 
 def _copy_database(db_file: str) -> Path:
