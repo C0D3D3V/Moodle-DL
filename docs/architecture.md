@@ -157,7 +157,7 @@ and after that `gui/start_error.py` shows it.
      `embedded_file`;
    - after a move, `take_over_texts_before_a_move()` finds texts that differ only by the address of the Moodle;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
-   - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
+   - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, except that of the forum, in a normal sync only
      those whose entry has the instance id of the forum or the section name of an older version;
    - `follow_sections_of_texts_in_flat_courses()` gives entries of texts the new name of their section, if the course has no folders for sections;
    - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
