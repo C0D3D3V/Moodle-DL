@@ -151,11 +151,14 @@ class AddPublicCourseDialog(QDialog):
             self._show_error(error)
             self.course_input.setFocus()
             return
+        self._show_that_moodle_searches()
+        self._ask(self._search, lambda session: find_courses(session, question), self._on_found, self._on_search_failed)
+
+    def _show_that_moodle_searches(self) -> None:
         title = self.tr('Moodle is searching...')
         self.no_results.show_reason('loader-circle', 'accent', title, '', is_working=True)
         self.no_results.announce_reason()
         self.no_results.show()
-        self._ask(self._search, lambda session: find_courses(session, question), self._on_found, self._on_search_failed)
 
     def _forget_results(self) -> None:
         self.message.clear()

@@ -350,6 +350,16 @@ def test_an_added_course_is_downloaded_once_and_its_files_stay_after_removing(wo
     assert sync(config, opts)[0] == []
 
 
+def test_without_any_chosen_course_no_activity_is_asked_for(workdir, site):
+    config, opts = load_configured(workdir, site, dont_download_course_ids=[OWN_ID], download_lessons=True)
+    config.add_public_course(103)
+    config.remove_public_course(103)
+
+    sync(config, opts)
+
+    assert not [call for call in site.calls if call['wsfunction'].endswith('_by_courses')]
+
+
 def saved_ids(workdir):
     return json.loads((workdir / 'config.json').read_text(encoding='utf-8')).get('download_public_course_ids')
 

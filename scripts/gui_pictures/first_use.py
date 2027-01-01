@@ -21,6 +21,14 @@ from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
 from moodle_dl.core.moved_folder import Move, MoveKind
+from moodle_dl.core.public_courses import (
+    ChosenPublicCourse,
+    CourseQuestion,
+    CourseState,
+    FoundCourse,
+    ProblemOfAChosenCourse,
+    SearchResult,
+)
 from moodle_dl.core.public_settings import IdentityProvider, TypeOfLogin
 from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
@@ -383,12 +391,63 @@ class _FirstUse:
             self.camera.take(self.window, 'courses-no-match')
             page.course_filter_input.clear()
 
+        self._look_at_public_courses()
+
         def leave_out_a_section(dialog: QDialog) -> None:
             dialog.load_sections_btn.click()
             self.camera.wait_until(lambda: dialog.findChild(QCheckBox, 'section_218404') is not None, 'the sections')
             dialog.findChild(QCheckBox, 'section_218404').setChecked(False)
 
         self.camera.take_dialog(self._find('course_options_2184').click, 'course-options', leave_out_a_section)
+
+    def _look_at_public_courses(self) -> None:
+        page = self.window.config_page
+        names = {127: 'Introduction to Python', 118: 'History of Mathematics', 131: 'Introduction to Law'}
+        problems = {118: ProblemOfAChosenCourse.NOT_SHOWN, 131: ProblemOfAChosenCourse.NO_ACCESS}
+        for course_id, name in names.items():
+            page.config.add_public_course(course_id, name)
+        page._show_public_courses([ChosenPublicCourse(id_, name, problems.get(id_)) for id_, name in names.items()])
+
+        def scroll_to_the_end() -> None:
+            page.course_scroll.verticalScrollBar().setValue(page.course_scroll.verticalScrollBar().maximum())
+
+        self.camera.take(self.window, 'public-courses', scroll_to_the_end)
+        page._on_remove_public_course(127)
+        self.camera.take(self.window, 'public-course-removed')
+        for course_id in (118, 131):
+            page._on_remove_public_course(course_id)
+        page.on_show()
+
+        states = [
+            (127, 'Introduction to Python', 'Computer Science', CourseState.CAN_BE_ADDED),
+            (118, 'Introduction to Mathematics for Students of Economics', 'Mathematics', CourseState.ADDED),
+            (131, 'Introduction to Law', 'Law', CourseState.NO_ACCESS),
+            (2184, 'Introduction to Linear Algebra', 'Mathematics', CourseState.OWN),
+        ]
+        question = CourseQuestion(words='introduction')
+        found = SearchResult(question, tuple(FoundCourse(*state) for state in states), 143, frozenset())
+        nothing = SearchResult(CourseQuestion('id', '4711'), (), 0, frozenset())
+        for name, typed, show in (
+            ('add-public-course', 'introduction', lambda dialog: dialog._on_found(found)),
+            ('add-public-course-searching', 'introduction', lambda dialog: dialog._show_that_moodle_searches()),
+            ('add-public-course-none', '4711', lambda dialog: dialog._on_found(nothing)),
+            (
+                'add-public-course-other-server',
+                'https://other.example/course/view.php?id=3',
+                lambda dialog: dialog._on_search(),
+            ),
+            (
+                'add-public-course-login-expired',
+                'introduction',
+                lambda dialog: dialog._show_error(ExpiredLoginError()),
+            ),
+        ):
+
+            def prepare(dialog: QDialog, typed: str = typed, show: Callable[[QDialog], None] = show) -> None:
+                dialog.course_input.setText(typed)
+                show(dialog)
+
+            self.camera.take_dialog(page.add_public_course_btn.click, name, prepare)
 
     def _look_at_a_choice_without_a_course(self) -> None:
         page, config = self.window.config_page, self.window.config
