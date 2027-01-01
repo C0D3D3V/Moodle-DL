@@ -111,6 +111,12 @@ class ResultBuilder:
 
             elif location['module_modname'].startswith(('resource', 'akarifolder', 'url', 'index_mod', 'pdfannotator')):
                 files += self._handle_files(module_contents, **location)
+                if location['module_modname'] == 'pdfannotator' and module.get('contents') == []:
+                    # pdfannotator_export_contents() in lib.php of the plugin, release 1.5.9
+                    logging.info(
+                        'The PDF of %r is not downloaded, because the teacher does not allow to save it',
+                        location['module_name'],
+                    )
 
             elif location['module_modname'] in fetched_mods:
                 # find mod module with same module_id

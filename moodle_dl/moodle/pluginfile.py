@@ -32,6 +32,7 @@ FILE_TYPES_OF_COPIES = (
     'folder_file',
     'forum_file',
     'forum_introfile',
+    'imscp_introfile',
     'lesson_file',
     'lesson_introfile',
     'page_file',
