@@ -361,10 +361,10 @@ def take_over_stored_versions(stored_files: list[File], current_files: list[File
     names_of_kept_activities = set()
     stored_files_of: dict[tuple, list[File]] = {}
     for stored_file in stored_files:
-        stored_files_of.setdefault((stored_file.activity_key, stored_file.content_type), []).append(stored_file)
+        stored_files_of.setdefault(_key(stored_file.activity_key, stored_file.content_type), []).append(stored_file)
 
     for current_file in current_files:
-        stored_files_of_type = stored_files_of.get((current_file.activity_key, current_file.content_type), [])
+        stored_files_of_type = stored_files_of.get(_key(current_file.activity_key, current_file.content_type), [])
         if current_file.is_as_complete is not None:
             _keep_page_that_shows_as_much(stored_files_of_type, current_file)
         elif current_file.lacks_parts or current_file.ignores_time:
