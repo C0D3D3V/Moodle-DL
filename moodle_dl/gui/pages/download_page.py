@@ -111,8 +111,10 @@ class DownloadPage(QWidget):
         self._waits_for_itself = False
         # The scan has found the folder in another place. Said once, with the result of the scan.
         self._has_followed_folder = self._has_followed_moodle = False
+        # A log out and the page Login read the options too, but leave the log as it is.
+        self._is_log_verbose = opts.verbose
         # The answers to a move that is not clear
-        self._uses_files_here = False
+        self._accepted_move: Move | None = None
         self.keeps_old_paths = False
         self._is_asking_about_move = False
         # Its actions belong to the preview, so nothing starts by itself below it.
@@ -670,7 +672,7 @@ class DownloadPage(QWidget):
             FetchWorker(
                 self.config,
                 replace(self.opts, full_sync=is_full),
-                self._uses_files_here,
+                self._accepted_move,
                 self.keeps_old_paths,
             ),
             {
@@ -709,10 +711,10 @@ class DownloadPage(QWidget):
 
     def _load_config(self) -> bool:
         "@return: Whether another program or somebody by hand has changed it"
-        was_verbose = self.opts.verbose
         has_changed = Session(self.opts, self.config).load_config()
-        if self.opts.verbose != was_verbose:
+        if self.opts.verbose != self._is_log_verbose:
             set_log_verbosity(self.opts)
+            self._is_log_verbose = self.opts.verbose
         return has_changed
 
     def _is_config_still_the_one_of_the_scan(self) -> bool:
@@ -730,7 +732,7 @@ class DownloadPage(QWidget):
 
     def _on_fetch_finished(self, courses, plan) -> None:
         """Scan complete: populate the preview table."""
-        self._uses_files_here = False
+        self._accepted_move = None
         self._reported_failure = None
         self._plan = plan
         self._report_left_out_courses(plan)
@@ -759,13 +761,14 @@ class DownloadPage(QWidget):
         self.unsetCursor()
         self._phase = Phase.IDLE
         self._show_idle()
+        self._accepted_move = None
         self._is_asking_about_move = True
         try:
             answer = ask_about_move(self, move)
         finally:
             self._is_asking_about_move = False
         if answer is MoveAnswer.USE_FILES_HERE:
-            self._uses_files_here = True
+            self._accepted_move = move
         elif answer is MoveAnswer.NOT_NOW:
             if not move.can_wait:
                 self._is_full_scan = False
@@ -1312,7 +1315,7 @@ class DownloadPage(QWidget):
         self._skipped_this_time.clear()
         self._is_list_replaced = False
         self._has_followed_folder = self._has_followed_moodle = False
-        self._uses_files_here = False
+        self._accepted_move = None
         self._preview_model.set_data([], [])
         self._reported_failure = None
         self.login_message.clear()

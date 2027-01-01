@@ -566,3 +566,54 @@ def test_enter_replaces_a_choice_of_courses_that_nobody_can_read(configured, wor
 
     assert config.is_choice_of_courses_readable()
     assert saved_in(workdir / 'config.json')['course_filter_mode'] == 'blacklist'
+
+
+def test_enter_keeps_a_choice_of_courses_that_the_window_repaired(
+    configured, two_courses, window, workdir, answer_with, monkeypatch
+):
+    config, _ = configured
+    config.set_property('course_filter_mode', 'Whitelist')
+    answer_with({})
+
+    def repair_and_press_enter(options, ticked_indices):
+        window.save_chosen_courses([101, 102], [101], 'whitelist')
+        return ticked_indices
+
+    monkeypatch.setattr(Cutie, 'select_multiple', repair_and_press_enter)
+    courses = [make_course(101, 'Linear Algebra'), make_course(102, 'Analysis')]
+
+    ConfigWizard(*configured)._select_courses_to_download(courses)
+
+    saved = saved_in(workdir / 'config.json')
+    assert (saved['course_filter_mode'], saved['download_course_ids']) == ('whitelist', [101])
+
+
+@pytest.mark.parametrize(
+    ('key', 'ask', 'question', 'next_question'),
+    [
+        (
+            'download_quizzes',
+            ConfigWizard._select_should_download_quizzes,
+            'quizzes of your courses',
+            'attempts that are still open',
+        ),
+        (
+            'download_lessons',
+            ConfigWizard._select_should_download_lessons,
+            'lessons of your courses',
+            'pages you have not reached',
+        ),
+    ],
+)
+def test_nothing_more_is_asked_about_what_the_window_switched_off(
+    configured, window, workdir, answer_with, key, ask, question, next_question
+):
+    config, _ = configured
+    config.set_property(key, True)
+    asked = []
+    answer_with({question: lambda: window.set_property(key, False), next_question: lambda: asked.append(True)})
+
+    ask(ConfigWizard(*configured))
+
+    assert saved_in(workdir / 'config.json')[key] is False
+    assert asked == []

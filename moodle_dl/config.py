@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from moodle_dl.censoring import register_secret, register_webhook
-from moodle_dl.config_file import ConfigFile, FoundConfig, UnreadableConfigError
+from moodle_dl.config_file import ConfigFile, DamagedConfigError, FoundConfig, UnreadableConfigError
 from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.language import (
     DEFAULT_LANGUAGE,
@@ -78,6 +78,16 @@ def _without_permissions(settings: Mapping[str, Any]) -> dict[str, Any]:
             for course_id, options in courses.items()
         }
     return kept
+
+
+def _find_permissions(settings: Mapping[str, Any]) -> list[str]:
+    "@return: How the log names those that are given"
+    courses = settings.get('options_of_courses')
+    return [key for key in _PERMISSIONS if settings.get(key)] + [
+        f'{_OPEN_ATTEMPTS} of the course {course_id}'
+        for course_id, options in (courses.items() if isinstance(courses, dict) else ())
+        if isinstance(options, dict) and options.get(_OPEN_ATTEMPTS)
+    ]
 
 
 class UnreadableChoiceError(ValueError):
@@ -225,7 +235,6 @@ class ConfigHelper:
                 return
             with self._file.reserved_for_a_save():
                 before = self._whole_config
-                may_replace_damaged_file = may_replace_damaged_file or not self._has_read_the_file
                 found = self._look_at_the_file(before, may_replace_damaged_file)
                 changes = self._changes = _Changes()
                 self._whole_config = found.settings
@@ -245,8 +254,8 @@ class ConfigHelper:
             found = self._file.read()
         except FileNotFoundError:
             return FoundConfig(None, known_settings)
-        except UnreadableConfigError:
-            if not may_replace_damaged_file:
+        except DamagedConfigError:
+            if self._has_read_the_file and not may_replace_damaged_file:
                 raise
             return FoundConfig(None, _without_permissions(known_settings), is_unreadable=True)
         if self._replaces_whole_file:
@@ -261,6 +270,9 @@ class ConfigHelper:
         @param found: What the file had before the changes
         """
         # TODO: Use dataclass and write that back to file, so that all options are always present
+        if found.is_unreadable and not changes.values:
+            # The damaged file stays, so no permission is withdrawn.
+            return
         if changes.values:
             found = self._find_latest(found, may_replace_damaged_file)
             whole_config = changes.apply_to(found.settings)
@@ -280,7 +292,8 @@ class ConfigHelper:
         self._whole_config = whole_config
 
     def _report_lost_permissions(self, whole_config: dict[str, Any]) -> None:
-        lost = [key for key in _PERMISSIONS if self._whole_config.get(key) and key not in whole_config]
+        kept = _find_permissions(whole_config)
+        lost = [name for name in _find_permissions(self._whole_config) if name not in kept]
         if lost:
             logging.warning('These settings are off now, because config.json was damaged: %s', ', '.join(lost))
 
@@ -428,6 +441,11 @@ class ConfigHelper:
             return user_id, version
         except (ValueError, TypeError):
             return None, None
+
+    def get_userid_and_version_of(self, token: str) -> tuple[str, int] | tuple[None, None]:
+        "@return: Nothing if somebody has logged in again since this token was read"
+        with self._lock:
+            return self.get_userid_and_version() if self.get_property_or('token') == token else (None, None)
 
     def get_do_not_ask_to_save_userid_and_version(self) -> bool:
         return self.get_property_or('do_not_ask_to_save_userid_and_version', False)

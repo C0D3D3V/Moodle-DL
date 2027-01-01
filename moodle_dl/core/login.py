@@ -28,6 +28,7 @@ from moodle_dl.moodle.request_helper import (
     RequestHelper,
     RequestRejectedError,
 )
+from moodle_dl.run_options import use_saved_run_options
 from moodle_dl.types import MoodleURL
 
 TOKEN = re.compile('[A-Za-z0-9]{32}')
@@ -194,17 +195,17 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
     # What asks the Moodle or the database comes before the block, where other programs wait for the file.
     saved_account = _read_saved_account(session)
     is_same_account_as_saved = _has_permissions(session) and _is_of_the_same_account(session, login)
-    site_of_files = _find_site_before_the_login(session)
+    site_of_files = _find_saved_site_of_files(session)
     cookie_folder = _CookieFolder(session)
     with session.config.in_one_write(may_replace_damaged_file=True):
         if _read_saved_account(session) != saved_account:
             # Another program has changed it in the meantime.
             is_same_account_as_saved = _is_of_the_same_account(session, login, may_ask=False)
-            site_of_files = _find_site_before_the_login(session, may_ask_database=False)
+            site_of_files = _find_saved_site_of_files(session, may_ask_database=False)
         moodles_to_leave = _find_moodles_of_another_account(session, login)
         has_foreign_permissions = _has_permissions(session) and is_same_account_as_saved is not True
         try:
-            _remove_cookies(cookie_folder.read(), moodles_to_leave)
+            _remove_cookies(cookie_folder.path(), moodles_to_leave)
         except OSError as error:
             raise OldCookiesError(login, error) from None
         _note_move(session, login, site_of_files)
@@ -213,6 +214,7 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
         )
         if has_foreign_permissions:
             session.config.withdraw_servers_allowed_without_encryption()
+    use_saved_run_options(session.opts, session.config)
     if has_foreign_permissions:
         session.opts.send_token_unencrypted_to = []
         logging.warning(
@@ -222,7 +224,7 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
     _remove_late_cookies(session, moodles_to_leave)
 
 
-def _find_site_before_the_login(session: Session, may_ask_database: bool = True) -> MoodleURL | None:
+def _find_saved_site_of_files(session: Session, may_ask_database: bool = True) -> MoodleURL | None:
     "@return: Where the files in the folder are from, None without a saved address"
     try:
         saved_site = session.config.get_moodle_URL()
@@ -310,7 +312,7 @@ class _CookieFolder:
         self._setting = self._read_setting()
         self._folder = str(find_misc_files_folder(session))
 
-    def read(self) -> str:
+    def path(self) -> str:
         "Without the database, so that it can be used in a write of the config"
         is_changed = self._read_setting() != self._setting
         return str(self._session.config.get_misc_files_path()) if is_changed else self._folder
@@ -380,8 +382,10 @@ def log_out(session: Session) -> bool:
             moodles = ()
         was_logged_in = bool(session.config.get_property_or('token'))
         if was_logged_in:
-            _remove_cookies(cookie_folder.read(), moodles)
+            _remove_cookies(cookie_folder.path(), moodles)
             session.config.remove_login()
+    # The next login must not go on with a weaker check of the connection that is withdrawn in the file.
+    use_saved_run_options(session.opts, session.config)
     _remove_late_cookies(session, moodles)
     return was_logged_in
 

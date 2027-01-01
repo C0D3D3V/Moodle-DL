@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QCheckBox  # noqa: E402
 from moodle_dl import config_file  # noqa: E402
 from moodle_dl.file_lock import FileLock  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
+from moodle_dl.gui.pages import download_page  # noqa: E402
 from tests.config_on_disk import edit, saved_in  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish  # noqa: E402
 
@@ -249,6 +250,22 @@ def test_a_channel_that_was_deleted_elsewhere_is_saved_completely(window_with_co
     assert saved_in(path)['telegram'].items() >= {'token': '1:old', 'chat_id': '43'}.items()
 
 
+def test_a_channel_that_was_deleted_elsewhere_does_not_come_back_with_its_old_login(window_with_courses, path):
+    window_with_courses.config.update_notification_config('telegram', {'token': '1:old', 'chat_id': '42'})
+    window_with_courses.act_notifications.trigger()
+    let_qt_finish()
+    panel = window_with_courses.notifications_page.telegram
+    edit(path, telegram=None)
+    panel.send_errors.click()
+
+    panel.save_btn.click()
+
+    assert 'telegram' not in saved_in(path)
+    assert panel.chat_id_input.text() == ''
+    assert panel.status.text() == 'Deleted. Telegram is off.'
+    assert not panel.has_unsaved_changes()
+
+
 def test_the_length_of_messages_keeps_what_another_program_changed(window_with_courses, path):
     window_with_courses.act_notifications.trigger()
     let_qt_finish()
@@ -277,3 +294,28 @@ def test_the_options_of_a_course_keep_what_another_program_changed(window_with_c
     dialog._on_save()
 
     assert saved_in(path)['options_of_courses'] == {'304': {**options, 'excluded_sections': [99, 32]}}
+
+
+def test_the_login_page_checks_the_connection_as_the_file_says_now(window_with_courses, path, monkeypatch):
+    window, opts = window_with_courses, window_with_courses.opts
+    window.config.set_property('skip_cert_verify', True)
+    window.download_page._load_config()
+    assert opts.skip_cert_verify
+    edit(path, skip_cert_verify=False)
+
+    window.login_page._read_saved_address()
+
+    assert not opts.skip_cert_verify
+
+
+def test_the_log_gets_as_detailed_as_the_file_says_also_if_the_login_page_read_it_first(
+    window_with_courses, path, monkeypatch
+):
+    changes = []
+    monkeypatch.setattr(download_page, 'set_log_verbosity', lambda opts: changes.append(opts.verbose))
+    edit(path, verbose=True)
+    window_with_courses.login_page._read_saved_address()
+
+    window_with_courses.download_page._load_config()
+
+    assert changes == [True]

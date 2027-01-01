@@ -259,7 +259,7 @@ class MoodleService:
             user_id, version = core_handler.fetch_userid_and_version()
             logging.debug('Detected moodle version: %d', version)
         except (RequestRejectedError, NoWebServiceError, BadStatusError, NoAccountError) as error:
-            user_id, version = self.config.get_userid_and_version()
+            user_id, version = self.config.get_userid_and_version_of(core_handler.client.token)
             if user_id is None or not self._can_saved_account_help(error):
                 raise
             logging.warning(

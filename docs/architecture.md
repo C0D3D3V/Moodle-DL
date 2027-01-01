@@ -243,13 +243,13 @@ changes the file. So `ConfigHelper.in_one_write()` works with what is in the fil
   another program has changed. If both changed it, the user who saves now wins. Two things are finer: ticks of courses and sections count one by one, and
   a server without encryption that somebody took out stays out. One thing is coarser: the fields of a channel that form its login count as one value,
   so that a new password never gets to the server of somebody else. The questions of the wizard (`--config`) work like the fields of a page.
-- If the file is damaged, nothing is written, and the page shows the reason. Only a program that could never read the file, a log out and a login replace it
+- If the file is damaged or can not be opened, nothing is written, and the page shows the reason. Only a program that could never read the file, a log out and a login replace a damaged one
   (`may_replace_damaged_file`), because the window advises to log in again. They keep a copy (`config.json.broken`) and write the known settings without
   the permissions that somebody may have withdrawn in the damaged file (`_PERMISSIONS`): servers without encryption, weaker checks of the connection,
-  downloads that log a view, and open quiz attempts.
+  downloads that log a view, and open quiz attempts. After each log out and login the running program checks connections as the file says now.
 - A file that is missing is read again for a moment, because many editors take the old one away first. After that it is written again with all known settings.
 - If no lock is possible (a folder that is write protected, a drive without locks), the save runs without one. Then two saves in the same few milliseconds can still lose one.
-  A lock file that a killed program left on a drive without locks is removed after 2 seconds. If another program holds the lock for so long, the save fails.
+  A lock file that a killed program left on a drive without locks is removed after 2 seconds. Who finds that another program was faster with that waits once more. If another program holds the lock for so long, the save fails.
   If the lock file can not be removed or belongs to another user, only the first save of a program waits for it.
 - What a save took over from others still counts as a change for the next `load()`, so the page Download notices that its scan is outdated.
 
@@ -292,6 +292,7 @@ name) gives it away. `follow()` corrects config.json first and then the paths in
 the next start corrects the rest or asks again. The schema stays, so older versions read the database as before.
 
 - Clear: no file is also in the old place, and at least half of the current files with an old path are here.
+- An answer counts only as long as config.json names the same folders as in the question (`Move.saved_folders`). Otherwise the question comes again.
 - Files in two places: the window asks and does not scan without an answer, because a download could rename or move files in the other folder. The command line asks in a
   terminal. Without one (cron) it ends with an error, changes nothing and tells the channels.
 - Fewer than half of the files are here: a question too. If a missing file still lies in the old folder, and that folder has a config.json, it counts as two places. "Not now" and cron go on without a change, except if config.json still names the old folder.

@@ -34,6 +34,10 @@ class UnreadableConfigError(OSError):
     "The file is there, but it is damaged or can not be opened. The message has none of its content."
 
 
+class DamagedConfigError(UnreadableConfigError):
+    "The file could be opened, but its content is no configuration."
+
+
 @dataclass(frozen=True)
 class FoundConfig:
     # None if there is no file, or if it is unreadable
@@ -76,7 +80,8 @@ class ConfigFile:
         except FileNotFoundError:
             raise
         except (OSError, ValueError, RecursionError) as error:
-            raise UnreadableConfigError(f'Configuration could not be loaded from {self.path}\n{error!s}') from error
+            kind = UnreadableConfigError if isinstance(error, OSError) else DamagedConfigError
+            raise kind(f'Configuration could not be loaded from {self.path}\n{error!s}') from error
 
     def _read_once(self) -> FoundConfig:
         content = self.path.read_bytes()
@@ -101,7 +106,7 @@ class ConfigFile:
         finally:
             lock.release()
 
-    def _wait_for(self, lock: FileLock) -> None:
+    def _wait_for(self, lock: FileLock, may_wait_again: bool = True) -> None:
         "Returns with the lock, or without it if there can be none."
         start = time.monotonic()
         refused_since: float | None = None
@@ -127,9 +132,18 @@ class ConfigFile:
         if lock.leftover is None and not lock.is_of_another_user:
             raise OSError(errno.EBUSY, os.strerror(errno.EBUSY), str(lock.path))
         useless_lock_file = _identity_of(lock.path)
-        # This drive knows no locks, so the file of a program that was killed would stay for ever.
-        if lock.leftover is not None and lock.leftover == first_leftover and _can_be_taken_over(lock):
-            return
+        if lock.leftover is not None:
+            try:
+                # This drive knows no locks, so the file of a program that was killed would stay for ever.
+                if lock.leftover == first_leftover and lock.leftover.remove() and lock.try_acquire():
+                    return
+            except OSError as error:
+                logging.debug('%s could not be taken over: %s', lock.path, error)
+            else:
+                if may_wait_again:
+                    # Another program was faster and saves now.
+                    self._wait_for(lock, may_wait_again=False)
+                    return
         self._useless_lock_file = useless_lock_file
         logging.warning(
             'config.json is saved without a lock, because nobody knows whether %s is in use. Delete this file if it'
@@ -158,16 +172,6 @@ class ConfigFile:
             copy_path = Path(f'{self.path}.broken{number}')
         create_private_file(copy_path, content)
         return copy_path
-
-
-def _can_be_taken_over(lock: FileLock) -> bool:
-    "Removes the file that was left behind and tries the lock once more."
-    try:
-        lock.leftover.remove()
-        return lock.try_acquire()
-    except OSError as error:
-        logging.debug('%s could not be taken over: %s', lock.path, error)
-        return False
 
 
 def _identity_of(path: Path) -> tuple[int, int] | None:

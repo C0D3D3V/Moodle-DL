@@ -206,7 +206,9 @@ class ChannelPanel(QWidget):
     def _on_save(self) -> None:
         if not self.save():
             return
-        if self.state() == ChannelState.PAUSED:
+        if self.state() == ChannelState.OFF:
+            text, level = self.tr('Deleted. {} is off.'), 'info'
+        elif self.state() == ChannelState.PAUSED:
             text, level = self.tr('Saved. {} stays paused. Press Turn on to get messages.'), 'info'
         else:
             text, level = self.tr('Saved. {} is on. You get a message when Moodle-DL finds something new.'), 'success'
@@ -215,9 +217,14 @@ class ChannelPanel(QWidget):
     def _save_settings(self) -> None:
         with self.config.in_one_write():
             settings = self.settings()
+            login = settings.keys() - {'send_error_msg'}
             if saved := self.config.get_saved_notification_config(self.config_key):
-                login = settings.keys() - {'send_error_msg'}
                 settings = self._shown_settings.leave_out_changes_of_others(settings, saved, belonging_together=login)
+            elif self._shown_settings.saved and not any(
+                self._shown_settings.is_changed_by_the_user(key, settings) for key in login
+            ):
+                # Another program has deleted the channel. Only a login that the user typed turns it on again.
+                return
             if self.state() == ChannelState.OFF:
                 # Incomplete settings can stand among the paused ones, and saving turns a channel on that was off.
                 self.config.resume_notifications(self.config_key)

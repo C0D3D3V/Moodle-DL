@@ -191,11 +191,13 @@ class ConfigWizard:
             chosen_ids = ticked_ids
         else:
             chosen_ids = [course_id for course_id in offered_ids if course_id not in ticked_ids]
-        if is_old_choice_readable:
-            ticks = {course_id: course_id in chosen_ids for course_id in offered_ids}
-            self.config.save_changed_choice_of_courses(ticks, shown_ticks, mode, shown_mode)
-        else:
-            self.config.save_chosen_courses(offered_ids, chosen_ids, mode)
+        with self.config.in_one_write():
+            # The window can have repaired it during the questions.
+            if is_old_choice_readable or self.config.is_choice_of_courses_readable():
+                ticks = {course_id: course_id in chosen_ids for course_id in offered_ids}
+                self.config.save_changed_choice_of_courses(ticks, shown_ticks, mode, shown_mode)
+            else:
+                self.config.save_chosen_courses(offered_ids, chosen_ids, mode)
 
     def _tell_about_courses_not_offered(self, offered_ids: list[int], new_mode: str):
         saved_mode = self.config.get_course_filter_mode()
@@ -704,12 +706,12 @@ class ConfigWizard:
         """
         If the user keeps the default and another program changes the setting during the question, the new value stays.
         @param default: Read only now, because each save takes over what other programs have changed
-        @return: The answer
+        @return: What is saved now
         """
         shown = self.config.note_what_a_page_shows({key: default})
         answer = Cutie.prompt_yes_or_no(Log.blue_str(question), default_is_yes=default)
         self.config.save_settings_of_a_page({key: answer}, shown)
-        return answer
+        return self.config.get_property_or(key, False)
 
     def section_seperator(self):
         """Print a seperator line."""

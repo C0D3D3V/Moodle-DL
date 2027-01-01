@@ -93,7 +93,7 @@ class LoginPage(QWidget):
 
     def _read_saved_address(self) -> str:
         try:
-            self.config.load()
+            Session(self.opts, self.config).load_config()
             return self.config.get_moodle_URL().url_base
         except (ConfigHelper.NoConfigError, ValueError):
             return ''

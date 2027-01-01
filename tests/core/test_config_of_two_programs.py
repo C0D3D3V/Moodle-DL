@@ -19,7 +19,9 @@ from moodle_dl.core.login import CheckedLogin, log_out, save_checked_login
 from moodle_dl.core.session import Session
 from moodle_dl.file_lock import FileLock
 from moodle_dl.moodle.cookie_handler import CookieHandler
+from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
+from moodle_dl.moodle.request_helper import BadStatusError, RequestHelper
 from moodle_dl.types import MoodleURL
 from tests.config_on_disk import edit, saved_in
 from tests.conftest import make_opts, sync
@@ -254,6 +256,62 @@ def test_a_logout_and_a_login_replace_a_damaged_file_without_old_permissions(
     assert saved['options_of_courses'] == {'1': {'original_name': 'One'}, '2': {'download_open_quiz_attempts': False}}
     assert saved['telegram'] == SAVED['telegram']
     assert 'skip_cert_verify' in caplog.text
+    assert 'download_open_quiz_attempts of the course 1' in caplog.text
+    assert 'of the course 2' not in caplog.text
+
+
+@pytest.mark.parametrize('change', LOGIN_CHANGES.values(), ids=LOGIN_CHANGES)
+@pytest.mark.parametrize('is_damaged', [True, False])
+@pytest.mark.parametrize('flags', [[], ['--skip-cert-verify']])
+def test_a_withdrawn_permission_counts_at_once_after_a_logout_and_a_login(workdir, path, change, is_damaged, flags):
+    edit(path, skip_cert_verify=True, allow_insecure_ssl=True)
+    opts = make_opts(workdir, *flags)
+    session = Session(opts, ConfigHelper(opts))
+    session.load_config()
+    assert opts.skip_cert_verify and opts.allow_insecure_ssl
+    if is_damaged:
+        path.write_bytes(DAMAGED)
+    else:
+        edit(path, skip_cert_verify=False, allow_insecure_ssl=None)
+
+    change(session)
+
+    assert opts.skip_cert_verify is bool(flags)
+    assert opts.allow_insecure_ssl is False
+
+
+def test_a_logout_without_a_login_leaves_a_damaged_file_and_the_permissions(workdir, path, caplog):
+    edit(path, token=None)
+    opts = make_opts(workdir)
+    session = Session(opts, ConfigHelper(opts))
+    session.load_config()
+    path.write_bytes(DAMAGED)
+
+    assert not log_out(session)
+
+    assert path.read_bytes() == DAMAGED
+    assert session.config.get_property('send_token_unencrypted_to') == ['files.example']
+    # So the log names it as soon as it is really off.
+    save_checked_login(session, NEW_LOGIN)
+    assert 'send_token_unencrypted_to' in caplog.text
+
+
+@pytest.mark.parametrize('change', LOGIN_CHANGES.values(), ids=LOGIN_CHANGES)
+def test_a_file_that_can_not_be_opened_is_never_replaced(workdir, path, program, monkeypatch, change):
+    "A virus scanner on Windows can hold a healthy one."
+    monkeypatch.setattr(config_file, '_SECONDS_BETWEEN_READS', 0)
+    before = path.read_bytes()
+
+    def refuse(_file):
+        raise PermissionError(errno.EACCES, 'Permission denied')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ConfigFile, '_read_once', refuse)
+        with pytest.raises(OSError, match='could not be loaded'):
+            change(Session(make_opts(workdir), program))
+
+    assert path.read_bytes() == before
+    assert files_beside(path) == set()
 
 
 def test_a_program_that_could_never_read_the_file_replaces_it_and_keeps_a_copy(workdir, path):
@@ -276,6 +334,16 @@ def test_after_a_repair_the_next_damage_is_not_replaced(workdir, path):
 
     with pytest.raises(OSError, match='could not be loaded'):
         config.set_property('language', 'de')
+
+    assert path.read_bytes() == DAMAGED
+
+
+def test_a_file_that_is_damaged_after_the_first_look_at_it_is_not_replaced(workdir, path):
+    config = ConfigHelper(make_opts(workdir))
+
+    with pytest.raises(OSError, match='could not be loaded'), config.in_one_write():
+        config.set_property('language', 'de')
+        path.write_bytes(DAMAGED)
 
     assert path.read_bytes() == DAMAGED
 
@@ -515,6 +583,38 @@ def test_a_lock_file_left_behind_on_a_drive_without_locks_goes(program, path, dr
     assert files_beside(path) == set()
 
 
+@pytest.mark.parametrize('moment', ['before the end of the wait', 'during the removal'])
+def test_a_save_waits_for_a_program_that_was_faster_to_take_over_a_lock_file(
+    program, path, drive_without_locks, short_wait, monkeypatch, moment
+):
+    lock_path = path.with_name('config.json.lock')
+    lock_path.touch()
+    is_other_program_saving = False
+
+    def let_the_other_program_take_over(*_) -> bool:
+        nonlocal is_other_program_saving
+        # A new file can get the number of the old one, so only its time is sure to be another one.
+        os.utime(lock_path, ns=(1, 1))
+        is_other_program_saving = True
+        return False
+
+    def sleep(_seconds):
+        if is_other_program_saving:
+            edit(path, download_forums=True)
+            lock_path.unlink(missing_ok=True)
+        elif moment == 'before the end of the wait':
+            let_the_other_program_take_over()
+            next(times)
+
+    times = itertools.count(step=0.04)
+    monkeypatch.setattr(config_file, 'time', SimpleNamespace(monotonic=lambda: next(times), sleep=sleep))
+    monkeypatch.setattr(file_lock.LeftoverFile, 'remove', let_the_other_program_take_over)
+
+    program.set_property('language', 'de')
+
+    assert saved_in(path) == {**SAVED, 'download_forums': True, 'language': 'de'}
+
+
 def test_a_lock_file_that_nobody_may_delete_stops_no_save(
     program, path, drive_without_locks, short_wait, monkeypatch, caplog
 ):
@@ -695,3 +795,23 @@ def test_a_scan_never_uses_the_private_token_of_a_login_that_came_later(configur
     sync(config, opts)
 
     assert used == [None]
+
+
+def test_a_scan_never_uses_the_user_id_of_a_login_that_came_later(configured, fake_moodle, monkeypatch):
+    "The Moodle does not tell the user id, and meanwhile somebody else logs in."
+    config, opts = configured
+    site, token = config.get_login()
+    config.save_login(site, token, None, 7, 2024100700)
+    service = MoodleService(config, opts)
+
+    def refuse(_core_handler):
+        raise BadStatusError(500, 'https://moodle.example')
+
+    monkeypatch.setattr(CoreHandler, 'fetch_userid_and_version', refuse)
+    _, user_id = service.connect()
+    assert user_id == 7
+    client = CoreHandler(RequestHelper(config, opts, site, token))
+    config.save_login(site, 'new-token', None, 8, 2024100700)
+
+    with pytest.raises(BadStatusError):
+        service.get_user_id_and_version(client)

@@ -81,8 +81,8 @@ class Move:
     paths_of_missing_files: Mapping[str, str] = field(repr=False)
     # Each old folder with its new one
     new_folders: Mapping[PurePath, Path]
-    # misc_files_path and download_path of config.json, which tell whether the move still fits
-    settings: tuple[Any, Any]
+    # misc_files_path and download_path of config.json
+    saved_folders: tuple[Any, Any]
 
     @property
     def can_wait(self) -> bool:
@@ -115,10 +115,10 @@ def find_move(session: 'Session') -> Move | None:
     @raise UnreadableDatabaseError: Nothing may use the folders of config.json
     @raise sqlite3.Error: The database can not be read, and the settings name no old folder
     """
-    return find_move_of(Path(session.opts.path), *_read_settings(session.config))
+    return find_move_of(Path(session.opts.path), *_read_saved_folders(session.config))
 
 
-def _read_settings(config: ConfigHelper) -> tuple[Any, Any]:
+def _read_saved_folders(config: ConfigHelper) -> tuple[Any, Any]:
     return config.get_property_or('misc_files_path'), config.get_property_or('download_path')
 
 
@@ -213,7 +213,7 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
         new_paths=new_paths,
         paths_of_missing_files=_find_free_paths(missing_files, taken_paths),
         new_folders=new_folders,
-        settings=(misc_files_path, download_path),
+        saved_folders=(misc_files_path, download_path),
     )
 
 
@@ -234,7 +234,7 @@ def follow(session: 'Session', move: Move) -> bool:
     if move.has_old_settings:
         # First, because the settings tell where the database is.
         with config.in_one_write():
-            if _read_settings(config) != move.settings:
+            if _read_saved_folders(config) != move.saved_folders:
                 return False
             has_download_path = config.get_property_or('download_path') is not None
             save_places(config, folder, str(move.misc_files_path), str(move.download_path) if has_download_path else '')
