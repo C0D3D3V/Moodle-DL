@@ -214,7 +214,7 @@ class MoodleService:
             if course.id in errors
         ]
         if len(failed) == len(courses):
-            for course in failed:
+            for course in sorted(failed, key=lambda course: course.reason is not Reason.SERVER_FAILS):
                 if course.is_own or course.reason is Reason.SERVER_FAILS:
                     raise errors[course.course_id]
         scanned = self.scanned_courses
@@ -362,7 +362,7 @@ class MoodleService:
 
         async with request_helper.connections:
             core_contents, errors = await core_handler.async_load_core_contents(
-                courses, ids_to_try_last=left_out_courses.load_ids_with_a_fault()
+                courses, ids_missed_last_time=left_out_courses.load_ids_with_a_fault()
             )
             if any(getattr(error, 'error_code', '') == REFUSED_ACCESS for error in errors.values()):
                 await wait_for_blocking_call(self.check_that_login_is_valid)

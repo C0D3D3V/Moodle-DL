@@ -139,7 +139,7 @@ and after that `gui/start_error.py` shows it.
      Only an answer of Moodle itself (`is_refusal_of_moodle()`) counts as a refusal and is told to the user. After a fault of the server or of what stands before it (`is_fault_of_the_server()`: any HTTP
      status other than 200, a web page, no database), only this run leaves the course out (`ScannedCourses.missed`),
      and the user is told when that has lasted for more than a day and three runs (`LeftOutCourseStore.update()`). `async_load_core_contents()` asks for each course once, and then once more for those with such a fault, one after
-     the other until the next fault. After a 429 no further course is asked for. If no course
+     the other until the next fault. After a 429, or after five minutes of faults without any course, no further course is asked for. If no course
      arrives because of it, the run ends with the error;
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is

@@ -1,6 +1,7 @@
 """A course that Moodle does not give costs only itself, its files stay, and the user is told once."""
 
 import asyncio
+import contextlib
 import logging
 import shutil
 import sqlite3
@@ -562,6 +563,51 @@ def test_a_server_that_fails_at_every_course_is_asked_only_once_more(run, site, 
     assert len(site.calls_of('core_course_get_contents')) == 200 + 1
 
 
+@pytest.mark.parametrize('has_a_course', [False, True])
+def test_a_slow_server_is_given_up_after_some_minutes_without_any_course(
+    run, site, many_courses, monkeypatch, has_a_course
+):
+    def contents_requests():
+        return len(site.calls_of('core_course_get_contents'))
+
+    site.refused.update(dict.fromkeys([*([] if has_a_course else [OWN]), OTHER, *MANY], PASSING_FAULTS['error']))
+    # The time is over after 100 requests. The good course is the first one, so it has arrived long before.
+    monkeypatch.setattr('moodle_dl.moodle.core_handler.monotonic', lambda: 301 if contents_requests() >= 100 else 0)
+
+    with contextlib.nullcontext() if has_a_course else pytest.raises(BadStatusError):
+        run(**many_courses)
+
+    if has_a_course:
+        assert contents_requests() == 200 + 1
+    else:
+        # Those that are on their way, and the second try
+        assert 100 < contents_requests() <= 100 + 2 * 10 + 1
+
+
+def test_each_course_gets_its_turn_at_a_server_that_limits_each_run(run, site, many_courses):
+    arrived = set()
+
+    def answer_until_the_limit(form):
+        if len(site.calls_of('core_course_get_contents')) > 120:
+            return PASSING_FAULTS['limit']
+        arrived.add(int(form['courseid']))
+        return site.course_contents[int(form['courseid'])]
+
+    site.ws['core_course_get_contents'] = answer_until_the_limit
+    for _ in range(2):
+        site.calls.clear()
+        run(**many_courses)
+
+    assert arrived == {OWN, OTHER, *MANY}
+
+
+def test_a_fault_of_the_server_is_the_reason_even_if_moodle_refuses_another_course(run, site):
+    site.refused.update({OWN: BROKEN, OTHER: PASSING_FAULTS['error']})
+
+    with pytest.raises(BadStatusError):
+        run(download_public_course_ids=[])
+
+
 @pytest.fixture
 def answer_after_one_fault(site):
     """
@@ -734,7 +780,26 @@ def test_a_course_that_was_told_for_another_reason_is_not_told_again(run, site, 
 
     assert len(channel.told) == 1
     assert line == 'Courses that are still left out: 101 (server problem).'
-    assert saved_rows(workdir) == [(OWN, 'server_fails', 1, 0)]
+    assert saved_rows(workdir) == [(OWN, 'no_content', 1, 0)]
+
+
+def test_a_gone_course_whose_server_fails_for_days_does_not_take_the_others_with_it(run, site, workdir, clock):
+    options = {'download_public_course_ids': [PUBLIC, SECOND_PUBLIC, THIRD_PUBLIC]}
+    site.hidden.add(SECOND_PUBLIC)
+    channel = Channel()
+    run(channel, **options)
+    list_public_courses = site.ws['core_course_get_courses_by_field']
+    site.ws['core_course_get_courses_by_field'] = lambda form: (
+        PASSING_FAULTS['error'] if '104' in form['value'] else list_public_courses(form)
+    )
+
+    for clock[0] in (0, 30, 60, 90, 120):
+        site.calls.clear()
+        lines = run(channel, **options)
+        assert [len(contents_calls(site, course_id)) for course_id in (PUBLIC, THIRD_PUBLIC)] == [1, 1]
+
+    assert lines == ['Courses that are still left out: 104 (public, server problem).']
+    assert len(channel.told) == 1
 
 
 def test_a_clock_that_was_wrong_does_not_hide_a_fault_for_years(run, site, clock):

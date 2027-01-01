@@ -88,7 +88,8 @@ class LeftOutCourseStore:
             with transaction(self._db_file) as cursor:
                 if not reasons and not missed_ids and not self._has_table(cursor):
                     return set()
-                # Without a reason, the user has not been told about the course yet.
+                # Without a reason, the user has not been told about the course yet. A fault of the server never
+                # replaces one, because load_ids_to_ask_alone() needs it.
                 cursor.execute(
                     """CREATE TABLE IF NOT EXISTS left_out_courses (
                     course_id INTEGER PRIMARY KEY,
@@ -125,7 +126,7 @@ class LeftOutCourseStore:
                 )
                 lasting_ids = {course_id for (course_id,) in rows} & set(missed_ids)
                 cursor.executemany(
-                    'UPDATE left_out_courses SET reason = ? WHERE course_id = ?;',
+                    'UPDATE left_out_courses SET reason = ? WHERE course_id = ? AND reason IS NULL;',
                     [(Reason.SERVER_FAILS.value, course_id) for course_id in lasting_ids],
                 )
                 return lasting_ids

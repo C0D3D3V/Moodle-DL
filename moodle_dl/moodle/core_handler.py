@@ -5,6 +5,7 @@ import math
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from http import HTTPStatus
+from time import monotonic
 from typing import Any
 
 from moodle_dl.failures import is_fault_of_one_function
@@ -23,6 +24,9 @@ from moodle_dl.utils import run_with_final_message
 
 # 3.2
 FIRST_VERSION_WITH_PUBLIC_COURSES = 2016120500
+
+# A gateway can need a minute for each fault, and then hundreds of courses would take far too long.
+_MOST_SECONDS_WITHOUT_A_COURSE = 300
 
 
 class DamagedAnswerError(RuntimeError):
@@ -200,12 +204,13 @@ class CoreHandler:
         return [{'id': section['id'], 'name': section.get('name')} for section in course_sections if _has_id(section)]
 
     async def async_load_core_contents(
-        self, courses: list[Course], ids_to_try_last: Collection[int] = ()
+        self, courses: list[Course], ids_missed_last_time: Collection[int] = ()
     ) -> tuple[dict[int, list[dict]], dict[int, Exception]]:
         """
         Loads all course core structures for every given course. Those at which the server fails are tried once more,
-        and none is asked for any more when the server wants fewer requests.
-        @param ids_to_try_last: Courses at which the server has failed in the last run too
+        and no further one is asked for when the server wants fewer requests or only fails for some minutes.
+        @param ids_missed_last_time: They come first, so that each gets its turn at a server that limits the requests
+            of a run, but last when it is about one more try.
         @return: The sections of each course, and the errors of the courses that Moodle refuses or at which the server
             fails. Both by course id.
         @raise Exception: It concerns all courses, for example the login
@@ -218,13 +223,16 @@ class CoreHandler:
 
         contents, errors = {}, {}
 
-        def raise_if_the_server_wants_fewer_requests() -> None:
+        end_without_a_course = monotonic() + _MOST_SECONDS_WITHOUT_A_COURSE
+
+        def raise_if_more_requests_are_useless() -> None:
+            is_too_late = not contents and monotonic() > end_without_a_course
             for error in errors.values():
-                if wants_fewer_requests(error):
+                if wants_fewer_requests(error) or (is_too_late and is_fault_of_the_server(error)):
                     raise error
 
         async def load(course: Course) -> list[dict]:
-            return await self._load_course_core(course, raise_if_the_server_wants_fewer_requests)
+            return await self._load_course_core(course, raise_if_more_requests_are_useless)
 
         async def load_or_note_error(ctr: int, course: Course) -> None:
             # Example: [ 5/16] Loaded course core 123 "Best course"
@@ -238,10 +246,11 @@ class CoreHandler:
                     raise
                 errors[course.id] = error
 
+        courses = sorted(courses, key=lambda course: course.id not in ids_missed_last_time)
         await gather_or_cancel(*(load_or_note_error(ctr, course) for ctr, course in enumerate(courses, start=1)))
         if not any(map(wants_fewer_requests, errors.values())):
             failed = [course for course in courses if is_fault_of_the_server(errors.get(course.id))]
-            failed.sort(key=lambda course: course.id in ids_to_try_last)
+            failed.sort(key=lambda course: course.id in ids_missed_last_time)
             await self._try_again(failed, contents, errors)
         return contents, errors
 
