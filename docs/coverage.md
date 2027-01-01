@@ -1,6 +1,6 @@
 # Content coverage
 
-> **Last reviewed:** 2026-10-23 · **Last updated:** 2027-01-01 · **Change:** COV-05: subsections are done · **Target:** everything a student can see in Moodle 4.5 LTS to 5.x
+> **Last reviewed:** 2026-10-23 · **Last updated:** 2027-01-01 · **Change:** COV-05: subsections are done; COV-16 and COV-60: IMS packages and the PDF of pdfannotator · **Target:** everything a student can see in Moodle 4.5 LTS to 5.x
 
 Every kind of content a student can see in a Moodle course, one row each, with what Moodle-DL does
 with it today. This is the "parity" list: the goal is that every row is **done** and **verified**.
@@ -18,7 +18,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 
 | | Value | Kind |
 |---|---|---|
-| Content breadth | 19 of 61 rows done, 12 partial, 30 missing: ~41 % (partial counts half; 4 won't do and 1 n/a rows not counted) | measured: rows below; the drop from 46 % comes from 16 new rows, not from a regression |
+| Content breadth | 20 of 61 rows done, 13 partial, 28 missing: ~43 % (partial counts half; 4 won't do and 1 n/a rows not counted) | measured: rows below; the drop from 46 % comes from 16 new rows, not from a regression |
 | Verified | 4 of 61 rows (COV-01 enrolled courses, COV-03 section folders, COV-05 subsections, COV-10 files) | measured: tests in `tests/core`, `tests/cli`, `tests/gui` |
 
 ## Course structure
@@ -47,7 +47,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-13 | Page (`page`) with its files | done | `mod_page_get_pages_by_courses`, HTML file that shows the local copies of its files (tests, and Moodle 4.5 in a browser without network); each file arrives once, also files of other activities that the page shows | |
 | COV-14 | Book (`book`) with chapters and files | done | `mod_book_get_books_by_courses`, optional | |
 | COV-15 | Text and media area (`label`) | partial | as description file with its embedded files; identical labels are downloaded again on every run | T-011, #206 |
-| COV-16 | IMS content package (`imscp`) | missing | files are already in `core_course_get_contents`, the module is ignored | T-041 |
+| COV-16 | IMS content package (`imscp`) | done | `download_ims_packages`, on by default; module contents, and `mod_imscp_get_imscps_by_courses` for the intro if descriptions or their links are wanted: the folder of the package with a table of contents (tests, and Moodle 4.5 and 5.3); [ims-packages.md](moodle-api/ims-packages.md) | |
 
 ## Activities
 
@@ -106,7 +106,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 
 | Id | Content | Status | How / evidence | Ticket |
 |---|---|---|---|---|
-| COV-60 | `pdfannotator` | missing | treated like a resource, but Moodle returns no contents for it (#239); `core_files_get_files` lists the PDF | T-041, #239 |
+| COV-60 | `pdfannotator` | partial | the PDF, from the module contents, if the teacher allows to save it (tests, and the plugin 1.5.9 in Moodle 4.5); otherwise the log names it; questions and comments are missing; [pdfannotator.md](moodle-api/pdfannotator.md) | T-016, #239 |
 | COV-61 | `videolecture` | missing | | T-016, #238 |
 | COV-62 | `moodecvideo`, `akarifolder` | partial | index page or file list | T-016 |
 | COV-63 | Plugins with mobile support (site plugins) | missing | `tool_mobile_get_content`, only with a per plugin allow list (some handlers write) | T-016 |

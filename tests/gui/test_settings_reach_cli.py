@@ -242,6 +242,27 @@ def test_extension_excluded_in_the_gui_is_not_downloaded_by_a_cli_run(open_page,
     assert not (workdir / 'Databases' / 'Intro' / 'intro.pdf').exists()
 
 
+@pytest.mark.parametrize('is_wanted', [True, False])
+def test_choice_of_website_packages_applies_to_a_cli_run(open_page, fake_moodle, workdir, is_wanted):
+    main_window = open_page(MainWindow.PAGE_CONFIG)
+    page = main_window.config_page
+    page.tabs.setCurrentWidget(page.options_tab)
+    was_ticked = page.opt_ims_packages.isChecked()
+    page.opt_ims_packages.setChecked(is_wanted)
+    shot(main_window, f'courses-website-packages-{"on" if is_wanted else "off"}')
+    page._on_save()
+    address = fake_moodle.add_file('501/mod_imscp/content/1/a.html', b'a', 'text/html')
+    file = {'type': 'file', 'filename': 'a.html', 'filepath': '/', 'filesize': 1, 'fileurl': address}
+    package = {'id': 501, 'name': 'Golf', 'modname': 'imscp', 'contents': [file]}
+    fake_moodle.course_contents[303].append(section(31, 'Packages', [package]))
+
+    run_sync(workdir)
+
+    assert was_ticked
+    assert saved_config(workdir)['download_ims_packages'] is is_wanted
+    assert (workdir / 'Databases' / 'Packages' / 'Golf' / 'a.html').exists() is is_wanted
+
+
 def test_saving_does_not_make_a_flag_of_this_session_permanent(open_page, workdir):
     page = open_page(
         MainWindow.PAGE_SETTINGS, flags=['--skip-cert-verify', '--max-parallel-downloads', '2']

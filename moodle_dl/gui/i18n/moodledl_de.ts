@@ -493,6 +493,10 @@
         <translation>Bücher</translation>
     </message>
     <message>
+        <source>Website packages</source>
+        <translation>Website-Pakete</translation>
+    </message>
+    <message>
         <source>Linked files</source>
         <translation>Verlinkte Dateien</translation>
     </message>
@@ -535,6 +539,10 @@
     <message>
         <source>Book pages as HTML.</source>
         <translation>Buchseiten als HTML.</translation>
+    </message>
+    <message>
+        <source>Learning material that a teacher uploads as a small website (IMS content package).</source>
+        <translation>Lernmaterial, das Lehrende als kleine Website hochladen (IMS-Content).</translation>
     </message>
     <message>
         <source>Files that open only in a logged in browser.</source>

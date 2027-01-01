@@ -111,6 +111,22 @@ no branch uses the old release.
 The config that `token` writes leaves `download_all_lesson_pages` off, so a sync shows what the default logs: only the
 pages the student has reached.
 
+## Plugins
+
+The source is shared, so a plugin needs a data folder of its own. Copy the source and the two snapshots of the version, and add the plugin:
+
+```sh
+home=<scratch>/home; shared=reference/moodle-instance
+mkdir -p $home/source $home/snapshots/v4.5.17
+cp -r $shared/source/v4.5.17 $home/source/
+cp -r $shared/snapshots/v4.5.17/{installed,seeded}-* $home/snapshots/v4.5.17/
+cp -r <plugin> $home/source/v4.5.17/mod/<name>
+python3 tools/moodle_instance.py --home $home up
+python3 tools/moodle_instance.py --home $home exec php admin/cli/upgrade.php --non-interactive
+```
+
+Pass `--home` to every command. Name, port and data are those of your worktree, so first run `down --delete-data` without `--home`, and at the end with it.
+
 ## https
 
 Moodle gives out the private token and the autologin key, which Moodle-DL needs for cookie content, only over

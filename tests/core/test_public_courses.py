@@ -603,6 +603,7 @@ EVERY_OPTION = dict.fromkeys(
         'download_lessons',
         'download_workshops',
         'download_books',
+        'download_ims_packages',
         'download_calendars',
     ),
     True,
