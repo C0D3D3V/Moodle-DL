@@ -1,24 +1,27 @@
 """
-Reads the sections of a course once, so that everything that goes through them finds only the promised types. A part
-that can not be read costs only itself.
+Checks the sections of a course once for everything that reads them. An error in them is told apart by what it hides:
+without a section, an activity or a name, nothing tells where the files are, so the whole answer is refused. Anything
+else is left out alone: one odd text should not cost the course. So this is less strict than answer_fields.py.
 """
 
 import re
 
 from moodle_dl.sqlite_transaction import fits_into_database
 
-_TYPES_IN_SECTION = {'name': str, 'summary': str, 'modules': list}
-_TYPES_IN_MODULE = {'name': str, 'url': str, 'description': str, 'contents': list}
 _ID_AS_TEXT = re.compile(r'[0-9]{1,18}')
 
 
-def read_sections(answer: list) -> list[dict]:
+class DamagedAnswerError(RuntimeError):
+    "Moodle did not answer with what was asked for."
+
+
+def read_sections(answer: object) -> list[dict]:
     """
     @param answer: Of core_course_get_contents
-    @return: One section for each entry, in the same order. Fields of a wrong type are left out, and `is_damaged` tells
-        that something is missing because of it. An entry that is no section has only this field.
+    @return: The sections. `is_damaged` tells that a text or a file is left out, because it has a wrong type.
+    @raise DamagedAnswerError: The answer does not tell where everything is
     """
-    return [_read_section(entry) for entry in answer]
+    return [_read_section(entry) for entry in _require_list(answer, 'sections')]
 
 
 def read_id(value: object) -> int | None:
@@ -29,39 +32,51 @@ def read_id(value: object) -> int | None:
 
 
 def _read_section(entry: object) -> dict:
-    if not isinstance(entry, dict):
-        return {'is_damaged': True}
-    section, is_damaged = _select_fields(entry, _TYPES_IN_SECTION)
-    if 'id' in section:
-        section['id'] = read_id(section['id'])
-        if section['id'] is None:
-            del section['id']
-            is_damaged = True
-    if 'modules' in section:
-        modules = [_read_module(module) for module in section['modules']]
-        section['modules'] = [module for module, _ in modules if module is not None]
-        is_damaged = is_damaged or any(is_module_damaged for _, is_module_damaged in modules)
-    return {**section, 'is_damaged': is_damaged}
+    section = _require_id_and_texts(entry, 'name')
+    modules = [_read_module(module) for module in _require_list(section.get('modules'), 'activities')]
+    is_damaged = _drop_odd_texts(section, 'summary') or any(module['is_damaged'] for module in modules)
+    return {**section, 'modules': modules, 'is_damaged': is_damaged}
 
 
-def _read_module(entry: object) -> tuple[dict | None, bool]:
-    "@return: The activity, None if nothing tells which one it is, and whether something is missing"
-    if not isinstance(entry, dict) or not isinstance(entry.get('modname', ''), str):
-        return None, True
-    module, is_damaged = _select_fields(entry, _TYPES_IN_MODULE)
-    if 'id' in module:
-        module['id'] = read_id(module['id'])
-        if module['id'] is None:
-            return None, True
+def _read_module(entry: object) -> dict:
+    module = _require_id_and_texts(entry, 'name', 'modname')
+    is_damaged = _drop_odd_texts(module, 'url', 'description')
     if 'contents' in module:
-        contents = [content for content in module['contents'] if isinstance(content, dict)]
-        is_damaged = is_damaged or len(contents) < len(module['contents'])
-        module['contents'] = contents
-    return module, is_damaged
+        contents = module['contents'] if isinstance(module['contents'], list) else [None]
+        module['contents'] = [content for content in contents if _is_usable_content(content)]
+        is_damaged = is_damaged or len(module['contents']) < len(contents)
+    return {**module, 'is_damaged': is_damaged}
 
 
-def _select_fields(entry: dict, types: dict[str, type]) -> tuple[dict, bool]:
-    "@return: The entry without the fields of a wrong type, and whether one of them was more than a text that is null"
-    wrong = {name for name, expected in types.items() if name in entry and not isinstance(entry[name], expected)}
-    is_damaged = any(entry[name] is not None or types[name] is not str for name in wrong)
-    return {name: value for name, value in entry.items() if name not in wrong}, is_damaged
+def _require_list(value: object, name: str) -> list:
+    if not isinstance(value, list):
+        raise DamagedAnswerError(f'Moodle did not answer with a list of {name}.')
+    return value
+
+
+def _require_id_and_texts(entry: object, *names: str) -> dict:
+    "@return: A copy. Each Moodle sends these fields, and never as null."
+    if not isinstance(entry, dict):
+        raise DamagedAnswerError('Moodle sent something else than a section or an activity.')
+    entry_id = read_id(entry.get('id'))
+    if entry_id is None or not all(isinstance(entry.get(name), str) for name in names):
+        raise DamagedAnswerError('Moodle sent a section or an activity without a usable id, name or type.')
+    return {**entry, 'id': entry_id}
+
+
+def _drop_odd_texts(entry: dict, *names: str) -> bool:
+    "@return: Whether one of them was more than null"
+    odd_texts = [entry.pop(name) for name in names if name in entry and not isinstance(entry[name], str)]
+    return any(text is not None for text in odd_texts)
+
+
+def _is_usable_content(content: object) -> bool:
+    if not isinstance(content, dict):
+        return False
+    texts = {name: content.get(name, '') for name in ('type', 'filename', 'filepath', 'fileurl')}
+    # Moodle sends no path for the address of an activity `url`, and no address for the structure of a book.
+    if texts['filepath'] is None:
+        del texts['filepath']
+    if texts['fileurl'] is None and texts['type'] == 'content':
+        del texts['fileurl']
+    return all(isinstance(text, str) for text in texts.values())

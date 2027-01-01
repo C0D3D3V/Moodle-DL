@@ -151,21 +151,18 @@ def test_odd_customdata_means_no_parent(customdata):
     assert find_parent_names(read_sections(sections)) == ['', '']
 
 
-@pytest.mark.parametrize(
-    'modules', [None, {}, 'text', [None], [[]], [{}], [{'modname': ['subsection'], 'instance': {}}]]
-)
-def test_odd_modules_mean_no_parent(modules):
-    assert find_parent_names(read_sections([_normal(1, 'Week 1', modules), _subsection(2, 'Exercises', [])])) == [
-        '',
-        '',
-    ]
+@pytest.mark.parametrize('changes', [{'instance': {}}, {'modname': 'label'}, {'customdata': {}, 'instance': []}])
+def test_odd_activity_means_no_parent(changes):
+    sections = [_normal(1, 'Week 1', [_activity(99, **changes)]), _subsection(2, 'Exercises', [])]
+
+    assert find_parent_names(read_sections(sections)) == ['', '']
 
 
-def test_odd_sections_do_not_hide_the_parent_of_another_one():
-    odd_sections = [None, 'text', [], {}, {'component': 'mod_subsection', 'id': [], 'itemid': {}}]
-    sections = [*odd_sections, _normal(1, 'Week 1', [_activity(2)]), _subsection(2, 'Exercises', [])]
+def test_odd_fields_of_a_subsection_mean_no_parent_and_hide_no_other_one():
+    odd = {**_subsection(3, 'Solutions', []), 'component': ['mod_subsection'], 'itemid': {}}
+    sections = [odd, _normal(1, 'Week 1', [_activity(2)]), _subsection(2, 'Exercises', [])]
 
-    assert find_parent_names(read_sections(sections)) == [*[''] * len(odd_sections), '', 'Week 1']
+    assert find_parent_names(read_sections(sections)) == ['', '', 'Week 1']
 
 
 def test_normal_section_never_gets_a_parent():
@@ -324,6 +321,7 @@ def test_choice_of_sections_shows_the_cleaned_name(course, configured):
 def test_section_with_its_id_as_text_can_be_chosen(course, configured, fake_moodle):
     config, opts = configured
     fake_moodle.course_contents[101][1]['id'] = '12'
+    fake_moodle.course_contents[101] += [None, {'id': [], 'name': 'odd'}]
 
     assert [section['id'] for section in fetch_sections(Session(opts, config), 101)] == [11, 12]
 
@@ -458,6 +456,28 @@ def test_reply_after_the_update_leaves_the_saved_discussion_together(
     sync_without_a_change(configured_with_forums)
 
 
+def test_link_of_a_saved_post_stays_beside_it(forum, workdir, fake_moodle, monkeypatch):
+    read_posts = fake_moodle.ws['mod_forum_get_discussion_posts']
+
+    def add_link(form):
+        answer = read_posts(form)
+        answer['posts'][0]['message'] += f'<a href="{fake_moodle.base_url}elsewhere.html">notes</a>'
+        return answer
+
+    fake_moodle.ws['mod_forum_get_discussion_posts'] = add_link
+    configured = load_configured(workdir, fake_moodle, download_forums=True, download_links_in_descriptions=True)
+    sync_with_older_version(monkeypatch, configured)
+    (stored,) = StateRecorder(*configured).get_stored_files()
+    assert 'description-url' in {file.content_type for file in stored.files}
+    forum.add_reply(1, 50, 1_700_001_000)
+
+    changes, _ = sync(*configured)
+
+    (reply,) = changed_files(changes)
+    assert '50' in reply.content_filename
+    sync_without_a_change(configured)
+
+
 def test_file_of_a_post_that_an_older_version_noted_arrives_beside_its_post(
     forum, configured_with_forums, fake_moodle, workdir, monkeypatch
 ):
@@ -533,26 +553,87 @@ def test_summaries_of_two_flat_sections_are_not_mixed_up(course, configured_flat
     sync_without_a_change(configured_flat)
 
 
+def configure_with_all_readers(workdir, fake_moodle, **options):
+    "Forums and quizzes look for their activities in the sections too."
+    return load_configured(
+        workdir, fake_moodle, download_forums=True, download_quizzes=True, download_descriptions=True, **options
+    )
+
+
+def add_other_course(course, *more_files: str) -> None:
+    files = [course.add_resource(900 + number, name) for number, name in enumerate(['other.pdf', *more_files])]
+    course.site.add_course(202, 'Analysis', [section(21, 'Week 1', files)])
+
+
+DAMAGE_THAT_HIDES_A_PLACE = [
+    pytest.param(lambda sections: sections.append(None), id='section is null'),
+    pytest.param(lambda sections: sections.insert(0, 'text'), id='section is a text'),
+    pytest.param(lambda sections: sections[-1].update(id=[]), id='id of a section is a list'),
+    pytest.param(lambda sections: sections[-1].update(id=None), id='id of a section is null'),
+    pytest.param(lambda sections: sections[0].update(name=['x']), id='name of a section is a list'),
+    pytest.param(lambda sections: sections[0].update(name=None), id='name of a section is null'),
+    pytest.param(lambda sections: sections[0].update(modules=None), id='modules are null'),
+    pytest.param(lambda sections: sections[0].update(modules={'1': {}}), id='modules are an object'),
+    pytest.param(lambda sections: sections[-1].pop('modules'), id='no modules'),
+    pytest.param(lambda sections: sections[0]['modules'].append(None), id='module is null'),
+    pytest.param(lambda sections: sections[0]['modules'][0].update(id={}), id='id of a module is an object'),
+    pytest.param(lambda sections: sections[0]['modules'][0].update(name=None), id='name of a module is null'),
+    pytest.param(lambda sections: sections[0]['modules'][0].update(modname=None), id='modname is null'),
+]
+
+
+@pytest.mark.parametrize('damage', DAMAGE_THAT_HIDES_A_PLACE)
+def test_damage_that_hides_a_place_leaves_out_the_course_in_this_run(course, fake_moodle, workdir, damage):
+    add_other_course(course)
+    configured = configure_with_all_readers(workdir, fake_moodle)
+    sync(*configured)
+    saved_before = files_on_disk(workdir)
+    course.files_inside.append(course.add_resource(510, 'new.pdf'))
+    course.show()
+    add_other_course(course, 'other new.pdf')
+    damage(fake_moodle.course_contents[101])
+
+    changes, failed = sync(*configured)
+
+    assert failed == []
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('other new.pdf', False)]
+    assert files_on_disk(workdir) == saved_before
+
+    course.show()
+    add_other_course(course, 'other new.pdf')
+    changes, failed = sync(*configured)
+    assert ([file.content_filename for file in changed_files(changes)], failed) == (['new.pdf'], [])
+    sync_without_a_change(configured)
+
+
 @pytest.mark.parametrize(
     'damage',
     [
-        pytest.param(lambda sections: sections.append(None), id='section is null'),
-        pytest.param(lambda sections: sections.insert(0, 'text'), id='section is a text'),
-        pytest.param(lambda sections: sections.append({'id': [], 'name': {}, 'modules': []}), id='odd id and name'),
-        pytest.param(lambda sections: sections[0].update(modules=None), id='modules are null'),
-        pytest.param(lambda sections: sections[0].update(modules={'1': {}}), id='modules are an object'),
-        pytest.param(lambda sections: sections[0]['modules'].append(None), id='module is null'),
-        pytest.param(lambda sections: sections[0]['modules'].append({'id': {}, 'name': 'x'}), id='odd id of a module'),
-        pytest.param(lambda sections: sections[0]['modules'][0].update(modname=None), id='modname is null'),
+        pytest.param(lambda sections: sections[0].update(summary=['text']), id='summary is a list'),
+        pytest.param(lambda sections: sections[-1].update(summary=7), id='summary with a file is a number'),
+        pytest.param(lambda sections: sections[0]['modules'][-1].update(description={}), id='description is an object'),
+        pytest.param(lambda sections: sections[0]['modules'][0].update(url=[]), id='url is a list'),
         pytest.param(lambda sections: sections[0]['modules'][0].update(contents=None), id='contents are null'),
         pytest.param(lambda sections: sections[0]['modules'][0].update(contents=[None]), id='content is null'),
-        pytest.param(lambda sections: sections[0].update(summary=['text']), id='summary is a list'),
+    ]
+    + [
+        pytest.param(
+            lambda sections, name=name, value=value: sections[0]['modules'][0]['contents'][0].update({name: value}),
+            id=f'{name} is {value}',
+        )
+        for name, value in [
+            ('filename', None),
+            ('filename', ['x']),
+            ('filepath', ['x']),
+            ('fileurl', None),
+            ('fileurl', 7),
+            ('type', None),
+            ('type', ['file']),
+        ]
     ],
 )
-def test_damaged_part_of_a_course_costs_only_itself(course, fake_moodle, workdir, damage, caplog):
-    # Each of these reads the sections too.
-    options = {'download_forums': True, 'download_quizzes': True, 'download_descriptions': True}
-    configured = load_configured(workdir, fake_moodle, **options)
+def test_damaged_text_or_file_is_left_out_alone(course, fake_moodle, workdir, damage, caplog):
+    configured = configure_with_all_readers(workdir, fake_moodle)
     sync(*configured)
     saved_before = files_on_disk(workdir)
     course.files_inside.append(course.add_resource(510, 'new.pdf'))
@@ -562,21 +643,95 @@ def test_damaged_part_of_a_course_costs_only_itself(course, fake_moodle, workdir
     changes, failed = sync(*configured)
 
     assert failed == []
-    assert 'new.pdf' in {file.content_filename for file in changed_files(changes)}
-    assert not any(file.deleted for file in changed_files(changes))
-    assert saved_before & files_on_disk(workdir) >= {'Week 1/top.pdf'}
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('new.pdf', False)]
+    assert saved_before <= files_on_disk(workdir)
+    assert len(files_on_disk(workdir)) == len(saved_before) + 1
     assert 'can not be read' in caplog.text
-    assert 12 in [entry['id'] for entry in fetch_sections(Session(configured[1], configured[0]), 101)]
+
+    course.show()
+    sync_without_a_change(configured)
 
 
-def test_text_that_is_null_is_no_damage():
-    (read,) = read_sections(
-        [{**_normal(1, None, [{'id': 2, 'modname': 'label', 'description': None}]), 'summary': None}]
-    )
+def test_damaged_structure_of_a_book_keeps_its_chapters_and_its_table(course, fake_moodle, workdir):
+    chapter = course.add_resource(701, 'index.html')['contents'][0]
+    structure = {
+        'type': 'content',
+        'filename': 'structure',
+        'filepath': '/',
+        'fileurl': None,
+        'content': json.dumps([{'title': 'One', 'href': '701/index.html', 'level': 0, 'subitems': []}]),
+    }
+    course.files_inside.append({'id': 700, 'name': 'Script', 'modname': 'book', 'contents': [structure, chapter]})
+    course.show()
+    fake_moodle.ws['mod_book_get_books_by_courses'] = {
+        'books': [{'id': 7, 'course': 101, 'coursemodule': 700, 'name': 'Script', 'intro': ''}]
+    }
+    configured = configure_with_all_readers(workdir, fake_moodle, download_books=True)
+    sync(*configured)
+    saved_before = files_on_disk(workdir)
+    assert len([path for path in saved_before if '/Script/' in path]) == 2
+
+    structure['filename'] = None
+    sync_without_a_change(configured)
+    structure['filename'] = 'structure'
+    sync_without_a_change(configured)
+
+    assert files_on_disk(workdir) == saved_before
+
+
+@pytest.mark.parametrize(
+    'damage',
+    [
+        pytest.param(lambda sections: sections.__setitem__(-1, None), id='section is null'),
+        pytest.param(lambda sections: sections[-1].update(id=[]), id='odd id'),
+        pytest.param(lambda sections: sections[-1].update(modules=None), id='modules are null'),
+        pytest.param(lambda sections: sections[-1].update(summary=[]), id='odd summary'),
+    ],
+)
+def test_damaged_section_that_is_excluded_stays_out(forum, fake_moodle, workdir, damage):
+    fake_moodle.add_course(202, 'Analysis', [section(21, 'Week 1', [])])
+    options = {'options_of_courses': {'101': {'excluded_sections': [12]}}}
+    configured = configure_with_all_readers(workdir, fake_moodle, **options)
+    damage(fake_moodle.course_contents[101])
+
+    sync_without_a_change(configured)
+
+    assert files_on_disk(workdir) == set()
+
+
+@pytest.mark.parametrize('position', [0, 1], ids=['parent', 'section of the forum'])
+def test_reply_in_a_damaged_section_arrives_once_with_the_next_healthy_answer(
+    forum, configured_with_forums, fake_moodle, workdir, position
+):
+    fake_moodle.add_course(202, 'Analysis', [section(21, 'Week 1', [])])
+    sync(*configured_with_forums)
+    saved_before = files_on_disk(workdir)
+    forum.add_reply(1, 50, 1_700_001_000)
+    damaged_section = fake_moodle.course_contents[101][position]
+    modules, damaged_section['modules'] = damaged_section['modules'], None
+
+    sync_without_a_change(configured_with_forums)
+
+    assert files_on_disk(workdir) == saved_before
+    damaged_section['modules'] = modules
+    changes, _ = sync(*configured_with_forums)
+    (reply,) = changed_files(changes)
+    assert reply.section_path == ('Week 1', 'Exercises')
+    sync_without_a_change(configured_with_forums)
+
+
+def test_odd_answers_of_a_healthy_moodle_are_no_damage():
+    address = {'type': 'url', 'filename': 'Link', 'filepath': None, 'fileurl': 'https://example.org'}
+    structure = {'type': 'content', 'filename': 'structure', 'filepath': '/', 'fileurl': None, 'content': '[]'}
+    label = {'id': '2', 'name': '', 'modname': 'label', 'description': None}
+    modules = [label, {'id': 3, 'name': 'Book', 'modname': 'book', 'contents': [address, structure]}]
+
+    (read,) = read_sections([{'id': -1, 'name': '', 'summary': None, 'modules': modules}])
 
     assert not read['is_damaged']
     assert 'summary' not in read
-    assert read['modules'] == [{'id': 2, 'modname': 'label'}]
+    assert read['modules'][0] == {'id': 2, 'name': '', 'modname': 'label', 'is_damaged': False}
+    assert read['modules'][1]['contents'] == [address, structure]
 
 
 def test_move_to_a_place_with_the_same_title_names_no_old_place(course, configured, fake_moodle, monkeypatch):

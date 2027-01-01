@@ -111,7 +111,8 @@ class ResultBuilder:
 
             if location['module_modname'] in VIEW_LOGGING_MODS:
                 location['module_modname'] = 'cookie_mod-' + location['module_modname']
-                files += self._handle_cookie_mod(module_url, **location)
+                if module_url:
+                    files += self._handle_cookie_mod(module_url, **location)
 
             elif location['module_modname'].startswith(('resource', 'akarifolder', 'url', 'index_mod', 'pdfannotator')):
                 files += self._handle_files(module_contents, **location)
@@ -464,7 +465,7 @@ class ResultBuilder:
 
     @staticmethod
     def _get_unread_parts_of_page(course_sections: list[dict]) -> list[UnreadPart]:
-        "Nothing tells which files were in the missing part, so it can be each file of the course."
+        "An odd text can show any file, and the archive can have it at another text."
         if any(section.get('is_damaged') for section in course_sections):
             return [UnreadPart(module_modname='', module_id=None, contains=lambda _file: True)]
         return []

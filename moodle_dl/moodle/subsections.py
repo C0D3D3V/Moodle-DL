@@ -9,7 +9,7 @@ from moodle_dl.file_naming import clean_section_name
 from moodle_dl.moodle.course_sections import read_id
 
 
-def find_parent_names(sections: list) -> list[str]:
+def find_parent_names(sections: list[dict]) -> list[str]:
     """
     @param sections: Of read_sections(), with the modules
     @return: For each section the name of the section it lies in, empty for a normal one and if the parent is not listed

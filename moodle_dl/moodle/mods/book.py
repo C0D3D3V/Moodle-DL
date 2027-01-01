@@ -55,10 +55,11 @@ class BookMod(MoodleMod):
                 )
 
             book_contents = self.get_module_in_core_contents(course_id, module_id, core_contents).get('contents', [])
-            if len(book_contents) > 1:
-                book_files += book_contents[1:]
+            # It comes first, and is left out if it can not be read.
+            has_structure = bool(book_contents) and book_contents[0].get('type', 'content') == 'content'
+            book_files += book_contents[1:] if has_structure else book_contents
 
-            if len(book_contents) > 0:
+            if has_structure:
                 # Generate Table of Contents
                 book_toc = replace_lone_surrogates(json.loads(book_contents[0].get('content', '')))
 

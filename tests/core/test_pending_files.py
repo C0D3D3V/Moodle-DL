@@ -560,7 +560,9 @@ def test_second_event_with_the_same_time_and_name_arrives_after_a_kill_between_t
 
 @pytest.mark.parametrize('field', ['fileurl', 'type'])
 @pytest.mark.parametrize('value', [['x'], {'x': 1}])
-def test_wrongly_typed_answer_of_another_activity_costs_one_file(workdir, fake_moodle, configured, field, value):
+def test_wrongly_typed_answer_of_another_activity_costs_one_file(
+    workdir, fake_moodle, configured, field, value, caplog
+):
     forum = Forum(fake_moodle, 1)
     fake_moodle.file_errors[forum.attachment(1)] = unreadable_file_error('1.pdf')
     sync(*configured)
@@ -572,7 +574,9 @@ def test_wrongly_typed_answer_of_another_activity_costs_one_file(workdir, fake_m
 
     _, failed = sync(*configured)
 
-    assert [task.file.content_filename for task in failed] == ['a.pdf']
+    assert failed == []
+    assert 'can not be read' in caplog.text
+    assert 'a.pdf' not in names(workdir)
     assert '1.pdf' in names(workdir)
 
 
