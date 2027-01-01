@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import threading
+from contextlib import closing
 
 import pytest
 
@@ -92,7 +93,7 @@ def wait_for_the_scan(qtbot, page):
 
 
 def sites_in(archive):
-    with sqlite3.connect(archive / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(archive / 'moodle_state.db')) as connection:
         return {
             address.partition('/webservice')[0]
             for (address,) in connection.execute('SELECT content_fileurl FROM files')

@@ -8,10 +8,13 @@ import sqlite3
 import subprocess
 import sys
 import textwrap
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 from werkzeug import Response
 
+from moodle_dl import moved_database
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.core import moved_moodle
 from moodle_dl.core.login import CheckedLogin, save_checked_login
@@ -21,7 +24,9 @@ from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync
 from moodle_dl.database import StateRecorder
 from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run
-from moodle_dl.moved_database import load_former_addresses
+from moodle_dl.moodle.former_addresses import AddressChange
+from moodle_dl.moved_database import change_address, load_former_addresses
+from moodle_dl.sqlite_transaction import transaction
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
 from tests.moved_moodle import many_names, parse
@@ -210,7 +215,7 @@ def copies(workdir):
 
 def rows(path):
     "Everything in the database except the notes that only a move leaves"
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         tables = [name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table';")]
         return {
             table: connection.execute(f'SELECT * FROM {table} ORDER BY rowid;').fetchall()
@@ -337,7 +342,7 @@ def test_after_a_wrong_yes_is_taken_back_links_lead_to_the_other_moodle_again(wo
 
 
 def current_links(workdir):
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         connection.row_factory = sqlite3.Row
         return connection.execute(
             "SELECT * FROM files WHERE content_type = 'description-url' AND deleted = 0 AND modified = 0;"
@@ -364,7 +369,7 @@ def test_after_a_wrong_yes_no_answer_of_the_other_moodle_hides_an_own_submission
     sync(*configure(workdir, old))
     follow(workdir, old, fill(new))
     if are_old_answers_deleted:
-        with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
             connection.execute('UPDATE remembered_answers SET last_used = 1;')
         AnswerStore(str(workdir / 'moodle_state.db'), new.base_url, 7).delete_unused_for(1)
     add_assignment(new, 'Theirs.pdf')
@@ -376,7 +381,7 @@ def test_after_a_wrong_yes_no_answer_of_the_other_moodle_hides_an_own_submission
 
     assert failed == []
     assert 'Mine.pdf' in [file.content_filename for file in changed_files(changes)]
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         current = 'SELECT content_filename FROM files WHERE deleted = 0 AND modified = 0 AND moved = 0;'
         names = {name for (name,) in connection.execute(current)}
     assert ('Mine.pdf' in names, 'Theirs.pdf' in names) == (True, False)
@@ -650,7 +655,7 @@ def test_damaged_entries_do_not_stop_the_move(workdir, renamed):
     old, new = renamed
     sync(*configure(workdir, old))
     path = workdir / 'moodle_state.db'
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("UPDATE remembered_answers SET answer = 'damaged' WHERE module_id = 503;")
         connection.execute("INSERT INTO pending_files (course_id, content) VALUES (101, '[1]'), (101, 'x');")
         connection.execute("UPDATE files SET content_fileurl = 'http://[' WHERE module_id = 505;")
@@ -812,3 +817,68 @@ def test_after_a_fault_the_run_asks_nothing_and_the_next_one_tries_again(workdir
     assert str(error.value).startswith('Your files do not have the new address yet. Nothing was changed')
     assert (new.calls, rows(path), copies(workdir)) == ([], before, [])
     assert config.get_property_or('moodle_moved_from') == old.base_url
+
+
+@pytest.mark.parametrize('step', ['copy', 'change'])
+def test_a_file_that_can_not_be_removed_does_not_hide_the_first_error(workdir, renamed, monkeypatch, step):
+    "On Windows a virus scanner can have it open."
+    old, new = renamed
+    sync(*configure(workdir, old))
+    path = workdir / 'moodle_state.db'
+    before = rows(path)
+
+    def fail(*_):
+        raise OSError(28, 'No space left on device')
+
+    def refuse(file, missing_ok=False):
+        if file.exists():
+            raise PermissionError(13, 'The file is in use')
+
+    monkeypatch.setattr(*((os, 'rename') if step == 'copy' else (moved_database, '_note_move')), fail)
+    monkeypatch.setattr(Path, 'unlink', refuse)
+
+    with pytest.raises(OSError, match='No space left'):
+        change_address(str(path), AddressChange(parse(old.base_url), parse(new.base_url)))
+
+    monkeypatch.undo()
+    assert rows(path) == before
+
+
+def is_open(path):
+    folder = Path('/proc/self/fd')
+    return any(os.path.realpath(handle) == os.path.realpath(path) for handle in folder.iterdir())
+
+
+needs_proc = pytest.mark.skipif(not os.path.isdir('/proc/self/fd'), reason='The system does not list its open files')
+
+
+@needs_proc
+def test_the_copy_is_closed_before_it_gets_its_name(workdir, renamed, monkeypatch):
+    "Windows renames and removes no open file."
+    old, new = renamed
+    sync(*configure(workdir, old))
+    rename, were_open = os.rename, []
+
+    def look_and_rename(source, target):
+        were_open.append(is_open(source))
+        rename(source, target)
+
+    monkeypatch.setattr(os, 'rename', look_and_rename)
+    follow(workdir, old, new)
+
+    assert False in were_open and True not in were_open
+
+
+@needs_proc
+def test_a_transaction_closes_the_database_also_if_a_cursor_is_still_used(tmp_path):
+    path = tmp_path / 'state.db'
+    with transaction(str(path)) as cursor:
+        cursor.execute('CREATE TABLE numbers (number integer);')
+        cursor.executemany('INSERT INTO numbers VALUES (?);', [(1,), (2,)])
+
+    with transaction(str(path)) as cursor:
+        cursor.execute('SELECT number FROM numbers;')
+        assert next(cursor) == (1,)
+        assert is_open(path)
+
+    assert not is_open(path)

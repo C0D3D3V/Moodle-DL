@@ -53,7 +53,7 @@ def change_address(db_file: str, change: AddressChange) -> Path | None:
             _note_move(cursor, change, undone_move)
             cursor.connection.commit()
         except BaseException:
-            copy.unlink(missing_ok=True)
+            _remove_if_possible(copy)
             raise
     return copy
 
@@ -212,6 +212,12 @@ def _copy_database(db_file: str) -> Path:
             source.backup(target)
         os.rename(unfinished, copy)
     except BaseException:
-        unfinished.unlink(missing_ok=True)
+        _remove_if_possible(unfinished)
         raise
     return copy
+
+
+def _remove_if_possible(file: Path) -> None:
+    "After an error that is more important. On Windows another program can have the file open."
+    with contextlib.suppress(OSError):
+        file.unlink(missing_ok=True)
