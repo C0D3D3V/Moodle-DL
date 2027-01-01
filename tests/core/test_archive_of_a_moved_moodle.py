@@ -681,6 +681,40 @@ def test_the_answer_of_the_new_address_wins(workdir, renamed):
     assert stores[1].load(900, 'request').answer == {'text': 'new'}
 
 
+NOTE = 'skipped_discussions'
+
+
+def test_notes_of_the_archive_survive_the_way_back(workdir, renamed):
+    "Newer posts are saved, so nothing else finds a skipped discussion again."
+    old, new = renamed
+    sync(*configure(workdir, old))
+    stores = [AnswerStore(str(workdir / 'moodle_state.db'), site.base_url, 7).for_all_users() for site in renamed]
+    stores[0].save(900, NOTE, {'1': {}}, 0, True)
+    follow(workdir, old, new)
+    after_the_move = stores[1].load_of_all_modules(NOTE)
+    stores[1].save(900, NOTE, {'1': {}, '2': {}}, 0, True)
+    stores[1].save(901, NOTE, {'3': {}}, 0, True)
+
+    follow(workdir, new, old)
+
+    assert after_the_move == {900: {'1': {}}}
+    assert stores[0].load_of_all_modules(NOTE) == {900: {'1': {}, '2': {}}, 901: {'3': {}}}
+    assert stores[1].load_of_all_modules(NOTE) == {}
+
+
+def test_notes_of_the_archive_from_both_addresses_become_one(workdir, renamed):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    stores = [AnswerStore(str(workdir / 'moodle_state.db'), site.base_url, 7).for_all_users() for site in renamed]
+    stores[0].save(900, NOTE, {'1': {'last_try': 1}, '2': {}}, 0, True)
+    stores[1].save(900, NOTE, {'1': {'last_try': 2}, '3': {}}, 0, True)
+
+    follow(workdir, old, new)
+
+    assert stores[0].load_of_all_modules(NOTE) == {}
+    assert stores[1].load_of_all_modules(NOTE) == {900: {'1': {'last_try': 2}, '2': {}, '3': {}}}
+
+
 def test_damaged_entries_do_not_stop_the_move(workdir, renamed):
     old, new = renamed
     sync(*configure(workdir, old))

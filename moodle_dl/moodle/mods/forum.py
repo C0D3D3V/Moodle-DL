@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable
@@ -13,10 +14,11 @@ from moodle_dl.moodle.answer_fields import (
     MalformedAnswerError,
     get_objects,
     get_text,
+    get_whole_number,
     parse_whole_number,
     select_files,
 )
-from moodle_dl.moodle.forum_discussion import Discussion, get_whole_number, parse_discussion
+from moodle_dl.moodle.forum_discussion import Discussion, parse_discussion
 from moodle_dl.moodle.known_discussions import KnownForum
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.request_helper import RequestRejectedError
@@ -34,6 +36,7 @@ NAME_OF_NOTE = 'known_discussions'
 NAME_OF_NOTE_OF_SKIPPED = 'skipped_discussions'
 # So many discussions without an answer mean that maybe the whole Moodle is in trouble.
 MOST_DOUBTS_WITHOUT_A_CHECK = 10
+SECONDS_BEFORE_SECOND_TRY = 1
 TYPE_OF_QUESTION_FORUM = 'qanda'
 
 
@@ -62,11 +65,14 @@ class ForumPost:
     files: list[dict]
 
 
-class Reading(NamedTuple):
+class ReadDiscussion(NamedTuple):
     discussion: Discussion
     # None if Moodle did not send them
     posts: list[ForumPost] | None
+    # If there are posts too, other ones of the discussion are damaged.
     error: Exception | None = None
+    # The instance id, 0 if Moodle did not tell it
+    forum_id: int = 0
 
     @property
     def visible_posts(self) -> list[ForumPost]:
@@ -83,8 +89,14 @@ class ForumMod(MoodleMod):
         super().__init__(*args, **kwargs)
         self._count_of_failures = 0
         self._added_post_ids: set[int] = set()
-        # Posts of skipped discussions that their forum did not list, each with the forum dict
-        self._posts_from_outside_of_the_list: list[tuple[dict, ForumPost]] = []
+        # By course module id, also of forums that are not read any more. None if they could not be loaded.
+        self._notes_of_skipped: dict[int, dict] | None = None
+        self._ids_noted_by_read_forums: set[int] = set()
+        # By instance id, only those whose new posts are all in the forum dict
+        self._read_forums: dict[int, dict] = {}
+        # Posts of skipped discussions that their forum did not list, each with the forum dict and with the id of the
+        # forum that Moodle named
+        self._posts_from_outside_of_the_list: list[tuple[dict, int, ForumPost]] = []
 
     def is_switched_on(self) -> bool:
         return self.config.get_download_forums() and self.version >= 2014111000  # 2.8
@@ -135,6 +147,7 @@ class ForumMod(MoodleMod):
                     'type': forum.get('type'),
                     'files': forum_files,
                     '_cmid': forum_module_id,
+                    '_course_id': course_id,
                 },
             )
 
@@ -146,7 +159,8 @@ class ForumMod(MoodleMod):
                     if not self._is_in_excluded_section(course_id, module_id, core_contents)
                 }
                 for course_id, forums_of_course in result.items()
-            }
+            },
+            {course.id for course in courses},
         )
         return result
 
@@ -163,22 +177,27 @@ class ForumMod(MoodleMod):
             return is_off_course_page_excluded(excluded_ids)
         return any(section_id in excluded_ids for section_id in section_ids)
 
-    async def add_forum_posts(self, forums: dict[int, dict[int, dict]]):
+    async def add_forum_posts(self, forums: dict[int, dict[int, dict]], course_ids: Collection[int]):
         """
         Fetches for the forums list the forum posts
         @param forums: Dictionary of all forums, indexed by courses, then module id
+        @param course_ids: All courses that are read, also those without a forum
         """
         if not self.is_switched_on():
             return
 
+        self._notes_of_skipped = await self.remembered_answers.load_notes_of_archive(NAME_OF_NOTE_OF_SKIPPED)
         load_function = self.load_all_discussions if self.is_full_sync else self.load_latest_discussions
         await self.run_async_load_function_on_mod_entries(
             forums, partial(self._load_unless_forum_is_refused, load_function)
         )
-        # A teacher can have moved the discussion. Then the forum that lists it now keeps its posts.
-        for forum, post in self._posts_from_outside_of_the_list:
+        ids_of_listed_forums = {module_id for forums_of_course in forums.values() for module_id in forums_of_course}
+        for module_id in (self._notes_of_skipped or {}).keys() - ids_of_listed_forums:
+            await self._ask_for_discussions_without_forum(module_id, course_ids)
+        # A teacher can have moved the discussion. Then the forum that has it now keeps its posts.
+        for forum, forum_id, post in self._posts_from_outside_of_the_list:
             if post.post_id not in self._added_post_ids:
-                self._add_post(forum, post)
+                self._add_post(self._read_forums.get(forum_id, forum), post)
         if self._count_of_failures > 0:
             logging.warning(
                 'Forum discussions that Moodle did not send in this run: %d. They are noted and tried again',
@@ -255,7 +274,7 @@ class ForumMod(MoodleMod):
         listed_ids = {discussion.discussion_id for discussion in discussions}
         server_time = pages[0].server_time if pages else None
         known = await self._load_known_forum(forum)
-        skipped = await self._load_skipped_discussions(forum)
+        skipped = self._get_skipped_discussions(forum)
         for discussion in discussions:
             if discussion.discussion_id in skipped:
                 skipped.update(discussion)
@@ -277,47 +296,49 @@ class ForumMod(MoodleMod):
             # The discussion of a post with a start time can be much older, and then the next sync may not find it.
             usable_posts = [post for post in posts if post.time < end_time or post.has_start_time_of_discussion]
             count_left_out += len(posts) - len(usable_posts)
-            self._add_posts(forum, usable_posts, is_listed=reading.discussion.discussion_id in listed_ids)
+            self._add_posts(
+                forum, usable_posts, reading.forum_id, is_listed=reading.discussion.discussion_id in listed_ids
+            )
         if count_left_out > 0:
             logging.debug('Left out %d posts of the forum %r', count_left_out, forum.get('name', ''))
         has_placeholders = any(post.is_placeholder for reading in readings for post in reading.posts or [])
         if count_left_out > 0 or has_placeholders or skipped.ids:
             # Another file with the same name must not replace one that is not listed.
             self.add_unread_part(forum, lambda _file: True)
+        self._read_forums[get_whole_number(forum, 'id')] = forum
 
     def _add_post(self, forum: dict, post: ForumPost) -> None:
         self._added_post_ids.add(post.post_id)
         forum['files'] += post.files
 
-    def _add_posts(self, forum: dict, posts: Iterable[ForumPost], is_listed: bool) -> None:
+    def _add_posts(self, forum: dict, posts: Iterable[ForumPost], forum_id: int, is_listed: bool) -> None:
         for post in posts:
             if is_listed:
                 self._add_post(forum, post)
             else:
-                self._posts_from_outside_of_the_list.append((forum, post))
+                self._posts_from_outside_of_the_list.append((forum, forum_id, post))
 
     async def _read_discussions(
         self, forum: dict, discussions: list[Discussion], noted_ids: Collection[int]
-    ) -> list[Reading]:
+    ) -> list[ReadDiscussion]:
         """
         Raises the error if the fault is not only in a discussion.
         @param noted_ids: The skipped discussions of earlier runs. They get only one try.
         """
         count_of_doubts = 0
-        is_checked = False
+        count_of_checked_doubts = 0
 
         async def check_list() -> None:
-            nonlocal is_checked
-            if not is_checked:
-                is_checked = True
-                await self._fetch_page_of_discussions(forum, 0)
+            nonlocal count_of_checked_doubts
+            count_of_checked_doubts = count_of_doubts
+            await self._fetch_page_of_discussions(forum, 0)
 
-        async def read(discussion: Discussion) -> Reading:
+        async def read(discussion: Discussion) -> ReadDiscussion:
             nonlocal count_of_doubts
             reading = await self._read_discussion(discussion, is_noted=discussion.discussion_id in noted_ids)
             if reading.error is not None and find_reach_of_fault(reading.error) == ReachOfFault.UNCLEAR:
                 count_of_doubts += 1
-                if count_of_doubts >= MOST_DOUBTS_WITHOUT_A_CHECK:
+                if count_of_doubts == MOST_DOUBTS_WITHOUT_A_CHECK:
                     await check_list()
             return reading
 
@@ -338,14 +359,14 @@ class ForumMod(MoodleMod):
                 for number, discussion in enumerate(discussions, start=1)
             )
         )
-        if count_of_doubts > 0:
+        if count_of_doubts > count_of_checked_doubts:
             await check_list()
         return readings
 
-    async def _read_discussion(self, discussion: Discussion, is_noted: bool) -> Reading:
+    async def _read_discussion(self, discussion: Discussion, is_noted: bool) -> ReadDiscussion:
         for is_last_try in (True,) if is_noted else (False, True):
             try:
-                return Reading(discussion, await self._fetch_usable_posts(discussion))
+                return await self._fetch_usable_posts(discussion, is_noted)
             except (RequestRejectedError, ConnectionError) as err:
                 error = err
             reach = find_reach_of_fault(error)
@@ -354,18 +375,28 @@ class ForumMod(MoodleMod):
                 raise error
             if is_last_try or not can_second_try_help(error):
                 break
-        return Reading(discussion, None, error)
+            await asyncio.sleep(SECONDS_BEFORE_SECOND_TRY)
+        return ReadDiscussion(discussion, None, error)
 
-    async def _fetch_usable_posts(self, discussion: Discussion) -> list[ForumPost]:
-        answer = await self._fetch_answer_with_posts(discussion)
-        try:
-            posts = self._parse_posts(answer, discussion)
-            return [replace(post, files=self._select_files_of_post(post)) for post in posts]
-        except MalformedAnswerError:
-            raise
-        except Exception as err:
-            # The answer can have any form.
-            raise MalformedAnswerError(f'The posts in the answer of Moodle are damaged: {describe_error(err)}') from err
+    async def _fetch_usable_posts(self, discussion: Discussion, is_noted: bool) -> ReadDiscussion:
+        "A damaged post costs only itself. Raises MalformedAnswerError if nothing is left."
+        answer = await self._fetch_answer_with_posts(discussion, is_noted)
+        if not isinstance(answer, dict) or 'posts' not in answer:
+            raise MalformedAnswerError('The answer of Moodle has no posts.')
+        posts = []
+        error = None
+        for item in get_objects(answer, 'posts'):
+            try:
+                post = self._parse_post(item, discussion)
+                posts.append(replace(post, files=self._select_files_of_post(post)))
+            except MalformedAnswerError as err:
+                error = err
+            except Exception as err:
+                # The post can have any form.
+                error = MalformedAnswerError(f'A post in the answer of Moodle is damaged: {describe_error(err)}')
+        if error is not None and not posts:
+            raise error
+        return ReadDiscussion(discussion, posts, error, get_whole_number(answer, 'forumid'))
 
     @staticmethod
     def _select_files_of_post(post: ForumPost) -> list[dict]:
@@ -385,7 +416,7 @@ class ForumMod(MoodleMod):
     async def load_latest_discussions(self, forum: dict):
         "Adds the posts of new and changed discussions to the forum dict, and those that the archive lacks"
         known = await self._load_known_forum(forum)
-        skipped = await self._load_skipped_discussions(forum)
+        skipped = self._get_skipped_discussions(forum)
         discussions, unlisted_ids, server_time = await self._find_discussions_to_read(forum, known, skipped)
         readings = await self._read_discussions(forum, [*skipped.find_due(server_time), *discussions], skipped.ids)
         if not await self._note_skipped_discussions(forum, skipped, readings, server_time):
@@ -398,7 +429,9 @@ class ForumMod(MoodleMod):
             # Of an old discussion only what is missing: a saved post can have another name on Moodle by now.
             is_newer = reading.discussion.time_modified > time_of_last_reading and discussion_id not in skipped
             posts = [post for post in reading.visible_posts if is_newer or not self.saved_posts.has_all([post.post_id])]
-            self._add_posts(forum, posts, is_listed=discussion_id not in skipped or skipped.is_listed(discussion_id))
+            is_listed = discussion_id not in skipped or skipped.is_listed(discussion_id)
+            self._add_posts(forum, posts, reading.forum_id, is_listed)
+        self._read_forums[get_whole_number(forum, 'id')] = forum
 
     async def _find_discussions_to_read(
         self, forum: dict, known: KnownForum, skipped: SkippedDiscussions
@@ -471,22 +504,57 @@ class ForumMod(MoodleMod):
         note = await self.remembered_answers.load_note(forum.get('_cmid', 0), NAME_OF_NOTE)
         return KnownForum(note, is_question_forum=forum.get('type') == TYPE_OF_QUESTION_FORUM)
 
-    async def _load_skipped_discussions(self, forum: dict) -> SkippedDiscussions:
-        note = await self.remembered_answers.load_note(forum.get('_cmid', 0), NAME_OF_NOTE_OF_SKIPPED)
-        return SkippedDiscussions(note, self.saved_posts)
+    def _get_skipped_discussions(self, forum: dict) -> SkippedDiscussions:
+        note = None if self._notes_of_skipped is None else self._notes_of_skipped.get(forum.get('_cmid', 0), {})
+        return SkippedDiscussions(note, self.saved_posts, forum.get('_course_id', 0), forum.get('name', ''))
+
+    async def _ask_for_discussions_without_forum(self, module_id: int, course_ids: Collection[int]) -> None:
+        """
+        The forum that listed them is deleted, hidden or excluded, but a teacher can have moved them to another one.
+        Call it after all forums are read.
+        @param module_id: Of the forum with the note
+        """
+        skipped = SkippedDiscussions(self._notes_of_skipped[module_id], self.saved_posts)
+        discussions = skipped.find_due_without_forum(None, course_ids, other_than=self._ids_noted_by_read_forums)
+        readings = []
+        posts_to_add = []
+        for reading in await gather_or_cancel(*(self._read_discussion(item, is_noted=True) for item in discussions)):
+            missing_posts = [
+                post
+                for post in reading.visible_posts
+                if post.post_id not in self._added_post_ids and not self.saved_posts.has_all([post.post_id])
+            ]
+            forum = self._read_forums.get(reading.forum_id)
+            if missing_posts and forum is None:
+                # If it is in an excluded section, the student does not want it. Otherwise the next try finds the forum.
+                skipped.add_failure(reading.discussion, None)
+                if reading.forum_id == 0:
+                    logging.warning(
+                        'The discussion %r was in the forum %r, which is not read any more, and Moodle does not tell'
+                        ' where it is now. Run a full sync (`--full-sync`) to get its posts',
+                        reading.discussion.subject,
+                        skipped.forum_name,
+                    )
+                continue
+            readings.append(reading)
+            posts_to_add += [(forum, reading.forum_id, post) for post in missing_posts]
+        note_of_forum = {'_cmid': module_id, 'name': skipped.forum_name}
+        if await self._note_skipped_discussions(note_of_forum, skipped, readings, None):
+            self._posts_from_outside_of_the_list += posts_to_add
 
     async def _note_skipped_discussions(
-        self, forum: dict, skipped: SkippedDiscussions, readings: Iterable[Reading], server_time: int | None
+        self, forum: dict, skipped: SkippedDiscussions, readings: Iterable[ReadDiscussion], server_time: int | None
     ) -> bool:
         """
         Call it before the posts are handed on, because a saved newer post hides a skipped discussion.
         @return: False if the note is not stored. Then no post of the forum may be saved in this run.
         """
         failures = []
-        for discussion, posts, error in readings:
+        for reading in readings:
+            discussion, error = reading.discussion, reading.error
             if error is None:
                 if discussion.discussion_id in skipped:
-                    post_ids = [post.post_id for post in posts if not post.is_placeholder]
+                    post_ids = [post.post_id for post in reading.visible_posts]
                     skipped.add_success(discussion.discussion_id, post_ids, server_time)
             elif skipped.forget_if_gone(discussion.discussion_id, error):
                 logging.info(
@@ -496,11 +564,11 @@ class ForumMod(MoodleMod):
                 )
             else:
                 skipped.add_failure(discussion, server_time)
-                failures.append((discussion, error))
+                failures.append(reading)
 
         if skipped.must_be_saved and not (
             skipped.is_loaded
-            and await self.remembered_answers.save_note(
+            and await self.remembered_answers.save_note_of_archive(
                 forum.get('_cmid', 0), NAME_OF_NOTE_OF_SKIPPED, skipped.to_note()
             )
         ):
@@ -510,13 +578,15 @@ class ForumMod(MoodleMod):
             )
             return False
 
-        for discussion, error in failures:
+        self._ids_noted_by_read_forums |= skipped.ids
+        for reading in failures:
             logging.warning(
-                'The discussion %r in the forum %r is skipped, because Moodle does not send it: %s. It is tried again,'
-                ' in each run for 7 days and then once a day',
-                discussion.subject,
+                'The discussion %r in the forum %r is %s: %s. It is tried again, in each run for 7 days and then once a'
+                ' day',
+                reading.discussion.subject,
                 forum.get('name', ''),
-                describe_error(error),
+                'skipped, because Moodle does not send it' if reading.posts is None else 'incomplete',
+                describe_error(reading.error),
             )
         self._count_of_failures += len(failures)
         return True
@@ -525,7 +595,7 @@ class ForumMod(MoodleMod):
         self,
         forum: dict,
         known: KnownForum,
-        readings: Iterable[Reading],
+        readings: Iterable[ReadDiscussion],
         unlisted_ids: Iterable[int],
         server_time: int | None,
     ) -> None:
@@ -535,10 +605,10 @@ class ForumMod(MoodleMod):
         """
         waiting_ids = known.get_waiting_ids(self.saved_posts)
         for reading in readings:
-            discussion, posts, _ = reading
+            discussion, posts = reading.discussion, reading.posts
             # The skipped ones have a note of their own.
             waiting_ids.discard(discussion.discussion_id)
-            if posts is None:
+            if reading.error is not None:
                 continue
             visible_posts = reading.visible_posts
             times = [post.time for post in visible_posts if not post.has_start_time_of_discussion]
@@ -563,91 +633,89 @@ class ForumMod(MoodleMod):
         )
         return discussion.reply_count > count_of_seen_replies or any(post.is_hidden for post in posts)
 
-    async def _fetch_answer_with_posts(self, discussion: Discussion) -> dict:
+    async def _fetch_answer_with_posts(self, discussion: Discussion, is_noted: bool) -> dict:
         data = {
             'discussionid': discussion.discussion_id,
             'sortby': 'modified',
             'sortdirection': 'ASC',
         }
         if self.version >= 2019052000:  # 3.7
-            return await self.client.async_post('mod_forum_get_discussion_posts', data)
-        return await self.client.async_post('mod_forum_get_forum_discussion_posts', data)
+            function = 'mod_forum_get_discussion_posts'
+        else:
+            function = 'mod_forum_get_forum_discussion_posts'
+        # A noted discussion has the next run as its next try.
+        return await self.client.async_post(function, data, most_tries_without_answer=1 if is_noted else None)
 
-    def _parse_posts(self, answer: dict, discussion: Discussion) -> list[ForumPost]:
-        "It can raise any exception if the answer is damaged."
-        if 'posts' not in answer:
-            raise MalformedAnswerError('The answer of Moodle has no posts.')
-        result = []
-        for post in get_objects(answer, 'posts'):
-            post_message = post.get('message', '') or ''
+    def _parse_post(self, post: dict, discussion: Discussion) -> ForumPost:
+        "It can raise any exception if the post is damaged."
+        post_message = post.get('message', '') or ''
 
-            post_files = post.get('attachments') or []
-            if self.version >= 2019052000:  # 3.7
-                post_parent = post.get('parentid', 0)
-                post_user_fullname = (post.get('author') or {}).get('fullname') or 'Unknown'
-                post_author_id = get_whole_number(post.get('author') or {}, 'id')
-                post_time = parse_whole_number(post.get('timecreated') or 0)
-                for post_file in post_files:
-                    # This function names the address url, not fileurl, and it can lack /webservice/.
-                    post_file['fileurl'] = post_file.get('url', '')
-                    if post_file['fileurl'].find('/webservice/') < 0:
-                        post_file['fileurl'] = post_file['fileurl'].replace(
-                            '/pluginfile.php/', '/webservice/pluginfile.php/'
-                        )
-            else:
-                post_parent = post.get('parent', 0)
-                post_user_fullname = post.get('userfullname', '') or 'Unknown'
-                post_author_id = get_whole_number(post, 'userid')
-                post_time = parse_whole_number(post.get('modified') or 0)
+        post_files = post.get('attachments') or []
+        if self.version >= 2019052000:  # 3.7
+            post_parent = post.get('parentid', 0)
+            post_user_fullname = (post.get('author') or {}).get('fullname') or 'Unknown'
+            post_author_id = get_whole_number(post.get('author') or {}, 'id')
+            post_time = parse_whole_number(post.get('timecreated') or 0)
+            for post_file in post_files:
+                # This function names the address url, not fileurl, and it can lack /webservice/.
+                post_file['fileurl'] = post_file.get('url', '')
+                if post_file['fileurl'].find('/webservice/') < 0:
+                    post_file['fileurl'] = post_file['fileurl'].replace(
+                        '/pluginfile.php/', '/webservice/pluginfile.php/'
+                    )
+        else:
+            post_parent = post.get('parent', 0)
+            post_user_fullname = post.get('userfullname', '') or 'Unknown'
+            post_author_id = get_whole_number(post, 'userid')
+            post_time = parse_whole_number(post.get('modified') or 0)
 
-                # Also add legacy inline files from messageinlinefiles attribute
-                self.add_legacy_inline_files(post.get('messageinlinefiles') or [], post_files)
+            # Also add legacy inline files from messageinlinefiles attribute
+            self.add_legacy_inline_files(post.get('messageinlinefiles') or [], post_files)
 
-            post_filename = self.naming.to_valid_name(f"[{post.get('id', 0)}] " + post_user_fullname, is_file=False)
-            if post_parent is not None and post_parent != 0:
-                post_filename = self.naming.to_valid_name(
-                    post_filename + ' response to [' + str(post_parent) + ']', is_file=False
-                )
-
-            post_path = self.naming.to_valid_name(
-                datetime.utcfromtimestamp(discussion.created).strftime('%y-%m-%d') + ' ' + discussion.subject,
-                is_file=False,
+        post_filename = self.naming.to_valid_name(f"[{post.get('id', 0)}] " + post_user_fullname, is_file=False)
+        if post_parent is not None and post_parent != 0:
+            post_filename = self.naming.to_valid_name(
+                post_filename + ' response to [' + str(post_parent) + ']', is_file=False
             )
 
-            post_url = (post.get('urls') or {}).get('view') or ''
-            if self.version < 2019052000:  # 3.7
-                # It does not send the address, but SavedPosts finds the discussion of a post by it.
-                site = self.client.moodle_url.url_for_links
-                post_url = f"{site}mod/forum/discuss.php?d={discussion.discussion_id}#p{post.get('id', 0)}"
+        # Only a damaged note or list has no time.
+        beginning_of_path = (
+            datetime.utcfromtimestamp(discussion.created).strftime('%y-%m-%d')
+            if discussion.created != 0
+            else f'Discussion {discussion.discussion_id}'
+        )
+        post_path = self.naming.to_valid_name(f'{beginning_of_path} {discussion.subject}'.strip(), is_file=False)
 
-            post_text = {
-                'filename': post_filename,
-                'filepath': post_path,
-                'fileurl': post_url,
-                'timemodified': post_time,
-                'description': post_message,
-                'type': 'description',
-            }
+        post_url = (post.get('urls') or {}).get('view') or ''
+        if self.version < 2019052000:  # 3.7
+            # It does not send the address, but SavedPosts finds the discussion of a post by it.
+            site = self.client.moodle_url.url_for_links
+            post_url = f"{site}mod/forum/discuss.php?d={discussion.discussion_id}#p{post.get('id', 0)}"
 
-            self.set_props_of_files(post_files, type='forum_file')
-            self.set_base_file_path_of_files(post_files, post_path)
+        post_text = {
+            'filename': post_filename,
+            'filepath': post_path,
+            'fileurl': post_url,
+            'timemodified': post_time,
+            'description': post_message,
+            'type': 'description',
+        }
 
-            # A placeholder has no time. Before 3.7, hidden posts are left out, and deleted ones have a time and a mark.
-            is_placeholder = post_time == 0 or bool(post.get('deleted'))
-            result.append(
-                ForumPost(
-                    parse_whole_number(post.get('id')),
-                    post_time or 0,
-                    is_placeholder,
-                    is_hidden=is_placeholder and not (post.get('isdeleted') or post.get('deleted')),
-                    is_reply=bool(post_parent),
-                    is_own=post_author_id == self.user_id,
-                    has_start_time_of_discussion=post_time == discussion.start_time,
-                    files=[post_text, *post_files],
-                )
-            )
+        self.set_props_of_files(post_files, type='forum_file')
+        self.set_base_file_path_of_files(post_files, post_path)
 
-        return result
+        # A placeholder has no time. Before 3.7, hidden posts are left out, and deleted ones have a time and a mark.
+        is_placeholder = post_time == 0 or bool(post.get('deleted'))
+        return ForumPost(
+            parse_whole_number(post.get('id')),
+            post_time or 0,
+            is_placeholder,
+            is_hidden=is_placeholder and not (post.get('isdeleted') or post.get('deleted')),
+            is_reply=bool(post_parent),
+            is_own=post_author_id == self.user_id,
+            has_start_time_of_discussion=post_time == discussion.start_time,
+            files=[post_text, *post_files],
+        )
 
     def add_legacy_inline_files(self, inline_files: list, post_files: list):
         for inline_file in inline_files:

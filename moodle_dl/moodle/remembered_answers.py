@@ -56,6 +56,7 @@ class RememberedAnswers:
         self.client = client
         self.moodle_version = moodle_version
         self.store = store
+        self._store_for_all_users = store.for_all_users()
         self._store_lock = asyncio.Lock()
         self._used_answers: set[tuple[int, str]] = set()
         self._activities_with_refused_calls: set[str] = set()
@@ -219,10 +220,7 @@ class RememberedAnswers:
             logging.warning('What is known about activity %d can not be loaded: %s', module_id, err)
             return None
         if stored is not None and stored.answer is None:
-            logging.warning(
-                'What is known about activity %d is damaged. If something is missing later, a full sync finds it.',
-                module_id,
-            )
+            _warn_about_damaged_note(module_id)
         return (stored.answer if stored is not None else None) or {}
 
     async def save_note(self, module_id: int, name: str, note: dict) -> bool:
@@ -232,13 +230,35 @@ class RememberedAnswers:
         @return: Whether it is stored
         """
         self._used_answers.add((module_id, name))
+        return await self._save_note(self.store, module_id, name, note)
+
+    async def _save_note(self, store: AnswerStore, module_id: int, name: str, note: dict) -> bool:
         try:
             # The last argument keeps notes out of AnswerStore.load_times(), so changes are not asked for them.
-            await self._run_in_store(self.store.save, module_id, name, note, 0, True)
+            await self._run_in_store(store.save, module_id, name, note, 0, True)
         except sqlite3.Error as err:
             logging.warning('What is known about activity %d can not be stored: %s', module_id, err)
             return False
         return True
+
+    async def load_notes_of_archive(self, name: str) -> dict[int, dict] | None:
+        """
+        Notes that belong to what is saved, whoever saved it. They are kept as long as the archive.
+        @return: By course module id, also of activities that are not read any more. None if they can not be loaded.
+        """
+        try:
+            notes = await self._run_in_store(self._store_for_all_users.load_of_all_modules, name)
+        except sqlite3.Error as err:
+            logging.warning('The notes %r of the archive can not be loaded: %s', name, err)
+            return None
+        for module_id, note in notes.items():
+            if note is None:
+                _warn_about_damaged_note(module_id)
+        return {module_id: note or {} for module_id, note in notes.items()}
+
+    async def save_note_of_archive(self, module_id: int, name: str, note: dict) -> bool:
+        "Like save_note(), see load_notes_of_archive()"
+        return await self._save_note(self._store_for_all_users, module_id, name, note)
 
     async def finish_sync(self) -> None:
         if self._activities_with_refused_calls:
@@ -256,6 +276,12 @@ class RememberedAnswers:
         # One after the other, because parallel writes would wait for the lock of the database until they time out.
         async with self._store_lock:
             return await asyncio.to_thread(method, *args)
+
+
+def _warn_about_damaged_note(module_id: int) -> None:
+    logging.warning(
+        'What is known about activity %d is damaged. If something is missing later, a full sync finds it.', module_id
+    )
 
 
 def _is_selection(answer: dict | None, select: Callable[[dict], dict]) -> bool:

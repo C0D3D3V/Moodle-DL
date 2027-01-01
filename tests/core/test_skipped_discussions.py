@@ -3,14 +3,15 @@
 import asyncio
 import random
 import sqlite3
+import threading
 from dataclasses import replace
 
 import pytest
 from werkzeug import Response
 
-from moodle_dl.answer_store import AnswerStore
+from moodle_dl.answer_store import ALL_USERS, AnswerStore
 from moodle_dl.database import StateRecorder
-from moodle_dl.moodle.mods.forum import ForumMod
+from moodle_dl.moodle.mods import forum as forum_mod
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper
 from tests.conftest import changed_files, load_configured, run_cli, sync
@@ -30,12 +31,19 @@ CODING_ERROR = moodle_error(
 GONE = {'exception': 'Error', 'message': 'Call to a member function get_forum_id() on null'}
 GONE_BEFORE_3_7 = moodle_error('invalidrecord', "Can't find data record in database table forum_discussions.")
 SERVER_ERROR = Response('Internal error', status=500)
+DATABASE_ERROR = moodle_error('dmlreadexception', 'Error reading from database', 'dml_read_exception')
+ERROR_OF_PHP = {'exception': 'Error', 'message': 'Call to a member function get() on null'}
 WEB_PAGE = Response('<html>Fatal error</html>', content_type='text/html')
 
 
 @pytest.fixture
 def configured(workdir, fake_moodle):
     return load_configured(workdir, fake_moodle, download_forums=True)
+
+
+@pytest.fixture(autouse=True)
+def no_pause_before_second_try(monkeypatch):
+    monkeypatch.setattr(forum_mod, 'SECONDS_BEFORE_SECOND_TRY', 0)
 
 
 @pytest.fixture
@@ -49,6 +57,45 @@ def make_forum(site, faults, posts):
     read = site.ws[READING]
     site.ws[READING] = lambda form: faults.get(int(form['discussionid'])) or read(form)
     return forum
+
+
+def add_second_forum(site, ids_in_it):
+    """
+    The forum `News` with the id 3. A test can change the returned list of forums.
+    @param ids_in_it: The discussions that are there and not in the first forum. A test can change them.
+    """
+    site.course_contents[101].append(section(12, 'Week 2', [{'id': 602, 'name': 'News', 'modname': 'forum'}]))
+    forums = [
+        {'id': 2, 'course': 101, 'cmid': 601, 'name': 'Questions'},
+        {'id': 3, 'course': 101, 'cmid': 602, 'name': 'News'},
+    ]
+    site.ws['mod_forum_get_forums_by_courses'] = lambda _form: forums
+    list_discussions, read = site.ws[LISTING], site.ws[READING]
+
+    def list_one_forum(form):
+        everything = list_discussions({'page': 0, 'perpage': 1000})['discussions']
+        listed = [item for item in everything if (item['discussion'] in ids_in_it) == (form['forumid'] == '3')]
+        first = int(form['page']) * int(form['perpage'])
+        return {'discussions': listed[first : first + int(form['perpage'])]}
+
+    def read_with_forum(form):
+        answer = read(form)
+        is_second = int(form['discussionid']) in ids_in_it
+        return {**answer, 'forumid': 3 if is_second else 2} if 'forumid' in answer else answer
+
+    site.ws.update({LISTING: list_one_forum, READING: read_with_forum})
+    return forums
+
+
+def untick_course(site, configured):
+    site.add_course(102, 'History', [])
+    configured[0].set_property('dont_download_course_ids', [101])
+    site.ws['mod_forum_get_forums_by_courses'] = []
+
+
+def tick_course_again(site, configured):
+    configured[0].set_property('dont_download_course_ids', [])
+    site.ws['mod_forum_get_forums_by_courses'] = [{'id': 2, 'course': 101, 'cmid': 601, 'name': 'Questions'}]
 
 
 def full_sync(config, opts):
@@ -73,7 +120,7 @@ def count_requests(site, configured, run=sync):
 
 def load_note(site, configured):
     database = StateRecorder(*configured)
-    store = AnswerStore(database.db_file, configured[0].get_moodle_URL().url_base, site.user_id)
+    store = AnswerStore(database.db_file, configured[0].get_moodle_URL().url_base, ALL_USERS)
     stored = store.load(601, 'skipped_discussions')
     return stored.answer if stored is not None else {}
 
@@ -99,6 +146,7 @@ def test_broken_discussions_cost_only_themselves(fake_moodle, configured, faults
     assert sorted(saved + first) == [number for number in range(1, 6) if number not in broken]
     for number in broken:
         assert f"The discussion 'Task {number}' in the forum 'Questions' is skipped" in caplog.text
+    assert 'It is tried again, in each run for 7 days and then once a day' in caplog.text
     assert f'Forum discussions that Moodle did not send in this run: {len(broken)}.' in caplog.text
     assert second == sorted(broken)
     assert sync_ids(configured) == []
@@ -240,37 +288,27 @@ def test_discussion_that_is_not_listed_any_more_stays_noted(fake_moodle, configu
 
 @pytest.mark.parametrize('run', [sync, full_sync])
 @pytest.mark.parametrize('first', [2, 3])
-def test_discussion_that_moved_to_another_forum_arrives_once(fake_moodle, configured, faults, monkeypatch, run, first):
+def test_discussion_that_moved_to_another_forum_arrives_once(fake_moodle, configured, faults, run, first):
     make_forum(fake_moodle, faults, 2)
     faults[2] = CODING_ERROR
     sync(*configured)
     faults.clear()
-    fake_moodle.course_contents[101].append(section(12, 'Week 2', [{'id': 602, 'name': 'News', 'modname': 'forum'}]))
-    fake_moodle.ws['mod_forum_get_forums_by_courses'] = [
-        {'id': 2, 'course': 101, 'cmid': 601, 'name': 'Questions'},
-        {'id': 3, 'course': 101, 'cmid': 602, 'name': 'News'},
-    ]
-    list_discussions = fake_moodle.ws[LISTING]
-    forum_of_discussion = {1: '2', 2: '3'}
-    fake_moodle.ws[LISTING] = lambda form: {
-        'discussions': [
-            item
-            for item in list_discussions(form)['discussions']
-            if forum_of_discussion[item['discussion']] == form['forumid']
-        ]
-    }
-    load_forum = ForumMod._load_unless_forum_is_refused
-    is_first_one_loaded = asyncio.Event()
+    add_second_forum(fake_moodle, {2})
+    is_read_once = threading.Event()
+    list_discussions, read = fake_moodle.ws[LISTING], fake_moodle.ws[READING]
 
-    async def load_one_after_the_other(load_function, forum):
-        if forum['id'] != first:
-            await is_first_one_loaded.wait()
-        await load_forum(load_function, forum)
-        is_first_one_loaded.set()
+    def list_after_the_first_forum(form):
+        if form['forumid'] != str(first):
+            assert is_read_once.wait(20)
+        return list_discussions(form)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(ForumMod, '_load_unless_forum_is_refused', staticmethod(load_one_after_the_other))
-        arrived = sync_ids(configured, run)
+    def read_and_tell(form):
+        if form['discussionid'] == '2':
+            is_read_once.set()
+        return read(form)
+
+    fake_moodle.ws.update({LISTING: list_after_the_first_forum, READING: read_and_tell})
+    arrived = sync_ids(configured, run)
 
     assert arrived == [2]
     assert sync_ids(configured) == []
@@ -292,7 +330,10 @@ def test_damaged_entry_of_the_note_loses_no_post(fake_moodle, configured, faults
         connection.execute("UPDATE remembered_answers SET answer = ? WHERE request = 'skipped_discussions'", (note,))
     connection.close()
 
-    assert sync_ids(configured) == [2]
+    changes, _ = sync(*configured)
+    assert ids_of_posts(changes) == [2]
+    folders = {file.content_filepath for file in changed_files(changes) if file.content_type == 'description'}
+    assert folders == {'Discussion 2'}
 
 
 def test_unreadable_note_is_reported(fake_moodle, configured, faults, caplog):
@@ -310,7 +351,7 @@ def test_unreadable_note_is_reported(fake_moodle, configured, faults, caplog):
 
 
 @pytest.mark.parametrize('run', [sync, full_sync])
-@pytest.mark.parametrize('method', ['load', 'save'])
+@pytest.mark.parametrize('method', ['load_of_all_modules', 'save'])
 def test_forum_is_left_for_the_next_run_if_nothing_can_be_noted(
     fake_moodle, configured, faults, monkeypatch, caplog, method, run
 ):
@@ -431,29 +472,116 @@ def test_server_error_is_noted_only_if_the_list_still_answers(fake_moodle, confi
     assert sorted(repaired) == list(range(1, broken + 1))
 
 
+@pytest.mark.parametrize('answer', [DATABASE_ERROR, ERROR_OF_PHP, {'posts': None}])
+@pytest.mark.parametrize('broken', [1, 12])
+def test_unknown_error_is_noted_only_if_the_list_still_answers(fake_moodle, configured, faults, caplog, answer, broken):
+    make_forum(fake_moodle, faults, broken)
+    faults.update(dict.fromkeys(range(1, broken + 1), answer))
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = lambda form: answer if fake_moodle.calls_of(READING) else list_discussions(form)
+
+    while_all_fails = sync_ids(configured)
+    note = load_note(fake_moodle, configured)
+    fake_moodle.ws[LISTING] = list_discussions
+    faults.clear()
+
+    assert while_all_fails == []
+    assert note == {}
+    assert "The forum 'Questions' is left for the next run" in caplog.text
+    assert sync_ids(configured) == list(range(1, broken + 1))
+
+
+def test_list_is_checked_again_for_a_doubt_after_the_first_check(fake_moodle, configured, faults):
+    make_forum(fake_moodle, faults, 11)
+    faults.update(dict.fromkeys(range(2, 12), DATABASE_ERROR))
+    list_discussions, read = fake_moodle.ws[LISTING], fake_moodle.ws[READING]
+    is_checked = threading.Event()
+
+    def break_after_the_check(form):
+        if is_checked.is_set():
+            return DATABASE_ERROR
+        if fake_moodle.calls_of(READING):
+            is_checked.set()
+        return list_discussions(form)
+
+    def answer_the_first_one_last(form):
+        if form['discussionid'] != '1':
+            return read(form)
+        assert is_checked.wait(20)
+        return DATABASE_ERROR
+
+    fake_moodle.ws.update({LISTING: break_after_the_check, READING: answer_the_first_one_last})
+    first = sync_ids(configured)
+
+    assert first == []
+    assert load_note(fake_moodle, configured) == {}
+
+
+def test_second_try_comes_after_a_pause(fake_moodle, configured, faults, monkeypatch):
+    make_forum(fake_moodle, faults, 1)
+    faults[1] = DATABASE_ERROR
+    monkeypatch.setattr(forum_mod, 'SECONDS_BEFORE_SECOND_TRY', 12.5)
+    sleep = asyncio.sleep
+
+    async def repair_during_the_pause(seconds, *args):
+        if seconds == 12.5:
+            faults.clear()
+        await sleep(0, *args)
+
+    monkeypatch.setattr(asyncio, 'sleep', repair_during_the_pause)
+
+    assert sync_ids(configured) == [1]
+
+
+def test_noted_discussion_without_an_answer_costs_one_request(fake_moodle, configured, faults):
+    make_forum(fake_moodle, faults, 2)
+    faults[2] = CODING_ERROR
+    sync(*configured)
+    faults[2] = Response('Timeout', status=408)
+
+    assert count_requests(fake_moodle, configured)[1] == [2]
+
+
+@pytest.mark.parametrize('answer', [Response('Too many', status=429), moodle_error('ex_unabletolock', 'x')])
+def test_short_overload_at_a_noted_discussion_does_not_end_the_run(
+    fake_moodle, configured, faults, monkeypatch, answer
+):
+    make_forum(fake_moodle, faults, 2)
+    faults[2] = CODING_ERROR
+    sync(*configured)
+    faults[2] = answer
+    fake_moodle.calls.clear()
+    sleep = asyncio.sleep
+
+    async def end_overload(_seconds, *args):
+        if fake_moodle.calls_of(READING):
+            faults.clear()
+        await sleep(0, *args)
+
+    monkeypatch.setattr(asyncio, 'sleep', end_overload)
+
+    assert sync_ids(configured) == [2]
+
+
 @pytest.mark.parametrize('comes_back', [True, False])
 def test_missing_answer_is_noted_only_if_the_list_still_answers(
     fake_moodle, configured, faults, monkeypatch, comes_back
 ):
     make_forum(fake_moodle, faults, 2)
-    fetch_answer, fetch_page = ForumMod._fetch_answer_with_posts, ForumMod._fetch_page_of_discussions
+    post = RequestHelper.async_post_with_server_time
     is_network_lost = False
 
-    async def lose_network(self, discussion):
+    async def lose_network(self, function, data=None, *args, **kwargs):
         nonlocal is_network_lost
-        if discussion.discussion_id == 2:
+        if function == READING and data['discussionid'] == 2:
             is_network_lost = not comes_back
             raise ConnectionError('Connection error: timeout')
-        return await fetch_answer(self, discussion)
-
-    async def fetch_page_if_connected(self, *args):
         if is_network_lost:
             raise ConnectionError('Connection error: no network')
-        return await fetch_page(self, *args)
+        return await post(self, function, data, *args, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(ForumMod, '_fetch_answer_with_posts', lose_network)
-        patch.setattr(ForumMod, '_fetch_page_of_discussions', fetch_page_if_connected)
+        patch.setattr(RequestHelper, 'async_post_with_server_time', lose_network)
         if comes_back:
             first = sync_ids(configured)
         else:
@@ -481,14 +609,19 @@ def test_missing_permission_leaves_the_forum_for_the_next_run(fake_moodle, confi
 
 @pytest.mark.parametrize(
     ('answer', 'tries', 'extra_pages'),
-    [(CODING_ERROR, 1, 0), (moodle_error('x', 'x'), 2, 0), ({}, 1, 0), ({'posts': None}, 2, 0), (SERVER_ERROR, 2, 1)],
+    [
+        (CODING_ERROR, 1, 0),
+        (moodle_error('x', 'x'), 2, 1),
+        ({'x': 1}, 2, 1),
+        ({'posts': None}, 2, 1),
+        (SERVER_ERROR, 2, 1),
+    ],
 )
 def test_requests_for_broken_discussions(fake_moodle, configured, faults, wait, answer, tries, extra_pages):
     make_forum(fake_moodle, faults, 15)
     everything = list(range(1, 16))
     healthy = count_requests(fake_moodle, configured, lambda *args: preview_ids(args))
-    faults.update(dict.fromkeys(everything, answer or {'x': 1}))
-    tries = tries if answer else 2
+    faults.update(dict.fromkeys(everything, answer))
 
     first = count_requests(fake_moodle, configured)
     wait(60)
@@ -499,7 +632,8 @@ def test_requests_for_broken_discussions(fake_moodle, configured, faults, wait, 
     on_day_8 = [count_requests(fake_moodle, configured)[1] for _ in range(4)]
 
     assert healthy == (2, everything)
-    assert first == (2 + extra_pages, sorted(everything * tries))
+    # The list is checked after ten doubts, and again at the end for the other five.
+    assert first == (2 + 2 * extra_pages, sorted(everything * tries))
     assert second == (2 + extra_pages, everything[:10])
     assert len(third[1]) == 10
     assert set(second[1]) | set(third[1]) == set(everything)
@@ -565,6 +699,180 @@ def test_unusable_time_is_a_fault_of_the_discussion(fake_moodle, configured, fau
     assert sync_ids(configured) == [2]
 
 
+@pytest.mark.parametrize(
+    'damage',
+    [
+        {'attachments': [{'filename': '', 'url': 'https://moodle.invalid/a.pdf'}]},
+        {'attachments': [{'filename': 'a.pdf', 'url': ''}]},
+        {'attachments': 5},
+        {'timecreated': 'x'},
+        {'id': None},
+    ],
+)
+@pytest.mark.parametrize('run', [sync, full_sync])
+def test_damaged_post_costs_only_itself(fake_moodle, configured, faults, caplog, damage, run):
+    forum = make_forum(fake_moodle, faults, 2)
+    forum.add_reply(2, 50, CREATED + 50)
+    read = fake_moodle.ws[READING]
+
+    def damage_first_post(form):
+        answer = read(form)
+        if form['discussionid'] == '2':
+            answer['posts'][0].update(damage)
+        return answer
+
+    fake_moodle.ws[READING] = damage_first_post
+    first = sync_ids(configured, run)
+    second = sync_ids(configured)
+    for number in range(20, 32):
+        forum.add_discussion(number, CREATED + 100 + number)
+    newer_ones = sync_ids(configured)
+    fake_moodle.ws[READING] = read
+
+    assert first == [1, 50]
+    assert second == []
+    assert "The discussion 'Task 2' in the forum 'Questions' is incomplete" in caplog.text
+    assert newer_ones == list(range(20, 32))
+    assert sync_ids(configured) == [2]
+    assert sync_ids(configured) == []
+
+
+@pytest.fixture
+def moved_discussion(fake_moodle, configured, faults):
+    "It was skipped, then a teacher moved it below the newer ones of the forum `News`."
+    forum = make_forum(fake_moodle, faults, 2)
+    faults[2] = CODING_ERROR
+    ids_in_news = set(range(20, 34))
+    for number in ids_in_news:
+        forum.add_discussion(number, CREATED + number)
+    forums = add_second_forum(fake_moodle, ids_in_news)
+    sync(*configured)
+    ids_in_news.add(2)
+    return forums
+
+
+def test_post_gets_into_the_forum_where_its_discussion_is_now(fake_moodle, configured, faults, moved_discussion):
+    "The new forum does not read it, because it is below the posts that are saved there."
+    faults.clear()
+    changes, _ = sync(*configured)
+
+    assert ids_of_posts(changes) == [2]
+    assert {file.module_id for file in changed_files(changes)} == {602}
+
+
+@pytest.mark.parametrize('reason', ['deleted', 'excluded'])
+def test_discussion_that_moved_arrives_although_its_first_forum_is_not_read(
+    fake_moodle, configured, faults, wait, moved_discussion, reason
+):
+    if reason == 'deleted':
+        del moved_discussion[0]
+    else:
+        configured[0].set_property('options_of_courses', {'101': {'excluded_sections': [11]}})
+    wait(DAY)
+    while_broken = [count_requests(fake_moodle, configured)[1] for _ in range(2)]
+    faults.clear()
+    wait(DAY)
+    preview = preview_ids(configured)
+    changes, _ = sync(*configured)
+
+    assert while_broken == [[2], []]
+    assert preview == ids_of_posts(changes) == [2]
+    assert {file.module_id for file in changed_files(changes)} == {602}
+    assert count_requests(fake_moodle, configured) == (1, [])
+    assert load_note(fake_moodle, configured) == {}
+
+
+def test_discussion_waits_if_its_new_forum_is_refused(fake_moodle, configured, faults, wait, moved_discussion):
+    "Otherwise its newer post would hide what the refused list has."
+    del moved_discussion[0]
+    faults.clear()
+    wait(DAY)
+    list_discussions = fake_moodle.ws[LISTING]
+    fake_moodle.ws[LISTING] = moodle_error('x', 'x')
+    while_refused = sync_ids(configured)
+    fake_moodle.ws[LISTING] = list_discussions
+    wait(DAY)
+
+    assert while_refused == []
+    assert sync_ids(configured) == [2]
+
+
+def test_discussion_that_was_deleted_with_its_forum_is_forgotten(
+    fake_moodle, configured, faults, wait, caplog, moved_discussion
+):
+    caplog.set_level('INFO')
+    del moved_discussion[0]
+    faults[2] = GONE
+    wait(DAY)
+    sync(*configured)
+
+    assert "'Task 2' in the forum 'Questions' does not exist on Moodle any more" in caplog.text
+    assert load_note(fake_moodle, configured) == {}
+
+
+def test_discussion_of_a_course_that_is_not_read_is_not_asked_for(fake_moodle, configured, faults, wait):
+    make_forum(fake_moodle, faults, 2)
+    faults[2] = CODING_ERROR
+    sync(*configured)
+    untick_course(fake_moodle, configured)
+    wait(DAY)
+    while_unticked = count_requests(fake_moodle, configured)
+    tick_course_again(fake_moodle, configured)
+    faults.clear()
+
+    assert while_unticked == (0, [])
+    assert sync_ids(configured) == [2]
+
+
+def test_full_sync_is_advised_if_moodle_does_not_tell_the_new_forum(
+    fake_moodle, configured, faults, wait, caplog, moved_discussion
+):
+    del moved_discussion[0]
+    faults.clear()
+    read = fake_moodle.ws[READING]
+    fake_moodle.ws[READING] = lambda form: {'posts': read(form)['posts']}
+    wait(DAY)
+    arrived = [sync_ids(configured) for _ in range(2)]
+    warnings = caplog.text.count('Run a full sync')
+    wait(DAY)
+    arrived.append(sync_ids(configured, full_sync))
+    wait(DAY)
+    sync(*configured)
+
+    assert arrived == [[], [], [2]]
+    assert warnings == caplog.text.count('Run a full sync') == 1
+    assert load_note(fake_moodle, configured) == {}
+
+
+@pytest.mark.parametrize('change', ['another user', 'two years'])
+def test_note_lives_as_long_as_the_saved_posts(fake_moodle, configured, faults, wait, change):
+    forum = make_forum(fake_moodle, faults, 2)
+    faults[2] = CODING_ERROR
+    sync(*configured)
+    for number in range(20, 32):
+        forum.add_discussion(number, CREATED + number)
+    sync(*configured)
+    if change == 'another user':
+        fake_moodle.user_id += 1
+    else:
+        untick_course(fake_moodle, configured)
+        wait(730 * DAY)
+        sync(*configured)
+        tick_course_again(fake_moodle, configured)
+    faults.clear()
+
+    assert sync_ids(configured) == [2]
+
+
+def test_note_of_another_site_is_not_used(tmp_path):
+    path = str(tmp_path / 'state.db')
+    stores = [AnswerStore(path, f'https://{name}.example/', 7).for_all_users() for name in ('a', 'b')]
+    stores[0].save(601, 'skipped_discussions', {'2': {}}, 0, True)
+
+    assert stores[0].load_of_all_modules('skipped_discussions') == {601: {'2': {}}}
+    assert stores[1].load_of_all_modules('skipped_discussions') == {}
+
+
 @pytest.mark.parametrize('seed', range(8))
 def test_every_post_of_a_random_history_arrives_once(fake_moodle, configured, faults, monkeypatch, wait, seed):
     chance = random.Random(seed)
@@ -572,7 +880,7 @@ def test_every_post_of_a_random_history_arrives_once(fake_moodle, configured, fa
     posts = {1, 2, 3}
     written = CREATED + 100
     arrived = []
-    answers = [CODING_ERROR, moodle_error('x', 'x'), SERVER_ERROR, {'posts': None}]
+    answers = [CODING_ERROR, DATABASE_ERROR, SERVER_ERROR, {'posts': None}]
     for _ in range(12):
         # A post of the same second as the last one that a sync has read is not noticed.
         written += 1

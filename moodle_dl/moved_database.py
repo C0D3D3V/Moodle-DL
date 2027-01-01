@@ -7,6 +7,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from moodle_dl.answer_store import ALL_USERS
 from moodle_dl.database import SavedFile
 from moodle_dl.moodle.former_addresses import AddressChange, name_of_link
 from moodle_dl.moodle.hosts import is_same_moodle, parse_site
@@ -174,22 +175,39 @@ def _change_answers(
 ) -> tuple[list[tuple], list[tuple]]:
     """
     @param last_answer: On a way back, the last one from before the move. The later ones can be of another Moodle with
-        the same ids, and would hide own submissions for good. They are read again.
+        the same ids, and would hide own submissions for good. They are read again. What is stored for all users stays,
+        because it says what the saved files lack.
     @return: The answers to change, and those to delete with an empty text
     """
     changed, read_since_the_move = [], []
     if not _has_table(cursor, 'remembered_answers'):
         return changed, read_since_the_move
+    notes_at_the_new_address = {
+        (module_id, request): (row_id, answer)
+        for row_id, module_id, request, answer in cursor.execute(
+            'SELECT rowid, module_id, request, answer FROM remembered_answers WHERE site_url = ? AND user_id = ?;',
+            (change.new.url_base, ALL_USERS),
+        )
+    }
     # If the same answer is there with http and with https, the one that was used last counts.
-    cursor.execute('SELECT rowid, site_url, answer FROM remembered_answers ORDER BY last_used DESC;')
-    for row_id, site_url, answer in cursor:
+    cursor.execute(
+        'SELECT rowid, site_url, user_id, module_id, request, answer FROM remembered_answers ORDER BY last_used DESC;'
+    )
+    for row_id, site_url, user_id, module_id, request, answer in cursor:
         if site_url == change.new.url_base or not is_same_moodle(parse_site(str(site_url)), change.old):
             continue
-        if last_answer is not None and row_id > last_answer:
+        is_for_all_users = user_id == ALL_USERS
+        if last_answer is not None and row_id > last_answer and not is_for_all_users:
             read_since_the_move.append((row_id, ''))
             continue
         with contextlib.suppress(ValueError, TypeError, RecursionError):
             answer = json.dumps(change.apply_to_values(json.loads(answer)))
+        if is_for_all_users and (module_id, request) in notes_at_the_new_address:
+            other_row_id, other_note = notes_at_the_new_address[module_id, request]
+            with contextlib.suppress(ValueError, TypeError, RecursionError):
+                changed.append(
+                    (change.new.url_base, json.dumps({**json.loads(answer), **json.loads(other_note)}), other_row_id)
+                )
         changed.append((change.new.url_base, answer, row_id))
     return changed, read_since_the_move
 

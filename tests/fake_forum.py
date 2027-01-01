@@ -32,7 +32,7 @@ class Forum:
         site.ws['mod_forum_get_forums_by_courses'] = [{'id': 2, 'course': 101, 'cmid': 601, 'name': 'Questions'}]
         site.ws['mod_forum_get_forum_discussions'] = self._list_discussions
         site.ws['mod_forum_get_discussion_posts'] = lambda form: json.loads(
-            json.dumps({'posts': self._posts(int(form['discussionid']))})
+            json.dumps({'posts': self._posts(int(form['discussionid'])), 'forumid': 2})
         )
         site.add_course(
             101, 'Linear Algebra', [section(11, 'Week 1', [{'id': 601, 'name': 'Questions', 'modname': 'forum'}])]

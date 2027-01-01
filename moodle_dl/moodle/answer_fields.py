@@ -43,6 +43,11 @@ def parse_whole_number(value: object) -> int | None:
     return int(value) if is_number and abs(value) <= LARGEST_NUMBER_IN_DATABASE else None
 
 
+def get_whole_number(item: Mapping, key: str) -> int:
+    "@return: 0 for everything that is no usable number"
+    return parse_whole_number(item.get(key)) or 0
+
+
 def get_file_size(file: Mapping) -> int:
     "@return: 0 for an unknown size, also if Moodle sends no whole number. A negative number stays as it is."
     size = file.get('filesize')

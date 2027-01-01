@@ -4,29 +4,27 @@ find them later: a normal sync reads the list of discussions only down to the ne
 """
 
 import logging
-import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from http import HTTPStatus
 
-from moodle_dl.moodle.answer_fields import parse_whole_number
+from moodle_dl.moodle.answer_fields import get_whole_number, parse_whole_number
 from moodle_dl.moodle.error_answers import (
     CODES_FOR_EVERY_REQUEST,
     CODES_FOR_THE_BROWSER,
     NO_ACCESS_TO_THE_COURSE,
 )
-from moodle_dl.moodle.forum_discussion import Discussion, get_whole_number
+from moodle_dl.moodle.forum_discussion import Discussion
+from moodle_dl.moodle.known_discussions import MAX_WAIT_SECONDS, get_now
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
     BusyMoodleError,
     NoWebServiceError,
     RequestRejectedError,
-    RetryableRequestError,
 )
 from moodle_dl.moodle.saved_posts import SavedPosts
 
-SECONDS_WITH_A_TRY_IN_EACH_SYNC = 7 * 24 * 60 * 60
 # One hour less than a day, because a sync that runs once a day can start some minutes earlier than the day before.
 SECONDS_BETWEEN_LATER_TRIES = 23 * 60 * 60
 MOST_TRIES_PER_SYNC = 10
@@ -49,23 +47,28 @@ class ReachOfFault(Enum):
 
 
 def find_reach_of_fault(error: RequestRejectedError | ConnectionError) -> ReachOfFault:
-    "An unknown code belongs to the discussion, because Moodle sends none at all for most faults in its data."
-    if isinstance(error, (BusyMoodleError, RetryableRequestError)):
+    """
+    Moodle sends an unknown code, or none at all, for faults in its data and for faults of its database, its cache or
+    its disk. So everything that is not known is unclear.
+    """
+    if isinstance(error, BusyMoodleError):
         return ReachOfFault.EVERYTHING
     if isinstance(error, RequestRejectedError):
         if error.error_code in _CODES_FOR_EVERYTHING:
             return ReachOfFault.EVERYTHING
-        return ReachOfFault.FORUM if error.error_code in _CODES_FOR_THE_FORUM else ReachOfFault.DISCUSSION
+        if error.error_code in _CODES_FOR_THE_FORUM:
+            return ReachOfFault.FORUM
+        if error.error_code == _CODE_OF_A_FAULT_IN_THE_DATA or is_discussion_gone(error):
+            return ReachOfFault.DISCUSSION
     if isinstance(error, BadStatusError) and error.status in _OVERLOAD:
         return ReachOfFault.EVERYTHING
     return ReachOfFault.UNCLEAR
 
 
 def can_second_try_help(error: RequestRejectedError | ConnectionError) -> bool:
-    if isinstance(error, RequestRejectedError):
-        return error.error_code != _CODE_OF_A_FAULT_IN_THE_DATA and not is_discussion_gone(error)
     # RequestHelper has already repeated a request without an answer.
-    return isinstance(error, (BadStatusError, NoWebServiceError))
+    has_answer = isinstance(error, (RequestRejectedError, BadStatusError, NoWebServiceError))
+    return has_answer and find_reach_of_fault(error) == ReachOfFault.UNCLEAR
 
 
 def is_discussion_gone(error: Exception) -> bool:
@@ -84,6 +87,9 @@ def is_discussion_gone(error: Exception) -> bool:
 class SkippedDiscussion:
     # As the list named it last
     discussion: Discussion
+    # Of the forum that listed it, which can be gone by now
+    course_id: int
+    forum_name: str
     # Unix seconds
     first_failure: int
     last_try: int
@@ -94,7 +100,7 @@ class SkippedDiscussion:
     def from_note(cls, discussion_id: int, note: object) -> 'SkippedDiscussion':
         "What is damaged gets a default, because the id is enough to ask for the discussion."
         note = note if isinstance(note, dict) else {}
-        subject, post_ids = note.get('subject'), note.get('post_ids')
+        subject, forum_name, post_ids = note.get('subject'), note.get('forum_name'), note.get('post_ids')
         time_of_last_post = get_whole_number(note, 'time_of_last_post')
         return cls(
             Discussion(
@@ -106,6 +112,8 @@ class SkippedDiscussion:
                 start_time=get_whole_number(note, 'start_time'),
                 reply_count=get_whole_number(note, 'reply_count'),
             ),
+            get_whole_number(note, 'course_id'),
+            forum_name if isinstance(forum_name, str) else '',
             get_whole_number(note, 'first_failure'),
             get_whole_number(note, 'last_try'),
             post_ids if isinstance(post_ids, list) and all(type(post_id) is int for post_id in post_ids) else None,
@@ -118,15 +126,17 @@ class SkippedDiscussion:
             'time_of_last_post': self.discussion.time_of_last_post,
             'start_time': self.discussion.start_time,
             'reply_count': self.discussion.reply_count,
+            'course_id': self.course_id,
+            'forum_name': self.forum_name,
             'first_failure': self.first_failure,
             'last_try': self.last_try,
         }
         return note if self.post_ids is None else {**note, 'post_ids': self.post_ids}
 
-    def is_due(self, now: int) -> bool:
+    def is_due(self, now: int, is_forum_read: bool) -> bool:
         return (
             self.post_ids is not None
-            or now - self.first_failure < SECONDS_WITH_A_TRY_IN_EACH_SYNC
+            or (is_forum_read and now - self.first_failure < MAX_WAIT_SECONDS)
             # A wrong clock can have set a time in the future.
             or abs(now - self.last_try) >= SECONDS_BETWEEN_LATER_TRIES
         )
@@ -138,8 +148,13 @@ class SkippedDiscussions:
     can be killed.
     """
 
-    def __init__(self, note: dict | None, saved_posts: SavedPosts):
-        "@param note: None if it could not be loaded. Then it must not be replaced."
+    def __init__(self, note: dict | None, saved_posts: SavedPosts, course_id: int = 0, forum_name: str = ''):
+        """
+        @param note: None if it could not be loaded. Then it must not be replaced.
+        @param course_id: It and the name are noted for new entries. They are not needed if the forum is not read.
+        """
+        self._course_id = course_id
+        self._forum_name = forum_name
         self.is_loaded = note is not None
         self._loaded_note = note or {}
         self._entries: dict[int, SkippedDiscussion] = {}
@@ -155,6 +170,11 @@ class SkippedDiscussions:
 
     def __contains__(self, discussion_id: int) -> bool:
         return discussion_id in self._entries
+
+    @property
+    def forum_name(self) -> str:
+        "As it was when its first discussion was skipped"
+        return next((entry.forum_name for entry in self._entries.values()), '')
 
     @property
     def ids(self) -> set[int]:
@@ -178,22 +198,41 @@ class SkippedDiscussions:
 
     def find_due(self, server_time: int | None, other_than: Collection[int] = ()) -> list[Discussion]:
         "@return: The discussions to ask for in this sync, without regard to the list"
-        now = _get_now(server_time)
-        due = [entry for key, entry in self._entries.items() if key not in other_than and entry.is_due(now)]
+        return self._find_due(server_time, lambda entry: entry.discussion.discussion_id not in other_than, True)
+
+    def find_due_without_forum(
+        self, server_time: int | None, course_ids: Collection[int], other_than: Collection[int]
+    ) -> list[Discussion]:
+        """
+        Like find_due(), if the forum is not read any more. Then they are asked for once a day from the start.
+        @param course_ids: The courses that are read. A teacher can move a discussion only within its course.
+        """
+        return self._find_due(
+            server_time,
+            lambda entry: entry.course_id in course_ids and entry.discussion.discussion_id not in other_than,
+            False,
+        )
+
+    def _find_due(
+        self, server_time: int | None, is_wanted: Callable[[SkippedDiscussion], bool], is_forum_read: bool
+    ) -> list[Discussion]:
+        now = get_now(server_time)
+        due = [entry for entry in self._entries.values() if is_wanted(entry) and entry.is_due(now, is_forum_read)]
         # Those that Moodle sends again come first, then those that wait longest.
         due.sort(key=lambda entry: (entry.post_ids is None, entry.last_try, entry.discussion.discussion_id))
         return [entry.discussion for entry in due[:MOST_TRIES_PER_SYNC]]
 
     def add_failure(self, discussion: Discussion, server_time: int | None) -> None:
-        now = _get_now(server_time)
+        now = get_now(server_time)
         entry = self._entries.get(discussion.discussion_id)
-        first_failure = now if entry is None else entry.first_failure
-        self._entries[discussion.discussion_id] = SkippedDiscussion(discussion, first_failure, now)
+        if entry is None:
+            entry = SkippedDiscussion(discussion, self._course_id, self._forum_name, first_failure=now, last_try=now)
+        self._entries[discussion.discussion_id] = replace(entry, discussion=discussion, last_try=now, post_ids=None)
 
     def add_success(self, discussion_id: int, post_ids: list[int], server_time: int | None) -> None:
         "Call it after Moodle sent a noted discussion."
         self._entries[discussion_id] = replace(
-            self._entries[discussion_id], last_try=_get_now(server_time), post_ids=post_ids
+            self._entries[discussion_id], last_try=get_now(server_time), post_ids=post_ids
         )
 
     def forget_if_gone(self, discussion_id: int, error: Exception) -> bool:
@@ -202,7 +241,3 @@ class SkippedDiscussions:
         if is_gone:
             del self._entries[discussion_id]
         return is_gone
-
-
-def _get_now(server_time: int | None) -> int:
-    return int(time.time()) if server_time is None else server_time

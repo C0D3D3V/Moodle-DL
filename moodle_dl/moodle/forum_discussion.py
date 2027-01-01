@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from moodle_dl.moodle.answer_fields import parse_whole_number
+from moodle_dl.moodle.answer_fields import get_whole_number
 
 
 @dataclass(frozen=True)
@@ -28,11 +28,6 @@ class Discussion:
     def place_in_list(self) -> int:
         "Unix seconds. Moodle lists the latest first, apart from those that are kept on top."
         return max(self.time_of_last_post, self.start_time)
-
-
-def get_whole_number(item: dict, key: str) -> int:
-    "@return: 0 for everything that is no usable number"
-    return parse_whole_number(item.get(key)) or 0
 
 
 def parse_discussion(item: dict) -> Discussion:
