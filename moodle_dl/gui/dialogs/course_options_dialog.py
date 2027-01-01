@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moodle_dl.config import ConfigHelper, exclude_sections, own_name_from
+from moodle_dl.config import ConfigHelper, exclude_unticked_sections, own_name_from
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM, SPACE_SMALL, set_kind
 from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, let_the_page_scroll_over, text_label
 from moodle_dl.gui.widgets.message import Message
@@ -245,10 +245,7 @@ class CourseOptionsDialog(QDialog):
                 changes['overwrite_name_with'] = own_name_from(typed_name, self.course_name)
         if self._section_checkboxes:
             ticks = {section_id: cb.isChecked() for section_id, cb in self._section_checkboxes.items()}
-            changed_ids = [section_id for section_id, tick in ticks.items() if tick != self._shown_ticks[section_id]]
-            changes['excluded_sections'] = exclude_sections(
-                self.config.get_excluded_sections(self.course_id),
-                changed_ids,
-                [section_id for section_id in changed_ids if ticks[section_id]],
+            changes['excluded_sections'] = exclude_unticked_sections(
+                self.config.get_excluded_sections(self.course_id), ticks, self._shown_ticks
             )
         self.config.update_options_of_course(self.course_id, changes, removed_keys)

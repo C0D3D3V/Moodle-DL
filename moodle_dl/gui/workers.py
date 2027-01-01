@@ -344,7 +344,10 @@ class FetchWorker(_RunWorker):
         if move is None:
             return True
         if move.kind is MoveKind.CLEAR or self.uses_files_here:
-            follow(session, move)
+            if not follow(session, move):
+                # The answer was about other folders.
+                self.uses_files_here = False
+                return self._is_folder_settled(session)
             if move.is_another_place:
                 self.moved_folder_followed.emit()
             return True

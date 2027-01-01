@@ -216,7 +216,8 @@ class ChannelPanel(QWidget):
         with self.config.in_one_write():
             settings = self.settings()
             if saved := self.config.get_saved_notification_config(self.config_key):
-                settings = self._shown_settings.leave_out_changes_of_others(settings, saved)
+                login = settings.keys() - {'send_error_msg'}
+                settings = self._shown_settings.leave_out_changes_of_others(settings, saved, belonging_together=login)
             if self.state() == ChannelState.OFF:
                 # Incomplete settings can stand among the paused ones, and saving turns a channel on that was off.
                 self.config.resume_notifications(self.config_key)

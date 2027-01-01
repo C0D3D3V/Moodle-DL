@@ -6,7 +6,7 @@ from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import (
     ConfigHelper,
     default_options_of_course,
-    exclude_sections,
+    exclude_unticked_sections,
     own_name_from,
     view_logging_option,
 )
@@ -140,7 +140,10 @@ class ConfigWizard:
         Asks the user for the courses that should be downloaded.
         @param courses: All available courses
         """
-        use_whitelist = self.config.get_course_filter_mode() == 'whitelist'
+        shown_mode = self.config.get_course_filter_mode()
+        use_whitelist = shown_mode == 'whitelist'
+        shown_ticks = {course.id: is_course_chosen(self.session, course.id) for course in courses}
+        is_old_choice_readable = self.config.is_choice_of_courses_readable()
 
         print('')
         Log.info(
@@ -167,10 +170,7 @@ class ConfigWizard:
         for i, course in enumerate(courses):
             choices.append(f'{int(course.id):5}\t{course.fullname}')
 
-            should_download = is_course_chosen(self.session, course.id)
-            if should_download and use_whitelist:
-                defaults.append(i)
-            elif not should_download and not use_whitelist:
+            if shown_ticks[course.id] is use_whitelist:
                 defaults.append(i)
 
         if use_whitelist:
@@ -191,7 +191,11 @@ class ConfigWizard:
             chosen_ids = ticked_ids
         else:
             chosen_ids = [course_id for course_id in offered_ids if course_id not in ticked_ids]
-        self.config.save_chosen_courses(offered_ids, chosen_ids, mode)
+        if is_old_choice_readable:
+            ticks = {course_id: course_id in chosen_ids for course_id in offered_ids}
+            self.config.save_changed_choice_of_courses(ticks, shown_ticks, mode, shown_mode)
+        else:
+            self.config.save_chosen_courses(offered_ids, chosen_ids, mode)
 
     def _tell_about_courses_not_offered(self, offered_ids: list[int], new_mode: str):
         saved_mode = self.config.get_course_filter_mode()
@@ -207,11 +211,12 @@ class ConfigWizard:
         elif count > 1:
             Log.info(f'{count} courses that Moodle does not list at the moment stay {state}.')
 
-    def _select_sections_to_download(self, sections: list[dict], excluded: list[int]) -> list[int]:
+    def _select_sections_to_download(self, sections: list[dict], shown_ticks: dict[int, bool]) -> dict[int, bool]:
         """
         Asks the user for the sections that should be downloaded.
         @param sections: All available sections
-        @param excluded sections currently excluded
+        @param shown_ticks: Whether a section is downloaded now, by its id
+        @return: The same after the answer
         """
 
         choices = []
@@ -220,7 +225,7 @@ class ConfigWizard:
             section_id = section.get("id")
             choices.append(f"{int(section_id):5}\t{section.get('name')}")
 
-            if is_section_chosen(section_id, excluded):
+            if shown_ticks[section_id]:
                 defaults.append(i)
 
         Log.blue('Which of the sections should be downloaded?')
@@ -228,8 +233,8 @@ class ConfigWizard:
         print('')
         selected_sections = Cutie.select_multiple(options=choices, ticked_indices=defaults)
 
-        section_ids = [section.get('id') for section in sections]
-        return exclude_sections(excluded, section_ids, [section_ids[i] for i in selected_sections])
+        selected_ids = {sections[i].get('id') for i in selected_sections}
+        return {section_id: section_id in selected_ids for section_id in shown_ticks}
 
     def _set_options_of_courses(self, courses: list[Course]):
         """
@@ -289,13 +294,8 @@ class ConfigWizard:
         Asks for the name of the course, whether it gets a directory structure, for its open quiz attempts, and for its
         sections.
         """
-        saved_options = self.config.get_options_of_course(course.id)
         defaults = default_options_of_course(course.fullname)
-        old_options = {
-            **defaults,
-            **saved_options,
-            'excluded_sections': self.config.get_excluded_sections(course.id),
-        }
+        old_options = {**defaults, **self.config.get_options_of_course(course.id)}
         answers = {
             'overwrite_name_with': self._ask_for_name_of(course, old_options['overwrite_name_with']),
             'create_directory_structure': Cutie.prompt_yes_or_no(
@@ -305,7 +305,7 @@ class ConfigWizard:
         }
         old_open_attempts = self.config.get_own_choice_of_open_quiz_attempts(course.id)
         open_attempts = self._ask_for_open_attempts_of(old_open_attempts)
-        answers['excluded_sections'] = self._ask_for_excluded_sections_of(course, old_options['excluded_sections'])
+        ticks, shown_ticks = self._ask_for_sections_of(course)
         changes = {key: answer for key, answer in answers.items() if answer != old_options[key]}
         removed_keys = []
         if open_attempts != old_open_attempts:
@@ -313,10 +313,17 @@ class ConfigWizard:
                 removed_keys.append('download_open_quiz_attempts')
             else:
                 changes['download_open_quiz_attempts'] = open_attempts
-        if changes or removed_keys:
-            self.config.update_options_of_course(
-                course.id, changes if saved_options else {**defaults, **changes}, removed_keys
-            )
+        if not changes and not removed_keys and ticks == shown_ticks:
+            return
+        with self.config.in_one_write():
+            # Another program can have changed them during the questions.
+            if ticks != shown_ticks:
+                changes['excluded_sections'] = exclude_unticked_sections(
+                    self.config.get_excluded_sections(course.id), ticks, shown_ticks
+                )
+            if not self.config.get_options_of_course(course.id):
+                changes = {**defaults, **changes}
+            self.config.update_options_of_course(course.id, changes, removed_keys)
 
     def _ask_for_open_attempts_of(self, old_choice: bool | None) -> bool | None:
         "@return: None if the course follows the choice for all courses"
@@ -363,8 +370,12 @@ class ConfigWizard:
                 Log.error(f'{error} The name stays.')
         return own_name
 
-    def _ask_for_excluded_sections_of(self, course: Course, excluded_sections: list[int]) -> list[int]:
-        "@return: The old ones if the user keeps them or the sections can not be loaded"
+    def _ask_for_sections_of(self, course: Course) -> tuple[dict[int, bool], dict[int, bool]]:
+        """
+        @return: Whether each section is wanted, and the same before the question. Both are empty if the user keeps the
+            selection or the sections can not be loaded.
+        """
+        excluded_sections = self.config.get_excluded_sections(course.id)
         question = 'Do you want to exclude individual sections of this course from download?'
         if excluded_sections:
             question = (
@@ -372,7 +383,7 @@ class ConfigWizard:
                 + f' downloaded? Currently {len(excluded_sections)} sections of this course are excluded from download.'
             )
         if not Cutie.prompt_yes_or_no(Log.blue_str(question), default_is_yes=bool(excluded_sections)):
-            return excluded_sections
+            return {}, {}
 
         Log.info('Please wait for a moment, the information about the course sections gets downloaded.')
         try:
@@ -382,18 +393,19 @@ class ConfigWizard:
                 f'The sections of this course could not be loaded. ({describe_error(error)})'
                 ' Their selection stays as it was, your other answers are kept.'
             )
-            return excluded_sections
+            return {}, {}
         if not sections:
             Log.info('Moodle lists no sections for this course.')
-            return excluded_sections
-        return self._select_sections_to_download(sections, excluded_sections)
+            return {}, {}
+        shown_ticks = {
+            section.get('id'): is_section_chosen(section.get('id'), excluded_sections) for section in sections
+        }
+        return self._select_sections_to_download(sections, shown_ticks), shown_ticks
 
     def _select_should_download_submissions(self):
         """
         Asks the user if submissions should be downloaded
         """
-        download_submissions = self.config.get_download_submissions()
-
         self.section_seperator()
         Log.info(
             'Submissions are files that you or a teacher have uploaded'
@@ -405,19 +417,16 @@ class ConfigWizard:
         self._warn_about_view_after_each_change()
         print('')
 
-        download_submissions = Cutie.prompt_yes_or_no(
-            Log.blue_str('Do you want to download submissions of your assignments?'),
-            default_is_yes=download_submissions,
+        self._ask_and_save(
+            'download_submissions',
+            'Do you want to download submissions of your assignments?',
+            self.config.get_download_submissions(),
         )
-
-        self.config.set_property('download_submissions', download_submissions)
 
     def _select_should_download_databases(self):
         """
         Asks the user if databases should be downloaded
         """
-        download_databases = self.config.get_download_databases()
-
         self.section_seperator()
         Log.info(
             'In the database module of Moodle data can be stored'
@@ -430,43 +439,35 @@ class ConfigWizard:
         )
         print('')
 
-        download_databases = Cutie.prompt_yes_or_no(
-            Log.blue_str('Do you want to download databases of your courses?'), default_is_yes=download_databases
+        self._ask_and_save(
+            'download_databases',
+            'Do you want to download databases of your courses?',
+            self.config.get_download_databases(),
         )
-
-        self.config.set_property('download_databases', download_databases)
 
     def _select_should_download_forums(self):
         """
         Asks the user if forums should be downloaded
         """
-        download_forums = self.config.get_download_forums()
-
         self.section_seperator()
         Log.info('In forums, students and teachers can discuss and exchange information together.')
         print('')
 
-        download_forums = Cutie.prompt_yes_or_no(
-            Log.blue_str('Do you want to download forums of your courses?'), default_is_yes=download_forums
+        self._ask_and_save(
+            'download_forums', 'Do you want to download forums of your courses?', self.config.get_download_forums()
         )
-
-        self.config.set_property('download_forums', download_forums)
 
     def _select_should_download_quizzes(self):
         """
         Asks the user if quizzes should be downloaded
         """
-        download_quizzes = self.config.get_download_quizzes()
-
         self.section_seperator()
         Log.info('Quizzes are tests that a student must complete in a course and are graded on.')
         print('')
 
-        download_quizzes = Cutie.prompt_yes_or_no(
-            Log.blue_str('Do you want to download quizzes of your courses?'), default_is_yes=download_quizzes
+        download_quizzes = self._ask_and_save(
+            'download_quizzes', 'Do you want to download quizzes of your courses?', self.config.get_download_quizzes()
         )
-
-        self.config.set_property('download_quizzes', download_quizzes)
         if download_quizzes:
             self._select_should_download_open_quiz_attempts()
 
@@ -482,20 +483,16 @@ class ConfigWizard:
         Log.warning(OPEN_ATTEMPTS_WARNING)
         print('')
 
-        self.config.set_property(
+        self._ask_and_save(
             'download_open_quiz_attempts',
-            Cutie.prompt_yes_or_no(
-                Log.blue_str('Do you want to download attempts that are still open?'),
-                default_is_yes=self.config.get_download_open_quiz_attempts(),
-            ),
+            'Do you want to download attempts that are still open?',
+            self.config.get_download_open_quiz_attempts(),
         )
 
     def _select_should_download_lessons(self):
         """
         Asks the user if lessons should be downloaded
         """
-        download_lessons = self.config.get_download_lessons()
-
         self.section_seperator()
         Log.info(
             'Lessons are a kind of self-teaching with pages of information and other pages with questions to answer.'
@@ -506,11 +503,9 @@ class ConfigWizard:
         self._warn_about_view_after_each_change()
         print('')
 
-        download_lessons = Cutie.prompt_yes_or_no(
-            Log.blue_str('Do you want to download lessons of your courses?'), default_is_yes=download_lessons
+        download_lessons = self._ask_and_save(
+            'download_lessons', 'Do you want to download lessons of your courses?', self.config.get_download_lessons()
         )
-
-        self.config.set_property('download_lessons', download_lessons)
         if download_lessons:
             self._select_should_download_all_lesson_pages()
 
@@ -528,20 +523,16 @@ class ConfigWizard:
         Log.warning(f'{VIEW_LOGGING_WARNING}. This then also holds for pages you never opened.')
         print('')
 
-        self.config.set_property(
+        self._ask_and_save(
             'download_all_lesson_pages',
-            Cutie.prompt_yes_or_no(
-                Log.blue_str('Do you want to download lesson pages you have not reached yet?'),
-                default_is_yes=self.config.get_download_all_lesson_pages(),
-            ),
+            'Do you want to download lesson pages you have not reached yet?',
+            self.config.get_download_all_lesson_pages(),
         )
 
     def _select_should_download_workshops(self):
         """
         Asks the user if workshops should be downloaded
         """
-        download_workshops = self.config.get_download_workshops()
-
         self.section_seperator()
         Log.info(
             'Workshops function according to the peer review process.'
@@ -549,50 +540,42 @@ class ConfigWizard:
         )
         print('')
 
-        download_workshops = Cutie.prompt_yes_or_no(
-            Log.blue_str('Do you want to download workshops of your courses?'), default_is_yes=download_workshops
+        self._ask_and_save(
+            'download_workshops',
+            'Do you want to download workshops of your courses?',
+            self.config.get_download_workshops(),
         )
-
-        self.config.set_property('download_workshops', download_workshops)
 
     def _select_should_download_books(self):
         """
         Asks the user if books should be downloaded
         """
-        download_books = self.config.get_download_books()
-
         self.section_seperator()
         Log.info('Books are collections of pages. A table of contents is created for each book.')
         print('')
 
-        download_books = Cutie.prompt_yes_or_no(
-            Log.blue_str('Do you want to download books of your courses?'), default_is_yes=download_books
+        self._ask_and_save(
+            'download_books', 'Do you want to download books of your courses?', self.config.get_download_books()
         )
-
-        self.config.set_property('download_books', download_books)
 
     def _select_should_download_calendars(self):
         """
         Asks the user if calendars should be downloaded
         """
-        download_calendars = self.config.get_download_calendars()
-
         self.section_seperator()
         Log.info('Calendars can be downloaded as individually generated HTML files for each event.')
         print('')
 
-        download_calendars = Cutie.prompt_yes_or_no(
-            Log.blue_str('Do you want to download calendars of your courses?'), default_is_yes=download_calendars
+        self._ask_and_save(
+            'download_calendars',
+            'Do you want to download calendars of your courses?',
+            self.config.get_download_calendars(),
         )
-
-        self.config.set_property('download_calendars', download_calendars)
 
     def _select_should_download_descriptions(self):
         """
         Asks the user if descriptions should be downloaded
         """
-        download_descriptions = self.config.get_download_descriptions()
-
         self.section_seperator()
         Log.info(
             'In Moodle courses, descriptions can be added to all kinds'
@@ -611,19 +594,16 @@ class ConfigWizard:
 
         print('')
 
-        download_descriptions = Cutie.prompt_yes_or_no(
-            Log.blue_str('Would you like to download descriptions of your courses?'),
-            default_is_yes=download_descriptions,
+        self._ask_and_save(
+            'download_descriptions',
+            'Would you like to download descriptions of your courses?',
+            self.config.get_download_descriptions(),
         )
-
-        self.config.set_property('download_descriptions', download_descriptions)
 
     def _select_should_download_links_in_descriptions(self):
         """
         Asks the user if links in descriptions should be downloaded
         """
-        download_links_in_descriptions = self.config.get_download_links_in_descriptions()
-
         self.section_seperator()
         Log.info(
             'In the descriptions of files, sections, assignments or courses the teacher can add links to webpages,'
@@ -632,19 +612,16 @@ class ConfigWizard:
         )
         print('')
 
-        download_links_in_descriptions = Cutie.prompt_yes_or_no(
-            Log.blue_str('Would you like to download links in descriptions?'),
-            default_is_yes=download_links_in_descriptions,
+        self._ask_and_save(
+            'download_links_in_descriptions',
+            'Would you like to download links in descriptions?',
+            self.config.get_download_links_in_descriptions(),
         )
-
-        self.config.set_property('download_links_in_descriptions', download_links_in_descriptions)
 
     def _select_should_download_linked_files(self):
         """
         Asks the user if linked files should be downloaded
         """
-        download_linked_files = self.config.get_download_linked_files()
-
         self.section_seperator()
         Log.info(
             'In Moodle courses the teacher can also link to external'
@@ -668,19 +645,16 @@ class ConfigWizard:
         )
         print('')
 
-        download_linked_files = Cutie.prompt_yes_or_no(
-            Log.blue_str('Would you like to download linked files of your courses?'),
-            default_is_yes=download_linked_files,
+        self._ask_and_save(
+            'download_linked_files',
+            'Would you like to download linked files of your courses?',
+            self.config.get_download_linked_files(),
         )
-
-        self.config.set_property('download_linked_files', download_linked_files)
 
     def _select_should_download_also_with_cookie(self):
         """
         Ask the user whether files for which a cookie is required should be downloaded.
         """
-        download_also_with_cookie = self.config.get_download_also_with_cookie()
-
         self.section_seperator()
         Log.info(
             'Descriptions may contain links to files that require a browser cookie so they can be downloaded.'
@@ -700,12 +674,11 @@ class ConfigWizard:
 
         print('')
 
-        download_also_with_cookie = Cutie.prompt_yes_or_no(
-            Log.blue_str('Would you like to download files for which a cookie is required?'),
-            default_is_yes=download_also_with_cookie,
+        self._ask_and_save(
+            'download_also_with_cookie',
+            'Would you like to download files for which a cookie is required?',
+            self.config.get_download_also_with_cookie(),
         )
-
-        self.config.set_property('download_also_with_cookie', download_also_with_cookie)
 
     @staticmethod
     def _warn_about_view_after_each_change():
@@ -720,13 +693,23 @@ class ConfigWizard:
         Log.warning(f'{VIEW_LOGGING_WARNING}. The page is opened only once per activity.')
         print('')
 
-        opted_in_mods = self.config.get_view_logging_mods()
         for mod, content in VIEW_LOGGING_MODS.items():
-            is_opted_in = Cutie.prompt_yes_or_no(
-                Log.blue_str(f'Would you like to download {content}, although that logs a view?'),
-                default_is_yes=mod in opted_in_mods,
+            self._ask_and_save(
+                view_logging_option(mod),
+                f'Would you like to download {content}, although that logs a view?',
+                mod in self.config.get_view_logging_mods(),
             )
-            self.config.set_property(view_logging_option(mod), is_opted_in)
+
+    def _ask_and_save(self, key: str, question: str, default: bool) -> bool:
+        """
+        If the user keeps the default and another program changes the setting during the question, the new value stays.
+        @param default: Read only now, because each save takes over what other programs have changed
+        @return: The answer
+        """
+        shown = self.config.note_what_a_page_shows({key: default})
+        answer = Cutie.prompt_yes_or_no(Log.blue_str(question), default_is_yes=default)
+        self.config.save_settings_of_a_page({key: answer}, shown)
+        return answer
 
     def section_seperator(self):
         """Print a seperator line."""

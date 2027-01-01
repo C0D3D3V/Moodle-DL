@@ -20,11 +20,12 @@ from moodle_dl.private_file import create_private_file, replace_private_file
 
 _ON_WINDOWS = os.name == 'nt'
 # A save takes some milliseconds.
-_LONGEST_WAIT_SECONDS = 5
+_LONGEST_WAIT_SECONDS = 2
 _SECONDS_BETWEEN_TRIES = 0.01
 # Windows also refuses a file that is just being deleted, in the same way as one in a write protected folder.
 _LONGEST_REFUSAL_SECONDS = 1 if _ON_WINDOWS else 0
-# An editor, or a program that can only write over the file, can be in the middle of it.
+# An editor, or a program that can only write over the file, can be in the middle of it. Many editors also take the old
+# file away before the new one is there.
 _MAX_READS = 5
 _SECONDS_BETWEEN_READS = 0.05
 
@@ -39,25 +40,31 @@ class FoundConfig:
     content: bytes | None = field(repr=False)
     settings: dict[str, Any] = field(repr=False)
     is_unreadable: bool = False
+    # Of settings in an old form
+    problems: tuple[str, ...] = ()
 
 
 class ConfigFile:
     def __init__(self, path: Path):
         self.path = path
+        self._was_there = False
+        # It can neither be locked nor removed, so waiting for it once is enough.
+        self._useless_lock_file: tuple[int, int] | None = None
 
     def is_present(self) -> bool:
         return self.path.is_file()
 
     def read(self) -> FoundConfig:
         """
-        @raise FileNotFoundError: There is none
+        @raise FileNotFoundError: There is none. If there was one before, also after some tries.
         @raise UnreadableConfigError: Also after some tries
         """
         for _ in range(_MAX_READS - 1):
             try:
                 return self._read_once()
             except FileNotFoundError:
-                raise
+                if not self._was_there:
+                    raise
             except OSError:
                 if not _ON_WINDOWS:
                     break
@@ -73,11 +80,12 @@ class ConfigFile:
 
     def _read_once(self) -> FoundConfig:
         content = self.path.read_bytes()
+        self._was_there = True
         settings = json.loads(content.decode('utf-8'))
         if not isinstance(settings, dict):
             raise ValueError('The file must contain a JSON object.')
-        move_flat_notification_keys(settings)
-        return FoundConfig(content, settings)
+        problems = move_flat_notification_keys(settings)
+        return FoundConfig(content, settings, problems=tuple(problems))
 
     @contextlib.contextmanager
     def reserved_for_a_save(self) -> Iterator[None]:
@@ -109,18 +117,25 @@ class ConfigFile:
                 if not isinstance(error, PermissionError) or now - refused_since >= _LONGEST_REFUSAL_SECONDS:
                     logging.debug('config.json is saved without a lock: %s', error)
                     return
+            if self._useless_lock_file is not None and self._useless_lock_file == _identity_of(lock.path):
+                return
             first_leftover = first_leftover or lock.leftover
             if now - start >= _LONGEST_WAIT_SECONDS:
                 break
             time.sleep(_SECONDS_BETWEEN_TRIES)
 
-        if lock.leftover is not None:
-            # This drive knows no locks, so the file of a program that was killed would stay for ever.
-            if lock.leftover == first_leftover:
-                _remove(lock.leftover)
-        elif not lock.is_of_another_user:
+        if lock.leftover is None and not lock.is_of_another_user:
             raise OSError(errno.EBUSY, os.strerror(errno.EBUSY), str(lock.path))
-        logging.debug('config.json is saved without a lock, because nobody knows whether %s is in use', lock.path)
+        useless_lock_file = _identity_of(lock.path)
+        # This drive knows no locks, so the file of a program that was killed would stay for ever.
+        if lock.leftover is not None and lock.leftover == first_leftover and _can_be_taken_over(lock):
+            return
+        self._useless_lock_file = useless_lock_file
+        logging.warning(
+            'config.json is saved without a lock, because nobody knows whether %s is in use. Delete this file if it'
+            ' stays there.',
+            lock.path,
+        )
 
     def replace(self, content: bytes) -> None:
         "After an OSError the file has its old content."
@@ -145,8 +160,19 @@ class ConfigFile:
         return copy_path
 
 
-def _remove(leftover: LeftoverFile) -> None:
+def _can_be_taken_over(lock: FileLock) -> bool:
+    "Removes the file that was left behind and tries the lock once more."
     try:
-        leftover.remove()
+        lock.leftover.remove()
+        return lock.try_acquire()
     except OSError as error:
-        logging.debug('%s could not be removed: %s', leftover.path, error)
+        logging.debug('%s could not be taken over: %s', lock.path, error)
+        return False
+
+
+def _identity_of(path: Path) -> tuple[int, int] | None:
+    try:
+        status = path.stat()
+    except OSError:
+        return None
+    return status.st_ino, status.st_mtime_ns

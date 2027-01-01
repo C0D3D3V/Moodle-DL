@@ -55,7 +55,7 @@ def failing_write(monkeypatch):
         def fail(*_args):
             raise PermissionError(13, 'Permission denied', f'/home/robin/{"a-long-folder-" * 6}/config.json')
 
-        monkeypatch.setattr('moodle_dl.config.ConfigHelper._write', fail)
+        monkeypatch.setattr('moodle_dl.config_file.ConfigFile.replace', fail)
 
     return start_to_fail
 

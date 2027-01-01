@@ -1,14 +1,15 @@
 """Each page keeps what another program saved in config.json while the page was open."""
 
-import json
-
 import pytest
 
 pytest.importorskip('PySide6')
 
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
+from moodle_dl import config_file  # noqa: E402
+from moodle_dl.file_lock import FileLock  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
+from tests.config_on_disk import edit, saved_in  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -17,16 +18,6 @@ pytestmark = pytest.mark.gui
 @pytest.fixture
 def path(workdir):
     return workdir / 'config.json'
-
-
-def saved_in(path) -> dict:
-    return json.loads(path.read_text(encoding='utf-8'))
-
-
-def edit(path, **changes) -> None:
-    "As another program does. None removes a key."
-    settings = {**saved_in(path), **changes}
-    path.write_text(json.dumps({key: value for key, value in settings.items() if value is not None}), encoding='utf-8')
 
 
 @pytest.fixture
@@ -61,6 +52,55 @@ def test_the_settings_keep_what_another_program_changed(settings_page, path):
     settings_page.cb_restricted_filenames.click()
     assert settings_page.save()
     assert saved_in(path)['max_parallel_api_calls'] == 3
+
+
+def test_the_settings_show_the_folders_and_the_size_of_another_program(settings_page, path, tmp_path):
+    folders = {'download_path': str(tmp_path / 'files'), 'misc_files_path': str(tmp_path / 'database')}
+    edit(path, max_file_size=5 * 1024 * 1024, **folders)
+    settings_page.cb_restricted_filenames.click()
+
+    assert settings_page.save()
+
+    assert saved_in(path).items() >= {'max_file_size': 5 * 1024 * 1024, **folders}.items()
+    assert settings_page.spin_max_file_size.value() == 5
+    assert settings_page.download_path_input.text() == folders['download_path']
+    assert settings_page.misc_path_input.text() == folders['misc_files_path']
+    assert not settings_page.has_unsaved_changes()
+    settings_page.spin_max_file_size.setValue(0)
+    assert settings_page.save()
+    assert saved_in(path)['max_file_size'] == 0
+
+
+def test_a_lock_that_is_held_too_long_is_an_error_and_keeps_what_was_typed(settings_page, path, monkeypatch):
+    monkeypatch.setattr(config_file, '_LONGEST_WAIT_SECONDS', 0.05)
+    before = path.read_bytes()
+    lock = FileLock(path.with_name('config.json.lock'))
+    assert lock.try_acquire()
+    settings_page.spin_api_calls.setValue(7)
+    try:
+        assert not settings_page.save()
+    finally:
+        lock.release()
+
+    assert path.read_bytes() == before
+    assert settings_page.save_bar.message.level == 'error'
+    assert settings_page.has_unsaved_changes()
+    assert settings_page.save()
+    assert saved_in(path)['max_parallel_api_calls'] == 7
+
+
+def test_a_damaged_file_stays_also_after_a_scan_has_seen_it(settings_page, path):
+    settings_page.config.allow_servers_without_encryption(['files.example'])
+    settings_page.discard_changes()
+    damaged = '{"moodle_domain": "moodle.example",,}'
+    path.write_text(damaged, encoding='utf-8')
+    with pytest.raises(settings_page.config.NoConfigError):
+        settings_page.config.load()
+    settings_page.cb_restricted_filenames.click()
+
+    assert not settings_page.save()
+
+    assert path.read_text(encoding='utf-8') == damaged
 
 
 def test_a_value_that_the_user_typed_wins(settings_page, path):
@@ -127,20 +167,73 @@ def test_the_courses_keep_what_another_program_changed(courses_page, path):
     assert not courses_page.has_unsaved_changes()
 
 
-def test_a_channel_keeps_what_another_program_changed(window_with_courses, path):
-    window_with_courses.config.update_notification_config('telegram', {'token': '1:old', 'chat_id': '42'})
+LOGINS = {
+    'telegram': ({'token': '1:a', 'chat_id': '1'}, 'chat_id_input'),
+    'discord': ({'webhook_urls': ['https://a.example']}, 'webhooks_input'),
+    'mail': (
+        {
+            'sender': 'me@a.example',
+            'server_host': 'smtp.a.example',
+            'server_port': 1,
+            'username': 'a',
+            'password': 'pa',
+            'target': 'you@a.example',
+        },
+        'password_input',
+    ),
+    'ntfy': ({'topic': 'a', 'server': 'https://a.example'}, 'topic_input'),
+    'xmpp': ({'sender': 'me@a.example', 'password': 'pa', 'target': 'you@a.example'}, 'password_input'),
+}
+
+
+@pytest.fixture(params=LOGINS)
+def channel(request, window_with_courses, path):
+    "The panel shows the login A. Meanwhile another program saves the login B in all its fields."
+    login, _ = LOGINS[request.param]
+    window_with_courses.config.update_notification_config(request.param, {**login, 'send_error_msg': True})
     window_with_courses.act_notifications.trigger()
     let_qt_finish()
-    panel = window_with_courses.notifications_page.telegram
-    edit(path, telegram={'token': '2:new', 'chat_id': '42'})
-    panel.chat_id_input.setText('43')
+    of_others = {
+        key: [f'{value[0]}/b'] if isinstance(value, list) else value + 1 if isinstance(value, int) else f'{value}.b'
+        for key, value in login.items()
+    }
+    edit(path, **{request.param: {**of_others, 'send_error_msg': True}})
+    return getattr(window_with_courses.notifications_page, request.param), login, of_others
+
+
+def test_a_channel_never_joins_two_logins(channel, path):
+    "Otherwise the next message could send the new password of one server to the other one."
+    panel, login, _ = channel
+    field = getattr(panel, LOGINS[panel.config_key][1])
+    field.setText('typed')
 
     assert panel.save()
 
-    telegram = saved_in(path)['telegram']
-    assert (telegram['token'], telegram['chat_id']) == ('2:new', '43')
-    assert panel.token_input.text() == '2:new'
+    saved = saved_in(path)[panel.config_key]
+    changed = {key for key, value in login.items() if saved[key] != value}
+    assert len(changed) == 1
+    assert 'typed' in str(saved[changed.pop()])
+
+
+def test_a_channel_keeps_the_login_of_another_program(channel, path):
+    panel, _, of_others = channel
+    panel.send_errors.click()
+
+    assert panel.save()
+
+    assert saved_in(path)[panel.config_key] == {**of_others, 'send_error_msg': False}
+    assert panel.settings() == {**of_others, 'send_error_msg': False}
     assert not panel.has_unsaved_changes()
+
+
+def test_the_courses_show_a_public_course_of_another_program(courses_page, path):
+    edit(path, download_public_course_ids=[77])
+    next(iter(courses_page._course_checkboxes.values())).click()
+
+    assert courses_page.save()
+
+    assert saved_in(path)['download_public_course_ids'] == [77]
+    assert [row.course_id for row in courses_page.public_courses.rows] == [77]
 
 
 def test_a_channel_that_was_deleted_elsewhere_is_saved_completely(window_with_courses, path):

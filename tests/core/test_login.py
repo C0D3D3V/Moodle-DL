@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_file import ConfigFile
 from moodle_dl.core.login import (
     CheckedLogin,
     OldCookiesError,
@@ -374,9 +375,9 @@ def test_somebody_else_gets_no_allowed_servers(
     if logs_out_first:
         log_out(allowed)
     written = []
-    write = ConfigHelper._write
+    write = ConfigFile.replace
     monkeypatch.setattr(
-        ConfigHelper, '_write', lambda config, content: written.append(json.loads(content)) or write(config, content)
+        ConfigFile, 'replace', lambda file, content: written.append(json.loads(content)) or write(file, content)
     )
 
     log_in_as_somebody_else()
@@ -527,14 +528,14 @@ def test_the_end_of_a_login_finds_cookies_that_a_run_writes_in_between(
     session, workdir, run, log_in_as_somebody_else, monkeypatch, end
 ):
     "The run looks at the config before it is changed, and it writes after the cookies were removed for the first time."
-    change = session.config._write
+    change = session.config._file.replace
     results = []
 
     def run_and_change(content):
         results.append(run())
         change(content)
 
-    monkeypatch.setattr(session.config, '_write', run_and_change)
+    monkeypatch.setattr(session.config._file, 'replace', run_and_change)
 
     end(session, log_in_as_somebody_else)
 

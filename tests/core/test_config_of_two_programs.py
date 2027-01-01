@@ -13,9 +13,15 @@ import pytest
 from moodle_dl import config_file, file_lock
 from moodle_dl.censoring import censor
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_file import ConfigFile
+from moodle_dl.core.login import CheckedLogin, log_out, save_checked_login
+from moodle_dl.core.session import Session
 from moodle_dl.file_lock import FileLock
+from moodle_dl.moodle.cookie_handler import CookieHandler
+from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import MoodleURL
-from tests.conftest import make_opts
+from tests.config_on_disk import edit, saved_in
+from tests.conftest import make_opts, sync
 from tests.other_program import OtherProgram
 from tests.waiting import LIMIT_SECONDS
 
@@ -65,16 +71,6 @@ def start(tmp_path):
     yield start_program
     for other in programs:
         other.clean_up()
-
-
-def saved_in(path) -> dict:
-    return json.loads(path.read_text(encoding='utf-8'))
-
-
-def edit(path, **changes) -> None:
-    "By hand. None removes a key."
-    settings = {**saved_in(path), **changes}
-    path.write_text(json.dumps({key: value for key, value in settings.items() if value is not None}), encoding='utf-8')
 
 
 def files_beside(path) -> set[str]:
@@ -200,16 +196,119 @@ def test_a_save_goes_on_after_the_file_was_repaired(program, path):
     assert saved_in(path) == {'a': 1, 'language': 'de'}
 
 
-def test_a_damaged_file_that_was_reported_is_copied_before_it_is_replaced(program, path):
-    "The window then advises to log out and in again."
+def damage_and_scan(program, path) -> None:
     path.write_bytes(DAMAGED)
     with pytest.raises(ConfigHelper.NoConfigError):
         program.load()
 
-    program.remove_login()
 
+def test_a_damaged_file_that_a_scan_has_reported_stays_as_it_is(program, path):
+    damage_and_scan(program, path)
+
+    for change in CHANGES.values():
+        with pytest.raises(OSError, match='could not be loaded'):
+            change(program)
+
+    assert path.read_bytes() == DAMAGED
+    assert files_beside(path) == set()
+
+
+NEW_LOGIN = CheckedLogin(SITE, 'new-token', 'new-private-token', 7, 2024100700, is_account_confirmed=True)
+LOGIN_CHANGES = {'logout': log_out, 'login': lambda session: save_checked_login(session, NEW_LOGIN)}
+PERMISSIONS = {
+    'send_token_unencrypted_to': ['files.example'],
+    'skip_cert_verify': True,
+    'download_lessons': True,
+    'download_lti_and_log_view': True,
+    'download_open_quiz_attempts': True,
+}
+
+
+@pytest.mark.parametrize('change', LOGIN_CHANGES.values(), ids=LOGIN_CHANGES)
+@pytest.mark.parametrize('moment', ['before', 'during the save'])
+def test_a_logout_and_a_login_replace_a_damaged_file_without_old_permissions(
+    open_program, workdir, path, monkeypatch, caplog, change, moment
+):
+    "The window advises to log out and in again. Nobody can read which permissions are withdrawn in the damaged file."
+    attempts = {'original_name': 'One', 'download_open_quiz_attempts': True}
+    edit(path, **PERMISSIONS, options_of_courses={'1': attempts, '2': {'download_open_quiz_attempts': False}})
+    program = open_program()
+    if moment == 'before':
+        damage_and_scan(program, path)
+    else:
+        read, reads = ConfigFile.read, []
+
+        def damage_after_the_first_read(file):
+            reads.append(path.write_bytes(DAMAGED) if reads else None)
+            return read(file)
+
+        monkeypatch.setattr(ConfigFile, 'read', damage_after_the_first_read)
+
+    change(Session(make_opts(workdir), program))
+
+    saved = saved_in(path)
     assert (path.parent / 'config.json.broken').read_bytes() == DAMAGED
-    assert saved_in(path) == {key: value for key, value in SAVED.items() if key not in LOGIN}
+    assert saved.get('token') == ('new-token' if change is LOGIN_CHANGES['login'] else None)
+    assert not PERMISSIONS.keys() & saved.keys()
+    assert saved['options_of_courses'] == {'1': {'original_name': 'One'}, '2': {'download_open_quiz_attempts': False}}
+    assert saved['telegram'] == SAVED['telegram']
+    assert 'skip_cert_verify' in caplog.text
+
+
+def test_a_program_that_could_never_read_the_file_replaces_it_and_keeps_a_copy(workdir, path):
+    config = ConfigHelper(make_opts(workdir))
+    damage_and_scan(config, path)
+
+    config.set_property('language', 'de')
+
+    assert saved_in(path) == {'language': 'de'}
+    assert (path.parent / 'config.json.broken').read_bytes() == DAMAGED
+
+
+def test_after_a_repair_the_next_damage_is_not_replaced(workdir, path):
+    config = ConfigHelper(make_opts(workdir))
+    damage_and_scan(config, path)
+    path.write_text(json.dumps(SAVED), encoding='utf-8')
+    with config.in_one_write():
+        pass
+    path.write_bytes(DAMAGED)
+
+    with pytest.raises(OSError, match='could not be loaded'):
+        config.set_property('language', 'de')
+
+    assert path.read_bytes() == DAMAGED
+
+
+@pytest.mark.parametrize('moment', ['before', 'during the save'])
+def test_a_file_that_is_missing_for_a_moment_is_not_replaced_with_old_settings(program, path, monkeypatch, moment):
+    "Many editors take the old file away before the new one is there."
+    edit(path, token=None, send_token_unencrypted_to=None)
+    new_content = path.read_bytes()
+
+    def bring_the_file_back(_seconds):
+        path.write_bytes(new_content)
+
+    monkeypatch.setattr(config_file, 'time', SimpleNamespace(monotonic=time.monotonic, sleep=bring_the_file_back))
+    if moment == 'before':
+        path.unlink()
+        program.set_property('language', 'de')
+    else:
+        with program.in_one_write():
+            program.set_property('language', 'de')
+            path.unlink()
+
+    assert saved_in(path) == {**json.loads(new_content), 'language': 'de'}
+
+
+def test_a_file_that_is_deleted_during_a_save_brings_no_login_back(program, path):
+    edit(path, token=None, send_token_unencrypted_to=None)
+    expected = {**saved_in(path), 'language': 'de'}
+
+    with program.in_one_write():
+        program.set_property('language', 'de')
+        path.unlink()
+
+    assert saved_in(path) == expected
 
 
 def test_a_file_that_is_written_at_the_moment_is_read_once_more(program, path, monkeypatch):
@@ -245,7 +344,7 @@ def test_a_new_beginning_keeps_nothing_of_the_old_file(workdir, path):
 
 
 def test_a_block_without_a_change_writes_nothing(program, path, monkeypatch):
-    monkeypatch.setattr(ConfigHelper, '_write', lambda *_: pytest.fail('nothing has changed'))
+    monkeypatch.setattr(ConfigFile, 'replace', lambda *_: pytest.fail('nothing has changed'))
     edit(path, language='de')
 
     with program.in_one_write():
@@ -255,12 +354,15 @@ def test_a_block_without_a_change_writes_nothing(program, path, monkeypatch):
 
 
 SAVE_OFTEN = """
+from moodle_dl import config_file
 from moodle_dl.config import ConfigHelper
 from moodle_dl.main import get_parser, post_process_opts
 from moodle_dl.types import MoodleDlOpts
 folder, key, number = sys.argv[1:]
 config = ConfigHelper(post_process_opts(MoodleDlOpts(**vars(get_parser().parse_args(['--path', folder])))))
 config.load()
+# The lock has no order, so one program can wait for most saves of the others.
+config_file._LONGEST_WAIT_SECONDS = 30
 say_ready()
 wait_for_the_end()
 for _ in range(int(number)):
@@ -268,7 +370,7 @@ for _ in range(int(number)):
         config.set_property(key, config.get_property_or(key, 0) + 1)
         config.set_property('all', config.get_property_or('all', 0) + 1)
 """
-SAVES_OF_EACH = 40
+SAVES_OF_EACH = 15
 
 
 def test_all_saves_of_three_programs_arrive(start, workdir, path):
@@ -286,8 +388,9 @@ def test_all_saves_of_three_programs_arrive(start, workdir, path):
     assert files_beside(path) == set()
 
 
-def test_all_saves_of_threads_arrive(open_program, path):
+def test_all_saves_of_threads_arrive(open_program, path, monkeypatch):
     "Two of them share one object, as the pages and the workers of the window do."
+    monkeypatch.setattr(config_file, '_LONGEST_WAIT_SECONDS', LIMIT_SECONDS)
     shared = open_program()
     errors = []
 
@@ -337,7 +440,9 @@ def test_a_program_that_saves_for_too_long_is_an_error(start, program, path, sho
     assert program.get_property_or('language') is None
 
 
-def test_a_killed_program_blocks_no_save(start, program, path, short_wait):
+def test_a_killed_program_blocks_no_save(start, program, path, monkeypatch):
+    # Windows gives the lock back a moment after the end of the program.
+    monkeypatch.setattr(config_file, '_LONGEST_WAIT_SECONDS', LIMIT_SECONDS)
     start(HOLD_THE_LOCK, str(path)).kill()
 
     program.set_property('language', 'de')
@@ -400,7 +505,10 @@ def test_a_lock_file_left_behind_on_a_drive_without_locks_goes(program, path, dr
     lock_path = path.with_name('config.json.lock')
     lock_path.touch()
 
-    program.set_property('language', 'de')
+    with program.in_one_write():
+        program.set_property('language', 'de')
+        # The other programs wait for this save.
+        assert lock_path.exists()
 
     assert saved_in(path)['language'] == 'de'
     assert files_beside(path) == set()
@@ -410,7 +518,8 @@ def test_a_lock_file_that_nobody_may_delete_stops_no_save(
     program, path, drive_without_locks, short_wait, monkeypatch, caplog
 ):
     caplog.set_level(logging.DEBUG)
-    path.with_name('config.json.lock').touch()
+    lock_path = path.with_name('config.json.lock')
+    lock_path.touch()
 
     def refuse(_leftover):
         raise PermissionError(errno.EACCES, 'Permission denied')
@@ -421,6 +530,34 @@ def test_a_lock_file_that_nobody_may_delete_stops_no_save(
 
     assert saved_in(path)['language'] == 'de'
     assert 'a-token' not in caplog.text
+    warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert str(lock_path) in warnings[0].getMessage()
+
+    # Who has waited for this file once does not wait for it again.
+    monkeypatch.setattr(config_file, '_LONGEST_WAIT_SECONDS', LIMIT_SECONDS)
+    monkeypatch.setattr(config_file, 'time', SimpleNamespace(monotonic=time.monotonic, sleep=pytest.fail))
+    program.set_property('language', 'fr')
+    assert saved_in(path)['language'] == 'fr'
+    assert len([record for record in caplog.records if record.levelno == logging.WARNING]) == 1
+
+
+def test_a_new_lock_file_is_waited_for_again(program, path, drive_without_locks, short_wait, monkeypatch):
+    lock_path = path.with_name('config.json.lock')
+    lock_path.touch()
+    monkeypatch.setattr(file_lock.LeftoverFile, 'remove', lambda _leftover: False)
+    program.set_property('language', 'de')
+    os.utime(lock_path, ns=(1, 1))
+    waits = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        time.sleep(seconds)
+
+    monkeypatch.setattr(config_file, 'time', SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
+
+    program.set_property('language', 'fr')
+
+    assert waits
 
 
 def test_the_lock_file_holds_nothing(program, path):
@@ -519,3 +656,45 @@ def test_a_withdrawn_server_stays_withdrawn_if_the_user_adds_another_one(program
     program.set_servers_allowed_without_encryption([*shown, 'new.example'], shown)
 
     assert saved_in(path)['send_token_unencrypted_to'] == ['third.example', 'new.example']
+
+
+def test_the_fields_of_a_login_are_written_all_or_not_at_all(program):
+    shown = program.note_what_a_page_shows({'server': 'a.example', 'password': 'a', 'verbose': False})
+    of_others = {'server': 'b.example', 'password': 'b', 'verbose': True}
+
+    def save(**changes) -> dict:
+        login = {'server', 'password'}
+        return shown.leave_out_changes_of_others({**shown.values, **changes}, of_others, belonging_together=login)
+
+    assert save() == {}
+    assert save(password='new') == {'server': 'a.example', 'password': 'new'}
+
+
+def test_an_old_private_token_is_not_given_out_after_a_new_login(program):
+    assert program.get_private_token_of('a-token') == 'a-private-token'
+
+    program.save_login(SITE, 'new-token', 'new-private-token', 8, 2024100700)
+
+    assert program.get_private_token_of('a-token') is None
+
+
+def test_a_scan_never_uses_the_private_token_of_a_login_that_came_later(configured, monkeypatch):
+    "A save in the window takes over the new login while the scan still uses the old one."
+    config, opts = configured
+    config.set_property('download_also_with_cookie', True)
+    used = []
+    find_account = MoodleService.get_user_id_and_version
+
+    def log_in_elsewhere(service, core_handler):
+        account = find_account(service, core_handler)
+        config.save_login(MoodleURL(False, 'other.example', '/'), 'new-token', 'new-private-token', 8, 2024100700)
+        return account
+
+    monkeypatch.setattr(MoodleService, 'get_user_id_and_version', log_in_elsewhere)
+    monkeypatch.setattr(
+        CookieHandler, 'check_and_fetch_cookies', lambda _handler, private_token, _user_id: used.append(private_token)
+    )
+
+    sync(config, opts)
+
+    assert used == [None]

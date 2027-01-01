@@ -1,5 +1,6 @@
 "When a login asks whether the Moodle has moved, and what it saves for the next run."
 
+import sqlite3
 from dataclasses import replace
 
 import pytest
@@ -11,6 +12,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.former_addresses import AddressChange
 from moodle_dl.moved_database import change_address
 from moodle_dl.types import File
+from tests.config_on_disk import edit
 from tests.conftest import load_configured
 from tests.fake_moodle import FakeMoodle
 from tests.moved_moodle import parse
@@ -89,8 +91,8 @@ def test_the_yes_is_written_together_with_the_login(session, monkeypatch):
     add_file(session, OLD)
     session.config.set_property('send_token_unencrypted_to', ['files.example'])
     writes = []
-    write = session.config._write
-    monkeypatch.setattr(session.config, '_write', lambda content: (writes.append(content), write(content)))
+    write = session.config._file.replace
+    monkeypatch.setattr(session.config._file, 'replace', lambda content: (writes.append(content), write(content)))
     login = replace(login_at(NEW), moved_from=parse(OLD))
 
     save_checked_login(session, login)
@@ -215,3 +217,32 @@ def test_the_old_spelling_again_before_the_next_run_moves_nothing(session, workd
     # Also right if a run was killed after it had moved the files
     assert session.config.get_property('moodle_moved_from') == WWW
     assert change_address(str(workdir / 'moodle_state.db'), AddressChange(parse(WWW), parse(OLD))) is None
+
+
+@pytest.mark.parametrize('case', ['login', 'login after another one', 'logout'])
+def test_nobody_waits_for_the_database_while_config_json_is_locked(moved_session, workdir, monkeypatch, case):
+    "A run can keep it busy for seconds, and every other program that wants to save would wait."
+    # As in a folder that was moved. Only the database can tell where the cookies are then.
+    edit(workdir / 'config.json', misc_files_path=str(workdir.parent / 'old folder'))
+    moved_session.config.load()
+    if case == 'login after another one':
+        edit(workdir / 'config.json', token='of-another-program')
+    was_locked = []
+    connect = sqlite3.connect
+
+    def look_and_connect(*args, **options):
+        was_locked.append((workdir / 'config.json.lock').exists())
+        return connect(*args, **options)
+
+    monkeypatch.setattr(sqlite3, 'connect', look_and_connect)
+
+    if case == 'logout':
+        log_out(moved_session)
+    else:
+        save_checked_login(moved_session, login_at(NEW.replace('://', '://www.')))
+
+    assert was_locked
+    assert not any(was_locked)
+    if case == 'login after another one':
+        # As if the database could not be read
+        assert moved_session.config.get_property('moodle_moved_from') == OLD

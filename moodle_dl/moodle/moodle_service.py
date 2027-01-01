@@ -246,8 +246,7 @@ class MoodleService:
         @return: The client of the saved login, which knows the version of the Moodle, and the id of the user
         @raise ValueError: Nobody is logged in
         """
-        moodle_url = self.config.get_moodle_URL()
-        core_handler = CoreHandler(RequestHelper(self.config, self.opts, moodle_url, self.config.get_token()))
+        core_handler = CoreHandler(RequestHelper(self.config, self.opts, *self.config.get_login()))
         user_id, _ = self.get_user_id_and_version(core_handler)
         return core_handler, user_id
 
@@ -301,7 +300,7 @@ class MoodleService:
         """
         # Each client with this option starts responses.log anew, and the one of the run writes to it.
         opts = replace(self.opts, log_responses=False)
-        client = RequestHelper(self.config, opts, self.config.get_moodle_URL(), self.config.get_token())
+        client = RequestHelper(self.config, opts, *self.config.get_login())
         try:
             CoreHandler(client).fetch_account()
         except (RequestRejectedError, NoWebServiceError, BadStatusError, NoAccountError) as error:
@@ -332,10 +331,11 @@ class MoodleService:
         """
         logging.debug('Fetching current Moodle state...')
         naming = self.config.get_file_naming()
-        privatetoken = self.config.get_privatetoken()
         core_handler, user_id = connection or self.connect()
         version = core_handler.version
         request_helper = core_handler.client
+        # Another program can have logged in meanwhile, and a save in the window takes its login over.
+        privatetoken = self.config.get_private_token_of(request_helper.token)
         moodle_url = request_helper.moodle_url
 
         self.config.report_invalid_view_logging_options()

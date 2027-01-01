@@ -397,6 +397,9 @@ class ConfigPage(QWidget):
             self._show_choice_of_courses(self._saved_ticks, self._is_blacklist_saved)
             self._show_number_of_chosen_courses()
             self._show_if_no_course_is_ticked(is_announced=False)
+        shown_ids = [row.course_id for row in self.public_courses.rows]
+        if self._courses_loaded and shown_ids != [course.course_id for course in self._choose_known_public_courses()]:
+            self._show_public_courses()
 
     def show_course_choice(self) -> None:
         self.tabs.setCurrentIndex(0)

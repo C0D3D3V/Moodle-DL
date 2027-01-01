@@ -237,15 +237,20 @@ changes the file. So `ConfigHelper.in_one_write()` works with what is in the fil
 
 - It locks `config.json.lock`, reads the file, runs the block, looks once more whether an editor has changed the file, and writes. Only the keys
   that the block changed are replaced. Whoever adds to a list or an object has to read it inside the block. `set_property()` is such a block too.
-- The block must not wait for anything: no request to a Moodle, no question to the user. Who needs this lock can already hold the lock of the run, but never
+- The block must not wait for anything: no request to a Moodle, no question to the user, no look into the database, which a run can keep busy for seconds. Who needs this lock can already hold the lock of the run, but never
   takes the lock of the run while holding this one.
 - A page has old values in its fields. It notes what it showed (`ShownSettings`). A field that the user left alone replaces no value that
   another program has changed. If both changed it, the user who saves now wins. Two things are finer: ticks of courses and sections count one by one, and
-  a server without encryption that somebody took out stays out.
-- If the file was readable and is not any more, nothing is written, and the page shows the reason. If a scan or the start has reported that already, a save
-  keeps a copy (`config.json.broken`) and writes the known settings, because the window then advises to log in again. A missing file is written again.
+  a server without encryption that somebody took out stays out. One thing is coarser: the fields of a channel that form its login count as one value,
+  so that a new password never gets to the server of somebody else. The questions of the wizard (`--config`) work like the fields of a page.
+- If the file is damaged, nothing is written, and the page shows the reason. Only a program that could never read the file, a log out and a login replace it
+  (`may_replace_damaged_file`), because the window advises to log in again. They keep a copy (`config.json.broken`) and write the known settings without
+  the permissions that somebody may have withdrawn in the damaged file (`_PERMISSIONS`): servers without encryption, weaker checks of the connection,
+  downloads that log a view, and open quiz attempts.
+- A file that is missing is read again for a moment, because many editors take the old one away first. After that it is written again with all known settings.
 - If no lock is possible (a folder that is write protected, a drive without locks), the save runs without one. Then two saves in the same few milliseconds can still lose one.
-  A lock file that a killed program left on a drive without locks is removed after 5 seconds. If another program holds the lock for so long, the save fails.
+  A lock file that a killed program left on a drive without locks is removed after 2 seconds. If another program holds the lock for so long, the save fails.
+  If the lock file can not be removed or belongs to another user, only the first save of a program waits for it.
 - What a save took over from others still counts as a change for the next `load()`, so the page Download notices that its scan is outdated.
 
 **Start with a double click.** The program of a package for the double click calls `start_window_program()` in `main.py`. Without `--path` its options

@@ -421,7 +421,7 @@ def fill_the_disk(_site, monkeypatch) -> None:
     def fail(*_):
         raise PermissionError(13, 'Permission denied', 'config.json')
 
-    monkeypatch.setattr('moodle_dl.config.ConfigHelper._write', fail)
+    monkeypatch.setattr('moodle_dl.config_file.ConfigFile.replace', fail)
 
 
 FAILED_LOGINS = {

@@ -8,8 +8,10 @@ import readchar
 from moodle_dl import cli
 from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.cli.prompts import Cutie
-from moodle_dl.config import ConfigHelper, default_options_of_course, own_name_from
-from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_WARNING
+from moodle_dl.config import ConfigHelper, default_options_of_course, own_name_from, view_logging_option
+from moodle_dl.file_naming import NAMING_IN_LISTS
+from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course
+from tests.config_on_disk import saved_in
 from tests.conftest import make_opts
 from tests.fake_moodle import section
 
@@ -459,3 +461,108 @@ def test_the_choice_for_one_course_says_that_it_needs_quizzes(configured, capsys
     ConfigWizard(config, opts)._ask_for_open_attempts_of(None)
 
     assert ('downloads no quizzes at the moment' in capsys.readouterr().out) is not has_quizzes
+
+
+# Another program saves while a question waits for its answer
+
+
+def make_course(course_id: int, fullname: str) -> Course:
+    return Course(course_id, fullname, naming=NAMING_IN_LISTS)
+
+
+@pytest.fixture
+def window(configured):
+    window = ConfigHelper(configured[1])
+    window.load()
+    return window
+
+
+@pytest.fixture
+def answer_with(monkeypatch):
+    "Enter keeps the default. The actions run during the question that has this text."
+
+    def prepare(actions: dict, other_answers: tuple[str, ...] = ()) -> None:
+        def answer(question, default_is_yes, **_names_of_the_answers):
+            for text, action in actions.items():
+                if text in question:
+                    action()
+            return default_is_yes is not any(text in question for text in other_answers)
+
+        monkeypatch.setattr(Cutie, 'prompt_yes_or_no', answer)
+        monkeypatch.setattr(Cutie, 'select', lambda options, selected_index=0: selected_index)
+
+    return prepare
+
+
+def test_options_of_a_course_that_the_window_saves_during_the_questions_stay(configured, window, workdir, answer_with):
+    of_the_window = {'overwrite_name_with': 'Mine', 'excluded_sections': [5]}
+    change = {'directory structure': lambda: window.update_options_of_course(101, of_the_window)}
+    answer_with(change, other_answers=('directory structure',))
+
+    ConfigWizard(*configured)._change_settings_of(make_course(101, 'Linear Algebra'))
+
+    options = saved_in(workdir / 'config.json')['options_of_courses']['101']
+    assert options == {**of_the_window, 'create_directory_structure': False}
+
+
+def test_ticks_of_sections_join_those_of_the_window(configured, window, workdir, fake_moodle, answer_with, monkeypatch):
+    fake_moodle.add_course(101, 'Linear Algebra', [section(21, 'Week 1', []), section(22, 'Week 2', [])])
+    answer_with({}, other_answers=('exclude individual sections',))
+
+    def untick_the_first(options, ticked_indices):
+        window.update_options_of_course(101, {'excluded_sections': [22, 99]})
+        return [index for index in ticked_indices if index != 0]
+
+    monkeypatch.setattr(Cutie, 'select_multiple', untick_the_first)
+
+    ConfigWizard(*configured)._change_settings_of(make_course(101, 'Linear Algebra'))
+
+    assert saved_in(workdir / 'config.json')['options_of_courses']['101']['excluded_sections'] == [22, 99, 21]
+
+
+def test_views_that_were_withdrawn_during_the_questions_stay_withdrawn(configured, window, workdir, answer_with):
+    config, _ = configured
+    keys = [view_logging_option(mod) for mod in VIEW_LOGGING_MODS]
+    for key in keys:
+        config.set_property(key, True)
+
+    def withdraw():
+        for key in keys:
+            window.set_property(key, False)
+
+    first_question = next(iter(VIEW_LOGGING_MODS.values()))
+    answer_with({first_question: withdraw})
+
+    ConfigWizard(*configured)._select_mods_that_log_a_view()
+
+    saved = saved_in(workdir / 'config.json')
+    assert [saved[key] for key in keys] == [False] * len(keys)
+
+
+def test_the_choice_of_courses_keeps_what_the_window_changed(
+    configured, two_courses, window, workdir, answer_with, monkeypatch
+):
+    answer_with({})
+
+    def leave_out_the_second(options, ticked_indices):
+        window.save_chosen_courses([101, 102], [102], 'blacklist')
+        return [*ticked_indices, 1]
+
+    monkeypatch.setattr(Cutie, 'select_multiple', leave_out_the_second)
+    courses = [make_course(101, 'Linear Algebra'), make_course(102, 'Analysis')]
+
+    ConfigWizard(*configured)._select_courses_to_download(courses)
+
+    assert saved_in(workdir / 'config.json')['dont_download_course_ids'] == [101, 102]
+
+
+def test_enter_replaces_a_choice_of_courses_that_nobody_can_read(configured, workdir, answer_with, monkeypatch):
+    config, _ = configured
+    config.set_property('course_filter_mode', 'Whitelist')
+    answer_with({})
+    monkeypatch.setattr(Cutie, 'select_multiple', lambda options, ticked_indices: ticked_indices)
+
+    ConfigWizard(*configured)._select_courses_to_download([make_course(101, 'Linear Algebra')])
+
+    assert config.is_choice_of_courses_readable()
+    assert saved_in(workdir / 'config.json')['course_filter_mode'] == 'blacklist'

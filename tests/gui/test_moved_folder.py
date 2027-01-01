@@ -15,7 +15,7 @@ from moodle_dl.core.login import check_password, save_checked_login  # noqa: E40
 from moodle_dl.core.moved_folder import MoveKind, find_move  # noqa: E402
 from moodle_dl.core.run_lock import run_lock  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
-from moodle_dl.gui import main_window  # noqa: E402
+from moodle_dl.gui import main_window, workers  # noqa: E402
 from moodle_dl.gui.dialogs import confirm  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
@@ -416,3 +416,17 @@ def test_card_of_a_moved_folder_names_the_old_place(archive, tmp_path, qtbot):
 
     assert f'Files of Moodle-DL from {archive} are here. It goes on with them.' in page.card.text()
     assert page.continue_btn.text() == 'Continue'
+
+
+def test_an_answer_does_not_count_for_folders_that_were_chosen_meanwhile(archive, tmp_path, qtbot, monkeypatch):
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    paths_before = saved_paths(copy)
+    session = open_session(copy)
+    # As if the settings had changed since the question. The window asks again about what is true now.
+    monkeypatch.setattr(workers, 'follow', lambda _session, _move: False)
+    worker = workers.FetchWorker(session.config, session.opts, uses_files_here=True)
+
+    with qtbot.waitSignal(worker.move_is_unclear, timeout=WAIT_MS):
+        assert not worker._is_folder_settled(session)
+
+    assert saved_paths(copy) == paths_before
