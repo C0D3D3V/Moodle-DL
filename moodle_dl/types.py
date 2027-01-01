@@ -151,6 +151,14 @@ class File:
         # The row of a file that Moodle lists only once and that did not arrive yet
         self.pending_id = None
 
+        # The path of old_file contains a former name of the activity. That alone is no reason for a download, also if
+        # the file is gone.
+        self.has_renamed_activity = False
+        # For a deleted intro: Moodle lists it at another place.
+        self.is_saved_again = False
+        # A copy of an entry, because Moodle did not list the file
+        self.is_only_in_archive = False
+
         # To manage the corresponding moved or changed files
         self.old_file = None
         self.new_file = None
@@ -353,6 +361,8 @@ class Course:
         else:
             self.files = []
         self.unread_parts: list[UnreadPart] = []
+        # By course module id, what Moodle lists now, also activities without a file
+        self.names_of_activities: dict[int, str] = {}
 
         self.overwrite_name_with = None
         self.create_directory_structure = True

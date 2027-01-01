@@ -17,10 +17,18 @@ from moodle_dl.file_comparison import (
     take_over_stored_versions,
 )
 from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
+from moodle_dl.names_of_activities import follow_new_name, has_other_name, is_path_outdated
 from moodle_dl.path_identity import PathsInUse
 from moodle_dl.sqlite_transaction import fits_into_database, transaction
 from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
 from moodle_dl.utils import PathTools as PT
+
+
+def _move_to_new_name(file: File, entry: File) -> File:
+    file.moved = True
+    file.old_file = entry
+    file.has_renamed_activity = True
+    return file
 
 
 class SavedFile(NamedTuple):
@@ -410,11 +418,11 @@ class StateRecorder:
         file.text_content = content['text_content']
         file.html_content = content['html_content']
         file.has_optional_text = content['has_optional_text']
-        cursor.execute(
-            'SELECT * FROM files WHERE file_id = ? AND modified = 0 AND moved = 0 AND deleted = 0;',
-            (content['old_file_id'],),
-        )
-        old_row = cursor.fetchone()
+        old_row = cursor.execute('SELECT * FROM files WHERE file_id = ?;', (content['old_file_id'],)).fetchone()
+        while old_row is not None and old_row['moved']:
+            old_row = cursor.execute('SELECT * FROM files WHERE old_file_id = ?;', (old_row['file_id'],)).fetchone()
+        if old_row is not None and (old_row['modified'] or old_row['deleted']):
+            old_row = None
         if old_row is None:
             file.modified = file.moved = False
         else:
@@ -666,25 +674,41 @@ class StateRecorder:
                         # file is modified
                         matching_file.modified = True
                         matching_file.old_file = stored_file
+                        matching_file.has_renamed_activity = is_path_outdated(
+                            same_course_in_current, matching_file, stored_file
+                        )
                         changed_course.files.append(matching_file)
+                    elif is_path_outdated(same_course_in_current, matching_file, stored_file):
+                        changed_course.files.append(_move_to_new_name(matching_file, stored_file))
 
                     continue
 
                 # No matching file was found --> file was deleted or moved
                 matching_file = comparison.new_place_of(stored_file)
 
-                if matching_file is None and same_course_in_current.is_unread(stored_file):
-                    names_of_kept_activities.add(stored_file.module_name)
+                if matching_file is None:
+                    is_unread = same_course_in_current.is_unread(stored_file)
+                    if is_unread:
+                        names_of_kept_activities.add(stored_file.module_name)
 
-                elif matching_file is None and not ignore_deleted(stored_file):
+                    if is_unread or (ignore_deleted(stored_file) and not comparison.is_saved_again(stored_file)):
+                        renamed_file = follow_new_name(same_course_in_current, stored_file)
+                        if renamed_file is not None and not comparison.stays_behind(stored_file):
+                            changed_course.files.append(_move_to_new_name(renamed_file, stored_file))
+                        continue
+
                     # No matching file was found --> file was deleted
                     stored_file.deleted = True
                     stored_file.notified = False
+                    stored_file.is_saved_again = comparison.is_saved_again(stored_file)
                     changed_course.files.append(stored_file)
 
-                elif matching_file is not None:
+                else:
                     matching_file.moved = True
                     matching_file.old_file = stored_file
+                    matching_file.has_renamed_activity = has_other_name(
+                        same_course_in_current, matching_file, stored_file
+                    )
                     changed_course.files.append(matching_file)
 
             if len(changed_course.files) > 0:
@@ -1108,7 +1132,7 @@ class StateRecorder:
                 data_old = {'course_id': course_id, 'course_fullname': course_fullname}
                 data_old.update(file.old_file.getMap())
                 # Without a new path, nothing changed for the user.
-                data_old['notified'] = 1 if file.saved_to == file.old_file.saved_to else 0
+                data_old['notified'] = 1 if file.saved_to in ('', file.old_file.saved_to) else 0
 
                 cursor.execute(
                     """UPDATE files

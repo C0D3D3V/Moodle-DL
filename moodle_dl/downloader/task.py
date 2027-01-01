@@ -55,6 +55,7 @@ from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError,
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
+from moodle_dl.names_of_activities import has_own_folder
 from moodle_dl.types import (
     Course,
     DlEvent,
@@ -147,12 +148,7 @@ class Task:
 
         self._stored_paths = stored_paths
         # Asked before any task runs, because later another file can be at the old path.
-        self._previous = stored_paths.claim_previous_place(
-            file,
-            PT.get_path_as_saved(str(Path(self.destination) / self._name_from_moodle()))
-            if self._has_name_from_moodle()
-            else None,
-        )
+        self._previous = stored_paths.claim_previous_place(file, self._find_path_without_download())
 
     def request_skip(self) -> None:
         "From any thread. A download that waits for a server ends at once, yt-dlp with its next request or data."
@@ -180,6 +176,16 @@ class Task:
             return None
         return MovedFile(self._previous.path_in_links, self.file.saved_to)
 
+    def _find_path_without_download(self) -> str | None:
+        "@return: None if the name is not known before the download"
+        if self._has_name_from_moodle():
+            name = self._name_from_moodle()
+        elif self.file.has_renamed_activity:
+            name = self._name_after_move(self.file.old_file.saved_to)
+        else:
+            return None
+        return PT.get_path_as_saved(str(Path(self.destination) / name))
+
     def _has_name_from_moodle(self) -> bool:
         "All other files get their name or extension during the download."
         return not self.file.module_modname.startswith(('url', 'index_mod', 'cookie_mod')) and not str(
@@ -187,12 +193,14 @@ class Task:
         ).startswith('data:')
 
     def _name_from_moodle(self) -> str:
+        if self.file.content_type == 'description':
+            return self.filename + '.md'
         return self.filename + ('.html' if self.file.content_type == 'html' else '')
 
     @property
     def is_local_move(self) -> bool:
         "The file only changes its place on disk, nothing is downloaded."
-        return bool(self.file.moved and self._previous.current_path)
+        return bool(self.file.moved and (self._previous.current_path or self.file.has_renamed_activity))
 
     @classmethod
     def gen_path(cls, storage_path: str, course: Course, file: File) -> str:
@@ -218,12 +226,7 @@ class Task:
         if not course.create_directory_structure:
             return course.naming.flat_path_of_file(storage_path, course_name, file.content_filepath)
 
-        # TODO: Get mod names automated; all mods should be in a sub-folder
-        # If the file is located in a folder or in an assignment,
-        # it should be saved in a sub-folder (with the name of the module).
-        if file.module_modname.endswith(
-            ('assign', 'book', 'data', 'folder', 'forum', 'lesson', 'page', 'quiz', 'workshop')
-        ):
+        if has_own_folder(file):
             return course.naming.path_of_file_in_module(
                 storage_path, course_name, file.section_path, file.module_name, file.content_filepath
             )
@@ -318,7 +321,11 @@ class Task:
 
         logging.debug('[%d] Renaming old file', self.task_id)
 
-        new_path = PT.get_unused_path_of_old_version(old_path)
+        new_path = PT.get_unused_path_of_old_version(
+            str(Path(self.destination) / self._name_after_move(old_path))
+            if self.file.has_renamed_activity
+            else old_path
+        )
 
         try:
             shutil.move(old_path, new_path)
@@ -740,6 +747,11 @@ class Task:
             )
         self.report_success()
 
+    def _keep_entry_without_file(self) -> None:
+        "The student has removed the file, or nothing tells whose file is at its path. So only the name changes."
+        self.file.saved_to = self.file.old_file.saved_to if self._previous.is_shared else ''
+        self.report_success()
+
     async def _move_old_file(self):
         "Move the file on disk and store its new path. After an error, the file is still at its old path."
         old_path = self._previous.current_path
@@ -1110,6 +1122,10 @@ class Task:
     async def real_run(self) -> None:
         try:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
+            if self.is_local_move and not self._previous.current_path:
+                self._keep_entry_without_file()
+                return
+
             PT.make_dirs(self.destination)
 
             if self.is_local_move:

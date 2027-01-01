@@ -25,7 +25,7 @@ def settle_embedded_files(
     @return: The changes without files that the archive has or that arrive at another place. The files the user always
              skips stay, so that a preview can show them.
     """
-    if not any(_is_new_embedded_file(file) or _is_move_between_posts(file) for c in changes for file in c.files):
+    if not any(_is_new_embedded_file(file) for course in changes for file in course.files):
         return changes
 
     archived_files: dict[int, list[File]] = {}
@@ -33,7 +33,6 @@ def settle_embedded_files(
         archived_files.setdefault(stored_course.id, []).extend(stored_course.files)
 
     for course in changes:
-        course.files = [file for file in course.files if not _is_move_between_posts(file)]
         archive = archived_files.get(course.id, [])
         skipped_ids = {id(file) for file in find_always_skipped_files(course, always_skip_files)}
         _remove_known_files(course, archive, skipped_ids)
@@ -115,17 +114,6 @@ def _find_links_to_files(
 
 def _is_new_embedded_file(file: File) -> bool:
     return file.content_type == EMBEDDED_FILE_TYPE and not (file.deleted or file.modified or file.moved)
-
-
-def _is_move_between_posts(file: File) -> bool:
-    # Moodle lists only new posts, so the picture of an old post that a new one shows again has not moved. The intro
-    # of a forum is always listed. It is the text that is optional.
-    return (
-        file.content_type == EMBEDDED_FILE_TYPE
-        and file.moved
-        and file.module_modname.endswith('forum')
-        and not file.has_optional_text
-    )
 
 
 def _path_on_moodle(file: File) -> str | None:

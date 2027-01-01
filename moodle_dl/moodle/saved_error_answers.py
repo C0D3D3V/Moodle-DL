@@ -121,15 +121,16 @@ def _add_files(change: Course, course: Course, entries: list[File], moodle_url: 
         if entry.file_id in deleted_ids:
             continue
         file = known_changes.get(entry.file_id) or _find_listed_file(course, entry)
-        if file is None and entry.waits_for_moodle:
+        is_listed = file is not None and not file.is_only_in_archive
+        if not is_listed and entry.waits_for_moodle:
             continue
-        if file is None:
+        if not is_listed:
             # The token must not reach the site that was configured when the file was saved.
             download_url = build_download_url(moodle_url, entry.content_fileurl)
             if download_url is None:
                 continue
             # For example the attachment of an old forum post, because Moodle lists only new posts
-            file = copy.copy(entry)
+            file = file or copy.copy(entry)
             file.content_fileurl = download_url
             file.may_be_gone = True
         count += 1

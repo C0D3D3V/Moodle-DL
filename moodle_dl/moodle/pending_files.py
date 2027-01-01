@@ -12,6 +12,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.file_comparison import can_be_listed_only_once
 from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file, parse_pluginfile_url
 from moodle_dl.moodle.saved_posts import parse_post_id
+from moodle_dl.names_of_activities import is_path_outdated
 from moodle_dl.types import Course, File, MoodleURL
 
 
@@ -27,6 +28,8 @@ def note_files_listed_only_once(files: Iterable[tuple[int, File]], database: Sta
         if can_be_listed_only_once(file)
         # Moodle lists the intro of a forum in each run.
         and not (file.is_optional_description or file.replaces_error_answer)
+        # Its entry stays as it is until the file has moved.
+        and not (file.moved and file.has_renamed_activity)
     ]
     if noted_files:
         database.store_pending_files(noted_files)
@@ -74,11 +77,22 @@ def add_pending_files(
             file.content_fileurl = download_url
 
         file.may_be_gone = True
+        course = course_of[pending.course_id]
+        if not file.has_instance_id:
+            file.module_name = course.names_of_activities.get(file.module_id, file.module_name)
+        if file.old_file is not None:
+            file.has_renamed_activity = is_path_outdated(course, file, file.old_file)
         if pending.course_id not in change_of:
-            course = course_of[pending.course_id]
             change_of[course.id] = Course(course.id, course.fullname, naming=course.naming)
             changes.append(change_of[course.id])
-        change_of[pending.course_id].files.append(file)
+        change = change_of[pending.course_id]
+        # The new version takes the old one along.
+        change.files = [
+            other
+            for other in change.files
+            if not (other.is_only_in_archive and file.old_file and other.old_file.file_id == file.old_file.file_id)
+        ]
+        change.files.append(file)
 
     if skipped_files > 0:
         logging.warning('%d files of earlier runs are skipped, because they are on another site', skipped_files)

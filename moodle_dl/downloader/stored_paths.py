@@ -1,6 +1,8 @@
 """Finds the file that an earlier sync saved, before it is moved or renamed."""
 
+import itertools
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from moodle_dl.database import StateRecorder
@@ -54,18 +56,29 @@ class StoredPaths:
         if file.replaces_error_answer:
             return self._claim_place_of_error_answer(old_file)
         others = self._other_entries_at(path, old_file)
+        owner = self._find_last_to_take(path) if others and file.has_renamed_activity else None
+        if owner is not None and owner.file_id == old_file.file_id:
+            others = []
         is_at_old_path = os.path.isfile(path)
 
         if file.moved and new_path is not None:
             is_unchanged_at_old_path = not others and self._is_as_downloaded(path, old_file)
             # Older versions moved a file without storing it, and a run can be interrupted between the two steps. What
             # is at the old path then can be a part of another file.
-            if not is_unchanged_at_old_path and self._claim_moved_file(file, new_path):
-                return PreviousPlace('' if others else path, new_path)
+            if not is_unchanged_at_old_path and (moved_path := self._claim_moved_file(file, new_path)):
+                return PreviousPlace('' if others else path, moved_path)
             is_other_file_at_new_path = os.path.isfile(new_path) and not self.is_stored(new_path)
-            if not is_unchanged_at_old_path and is_other_file_at_new_path and self._can_be_incomplete(path, file):
+            if (
+                not is_unchanged_at_old_path
+                and is_other_file_at_new_path
+                and not file.has_renamed_activity
+                and self._can_be_incomplete(path, file)
+            ):
                 # The file at the new path can be the moved one with changes of the student.
                 return PreviousPlace('' if others else path)
+
+        if owner is not None and others:
+            return PreviousPlace()
 
         if others:
             # yt-dlp saves the same video only once.
@@ -87,6 +100,23 @@ class StoredPaths:
     def is_stored(self, path: str) -> bool:
         return bool(self._get_entries_at(path))
 
+    def _find_last_to_take(self, path: str) -> File | None:
+        """
+        A download and a move only take a free path. So the file of every other entry was gone before.
+        @return: The entry whose file is at the path, None if the entries can share one file
+        """
+        entries = [entry for entry in self._get_entries_at(path) if not entry.deleted]
+        if not entries:
+            return None
+        last_entry = max(entries, key=lambda entry: entry.file_id)
+        addresses = {entry.content_fileurl for entry in entries if entry.content_fileurl}
+        has_shared_file = len(addresses) < sum(bool(entry.content_fileurl) for entry in entries)
+        # Without a time, the entry was stored without a download. And yt-dlp saves the same video only once.
+        is_unsure = last_entry.time_stamp == 0 or any(
+            entry.module_modname.startswith(('url', 'index_mod', 'cookie_mod')) for entry in entries
+        )
+        return None if has_shared_file or is_unsure else last_entry
+
     def _other_entries_at(self, path: str, old_file: File) -> list[File]:
         was_downloaded = old_file.time_stamp > 0 or self._is_as_downloaded(path, old_file)
         return [
@@ -97,19 +127,32 @@ class StoredPaths:
             and not (was_downloaded and entry.deleted and entry.file_id < old_file.file_id)
         ]
 
-    def _claim_moved_file(self, file: File, new_path: str) -> bool:
-        place = self._place_of(new_path)
-        # With a numbered file next to it, two files of the same name can have moved here, and nothing tells which one
-        # kept the name.
-        if (
-            not self._is_as_downloaded(new_path, file)
-            or self.is_stored(new_path)
-            or place in self._claimed_places
-            or os.path.exists(PT.get_numbered_path(new_path, 1))
-        ):
-            return False
+    def _claim_moved_file(self, file: File, new_path: str) -> str | None:
+        "@return: Where an earlier run has moved the file, None if nothing tells it"
+        # Without a time, nothing shows that it is the file. But if it is gone from its old path, and an interrupted run
+        # can have moved it, a file of the same name in the folder of the same activity is most likely the one.
+        is_probably_moved = (
+            file.has_renamed_activity and file.content_timemodified == 0 and not os.path.exists(file.old_file.saved_to)
+        )
+        candidates = [path for path in self._find_files_named_like(new_path) if not self.is_stored(path)]
+        # Two files of the same name can have moved here, and nothing tells which one kept the name.
+        if len(candidates) != 1 or not (is_probably_moved or self._is_as_downloaded(candidates[0], file)):
+            return None
+        place = self._place_of(candidates[0])
+        if place in self._claimed_places:
+            return None
         self._claimed_places.add(place)
-        return True
+        return candidates[0]
+
+    @staticmethod
+    def _find_files_named_like(path: str) -> Iterator[str]:
+        "The path, and those with a number that a file gets if its name is taken"
+        numbered_path = path
+        for number in itertools.count(1):
+            if not os.path.isfile(numbered_path):
+                return
+            yield numbered_path
+            numbered_path = PT.get_numbered_path(path, number)
 
     @classmethod
     def _is_as_downloaded(cls, path: str, file: File) -> bool:
@@ -122,7 +165,7 @@ class StoredPaths:
             os.path.isfile(path)
             and file.content_timemodified > 0
             and abs(found.st_mtime - file.content_timemodified) < cls.MAX_TIME_DIFFERENCE_SECONDS
-            and (file.content_type == 'html' or file.content_filesize == found.st_size > 0)
+            and (file.content_type in ('html', 'description') or file.content_filesize == found.st_size > 0)
         )
 
     @staticmethod

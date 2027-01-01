@@ -464,6 +464,15 @@ class ResultBuilder:
         return files
 
     @staticmethod
+    def _get_names_of_activities(course_sections: list[dict], fetched_mods: dict[str, dict]) -> dict[int, str]:
+        "The course page comes last, because its files have the names from there."
+        names = {}
+        for modules in fetched_mods.values():
+            names.update({module_id: module.get('name', '') for module_id, module in modules.items()})
+        names.update({module['id']: module['name'] for section in course_sections for module in section['modules']})
+        return names
+
+    @staticmethod
     def _get_unread_parts_of_page(course_sections: list[dict]) -> list[UnreadPart]:
         "An odd text can show any file, and the archive can have it at another text."
         if any(section.get('is_damaged') for section in course_sections):
@@ -497,6 +506,7 @@ class ResultBuilder:
                 fetched_mods[mod_name] = mod_courses.get(course.id, {})
 
             course.files = self.get_files_in_sections(course_sections, fetched_mods)
+            course.names_of_activities = self._get_names_of_activities(course_sections, fetched_mods)
             course.unread_parts = [
                 *self._get_unread_parts(fetched_mods),
                 *self._get_unread_parts_of_page(course_sections),
