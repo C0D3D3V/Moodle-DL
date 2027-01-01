@@ -73,6 +73,8 @@ class History:
             else:
                 pages.append({**common, 'coursemodule': number, 'intro': '', 'content': text, 'contentfiles': [file]})
         self.site.ws['mod_assign_get_assignments'] = {'courses': [{'id': 101, 'assignments': assignments}]}
+        self.site.ws['mod_assign_get_submissions'] = {'assignments': []}
+        self.site.ws['mod_assign_get_submission_status'] = {'lastattempt': {}}
         self.site.ws['mod_page_get_pages_by_courses'] = {'pages': pages}
         self.site.ws['core_enrol_get_users_courses'] = []
         self.site.add_course(
@@ -178,6 +180,6 @@ def play_history(seed, site, workdir, configured, monkeypatch):
 
 @pytest.mark.parametrize('seed', range(8))
 def test_history_loses_and_repeats_nothing(workdir, fake_moodle, monkeypatch, seed):
-    configured = load_configured(workdir, fake_moodle, download_descriptions=True)
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_submissions=True)
 
     play_history(seed, fake_moodle, workdir, configured, monkeypatch)

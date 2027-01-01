@@ -26,6 +26,7 @@ moodle_dl/
   blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
   database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 6)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
+  names_of_activities.py  L1  which activities have a folder, and which paths contain a former name of an activity
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
   left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them. The table public_courses
@@ -363,6 +364,14 @@ goes on in the normal browser.
   then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one. In doubt it is
   downloaded again: a second copy costs little, but a wrong match hides a new file for good, and files that arrive together often have the same
   time. If several entries name one path, nothing tells whose file is there, so it is neither moved nor renamed.
+- **A new name of an activity** (`names_of_activities.py`) is no new path: the comparison finds the entry without the name. Then `is_path_outdated()` asks whether the path
+  contains it, as the folder of the activity or as the name of its text or page. If so, the file moves or its new version arrives in the new folder, together with the `_old` copy.
+  Names are compared after `FileNaming`, so a space more moves nothing.
+  - For the name alone nothing is downloaded (`File.has_renamed_activity`). A file that the student removed stays away, without a message, and its entry has no path any more.
+  - What Moodle does not list, like old posts or the content of a switched off option, moves as a copy of its entry (`follow_new_name()`, `File.is_only_in_archive`).
+  - Older versions saved a text once for each name of its activity. One entry goes to the present name, if possible the one that has it. The others are reported as deleted,
+    and their files stay.
+  - If two entries name the path of a file that moves with its activity, the file belongs to the one that took the path last, because a download and a move only take a free path.
 - **Names** (`file_naming.py`): `FileNaming` makes the names of files and folders. It carries the option `restricted_filenames` and has no default. The
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
   brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such

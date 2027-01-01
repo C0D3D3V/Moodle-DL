@@ -124,7 +124,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 | Id | Property | Status | Ticket |
 |---|---|---|---|
 | COV-90 | Second run downloads nothing | done (verified for files) | T-011 for labels |
-| COV-91 | Moved and renamed items are detected | partial: moved files (T-064); renames and texts are open | T-011, #186 |
+| COV-91 | Moved and renamed items are detected | partial: moved files (T-064) and renamed activities with their texts; texts after a move to another section are open | T-011, #186 |
 | COV-92 | Size known before download | partial (Moodle files only) | T-013, #209 |
 | COV-93 | Incremental check instead of full rescan | missing | T-034 |
 | COV-94 | No request logs a view or completes an activity | partial: no page request logs a view (verified: every request of a sync against the fake site, and the event log and completion table of a real Moodle 4.5 and 5.3; exceptions: the opt in of COV-32, and submissions and lessons, off by default, which log one again only after a change; Moodle 5.1 and later also log the download of a feedback file). Missing: a check of all web service functions | T-004 |
@@ -133,6 +133,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 
 | Date | Change |
 |---|---|
+| 2027-01-01 | COV-91: a renamed activity takes its files along, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-31 | COV-23: files of the student's answers and given up attempts arrive, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-10: an error that Moodle sends instead of a file is a failure and no longer saved, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-04, COV-13, COV-15, COV-22, COV-58: files embedded in texts are downloaded once, on every site; the breadth numbers do not change |

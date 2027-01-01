@@ -434,6 +434,15 @@ def files_are_different(file1: File, file2: File) -> bool:
     return file1.content_type == file2.content_type == EMBEDDED_FILE_TYPE and _moodle_path(file1) != _moodle_path(file2)
 
 
+def has_same_text(file1: File, file2: File) -> bool:
+    "False for a page, because its hash does not tell its content."
+    return (
+        file1.content_type == file2.content_type == 'description'
+        and file1.hash is not None
+        and (file1.hash, file1.content_filesize) == (file2.hash, file2.content_filesize)
+    )
+
+
 def files_are_moveable(file1: File, file2: File) -> bool:
     # Descriptions are not not movable at all
     if file1.content_type == 'description' or file2.content_type == 'description':

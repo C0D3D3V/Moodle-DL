@@ -13,6 +13,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.file_comparison import (
     CourseComparison,
     files_are_different,
+    has_same_text,
     ignore_deleted,
     take_over_stored_versions,
 )
@@ -670,15 +671,16 @@ class StateRecorder:
                 if matching_file is not None:
                     # An matching file was found
                     # Test for modification
-                    if files_are_different(matching_file, stored_file):
+                    has_other_path = is_path_outdated(same_course_in_current, matching_file, stored_file)
+                    # Moodle counts a new name of the activity as a change of its texts.
+                    is_same_text = has_other_path and has_same_text(matching_file, stored_file)
+                    if files_are_different(matching_file, stored_file) and not is_same_text:
                         # file is modified
                         matching_file.modified = True
                         matching_file.old_file = stored_file
-                        matching_file.has_renamed_activity = is_path_outdated(
-                            same_course_in_current, matching_file, stored_file
-                        )
+                        matching_file.has_renamed_activity = has_other_path
                         changed_course.files.append(matching_file)
-                    elif is_path_outdated(same_course_in_current, matching_file, stored_file):
+                    elif has_other_path:
                         changed_course.files.append(_move_to_new_name(matching_file, stored_file))
 
                     continue

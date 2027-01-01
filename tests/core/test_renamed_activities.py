@@ -129,7 +129,17 @@ class Course:
 
     def folder(self, module_id, name):
         self.site.ws['mod_folder_get_folders_by_courses'] = {
-            'folders': [{'id': 1, 'coursemodule': module_id, 'course': 101, 'name': name, 'intro': '<p>Read it</p>'}]
+            'folders': [
+                {
+                    'id': 1,
+                    'coursemodule': module_id,
+                    'course': 101,
+                    'name': name,
+                    'intro': '<p>Read it</p>',
+                    # Moodle sets the time of the folder when its name changes.
+                    'timemodified': MODIFIED + len(name),
+                }
+            ]
         }
         contents = [
             {'type': 'file', **moodle_file(self.site, f'{module_id}/mod_folder/content/1/{path}', filepath=filepath)}
