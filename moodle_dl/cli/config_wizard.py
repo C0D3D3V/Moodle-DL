@@ -60,6 +60,7 @@ class ConfigWizard:
         self._select_should_download_lessons()
         self._select_should_download_workshops()
         self._select_should_download_books()
+        self._select_should_download_ims_packages()
         self._select_should_download_calendars()
         self._select_should_download_linked_files()
         self._select_should_download_also_with_cookie()
@@ -558,6 +559,23 @@ class ConfigWizard:
 
         self._ask_and_save(
             'download_books', 'Do you want to download books of your courses?', self.config.get_download_books()
+        )
+
+    def _select_should_download_ims_packages(self):
+        """
+        Asks the user if IMS content packages should be downloaded
+        """
+        self.section_seperator()
+        Log.info(
+            'Website packages (IMS content packages) are learning material that a teacher uploads as a small website.'
+            + ' A table of contents is created for each package.'
+        )
+        print('')
+
+        self._ask_and_save(
+            'download_ims_packages',
+            'Do you want to download website packages of your courses?',
+            self.config.get_download_ims_packages(),
         )
 
     def _select_should_download_calendars(self):

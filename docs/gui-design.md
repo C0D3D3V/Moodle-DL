@@ -189,6 +189,7 @@ The token is "the key to your account", "der Schlüssel zu deinem Konto", except
 | Cancel / Close | Abbrechen / Schließen | leaves a window without the change / leaves a window with a list. A question can also say what stays: "Keep", "Not now" |
 | Log in again | Neu anmelden | |
 | Options | Optionen | the window of a course and its button |
+| Website packages | Website-Pakete | the activity "IMS content package" (in German Moodle "IMS-Content"). "IMS" stands only in the help, teachers use the word |
 | Download / Courses / Settings / Notifications | Download / Kurse / Einstellungen / Benachrichtigungen | the pages |
 | Stay here / Do not save / Save | Hier bleiben / Nicht speichern / Speichern | unsaved changes |
 | New update / Look for updates now / Remind me in 4 weeks / Restart Moodle-DL | Neues Update / Jetzt nach Updates suchen / In 4 Wochen erinnern / Moodle-DL neu starten | |

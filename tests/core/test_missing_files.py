@@ -21,6 +21,7 @@ OPTIONS = (
     'download_databases',
     'download_descriptions',
     'download_forums',
+    'download_ims_packages',
     'download_lessons',
     'download_links_in_descriptions',
     'download_quizzes',
@@ -85,9 +86,27 @@ def add_every_activity(fake_moodle):
     }
 
 
+def add_package(fake_moodle):
+    toc = json.dumps([{'title': 'Page', 'href': 'a.html', 'level': 0, 'subitems': []}])
+    page = fake_moodle.add_file('705/mod_imscp/content/1/a.html', b'a', 'text/html')
+    picture = {'filename': 'a.png', 'fileurl': fake_moodle.add_file('705/mod_imscp/intro/a.png', b'png')}
+    contents = [
+        {'type': 'content', 'filename': 'structure', 'filepath': '/', 'filesize': 0, 'content': toc},
+        {'type': 'file', 'filename': 'a.html', 'filepath': '/', 'filesize': 1, 'fileurl': page},
+    ]
+    fake_moodle.course_contents[101][0]['modules'].append(
+        {'id': 705, 'name': 'Package', 'modname': 'imscp', 'contents': contents}
+    )
+    entry = {'id': 1, 'course': 101, 'coursemodule': 705, 'name': 'Package', 'intro': INTRO.format('Package')}
+    fake_moodle.ws['mod_imscp_get_imscps_by_courses'] = lambda _form: {
+        'imscps': [{**entry, 'introfiles': [dict(picture)]}]
+    }
+
+
 @pytest.fixture
 def site(fake_moodle):
     add_every_activity(fake_moodle)
+    add_package(fake_moodle)
     return fake_moodle
 
 
