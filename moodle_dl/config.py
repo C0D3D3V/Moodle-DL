@@ -4,7 +4,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterator
 from http.cookiejar import LoadError
 from pathlib import Path
 from typing import Any
@@ -44,10 +44,6 @@ def exclude_sections(excluded_ids: list[int], offered_ids: list[int], chosen_ids
 
 class UnreadableChoiceError(ValueError):
     "Nobody knows which courses the user wants, because course_filter_mode or its list is unreadable."
-
-
-# In options_of_courses, after the user has removed a public course
-_REMOVED_PUBLIC_COURSE = 'is_removed_public_course'
 
 
 def default_options_of_course(fullname: str) -> dict:
@@ -387,7 +383,7 @@ class ConfigHelper:
 
     def restore_public_course(self, course_id: int, place: int) -> None:
         """
-        Takes back remove_public_course(). Writes at once, and changes nothing that remove_public_course() left alone.
+        Takes back remove_public_course(). Writes at once.
         @param place: What remove_public_course() returned
         """
         with self.in_one_write():
@@ -398,7 +394,6 @@ class ConfigHelper:
         if course_id not in course_ids:
             course_ids.insert(len(course_ids) if place is None else place, course_id)
         self._save_public_course_ids(course_ids)
-        self.forget_removed_public_courses([course_id])
 
     def remove_public_course(self, course_id: int) -> int:
         """
@@ -408,30 +403,8 @@ class ConfigHelper:
         """
         course_ids = self.get_download_public_course_ids()
         place = course_ids.index(course_id)
-        with self.in_one_write():
-            self._save_public_course_ids([id_ for id_ in course_ids if id_ != course_id])
-            self.update_options_of_course(course_id, {_REMOVED_PUBLIC_COURSE: True})
+        self._save_public_course_ids([id_ for id_ in course_ids if id_ != course_id])
         return place
-
-    def is_removed_public_course(self, course_id: int) -> bool:
-        "Whether the user knows why the course does not arrive any more, although he has files of it"
-        return self.get_options_of_course(course_id).get(_REMOVED_PUBLIC_COURSE) is True
-
-    def forget_removed_public_courses(self, course_ids: Iterable[int]) -> None:
-        "For courses that are chosen again or own ones by now. If one of them vanishes, the user has to hear about it."
-        noted_ids = [course_id for course_id in course_ids if self.is_removed_public_course(course_id)]
-        if not noted_ids:
-            return
-        with self._lock:
-            all_options = dict(self.get_options_of_courses())
-            for course_id in noted_ids:
-                options = self.get_options_of_course(course_id)
-                del options[_REMOVED_PUBLIC_COURSE]
-                if options:
-                    all_options[str(course_id)] = options
-                else:
-                    del all_options[str(course_id)]
-            self.set_property('options_of_courses', all_options)
 
     def _save_public_course_ids(self, course_ids: list[int]) -> None:
         key = 'download_public_course_ids'

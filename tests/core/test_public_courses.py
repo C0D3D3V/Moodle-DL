@@ -1,6 +1,7 @@
 """Public courses are found by what the user typed, checked and saved, in the window and on the command line alike."""
 
 import json
+import logging
 
 import pytest
 from werkzeug import Response
@@ -76,6 +77,11 @@ def states_by_id(result):
         ('moodle.uni.examples', CourseQuestion(words='moodle.uni.examples')),
         ('Token economics', CourseQuestion(words='Token economics')),
         ('Rechtsschutzversicherungsgesellschaften', CourseQuestion(words='Rechtsschutzversicherungsgesellschaften')),
+        ('/m/course/view.php?id=103', CourseQuestion('id', '103')),
+        ('m/enrol/index.php?id=103', CourseQuestion('id', '103')),
+        ('Arbeitsunfallversicherungsrecht2026', CourseQuestion(words='Arbeitsunfallversicherungsrecht2026')),
+        ('Datenstrukturen: key=value', CourseQuestion(words='Datenstrukturen: key=value')),
+        ('Monkey=Business', CourseQuestion(words='Monkey=Business')),
         ('Summer 2024', CourseQuestion(words='Summer 2024')),
         ('9' * 30, CourseQuestion(words='9' * 30)),
     ],
@@ -120,8 +126,8 @@ def test_a_name_that_begins_like_a_short_host_is_a_name():
         'https://[broken/course/view.php?id=1',
         TOKEN_IN_ADDRESS,
         f'wstoken {TOKEN_IN_ADDRESS}',
-        'sesskey=Ab3dE6gH1j',
-        'other.example/course?key=secret',
+        f'privatetoken={"Ab3dE6gH" * 8}',
+        f'other.example/course?key={TOKEN_IN_ADDRESS}',
         'mod/quiz/view.php?id=1',
     ],
 )
@@ -315,9 +321,8 @@ def test_adding_and_removing_keep_everything_else(workdir, fake_moodle):
     config.restore_public_course(118, place)
     undone = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
 
-    assert removed['download_public_course_ids'] == [5, 9]
+    assert removed == {**before, 'download_public_course_ids': [5, 9]}
     assert undone == {**before, 'download_public_course_ids': [5, 118, 9]}
-    assert removed['unknown_key'] == {'a': 1}
 
 
 def test_undo_leaves_an_unticked_own_course_unticked(workdir, fake_moodle):
@@ -328,38 +333,6 @@ def test_undo_leaves_an_unticked_own_course_unticked(workdir, fake_moodle):
     config.restore_public_course(OWN_ID, config.remove_public_course(OWN_ID))
 
     assert json.loads((workdir / 'config.json').read_bytes()) == json.loads(before)
-
-
-def test_a_removed_course_that_was_an_own_one_later_is_missed_when_it_vanishes(workdir, site, caplog):
-    url = site.add_file('9/mod_resource/content/1/python.pdf', b'%PDF-1.4 python\n')
-    site.course_contents[103] = [section(90, 'Week 1', [resource_module(900, 'Script', url, 'python.pdf', 16, 1)])]
-    config, opts = load_configured(workdir, site)
-    own_courses = list(site.ws['core_enrol_get_users_courses'])
-    config.add_public_course(103, 'Introduction to Python')
-    sync(config, opts)
-    config.remove_public_course(103)
-
-    site.ws['core_enrol_get_users_courses'] = [*own_courses, {'id': 103, 'fullname': 'Introduction to Python'}]
-    sync(config, opts)
-    assert not config.is_removed_public_course(103)
-    site.ws['core_enrol_get_users_courses'] = own_courses
-    sync(config, opts)
-
-    assert 'The course with id 103 is not in the list of courses' in caplog.text
-
-
-def test_a_run_goes_on_if_the_note_about_a_removed_course_can_not_be_changed(workdir, site, monkeypatch):
-    config, opts = load_configured(workdir, site)
-    config.add_public_course(OWN_ID)
-    config.remove_public_course(OWN_ID)
-
-    def fail(_ids):
-        raise OSError(28, 'No space left on device')
-
-    monkeypatch.setattr(config, 'forget_removed_public_courses', fail)
-    sync(config, opts)
-
-    assert site.calls_of('core_course_get_contents')
 
 
 def test_an_added_course_gets_the_usual_options_only_if_it_has_none(configured):
@@ -463,12 +436,19 @@ def test_an_added_course_is_downloaded_once_and_its_files_stay_after_removing(wo
     again, _ = sync(config, opts)
     assert again == []
 
+    settings = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     config.remove_public_course(103)
     caplog.clear()
+    caplog.set_level(logging.INFO)
     after_removing, _ = sync(config, opts)
     assert after_removing == []
     assert saved.is_file()
-    assert 'not in the list of courses' not in caplog.text
+    assert [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING] == []
+    assert ('The course with id 103 is not in the list of courses' in caplog.text) is (mode == 'blacklist')
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == {
+        **settings,
+        'download_public_course_ids': [],
+    }
 
     config.add_public_course(103)
     assert sync(config, opts)[0] == []

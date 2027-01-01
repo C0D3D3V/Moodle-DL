@@ -294,7 +294,6 @@ The following snippet provides the above config file with comments for each opti
             "overwrite_name_with": "NetzSec 2", # folder name of the downloaded course
             "create_directory_structure": true, # can be true or false. Determines whether to create subfolders within the folder of a course.
             "download_open_quiz_attempts": false # can be true or false. For this course, it takes the place of the option with the same name below. Without it, the course follows that option.
-            # "is_removed_public_course": true appears here after you have removed a public course. Then no run mentions that its files do not arrive any more.
         },
         "23569": {
             "original_name": "Einf\u00fchrung in die Kryptographie (141022-WiSe19/20)",

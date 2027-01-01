@@ -19,7 +19,7 @@ On the page **Courses**, press **Add public course...** below the list. Type one
 | You are enrolled in it | **Show in my list** leads to its tick. |
 
 Your public courses stand below your own ones. All of them are downloaded, so they have no tick. **Options** opens the same window as for your own courses. **Remove** ends the download of a course. Its
-files and options stay, and **Undo** brings it back. Adding and removing are saved at once.
+files and options stay, and **Undo** brings it back. Adding and removing are saved at once, and a course that you add is taken off `dont_download_course_ids`.
 
 If a course has a problem at the moment, the reason stands below its name. If you enrol in a public course later, it stands in both lists and is downloaded only once.
 

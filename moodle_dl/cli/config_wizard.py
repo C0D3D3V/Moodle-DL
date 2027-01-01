@@ -122,7 +122,6 @@ class ConfigWizard:
             if add_to_final_list:
                 filtered_all_courses.append(visible_course)
 
-        self.config.forget_removed_public_courses(course.id for course in filtered_all_courses)
         # Update Public Courses IDs
         download_public_course_ids = list(self.config.get_download_public_course_ids())
         # Update Course settings List for all new Courses

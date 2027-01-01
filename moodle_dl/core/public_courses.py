@@ -30,6 +30,7 @@ from moodle_dl.moodle.core_handler import (
 )
 from moodle_dl.moodle.error_answers import NO_ACCESS_TO_THE_COURSE
 from moodle_dl.moodle.hosts import host_and_port, is_other_server, is_same_host
+from moodle_dl.moodle.login_guard import LOOKS_LIKE_A_TOKEN
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.public_courses import fetch_public_courses
 from moodle_dl.types import MoodleURL
@@ -45,8 +46,6 @@ _OTHER_WAYS_TO_NAME_A_COURSE = {'name': 'shortname', 'idnumber': 'idnumber'}
 _MOST_DIGITS = 18
 _NO_ADDRESS_OF_A_COURSE = 'This is not the address of a course.'
 _LONGEST_CATEGORY = 200
-# A field with a secret, or a token alone. A long German word has no digit.
-_LOOKS_LIKE_A_SECRET = re.compile(r'(key|token)=|(?=[a-z]*[0-9])[a-z0-9]{32,}', re.IGNORECASE)
 
 
 class UnusableTextError(ValueError):
@@ -158,7 +157,7 @@ def parse_question(text: str, moodle_url: MoodleURL) -> CourseQuestion:
         return CourseQuestion('id', str(int(text)), text)
     if _is_address(text, moodle_url):
         return _parse_address(text, moodle_url)
-    if _LOOKS_LIKE_A_SECRET.search(text):
+    if LOOKS_LIKE_A_TOKEN.search(text):
         raise NoAddressOfACourseError(_NO_ADDRESS_OF_A_COURSE)
     return CourseQuestion(words=text)
 
@@ -285,7 +284,7 @@ def _complete_address(text: str, moodle_url: MoodleURL) -> str:
     "@return: With the scheme, and with the host if only the end of an address of this Moodle was typed"
     if '://' in text:
         return text
-    page = text.lstrip('/')
+    page = text.lstrip('/').removeprefix(moodle_url.path.lstrip('/'))
     if page.startswith(_PAGES_OF_A_COURSE):
         return moodle_url.url_base + page
     return f'{moodle_url.scheme}{text}'
