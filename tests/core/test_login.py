@@ -3,11 +3,14 @@
 import contextlib
 import json
 import logging
+from dataclasses import replace
 
 import pytest
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_file import ConfigFile
 from moodle_dl.core.login import (
+    CheckedLogin,
     OldCookiesError,
     RefusedTokenError,
     check_token,
@@ -302,8 +305,10 @@ def test_a_new_configuration_in_an_old_folder_removes_the_cookies(workdir, fake_
 
     write_config(workdir, fake_moodle)
     opts = make_opts(workdir)
-    # As --init does, which does not read the old file.
-    new_session = Session(opts, ConfigHelper(opts))
+    config = ConfigHelper(opts)
+    # As --init does
+    config.begin_anew()
+    new_session = Session(opts, config)
 
     log_in_with_token(new_session, check_site(new_session, fake_moodle.base_url, allow_http=True).site, TOKEN)
 
@@ -370,9 +375,9 @@ def test_somebody_else_gets_no_allowed_servers(
     if logs_out_first:
         log_out(allowed)
     written = []
-    write = ConfigHelper._write
+    write = ConfigFile.replace
     monkeypatch.setattr(
-        ConfigHelper, '_write', lambda config, content: written.append(json.loads(content)) or write(config, content)
+        ConfigFile, 'replace', lambda file, content: written.append(json.loads(content)) or write(file, content)
     )
 
     log_in_as_somebody_else()
@@ -381,6 +386,45 @@ def test_somebody_else_gets_no_allowed_servers(
     assert [SERVERS in content for content in written] == [False]
     assert allowed_servers(allowed, workdir) == (None, [])
     assert 'No server without encryption is allowed any more' in caplog.text
+
+
+def test_servers_that_another_program_allowed_for_somebody_else_do_not_stay(session, workdir, log_in_as_somebody_else):
+    other_program = ConfigHelper(make_opts(workdir))
+    other_program.load()
+    other_program.allow_servers_without_encryption(['files.uni.example'])
+
+    log_in_as_somebody_else()
+
+    assert allowed_servers(session, workdir)[0] is None
+
+
+def test_a_login_removes_the_cookies_of_the_account_that_another_program_logged_in(
+    session, workdir, cookies, log_in_as_somebody_else
+):
+    "This program still knows the same account as the new login, but the cookies are of the other one by now."
+    own_login = CheckedLogin(session.config.get_moodle_URL(), TOKEN, None, 7, VERSION, is_account_confirmed=True)
+    other_program = Session(make_opts(workdir), ConfigHelper(make_opts(workdir)))
+    other_program.config.load()
+    save_checked_login(other_program, replace(own_login, token=OTHER_TOKEN, user_id=OTHER_USER))
+    cookies.write_text(HEADER + COOKIES_OF_THE_MOODLE + OTHER_COOKIES, encoding='utf-8')
+
+    save_checked_login(session, own_login)
+
+    assert saved(workdir)['token'] == TOKEN
+    assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
+
+
+def test_a_logout_removes_the_login_of_another_program_and_its_cookies(session, workdir, cookies):
+    other_program = ConfigHelper(make_opts(workdir))
+    other_program.load()
+    session.config.remove_login()
+    other_program.load()
+    session.config.set_property('token', OTHER_TOKEN)
+
+    assert log_out(Session(make_opts(workdir), other_program))
+
+    assert 'token' not in saved(workdir)
+    assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
 
 
 def test_an_account_that_nobody_confirms_gets_no_allowed_servers(allowed, workdir, fake_moodle):
@@ -429,7 +473,7 @@ def test_a_login_that_can_not_be_saved_leaves_the_allowed_servers(
     allowed, workdir, monkeypatch, log_in_as_somebody_else
 ):
     before = saved(workdir)
-    monkeypatch.setattr('moodle_dl.config.replace_private_file', fail)
+    monkeypatch.setattr('moodle_dl.config_file.replace_private_file', fail)
 
     with pytest.raises(PermissionError):
         log_in_as_somebody_else()
@@ -484,14 +528,14 @@ def test_the_end_of_a_login_finds_cookies_that_a_run_writes_in_between(
     session, workdir, run, log_in_as_somebody_else, monkeypatch, end
 ):
     "The run looks at the config before it is changed, and it writes after the cookies were removed for the first time."
-    change = session.config._write
+    change = session.config._file.replace
     results = []
 
     def run_and_change(content):
         results.append(run())
         change(content)
 
-    monkeypatch.setattr(session.config, '_write', run_and_change)
+    monkeypatch.setattr(session.config._file, 'replace', run_and_change)
 
     end(session, log_in_as_somebody_else)
 
@@ -603,7 +647,7 @@ def test_the_moodle_does_not_hear_of_a_logout(session, fake_moodle):
 
 
 @pytest.mark.parametrize(
-    'place', ['moodle_dl.moodle.cookie_file.replace_private_file', 'moodle_dl.config.replace_private_file']
+    'place', ['moodle_dl.moodle.cookie_file.replace_private_file', 'moodle_dl.config_file.replace_private_file']
 )
 def test_a_logout_that_fails_leaves_the_login(session, workdir, cookies, monkeypatch, place):
     before = saved(workdir)

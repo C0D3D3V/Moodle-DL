@@ -212,7 +212,7 @@ def test_a_failed_save_is_told_and_the_course_can_be_tried_again(dialog, qtbot, 
         raise OSError(28, 'No space left on device')
 
     search(qtbot, dialog, '103')
-    monkeypatch.setattr(dialog.config, '_write', fail)
+    monkeypatch.setattr(dialog.config._file, 'replace', fail)
 
     dialog._rows[103].action_btn.click()
     wait_for_the_answer(qtbot, dialog)

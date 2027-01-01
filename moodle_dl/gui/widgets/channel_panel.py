@@ -18,6 +18,7 @@ from moodle_dl.gui.widgets.save_bar import SAVE_KEY, on_changes_in
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import TestMessageWorker
 from moodle_dl.notifications import ChannelState, get_channel_state, get_service_class
+from moodle_dl.shown_settings import ShownSettings
 
 
 class ChannelPanel(QWidget):
@@ -37,7 +38,7 @@ class ChannelPanel(QWidget):
         self._workers = WorkerSlot(self)
         self._labels: dict[QWidget, str] = {}
         # What the fields contained when they were loaded or saved
-        self._saved_settings: dict = {}
+        self._shown_settings = ShownSettings({}, {})
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE)
@@ -93,16 +94,20 @@ class ChannelPanel(QWidget):
 
     def load(self) -> None:
         self.status.clear()
-        self.show_settings(self.config.get_saved_notification_config(self.config_key))
-        self._saved_settings = self.settings()
+        self._show_saved_settings()
         self._show_state()
         self._show_what_always_counts()
+
+    def _show_saved_settings(self) -> None:
+        saved = self.config.get_saved_notification_config(self.config_key)
+        self.show_settings(saved)
+        self._shown_settings = ShownSettings(self.settings(), saved)
 
     def discard_changes(self) -> None:
         self.load()
 
     def has_unsaved_changes(self) -> bool:
-        return self.settings() != self._saved_settings
+        return self.settings() != self._shown_settings.values
 
     def describe_unsaved_changes(self, is_closing: bool) -> str:
         text = describe_loss(self.title)
@@ -187,7 +192,12 @@ class ChannelPanel(QWidget):
         if not self._are_filled_in(self.fields_for_saving()) or not self._is_written(self._save_settings):
             return False
         self.config.remember_system_language(language_of_system())
-        self._saved_settings = self.settings()
+        saved = self.config.get_saved_notification_config(self.config_key)
+        if {**saved, **self.settings()} == saved:
+            self._shown_settings = ShownSettings(self.settings(), saved)
+        else:
+            # Another program has changed what the user left alone.
+            self._show_saved_settings()
         self._show_state()
         self._show_what_always_counts()
         self._on_changed()
@@ -196,17 +206,29 @@ class ChannelPanel(QWidget):
     def _on_save(self) -> None:
         if not self.save():
             return
-        if self.state() == ChannelState.PAUSED:
+        if self.state() == ChannelState.OFF:
+            text, level = self.tr('Deleted. {} is off.'), 'info'
+        elif self.state() == ChannelState.PAUSED:
             text, level = self.tr('Saved. {} stays paused. Press Turn on to get messages.'), 'info'
         else:
             text, level = self.tr('Saved. {} is on. You get a message when Moodle-DL finds something new.'), 'success'
         self._report(text.format(self.title), level)
 
     def _save_settings(self) -> None:
-        if self.state() == ChannelState.OFF:
-            # Incomplete settings can stand among the paused ones, and saving turns a channel on that was off.
-            self.config.resume_notifications(self.config_key)
-        self.config.update_notification_config(self.config_key, self.settings())
+        with self.config.in_one_write():
+            settings = self.settings()
+            login = settings.keys() - {'send_error_msg'}
+            if saved := self.config.get_saved_notification_config(self.config_key):
+                settings = self._shown_settings.leave_out_changes_of_others(settings, saved, belonging_together=login)
+            elif self._shown_settings.saved and not any(
+                self._shown_settings.is_changed_by_the_user(key, settings) for key in login
+            ):
+                # Another program has deleted the channel. Only a login that the user typed turns it on again.
+                return
+            if self.state() == ChannelState.OFF:
+                # Incomplete settings can stand among the paused ones, and saving turns a channel on that was off.
+                self.config.resume_notifications(self.config_key)
+            self.config.update_notification_config(self.config_key, settings)
 
     def _is_written(self, change: Callable[[], None]) -> bool:
         "Changes the config. If the file can not be written, nothing changes and the page says so."
@@ -257,8 +279,7 @@ class ChannelPanel(QWidget):
             return
         if not self._is_written(lambda: self.config.delete_notification_config(self.config_key)):
             return
-        self.show_settings({})
-        self._saved_settings = self.settings()
+        self._show_saved_settings()
         self.fields_for_a_test()[0].setFocus()
         self._report(self.tr('Deleted. {} is off.').format(self.title), 'info')
 

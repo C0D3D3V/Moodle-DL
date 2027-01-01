@@ -937,6 +937,28 @@ def test_command_line_asks_in_a_terminal(archive, tmp_path, monkeypatch, is_yes)
     assert saved_paths(copy) == (files_below(copy) if is_yes else paths_before)
 
 
+def test_an_answer_does_not_count_for_folders_that_another_program_has_chosen_meanwhile(archive, tmp_path, monkeypatch):
+    change_config(archive, download_path=str(archive), misc_files_path=str(archive))
+    copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    paths_before = saved_paths(copy)
+    answers = iter([True, False])
+
+    def answer(_question):
+        change_config(copy, download_path=str(tmp_path / 'elsewhere'))
+        return next(answers)
+
+    monkeypatch.setattr(cli_moved_folder, '_can_ask', lambda: True)
+    monkeypatch.setattr(cli_moved_folder.Cutie, 'prompt_yes_or_no', answer)
+
+    with pytest.raises(cli_moved_folder.UnclearFolderError):
+        cli_moved_folder.follow_moved_folder(open_session(copy))
+
+    assert json.loads((copy / 'config.json').read_text(encoding='utf-8'))['download_path'] == str(
+        tmp_path / 'elsewhere'
+    )
+    assert saved_paths(copy) == paths_before
+
+
 # --- The choice of the folder ---
 
 
