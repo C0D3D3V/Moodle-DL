@@ -47,7 +47,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-13 | Page (`page`) with its files | done | `mod_page_get_pages_by_courses`, HTML file that shows the local copies of its files (tests, and Moodle 4.5 in a browser without network); each file arrives once, also files of other activities that the page shows | |
 | COV-14 | Book (`book`) with chapters and files | done | `mod_book_get_books_by_courses`, optional | |
 | COV-15 | Text and media area (`label`) | partial | as description file with its embedded files; identical labels are downloaded again on every run | T-011, #206 |
-| COV-16 | IMS content package (`imscp`) | done | module contents + `mod_imscp_get_imscps_by_courses` for the intro: the folder of the package with a table of contents (tests, and Moodle 4.5 and 5.3); [ims-packages.md](moodle-api/ims-packages.md) | |
+| COV-16 | IMS content package (`imscp`) | done | `download_ims_packages`, on by default; module contents, and `mod_imscp_get_imscps_by_courses` for the intro if descriptions or their links are wanted: the folder of the package with a table of contents (tests, and Moodle 4.5 and 5.3); [ims-packages.md](moodle-api/ims-packages.md) | |
 
 ## Activities
 

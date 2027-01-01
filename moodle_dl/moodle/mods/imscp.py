@@ -31,12 +31,20 @@ class ImscpMod(MoodleMod):
 
     @classmethod
     def download_condition(cls, config: ConfigHelper, file: File) -> bool:
-        return True
+        return config.get_download_ims_packages() or (not (file.module_modname.endswith(cls.MOD_NAME) and file.deleted))
+
+    @classmethod
+    def is_switched_off(cls, config: ConfigHelper, stored_file: File) -> bool:
+        is_listed = config.get_download_ims_packages() and (_reads_intros(config) or not _is_from_intro(stored_file))
+        return not is_listed and cls._is_from_this_activity(stored_file)
 
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:
         result = {}
+        if not self.config.get_download_ims_packages():
+            return result
+
         for course in courses:
             for module in self.find_modules(core_contents.get(course.id, [])):
                 self.add_module(result, course.id, module.get('id', 0), self._build_package(module))
@@ -48,6 +56,11 @@ class ImscpMod(MoodleMod):
 
     async def _add_intros(self, packages: dict[int, dict], courses: list[Course]) -> None:
         "@param packages: By course module id"
+        if not _reads_intros(self.config):
+            for package in packages.values():
+                self.add_unread_part(package, _is_from_intro)
+            return
+
         if self.version < INTRO_FUNCTION_MIN_VERSION or self.client.lacks(INTRO_FUNCTION):
             logging.info('This Moodle only gives the intros of IMS content packages that the course page shows')
             for package in packages.values():
@@ -151,6 +164,11 @@ class ImscpMod(MoodleMod):
                 'no_search_for_urls': True,
             }
         )
+
+
+def _reads_intros(config: ConfigHelper) -> bool:
+    "Only these options need the one call for packages, so that the default config makes none."
+    return config.get_download_descriptions() or config.get_download_links_in_descriptions()
 
 
 def _build_intro_files(entry: dict | None, name_of_package: str) -> list[dict]:

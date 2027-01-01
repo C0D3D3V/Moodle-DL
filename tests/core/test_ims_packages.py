@@ -685,3 +685,81 @@ def test_damaged_list_of_files_does_not_stop_the_other_packages(configured, fake
 
     assert failed == []
     assert len(saved_files(workdir)) == 4
+
+
+PICTURE_IN_INTRO = '501/mod_imscp/intro/a.png'
+
+
+def set_package_with_intro(site):
+    picture = {
+        'filename': 'a.png',
+        'filepath': '/',
+        'filesize': 3,
+        'timemodified': MODIFIED,
+        'fileurl': site.add_file(PICTURE_IN_INTRO, b'png').partition('?')[0],
+    }
+    linked = site.add_file('17/course/section/2/plan.pdf', b'%PDF').partition('?')[0]
+    set_modules(site, package(site, {'a.html': b'a'}, [entry('A', 'a.html')]))
+    set_intro(site, f'<p>Read <a href="{linked}">this</a></p>', [picture])
+
+
+PAGES_OF_PACKAGE = {'Golf/a.html', 'Golf/Table of Contents.html'}
+INTRO = {'Golf/Package intro.md'}
+FILES_OF_INTRO = {'Golf/a.png', 'Golf/plan.pdf'}
+
+
+@pytest.mark.parametrize(
+    ('options', 'calls', 'files'),
+    [
+        ({}, 0, PAGES_OF_PACKAGE),
+        ({'download_descriptions': True}, 1, PAGES_OF_PACKAGE | INTRO | FILES_OF_INTRO),
+        ({'download_links_in_descriptions': True}, 1, PAGES_OF_PACKAGE | FILES_OF_INTRO),
+        ({'download_ims_packages': False}, 0, set()),
+        ({'download_ims_packages': False, 'download_descriptions': True}, 0, set()),
+    ],
+    ids=['default', 'descriptions', 'links in descriptions', 'off', 'off with descriptions'],
+)
+def test_moodle_is_only_asked_for_an_intro_that_is_wanted(fake_moodle, workdir, options, calls, files):
+    set_package_with_intro(fake_moodle)
+
+    _, failed = sync(*load_configured(workdir, fake_moodle, **options))
+
+    assert failed == []
+    assert len(fake_moodle.calls_of(LIST_OF_PACKAGES)) == calls
+    assert saved_files(workdir).keys() == files
+
+
+def test_package_adds_no_call_to_the_default_config(configured, fake_moodle):
+    set_modules(fake_moodle, {'id': 9, 'name': 'Text', 'modname': 'label'})
+    sync(*configured)
+    calls_without_package = sorted(call['wsfunction'] for call in fake_moodle.calls)
+    fake_moodle.calls.clear()
+    set_package_with_intro(fake_moodle)
+
+    sync(*configured)
+
+    assert sorted(call['wsfunction'] for call in fake_moodle.calls) == calls_without_package
+
+
+@pytest.mark.parametrize(
+    'switched_off',
+    [
+        {'download_ims_packages': False},
+        {'download_descriptions': False, 'download_links_in_descriptions': False},
+        {'download_descriptions': False},
+    ],
+    ids=str,
+)
+def test_an_option_off_and_on_again_deletes_and_repeats_nothing(fake_moodle, workdir, switched_off):
+    all_on = {'download_descriptions': True, 'download_links_in_descriptions': True}
+    set_package_with_intro(fake_moodle)
+    sync(*load_configured(workdir, fake_moodle, **all_on))
+    saved = saved_files(workdir)
+    fake_moodle.downloads.clear()
+
+    changes_off, _ = sync(*load_configured(workdir, fake_moodle, **all_on | switched_off))
+    changes_on, _ = sync(*load_configured(workdir, fake_moodle, **all_on))
+
+    assert changed_files(changes_off) == changed_files(changes_on) == []
+    assert fake_moodle.downloads == []
+    assert saved_files(workdir) == saved

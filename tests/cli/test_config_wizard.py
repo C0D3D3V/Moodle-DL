@@ -76,6 +76,18 @@ def test_unreached_lesson_pages_are_only_asked_for_with_lessons(
     assert ('stopped at page 4' in capsys.readouterr().out) is wants_lessons
 
 
+def test_website_packages_are_suggested_and_can_be_refused(configured, workdir, monkeypatch):
+    defaults = []
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', lambda _question, default_is_yes: defaults.append(default_is_yes))
+    wizard = ConfigWizard(*configured)
+
+    wizard._select_should_download_ims_packages()
+    wizard.config.set_property('download_ims_packages', False)
+    wizard._select_should_download_ims_packages()
+
+    assert defaults == [True, False]
+
+
 @pytest.mark.parametrize('wants_quizzes', [True, False])
 def test_open_quiz_attempts_are_only_asked_for_with_quizzes(configured, workdir, monkeypatch, capsys, wants_quizzes):
     defaults = []
