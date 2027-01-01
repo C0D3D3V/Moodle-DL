@@ -758,6 +758,7 @@ class _FirstUse:
                 new_paths={},
                 paths_of_missing_files={},
                 new_folders={},
+                saved_folders=(None, None),
             )
             self.camera.take_dialog(lambda move=move: ask_about_move(self.window, move), name)
         self.page._has_followed_folder = True
