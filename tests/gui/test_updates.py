@@ -103,6 +103,8 @@ def open_window(window, workdir, fake_moodle, qtbot):
         main_window.resize(800, 600)
         qtbot.waitUntil(lambda: not is_looking(main_window), timeout=WAIT_MS)
         qtbot.waitUntil(main_window.download_page.start_btn.isEnabled, timeout=WAIT_MS)
+        # The list is there before the worker of the scan has ended.
+        qtbot.waitUntil(lambda: not main_window.download_page._workers.is_running, timeout=WAIT_MS)
         return main_window
 
     return open_it
