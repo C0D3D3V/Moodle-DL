@@ -94,9 +94,16 @@ git worktree add .worktrees/pr-<n> pr-<n>
 
 An agent then merges `main` into `pr-<n>` there, so that the review sees what will land.
 
-**The CI on GitHub:** for a new contributor it waits until the maintainer allows it. Agents can not do this (AGENTS.md section 6 rule 8). If the diff is harmless, give the user the link to
-the pull request and say: "Read up to `<hash>`, nothing in it touches the CI. You can press *Approve and run workflows* if this is still the last commit", with what you looked at. Each push to the branch can need this again, so ask once for
-the first look and once for the final commit. Until then, the full gate runs here.
+**The CI on GitHub:** for a new contributor it waits until somebody allows it. If the diff is harmless, allow it for exactly the commit that was read:
+
+```sh
+<main checkout>/.claude/skills/contributor-prs/approve-ci.sh <n> <full hash>
+```
+
+Always with the absolute path of the main checkout: in the worktree of the pull request lies the copy of the contributor. The script refuses a commit that is not the head, and a pull request that is closed,
+does not go from a fork into `main`, or changes `.github/` or `.claude/`. If the head has moved, read the new commits as in step 6 and start again. If it refuses because of these folders, or if this computer
+does not allow the script, give the user the link to the pull request and say: "Read up to `<hash>`. You can press *Approve and run workflows* if this is still the last commit", with what you looked at. Never allow a commit whose whole diff you have not read. Each push can need this again, so do
+it once for the first look and once for the final commit. Until then, the full gate runs here. After the first merge of a contributor, GitHub starts the CI of this person by itself.
 
 ### 4. Compare and decide
 

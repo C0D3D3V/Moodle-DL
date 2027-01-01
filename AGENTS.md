@@ -180,8 +180,9 @@ pull requests of contributors in the `contributor-prs` skill; it covers nothing 
    - Nobody asks a contributor for changes. The `contributor-prs` skill makes them on the branch of the contributor, keeps
      the commits that are there, and says in one comment what was changed and why. Foreign code is read before it runs.
 8. **Nothing else goes to GitHub.** Agents never open issues, never merge a pull request without the
-   maintainer's ok (rule 7), never review one on GitHub, never create releases or tags, never rerun or start workflows and never change repository
-   settings or secrets. Releases are the maintainer's.
+   maintainer's ok (rule 7), never review one on GitHub, never create releases or tags, never rerun or start workflows (one exception: the `contributor-prs` skill
+   allows the waiting CI of a contributor's commit that it has read, only with its script `approve-ci.sh`) and never change
+   repository settings or secrets. Releases are the maintainer's.
 
 ## See also
 
