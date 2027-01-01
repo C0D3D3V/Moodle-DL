@@ -438,16 +438,16 @@ goes on in the normal browser.
 - **Skipped discussions** (`skipped_discussions.py`): a discussion that Moodle does not send is skipped, and newer posts are saved. Nothing in the list would lead
   back to it, because the newest saved post tells where the news end. So one note for all forums in `remembered_answers` keeps its id. It is stored before any post of the forum is handed on. If
   that fails, the forum is left for the next run. After all forums are read, a normal sync asks for the noted discussions directly, wherever they stand in the list: for 7 days in each sync, then once a day, without an
-  end, and at most 10 per forum and sync. A full sync asks this way only for those that no forum lists.
+  end (the 7 days start again when Moodle sends posts again), and at most 10 per forum and sync. A full sync asks this way only for those that no forum lists.
 - **Which forum gets the posts of a skipped discussion:** the one that Moodle names in the answer, because a teacher can have moved the discussion. If that one is not read in this run (excluded, hidden or refused), nothing is saved and
   the discussion waits as after a failed try. Only if Moodle names none, the forum that listed it last gets them. If that one is not read either, a warning names the full sync as a way, unless the student has excluded
   the forum. If the last forum is not read any more, its discussions are asked for once a day from the start. A course that is not read is not asked about. Only posts that the archive lacks are added, because an author can
   have another name after the repair.
 - **When an entry ends:** when the archive has the posts that Moodle sent to each user who asked, or if Moodle says that the discussion is gone. So a preview or a kill loses nothing. The note is stored for all users (`AnswerStore.for_all_users()`, user id 0), does not get too old
   and survives the way back of a moved Moodle, but each entry keeps by user id what Moodle has sent, because two users of an archive can see different posts. An answer without a visible post is no success: Moodle sends it without
-  an error if the student can not see the discussion at the moment, for example in another group. Then it is asked for once a day, without a warning. For a user who has all posts, the discussion is a normal one again.
+  an error if the student can not see the discussion at the moment, for example in another group. Then it is asked for once a day, or as soon as the list shows it, without a warning. For a user who has all posts, the discussion is a normal one again.
 - **A broken discussion or a Moodle in trouble** (`find_reach_of_fault()`): errors of the login, maintenance and overload end the run. Only `codingerror` and a discussion that is gone are surely faults of the discussion. After
-  every other refusal in a forum that is read, its list is asked for once more, at most twice per forum and run, and the discussion is noted only if that works. A forum whose list is refused or damaged is left for the next run.
+  every other refusal of a discussion that is not noted yet, in a forum that is read, its list is asked for once more, at most twice per forum and run, and the discussion is noted only if that works. A forum whose list is refused or damaged is left for the next run.
   A noted discussion gets one try per sync, so a missing answer costs the time limit only once. A damaged post is left out, the healthy ones of its discussion are saved, and the discussion is noted.
 - **A forum without any saved post** has no end of the news, so its list is read completely in each sync. That also holds if all of its discussions are broken.
 - **Full sync:** only the user starts it, nothing searches old archives by itself. It is the normal sync without the last timestamps, so a kind of file that

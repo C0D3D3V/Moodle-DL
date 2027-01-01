@@ -89,8 +89,8 @@ class SkippedDiscussion:
     discussion: Discussion
     # The one that listed it last. It can be gone by now.
     forum: ForumOfDiscussion
-    # Unix seconds
-    first_failure: int
+    # Unix seconds. The first failure, or later the first time that Moodle sent posts again
+    tried_often_since: int
     last_try: int
     # What Moodle has sent since, by user id, because users of the same archive can see different posts. None as long as
     # it sends nothing, and empty if the user can see no post at the moment.
@@ -117,7 +117,7 @@ class SkippedDiscussion:
                 get_whole_number(note, 'forum_id'),
                 forum_name if isinstance(forum_name, str) else '',
             ),
-            get_whole_number(note, 'first_failure'),
+            get_whole_number(note, 'tried_often_since'),
             get_whole_number(note, 'last_try'),
             _parse_posts_of_users(note.get('posts_of_users')),
         )
@@ -132,7 +132,7 @@ class SkippedDiscussion:
             'course_id': self.forum.course_id,
             'forum_id': self.forum.forum_id,
             'forum_name': self.forum.name,
-            'first_failure': self.first_failure,
+            'tried_often_since': self.tried_often_since,
             'last_try': self.last_try,
             'posts_of_users': {str(user_id): post_ids for user_id, post_ids in self.posts_of_users.items()},
         }
@@ -141,11 +141,13 @@ class SkippedDiscussion:
         post_ids = self.posts_of_users.get(user_id)
         return bool(post_ids) and saved_posts.has_all(post_ids)
 
-    def is_due(self, now: int, user_id: int, is_forum_read: bool) -> bool:
+    def is_due(self, now: int, user_id: int, is_forum_read: bool, is_listed: bool) -> bool:
         post_ids = self.posts_of_users.get(user_id)
         return (
-            bool(post_ids)
-            or (is_forum_read and post_ids is None and now - self.first_failure < MAX_WAIT_SECONDS)
+            # The filters of the student can leave a post out, so it is never saved.
+            ((post_ids or (is_forum_read and post_ids is None)) and now - self.tried_often_since < MAX_WAIT_SECONDS)
+            # The user can see it again.
+            or (is_listed and post_ids == [])
             # A wrong clock can have set a time in the future.
             or abs(now - self.last_try) >= SECONDS_BETWEEN_LATER_TRIES
         )
@@ -228,7 +230,9 @@ class SkippedDiscussions:
             # 0 if the note is damaged
             and entry.forum.course_id in {0, *course_ids}
             and entry.forum.forum_id not in left_forum_ids
-            and entry.is_due(now, self._user_id, entry.forum.forum_id in read_forum_ids)
+            and entry.is_due(
+                now, self._user_id, entry.forum.forum_id in read_forum_ids, discussion_id in self._listed_ids
+            )
         ]
         # Those that wait longest come first.
         due.sort(key=lambda entry: (entry.last_try, entry.discussion.discussion_id))
@@ -240,8 +244,8 @@ class SkippedDiscussions:
     def add_failure(self, discussion: Discussion, forum: ForumOfDiscussion, server_time: int | None) -> None:
         now = get_now(server_time)
         discussion_id = discussion.discussion_id
-        first_failure = self._entries[discussion_id].first_failure if discussion_id in self else now
-        self._set_entry(discussion, forum, first_failure, now, None)
+        tried_often_since = self._entries[discussion_id].tried_often_since if discussion_id in self else now
+        self._set_entry(discussion, forum, tried_often_since, now, None)
 
     def add_success(self, discussion: Discussion, post_ids: list[int], server_time: int | None) -> None:
         """
@@ -249,20 +253,23 @@ class SkippedDiscussions:
         @param post_ids: Those that the user can see. If there are none, it is asked for again once a day.
         """
         entry = self._entries[discussion.discussion_id]
-        self._set_entry(discussion, entry.forum, entry.first_failure, get_now(server_time), post_ids)
+        now = get_now(server_time)
+        is_first_success = bool(post_ids) and not entry.posts_of_users.get(self._user_id)
+        tried_often_since = now if is_first_success else entry.tried_often_since
+        self._set_entry(discussion, entry.forum, tried_often_since, now, post_ids)
 
     def _set_entry(
         self,
         discussion: Discussion,
         forum: ForumOfDiscussion,
-        first_failure: int,
+        tried_often_since: int,
         last_try: int,
         post_ids: list[int] | None,
     ) -> None:
         entry = self._entries.get(discussion.discussion_id)
         posts_of_users = {**(entry.posts_of_users if entry is not None else {}), self._user_id: post_ids}
         self._entries[discussion.discussion_id] = SkippedDiscussion(
-            discussion, forum, first_failure, last_try, posts_of_users
+            discussion, forum, tried_often_since, last_try, posts_of_users
         )
         self._ids_asked_in_this_run.add(discussion.discussion_id)
 

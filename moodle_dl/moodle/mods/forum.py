@@ -202,8 +202,8 @@ class ForumMod(MoodleMod):
             await self.remembered_answers.save_note_of_archive(NAME_OF_NOTE_OF_SKIPPED, self._skipped.to_note())
         if self._count_of_failures > 0:
             logging.warning(
-                'Forum discussions that could not be read completely in this run: %d. They are noted and tried again in'
-                ' later runs',
+                'Forum discussions that could not be read completely in this run: %d. They are tried again in later'
+                ' runs',
                 self._count_of_failures,
             )
 
@@ -322,9 +322,10 @@ class ForumMod(MoodleMod):
         async def read(discussion: Discussion) -> ReadDiscussion:
             nonlocal count_of_doubts
             reading = await self._read_discussion(discussion)
-            # A damaged post is no doubt, because Moodle has sent the others.
+            # A damaged post is no doubt, because Moodle has sent the others. A noted discussion stays noted anyway.
             is_refused = reading.error is not None and reading.posts is None
-            if is_refused and find_reach_of_fault(reading.error) == ReachOfFault.UNCLEAR:
+            is_noted = discussion.discussion_id in self._skipped
+            if is_refused and not is_noted and find_reach_of_fault(reading.error) == ReachOfFault.UNCLEAR:
                 count_of_doubts += 1
                 if count_of_doubts == MOST_DOUBTS_WITHOUT_A_CHECK:
                     await check_list()
@@ -546,7 +547,9 @@ class ForumMod(MoodleMod):
         them.
         @param left_forum_ids: Forums that are left for the next run
         """
-        server_time = next((read.server_time for read in self._read_forums.values()), None)
+        server_time = next(
+            (read.server_time for read in self._read_forums.values() if read.server_time is not None), None
+        )
         discussions = self._skipped.find_due(server_time, course_ids, self._read_forums, left_forum_ids)
         for reading in await gather_or_cancel(*map(self._read_discussion, discussions)):
             old_forum = self._skipped.get_forum(reading.discussion.discussion_id)
@@ -556,6 +559,10 @@ class ForumMod(MoodleMod):
             if missing_posts and target is None:
                 # It can be excluded, hidden or refused, so no other forum may get the posts.
                 self._skipped.add_failure(reading.discussion, old_forum, server_time)
+                logging.debug(
+                    'The posts of the skipped discussion %r wait, because its forum is not read in this run',
+                    reading.discussion.subject,
+                )
                 if not (reading.forum_id or self.is_full_sync or old_forum.forum_id in excluded_forum_ids):
                     logging.warning(
                         'The discussion %r was in the forum %r, which is not read any more, and Moodle does not tell'

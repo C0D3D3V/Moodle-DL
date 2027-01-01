@@ -319,7 +319,7 @@ def test_discussion_that_moved_to_another_forum_arrives_once(fake_moodle, config
     [
         '{"2": 5}',
         '{"2": {}}',
-        '{"2": {"subject": 5, "first_failure": "x", "last_try": [], "posts_of_users": {"7": ["x"]}}}',
+        '{"2": {"subject": 5, "tried_often_since": "x", "last_try": [], "posts_of_users": {"7": ["x"]}}}',
     ],
 )
 def test_damaged_entry_of_the_note_loses_no_post(fake_moodle, configured, faults, note):
@@ -341,7 +341,8 @@ def test_damaged_entry_of_the_note_loses_no_post(fake_moodle, configured, faults
     assert folders == {'Discussion 2'}
 
 
-def test_unreadable_note_is_reported(fake_moodle, configured, faults, caplog):
+@pytest.mark.parametrize('is_repaired', [True, False])
+def test_unreadable_note_is_reported_once(fake_moodle, configured, faults, caplog, is_repaired):
     make_forum(fake_moodle, faults, 2)
     faults[2] = CODING_ERROR
     sync(*configured)
@@ -349,16 +350,22 @@ def test_unreadable_note_is_reported(fake_moodle, configured, faults, caplog):
     with connection:
         connection.execute("UPDATE remembered_answers SET answer = '{' WHERE request = 'skipped_discussions'")
     connection.close()
+    if is_repaired:
+        faults.clear()
+    caplog.clear()
+    sync(*configured)
+    first_texts = caplog.text
     caplog.clear()
     sync(*configured)
 
-    assert "The note 'skipped_discussions' of the archive is damaged" in caplog.text
+    assert "The note 'skipped_discussions' of the archive is damaged" in first_texts
+    assert 'is damaged' not in caplog.text
 
 
 @pytest.mark.parametrize('run', [sync, full_sync])
-@pytest.mark.parametrize('method', ['load', 'save'])
+@pytest.mark.parametrize(('method', 'text_of_method'), [('load', 'loaded'), ('save', 'stored')])
 def test_forum_is_left_for_the_next_run_if_nothing_can_be_noted(
-    fake_moodle, configured, faults, monkeypatch, caplog, method, run
+    fake_moodle, configured, faults, monkeypatch, caplog, method, text_of_method, run
 ):
     make_forum(fake_moodle, faults, 14)
     faults[2] = CODING_ERROR
@@ -366,11 +373,14 @@ def test_forum_is_left_for_the_next_run_if_nothing_can_be_noted(
     with monkeypatch.context() as patch:
         patch.setattr(AnswerStore, method, refuse)
         first = sync_ids(configured, run)
+    texts = caplog.text
     second = sync_ids(configured, run)
     faults.clear()
 
     assert first == []
-    assert 'its skipped discussions can not be noted' in caplog.text
+    assert 'its skipped discussions can not be noted' in texts
+    assert 'They are noted' not in texts
+    assert f"The note 'skipped_discussions' of the archive can not be {text_of_method}" in texts
     assert second == [number for number in range(1, 15) if number != 2]
     assert sync_ids(configured) == [2]
 
@@ -396,7 +406,8 @@ def test_killed_run_loses_no_post(workdir, fake_moodle, configured, faults, brea
     assert len(texts) == len({file.content_filename for file in texts}) == len(forum.subjects)
 
 
-def test_preview_does_not_end_the_search(fake_moodle, configured, faults):
+@pytest.mark.parametrize('days_until_repair', [0, 30])
+def test_preview_does_not_end_the_search(fake_moodle, configured, faults, wait, days_until_repair):
     forum = make_forum(fake_moodle, faults, 2)
     faults[2] = CODING_ERROR
     preview_while_broken = preview_ids(configured)
@@ -404,6 +415,7 @@ def test_preview_does_not_end_the_search(fake_moodle, configured, faults):
     for number in range(20, 32):
         forum.add_discussion(number, CREATED + number)
     sync(*configured)
+    wait(days_until_repair * DAY)
     faults.clear()
 
     assert preview_while_broken == [1]
@@ -660,6 +672,28 @@ def test_tries_go_on_once_a_day_without_an_end(fake_moodle, configured, faults, 
     assert sync_ids(configured) == [1]
 
 
+def test_clock_of_the_server_counts_although_an_empty_forum_has_none(fake_moodle, configured, faults, monkeypatch):
+    make_forum(fake_moodle, faults, 2)
+    add_second_forum(fake_moodle, {1, 2})
+    faults[1] = CODING_ERROR
+    server_time = int(time.time()) + 10 * DAY
+    monkeypatch.setattr(RequestHelper, '_parse_server_time', staticmethod(lambda _header: server_time))
+    sync(*configured)
+    server_time += 8 * DAY
+
+    assert [count_requests(fake_moodle, configured)[1] for _ in range(2)] == [[1], []]
+
+
+def test_noted_discussion_is_no_reason_to_ask_for_the_list_again_in_a_full_sync(fake_moodle, configured, faults):
+    make_forum(fake_moodle, faults, 2)
+    faults[2] = SERVER_ERROR
+    sync(*configured)
+    after_unclear_error = count_requests(fake_moodle, configured, full_sync)
+    faults[2] = CODING_ERROR
+
+    assert after_unclear_error == count_requests(fake_moodle, configured, full_sync) == (2, [1, 2])
+
+
 def test_discussion_of_a_moodle_before_3_7_arrives_after_its_repair(fake_moodle, configured, faults):
     forum = make_forum(fake_moodle, faults, 2)
     forum.answer_like_moodle_3_6()
@@ -896,6 +930,7 @@ def test_old_forum_gets_no_post_while_the_new_one_is_not_read(
             moodle_error('x', 'x') if form['forumid'] == '3' else list_discussions(form)
         )
     caplog.clear()
+    caplog.set_level('DEBUG')
     while_not_read = [sync_ids(configured, run) for _ in range(2)]
     texts = caplog.text
     configured[0].set_property('options_of_courses', {})
@@ -907,6 +942,7 @@ def test_old_forum_gets_no_post_while_the_new_one_is_not_read(
 
     assert while_not_read == [[], []]
     assert 'run a full sync' not in texts
+    assert "The posts of the skipped discussion 'Task 2' wait" in texts
     assert ids_of_posts(changes) == [2]
     assert {file.module_id for file in changed_files(changes)} == {602}
     assert sync_ids(configured, full_sync) == []
@@ -1078,6 +1114,50 @@ def test_discussion_that_the_student_can_not_see_for_a_while_arrives(
     assert sync_ids(configured) == [2]
     assert sync_ids(configured) == []
     assert load_note(fake_moodle, configured) == {}
+
+
+def test_discussion_that_is_listed_again_is_asked_for_at_once(fake_moodle, configured, faults):
+    forum = make_forum(fake_moodle, faults, 2)
+    faults[2] = CODING_ERROR
+    sync(*configured)
+    add_newer_discussions(forum)
+    sync(*configured)
+    subject = forum.subjects.pop(2)
+    faults[2] = {'posts': [], 'forumid': 2}
+    while_hidden = sync_ids(configured)
+    faults.clear()
+    forum.subjects[2] = subject
+    forum.add_reply(2, 50, CREATED + 300)
+
+    assert while_hidden == []
+    assert sync_ids(configured) == [2, 50]
+
+
+def test_post_that_a_filter_leaves_out_is_asked_for_once_a_day_after_a_week(fake_moodle, configured, faults, wait):
+    forum = make_forum(fake_moodle, faults, 2)
+    read = fake_moodle.ws[READING]
+
+    def name_author_like_an_excluded_file(form):
+        answer = read(form)
+        for post in answer.get('posts', []):
+            post['author'] = {'fullname': 'A.exe' if post['id'] == 2 else 'A'}
+        return answer
+
+    fake_moodle.ws[READING] = name_author_like_an_excluded_file
+    configured[0].set_property('exclude_file_extensions', ['exe'])
+    faults[2] = CODING_ERROR
+    sync(*configured)
+    add_newer_discussions(forum)
+    sync(*configured)
+    faults.clear()
+    arrived = sync_ids(configured)
+    in_first_week = [count_requests(fake_moodle, configured)[1] for _ in range(2)]
+    wait(8 * DAY)
+    later = [count_requests(fake_moodle, configured)[1] for _ in range(2)]
+
+    assert arrived == []
+    assert in_first_week == [[2], [2]]
+    assert later == [[2], []]
 
 
 @pytest.mark.parametrize('sees', ['nothing', 'the first post', 'all but a private reply'])
