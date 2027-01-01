@@ -20,6 +20,7 @@ from moodle_dl.language import N_
 from moodle_dl.left_out_courses import LeftOutCourse, Reason
 from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind, Room
 from moodle_dl.notifications.news import Change, CourseNews, State
+from moodle_dl.types import SEPARATOR_OF_SECTIONS
 
 BUG_TRACKER = 'https://github.com/C0D3D3V/Moodle-DL/issues'
 
@@ -29,6 +30,7 @@ _COURSE_IN_TEXT = 120
 _NAME_IN_TITLE = 60
 _NAME_IN_LIST = 80
 _PLACE_IN_LIST = 80
+_SHORTEST_PARENT = 20
 _PERSON = 60
 _PREVIEW = 140
 _ERROR_TEXT = 200
@@ -290,7 +292,7 @@ class MessageBuilder:
     ) -> Message:
         full_text = _clean(change.text)
         text = _cut_text(full_text, room.text_length)
-        place = one_line(change.section, _PLACE_IN_LIST)
+        place = _shorten_place(change.section)
         if change.author:
             place = self._gettext('{author} in {forum}').format(
                 author=one_line(change.author, _PERSON), forum=one_line(change.forum, _PLACE_IN_LIST)
@@ -399,7 +401,7 @@ class MessageBuilder:
         name = _file_name(change.name, _NAME_IN_LIST)
         if change.author:
             name = self._gettext('Post "{name}" by {author}').format(name=name, author=one_line(change.author, _PERSON))
-        place = one_line(change.section, _PLACE_IN_LIST)
+        place = _shorten_place(change.section)
         return Entry(
             name=name,
             note=self._note_of(change),
@@ -424,7 +426,7 @@ class MessageBuilder:
         if change.state == State.RENAMED:
             return self._gettext('renamed, was {name}').format(name=_file_name(change.old_name, _NAME_IN_LIST))
         if change.old_place:
-            return self._gettext('moved, was in {place}').format(place=one_line(change.old_place, _PLACE_IN_LIST))
+            return self._gettext('moved, was in {place}').format(place=_shorten_place(change.old_place))
         return ''
 
     def _note_beside_state(self, change: Change) -> str:
@@ -432,7 +434,7 @@ class MessageBuilder:
         if change.old_name:
             return self._gettext('was {name}').format(name=_file_name(change.old_name, _NAME_IN_LIST))
         if change.old_place:
-            return self._gettext('was in {place}').format(place=one_line(change.old_place, _PLACE_IN_LIST))
+            return self._gettext('was in {place}').format(place=_shorten_place(change.old_place))
         return ''
 
     def _link_to_course(self, course: CourseNews) -> Link | None:
@@ -667,6 +669,16 @@ def one_line(text: str, max_length: int | None = None) -> str:
     if max_length is None or len(text) <= max_length:
         return text
     return _cut_between_emoji(text, max_length - 3).rstrip(' ,') + '...'
+
+
+def _shorten_place(place: str) -> str:
+    "The name of a subsection is cut last. Otherwise all those of a section with a long name would look the same."
+    place = one_line(place)
+    parent, separator, name = place.rpartition(SEPARATOR_OF_SECTIONS)
+    if len(place) <= _PLACE_IN_LIST or not parent:
+        return one_line(place, _PLACE_IN_LIST)
+    name = one_line(name, _PLACE_IN_LIST - _SHORTEST_PARENT - len(separator))
+    return one_line(parent, _PLACE_IN_LIST - len(separator) - len(name)) + separator + name
 
 
 def _cut_between_emoji(text: str, length: int) -> str:

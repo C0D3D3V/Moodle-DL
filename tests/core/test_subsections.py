@@ -1,5 +1,6 @@
 """A subsection of Moodle 4.5 and later gets a folder inside that of the section above it."""
 
+import gettext
 import json
 import sqlite3
 from contextlib import closing
@@ -8,15 +9,21 @@ from pathlib import Path
 
 import pytest
 
+from moodle_dl.cli import database_manager
 from moodle_dl.core.courses import fetch_sections
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
+from moodle_dl.file_naming import clean_section_name
 from moodle_dl.moodle import result_builder
+from moodle_dl.moodle.course_sections import read_sections
 from moodle_dl.moodle.result_builder import ResultBuilder
-from moodle_dl.moodle.subsections import clean_section_name, find_parent_names
-from moodle_dl.notifications.news import collect_news
+from moodle_dl.moodle.subsections import find_parent_names
+from moodle_dl.notifications.message import Room
+from moodle_dl.notifications.message_builder import MessageBuilder
+from moodle_dl.notifications.news import State, collect_news
 from moodle_dl.types import MoodleURL
 from tests.conftest import changed_files, load_configured, sync
+from tests.core.test_notification_messages import make_course, make_file
 from tests.fake_forum import Forum
 from tests.fake_moodle import file_error, resource_module, section
 
@@ -111,13 +118,13 @@ def test_only_the_tag_of_moodle_is_removed_from_a_name(name, cleaned):
 def test_parent_is_found_by_the_section_or_by_the_instance(changes):
     sections = [_normal(1, 'Week 1', [_activity(2, **changes)]), _subsection(2, 'Exercises', [])]
 
-    assert find_parent_names(sections) == ['', 'Week 1']
+    assert find_parent_names(read_sections(sections)) == ['', 'Week 1']
 
 
 def test_ids_of_sections_can_be_texts():
     sections = [_normal('1', 'Week 1', [_activity(2, instance=None)]), _subsection('2', 'Exercises', [])]
 
-    assert find_parent_names(sections) == ['', 'Week 1']
+    assert find_parent_names(read_sections(sections)) == ['', 'Week 1']
 
 
 @pytest.mark.parametrize(
@@ -141,27 +148,30 @@ def test_odd_customdata_means_no_parent(customdata):
         _subsection(2, 'Exercises', []),
     ]
 
-    assert find_parent_names(sections) == ['', '']
+    assert find_parent_names(read_sections(sections)) == ['', '']
 
 
 @pytest.mark.parametrize(
     'modules', [None, {}, 'text', [None], [[]], [{}], [{'modname': ['subsection'], 'instance': {}}]]
 )
 def test_odd_modules_mean_no_parent(modules):
-    assert find_parent_names([_normal(1, 'Week 1', modules), _subsection(2, 'Exercises', [])]) == ['', '']
+    assert find_parent_names(read_sections([_normal(1, 'Week 1', modules), _subsection(2, 'Exercises', [])])) == [
+        '',
+        '',
+    ]
 
 
 def test_odd_sections_do_not_hide_the_parent_of_another_one():
     odd_sections = [None, 'text', [], {}, {'component': 'mod_subsection', 'id': [], 'itemid': {}}]
     sections = [*odd_sections, _normal(1, 'Week 1', [_activity(2)]), _subsection(2, 'Exercises', [])]
 
-    assert find_parent_names(sections) == [*[''] * len(odd_sections), '', 'Week 1']
+    assert find_parent_names(read_sections(sections)) == [*[''] * len(odd_sections), '', 'Week 1']
 
 
 def test_normal_section_never_gets_a_parent():
     sections = [_normal(1, 'Week 1', [_activity(2)]), section(2, 'Week 2', [])]
 
-    assert find_parent_names(sections) == ['', '']
+    assert find_parent_names(read_sections(sections)) == ['', '']
 
 
 def test_sections_that_contain_themselves_or_each_other_get_one_level():
@@ -170,7 +180,7 @@ def test_sections_that_contain_themselves_or_each_other_get_one_level():
         _subsection(2, 'B', [_activity(1, 1)], instance=2),
     ]
 
-    assert find_parent_names(sections) == ['B', 'A']
+    assert find_parent_names(read_sections(sections)) == ['B', 'A']
 
 
 def test_first_parent_wins():
@@ -180,7 +190,7 @@ def test_first_parent_wins():
         _subsection(3, 'Exercises', []),
     ]
 
-    assert find_parent_names(sections) == ['', '', 'Week 1']
+    assert find_parent_names(read_sections(sections)) == ['', '', 'Week 1']
 
 
 class CourseWithSubsection:
@@ -311,13 +321,20 @@ def test_choice_of_sections_shows_the_cleaned_name(course, configured):
     ]
 
 
-def sync_with_older_version(monkeypatch, configured) -> None:
+def test_section_with_its_id_as_text_can_be_chosen(course, configured, fake_moodle):
+    config, opts = configured
+    fake_moodle.course_contents[101][1]['id'] = '12'
+
+    assert [section['id'] for section in fetch_sections(Session(opts, config), 101)] == [11, 12]
+
+
+def sync_with_older_version(monkeypatch, configured, failures: int = 0) -> None:
     "It knows no parents and no column for them."
     with monkeypatch.context() as patch:
         patch.setattr(result_builder, 'clean_section_name', lambda name: name)
         patch.setattr(result_builder, 'find_parent_names', lambda sections: [''] * len(sections))
         _, failed = sync(*configured)
-    assert failed == []
+    assert len(failed) == failures
     with closing(sqlite3.connect(StateRecorder(*configured).db_file)) as connection:
         connection.execute('UPDATE files SET notified = 1')
         connection.execute('ALTER TABLE files DROP COLUMN parent_section_name')
@@ -416,12 +433,41 @@ def test_saved_posts_of_an_older_version_stay_and_get_no_second_copy(
     assert folders_of_posts(workdir) == {old_folder}
 
 
-def test_file_of_a_post_that_an_older_version_noted_arrives(forum, configured_with_forums, fake_moodle, workdir):
+def test_reply_after_the_update_leaves_the_saved_discussion_together(
+    forum, configured_with_forums, workdir, monkeypatch
+):
+    sync_with_older_version(monkeypatch, configured_with_forums)
+    saved_before = files_on_disk(workdir)
+    forum.add_reply(1, 50, 1_700_001_000)
+
+    changes, failed = sync(*configured_with_forums)
+
+    assert failed == []
+    (reply,) = changed_files(changes)
+    assert reply.section_path == ('Week 1', 'Exercises')
+    assert '50' in reply.content_filename
+    # The text, attachment and picture of both discussions
+    assert len(saved_before) == 6
+    assert files_on_disk(workdir) - saved_before == {
+        Path(reply.saved_to).relative_to(workdir / 'Linear Algebra').as_posix()
+    }
+    assert saved_before < files_on_disk(workdir)
+    changes, failed = full_sync(*configured_with_forums)
+    assert (changed_files(changes), failed) == ([], [])
+    sync_without_a_change(configured_with_forums)
+    sync_without_a_change(configured_with_forums)
+
+
+def test_file_of_a_post_that_an_older_version_noted_arrives_beside_its_post(
+    forum, configured_with_forums, fake_moodle, workdir, monkeypatch
+):
     fake_moodle.file_errors[forum.attachment(1)] = file_error('filenotfound')
-    sync(*configured_with_forums)
+    sync_with_older_version(monkeypatch, configured_with_forums, failures=1)
+    (old_folder,) = folders_of_posts(workdir)
     with closing(sqlite3.connect(StateRecorder(*configured_with_forums).db_file)) as connection:
         ((content,),) = connection.execute('SELECT content FROM pending_files').fetchall()
         note = json.loads(content)
+        assert 'span' in note['section_name']
         del note['parent_section_name']
         connection.execute('UPDATE pending_files SET content = ?, next_try = 0', (json.dumps(note),))
         connection.commit()
@@ -430,4 +476,150 @@ def test_file_of_a_post_that_an_older_version_noted_arrives(forum, configured_wi
     _, failed = sync(*configured_with_forums)
 
     assert failed == []
-    assert len(list(workdir.rglob('1.pdf'))) == 1
+    (attachment,) = workdir.rglob('1.pdf')
+    assert attachment.parent == next(workdir.rglob('1.png')).parent
+    assert attachment.relative_to(workdir / 'Linear Algebra').parts[0] == old_folder
+
+
+@pytest.fixture
+def configured_flat(workdir, fake_moodle):
+    options = {'options_of_courses': {'101': {'create_directory_structure': False}}}
+    return load_configured(workdir, fake_moodle, download_descriptions=True, **options)
+
+
+def test_flat_archive_of_an_older_version_gets_no_second_text(course, configured_flat, workdir, monkeypatch):
+    sync_with_older_version(monkeypatch, configured_flat)
+    saved_before = files_on_disk(workdir)
+
+    changes, failed = sync(*configured_flat)
+
+    assert failed == []
+    assert [file.content_filename for file in changed_files(changes)] == ['inside.pdf']
+    assert files_on_disk(workdir) == saved_before == {'top.pdf', 'inside.pdf', 'Section summary.md'}
+    (stored,) = StateRecorder(*configured_flat).get_stored_files()
+    assert {file.section_path for file in stored.files} == {('Week 1',), ('Week 1', 'Exercises &amp; more')}
+    sync_without_a_change(configured_flat)
+
+
+def test_flat_text_that_changes_with_the_name_of_its_section_replaces_the_old_one(
+    course, configured_flat, fake_moodle, workdir
+):
+    sync(*configured_flat)
+    course.name = 'Intro'
+    course.show()
+    fake_moodle.course_contents[101][-1]['summary'] = '<p>Read that</p>'
+
+    _, failed = sync(*configured_flat)
+
+    assert failed == []
+    assert files_on_disk(workdir) == {'top.pdf', 'inside.pdf', 'Section summary.md', 'Section summary_old.md'}
+    assert 'Read that' in (workdir / 'Linear Algebra' / 'Section summary.md').read_text()
+    sync_without_a_change(configured_flat)
+
+
+@pytest.mark.parametrize('order', [1, -1])
+def test_summaries_of_two_flat_sections_are_not_mixed_up(course, configured_flat, fake_moodle, workdir, order):
+    fake_moodle.course_contents[101][0]['summary'] = '<p>The first week</p>'
+    sync(*configured_flat)
+    texts = {path: path.read_text() for path in workdir.rglob('*.md')}
+    sections = fake_moodle.course_contents[101]
+    sections[0]['name'], sections[1]['name'] = 'Exercises', 'Week 1'
+    fake_moodle.course_contents[101] = sections[::order]
+
+    sync(*configured_flat)
+
+    assert len(texts) == 2
+    assert {path: path.read_text() for path in workdir.rglob('*.md')} == texts
+    sync_without_a_change(configured_flat)
+
+
+@pytest.mark.parametrize(
+    'damage',
+    [
+        pytest.param(lambda sections: sections.append(None), id='section is null'),
+        pytest.param(lambda sections: sections.insert(0, 'text'), id='section is a text'),
+        pytest.param(lambda sections: sections.append({'id': [], 'name': {}, 'modules': []}), id='odd id and name'),
+        pytest.param(lambda sections: sections[0].update(modules=None), id='modules are null'),
+        pytest.param(lambda sections: sections[0].update(modules={'1': {}}), id='modules are an object'),
+        pytest.param(lambda sections: sections[0]['modules'].append(None), id='module is null'),
+        pytest.param(lambda sections: sections[0]['modules'].append({'id': {}, 'name': 'x'}), id='odd id of a module'),
+        pytest.param(lambda sections: sections[0]['modules'][0].update(modname=None), id='modname is null'),
+        pytest.param(lambda sections: sections[0]['modules'][0].update(contents=None), id='contents are null'),
+        pytest.param(lambda sections: sections[0]['modules'][0].update(contents=[None]), id='content is null'),
+        pytest.param(lambda sections: sections[0].update(summary=['text']), id='summary is a list'),
+    ],
+)
+def test_damaged_part_of_a_course_costs_only_itself(course, fake_moodle, workdir, damage, caplog):
+    # Each of these reads the sections too.
+    options = {'download_forums': True, 'download_quizzes': True, 'download_descriptions': True}
+    configured = load_configured(workdir, fake_moodle, **options)
+    sync(*configured)
+    saved_before = files_on_disk(workdir)
+    course.files_inside.append(course.add_resource(510, 'new.pdf'))
+    course.show()
+    damage(fake_moodle.course_contents[101])
+
+    changes, failed = sync(*configured)
+
+    assert failed == []
+    assert 'new.pdf' in {file.content_filename for file in changed_files(changes)}
+    assert not any(file.deleted for file in changed_files(changes))
+    assert saved_before & files_on_disk(workdir) >= {'Week 1/top.pdf'}
+    assert 'can not be read' in caplog.text
+    assert 12 in [entry['id'] for entry in fetch_sections(Session(configured[1], configured[0]), 101)]
+
+
+def test_text_that_is_null_is_no_damage():
+    (read,) = read_sections(
+        [{**_normal(1, None, [{'id': 2, 'modname': 'label', 'description': None}]), 'summary': None}]
+    )
+
+    assert not read['is_damaged']
+    assert 'summary' not in read
+    assert read['modules'] == [{'id': 2, 'modname': 'label'}]
+
+
+def test_move_to_a_place_with_the_same_title_names_no_old_place(course, configured, fake_moodle, monkeypatch):
+    sync_with_older_version(monkeypatch, configured)
+    course.is_parent_hidden = True
+    course.show()
+    sync(*configured)
+
+    (news,) = collect_news(StateRecorder(*configured).changes_to_notify(), configured[0])
+
+    (moved,) = [change for change in news.changes if change.name == 'inside.pdf']
+    assert (moved.state, moved.section, moved.old_place) == (State.MOVED, 'Exercises &amp; more', '')
+
+
+def test_wizard_keeps_sections_with_the_same_title_apart(monkeypatch):
+    files = [
+        make_file('of the section.pdf', section='Exercises'),
+        make_file('of the subsection.pdf', section='<span class="course-mod_subsection">Exercises</span>'),
+    ]
+    offered = []
+
+    def select(options, **_):
+        offered.append(options)
+        return [2] if len(offered) == 1 else [0]
+
+    monkeypatch.setattr(database_manager.Cutie, 'select', lambda **_: 0)
+    monkeypatch.setattr(database_manager.Cutie, 'select_multiple', select)
+
+    selected = database_manager.DatabaseManager._select_files([make_course(files=files)], '', '')
+
+    assert selected == files[1:]
+    assert not any('span' in option for option in offered[0])
+
+
+def test_subsections_of_a_section_with_a_long_name_look_different_in_a_message(configured):
+    files = [
+        make_file(f'{name[:5]}.pdf', section=name, parent_section_name='A very long name ' * 8)
+        for name in ('Exercises', 'Solutions', 'Notes ' * 30)
+    ]
+    news = collect_news([make_course(files=files)], configured[0])
+    message = MessageBuilder(gettext.NullTranslations()).build_changes(news, Room(None, None, None, None, None))
+
+    places = [entry.place for group in message.groups for entry in group.entries]
+    assert [place.partition(' / ')[2] for place in places[:2]] == ['Exercises', 'Solutions']
+    assert all(len(place) <= 80 and place.startswith('A very long name') for place in places)
+    assert 'Notes' in places[2]

@@ -6,8 +6,7 @@ from enum import Enum
 from typing import Any
 
 from moodle_dl.error_text import describe_error
-from moodle_dl.file_naming import FileNaming
-from moodle_dl.moodle.subsections import clean_section_name
+from moodle_dl.file_naming import FileNaming, clean_section_name
 
 # Activity types (modname) that can only be downloaded through a page that logs a view, and what they contain.
 VIEW_LOGGING_MODS = {
@@ -31,6 +30,9 @@ SECTION_ID_WITH_INSTANCE_ID = -1
 SECTION_ID_OF_EVENTS = -2
 SECTION_ID_OFF_COURSE_PAGE = -3
 SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
+
+# Between the names of a section and its subsection, for people
+SEPARATOR_OF_SECTIONS = ' / '
 
 
 def is_off_course_page_excluded(excluded_section_ids: list[int]) -> bool:
@@ -216,7 +218,12 @@ class File:
     @property
     def section_title(self) -> str:
         "For people. Entries of older versions have the name of a subsection as Moodle sends it."
-        return ' / '.join(clean_section_name(name) for name in self.section_path)
+        return SEPARATOR_OF_SECTIONS.join(clean_section_name(name) for name in self.section_path)
+
+    @property
+    def has_section_name_of_older_version(self) -> bool:
+        "Whether it lies in a subsection, and its name still has the tag of Moodle"
+        return clean_section_name(self.section_name) != self.section_name
 
     @property
     def has_instance_id(self) -> bool:

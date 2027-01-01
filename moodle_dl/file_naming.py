@@ -2,12 +2,16 @@
 
 import html
 import os
+import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 from moodle_dl.utils import PathTools as PT
+
+# Moodle adds this only for the Moodle app, see core_course_external::get_course_contents() at v4.5.0
+_NAME_FOR_THE_APP = re.compile(r'<span class="course-[a-z0-9_]+">(?P<name>.*)</span>', re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -162,6 +166,14 @@ class FileNaming:
 
 # For names of courses that the user only reads and that become no folder: letters like umlauts stay.
 NAMING_IN_LISTS = FileNaming(restricted=False)
+
+
+def clean_section_name(name: object) -> str:
+    "@return: The name without the tag that Moodle puts around that of a subsection. Other tags are part of a name."
+    if not isinstance(name, str):
+        return ''
+    tagged = _NAME_FOR_THE_APP.fullmatch(name)
+    return tagged['name'] if tagged is not None else name
 
 
 def is_longer_cut_of(archive_name: str, name: str) -> bool:

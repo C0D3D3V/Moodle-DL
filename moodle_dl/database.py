@@ -485,6 +485,14 @@ class StateRecorder:
             )
             self._add_older_versions(cursor, link)
 
+    def store_sections(self, files: Iterable[File]):
+        with self._transaction() as cursor:
+            cursor.executemany(
+                """UPDATE files SET section_id = :section_id, section_name = :section_name,
+                parent_section_name = :parent_section_name WHERE file_id = :file_id;""",
+                [file.getMap() for file in files],
+            )
+
     def store_new_path(self, file: File):
         with self._transaction() as cursor:
             cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))

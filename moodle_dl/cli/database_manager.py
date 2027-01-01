@@ -69,17 +69,19 @@ class DatabaseManager:
         print('')
         course = courses[Cutie.select(options=[Log.blue_str(course.fullname) for course in courses])]
 
-        sections = list(dict.fromkeys(file.section_title for file in course.files))
+        # Two sections can have the same title.
+        titles = {file.section_path: file.section_title for file in course.files}
+        sections = list(titles)
         print(question_for_sections)
         print('[You can select with the space bar and confirm your selection with the enter key]')
         print('')
         # The first option stands for all others.
         selected = Cutie.select_multiple(
-            options=[Log.magenta_str(option) for option in ('[All sections]', *sections)], minimal_count=1
+            options=[Log.magenta_str(option) for option in ('[All sections]', *titles.values())], minimal_count=1
         )
         selected_sections = sections if 0 in selected else [sections[number - 1] for number in selected]
 
-        files = [file for file in course.files if file.section_title in selected_sections]
+        files = [file for file in course.files if file.section_path in selected_sections]
         print(question_for_files)
         print('[You can select with the space bar and confirm your selection with the enter key]')
         print('')

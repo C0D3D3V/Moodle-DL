@@ -9,8 +9,9 @@ from time import monotonic
 from typing import Any
 
 from moodle_dl.failures import is_fault_of_one_function
-from moodle_dl.file_naming import FileNaming
+from moodle_dl.file_naming import FileNaming, clean_section_name
 from moodle_dl.http_connections import gather_or_cancel
+from moodle_dl.moodle.course_sections import read_sections
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
     BusyMoodleError,
@@ -19,7 +20,6 @@ from moodle_dl.moodle.request_helper import (
     RequestRejectedError,
     RetryableRequestError,
 )
-from moodle_dl.moodle.subsections import clean_section_name
 from moodle_dl.sqlite_transaction import fits_into_database
 from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
@@ -228,7 +228,7 @@ class CoreHandler:
         # Without its id, a section can not be left out.
         return [
             {'id': section['id'], 'name': clean_section_name(section.get('name'))}
-            for section in course_sections
+            for section in read_sections(course_sections)
             if _has_id(section)
         ]
 
@@ -308,6 +308,7 @@ class CoreHandler:
     async def _load_course_core(self, course: Course, on_start: Callable[[], None] = lambda: None) -> list[dict]:
         """
         @param on_start: See async_post_with_server_time()
+        @return: Of read_sections()
         @raise DamagedAnswerError: The answer is no list
         """
         course_sections, _ = await self.client.async_post_with_server_time(
@@ -315,4 +316,12 @@ class CoreHandler:
         )
         if not isinstance(course_sections, list):
             raise DamagedAnswerError('Moodle did not answer with a list of sections.')
-        return course_sections
+        sections = read_sections(course_sections)
+        if any(section['is_damaged'] for section in sections):
+            logging.warning(
+                'Moodle sent a part of the course %s "%s" that can not be read. Everything else of the course is used,'
+                ' and no file of it counts as deleted in this run.',
+                course.id,
+                course.fullname,
+            )
+        return sections

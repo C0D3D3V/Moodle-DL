@@ -162,7 +162,8 @@ def _describe_post(file: File) -> dict[str, str]:
 
 def _describe_move(old_file: File, file: File) -> tuple[State, dict[str, str]]:
     if old_file.section_path != file.section_path:
-        return State.MOVED, {'old_place': old_file.section_title}
+        is_same_title = old_file.section_title == file.section_title
+        return State.MOVED, {} if is_same_title else {'old_place': old_file.section_title}
     if old_file.content_filename != file.content_filename:
         return State.RENAMED, {'old_name': name_of_file(old_file)}
     return State.MOVED, {'old_place': os.path.basename(os.path.dirname(old_file.saved_to or ''))}

@@ -5,12 +5,13 @@ import mimetypes
 import re
 import urllib.parse as urlparse
 
+from moodle_dl.file_naming import clean_section_name
 from moodle_dl.moodle.answer_fields import get_file_size, get_file_time
 from moodle_dl.moodle.former_addresses import FormerAddresses, name_of_link
 from moodle_dl.moodle.html_addresses import decode_address, find_addresses
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
-from moodle_dl.moodle.subsections import clean_section_name, find_parent_names
+from moodle_dl.moodle.subsections import find_parent_names
 from moodle_dl.types import (
     SECTION_ID_OFF_COURSE_PAGE,
     SECTION_NAME_OFF_COURSE_PAGE,
@@ -46,7 +47,7 @@ class ResultBuilder:
     def get_files_in_sections(self, course_sections: list[dict], fetched_mods: dict[str, dict]) -> list[File]:
         """
         Iterates over all sections of a course to find files (or modules).
-        @param course_sections: Contains the sections of the course
+        @param course_sections: The sections of the course, of read_sections()
         @param fetched_mods: Contains the fetched mods of the course
         @return: A list of files of the course.
         """
@@ -462,6 +463,13 @@ class ResultBuilder:
         return files
 
     @staticmethod
+    def _get_unread_parts_of_page(course_sections: list[dict]) -> list[UnreadPart]:
+        "Nothing tells which files were in the missing part, so it can be each file of the course."
+        if any(section.get('is_damaged') for section in course_sections):
+            return [UnreadPart(module_modname='', module_id=None, contains=lambda _file: True)]
+        return []
+
+    @staticmethod
     def _get_unread_parts(fetched_mods: dict[str, dict]) -> list[UnreadPart]:
         return [
             UnreadPart(mod_name, module_id, contains, only_if_stored)
@@ -488,4 +496,7 @@ class ResultBuilder:
                 fetched_mods[mod_name] = mod_courses.get(course.id, {})
 
             course.files = self.get_files_in_sections(course_sections, fetched_mods)
-            course.unread_parts = self._get_unread_parts(fetched_mods)
+            course.unread_parts = [
+                *self._get_unread_parts(fetched_mods),
+                *self._get_unread_parts_of_page(course_sections),
+            ]

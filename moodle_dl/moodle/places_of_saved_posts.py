@@ -1,7 +1,8 @@
 """
 Moodle lists saved posts again, all of them in a full sync, and those of a discussion with news in a normal one. The
 comparison knows files only by their names and their activity. But an author, a discussion or a section can have another
-name by now, and an entry can have the instance id of the forum.
+name by now, and an entry can have the instance id of the forum. If a discussion with news is in the folder that
+an older version gave to a subsection, its saved posts stay there together.
 """
 
 from moodle_dl.database import StateRecorder
@@ -14,7 +15,7 @@ def use_places_of_saved_posts(courses: list[Course], database: StateRecorder, is
     """
     Give each listed text and attachment of a saved post the folder and the name it has in the archive.
     @param courses: What Moodle lists now
-    @param is_full_sync: Otherwise only entries with an instance id count
+    @param is_full_sync: Otherwise only entries with an instance id or the section name of an older version count
     """
     saved_files = {course.id: course.files for course in database.get_stored_files()}
     for course in courses:
@@ -23,7 +24,7 @@ def use_places_of_saved_posts(courses: list[Course], database: StateRecorder, is
         for file in course.files:
             key = _key_of_post(file)
             entry = entry_of_key.get(key) if key is not None else None
-            if entry is not None and (is_full_sync or entry.has_instance_id):
+            if entry is not None and (is_full_sync or entry.has_instance_id or entry.has_section_name_of_older_version):
                 _use_place(file, entry)
 
 
