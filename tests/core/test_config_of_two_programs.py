@@ -1,6 +1,7 @@
 """The window, the command line and an editor have the same config.json open. No save takes back a change of another."""
 
 import errno
+import itertools
 import json
 import logging
 import os
@@ -548,12 +549,8 @@ def test_a_new_lock_file_is_waited_for_again(program, path, drive_without_locks,
     program.set_property('language', 'de')
     os.utime(lock_path, ns=(1, 1))
     waits = []
-
-    def sleep(seconds: float) -> None:
-        waits.append(seconds)
-        time.sleep(seconds)
-
-    monkeypatch.setattr(config_file, 'time', SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
+    times = itertools.count(step=0.02)
+    monkeypatch.setattr(config_file, 'time', SimpleNamespace(monotonic=lambda: next(times), sleep=waits.append))
 
     program.set_property('language', 'fr')
 
