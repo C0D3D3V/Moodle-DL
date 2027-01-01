@@ -41,7 +41,7 @@ explain, comments only for what the code cannot say, plain ASCII prose without d
   all tests incl. GUI on the offscreen platform, translation catalogs).
 - **Git ([AGENTS.md](AGENTS.md) section 6):** every ticket (or group of small tickets, section 6 rule 1) on its own branch from `main`
   (`t-025-login`), green commits as `T-025: ...`, merged into `main` with `--no-ff` when done.
-  Agents push only their ticket branch, never `main`; a pull request is merged only after the maintainer's
+  Agents push only their ticket branch, never `main` (contributors' branches: section 6 rule 6); a pull request is merged only after the maintainer's
   ok, for it or for the whole run with conditions; no force, no tags, no releases.
 
 ## Commands
@@ -60,7 +60,7 @@ python3 tools/agent_loop.py               # run agents ticket after ticket (tool
 
 `gh` is logged in with the maintainer's account. Everyone may read. Only the orchestrator comments on,
 edits and closes issues and pull requests and opens pull requests for ticket branches, under the conditions
-of [AGENTS.md](AGENTS.md) section 6 rule 7; nobody merges without the maintainer's ok, reviews, reruns or releases
+of [AGENTS.md](AGENTS.md) section 6 rule 7 (for contributors: the `contributor-prs` skill); nobody merges without the maintainer's ok, reviews, reruns or releases
 (rule 8, enforced by the maintainer's local `.claude/settings.json`). Pushing goes through `git push` (rule 5), never through `gh`.
 
 ```sh

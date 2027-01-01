@@ -61,7 +61,7 @@ The following rule governs documentation contributions:
 
 ## Pull Request Checklist
 
-* Branch from the master branch and ensure it is up to date with the current master branch before submitting your pull request. If it doesn't merge cleanly with master, you may be asked to resolve the conflicts.
+* Branch from the `main` branch and make sure that it is up to date with the current `main` before you submit your pull request.
 
 * Commits should be as small as possible while ensuring that each commit is correct independently (i.e., each commit should compile and pass tests).
 
@@ -73,11 +73,7 @@ The following rule governs documentation contributions:
 
 * If your patch is not getting reviewed or you need a specific person to review it, you can @-reply a reviewer asking for a review in the pull request or a comment, or you can ask for a review by contacting us via [email](mailto:moodle-dl@ist-ein-knaller.de).
 
-* Post review:
-  * If a review requires you to change your commit(s), please test the changes again.
-  * Amend the affected commit(s) and force push onto your branch.
-  * Set respective comments in your GitHub review to resolved.
-  * Create a general PR comment to notify the reviewers that your amendments are ready for another round of review.
+* After a review, we may have added commits to your branch. Please pull before you go on, and do not force push.
 
 ## Issues and Planning
 
