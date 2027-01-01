@@ -438,6 +438,86 @@ def test_after_an_expired_login_no_button_adds_a_course(open_page, qtbot, site):
     shot(page.window(), 'last-public-course-removed-after-an-expired-login')
 
 
+def remove_the_only_course_and_load(page, qtbot, site, outcome):
+    "@return: Lets Moodle answer, and waits for the page"
+    was_asked, may_answer = hold_back(site, 'core_webservice_get_site_info')
+    if outcome == 'fails':
+        site.ws['core_enrol_get_users_courses'] = moodle_error('codingerror', 'Broken')
+    page.public_courses.row_of(103).remove_btn.click()
+    page.fetch_btn.click()
+    qtbot.waitUntil(was_asked.is_set, timeout=WAIT_MS)
+    if outcome == 'login expired':
+        site.expire_login()
+
+    def answer():
+        may_answer.set()
+        qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    return answer
+
+
+def assert_course_is_back(page, explanation):
+    let_qt_finish()
+    remove_btn = page.public_courses.row_of(103).remove_btn
+    assert remove_btn.hasFocus() and is_in_sight(remove_btn)
+    assert explanation.isVisible() and explanation.visibleRegion().boundingRect() == explanation.rect()
+    assert saved(page.config)['download_public_course_ids'] == [103]
+
+
+@pytest.mark.parametrize('outcome', ['fails', 'login expired'])
+def test_undo_after_a_failed_load_shows_the_course_and_the_reason(open_page, qtbot, site, outcome):
+    site.ws['core_enrol_get_users_courses'] = []
+    page = open_page(103)
+    remove_the_only_course_and_load(page, qtbot, site, outcome)()
+    assert page.no_courses.isVisible()
+
+    page.undo_btn.click()
+
+    explanation = page.courses_status if outcome == 'fails' else page.login_needed_message
+    assert_course_is_back(page, explanation)
+    assert page.courses_status.isVisible() is (outcome == 'fails')
+    if outcome == 'fails':
+        assert page.courses_status.text().startswith('Your courses could not be loaded.')
+    assert not page.add_public_course_btn.isVisible()
+    shot(page.window(), 'undo-after-loading')
+
+
+def test_undo_during_a_load_that_fails_shows_the_course_and_the_error(open_page, qtbot, site):
+    site.ws['core_enrol_get_users_courses'] = []
+    page = open_page(103)
+    answer = remove_the_only_course_and_load(page, qtbot, site, 'fails')
+
+    page.undo_btn.click()
+    assert_course_is_back(page, page.courses_status)
+    assert page.courses_status.text() == 'Your courses are loading...'
+    answer()
+
+    assert_course_is_back(page, page.courses_status)
+    assert page.courses_status.text().startswith('Your courses could not be loaded.')
+
+
+@pytest.mark.parametrize('fails', [True, False])
+def test_the_last_course_removed_during_a_load_can_be_put_back(open_page, qtbot, site, fails):
+    site.ws['core_enrol_get_users_courses'] = []
+    page = open_page(103)
+    if fails:
+        site.ws['core_enrol_get_users_courses'] = moodle_error('codingerror', 'Broken')
+    was_asked, may_answer = hold_back(site, 'core_webservice_get_site_info')
+    page.fetch_btn.click()
+    qtbot.waitUntil(was_asked.is_set, timeout=WAIT_MS)
+    page.public_courses.row_of(103).remove_btn.click()
+
+    may_answer.set()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+    assert page.no_courses.isVisible()
+    assert page.undo_btn.hasFocus()
+
+    page.undo_btn.click()
+    assert_course_is_back(page, page.courses_status)
+    if fails:
+        assert page.courses_status.text().startswith('Your courses could not be loaded.')
+
+
 def test_the_last_public_course_leads_the_focus_to_the_button_for_adding(open_page):
     page = open_page(103)
 

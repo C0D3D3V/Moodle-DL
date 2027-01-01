@@ -70,8 +70,9 @@ class ConfigPage(QWidget):
         # Also the removed ones, so that Undo knows their names and states
         self._known_public_courses: dict[int, ChosenPublicCourse] = {}
         self._last_answer = ChosenPublicCourses()
-        # While a new one loads, or after that failed. Then the page explains that, and not the list.
-        self._is_list_outdated = False
+        # Text and level, while the courses load and after that failed. Holds back only the texts about the list, not
+        # the list itself. Empty after an expired login, which has a message of its own.
+        self._explanation_of_loading: tuple[str, str] | None = None
         # Its id and its place in config.json
         self._removed_course: tuple[int, int] | None = None
         # What the page showed when it was loaded or saved last
@@ -485,8 +486,12 @@ class ConfigPage(QWidget):
 
     def _show_no_courses(self, icon: str, color_role: str, title: str, text: str, is_loading: bool = False) -> None:
         had_focus = self.fetch_again_btn.hasFocus()
+        focused = self.window().focusWidget()
+        was_focus_below = focused is not None and self._below_the_list.isAncestorOf(focused)
         self.course_views.setCurrentWidget(self.no_courses)
         self._below_the_list.hide()
+        if was_focus_below and self.undo_btn.isVisible():
+            self.undo_btn.setFocus()
         self.no_courses.show_reason(icon, color_role, title, text, is_loading)
         self.no_courses.announce_reason()
         is_error = color_role == 'error'
@@ -507,9 +512,9 @@ class ConfigPage(QWidget):
         self.fetch_btn.setEnabled(False)
         self.login_needed_message.clear()
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
-        self._is_list_outdated = True
+        self._explanation_of_loading = self.tr('Your courses are loading...'), 'info'
         if self._is_list_shown():
-            self.courses_status.show_text(self.tr('Your courses are loading...'), 'info')
+            self.courses_status.show_text(*self._explanation_of_loading)
         else:
             self._show_no_courses('loader-circle', 'accent', self.tr('Your courses are loading...'), '', True)
 
@@ -553,7 +558,7 @@ class ConfigPage(QWidget):
             self._course_checkboxes[course_id] = row.checkbox
         # The user can have added or removed one while the list was loading.
         self.public_courses.show_courses(self._choose_known_public_courses())
-        self._is_list_outdated = False
+        self._explanation_of_loading = None
         self._explain_list()
         self._load_saved_courses(list(self._course_checkboxes))
         self._show_choice_of_courses(
@@ -585,7 +590,10 @@ class ConfigPage(QWidget):
         ]
 
     def _explain_list(self) -> None:
-        if self._is_list_outdated:
+        if self._explanation_of_loading is not None:
+            if self._is_list_shown() and self.course_views.currentWidget() is self.no_courses:
+                self._show_course_choice()
+                self.courses_status.show_text(*self._explanation_of_loading)
             return
         self.courses_status.clear()
         if not self._is_list_shown():
@@ -760,23 +768,26 @@ class ConfigPage(QWidget):
         self.unsetCursor()
         title = self.tr('Your courses could not be loaded')
         advice = self.tr('Load them again, or log out and log in again.')
-        self.add_public_course_btn.hide()
+        self._explanation_of_loading = f'{title}. {advice}\n{error_msg}', 'error'
         if self._is_list_shown():
-            self.courses_status.show_text(f'{title}. {advice}\n{error_msg}', 'error')
+            self.courses_status.show_text(*self._explanation_of_loading)
         else:
             self._show_no_courses('circle-alert', 'error', title, f'{advice}\n{error_msg}')
+        # Afterwards, because the focus can be on it.
+        self.add_public_course_btn.hide()
         logging.error('Failed to fetch courses: %s', error_msg)
 
     def _on_login_needed(self, reason: LoginNeededError) -> None:
         self.fetch_btn.setEnabled(True)
         self.unsetCursor()
+        self._explanation_of_loading = '', 'info'
         self.courses_status.clear()
-        self.add_public_course_btn.hide()
         if not self._is_list_shown():
             self._show_no_courses('circle-alert', 'error', self.tr('Your courses could not be loaded'), '')
             # Only the new login is the next step.
             self.fetch_again_btn.hide()
             self.fetch_btn.show()
+        self.add_public_course_btn.hide()
         self.login_needed_message.show_before_a_scan(reason)
 
     def _on_filter_changed(self, text: str) -> None:
@@ -819,7 +830,7 @@ class ConfigPage(QWidget):
         self._courses_loaded = False
         self.fetch_btn.setEnabled(True)
         self.unsetCursor()
-        self._is_list_outdated = False
+        self._explanation_of_loading = None
         self.courses_status.clear()
         self.login_needed_message.clear()
         self._remove_courses()
