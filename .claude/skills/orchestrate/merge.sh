@@ -49,6 +49,8 @@ pr_field() { timeout 40 gh pr view "$pr" --json "$1" -q ".$1"; }
 
 [ "$(pr_field headRefName)" = "$branch" ] || not_merged "pull request $pr is not of $branch"
 [ "$(pr_field baseRefName)" = main ] || not_merged "pull request $pr does not go into main"
+is_from_a_fork=$(pr_field isCrossRepository)
+[[ $is_from_a_fork = true || $is_from_a_fork = false ]] || not_merged "nobody knows where pull request $pr comes from"
 
 for _ in 1 2 3; do
   is_draft=$(pr_field isDraft)
@@ -69,7 +71,10 @@ done
 
 timeout 60 git pull --ff-only || failed_after_merge "git pull failed"
 git merge-base --is-ancestor "$sha" main || failed_after_merge "main does not contain $sha"
-git merge-base --is-ancestor "$branch" main || failed_after_merge "main does not contain all of $branch"
+# The branch of a contributor is not here, and one of ours can have the same name.
+if [ "$is_from_a_fork" = false ]; then
+  git merge-base --is-ancestor "$branch" main || failed_after_merge "main does not contain all of $branch"
+fi
 git log --oneline -1
 timeout 300 uv sync --all-extras > "$log_dir/sync.log" 2>&1 || failed_after_merge "uv sync failed, see $log_dir/sync.log"
 
