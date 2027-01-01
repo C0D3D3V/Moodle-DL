@@ -514,7 +514,7 @@ class MessageBuilder:
         removable = [course for course in others if not course.is_own and course.reason is not Reason.LIST_REFUSED]
         if removable:
             # LIST_REFUSED never comes together with another reason of a public course.
-            groups[-1].advice = self._explain_how_to_remove(removable)
+            groups[-1] = replace(groups[-1], advice=self._explain_how_to_remove(removable))
         if lasting:
             groups.append(self._group_of_courses_with_a_lasting_fault(lasting, room))
         promise = self._gettext('Your files stay. Moodle-DL tries again each time, and tells you only once.')
