@@ -1,8 +1,16 @@
-"What the list of a forum says about one discussion"
+"What the list of a forum says about one discussion, and which forum it is"
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from moodle_dl.moodle.answer_fields import get_whole_number
+
+
+class ForumOfDiscussion(NamedTuple):
+    course_id: int
+    # The instance id
+    forum_id: int
+    name: str
 
 
 @dataclass(frozen=True)

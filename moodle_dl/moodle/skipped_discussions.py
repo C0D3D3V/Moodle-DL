@@ -1,10 +1,10 @@
 """
-Which discussions of a forum Moodle did not send, and when they are asked for again. Without this note nothing would
+Which discussions of forums Moodle did not send, and when they are asked for again. Without this note nothing would
 find them later: a normal sync reads the list of discussions only down to the newest saved post.
 """
 
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from http import HTTPStatus
@@ -15,7 +15,7 @@ from moodle_dl.moodle.error_answers import (
     CODES_FOR_THE_BROWSER,
     NO_ACCESS_TO_THE_COURSE,
 )
-from moodle_dl.moodle.forum_discussion import Discussion
+from moodle_dl.moodle.forum_discussion import Discussion, ForumOfDiscussion
 from moodle_dl.moodle.known_discussions import MAX_WAIT_SECONDS, get_now
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
@@ -87,20 +87,20 @@ def is_discussion_gone(error: Exception) -> bool:
 class SkippedDiscussion:
     # As the list named it last
     discussion: Discussion
-    # Of the forum that listed it, which can be gone by now
-    course_id: int
-    forum_name: str
+    # The one that listed it last. It can be gone by now.
+    forum: ForumOfDiscussion
     # Unix seconds
     first_failure: int
     last_try: int
-    # Its posts, if Moodle has sent it since. None as long as it does not.
-    post_ids: list[int] | None = None
+    # What Moodle has sent since, by user id, because users of the same archive can see different posts. None as long as
+    # it sends nothing, and empty if the user can see no post at the moment.
+    posts_of_users: dict[int, list[int] | None]
 
     @classmethod
     def from_note(cls, discussion_id: int, note: object) -> 'SkippedDiscussion':
         "What is damaged gets a default, because the id is enough to ask for the discussion."
         note = note if isinstance(note, dict) else {}
-        subject, forum_name, post_ids = note.get('subject'), note.get('forum_name'), note.get('post_ids')
+        subject, forum_name = note.get('subject'), note.get('forum_name')
         time_of_last_post = get_whole_number(note, 'time_of_last_post')
         return cls(
             Discussion(
@@ -112,132 +112,163 @@ class SkippedDiscussion:
                 start_time=get_whole_number(note, 'start_time'),
                 reply_count=get_whole_number(note, 'reply_count'),
             ),
-            get_whole_number(note, 'course_id'),
-            forum_name if isinstance(forum_name, str) else '',
+            ForumOfDiscussion(
+                get_whole_number(note, 'course_id'),
+                get_whole_number(note, 'forum_id'),
+                forum_name if isinstance(forum_name, str) else '',
+            ),
             get_whole_number(note, 'first_failure'),
             get_whole_number(note, 'last_try'),
-            post_ids if isinstance(post_ids, list) and all(type(post_id) is int for post_id in post_ids) else None,
+            _parse_posts_of_users(note.get('posts_of_users')),
         )
 
     def to_note(self) -> dict:
-        note = {
+        return {
             'subject': self.discussion.subject,
             'created': self.discussion.created,
             'time_of_last_post': self.discussion.time_of_last_post,
             'start_time': self.discussion.start_time,
             'reply_count': self.discussion.reply_count,
-            'course_id': self.course_id,
-            'forum_name': self.forum_name,
+            'course_id': self.forum.course_id,
+            'forum_id': self.forum.forum_id,
+            'forum_name': self.forum.name,
             'first_failure': self.first_failure,
             'last_try': self.last_try,
+            'posts_of_users': {str(user_id): post_ids for user_id, post_ids in self.posts_of_users.items()},
         }
-        return note if self.post_ids is None else {**note, 'post_ids': self.post_ids}
 
-    def is_due(self, now: int, is_forum_read: bool) -> bool:
+    def has_archive_all_for(self, user_id: int, saved_posts: SavedPosts) -> bool:
+        post_ids = self.posts_of_users.get(user_id)
+        return bool(post_ids) and saved_posts.has_all(post_ids)
+
+    def is_due(self, now: int, user_id: int, is_forum_read: bool) -> bool:
+        post_ids = self.posts_of_users.get(user_id)
         return (
-            self.post_ids is not None
-            or (is_forum_read and now - self.first_failure < MAX_WAIT_SECONDS)
+            bool(post_ids)
+            or (is_forum_read and post_ids is None and now - self.first_failure < MAX_WAIT_SECONDS)
             # A wrong clock can have set a time in the future.
             or abs(now - self.last_try) >= SECONDS_BETWEEN_LATER_TRIES
         )
 
 
+def _parse_posts_of_users(note: object) -> dict[int, list[int] | None]:
+    posts_of_users = {}
+    for key, post_ids in note.items() if isinstance(note, dict) else ():
+        is_usable = isinstance(post_ids, list) and all(type(post_id) is int for post_id in post_ids)
+        user_id = parse_whole_number(key)
+        if user_id is not None:
+            posts_of_users[user_id] = post_ids if is_usable else None
+    return posts_of_users
+
+
 class SkippedDiscussions:
     """
-    An entry stays until the archive has the posts, not only until Moodle sends them: a preview saves nothing, and a run
-    can be killed.
+    Those of all forums of the archive. An entry stays until the archive has the posts that each refused user can see,
+    not only until Moodle sends them: a preview saves nothing, and a run can be killed.
     """
 
-    def __init__(self, note: dict | None, saved_posts: SavedPosts, course_id: int = 0, forum_name: str = ''):
-        """
-        @param note: None if it could not be loaded. Then it must not be replaced.
-        @param course_id: It and the name are noted for new entries. They are not needed if the forum is not read.
-        """
-        self._course_id = course_id
-        self._forum_name = forum_name
+    def __init__(self, note: dict | None, saved_posts: SavedPosts, user_id: int):
+        "@param note: None if it could not be loaded. Then it must not be replaced."
+        self._saved_posts = saved_posts
+        self._user_id = user_id
         self.is_loaded = note is not None
-        self._loaded_note = note or {}
         self._entries: dict[int, SkippedDiscussion] = {}
         self._listed_ids: set[int] = set()
-        for key, note_of_discussion in self._loaded_note.items():
+        self._ids_asked_in_this_run: set[int] = set()
+        for key, note_of_discussion in (note or {}).items():
             discussion_id = parse_whole_number(key)
             if discussion_id is None:
                 logging.warning('A damaged note about a skipped discussion is ignored: %r', key)
                 continue
             entry = SkippedDiscussion.from_note(discussion_id, note_of_discussion)
-            if entry.post_ids is None or not saved_posts.has_all(entry.post_ids):
+            user_ids = entry.posts_of_users
+            if not user_ids or not all(entry.has_archive_all_for(user, saved_posts) for user in user_ids):
                 self._entries[discussion_id] = entry
 
     def __contains__(self, discussion_id: int) -> bool:
-        return discussion_id in self._entries
-
-    @property
-    def forum_name(self) -> str:
-        "As it was when its first discussion was skipped"
-        return next((entry.forum_name for entry in self._entries.values()), '')
+        "Whether the archive can lack a post for this user. What only another user misses is a normal discussion."
+        entry = self._entries.get(discussion_id)
+        return entry is not None and not entry.has_archive_all_for(self._user_id, self._saved_posts)
 
     @property
     def ids(self) -> set[int]:
-        return set(self._entries)
-
-    @property
-    def must_be_saved(self) -> bool:
-        return self.to_note() != self._loaded_note
+        return {discussion_id for discussion_id in self._entries if discussion_id in self}
 
     def to_note(self) -> dict:
         return {str(discussion_id): entry.to_note() for discussion_id, entry in self._entries.items()}
 
-    def update(self, listed: Discussion) -> None:
+    def get_forum(self, discussion_id: int) -> ForumOfDiscussion:
+        return self._entries[discussion_id].forum
+
+    def update(self, listed: Discussion, forum: ForumOfDiscussion) -> None:
         "Call it for each noted discussion that Moodle lists."
         discussion_id = listed.discussion_id
         self._listed_ids.add(discussion_id)
-        self._entries[discussion_id] = replace(self._entries[discussion_id], discussion=listed)
+        self._entries[discussion_id] = replace(self._entries[discussion_id], discussion=listed, forum=forum)
 
-    def is_listed(self, discussion_id: int) -> bool:
-        return discussion_id in self._listed_ids
-
-    def find_due(self, server_time: int | None, other_than: Collection[int] = ()) -> list[Discussion]:
-        "@return: The discussions to ask for in this sync, without regard to the list"
-        return self._find_due(server_time, lambda entry: entry.discussion.discussion_id not in other_than, True)
-
-    def find_due_without_forum(
-        self, server_time: int | None, course_ids: Collection[int], other_than: Collection[int]
+    def find_due(
+        self,
+        server_time: int | None,
+        course_ids: Collection[int],
+        read_forum_ids: Collection[int],
+        left_forum_ids: Collection[int],
     ) -> list[Discussion]:
         """
-        Like find_due(), if the forum is not read any more. Then they are asked for once a day from the start.
         @param course_ids: The courses that are read. A teacher can move a discussion only within its course.
+        @param read_forum_ids: A discussion of another forum is asked for once a day from the start.
+        @param left_forum_ids: Those that are left for the next run, and their discussions with them
+        @return: The discussions to ask for after all forums are read
         """
-        return self._find_due(
-            server_time,
-            lambda entry: entry.course_id in course_ids and entry.discussion.discussion_id not in other_than,
-            False,
-        )
-
-    def _find_due(
-        self, server_time: int | None, is_wanted: Callable[[SkippedDiscussion], bool], is_forum_read: bool
-    ) -> list[Discussion]:
         now = get_now(server_time)
-        due = [entry for entry in self._entries.values() if is_wanted(entry) and entry.is_due(now, is_forum_read)]
-        # Those that Moodle sends again come first, then those that wait longest.
-        due.sort(key=lambda entry: (entry.post_ids is None, entry.last_try, entry.discussion.discussion_id))
-        return [entry.discussion for entry in due[:MOST_TRIES_PER_SYNC]]
+        due = [
+            entry
+            for discussion_id, entry in self._entries.items()
+            if discussion_id in self
+            and discussion_id not in self._ids_asked_in_this_run
+            # 0 if the note is damaged
+            and entry.forum.course_id in {0, *course_ids}
+            and entry.forum.forum_id not in left_forum_ids
+            and entry.is_due(now, self._user_id, entry.forum.forum_id in read_forum_ids)
+        ]
+        # Those that wait longest come first.
+        due.sort(key=lambda entry: (entry.last_try, entry.discussion.discussion_id))
+        due_of_forums: dict[int, list[Discussion]] = {}
+        for entry in due:
+            due_of_forums.setdefault(entry.forum.forum_id, []).append(entry.discussion)
+        return [discussion for of_forum in due_of_forums.values() for discussion in of_forum[:MOST_TRIES_PER_SYNC]]
 
-    def add_failure(self, discussion: Discussion, server_time: int | None) -> None:
+    def add_failure(self, discussion: Discussion, forum: ForumOfDiscussion, server_time: int | None) -> None:
         now = get_now(server_time)
+        discussion_id = discussion.discussion_id
+        first_failure = self._entries[discussion_id].first_failure if discussion_id in self else now
+        self._set_entry(discussion, forum, first_failure, now, None)
+
+    def add_success(self, discussion: Discussion, post_ids: list[int], server_time: int | None) -> None:
+        """
+        Call it after Moodle sent a noted discussion.
+        @param post_ids: Those that the user can see. If there are none, it is asked for again once a day.
+        """
+        entry = self._entries[discussion.discussion_id]
+        self._set_entry(discussion, entry.forum, entry.first_failure, get_now(server_time), post_ids)
+
+    def _set_entry(
+        self,
+        discussion: Discussion,
+        forum: ForumOfDiscussion,
+        first_failure: int,
+        last_try: int,
+        post_ids: list[int] | None,
+    ) -> None:
         entry = self._entries.get(discussion.discussion_id)
-        if entry is None:
-            entry = SkippedDiscussion(discussion, self._course_id, self._forum_name, first_failure=now, last_try=now)
-        self._entries[discussion.discussion_id] = replace(entry, discussion=discussion, last_try=now, post_ids=None)
-
-    def add_success(self, discussion_id: int, post_ids: list[int], server_time: int | None) -> None:
-        "Call it after Moodle sent a noted discussion."
-        self._entries[discussion_id] = replace(
-            self._entries[discussion_id], last_try=get_now(server_time), post_ids=post_ids
+        posts_of_users = {**(entry.posts_of_users if entry is not None else {}), self._user_id: post_ids}
+        self._entries[discussion.discussion_id] = SkippedDiscussion(
+            discussion, forum, first_failure, last_try, posts_of_users
         )
+        self._ids_asked_in_this_run.add(discussion.discussion_id)
 
     def forget_if_gone(self, discussion_id: int, error: Exception) -> bool:
         "@return: Whether Moodle says that it has the discussion no more, and did not list it either"
-        is_gone = discussion_id in self._entries and not self.is_listed(discussion_id) and is_discussion_gone(error)
+        is_gone = discussion_id in self._entries and discussion_id not in self._listed_ids and is_discussion_gone(error)
         if is_gone:
             del self._entries[discussion_id]
         return is_gone

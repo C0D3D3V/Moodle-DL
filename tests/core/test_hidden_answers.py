@@ -442,9 +442,8 @@ def test_waiting_discussion_that_is_refused_for_good_is_asked_for_once_a_day(fak
     wait(8 * DAY)
     later = [count_requests(fake_moodle, configured) for _ in range(2)]
 
-    # An unknown error is a doubt about the whole Moodle, so the list is asked for once more.
-    assert in_the_first_week == (2, 1)
-    assert later == [(2, 1), (1, 0)]
+    assert in_the_first_week == (1, 1)
+    assert later == [(1, 1), (1, 0)]
 
 
 def test_full_sync_that_can_not_read_a_waiting_discussion_does_not_forget_it(workdir, fake_moodle, configured, now):

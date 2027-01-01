@@ -64,17 +64,13 @@ class AnswerStore:
                 {**self._owner, 'module_id': module_id, 'request': request},
             )
             row = cursor.fetchone()
-        return None if row is None else StoredAnswer(_parse_answer(row[0]), bool(row[1]))
-
-    def load_of_all_modules(self, request: str) -> dict[int, dict | None]:
-        "@return: The answers by course module id, None for a damaged one"
-        with self._transaction() as cursor:
-            cursor.execute(
-                """SELECT module_id, answer FROM remembered_answers
-                WHERE site_url = :site_url AND user_id = :user_id AND request = :request;""",
-                {**self._owner, 'request': request},
-            )
-            return {module_id: _parse_answer(answer) for module_id, answer in cursor}
+        if row is None:
+            return None
+        try:
+            answer = json.loads(row[0])
+        except ValueError:
+            answer = None
+        return StoredAnswer(answer if isinstance(answer, dict) else None, bool(row[1]))
 
     def load_times(self) -> dict[int, int]:
         "@return: Since when a change matters, by course module id. Answers that are fetched again anyway do not count."
@@ -139,11 +135,3 @@ class AnswerStore:
                 PRIMARY KEY (site_url, user_id, module_id, request)
                 );"""
             )
-
-
-def _parse_answer(text: str) -> dict | None:
-    try:
-        answer = json.loads(text)
-    except ValueError:
-        return None
-    return answer if isinstance(answer, dict) else None
