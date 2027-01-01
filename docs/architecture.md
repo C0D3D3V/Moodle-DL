@@ -247,7 +247,7 @@ are not touched. The hash of a text can not be changed, because the text is not 
 Moodle-DL ignores the table.
 
 A login back at a former address takes the move back: it is no longer a former one, and the address that the files leave does not become one, because links to another Moodle would lead to the own one after a wrong "yes".
-What a way back could not find out by itself, for example which links already led to the new address, stands in the notes of the table. If somebody logs in elsewhere during a move, the note in `config.json` then names the address that the files have now.
+The table also has the last remembered answer from before each move. Later ones are deleted on the way back, because another Moodle with the same ids could have given them. If somebody logs in elsewhere during a move, the note in `config.json` then names the address that the files have now.
 
 **A moved folder** (`core/moved_folder.py`). `saved_to` has whole paths, and config.json can have them too. Before each scan of the window and each command, `find_move()` looks
 at the files whose path is not in the folder for the downloads. Nothing remembers the old folder: the end of an old path that leads to a file here (at least the course folder and the

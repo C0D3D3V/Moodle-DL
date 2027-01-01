@@ -83,8 +83,10 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
   After a move of the Moodle (docs/architecture.md, "A moved Moodle") these things arrive once more, once: a text that has two former addresses mixed, a link that has the address of the Moodle inside of another one,
   and a link of more than 254 characters that is always skipped. If the folder has only texts, links and events, without a file, nobody is asked, and they arrive once more.
-  A login back at an earlier address counts as a wrong answer that is taken back, because nobody can tell it from a real move back. So after a real one, texts and links from the time in between arrive once more. After a wrong answer, a link to the other Moodle
-  in `always_skip_files` leads to the own one. If another account logs in with `--moodle-moved-from`, only its first login finds out that it is another one, a later run with the option moves the files.
+  A login back at an earlier address counts as a wrong answer that is taken back, because nobody can tell it from a real move back. So after a real one, texts and links from the time in between arrive once more,
+  and each submission or lesson that was read in between is read again, which logs one view for each. After a wrong answer, links to the other Moodle and links to the own one in another spelling count once as deleted and new, and a link to the other Moodle in
+  `always_skip_files` leads to the own one. Files that a scan has brought from the other Moodle count as own ones, until the next scan reports them as deleted, and failed files from there are asked for at the own Moodle. If both Moodles were already in the folder
+  and the option was used by mistake, the way back gives the remembered answers of the other one to the own one too; only the copy is exact.
   If only `http` changed to `https`, or `www.` came or went, nobody is asked: texts with addresses arrive once more, and submissions, lessons and lists of quizzes are read again, which logs one view for each. `--moodle-moved-from` with the old address avoids it. `--init` reads no old
   settings, so it does not ask either. If the old Moodle still runs at its address and a text links there, the link leads to the new address after a "yes".
   The same holds for other pages of its host that look like pages of a Moodle, for example `/blog/`. A typed address of a file in a text that was saved before is not pointed to the local copy.

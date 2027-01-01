@@ -301,24 +301,21 @@ def test_the_way_back_gives_the_same_entries(workdir, renamed):
 
 
 def text_with_links_to_both(old, new):
-    "The same page and the same picture at both, and an address of the own Moodle that is written in another way"
+    "The same page and the same picture at both"
     links = [
         f'<a href="{base}mod/quiz/view.php?id=9">Quiz</a><img src="{base}pluginfile.php/50/mod_label/intro/pic.png">'
         for base in (old.base_url, new.base_url)
     ]
-    other_way = old.base_url.replace('://', '://www.')
-    return ''.join(links) + f'<a href="{other_way}mod/page/view.php?id=7">Page</a>'
+    return ''.join(links)
 
 
 @pytest.mark.parametrize('is_killed', [False, True])
-def test_after_a_wrong_yes_is_taken_back_links_to_the_other_moodle_stay(workdir, renamed, monkeypatch, is_killed):
+def test_after_a_wrong_yes_is_taken_back_links_lead_to_the_other_moodle_again(workdir, renamed, monkeypatch, is_killed):
     old, new = renamed
     fill(old, text=text_with_links_to_both(old, new))
     old.add_file('50/mod_label/intro/pic.png', b'picture')
     new.add_file('50/mod_label/intro/pic.png', b'other picture')
     sync(*configure(workdir, old))
-    before = rows(workdir / 'moodle_state.db')
-    assert new.base_url in json.dumps(before['files'])
 
     follow(workdir, old, new)
     if is_killed:
@@ -330,8 +327,58 @@ def test_after_a_wrong_yes_is_taken_back_links_to_the_other_moodle_stay(workdir,
     else:
         assert follow(workdir, new, old)
 
-    assert rows(workdir / 'moodle_state.db') == before
     assert load_former_addresses(str(workdir / 'moodle_state.db')) == []
+    changes, _ = sync(*configure(workdir, old))
+    assert {file.content_type for file in changed_files(changes)} == {'description-url'}
+    links = [row['content_fileurl'] for row in current_links(workdir)]
+    assert f'{new.base_url}mod/quiz/view.php?id=9' in links
+    check_that_nothing_is_new(workdir, old)
+
+
+def current_links(workdir):
+    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            "SELECT * FROM files WHERE content_type = 'description-url' AND deleted = 0 AND modified = 0;"
+        ).fetchall()
+
+
+def add_assignment(site, name):
+    "With the same ids at each site"
+    url = site.add_file('80/assignsubmission_file/submission_files/9/' + name, b'own')
+    file = {'filename': name, 'filepath': '/', 'filesize': 3, 'timemodified': 1, 'fileurl': url}
+    plugins = [{'type': 'file', 'fileareas': [{'area': 'submission_files', 'files': [file]}]}]
+    site.course_contents[101][0]['modules'].append({'id': 520, 'name': 'New', 'modname': 'assign'})
+    assignments = site.ws['mod_assign_get_assignments']['courses'][0]['assignments']
+    assignments.append({'id': 30, 'cmid': 520, 'name': 'New', 'intro': ''})
+    answer = {'lastattempt': {'submission': {'plugins': plugins}, 'gradingstatus': 'notgraded'}}
+    site.ws['mod_assign_get_submission_status'] = answer
+
+
+@pytest.mark.parametrize('are_old_answers_deleted', [False, True])
+def test_after_a_wrong_yes_no_answer_of_the_other_moodle_hides_an_own_submission(
+    workdir, renamed, are_old_answers_deleted
+):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    follow(workdir, old, fill(new))
+    if are_old_answers_deleted:
+        with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+            connection.execute('UPDATE remembered_answers SET last_used = 1;')
+        AnswerStore(str(workdir / 'moodle_state.db'), new.base_url, 7).delete_unused_for(1)
+    add_assignment(new, 'Theirs.pdf')
+    sync(*configure(workdir, new))
+    add_assignment(old, 'Mine.pdf')
+
+    follow(workdir, new, old)
+    changes, failed = sync(*configure(workdir, old))
+
+    assert failed == []
+    assert 'Mine.pdf' in [file.content_filename for file in changed_files(changes)]
+    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+        current = 'SELECT content_filename FROM files WHERE deleted = 0 AND modified = 0 AND moved = 0;'
+        names = {name for (name,) in connection.execute(current)}
+    assert ('Mine.pdf' in names, 'Theirs.pdf' in names) == (True, False)
     check_that_nothing_is_new(workdir, old)
 
 
@@ -349,6 +396,19 @@ def test_a_way_back_over_two_moves_forgets_both(workdir, names):
     follow(workdir, third, first)
 
     assert rows(workdir / 'moodle_state.db') == before
+    assert load_former_addresses(str(workdir / 'moodle_state.db')) == []
+
+
+def test_a_way_back_to_one_of_two_spellings_undoes_only_the_last_move(workdir, names):
+    first, second, third = (
+        names.add_moodle(names.address(template)) for template in (HTTP, HTTP.replace('://', '://www.'), NEW)
+    )
+    sync(*configure(workdir, fill(first)))
+    follow(workdir, first, second)
+    follow(workdir, second, third)
+
+    follow(workdir, third, first)
+
     assert load_former_addresses(str(workdir / 'moodle_state.db')) == []
 
 

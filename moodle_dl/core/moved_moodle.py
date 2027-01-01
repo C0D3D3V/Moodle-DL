@@ -6,6 +6,7 @@ before it asks the Moodle anything, because otherwise everything would arrive on
 
 import logging
 import sqlite3
+from urllib.parse import urlsplit
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import DATABASE_NAME, find_misc_files_folder
@@ -55,14 +56,20 @@ def read_former_address(session: Session, address: str, site: MoodleURL) -> Mood
     former = MoodleService.parse_moodle_url(address if '://' in address else f'https://{address}')
     known_address = find_file_of(session, former)
     if known_address is not None:
-        former = MoodleURL(known_address.lower().startswith('http://'), former.domain, former.path)
-    if known_address is not None and former.url_for_links != site.url_for_links:
-        return former
+        # The files can have another spelling than the option.
+        known_host = urlsplit(known_address).netloc
+        former = MoodleURL(known_address.lower().startswith('http://'), known_host, former.path)
+        if former.url_for_links != site.url_for_links:
+            return former
     db_file = _find_database(session)
     left_addresses = load_former_addresses(db_file, with_undone_moves=True) if db_file is not None else []
     if any(is_same_moodle(former, left_address) for left_address in left_addresses):
-        logging.info('The files that were from %s already have the new address.', host_and_port(former))
+        logging.info('The files in this folder are not from %s any more.', host_and_port(former))
         return None
+    if former.url_for_links == site.url_for_links:
+        raise ValueError(
+            f'Your Moodle is at {former.url_for_links} now, so it can not have moved from there. Nothing was changed.'
+        )
     raise ValueError(f'This folder has no files from {former.url_for_links}. Nothing was changed.')
 
 

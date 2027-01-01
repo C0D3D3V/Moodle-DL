@@ -275,13 +275,16 @@ class MoodleWizard:
     def _save(self, login: CheckedLogin, may_ask: bool) -> None:
         "@param may_ask: Scripts must not stop, so they only get a warning."
         former_site = find_former_moodle(self.session, login)
-        if self.former_address is not None and not has_another_user_id(self.session, login):
+        if self.former_address is not None:
+            if has_another_user_id(self.session, login):
+                _end_with_error(
+                    'The files in this folder are from another account. Nothing was changed. Use another folder with'
+                    ' --path, or log in without --moodle-moved-from.'
+                )
             login = replace(login, moved_from=self.former_address)
         elif former_site is not None:
             login = self._ask_about_former_moodle(login, former_site, may_ask and _is_terminal())
         elif is_of_another_account(self.session, login):
-            if self.former_address is not None:
-                Log.warning('--moodle-moved-from has no effect, because the files are from another account.')
             self._warn_of_another_account(login, may_ask and _is_terminal())
         save_checked_login(self.session, login)
 

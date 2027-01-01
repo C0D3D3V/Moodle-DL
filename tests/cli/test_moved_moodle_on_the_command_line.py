@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from moodle_dl.answer_store import AnswerStore
 from moodle_dl.cli import moodle_wizard
 from moodle_dl.cli.moodle_wizard import MoodleWizard
 from moodle_dl.config import ConfigHelper
@@ -144,7 +145,12 @@ def test_an_address_without_files_changes_nothing(archive, fake_moodle, address,
     result = run_cli('--path', str(archive), *login, '--moodle-moved-from', address)
 
     assert result.returncode == 1
-    assert ('This folder has no files from' in result.stdout + result.stderr) is (address != 'https://[')
+    reason = {
+        'https://other.example': 'This folder has no files from https://other.example/',
+        fake_moodle.base_url: f'Your Moodle is at {fake_moodle.base_url} now',
+        'https://[': '',
+    }[address]
+    assert reason in result.stdout + result.stderr
     assert (saved(archive), (archive / 'moodle_state.db').read_bytes()) == before
 
 
@@ -172,7 +178,7 @@ def test_a_script_can_have_the_option_in_each_run(archive, fake_moodle, has_move
         run = run_cli('--path', str(archive), '--moodle-moved-from', OLD)
         assert (login.returncode, run.returncode) == (0, 0), login.stdout + login.stderr + run.stdout + run.stderr
 
-    assert 'already have the new address' in run.stdout + run.stderr
+    assert 'The files in this folder are not from moodle.old.example any more.' in run.stdout + run.stderr
     assert fake_moodle.downloads == []
     assert len(list(archive.glob('moodle_state.before_move*'))) == 1
 
@@ -187,20 +193,24 @@ def test_a_script_can_name_the_same_address_without_encryption_in_each_run(archi
     assert read_former_address(session, https.url_for_links, parse(fake_moodle.base_url)) is None
 
 
-def test_with_the_option_another_account_is_still_another_one(archive, fake_moodle):
-    write_config(archive, fake_moodle, userid=99, token='old', send_token_unencrypted_to=['files.example'])
-    before = (archive / 'moodle_state.db').read_bytes()
+def test_another_spelling_in_the_option_is_not_followed_again(archive, fake_moodle):
+    www = parse('https://www.moodle.old.example/')
+    AnswerStore(str(archive / 'moodle_state.db'), OLD, 7).save(503, 'request', {}, 1, False)
+    change_address(str(archive / 'moodle_state.db'), AddressChange(parse(OLD), www))
+    session = Session(make_opts(archive), ConfigHelper(make_opts(archive)))
+
+    assert read_former_address(session, 'moodle.old.example', www) is None
+
+
+def test_with_the_option_another_account_can_not_log_in(archive, fake_moodle):
+    write_config(archive, fake_moodle, userid=99, token='old')
+    before = saved(archive), (archive / 'moodle_state.db').read_bytes()
 
     result = run_cli('--path', str(archive), '--new-token', '--token', TOKEN, '--moodle-moved-from', OLD)
 
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert 'This is another account than before' in output
-    assert '--moodle-moved-from has no effect' in output
-    assert saved(archive)['token'] == TOKEN
-    assert not saved(archive).get('send_token_unencrypted_to')
-    assert 'moodle_moved_from' not in saved(archive)
-    assert (archive / 'moodle_state.db').read_bytes() == before
+    assert result.returncode == 1
+    assert 'The files in this folder are from another account. Nothing was changed.' in result.stdout + result.stderr
+    assert (saved(archive), (archive / 'moodle_state.db').read_bytes()) == before
 
 
 def test_a_wrong_address_in_the_option_ends_before_the_password(archive, fake_moodle, monkeypatch, capsys):
