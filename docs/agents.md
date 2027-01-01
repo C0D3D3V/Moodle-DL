@@ -124,6 +124,7 @@ A ticket is done when:
 - [ ] the GUI exposes it where a student would look for it, with translated strings (`tr()`) and
       updated `.ts` catalogs, and new widgets have an `objectName`;
 - [ ] it is configurable globally and per course where that makes sense, with a sensible default;
+- [ ] new content has an option of its own from the start, globally and where possible per course. It is on by default only if collecting it needs no extra call;
 - [ ] files that an older archive lacks arrive after an update only if a normal sync reads their source anyway. What a sync skips, because it has not changed, gets
       them only in a full sync, and the full sync says so;
 - [ ] an update improves files that are saved already only if the user explicitly agrees. That links in saved pages lead to the local copies is upkeep

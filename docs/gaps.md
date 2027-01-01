@@ -100,13 +100,13 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Impact:** the goal "support a student's learning through agents" is not reachable without it.
 
 ## G4. Missing content kinds
-- **Missing:** glossary, wiki, H5P, SCORM, IMS packages, BigBlueButton recordings, generic LTI tools,
+- **Missing:** glossary, wiki, H5P, SCORM, BigBlueButton recordings, generic LTI tools,
   grades, completion, course blocks, private files, embedded videos, plugin activities
-  (videolecture, pdfannotator gets no files, #239), stealth activities and restriction info
+  (videolecture, the comments of pdfannotator), stealth activities and restriction info
   (also a new quiz in a hidden section, until a full sync, if the course has a quiz that you can not open at the moment: not open yet, already closed, or with the Safe Exam Browser),
   certificates (`mod_customcert`) and badges, Panopto, `mod_hvp`, choice and feedback answers, chat logs
   before 5.0, site home. See
-  [coverage.md](coverage.md): 30 rows missing, 10 partial (measured 2027-01-01).
+  [coverage.md](coverage.md): 28 rows missing, 11 partial (measured 2027-01-01).
 - **Impact:** students miss material; the 100 % goal.
 
 ## G5. Granular download options

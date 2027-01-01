@@ -11,6 +11,7 @@ from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.mods.data import DataMod
 from moodle_dl.moodle.mods.folder import FolderMod
 from moodle_dl.moodle.mods.forum import ForumMod
+from moodle_dl.moodle.mods.imscp import ImscpMod
 from moodle_dl.moodle.mods.lesson import LessonMod
 from moodle_dl.moodle.mods.page import PageMod
 from moodle_dl.moodle.mods.quiz import QuizMod
@@ -27,6 +28,7 @@ ALL_MODS = [
     DataMod,
     FolderMod,
     ForumMod,
+    ImscpMod,
     LessonMod,
     PageMod,
     QuizMod,

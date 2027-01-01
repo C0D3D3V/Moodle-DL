@@ -226,6 +226,7 @@ class ConfigPage(QWidget):
         self.opt_descriptions = _option('download_descriptions', self.tr('Descriptions'))
         self.opt_links_in_desc = _option('download_links_in_descriptions', self.tr('Links in descriptions'))
         self.opt_books = _option('download_books', self.tr('Books'))
+        self.opt_ims_packages = _option('download_ims_packages', self.tr('Website packages'))
         self.opt_linked_files = _option('download_linked_files', self.tr('Linked files'))
         self.opt_cookie_files = _option('download_also_with_cookie', self.tr('Files that need a cookie'))
         self.opt_calendars = _option('download_calendars', self.tr('Calendars'))
@@ -246,6 +247,10 @@ class ConfigPage(QWidget):
                 self.tr('What the descriptions link to, and the pictures and files of Moodle inside.'),
             ),
             (self.opt_books, self.tr('Book pages as HTML.')),
+            (
+                self.opt_ims_packages,
+                self.tr('Learning material that a teacher uploads as a small website (IMS content package).'),
+            ),
             (
                 self.opt_linked_files,
                 self.tr('Files and videos on other websites that a course links to. Can be large.'),
@@ -475,6 +480,7 @@ class ConfigPage(QWidget):
             self.opt_all_lesson_pages.setChecked(self.config.get_download_all_lesson_pages())
             self.opt_workshops.setChecked(self.config.get_download_workshops())
             self.opt_books.setChecked(self.config.get_download_books())
+            self.opt_ims_packages.setChecked(self.config.get_download_ims_packages())
             self.opt_calendars.setChecked(self.config.get_download_calendars())
             self.opt_linked_files.setChecked(self.config.get_download_linked_files())
             self.opt_cookie_files.setChecked(self.config.get_download_also_with_cookie())

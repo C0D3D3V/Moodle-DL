@@ -252,9 +252,8 @@ def _find_visible_quizzes(sections: list[dict]) -> dict[int, dict]:
     "@return: By course module id. The list of quizzes lacks those that the course page shows as not available."
     return {
         module.get('id', 0): module
-        for section in sections
-        for module in section.get('modules', [])
-        if module.get('modname') == QuizMod.MOD_NAME and module.get('uservisible') is not False
+        for module in QuizMod.find_modules(sections)
+        if module.get('uservisible') is not False
     }
 
 
