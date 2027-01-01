@@ -253,7 +253,7 @@ written together with the login, as `moodle_moved_from` in `config.json`. `plan_
 never goes on without the move, and a failure is one of the scan. In one transaction, after a copy of the database (`moodle_state.before_move_<date>.db`), `change_address()` writes the new address into:
 - `files`: the address, and the name of a link in a text, which is its address;
 - `pending_files`: the same two fields;
-- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes.
+- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes. Notes for all users are joined, and a way back keeps them.
 
 Links that are always skipped get the new address in `config.json`. `saved_error_answers` and `left_out_courses` have no address. Cookies belong to the old host and stay as useless as they are, the files on the disk
 are not touched. The hash of a text can not be changed, because the text is not stored. So the table `former_addresses` keeps where the Moodle was, and
@@ -413,9 +413,14 @@ goes on in the normal browser.
   back to it, because the newest saved post tells where the news end. So a note of its own in `remembered_answers` keeps its id, and each sync asks for it directly, wherever it
   stands in the list: for 7 days in each sync, then once a day, without an end, and at most 10 per forum and sync. The note is stored before any post of the forum is handed on. If
   that fails, the forum is left for the next run. An entry goes only when the archive has the posts, so a preview or a kill loses nothing. It also goes if Moodle says that the discussion is gone. Only
-  posts that the archive lacks are added, because an author can have another name after the repair. If a teacher moved the discussion, the forum that lists it keeps the posts. `find_reach_of_fault()` tells a broken discussion from a Moodle in trouble:
-  errors of the login, maintenance and overload end the run. After an HTTP error, a web page or no answer, the list of the forum is asked for once more, and the discussion is noted only
-  if that works. A forum whose list is refused or damaged is left for the next run.
+  posts that the archive lacks are added, because an author can have another name after the repair. If a teacher moved the discussion, the forum that has it now gets the posts. `find_reach_of_fault()` tells a broken discussion from a Moodle in trouble:
+  errors of the login, maintenance and overload end the run. Only `codingerror` and a discussion that is gone are surely faults of the discussion. After every other failure the list of
+  the forum is asked for once more, at most twice per forum and run, and the discussion is noted only if that works. A forum whose list is refused or damaged is left for the next run.
+  A noted discussion gets one try per sync, so a missing answer costs the time limit only once. A damaged post is left out, the healthy ones of its discussion are saved, and the discussion is noted.
+- **The note of skipped discussions lives as long as the saved posts** (`AnswerStore.for_all_users()`): it has the user id 0, so another user of the same archive has it too, it does not get too old, and it
+  survives the way back of a moved Moodle. If the forum with the note is not read any more (deleted, hidden or excluded), its discussions are asked for once a day after all other forums. The answer names the forum where the
+  discussion is now, and that one gets the posts. If Moodle does not name it, a warning advises a full sync once a day, until the archive has the posts. A course that is not read is not asked about.
+- **A forum without any saved post** has no end of the news, so its list is read completely in each sync. That also holds if all of its discussions are broken.
 - **Full sync:** only the user starts it, nothing searches old archives by itself. It is the normal sync without the last timestamps, so a kind of file that
   older versions forgot needs no search and no tables of its own. Submissions and lessons are left out, because reading them again can log a view.
 - **A page that logs a view** gets its database entry before it is opened, so that no later run opens it again by itself, also after a failed download.

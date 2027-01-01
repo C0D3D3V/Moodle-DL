@@ -80,7 +80,8 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   Answers of a question and answer forum that become visible without an own answer, because the student got another role, or later than seven days after the own
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
-  A discussion that Moodle does not send is noted and tried again (#240), but the student learns it only from the log. If a saved post is edited meanwhile, only a full sync finds
+  A discussion that Moodle does not send is noted and tried again (#240), but the student learns it only from the log. If the author of its first or last post is missing in the database, Moodle does not even list the discussion, so nobody notices it. After the repair a normal
+  sync finds it only if it is newer than the saved posts, otherwise a full sync does. If a saved post is edited meanwhile, only a full sync finds
   the edit. A post that is written in the same second as the newest one of its discussion, after a sync has read that, is not noticed before the next post there.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
   After a move of the Moodle (docs/architecture.md, "A moved Moodle") these things arrive once more, once: a text that has two former addresses mixed, a link that has the address of the Moodle inside of another one,
