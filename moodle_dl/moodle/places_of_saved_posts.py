@@ -13,7 +13,7 @@ from moodle_dl.types import Course, File
 
 def use_places_of_saved_posts(courses: list[Course], database: StateRecorder, is_full_sync: bool) -> None:
     """
-    Give each listed text and attachment of a saved post the folder and the name it has in the archive.
+    Give each listed text, attachment and link of a saved post the folder and the name it has in the archive.
     @param courses: What Moodle lists now
     @param is_full_sync: Otherwise only entries with an instance id or the section name of an older version count
     """
@@ -44,7 +44,11 @@ def _use_place(file: File, entry: File) -> None:
 
 
 def _key_of_post(file: File) -> tuple | None:
-    "@return: What identifies the text or an attachment of a post, None for everything else"
+    "@return: What identifies the text, an attachment or a link of a post, None for everything else"
+    is_link = file.content_type == 'description-url' and file.module_modname.endswith('-description-forum')
+    # Without a folder it is a link of the intro.
+    if is_link and file.content_filepath.strip('/'):
+        return ('link', file.activity_key, file.content_filepath, file.content_fileurl)
     if file.module_modname != 'forum':
         return None
     if file.content_type == 'forum_file':
