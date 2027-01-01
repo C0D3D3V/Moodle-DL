@@ -46,9 +46,11 @@ _MODULES_WITHOUT_COPIES = ('url', 'index_mod', 'cookie_mod')
 
 # Here the number before the path is a revision that only prevents caching. Moodle ignores it (`*_pluginfile()` in
 # mod/*/lib.php of 4.5), and the content of a page has another one than its list of files.
-_FILE_AREAS_WITH_REVISION = frozenset(
+_FILE_AREAS_WITH_IGNORED_REVISION = frozenset(
     {('mod_page', 'content'), ('mod_resource', 'content'), ('mod_folder', 'content')},
 )
+# Here Moodle only has the files of the current revision, so an address needs it.
+_FILE_AREAS_WITH_NEEDED_REVISION = frozenset({('mod_imscp', 'content')})
 
 
 @dataclass(frozen=True)
@@ -57,7 +59,8 @@ class PluginFile:
 
     # Host and folder of the Moodle site, without the scheme
     site: str
-    # <context id>/<component>/<file area>/[<item id>/]<path>, decoded. Unique within a site.
+    # <context id>/<component>/<file area>/[<item id>/]<path>, decoded. Unique within a site. A revision is 0,
+    # so this is not always an address for a download.
     path: str
 
 
@@ -87,7 +90,7 @@ def build_download_url(moodle_url: MoodleURL, address: str) -> str | None:
     @return: The address for a download with the token, None if the address is no file of this Moodle.
     """
     script = _FILE_SCRIPT_OF_SITE.match(find_path_on_moodle(address, moodle_url) or '')
-    file = parse_pluginfile_url(address)
+    file = _parse(address, _FILE_AREAS_WITH_IGNORED_REVISION)
     # A client resolves dots, so the token could reach another application on the same host.
     if script is None or file is None or not {'.', '..'}.isdisjoint(file.path.split('/')):
         return None
@@ -99,6 +102,10 @@ def build_download_url(moodle_url: MoodleURL, address: str) -> str | None:
 
 def parse_pluginfile_url(url: str) -> PluginFile | None:
     "@return: None if the address does not belong to a file that Moodle stores."
+    return _parse(url, _FILE_AREAS_WITH_IGNORED_REVISION | _FILE_AREAS_WITH_NEEDED_REVISION)
+
+
+def _parse(url: str, areas_without_revision: frozenset[tuple[str, str]]) -> PluginFile | None:
     if not isinstance(url, str) or 'pluginfile.php' not in url:
         return None
     try:
@@ -114,6 +121,6 @@ def parse_pluginfile_url(url: str) -> PluginFile | None:
     segments = path.strip('/').split('/')
     if len(segments) < 4:
         return None
-    if len(segments) > 4 and tuple(segments[1:3]) in _FILE_AREAS_WITH_REVISION:
+    if len(segments) > 4 and tuple(segments[1:3]) in areas_without_revision:
         segments[3] = '0'
     return PluginFile(site=parts.netloc.lower() + match['site_path'], path='/'.join(segments))

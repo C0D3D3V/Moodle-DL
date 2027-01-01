@@ -63,6 +63,7 @@ moodle_dl/
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     event_pages.py            the page of a calendar event, in the language of the user
     site_time_zone.py         the time zone of the Moodle, for the times of events
+    contents_list.py          reads and builds the table of contents that Moodle sends as JSON text
     mods/                     one class per activity type (assign, book, calendar, data, folder,
                               forum, imscp, lesson, page, quiz, workshop), listed in mods/__init__.py
     result_builder.py         merges course contents and mod results into Course.files
@@ -396,8 +397,11 @@ goes on in the normal browser.
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An
   older entry in `always_skip_files` has no type, and a description and a file can share it, so restoring removes it only if the file has no entry of its own.
-- **IMS content packages** (`mods/imscp.py`) come from the course page, and the function of the activity only adds the intro. So a refusal of it costs only the intro.
-  The table of contents gets the addresses on Moodle, and `LocalLinks` points them to the files. Its hash leaves the addresses out, because each save of the settings changes them.
+- **IMS content packages** (`mods/imscp.py`) come from the course page, and the function of the activity only adds the intro. So a refusal of it, or a damaged
+  answer, costs only the intro. If the Moodle does not have the function at all, the text on the course page takes its place. After any other refusal it does not: the two texts differ a
+  little, so the intro would count as changed twice.
+  The table of contents gets the addresses on Moodle, and `LocalLinks` points them to the files. Its hash has the paths in the package instead of the addresses, because each
+  upload of the package changes the addresses. So it is saved again exactly if a title, the order or the target of a link changes.
 - **Plugins are not asked for with `core_files_get_files`.** It lists the files of an activity only for teachers ([pdfannotator.md](moodle-api/pdfannotator.md)).
 - **Forums** (`mods/forum.py`): a normal sync reads the list of discussions until one that lacks nothing was at its place before the last saved post.
   The time of the last saved post alone does not tell where the news end, because pinned and starred discussions come first in every order. Skipping

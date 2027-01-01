@@ -114,12 +114,19 @@ class MoodleMod(metaclass=ABCMeta):
         if not self.IS_ACTIVITY_TYPE or not self.client.lacks_activity_type(self.MOD_NAME):
             return False
         # If a course has such an activity, its functions are only closed. Then its saved files are not deleted.
-        return not any(
-            module.get('modname') == self.MOD_NAME
-            for sections in core_contents.values()
-            for section in sections
-            for module in section.get('modules', [])
-        )
+        return not any(self.find_modules(sections) for sections in core_contents.values())
+
+    @classmethod
+    def find_modules(cls, sections: list[dict]) -> list[dict]:
+        "@return: The activities of this type on the page of a course"
+        lists_of_modules = [section.get('modules') for section in sections]
+        return [
+            module
+            for modules in lists_of_modules
+            if isinstance(modules, list)
+            for module in modules
+            if isinstance(module, dict) and module.get('modname') == cls.MOD_NAME
+        ]
 
     def get_indexed_ids_of_mod_instances(self, mod_instances: dict[int, dict[int, dict]]):
         """

@@ -111,12 +111,7 @@ class ResultBuilder:
 
             elif location['module_modname'].startswith(('resource', 'akarifolder', 'url', 'index_mod', 'pdfannotator')):
                 files += self._handle_files(module_contents, **location)
-                if location['module_modname'] == 'pdfannotator' and module.get('contents') == []:
-                    # pdfannotator_export_contents() in lib.php of the plugin, release 1.5.9
-                    logging.info(
-                        'The PDF of %r is not downloaded, because the teacher does not allow to save it',
-                        location['module_name'],
-                    )
+                self._log_if_saving_is_forbidden(module)
 
             elif location['module_modname'] in fetched_mods:
                 # find mod module with same module_id
@@ -134,6 +129,14 @@ class ResultBuilder:
                     )
 
         return files
+
+    @staticmethod
+    def _log_if_saving_is_forbidden(module: dict) -> None:
+        # pdfannotator_export_contents() in lib.php of the plugin, release 1.5.9
+        if module.get('modname') == 'pdfannotator' and module.get('contents') == []:
+            logging.info(
+                'The PDF of %r is not downloaded, because the teacher does not allow to save it', module.get('name', '')
+            )
 
     def get_mod_plural_name(self, mod_name: str) -> str:
         if mod_name in self.mod_plurals:

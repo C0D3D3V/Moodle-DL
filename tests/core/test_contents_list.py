@@ -1,0 +1,56 @@
+"""The list of chapters that books and IMS content packages have in common."""
+
+import json
+from urllib.parse import quote
+
+import pytest
+
+from moodle_dl.moodle.answer_fields import MalformedAnswerError
+from moodle_dl.moodle.contents_list import build_contents_list, parse_contents_list
+from tests.conftest import load_configured, sync
+from tests.fake_moodle import section
+
+STRUCTURE = [
+    {
+        'title': 'Sets & "maps"',
+        'href': '1/index.html',
+        'level': 0,
+        'hidden': '0',
+        'subitems': [{'title': 'Relations', 'href': '2/index.html', 'level': 1, 'hidden': '0', 'subitems': []}],
+    },
+    {'title': 'Groups', 'href': '3/index.html', 'level': 0, 'hidden': '0', 'subitems': []},
+]
+LIST_IN_SAVED_BOOKS = """<ol>
+<li><a title="Sets &amp; &quot;maps&quot;" href="1/index.html">Sets &amp; &quot;maps&quot;</a></li>
+<ol>
+<li><a title="Relations" href="2/index.html">Relations</a></li>
+</ol><li><a title="Groups" href="3/index.html">Groups</a></li>
+</ol>"""
+
+
+def test_list_is_the_one_in_saved_books(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_books=True)
+    structure = {'type': 'content', 'filename': 'structure', 'filepath': '/', 'content': json.dumps(STRUCTURE)}
+    book = {'id': 700, 'instance': 1, 'name': 'Book', 'modname': 'book', 'contents': [structure]}
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [book])])
+    fake_moodle.ws['mod_book_get_books_by_courses'] = {
+        'books': [{'id': 1, 'course': 101, 'coursemodule': 700, 'name': 'Book', 'intro': ''}]
+    }
+    sync(*configured)
+    (saved_page,) = workdir.rglob('Table of Contents.html')
+
+    built_list = build_contents_list(parse_contents_list(json.dumps(STRUCTURE)), quote)
+
+    assert built_list == LIST_IN_SAVED_BOOKS
+    assert LIST_IN_SAVED_BOOKS in saved_page.read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('structure', ['null', 'false', '[]', '{}', '[null, 7]'])
+def test_no_table_of_contents_is_an_empty_list(structure):
+    assert parse_contents_list(structure) == []
+
+
+@pytest.mark.parametrize('structure', [None, 5, '', '[[', '[' * 100_000])
+def test_unreadable_table_of_contents_is_an_error(structure):
+    with pytest.raises(MalformedAnswerError):
+        parse_contents_list(structure)

@@ -14,13 +14,17 @@ Checked with Moodle 4.5.17 and 5.3.2.
 ```
 
 - `href` is the path inside the package, or a whole address of another site. It is empty for a heading. Without a readable manifest,
-  `content` is no list.
+  `content` is `null` or `false`.
 - Each other entry is a file with the `type` `file`. `filepath` is its folder in the package.
 - The package has its revision in the address of each file: `<context id>/mod_imscp/content/<revision>/<path>`.
 - Moodle also lists `imsmanifest.xml` to students, but refuses to send it (`imscp_pluginfile()`). The Moodle app leaves it out too.
 
-Each save of the settings unpacks the package again, also if the teacher only changed the name (`imscp_update_instance()`). Then all files have a
-new address and a new time. Nothing in the answer tells whether their content is the same.
+Moodle unpacks the package again when the teacher uploads a zip file in the settings (`imscp_update_instance()`), also if it is the same one. Then the revision goes up,
+and all files have a new address and a new time. Nothing in the answer tells whether their content is the same. The addresses with the old revision lead to nothing.
+Saving the settings without a new zip file only changes the time of the `structure`.
+
+Files of a package are saved as they are. If a name has a character that a file system does not allow (`what?.html`), the file gets another name. The table of contents
+leads to it, but a link from another page of the package does not.
 
 ## Intro
 

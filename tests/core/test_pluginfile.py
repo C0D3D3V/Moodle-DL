@@ -37,6 +37,13 @@ def test_other_addresses_belong_to_no_file(url):
     assert parse_pluginfile_url(url) is None
 
 
+def test_revisions_of_a_package_are_one_file_but_a_download_needs_the_revision():
+    first, second = (f'{MOODLE.url_base}pluginfile.php/42/mod_imscp/content/{revision}/a.html' for revision in (1, 2))
+
+    assert parse_pluginfile_url(first) == parse_pluginfile_url(second)
+    assert build_download_url(MOODLE, second).endswith('/webservice/pluginfile.php/42/mod_imscp/content/2/a.html')
+
+
 def test_the_number_in_other_file_areas_belongs_to_the_file():
     first, second = (f'https://moodle.invalid/pluginfile.php/33/mod_forum/post/{post}/a.png' for post in (3, 4))
 

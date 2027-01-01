@@ -86,7 +86,15 @@ def saved_files(workdir) -> dict[str, bytes]:
 
 
 def links_in(page: Path) -> list[str]:
-    return re.findall(r'<a href="([^"]*)"', page.read_text(encoding='utf-8'))
+    return re.findall(r'<a [^>]*href="([^"]*)"', page.read_text(encoding='utf-8'))
+
+
+def pages_behind_links(page: Path) -> list[bytes]:
+    return [(page.parent / unquote(urlsplit(link).path)).read_bytes() for link in links_in(page)]
+
+
+def entry(title, href, *subitems):
+    return {'title': title, 'href': href, 'level': 0, 'subitems': list(subitems)}
 
 
 @pytest.fixture
@@ -142,18 +150,125 @@ def test_file_that_moodle_refuses_to_students_is_not_requested(configured, fake_
     assert not any('imsmanifest' in request for request in fake_moodle.requests)
 
 
-def test_new_revision_replaces_the_pages_and_keeps_the_old_ones(configured, fake_moodle, workdir):
+def test_new_revision_replaces_the_pages_and_keeps_the_old_ones(configured, fake_moodle, workdir, contents_page):
     set_modules(fake_moodle, package(fake_moodle))
     sync(*configured)
     pages = {**PAGES, 'lessons/part 1.html': b'<h1>Part 1, corrected</h1>'}
     set_modules(fake_moodle, package(fake_moodle, pages, revision=10, modified=MODIFIED + 5))
 
-    sync(*configured)
+    changes, _ = sync(*configured)
 
     saved = saved_files(workdir)
     assert saved['Golf/lessons/part 1.html'] == b'<h1>Part 1, corrected</h1>'
+    links = links_in(contents_page)[:3]
+    assert [unquote(urlsplit(link).path) for link in links] == [
+        'shared/launchpage.html',
+        'lessons/part 1.html',
+        'lessons/what？.html',
+    ]
+    assert 'html' not in {file.content_type for file in changed_files(changes)}
     assert PAGES['lessons/part 1.html'] in [content for name, content in saved.items() if '_old' in name]
     assert [name for name in saved if 'Table of Contents' in name] == ['Golf/Table of Contents.html']
+
+
+@pytest.mark.parametrize(
+    ('pages_before', 'targets_before', 'targets_after'),
+    [(['a.html'], ['a.html'], ['b.html']), (['a.html', 'b.html'], ['a.html', 'b.html'], ['b.html', 'a.html'])],
+    ids=['renamed', 'swapped'],
+)
+def test_link_follows_when_only_the_target_of_an_entry_changes(
+    configured, fake_moodle, contents_page, pages_before, targets_before, targets_after
+):
+    def set_package(names, targets, revision):
+        structure = [entry(f'Part {number}', target) for number, target in enumerate(targets)]
+        pages = {name: name.encode() for name in names}
+        set_modules(fake_moodle, package(fake_moodle, pages, structure, revision, MODIFIED + revision))
+
+    set_package(pages_before, targets_before, revision=1)
+    sync(*configured)
+    set_package(sorted(targets_after), targets_after, revision=2)
+
+    sync(*configured)
+    second_changes, _ = sync(*configured)
+
+    assert pages_behind_links(contents_page) == [target.encode() for target in targets_after]
+    assert changed_files(second_changes) == []
+
+
+def test_page_that_failed_once_gets_its_link_with_the_next_revision(configured, fake_moodle, contents_page):
+    structure = [entry('A', 'a.html'), entry('B', 'b.html')]
+    pages = {'a.html': b'a', 'b.html': b'b'}
+    set_modules(fake_moodle, package(fake_moodle, pages, structure))
+    del fake_moodle.files['/webservice/pluginfile.php/501/mod_imscp/content/1/b.html']
+    _, failed = sync(*configured)
+    set_modules(fake_moodle, package(fake_moodle, pages, structure, revision=2, modified=MODIFIED + 5))
+
+    sync(*configured)
+
+    assert len(failed) == 1
+    assert links_in(contents_page) == ['a.html', 'b.html']
+
+
+def test_page_that_a_label_links_is_requested_with_its_revision(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_linked_files=True)
+    address = fake_moodle.add_file('501/mod_imscp/content/3/a.html', b'a', 'text/html').partition('?')[0]
+    label = {'id': 9, 'name': 'Text', 'modname': 'label', 'description': f'<a href="{address}">A</a>'}
+    set_modules(fake_moodle, label)
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert fake_moodle.downloads == ['/webservice/pluginfile.php/501/mod_imscp/content/3/a.html']
+
+
+def test_paths_with_dots_get_a_link(configured, fake_moodle, contents_page):
+    structure = [entry('A', './a/b.html'), entry('B', 'x/../a/b.html#top'), entry('C', '../a/b.html')]
+    set_modules(fake_moodle, package(fake_moodle, {'a/b.html': b'page'}, structure))
+
+    sync(*configured)
+
+    assert links_in(contents_page) == ['a/b.html', 'a/b.html#top']
+
+
+def test_page_names_the_package(configured, fake_moodle, contents_page):
+    set_modules(fake_moodle, package(fake_moodle, name='Golf'))
+    sync(*configured)
+
+    text = contents_page.read_text(encoding='utf-8')
+
+    assert '<title>Golf</title>' in text
+    assert '<h1>Golf</h1>' in text
+
+
+def test_paths_that_lead_out_of_the_folder_stay_in_it(configured, fake_moodle, workdir):
+    module = package(fake_moodle, {f'{number}.html': b'%d' % number for number in range(3)})
+    odd_paths = [('/../../../../esc/', 'a.html'), ('/', '../../../esc.html'), ('\\..\\..\\', '..\\b.html')]
+    for file, (filepath, filename) in zip(module['contents'][1:], odd_paths, strict=True):
+        file.update(filepath=filepath, filename=filename)
+    set_modules(fake_moodle, module)
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    folder = workdir / 'Linear Algebra' / 'Week 1' / 'Golf'
+    saved = {path.read_bytes(): path for path in workdir.parent.rglob('*.html')}
+    assert {b'0', b'1', b'2'} <= saved.keys()
+    assert all(path.is_relative_to(folder) for path in saved.values())
+
+
+def test_package_can_have_a_table_of_contents_of_its_own(configured, fake_moodle, workdir):
+    own_page = b'<h1>My own list</h1>'
+    structure = [entry('List', 'Table of Contents.html')]
+    set_modules(fake_moodle, package(fake_moodle, {'Table of Contents.html': own_page}, structure))
+
+    sync(*configured)
+    second_changes, _ = sync(*configured)
+
+    saved = saved_files(workdir)
+    assert len(saved) == 2
+    (generated_page,) = (name for name, content in saved.items() if content != own_page)
+    assert pages_behind_links(workdir / 'Linear Algebra' / 'Week 1' / generated_page) == [own_page]
+    assert changed_files(second_changes) == []
 
 
 def test_intro_arrives_with_its_files(fake_moodle, workdir):
@@ -236,13 +351,103 @@ def test_course_without_a_package_needs_no_further_call(configured, fake_moodle)
     assert fake_moodle.calls_of(LIST_OF_PACKAGES) == []
 
 
-def test_moodle_without_the_function_is_not_asked(configured, fake_moodle):
-    fake_moodle.site_version = '2015111500'
-    set_modules(fake_moodle, package(fake_moodle))
+@pytest.mark.parametrize('is_old', [True, False], ids=['old version', 'function is not offered'])
+def test_without_the_function_the_text_on_the_course_page_is_the_intro(fake_moodle, workdir, is_old):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True)
+    if is_old:
+        fake_moodle.site_version = '2015111500'
+    else:
+        fake_moodle.offered_functions = {'core_webservice_get_site_info', 'core_course_get_contents'}
+        fake_moodle.ws[LIST_OF_PACKAGES] = moodle_error('accessexception', 'Access control exception')
+    set_modules(fake_moodle, package(fake_moodle, description='<p>Read this</p>'))
 
+    _, failed = sync(*configured)
+    second_changes, _ = sync(*configured)
+
+    assert failed == []
+    saved = saved_files(workdir)
+    assert b'Read this' in saved['Golf/Package intro.md']
+    assert 'Golf/shared/launchpage.html' in saved
+    assert changed_files(second_changes) == []
+    assert bool(fake_moodle.calls_of(LIST_OF_PACKAGES)) != is_old
+
+
+def test_refusal_that_can_pass_does_not_replace_the_intro(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True)
+    set_modules(fake_moodle, package(fake_moodle, description='<div class="no-overflow"><p>Read this</p></div>'))
+    set_intro(fake_moodle, '<p>Read this</p>')
     sync(*configured)
+    fake_moodle.ws[LIST_OF_PACKAGES] = moodle_error('accessexception', 'Access control exception')
 
-    assert fake_moodle.calls_of(LIST_OF_PACKAGES) == []
+    changes, _ = sync(*configured)
+
+    assert changed_files(changes) == []
+
+
+GOOD_ENTRY = {'course': 101, 'coursemodule': 501, 'intro': '<p>Read this</p>', 'introfiles': []}
+
+
+@pytest.mark.parametrize(
+    'answer',
+    [
+        [],
+        None,
+        'x',
+        {},
+        {'imscps': None},
+        {'imscps': {'a': 1}},
+        {'imscps': 5},
+        {'imscps': [None]},
+        {'imscps': [{**GOOD_ENTRY, 'coursemodule': [1]}]},
+        *({'imscps': [{**GOOD_ENTRY, 'introfiles': files}]} for files in ('x', {'a': 1}, [None], [{'filename': 5}])),
+        *({'imscps': [{**GOOD_ENTRY, 'intro': intro}]} for intro in (5, ['x'])),
+    ],
+    ids=str,
+)
+def test_damaged_answer_costs_no_saved_intro_and_no_file(fake_moodle, workdir, answer):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True)
+    set_modules(fake_moodle, package(fake_moodle))
+    set_intro(fake_moodle, GOOD_ENTRY['intro'])
+    sync(*configured)
+    fake_moodle.ws[LIST_OF_PACKAGES] = lambda _form: answer
+    set_modules(fake_moodle, package(fake_moodle, {**PAGES, 'new.html': b'new'}))
+
+    changes, failed = sync(*configured)
+
+    assert failed == []
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('new.html', False)]
+
+
+def test_damaged_entry_costs_only_its_own_intro(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True)
+    set_modules(fake_moodle, package(fake_moodle, module_id=502, name='Damaged'), package(fake_moodle))
+    fake_moodle.ws[LIST_OF_PACKAGES] = {
+        'imscps': [None, {**GOOD_ENTRY, 'coursemodule': 502, 'intro': 5}, {**GOOD_ENTRY, 'course': [1]}]
+    }
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert {name for name in saved_files(workdir) if name.endswith('.md')} == {'Golf/Package intro.md'}
+
+
+@pytest.mark.parametrize(
+    'damage',
+    [{'filename': 5}, {'filename': None}, {'filepath': 5}, {'filepath': ['a']}, {'fileurl': 5}, {'fileurl': None}],
+    ids=str,
+)
+def test_damaged_file_costs_only_itself_and_keeps_its_saved_copy(configured, fake_moodle, workdir, damage):
+    set_modules(fake_moodle, package(fake_moodle))
+    sync(*configured)
+    module = package(fake_moodle, {**PAGES, 'new.html': b'new'})
+    module['contents'][2].update(damage)
+    set_modules(fake_moodle, module)
+
+    changes, failed = sync(*configured)
+
+    assert failed == []
+    assert 'Golf/new.html' in saved_files(workdir)
+    assert not any(file.deleted for file in changed_files(changes))
 
 
 @pytest.mark.parametrize(
@@ -262,7 +467,7 @@ def test_odd_table_of_contents_does_not_stop_the_pages(configured, fake_moodle, 
 
 
 @pytest.mark.parametrize('content', [None, '', '[[', '[' * 100_000, 5])
-def test_unreadable_table_of_contents_is_left_out(configured, fake_moodle, workdir, content):
+def test_unreadable_table_of_contents_is_left_out_and_named(configured, fake_moodle, workdir, caplog, content):
     module = package(fake_moodle)
     module['contents'][0]['content'] = content
     set_modules(fake_moodle, module)
@@ -271,7 +476,21 @@ def test_unreadable_table_of_contents_is_left_out(configured, fake_moodle, workd
 
     assert failed == []
     assert 'Golf/Table of Contents.html' not in saved_files(workdir)
+    assert "The package 'Golf' is saved without its table of contents" in caplog.text
     assert 'Golf/shared/launchpage.html' in saved_files(workdir)
+
+
+def test_saved_table_of_contents_stays_if_the_new_one_can_not_be_read(configured, fake_moodle, contents_page):
+    set_modules(fake_moodle, package(fake_moodle))
+    sync(*configured)
+    module = package(fake_moodle)
+    module['contents'][0]['content'] = '[[' * 100_000
+    set_modules(fake_moodle, module)
+
+    changes, _ = sync(*configured)
+
+    assert changed_files(changes) == []
+    assert contents_page.exists()
 
 
 @pytest.mark.parametrize('contents', [None, [], {}, 'text', [None, 7, {}, {'type': 'file'}]], ids=str)
