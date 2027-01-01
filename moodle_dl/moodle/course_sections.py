@@ -19,6 +19,7 @@ def read_sections(answer: object) -> list[dict]:
     """
     @param answer: Of core_course_get_contents
     @return: The sections. `is_damaged` tells that a text or a file is left out, because it has a wrong type.
+        A file with an odd address or type stays.
     @raise DamagedAnswerError: The answer does not tell where everything is
     """
     return [_read_section(entry) for entry in _require_list(answer, 'sections')]
@@ -71,12 +72,9 @@ def _drop_odd_texts(entry: dict, *names: str) -> bool:
 
 
 def _is_usable_content(content: object) -> bool:
+    "An odd address or type goes through, so that the file counts as failed. An odd name or folder would end the run."
     if not isinstance(content, dict):
         return False
-    texts = {name: content.get(name, '') for name in ('type', 'filename', 'filepath', 'fileurl')}
-    # Moodle sends no path for the address of an activity `url`, and no address for the structure of a book.
-    if texts['filepath'] is None:
-        del texts['filepath']
-    if texts['fileurl'] is None and texts['type'] == 'content':
-        del texts['fileurl']
-    return all(isinstance(text, str) for text in texts.values())
+    # Moodle sends no folder for the address of an activity `url`.
+    folder = content.get('filepath')
+    return isinstance(content.get('filename', ''), str) and (folder is None or isinstance(folder, str))

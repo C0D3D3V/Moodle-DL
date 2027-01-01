@@ -55,8 +55,10 @@ class BookMod(MoodleMod):
                 )
 
             book_contents = self.get_module_in_core_contents(course_id, module_id, core_contents).get('contents', [])
-            # It comes first, and is left out if it can not be read.
-            has_structure = bool(book_contents) and book_contents[0].get('type', 'content') == 'content'
+            # It comes first, and is left out if it can not be read. Its type can be odd, but only it has a content.
+            has_structure = bool(book_contents) and (
+                'content' in book_contents[0] or book_contents[0].get('type') == 'content'
+            )
             book_files += book_contents[1:] if has_structure else book_contents
 
             if has_structure:

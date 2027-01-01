@@ -65,7 +65,7 @@ moodle_dl/
     site_time_zone.py         the time zone of the Moodle, for the times of events
     mods/                     one class per activity type (assign, book, calendar, data, folder,
                               forum, lesson, page, quiz, workshop), listed in mods/__init__.py
-    course_sections.py        checks the sections of a course: refuses the answer if a place is missing, leaves out an odd text or file
+    course_sections.py        checks the sections of a course: refuses the answer if a place is missing, leaves out an odd text, name or folder
     subsections.py            finds the section in which a subsection lies
     texts_in_flat_courses.py  without folders for sections, a text stays at its place when its section gets another name
     result_builder.py         merges course contents and mod results into Course.files
@@ -371,8 +371,8 @@ goes on in the normal browser.
   folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
   does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.
 - **A damaged course page** (`moodle/course_sections.py`) never moves or repeats a file. If a section, an activity, or the name, id or type of one can not be read, nothing
-  tells where its files are, so the course is left out of this run like one that Moodle refuses. An odd summary, description, address or file is left out alone, and no file of
-  the course counts as deleted in this run.
+  tells where its files are, so the course is left out of this run like one that Moodle refuses. An odd summary, description or address of an activity, and a file with an odd
+  name or folder, are left out alone, and no file of the course counts as deleted in this run. A file with an odd address or type stays, so that a failed download is reported.
 - **Events with the same time and name** (`same_named_events.py`) are separate files. If nothing tells which
   one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
 - **An event is recognised by its start, its title and its id** (`event_addresses.py`), not by its file name, which holds the local time of the Moodle. The start and the id are

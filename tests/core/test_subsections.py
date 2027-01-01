@@ -14,7 +14,7 @@ from moodle_dl.core.courses import fetch_sections
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_naming import clean_section_name
-from moodle_dl.moodle import result_builder
+from moodle_dl.moodle import moodle_service, result_builder
 from moodle_dl.moodle.course_sections import read_sections
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.subsections import find_parent_names
@@ -625,10 +625,6 @@ def test_damage_that_hides_a_place_leaves_out_the_course_in_this_run(course, fak
             ('filename', None),
             ('filename', ['x']),
             ('filepath', ['x']),
-            ('fileurl', None),
-            ('fileurl', 7),
-            ('type', None),
-            ('type', ['file']),
         ]
     ],
 )
@@ -650,6 +646,42 @@ def test_damaged_text_or_file_is_left_out_alone(course, fake_moodle, workdir, da
 
     course.show()
     sync_without_a_change(configured)
+
+
+@pytest.mark.parametrize(
+    ('field', 'value'),
+    [('fileurl', None), ('fileurl', 7), ('fileurl', ['x']), ('type', None), ('type', ['file'])],
+)
+def test_new_file_with_an_odd_address_or_type_counts_as_failed(
+    course, fake_moodle, workdir, field, value, caplog, monkeypatch
+):
+    caplog.set_level('DEBUG')  # The log lines of the run must take such a file.
+    configured = configure_with_all_readers(workdir, fake_moodle)
+    # With one, the comparison also compares the texts.
+    former = [MoodleURL(False, 'old.invalid', '/')]
+    monkeypatch.setattr(moodle_service, 'load_former_addresses', lambda _db_file: former)
+    sync(*configured)
+    saved_before = files_on_disk(workdir)
+    odd = course.add_resource(509, 'odd.pdf')
+    odd['contents'][0][field] = value
+    course.files_inside += [odd, course.add_resource(510, 'new.pdf')]
+    course.show()
+
+    changes, failed = sync(*configured)
+
+    assert [task.file.content_filename for task in failed] == ['odd.pdf']
+    assert 'has no len' not in caplog.text
+    assert sorted((file.content_filename, file.deleted) for file in changed_files(changes)) == [
+        ('new.pdf', False),
+        ('odd.pdf', False),
+    ]
+    assert len(files_on_disk(workdir)) == len(saved_before) + 1
+    assert saved_before < files_on_disk(workdir)
+
+    changes, failed = sync(*configured)
+
+    assert [task.file.content_filename for task in failed] == ['odd.pdf']
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('odd.pdf', False)]
 
 
 def test_damaged_structure_of_a_book_keeps_its_chapters_and_its_table(course, fake_moodle, workdir):
@@ -674,6 +706,8 @@ def test_damaged_structure_of_a_book_keeps_its_chapters_and_its_table(course, fa
     structure['filename'] = None
     sync_without_a_change(configured)
     structure['filename'] = 'structure'
+    sync_without_a_change(configured)
+    structure['type'] = ['content']
     sync_without_a_change(configured)
 
     assert files_on_disk(workdir) == saved_before

@@ -195,7 +195,7 @@ def test_invalid_url_in_a_section_summary_does_not_stop_the_sync(configured, fak
 
 
 @pytest.mark.parametrize('address', [17, None, ['x']])
-def test_file_address_of_a_wrong_type_costs_only_this_file(configured, fake_moodle, workdir, address, caplog):
+def test_file_address_of_a_wrong_type_costs_only_this_file(configured, fake_moodle, workdir, address):
     config, opts = configured
     add_lecture_course(fake_moodle)
     sync(config, opts)
@@ -204,11 +204,9 @@ def test_file_address_of_a_wrong_type_costs_only_this_file(configured, fake_mood
     new = resource_module(503, 'New', new_url, 'new.pdf', len(PDF), 1_700_000_001)
     fake_moodle.course_contents[101][0]['modules'] += [broken, new]
 
-    changes, failed = sync(config, opts)
+    _, failed = sync(config, opts)
 
-    assert failed == []
-    assert [file.content_filename for file in changed_files(changes)] == ['new.pdf']
-    assert 'can not be read' in caplog.text
+    assert [task.file.content_filename for task in failed] == ['a.pdf']
     assert (workdir / 'Linear Algebra' / 'Week 1' / 'new.pdf').read_bytes() == PDF
 
 

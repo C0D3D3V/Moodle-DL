@@ -290,13 +290,12 @@ class File:
             )
         else:
             message += f', content_filename: "{valid_content_filename}"'
-        if len(self.content_fileurl) > 256:
-            message += (
-                f', content_fileurl (longer then 256 chars): "{self.content_fileurl[:200]}[...]'
-                + f'{self.content_fileurl[-50:]}"'
-            )
+        # Moodle can send values of any type.
+        address = str(self.content_fileurl)
+        if len(address) > 256:
+            message += f', content_fileurl (longer then 256 chars): "{address[:200]}[...]{address[-50:]}"'
         else:
-            message += f', content_fileurl: "{self.content_fileurl}"'
+            message += f', content_fileurl: "{address}"'
         message += f', content_filesize: {self.content_filesize}'
         message += f', content_timemodified: {self.content_timemodified}'
         message += f', module_modname: {self.module_modname}'

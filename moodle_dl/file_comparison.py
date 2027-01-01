@@ -390,10 +390,10 @@ def take_over_texts_before_a_move(stored_files: list[File], current_files: list[
     """
     stored_texts: dict[tuple, dict[str | None, set[int]]] = {}
     for file in stored_files:
-        texts = stored_texts.setdefault((file.content_type, str(file.content_filename)), {})
+        texts = stored_texts.setdefault(_key(file.content_type, file.content_filename), {})
         texts.setdefault(file.hash, set()).add(file.content_filesize)
     for file in current_files:
-        sizes_of_hash = stored_texts.get((file.content_type, str(file.content_filename)), {})
+        sizes_of_hash = stored_texts.get(_key(file.content_type, file.content_filename), {})
         if file.content_filesize in sizes_of_hash.get(file.hash, ()):
             continue
         for old_hash, old_size in file.texts_before_a_move:
