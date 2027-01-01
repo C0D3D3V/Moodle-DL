@@ -87,8 +87,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   and each submission or lesson that was read in between is read again, which logs one view for each. After a wrong answer, links to the other Moodle and links to the own one in another spelling count once as deleted and new, and a link to the other Moodle in
   `always_skip_files` leads to the own one. Files that a scan has brought from the other Moodle count as own ones, until the next scan reports them as deleted, and failed files from there are asked for at the own Moodle. If both Moodles were already in the folder
   and the option was used by mistake, the way back gives the remembered answers of the other one to the own one too; only the copy is exact.
-  If only `http` changed to `https`, or `www.` came or went, nobody is asked: texts with addresses arrive once more, and submissions, lessons and lists of quizzes are read again, which logs one view for each. `--moodle-moved-from` with the old address avoids it. `--init` reads no old
-  settings, so it does not ask either. If the old Moodle still runs at its address and a text links there, the link leads to the new address after a "yes".
+  `--init` reads no old settings, so it neither asks nor follows a change of `http` or `www.`; `--moodle-moved-from` with the old address does. If the old Moodle still runs at its address and a text links there, the link leads to the new address after a "yes".
   The same holds for other pages of its host that look like pages of a Moodle, for example `/blog/`. A typed address of a file in a text that was saved before is not pointed to the local copy.
   Files that a Moodle with https lists at another host with http are refused in every run, unless the user allows the server by name (`send_token_unencrypted_to`).
   If Moodle lists a file at another host, an error that this host sends with status 200 is saved as the file, until the next run loads the real one.

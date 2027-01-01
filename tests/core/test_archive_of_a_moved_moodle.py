@@ -14,6 +14,7 @@ from werkzeug import Response
 
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.core import moved_moodle
+from moodle_dl.core.login import CheckedLogin, save_checked_login
 from moodle_dl.core.moved_moodle import follow_moved_moodle
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
@@ -23,7 +24,7 @@ from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_fa
 from moodle_dl.moved_database import load_former_addresses
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import resource_module, section
-from tests.moved_moodle import many_names
+from tests.moved_moodle import many_names, parse
 
 HTTP, HTTPS = 'http://moodle.uni.example:{http_port}', 'https://moodle.uni.example:{https_port}'
 NEW = 'http://learn.uni.example:{http_port}'
@@ -399,24 +400,56 @@ def test_a_way_back_over_two_moves_forgets_both(workdir, names):
     assert load_former_addresses(str(workdir / 'moodle_state.db')) == []
 
 
-def test_a_way_back_to_one_of_two_spellings_undoes_only_the_last_move(workdir, names):
-    first, second, third = (
-        names.add_moodle(names.address(template)) for template in (HTTP, HTTP.replace('://', '://www.'), NEW)
-    )
-    sync(*configure(workdir, fill(first)))
-    follow(workdir, first, second)
-    follow(workdir, second, third)
+WWW = HTTP.replace('://', '://www.')
 
-    follow(workdir, third, first)
 
-    assert load_former_addresses(str(workdir / 'moodle_state.db')) == []
+@pytest.mark.parametrize(('before', 'after'), [(HTTP, WWW), (WWW, HTTP)])
+def test_if_only_www_changes_the_next_run_follows_without_a_question(workdir, names, caplog, before, after):
+    old, new = (names.add_moodle(names.address(template)) for template in (before, after))
+    sync(*configure(workdir, fill(old)))
+    fill(new)
+    config, opts = configure(workdir, old)
+    login = CheckedLogin(parse(new.base_url), new.token, None, 7, 2024100700, is_account_confirmed=True)
+    caplog.set_level('INFO')
+
+    save_checked_login(Session(opts, config), login)
+    assert follow_moved_moodle(Session(opts, config))
+    changes, failed = sync(config, opts)
+
+    assert (describe(changes), failed, views(new)) == ([], [], [])
+    assert 'moodle_moved_from' not in json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert caplog.text.count('Your Moodle has a new address now') == 1
+    assert len(copies(workdir)) == 1
+    check_that_nothing_is_new(workdir, new)
+    assert len(copies(workdir)) == 1
+
+
+def test_answers_survive_changes_of_the_spelling_and_a_wrong_yes_after_them(workdir, names):
+    plain, www, other = (names.add_moodle(names.address(template)) for template in (HTTP, WWW, NEW))
+    path = str(workdir / 'moodle_state.db')
+    sync(*configure(workdir, fill(plain)))
+
+    def read_answer(site, module_id):
+        AnswerStore(path, site.base_url, 7).save(module_id, 'request', {}, 1, False)
+
+    def known(site):
+        store = AnswerStore(path, site.base_url, 7)
+        return [module_id for module_id in range(900, 905) if store.load(module_id, 'request')]
+
+    for module_id, (old, new) in enumerate([(plain, www), (www, plain), (plain, www), (www, plain)], start=900):
+        read_answer(old, module_id)
+        follow(workdir, old, new)
+    read_answer(plain, 904)
+    assert known(plain) == [900, 901, 902, 903, 904]
+
+    follow(workdir, plain, other)
+    follow(workdir, other, www)
+
+    assert known(www) == [900, 901, 902, 903, 904]
 
 
 def test_a_second_move_of_the_same_moodle_is_no_way_back(workdir, names):
-    first, second, third = (
-        names.add_moodle(names.address(template))
-        for template in (HTTP, HTTP.replace('://', '://www.'), HTTP.replace('://', '://www.') + '/m')
-    )
+    first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, WWW, WWW + '/m'))
     sync(*configure(workdir, fill(first)))
 
     follow(workdir, first, second)

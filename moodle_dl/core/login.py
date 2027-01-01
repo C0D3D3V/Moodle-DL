@@ -209,6 +209,12 @@ def _note_move(session: Session, login: CheckedLogin) -> None:
         return
     if not is_same_moodle(saved_site, login.site):
         session.config.remove_property('moodle_moved_from')
+    elif saved_site.url_for_links != login.site.url_for_links and not has_another_user_id(session, login):
+        # Only the scheme or `www.` is another one, so nobody has to be asked. If an earlier move still waits, its files
+        # are at the address of that note.
+        noted_site = find_noted_address(session.config)
+        if noted_site is None or noted_site.url_for_links == login.site.url_for_links:
+            session.config.set_property('moodle_moved_from', saved_site.url_for_links)
 
 
 def _has_permissions_of_somebody_else(session: Session, login: CheckedLogin) -> bool:

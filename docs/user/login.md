@@ -143,7 +143,8 @@ Sometimes a university gives its Moodle a new address. If you log in there, Mood
 - **Another Moodle:** for example the archive of an old semester. Better use a folder of its own for it, otherwise the files of both get mixed.
 - **Do not log in**, if you are not sure. Nothing is changed. Ask the support of your university.
 
-You are not asked if the folder has no files of the old address yet, or if you log in with another account.
+You are not asked if the folder has no files of the old address yet, or if you log in with another account. You are also not asked if only `http` became `https` or the other way round, or if only
+`www.` was added or went away: that is the same Moodle, and the next scan goes on with your files. It also keeps a copy of the list of your files first.
 
 **You said yes, and it was wrong?** First log in at the old address again and say yes once more. The next scan takes the wrong answer back.
 It can report links to the other Moodle once more. If a scan has already brought files of the other Moodle, they stay in the list of your files. The exact list from before is in a copy, in the folder of `config.json`: `moodle_state.before_move_` and the day

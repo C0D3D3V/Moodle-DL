@@ -233,3 +233,21 @@ def test_the_window_refuses_the_option(archive):
 
     assert result.returncode == 2
     assert 'does not work with the window' in result.stderr
+
+
+def test_a_script_needs_no_option_if_only_the_encryption_changes(archive, fake_moodle, monkeypatch, capsys):
+    https = parse(fake_moodle.base_url.replace('http:', 'https:'))
+    change_address(str(archive / 'moodle_state.db'), AddressChange(parse(OLD), https)).unlink()
+    write_config(archive, fake_moodle, use_http=False, token='old', userid=7)
+    monkeypatch.setattr('builtins.input', lambda _prompt: fake_moodle.base_url)
+    config = ConfigHelper(make_opts(archive))
+    config.load()
+
+    MoodleWizard(config, make_opts(archive, '--init', '--token', TOKEN)).interactively_acquire_token()
+    runs = [run_cli('--path', str(archive)) for _day in range(2)]
+
+    assert '--moodle-moved-from' not in ''.join(capsys.readouterr())
+    assert [run.returncode for run in runs] == [0, 0]
+    assert ['Your Moodle has a new address now' in run.stdout + run.stderr for run in runs] == [True, False]
+    assert fake_moodle.downloads == []
+    assert len(list(archive.glob('moodle_state.before_move*'))) == 1

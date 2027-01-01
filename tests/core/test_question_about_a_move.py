@@ -153,3 +153,42 @@ def test_if_only_the_note_is_left_of_a_move_the_question_is_about_the_new_addres
     change_address(str(workdir / 'moodle_state.db'), AddressChange(parse(OLD), parse(NEW)))
 
     assert find_former_moodle(moved_session, login_at(site)) == parse(NEW)
+
+
+HTTP, WWW = OLD.replace('https', 'http'), OLD.replace('://', '://www.')
+BOTH = WWW.replace('https', 'http')
+
+
+@pytest.mark.parametrize(
+    ('before', 'after'), [(HTTP, OLD), (OLD, HTTP), (WWW, OLD), (BOTH, OLD), (OLD, BOTH), (HTTP, WWW)]
+)
+@pytest.mark.parametrize('user_id', [7, 8])
+def test_another_spelling_of_the_address_needs_no_question(session, workdir, before, after, user_id):
+    session.config.save_login(parse(before), 'old', None, 7, 2024100700)
+    add_file(session, before)
+    login = login_at(after, user_id)
+
+    assert find_former_moodle(session, login) is None
+    save_checked_login(session, login)
+
+    assert session.config.get_property_or('moodle_moved_from') == (before if user_id == 7 else None)
+    if user_id == 7:
+        change = AddressChange(parse(before), parse(after))
+        assert change_address(str(workdir / 'moodle_state.db'), change) is not None
+        assert change_address(str(workdir / 'moodle_state.db'), change) is None
+
+
+def test_a_waiting_move_is_followed_from_where_the_files_are(moved_session):
+    save_checked_login(moved_session, login_at(NEW.replace('://', '://www.')))
+
+    assert moved_session.config.get_property('moodle_moved_from') == OLD
+
+
+def test_the_old_spelling_again_before_the_next_run_moves_nothing(session, workdir):
+    add_file(session, OLD)
+    for site in (WWW, OLD):
+        save_checked_login(session, login_at(site))
+
+    # Also right if a run was killed after it had moved the files
+    assert session.config.get_property('moodle_moved_from') == WWW
+    assert change_address(str(workdir / 'moodle_state.db'), AddressChange(parse(WWW), parse(OLD))) is None

@@ -246,6 +246,8 @@ are not touched. The hash of a text can not be changed, because the text is not 
 `take_over_texts_before_a_move()` compares each listed text also as it was at each former address. Links in texts that still have a former address count as links to the present one. An older version of
 Moodle-DL ignores the table.
 
+If only the scheme or `www.` changes, it is the same Moodle (`is_same_moodle()`), so nobody is asked: `save_checked_login()` writes the note by itself if the user id is not another one. Such a move never takes another one back.
+
 A login back at a former address takes the move back: it is no longer a former one, and the address that the files leave does not become one, because links to another Moodle would lead to the own one after a wrong "yes".
 The table also has the last remembered answer from before each move. Later ones are deleted on the way back, because another Moodle with the same ids could have given them. If somebody logs in elsewhere during a move, the note in `config.json` then names the address that the files have now.
 

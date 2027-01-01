@@ -74,25 +74,27 @@ def _note_move(cursor: sqlite3.Cursor, change: AddressChange, undone_move: int |
         last_answer = cursor.execute('SELECT COALESCE(MAX(rowid), 0) FROM remembered_answers;').fetchone()[0]
     else:
         last_answer = 0
-    cursor.execute('DELETE FROM former_addresses WHERE address = ? AND last_answer IS NULL;', (old_address,))
+    # The next move away from the new address needs a new number.
+    cursor.execute(
+        'DELETE FROM former_addresses WHERE address = ? OR (address = ? AND last_answer IS NULL);',
+        (change.new.url_for_links, old_address),
+    )
     cursor.execute('INSERT OR IGNORE INTO former_addresses VALUES (?, ?);', (old_address, last_answer))
 
 
 def _find_move_to_undo(cursor: sqlite3.Cursor, change: AddressChange) -> tuple[int, int] | tuple[None, None]:
     """
-    Nobody knows whether the user takes back a wrong answer or whether his Moodle has moved back, see _note_move().
+    Nobody knows whether the user takes back a wrong answer or whether his Moodle has moved back, see _note_move(). If
+    only the scheme or `www.` changes, it is the same Moodle for sure, and nothing is taken back.
     @return: The row of the move that has left the new address, and the last answer from before it
     """
-    if _has_table(cursor, 'former_addresses'):
-        new_address = change.new.url_for_links
-        is_other_moodle = not is_same_moodle(change.old, change.new)
+    if _has_table(cursor, 'former_addresses') and not is_same_moodle(change.old, change.new):
         cursor.execute(
             """SELECT rowid, address, last_answer FROM former_addresses WHERE last_answer IS NOT NULL
-            ORDER BY address != ?, rowid DESC;""",
-            (new_address,),
+            ORDER BY rowid DESC;"""
         )
         for row_id, address, last_answer in cursor:
-            if address == new_address or (is_other_moodle and is_same_moodle(parse_site(address), change.new)):
+            if is_same_moodle(parse_site(address), change.new):
                 return row_id, last_answer
     return None, None
 

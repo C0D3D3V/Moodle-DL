@@ -239,7 +239,7 @@ The following snippet provides the above config file with comments for each opti
     "token": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", # authentication token
     "privatetoken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", # authentication token
     "moodle_domain": "moodle.ruhr-uni-bochum.de", # the domain / url of your moodle server
-    "moodle_moved_from": "https://moodle.old.example/", # normally missing. Written if you say that your Moodle has moved, and removed by the next run
+    "moodle_moved_from": "https://moodle.old.example/", # normally missing. Written if you say that your Moodle has moved or if only http or www. changes, and removed by the next run
     "use_http": false, # can be true or false. Specifies whether http or https is used
     "moodle_path": "/m/", # specifies the path / subdirectory of the url. 
     "download_path": "C:\PATH\TO\DOWNLOAD\LOCATION", # specifies the download path of the files on moodle itself
