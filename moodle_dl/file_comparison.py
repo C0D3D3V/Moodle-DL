@@ -30,11 +30,15 @@ class _FilesAtSamePath:
                     break
 
         # The address of a replaced file can be new. A file that belongs to another entry can not be the replacement.
+        files_of_activities = {_key(file.activity_key, moodle_paths[id(file)]) for file in current_files}
         for stored_file in stored_files:
             if id(stored_file) in self._current_file_of:
                 continue
-            if moodle_paths[id(stored_file)] is not None and is_unread(stored_file):
-                # Moodle did not list it, so a file with another address is not its replacement.
+            moodle_path = moodle_paths[id(stored_file)]
+            if moodle_path is not None and (
+                _key(stored_file.activity_key, moodle_path) in files_of_activities or is_unread(stored_file)
+            ):
+                # Its activity has it at another path, or Moodle did not list it. Then another file does not replace it.
                 continue
             for file in candidates_of[id(stored_file)]:
                 moodle_path = moodle_paths[id(file)]

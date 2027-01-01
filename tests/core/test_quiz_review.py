@@ -6,7 +6,7 @@ import html
 import json
 import re
 import time
-from collections import Counter
+from urllib.parse import unquote
 
 import pytest
 
@@ -97,13 +97,6 @@ def test_hidden_feedback_and_the_hidden_grade_are_not_shown(workdir, site, confi
     assert 'Question with a picture.' in page
 
 
-def names_of_calls(site):
-    "Since the last time"
-    names = Counter(call['wsfunction'] for call in site.calls)
-    site.calls.clear()
-    return names
-
-
 def test_archive_of_an_older_version_gets_only_the_pictures(workdir, site, configured, monkeypatch):
     site.ws[REVIEW]['questions'] = site.ws[REVIEW]['questions'][:1]
     with monkeypatch.context() as patch:
@@ -114,11 +107,11 @@ def test_archive_of_an_older_version_gets_only_the_pictures(workdir, site, confi
         )
         sync(*configured)
     assert site.downloads == []
-    calls_of_older_version = names_of_calls(site)
+    calls_of_older_version = site.take_names_of_calls()
 
     changes, _ = sync(*configured)
 
-    assert names_of_calls(site) == calls_of_older_version
+    assert site.take_names_of_calls() == calls_of_older_version
     assert {(file.content_type, file.modified, file.deleted) for file in changed_files(changes)} == {
         ('quiz_file', False, False)
     }
@@ -260,6 +253,46 @@ def test_question_with_another_number_keeps_its_pictures(site, configured):
     assert pictures
     assert all(file.moved for file in pictures)
     assert (site.downloads, changed_files(changes_afterwards)) == ([], [])
+
+
+def test_pictures_with_the_same_name_follow_the_numbers_of_their_questions(workdir, site, configured):
+    "Each new path had the picture of another question before."
+    template = site.ws[REVIEW]['questions'][0]
+    site.ws[REVIEW]['additionaldata'] = []
+    folder = '5/question/questiontext/9'
+
+    def show_questions(first_number):
+        site.ws[REVIEW]['questions'] = [
+            {
+                **template,
+                'slot': slot,
+                'questionnumber': str(first_number + slot),
+                'responsefileareas': [],
+                'html': f'<div class="que"><img src="{site.base_url}pluginfile.php/{folder}/{slot}/1/a.png"></div>',
+            }
+            for slot in range(3)
+        ]
+
+    for slot in range(3):
+        site.add_file(f'{folder}/{slot}/1/a.png', f'picture {slot}'.encode(), 'image/png')
+    show_questions(first_number=1)
+    sync(*configured)
+    site.downloads.clear()
+    show_questions(first_number=2)
+
+    changes, _ = sync(*configured)
+    changes_afterwards, _ = sync(*configured)
+
+    pictures = [file for file in changed_files(changes) if file.content_type == 'quiz_file']
+    assert [(file.moved, file.deleted) for file in pictures] == [(True, False)] * 3
+    assert (site.downloads, changed_files(changes_afterwards)) == ([], [])
+    page = page_of(workdir)
+    addresses = re.findall(r'<img src="([^"]*)"', page.read_text(encoding='utf-8'))
+    assert [(page.parent / unquote(address)).read_bytes() for address in addresses] == [
+        b'picture 0',
+        b'picture 1',
+        b'picture 2',
+    ]
 
 
 def test_page_of_an_older_version_stays_until_the_attempt_changes(workdir, site, configured, monkeypatch):

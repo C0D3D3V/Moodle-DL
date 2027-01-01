@@ -51,6 +51,7 @@ moodle_dl/
     html_addresses.py         finds the addresses in the tags of a text
     unfinished_html.py        ends what a page starts and never ends, before it is converted
     offline_page.py           a saved quiz or lesson loads nothing from outside: no scripts, no forms, links instead of external media
+    offline_css.py            the part of its styles that loads nothing
     quiz_review.py            the page of a quiz attempt
     lesson_feedback.py        the answers in a lesson with their feedback, without what only teachers may see
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions

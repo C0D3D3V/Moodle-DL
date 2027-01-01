@@ -183,13 +183,6 @@ def test_lesson_that_was_closed_at_first_gets_the_default_feedback_when_it_opens
     assert 'wrong answer' in parts_of(workdir)[1, 'default']
 
 
-def names_of_calls(site):
-    "Since the last time"
-    names = Counter(call['wsfunction'] for call in site.calls)
-    site.calls.clear()
-    return names
-
-
 @pytest.mark.parametrize('reads_all_pages', [False, True])
 def test_archive_of_an_older_version_gets_the_feedback_without_reading_a_page(
     workdir, site, configured, monkeypatch, reads_all_pages
@@ -203,13 +196,13 @@ def test_archive_of_an_older_version_gets_the_feedback_without_reading_a_page(
     with monkeypatch.context() as patch:
         patch.setattr(LessonMod, '_get_feedback_files', get_nothing)
         sync(*configured)
-        assert names_of_calls(site)[PAGE_DATA] > 0
+        assert site.take_names_of_calls()[PAGE_DATA] > 0
         sync(*configured)
-        calls_of_older_version = names_of_calls(site)
+        calls_of_older_version = site.take_names_of_calls()
     assert not page_of(workdir).exists()
 
     changes, failed = sync(*configured)
-    more_calls = names_of_calls(site) - calls_of_older_version
+    more_calls = site.take_names_of_calls() - calls_of_older_version
 
     assert failed == []
     assert_shows_everything_offline(page_of(workdir))

@@ -1,5 +1,7 @@
 """A saved page contacts no server by itself, whatever a teacher or Moodle put into it."""
 
+import time
+
 import pytest
 
 from moodle_dl.moodle.former_addresses import FormerAddresses
@@ -113,6 +115,16 @@ def convert(text):
         '<embed src="data:image/png,&quot; onerror=&quot;fetch(\'https://evil.invalid\')">',
         f'<video src="{PICTURE}#&quot; onerror=&quot;fetch(\'https://evil.invalid\')"></video>',
         '<textarea><![CDATA[</textarea><img src=https://evil.invalid/a.png>]]></textarea>',
+        '<svg><style><![CDATA[@import "https://evil.invalid/a.css"; p{fill:url(//evil.invalid/a)}]]></style></svg>',
+        '<svg><style>@im<![CDATA[port "https://evil.invalid/a.css";]]></style></svg>',
+        '<svg><text><![CDATA[<img src=https://evil.invalid/a.png>]]></text></svg>',
+        '<svg><filter><feImage xlink:href="//evil.invalid/a.png" href="file://evil.invalid/b.png"/></filter></svg>',
+        '<style>@layer a { @import "https://evil.invalid/a.css"; p { background: url(//evil.invalid/a) } }</style>',
+        '<style>@container (width > 1px) { p { background: image-set("https://evil.invalid/a.png" 1x) } }</style>',
+        '<math><mi style="background:url(https://evil.invalid/a.png)">x</mi></math>',
+        '<iframe srcdoc="</div><svg><image href=//evil.invalid/a.png><style>@import \'//evil.invalid\'"></iframe>',
+        '<video src="data:application/x-mpegurl,https://evil.invalid/a.ts"></video>',
+        '<video src="data:video/mpegurl,https://evil.invalid/a.ts"></video>',
     ],
 )
 def test_nothing_is_loaded_from_outside(text):
@@ -149,6 +161,15 @@ def test_only_the_picture_behind_a_text_becomes_a_link():
     assert convert(f'<table background="{PICTURE}"><tr><td background="{PICTURE}">x</td></tr></table>').html == (
         f'{link}<table><tr><td>{link}x</td></tr></table>'
     )
+    assert convert('<p style="background:url(a.png)">x</p>').html == (
+        '<a href="https://moodle.invalid/a.png">moodle.invalid/a.png</a><p>x</p>'
+    )
+    assert convert('<p style="background:image-set(&quot;https://other.invalid/a&quot; 1x)">x</p>').html == (
+        '<a href="https://other.invalid/a">other.invalid/a</a><p>x</p>'
+    )
+    assert convert('<video poster="https://other.invalid/a"></video>').html == (
+        '<a href="https://other.invalid/a">other.invalid/a</a><video></video>'
+    )
     assert convert('<table background="red"><tr><td>x</td></tr></table>').html == '<table><tr><td>x</td></tr></table>'
 
 
@@ -168,6 +189,8 @@ def test_rules_of_a_style_sheet_stay_without_those_that_load_something():
     word = '/* Fonts */ @font-face {font-family:a; src:url(a.woff)} td {border:1px solid} @page W {size:1cm}'
 
     assert convert(f'<style><!-- {word} --></style>').html == '<style> /* Fonts */  td {border:1px solid}  </style>'
+    groups = '@layer a{p{color:red}} @container (width>1px){p{top:0}} @media print{p{left:0}}'
+    assert convert(f'<style>@page{{size:1cm}}{groups}</style>').html == f'<style>{groups}</style>'
     assert convert(f'<style>td {{color:red; background:url({PICTURE})}} p {{top:0}}</style>').html.startswith(
         f'<style>td {{color:red}} p {{top:0}}</style><a href="{PICTURE}">'
     )
@@ -180,6 +203,66 @@ def test_label_in_a_drawing_does_not_end_it():
     )
 
     assert convert(drawing).html == drawing
+
+
+def test_drawing_keeps_its_styles_also_if_a_program_has_wrapped_them():
+    drawing = '<svg><style>{}</style><rect class="a"></rect></svg>'
+
+    for start, end in (('<![CDATA[', ']]>'), ('/*<![CDATA[*/', '/*]]>*/')):
+        result = convert(drawing.format(f'{start}.a{{fill:#fff;stroke:red}}{end}'))
+        assert result.html.replace('/**/', '') == drawing.format('.a{fill:#fff;stroke:red}')
+    assert convert('<svg><text><![CDATA[a & b]]></text></svg>').html == '<svg><text>a &amp; b</text></svg>'
+
+
+def test_picture_in_a_drawing_is_downloaded():
+    for name in ('href', 'xlink:href'):
+        result = convert(f'<svg><image {name}="{PICTURE}"/><filter><feImage {name}="{PICTURE}"/></filter></svg>')
+        assert result.html == (
+            f'<svg><image href="{PICTURE}"></image><filter><feimage href="{PICTURE}"></feimage></filter></svg>'
+        )
+        assert result.file_urls == [DOWNLOAD]
+
+
+VECTOR = 'data:image/svg+xml,AA'
+
+
+@pytest.mark.parametrize(
+    'part',
+    [
+        '<image href="{}"/>',
+        '<use xlink:href="{}"/>',
+        '<filter><feImage href="{}"/></filter>',
+        '<rect mask="url({})"/>',
+        '<rect style="mask:url({})"/>',
+        '<style>rect{{mask:url({})}}</style>',
+        '<object data="{}"></object>',
+        '<iframe src="{}"></iframe>',
+        '<video><source src="{}"></video>',
+        '<foreignObject><img src="{}"></foreignObject>',
+        '<foreignObject><table><td background="{}"></td></table></foreignObject>',
+        '<svg><embed src="{}"></svg>',
+    ],
+)
+def test_what_a_drawing_or_formula_can_not_show_stands_after_it(part):
+    "A tag of HTML inside of it would end it for a browser."
+    link = '<a href="https://other.invalid/a.svg">other.invalid/a.svg</a>'
+    for tag in ('svg', 'math'):
+        shown, end, after = convert(
+            f'<{tag}>{part.format("https://other.invalid/a.svg")}<g/></{tag}>x'
+        ).html.rpartition(f'</{tag}>')
+        assert (end, after) == (f'</{tag}>', f'{link}x')
+        assert '<a' not in shown
+
+
+def test_picture_of_the_page_itself_stands_after_a_drawing():
+    for part in (f'<rect mask="url({VECTOR})"/>', f'<object data="{VECTOR}"></object>', f'<embed src="{VECTOR}">'):
+        result = convert(f'<svg>{part}<g/></svg>')
+        assert result.html.endswith(f'<g></g></svg><img src="{VECTOR}" alt="">')
+        assert result.html.count('<img') == 1
+
+
+def test_link_in_place_of_a_part_is_there_also_if_the_drawing_has_no_end():
+    assert '<a href="https://other.invalid/a.png">' in convert('<svg><image href="https://other.invalid/a.png">').html
 
 
 def test_picture_of_the_page_itself_is_shown_in_place_of_a_window():
@@ -195,7 +278,44 @@ def test_page_in_a_window_is_part_of_the_page():
     assert (result.html, result.file_urls) == (f'<p>Text</p><img src="{PICTURE}"><p>after</p>', [DOWNLOAD])
 
 
-def test_many_windows_in_windows_cost_neither_an_error_nor_much_time():
+def test_page_in_a_window_does_not_change_the_page_around_it():
+    def show(page):
+        return convert(f'<div><iframe srcdoc="{page}"></iframe>after</div>').html
+
+    assert show('<style>p{color:red}</style><p>in</p>') == '<div><p>in</p>after</div>'
+    assert show('<table><tr><td><b>in') == '<div><table><tr><td><b>in</b></td></tr></table>after</div>'
+    assert show('</div>in<p><b>x</p></b>') == '<div>in<p><b>x</b></p>after</div>'
+    assert show('<textarea>in') == '<div><textarea>in</textarea>after</div>'
+
+
+def test_playlist_in_the_page_is_left_out():
+    "It names addresses on other servers."
+    for media_type in ('audio/mpegurl', 'video/vnd.apple.mpegurl', 'video/x-mpegurl;base64', 'video/dash+xml'):
+        assert convert(f'<video controls src="data:{media_type},AA"></video>').html == '<video controls=""></video>'
+    assert 'src=' in convert('<video src="data:video/mp4;base64,AA"></video>').html
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        f'<style>url(x)@{"a" * 100_000}</style>',
+        f'<style>url(x){"@a " * 100_000}</style>',
+        f'<p style="{"url(" * 100_000}">x</p>',
+        '<object data="https://other.invalid/a">' * 20_000,
+        f'<iframe srcdoc="{"<b>" * 50_000}{"</i>" * 50_000}"></iframe>',
+        '<svg>' * 50_000 + '<image href="https://other.invalid/a">' * 20_000,
+    ],
+    ids=['at', 'many at', 'url', 'objects', 'window', 'drawings'],
+)
+def test_long_text_costs_little_time(text):
+    start = time.process_time()
+
+    convert(text)
+
+    assert time.process_time() - start < 15
+
+
+def test_many_windows_in_windows_cost_no_error():
     text = '<p>x</p>'
     for _ in range(300):
         text = f'<iframe srcdoc="{text.replace("&", "&amp;").replace(chr(34), "&quot;")}"></iframe>'
