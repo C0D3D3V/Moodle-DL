@@ -77,6 +77,25 @@ def dialog_with_many_files(qtbot, fake_moodle, workdir):
     return dialog
 
 
+def test_file_of_a_subsection_shows_both_sections(qtbot, fake_moodle, workdir):
+    dialog = OldFilesDialog(*load_configured(workdir, fake_moodle))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitUntil(dialog.refresh_btn.isEnabled, timeout=WAIT_MS)
+    names = [('Week 1', 'Exercises'), ('', '<span class="course-mod_subsection">Exercises</span>'), ('', 'Week 1')]
+    course = Course(1, 'Analysis', naming=FileNaming(restricted=False))
+    for parent, name in names:
+        file = File(1, name, 1, 'M', '/', 'a.pdf', '', 10, 1, 'resource', 'file', False, parent_section_name=parent)
+        file.saved_to = '/studies/Analysis/a_old.pdf'
+        course.files.append(file)
+
+    dialog._on_files_fetched([course])
+    shot(dialog, 'old-files-subsection')
+
+    item = dialog.tree.topLevelItem(0)
+    assert [item.child(number).text(1) for number in range(3)] == ['Week 1 / Exercises', 'Exercises', 'Week 1']
+
+
 def test_tick_on_a_course_counts_its_files_once(dialog_with_many_files, qtbot, monkeypatch):
     dialog = dialog_with_many_files
     counts = []

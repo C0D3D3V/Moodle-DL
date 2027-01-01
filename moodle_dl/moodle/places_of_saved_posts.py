@@ -1,7 +1,8 @@
 """
 Moodle lists saved posts again, all of them in a full sync, and those of a discussion with news in a normal one. The
 comparison knows files only by their names and their activity. But an author, a discussion or a section can have another
-name by now, and an entry can have the instance id of the forum.
+name by now, and an entry can have the instance id of the forum. If a discussion with news is in the folder that
+an older version gave to a subsection, its saved posts stay there together.
 """
 
 from moodle_dl.database import StateRecorder
@@ -12,9 +13,10 @@ from moodle_dl.types import Course, File
 
 def use_places_of_saved_posts(courses: list[Course], database: StateRecorder, is_full_sync: bool) -> None:
     """
-    Give each listed text and attachment of a saved post the folder and the name it has in the archive.
+    Give each listed text, attachment and link of a saved post the folder and the name it has in the archive.
+    A link gets them only if its entry has the id of the activity. With an instance id, the two can not be matched.
     @param courses: What Moodle lists now
-    @param is_full_sync: Otherwise only entries with an instance id count
+    @param is_full_sync: Otherwise only entries with an instance id or the section name of an older version count
     """
     saved_files = {course.id: course.files for course in database.get_stored_files()}
     for course in courses:
@@ -23,7 +25,7 @@ def use_places_of_saved_posts(courses: list[Course], database: StateRecorder, is
         for file in course.files:
             key = _key_of_post(file)
             entry = entry_of_key.get(key) if key is not None else None
-            if entry is not None and (is_full_sync or entry.has_instance_id):
+            if entry is not None and (is_full_sync or entry.has_instance_id or entry.has_section_name_of_older_version):
                 _use_place(file, entry)
 
 
@@ -33,6 +35,7 @@ def _use_place(file: File, entry: File) -> None:
         file.section_id = entry.section_id
     file.module_name = entry.module_name
     file.section_name = entry.section_name
+    file.parent_section_name = entry.parent_section_name
     file.content_filepath = entry.content_filepath
     file.content_filename = entry.content_filename
     if file.content_type == 'description' and entry.hash in (None, file.hash):
@@ -42,7 +45,11 @@ def _use_place(file: File, entry: File) -> None:
 
 
 def _key_of_post(file: File) -> tuple | None:
-    "@return: What identifies the text or an attachment of a post, None for everything else"
+    "@return: What identifies the text, an attachment or a link of a post, None for everything else"
+    is_link = file.content_type == 'description-url' and file.module_modname.endswith('-description-forum')
+    # Without a folder it is a link of the intro.
+    if is_link and file.content_filepath.strip('/'):
+        return ('link', file.activity_key, file.content_filepath, file.content_fileurl)
     if file.module_modname != 'forum':
         return None
     if file.content_type == 'forum_file':

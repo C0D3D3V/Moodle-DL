@@ -141,6 +141,7 @@ def saved_rows(workdir):
         (OWN, NO_ACCESS, Reason.NO_CONTENT, 'The course "Algebra" (ID 101) is left out: Moodle does not give its'),
         (OWN, BROKEN, Reason.NO_CONTENT, 'The course "Algebra" (ID 101) is left out: Moodle does not give its'),
         (OWN, None, Reason.NO_CONTENT, 'The course "Algebra" (ID 101) is left out: Moodle does not give its'),
+        (OWN, [None], Reason.NO_CONTENT, 'The course "Algebra" (ID 101) is left out: Moodle does not give its'),
         (PUBLIC, NO_ACCESS, Reason.NO_ACCESS, 'The public course "History" (ID 103) is left out: Moodle does not let'),
         (PUBLIC, BROKEN, Reason.NO_CONTENT, 'The public course "History" (ID 103) is left out: Moodle does not give'),
         (PUBLIC, 'hidden', Reason.NOT_SHOWN, 'The public course "History" (ID 103) is left out: Moodle does not show'),
@@ -291,6 +292,20 @@ def test_it_is_told_again_only_after_the_course_has_worked(run, site):
     assert first[0].startswith('The public course "History"')
     assert with_another_reason == ['Courses that are still left out: 103 (public, no content).']
     assert again[0].startswith('The public course "History"')
+
+
+def test_a_course_page_that_stays_damaged_is_told_once_and_changes_nothing(run, site, workdir):
+    channel = Channel()
+    run(channel)
+    site.refused[OWN] = [{**site.course_contents[OWN][0], 'modules': None}]
+
+    first, *later = [run(channel) for _ in range(3)]
+
+    assert first[0].startswith('The course "Algebra" (ID 101) is left out')
+    assert later == [['Courses that are still left out: 101 (no content).']] * 2
+    assert channel.told == [[(OWN, Reason.NO_CONTENT, True, 'Algebra')]]
+    assert files_on_disk(workdir) == ['101', '102', '103']
+    assert deleted_files(workdir) == []
 
 
 @pytest.mark.parametrize(

@@ -124,7 +124,7 @@ def _describe_change(stored_file: File) -> Change:
     return Change(
         **{'name': name_of_file(file), **post, **moved},
         state=state,
-        section=file.section_name or '',
+        section=file.section_title,
         path=file.saved_to or '',
         has_text=has_text,
         is_html=file.content_type == 'html',
@@ -161,8 +161,9 @@ def _describe_post(file: File) -> dict[str, str]:
 
 
 def _describe_move(old_file: File, file: File) -> tuple[State, dict[str, str]]:
-    if old_file.section_name != file.section_name:
-        return State.MOVED, {'old_place': old_file.section_name or ''}
+    if old_file.section_path != file.section_path:
+        is_same_title = old_file.section_title == file.section_title
+        return State.MOVED, {} if is_same_title else {'old_place': old_file.section_title}
     if old_file.content_filename != file.content_filename:
         return State.RENAMED, {'old_name': name_of_file(old_file)}
     return State.MOVED, {'old_place': os.path.basename(os.path.dirname(old_file.saved_to or ''))}
