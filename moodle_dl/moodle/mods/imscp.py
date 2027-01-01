@@ -121,6 +121,9 @@ class ImscpMod(MoodleMod):
 
     @classmethod
     def _add_contents_page(cls, package: dict, structure: dict) -> None:
+        if structure.get('content') in ('null', 'false'):
+            # The package has no readable manifest.
+            return
         try:
             contents_entries = parse_contents_list(structure.get('content'))
         except MalformedAnswerError as error:

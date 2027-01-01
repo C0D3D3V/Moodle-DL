@@ -1,11 +1,10 @@
-import html
-import json
 import logging
-import urllib.parse
+from urllib.parse import quote
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.moodle.answer_fields import MalformedAnswerError
+from moodle_dl.moodle.contents_list import build_contents_list, parse_contents_list
 from moodle_dl.moodle.mods.common import MoodleMod
-from moodle_dl.moodle.request_helper import replace_lone_surrogates
 from moodle_dl.types import Course, File
 
 
@@ -112,24 +111,11 @@ class BookMod(MoodleMod):
 
         return result
 
-    @classmethod
-    def _read_chapter_index(cls, structure: dict) -> str | None:
+    @staticmethod
+    def _read_chapter_index(structure: dict) -> str | None:
         "@return: None if Moodle sent something else than a list of chapters"
         try:
-            return cls.create_ordered_index(replace_lone_surrogates(json.loads(structure.get('content', ''))))
-        except (ValueError, TypeError, AttributeError, RecursionError):
+            chapters = parse_contents_list(structure.get('content'))
+        except MalformedAnswerError:
             return None
-
-    @staticmethod
-    def create_ordered_index(items: list[dict]) -> str:
-        result = '<ol>\n'
-        for entry in items:
-            chapter_title = html.escape(entry.get("title", "untitled"))
-            chapter_href = urllib.parse.quote(entry.get("href", "#failed"))
-            result += f'<li><a title="{chapter_title}" href="{chapter_href}">{chapter_title}</a></li>\n'
-            subitems = entry.get('subitems', [])
-            if len(subitems) > 0:
-                result += BookMod.create_ordered_index(subitems)
-
-        result += '</ol>'
-        return result
+        return build_contents_list(chapters, quote, as_in_saved_books=True)

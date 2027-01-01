@@ -20,8 +20,7 @@ class ContentsEntry:
 def parse_contents_list(structure: object) -> list[ContentsEntry]:
     """
     @param structure: The `content` of the entry `structure` in the contents of the module
-    @return: Empty if the module has no table of contents. Then Moodle sends null or false as JSON text.
-    @raise MalformedAnswerError: The text can not be read, or it is nested too deep
+    @raise MalformedAnswerError: The text is no list of entries, or it is nested too deep
     """
     try:
         return _parse_entries(replace_lone_surrogates(json.loads(structure)))
@@ -56,23 +55,24 @@ def build_contents_list(
 
 
 def _parse_entries(items: object) -> list[ContentsEntry]:
-    if not isinstance(items, list):
-        return []
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise TypeError('It is not a list of entries.')
     return [
-        ContentsEntry(_text_of(item, 'title'), _text_of(item, 'href'), _parse_entries(item.get('subitems')))
+        ContentsEntry(_text_of(item, 'title'), _text_of(item, 'href'), _parse_entries(item.get('subitems', [])))
         for item in items
-        if isinstance(item, dict)
     ]
 
 
 def _text_of(item: dict, key: str) -> str:
-    value = item.get(key)
-    return value if isinstance(value, str) else ''
+    value = item.get(key, '')
+    if not isinstance(value, str):
+        raise TypeError(f'A {key} is not a text.')
+    return value
 
 
-def _build_title(entry: ContentsEntry, address: str | None, has_tooltip: bool) -> str:
-    title = html.escape(entry.title or entry.href or 'untitled')
+def _build_title(entry: ContentsEntry, address: str | None, as_in_saved_books: bool) -> str:
+    title = html.escape(entry.title if as_in_saved_books else entry.title or entry.href or 'untitled')
     if address is None:
         return title
-    tooltip = f'title="{title}" ' if has_tooltip else ''
+    tooltip = f'title="{title}" ' if as_in_saved_books else ''
     return f'<a {tooltip}href="{html.escape(address)}">{title}</a>'

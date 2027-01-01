@@ -54,12 +54,18 @@ def test_nested_list_is_inside_the_entry_it_belongs_to():
     )
 
 
-@pytest.mark.parametrize('structure', ['null', 'false', '[]', '{}', '[null, 7]'])
-def test_no_table_of_contents_is_an_empty_list(structure):
-    assert parse_contents_list(structure) == []
+def test_chapter_without_a_title_looks_as_in_saved_books():
+    entries = parse_contents_list('[{"title": "", "href": "1/a b.html", "subitems": []}]')
+
+    page = build_contents_list(entries, quote, as_in_saved_books=True)
+
+    assert page == '<ol>\n<li><a title="" href="1/a%20b.html"></a></li>\n</ol>'
 
 
-@pytest.mark.parametrize('structure', [None, 5, '', '[[', '[' * 100_000])
+@pytest.mark.parametrize(
+    'structure',
+    [None, 5, '', '[[', '[' * 100_000, 'null', 'false', '{}', '[null, 7]', '[{"title": 5}]', '[{"subitems": null}]'],
+)
 def test_unreadable_table_of_contents_is_an_error(structure):
     with pytest.raises(MalformedAnswerError):
         parse_contents_list(structure)
