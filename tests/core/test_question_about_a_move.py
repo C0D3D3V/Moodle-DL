@@ -127,6 +127,13 @@ def test_a_login_at_the_old_address_takes_the_yes_back(moved_session):
     assert moved_session.config.get_property_or('moodle_moved_from') is None
 
 
+@pytest.mark.parametrize('user_id', [7, 8])
+def test_a_yes_taken_back_at_another_spelling_lets_the_files_follow(moved_session, user_id):
+    save_checked_login(moved_session, login_at(OLD.replace('://', '://www.'), user_id))
+
+    assert moved_session.config.get_property_or('moodle_moved_from') == (OLD if user_id == 7 else None)
+
+
 @pytest.mark.parametrize('has_moved', [True, False])
 def test_a_login_at_a_third_address_asks_about_the_files_and_not_about_the_last_login(moved_session, has_moved):
     login = login_at(THIRD)
@@ -179,6 +186,22 @@ def test_another_spelling_of_the_address_needs_no_question(session, workdir, bef
 
 
 def test_a_waiting_move_is_followed_from_where_the_files_are(moved_session):
+    save_checked_login(moved_session, login_at(NEW.replace('://', '://www.')))
+
+    assert moved_session.config.get_property('moodle_moved_from') == OLD
+
+
+def test_if_only_the_note_is_left_of_a_move_a_change_of_the_spelling_is_followed(moved_session, workdir):
+    change_address(str(workdir / 'moodle_state.db'), AddressChange(parse(OLD), parse(NEW)))
+
+    save_checked_login(moved_session, login_at(NEW.replace('://', '://www.')))
+
+    assert moved_session.config.get_property('moodle_moved_from') == NEW
+
+
+def test_a_damaged_database_does_not_stop_a_login_while_a_move_waits(moved_session, workdir):
+    (workdir / 'moodle_state.db').write_bytes(b'no database' * 100)
+
     save_checked_login(moved_session, login_at(NEW.replace('://', '://www.')))
 
     assert moved_session.config.get_property('moodle_moved_from') == OLD

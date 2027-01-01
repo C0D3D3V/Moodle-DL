@@ -418,7 +418,7 @@ def test_if_only_www_changes_the_next_run_follows_without_a_question(workdir, na
 
     assert (describe(changes), failed, views(new)) == ([], [], [])
     assert 'moodle_moved_from' not in json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
-    assert caplog.text.count('Your Moodle has a new address now') == 1
+    assert caplog.text.count(f'Your Moodle has a new address now: {new.base_url}.') == 1
     assert len(copies(workdir)) == 1
     check_that_nothing_is_new(workdir, new)
     assert len(copies(workdir)) == 1
@@ -446,6 +446,37 @@ def test_answers_survive_changes_of_the_spelling_and_a_wrong_yes_after_them(work
     follow(workdir, other, www)
 
     assert known(www) == [900, 901, 902, 903, 904]
+
+
+@pytest.mark.parametrize('is_text_from_www', [False, True])
+def test_after_a_way_back_to_another_spelling_no_text_arrives_again(workdir, names, is_text_from_www):
+    plain, www, other = (names.add_moodle(names.address(template)) for template in (HTTP, WWW, NEW))
+    sync(*configure(workdir, fill(plain)))
+    before, after = plain, fill(www)
+    if is_text_from_www:
+        follow(workdir, plain, www)
+        sync(*configure(workdir, fill(www, text=text_with_addresses(www) + '<p>More</p>')))
+        before, after = www, fill(plain, text=text_with_addresses(plain) + '<p>More</p>')
+
+    follow(workdir, before, other)
+    follow(workdir, other, after)
+
+    check_that_nothing_is_new(workdir, after)
+
+
+def test_answers_from_before_a_second_move_away_survive_the_way_back(workdir, names):
+    first, second, third = (names.add_moodle(names.address(template)) for template in (HTTP, NEW, NEWEST))
+    sync(*configure(workdir, fill(first)))
+    follow(workdir, first, second)
+    # A script logs in at the old address without the option.
+    sync(*configure(workdir, first))
+
+    follow(workdir, first, third)
+    follow(workdir, third, first)
+
+    first.calls.clear()
+    sync(*configure(workdir, first))
+    assert views(first) == []
 
 
 def test_a_second_move_of_the_same_moodle_is_no_way_back(workdir, names):

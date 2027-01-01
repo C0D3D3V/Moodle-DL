@@ -69,17 +69,17 @@ def _note_move(cursor: sqlite3.Cursor, change: AddressChange, undone_move: int |
     old_address = change.old.url_for_links
     last_answer = None
     if undone_move is not None:
-        cursor.execute('DELETE FROM former_addresses WHERE rowid >= ?;', (undone_move,))
+        # The row itself can have another spelling than the new address, and then texts still have that one.
+        cursor.execute('DELETE FROM former_addresses WHERE rowid > ?;', (undone_move,))
     elif _has_table(cursor, 'remembered_answers'):
         last_answer = cursor.execute('SELECT COALESCE(MAX(rowid), 0) FROM remembered_answers;').fetchone()[0]
     else:
         last_answer = 0
-    # The next move away from the new address needs a new number.
+    # The next move away from the new address needs a new number. The old one can have a number from an earlier move.
     cursor.execute(
-        'DELETE FROM former_addresses WHERE address = ? OR (address = ? AND last_answer IS NULL);',
-        (change.new.url_for_links, old_address),
+        'DELETE FROM former_addresses WHERE address = ? OR address = ?;', (change.new.url_for_links, old_address)
     )
-    cursor.execute('INSERT OR IGNORE INTO former_addresses VALUES (?, ?);', (old_address, last_answer))
+    cursor.execute('INSERT INTO former_addresses VALUES (?, ?);', (old_address, last_answer))
 
 
 def _find_move_to_undo(cursor: sqlite3.Cursor, change: AddressChange) -> tuple[int, int] | tuple[None, None]:

@@ -102,17 +102,25 @@ def find_former_moodle(session: Session, login: CheckedLogin) -> MoodleURL | Non
         return None
     if is_same_moodle(login.site, saved_site) or has_another_user_id(session, login):
         return None
-    noted_site = find_noted_address(session.config)
-    site_of_files = noted_site or saved_site
+    site_of_files = _find_site_of_files(session, saved_site)
     try:
-        if noted_site is not None and find_file_of(session, noted_site) is None:
-            # The last run has moved the files, and ended before it could remove the note.
-            site_of_files = saved_site
         can_have_moved = find_file_of(session, site_of_files) is not None and find_file_of(session, login.site) is None
     except sqlite3.Error as error:
         logging.debug('Nobody knows whose files the folder has, so the user is asked: %s', error)
         can_have_moved = True
     return site_of_files if can_have_moved and not is_same_moodle(login.site, site_of_files) else None
+
+
+def _find_site_of_files(session: Session, saved_site: MoodleURL) -> MoodleURL:
+    "@return: The address that is noted for the next run, or the saved one if no move waits"
+    noted_site = find_noted_address(session.config)
+    if noted_site is None:
+        return saved_site
+    try:
+        # The last run can have moved the files and ended before it could remove the note.
+        return saved_site if find_file_of(session, noted_site) is None else noted_site
+    except sqlite3.Error:
+        return noted_site
 
 
 def has_another_user_id(session: Session, login: CheckedLogin) -> bool:
@@ -208,13 +216,23 @@ def _note_move(session: Session, login: CheckedLogin) -> None:
     except ValueError:
         return
     if not is_same_moodle(saved_site, login.site):
-        session.config.remove_property('moodle_moved_from')
-    elif saved_site.url_for_links != login.site.url_for_links and not has_another_user_id(session, login):
-        # Only the scheme or `www.` is another one, so nobody has to be asked. If an earlier move still waits, its files
-        # are at the address of that note.
         noted_site = find_noted_address(session.config)
-        if noted_site is None or noted_site.url_for_links == login.site.url_for_links:
-            session.config.set_property('moodle_moved_from', saved_site.url_for_links)
+        if noted_site is None or not _has_only_another_spelling(session, noted_site, login):
+            session.config.remove_property('moodle_moved_from')
+    elif _has_only_another_spelling(session, saved_site, login):
+        site_of_files = _find_site_of_files(session, saved_site)
+        if site_of_files.url_for_links == login.site.url_for_links:
+            site_of_files = saved_site
+        session.config.set_property('moodle_moved_from', site_of_files.url_for_links)
+
+
+def _has_only_another_spelling(session: Session, site: MoodleURL, login: CheckedLogin) -> bool:
+    "Only the scheme or `www.` is another one, so the archive follows, and nobody has to be asked."
+    return (
+        is_same_moodle(site, login.site)
+        and site.url_for_links != login.site.url_for_links
+        and not has_another_user_id(session, login)
+    )
 
 
 def _has_permissions_of_somebody_else(session: Session, login: CheckedLogin) -> bool:

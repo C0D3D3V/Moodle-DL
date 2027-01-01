@@ -107,7 +107,7 @@ def follow_moved_moodle(session: Session) -> bool:
     if copy is not None:
         logging.info(
             'Your Moodle has a new address now: %s. Your files are unchanged. A copy of the old database is in %s.',
-            name_both(old, new)[1],
+            new.url_for_links,
             copy,
         )
     return copy is not None
