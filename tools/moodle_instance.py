@@ -77,6 +77,7 @@ CONTENT_OPTIONS = {
     'download_lessons': True,
     'download_workshops': True,
     'download_books': True,
+    'download_ims_packages': True,
     'download_calendars': True,
 }
 
