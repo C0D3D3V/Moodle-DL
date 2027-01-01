@@ -62,6 +62,17 @@ def test_section_that_is_ticked_again_is_no_longer_excluded(dialog, qtbot, workd
     assert saved_options(workdir)['101'] == {**STORED_OPTIONS, 'excluded_sections': [99, 11]}
 
 
+def test_subsection_is_listed_without_the_tag_of_moodle(dialog, fake_moodle, qtbot):
+    name = '<span class="course-mod_subsection">Exercises</span>'
+    fake_moodle.course_contents[101].append({**section(13, name, []), 'component': 'mod_subsection', 'itemid': 1})
+
+    dialog.load_sections_btn.click()
+    qtbot.waitUntil(lambda: 13 in dialog._section_checkboxes, timeout=WAIT_MS)
+    shot(dialog, 'course-options-subsection')
+
+    assert dialog._section_checkboxes[13].text() == 'Exercises'
+
+
 def test_empty_name_gives_the_course_its_own_name_back(dialog, workdir):
     dialog.custom_name_input.clear()
     dialog._on_save()

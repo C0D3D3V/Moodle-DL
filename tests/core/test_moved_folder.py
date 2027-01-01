@@ -814,7 +814,8 @@ def test_older_version_can_read_the_database_afterwards(archive, tmp_path):
 def test_database_of_an_older_version_is_followed(archive, tmp_path):
     "Without the columns that came later. Opening it brings it to the current version."
     columns = [name for (_, name, *_) in execute(archive, 'PRAGMA table_info(files)')]
-    kept = ', '.join(name for name in columns if name not in ('file_id', 'section_id', 'old_file_id', 'moved', 'hash'))
+    later = ('file_id', 'section_id', 'parent_section_name', 'old_file_id', 'moved', 'hash')
+    kept = ', '.join(name for name in columns if name not in later)
     # A gap in the numbers of the rows
     execute(archive, "DELETE FROM files WHERE content_filename = 'sheet2.pdf'")
     execute(archive, f'CREATE TABLE older AS SELECT {kept} FROM files')

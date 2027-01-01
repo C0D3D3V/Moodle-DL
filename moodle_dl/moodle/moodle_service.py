@@ -54,6 +54,7 @@ from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.same_named_events import separate_same_named_events
 from moodle_dl.moodle.saved_error_answers import add_files_with_saved_error
 from moodle_dl.moodle.saved_posts import SavedPosts
+from moodle_dl.moodle.texts_in_flat_courses import follow_sections_of_texts_in_flat_courses
 from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
@@ -406,6 +407,7 @@ class MoodleService:
             for course in courses:
                 take_over_texts_before_a_move(stored_files.get(course.id, []), course.files)
         use_places_of_saved_posts(courses, database, self.opts.full_sync)
+        follow_sections_of_texts_in_flat_courses(self.add_options_to_courses(courses), database)
         separate_same_named_events(courses, database)
         database.restore_reappeared_activities(
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}

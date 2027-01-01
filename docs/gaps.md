@@ -1,6 +1,6 @@
 # Where Moodle-DL falls short
 
-> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-12-28 · **Change:** G11: a sync keeps its connections open and downloads 10 files at a time, new speed numbers
+> **Last reviewed:** 2026-10-23 · **Last updated:** 2027-01-01 · **Change:** G7: subsections have folders
 
 Every known shortfall, one entry each, ranked by how much it holds back the goal: everything a student
 can see, downloaded fast and configurably, and usable by agents for learning. This is the work list:
@@ -106,7 +106,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   (also a new quiz in a hidden section, until a full sync, if the course has a quiz that you can not open at the moment: not open yet, already closed, or with the Safe Exam Browser),
   certificates (`mod_customcert`) and badges, Panopto, `mod_hvp`, choice and feedback answers, chat logs
   before 5.0, site home. See
-  [coverage.md](coverage.md): 30 rows missing, 13 partial (measured 2026-10-23).
+  [coverage.md](coverage.md): 30 rows missing, 12 partial (measured 2027-01-01).
 - **Impact:** students miss material; the 100 % goal.
 
 ## G5. Granular download options
@@ -123,8 +123,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   replaced under the same name, because Moodle gives neither its size nor its time with the text.
 
 ## G7. Folder layout and naming
-- **Missing:** order prefixes matching the course page (#217), subsections as subfolders without HTML in
-  the name (#252), grouping by course category (#65), resource name as file name (#260).
+- **Done:** subsections are folders inside that of their section, without HTML in the name (#252).
+- **Missing:** order prefixes matching the course page (#217), grouping by course category (#65), resource name as file
+  name (#260). Folders that a move emptied stay, and saved forum posts stay in the old folder.
 
 ## G8. GUI completeness
 - **Missing:** most options of `config.json` (per course options, filters, external downloaders, yt-dlp
@@ -142,7 +143,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   `tools/moodle_instance.py`, Moodle 4.5 and 5.3).
 - **Missing:** a nightly sync against that instance in CI and a check that every web
   service function we call is `read` in Moodle's `db/services.php`.
-- **Evidence:** 3 of 61 coverage rows are verified, all against the fake site.
+- **Evidence:** 4 of 61 coverage rows are verified, all against the fake site.
 
 ## G11. Large downloads and incremental sync
 - **Missing:** size preflight for external media and a confirmation or limit for huge playlists and

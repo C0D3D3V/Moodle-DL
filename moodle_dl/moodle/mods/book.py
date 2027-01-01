@@ -1,5 +1,6 @@
 import html
 import json
+import logging
 import urllib.parse
 
 from moodle_dl.config import ConfigHelper
@@ -55,13 +56,13 @@ class BookMod(MoodleMod):
                 )
 
             book_contents = self.get_module_in_core_contents(course_id, module_id, core_contents).get('contents', [])
-            if len(book_contents) > 1:
-                book_files += book_contents[1:]
+            # It comes first, and is missing if it could not be read. Only it lies in `/`, because each chapter has a
+            # folder. A chapter has a `content` too, its title.
+            has_structure = bool(book_contents) and (book_contents[0].get('filepath') or '/') == '/'
+            book_files += book_contents[1:] if has_structure else book_contents
 
-            if len(book_contents) > 0:
-                # Generate Table of Contents
-                book_toc = replace_lone_surrogates(json.loads(book_contents[0].get('content', '')))
-
+            chapter_index = self._read_chapter_index(book_contents[0]) if has_structure else None
+            if chapter_index is not None:
                 toc_html = '''
 <!DOCTYPE html>
 <html>
@@ -81,7 +82,7 @@ class BookMod(MoodleMod):
     </head>
     <body>
         '''
-                toc_html += self.create_ordered_index(book_toc)
+                toc_html += chapter_index
                 toc_html += '''
     </body>
 </html>
@@ -99,18 +100,25 @@ class BookMod(MoodleMod):
                     }
                 )
 
-            self.add_module(
-                result,
-                course_id,
-                module_id,
-                {
-                    'id': book.get('id', 0),
-                    'name': book_name,
-                    'files': book_files,
-                },
-            )
+            module = {'id': book.get('id', 0), 'name': book_name, 'files': book_files}
+            if has_structure and chapter_index is None:
+                logging.warning(
+                    'The table of contents of the book %s in the course %s can not be read. It is left out.',
+                    module_id,
+                    course_id,
+                )
+                self.add_unread_part(module, lambda file: file.content_type == 'html')
+            self.add_module(result, course_id, module_id, module)
 
         return result
+
+    @classmethod
+    def _read_chapter_index(cls, structure: dict) -> str | None:
+        "@return: None if Moodle sent something else than a list of chapters"
+        try:
+            return cls.create_ordered_index(replace_lone_surrogates(json.loads(structure.get('content', ''))))
+        except (ValueError, TypeError, AttributeError, RecursionError):
+            return None
 
     @staticmethod
     def create_ordered_index(items: list[dict]) -> str:

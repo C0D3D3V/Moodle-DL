@@ -9,8 +9,10 @@ from time import monotonic
 from typing import Any
 
 from moodle_dl.failures import is_fault_of_one_function
-from moodle_dl.file_naming import FileNaming
+from moodle_dl.file_naming import FileNaming, clean_section_name
 from moodle_dl.http_connections import gather_or_cancel
+from moodle_dl.moodle.answer_fields import DamagedAnswerError
+from moodle_dl.moodle.course_sections import read_id, read_sections
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
     BusyMoodleError,
@@ -28,10 +30,6 @@ FIRST_VERSION_WITH_PUBLIC_COURSES = 2016120500
 
 # A gateway can need a minute for each fault, and then hundreds of courses would take far too long.
 _MOST_SECONDS_WITHOUT_A_COURSE = 300
-
-
-class DamagedAnswerError(RuntimeError):
-    "Moodle did not answer with what was asked for."
 
 
 class CourseInfo(Course):
@@ -225,7 +223,11 @@ class CoreHandler:
             raise DamagedAnswerError('Moodle did not answer with a list of sections.')
 
         # Without its id, a section can not be left out.
-        return [{'id': section['id'], 'name': section.get('name')} for section in course_sections if _has_id(section)]
+        return [
+            {'id': section_id, 'name': clean_section_name(section.get('name'))}
+            for section in course_sections
+            if isinstance(section, dict) and (section_id := read_id(section.get('id'))) is not None
+        ]
 
     async def async_load_core_contents(
         self, courses: list[Course], ids_missed_last_time: Collection[int] = ()
@@ -303,11 +305,18 @@ class CoreHandler:
     async def _load_course_core(self, course: Course, on_start: Callable[[], None] = lambda: None) -> list[dict]:
         """
         @param on_start: See async_post_with_server_time()
-        @raise DamagedAnswerError: The answer is no list
+        @return: Of read_sections()
+        @raise DamagedAnswerError: The answer does not tell where everything is
         """
         course_sections, _ = await self.client.async_post_with_server_time(
             'core_course_get_contents', {'courseid': course.id}, on_start=on_start
         )
-        if not isinstance(course_sections, list):
-            raise DamagedAnswerError('Moodle did not answer with a list of sections.')
-        return course_sections
+        sections = read_sections(course_sections)
+        if any(section['is_damaged'] for section in sections):
+            logging.warning(
+                'Moodle sent a text or a file of the course %s "%s" that can not be read. All others of it are used,'
+                ' and no file of it counts as deleted in this run.',
+                course.id,
+                course.fullname,
+            )
+        return sections

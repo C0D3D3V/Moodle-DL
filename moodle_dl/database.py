@@ -66,7 +66,7 @@ class StateRecorder:
         next_try integer DEFAULT 0 NOT NULL
         );"""
 
-    _CURRENT_VERSION = 5
+    _CURRENT_VERSION = 6
     # What _create_or_update_tables() creates
     _NAMES_IN_DATABASE = frozenset(
         ('files', 'idx_module_id', 'idx_course_id', 'moves_with_outdated_links', 'documents_with_updated_links')
@@ -255,6 +255,16 @@ class StateRecorder:
             c.execute('PRAGMA user_version = 5;')
             current_version = 5
 
+        if current_version == 5:
+            # Add parent_section_name Column
+            sql_create_parent_section_name_column = """ALTER TABLE files
+            ADD COLUMN parent_section_name text DEFAULT '' NOT NULL;
+            """
+            c.execute(sql_create_parent_section_name_column)
+
+            c.execute('PRAGMA user_version = 6;')
+            current_version = 6
+
         logging.debug('Database Version: %s', str(current_version))
 
     def get_stored_files(self, naming: FileNaming | None = None) -> list[Course]:
@@ -393,6 +403,8 @@ class StateRecorder:
         content = json.loads(row['content'])
         if not isinstance(content['module_modname'], str) or not isinstance(content['old_file_id'], int | None):
             raise TypeError('A field has the wrong type')
+        # Notes of older versions do not have it.
+        content.setdefault('parent_section_name', '')
         file = File.fromRow(content)
         file.pending_id = row['pending_id']
         file.text_content = content['text_content']
@@ -463,7 +475,8 @@ class StateRecorder:
         with self._transaction() as cursor:
             cursor.execute(
                 """UPDATE files SET deleted = 0, notified = 1, module_id = :module_id, section_name = :section_name,
-                section_id = :section_id, module_name = :module_name, module_modname = :module_modname,
+                section_id = :section_id, parent_section_name = :parent_section_name,
+                module_name = :module_name, module_modname = :module_modname,
                 content_filepath = :content_filepath, content_filename = :content_filename,
                 content_fileurl = :content_fileurl, content_type = :content_type,
                 content_isexternalfile = :content_isexternalfile
@@ -471,6 +484,14 @@ class StateRecorder:
                 {**file.getMap(), 'link_id': link.file_id},
             )
             self._add_older_versions(cursor, link)
+
+    def store_sections(self, files: Iterable[File]):
+        with self._transaction() as cursor:
+            cursor.executemany(
+                """UPDATE files SET section_id = :section_id, section_name = :section_name,
+                parent_section_name = :parent_section_name WHERE file_id = :file_id;""",
+                [file.getMap() for file in files],
+            )
 
     def store_new_path(self, file: File):
         with self._transaction() as cursor:
