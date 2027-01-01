@@ -42,6 +42,8 @@ moodle_dl/
     saved_error_answers.py    replaces such errors that older versions saved as files
     pending_files.py          tries files again that Moodle lists only once, like those of forum posts
     saved_posts.py            up to which time the archive knows a forum discussion
+    forum_discussion.py       what the list of a forum says about one discussion
+    skipped_discussions.py    which discussions Moodle did not send, and when they are asked for again
     known_discussions.py      what is known about the discussions of a forum, also which can show hidden answers soon
     saved_placeholders.py     replaces the placeholders of hidden posts that older versions saved
     places_of_saved_posts.py  finds saved posts that Moodle lists again under another name or id
@@ -407,6 +409,13 @@ goes on in the normal browser.
   answer it is not read, because the own answer raises the time of the discussion. Then also the time of hidden answers is no reason to read it, otherwise a student who
   never answers would cost one request per question in each sync. An error of a page that is read only for a waiting discussion ends only this
   search. The next syncs repeat it until seven days after the first failure. Answers that older versions missed are left to the full sync, which also notes what is still hidden.
+- **Skipped discussions** (`skipped_discussions.py`): a discussion that Moodle does not send is skipped, and newer posts are saved. Nothing in the list would lead
+  back to it, because the newest saved post tells where the news end. So a note of its own in `remembered_answers` keeps its id, and each sync asks for it directly, wherever it
+  stands in the list: for 7 days in each sync, then once a day, without an end, and at most 10 per forum and sync. The note is stored before any post of the forum is handed on. If
+  that fails, the forum is left for the next run. An entry goes only when the archive has the posts, so a preview or a kill loses nothing. It also goes if Moodle says that the discussion is gone. Only
+  posts that the archive lacks are added, because an author can have another name after the repair. If a teacher moved the discussion, the forum that lists it keeps the posts. `find_reach_of_fault()` tells a broken discussion from a Moodle in trouble:
+  errors of the login, maintenance and overload end the run. After an HTTP error, a web page or no answer, the list of the forum is asked for once more, and the discussion is noted only
+  if that works. A forum whose list is refused or damaged is left for the next run.
 - **Full sync:** only the user starts it, nothing searches old archives by itself. It is the normal sync without the last timestamps, so a kind of file that
   older versions forgot needs no search and no tables of its own. Submissions and lessons are left out, because reading them again can log a view.
 - **A page that logs a view** gets its database entry before it is opened, so that no later run opens it again by itself, also after a failed download.

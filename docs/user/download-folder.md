@@ -45,5 +45,9 @@ In a question and answer forum, Moodle shows you the answers of others only some
 next run after that downloads them. Older versions could save a text like "This post is currently hidden" instead. When the
 answer arrives, this text is kept as its old version, usually with the ending `_old`.
 
+Sometimes Moodle can not send one discussion of a forum, because something in its database is broken. Only this discussion is skipped then, and the log names
+it with a warning. Later runs ask for it again: each run for 7 days, then once a day. When Moodle sends it again, the next run brings the missing posts,
+also if many newer ones arrived before. If such a discussion stays away, tell the people who run your Moodle.
+
 A file that fails for a lasting reason, for example because its content is gone from the server, is reported in every run,
 also a dead link or a broken attachment in an old forum post.

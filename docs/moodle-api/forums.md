@@ -193,5 +193,10 @@ before it starts. `timemodified` of a discussion is the time of its last new pos
 (`vaults/discussion_list.php`), after pinned and starred discussions. `sortorder` can not change that: `get_sort_order()` puts them first in
 every order (4.5 and 5.3). The answer names them with `pinned` and `starred`.
 
+If the table `user` has no row for the author of a post, `mod_forum_get_discussion_posts` answers the whole discussion with the error `codingerror` ("Exporter class is missing
+required related data"), until somebody repairs the database (`exporters/posts.php`, seen on 4.5 and 5.3). Deleting a user in Moodle keeps the row. The list leaves out a discussion if the
+author of its first or last post has no row (`vaults/discussion_list.php`). For a discussion that does not exist, the same function answers with a PHP `Error` without an `errorcode`:
+"Call to a member function get_forum_id() on null" (seen on 4.5 and 5.3). It checks the access to the forum (`validate_context()`), not to the discussion.
+
 A private reply (`forum_add_new_post()`) also changes `timemodified` and the place in the list for students who can not see it. A page with
 fewer entries than `perpage` (discussions and warnings together) is the last one.
