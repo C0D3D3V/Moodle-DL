@@ -129,7 +129,7 @@ details go into `details`, which scroll. If the program holds something back and
 | a search in a list | `SearchField` | |
 | a button | `button()`: `primary`, `danger`, `flat` (rare or beside the point) or plain. `is_large` only on the pages Login and Folder | |
 | a button or a tick with a name from elsewhere | `ElidedButton`, `ElidedCheckBox` | own texts, they are never shortened. A path: it keeps its end, see `_PathButton` in `gui/pages/folder_page.py` |
-| a new number field or choice that scrolls with a page or window | in a `field()`, a number with its unit as suffix, what 0 means in the help. `WheelScrollsThePage`, installed on it, together with `setFocusPolicy(Qt.FocusPolicy.StrongFocus)`. Without both, the wheel changes it | |
+| number fields and choices | in a `field()`, a number with its unit as suffix, what 0 means in the help. `let_the_page_scroll_over()`, for each one: the wheel, Page Up and Page Down scroll the page and never change the value, also with the focus. A key never changes a field that is out of sight | |
 | saving a page | `SaveBar`: Save at the lower right, the message beside it. The page sets up the key `SAVE_KEY` itself, and calls `clear_message_on_changes_in()`, so that the message goes with the next change | a window, the form of a channel: they have buttons of their own |
 
 The question about unsaved changes and the message in `SaveBar` notice only the kinds of controls in `values_of_controls()` and `on_changes_in()`: check boxes, radio
@@ -241,12 +241,13 @@ The daily page. The panel says what is going on and offers the next step. Below 
 
 Two tabs: which courses, and what to download from all of them. Each course has a window with its own options. Which contents are downloaded is an option here. Filters
 for types, sizes and websites, and how the program works, are under Settings. A new kind of content also needs an option in the window of the course (AGENTS.md section
-5). No kind has one there yet, so a designer decides how it looks.
+5). Only open quiz attempts have one so far, a choice of yes, no or as for all courses, which names what holds now.
 
 - Here a tick means "download". The question what happens with a new course stays below the list, however many courses there are.
 - While no course is loaded, the middle of the page says why, and a button there or at the top loads them again. If the list is there, a line above it says so.
 - A choice without a course can be saved, and a warning says what it means.
-- Everything that teachers can see stands in one coloured box, whose title says so before the click. A new option of this kind goes in there.
+- Every option that leaves a view that teachers can see stands in one coloured box, whose title says so before the click. A new one goes in there. Another risk, like the
+  one of open quiz attempts, stays beside its option, in a visible sentence that begins with "Risk:".
 - Options are check boxes in two columns, those in the coloured box in one. Each has a sentence, if its name does not say it all. On every page, an option that only
   refines another one stands indented below it (`option_indent()`) and can be used only while the other one is ticked.
 
