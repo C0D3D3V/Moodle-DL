@@ -37,6 +37,27 @@ def test_other_addresses_belong_to_no_file(url):
     assert parse_pluginfile_url(url) is None
 
 
+def test_revision_of_a_package_belongs_to_the_file_and_to_its_download():
+    first, second = (f'{MOODLE.url_base}pluginfile.php/42/mod_imscp/content/{revision}/a.html' for revision in (1, 2))
+
+    assert parse_pluginfile_url(first) != parse_pluginfile_url(second)
+    assert parse_pluginfile_url(second).is_at_least_as_new_as(parse_pluginfile_url(first))
+    assert not parse_pluginfile_url(first).is_at_least_as_new_as(parse_pluginfile_url(second))
+    assert build_download_url(MOODLE, second).endswith('/webservice/pluginfile.php/42/mod_imscp/content/2/a.html')
+
+
+@pytest.mark.parametrize('revision', ['x', '-1', '9' * 5000])
+def test_odd_revision_stands_only_for_itself(revision):
+    odd, normal = (
+        parse_pluginfile_url(f'{MOODLE.url_base}pluginfile.php/42/mod_imscp/content/{number}/a.html')
+        for number in (revision, 1)
+    )
+
+    assert odd.is_at_least_as_new_as(odd)
+    assert not odd.is_at_least_as_new_as(normal)
+    assert not normal.is_at_least_as_new_as(odd)
+
+
 def test_the_number_in_other_file_areas_belongs_to_the_file():
     first, second = (f'https://moodle.invalid/pluginfile.php/33/mod_forum/post/{post}/a.png' for post in (3, 4))
 

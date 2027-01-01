@@ -301,6 +301,10 @@ class ConfigHelper:
         # return a stored boolean if books should be downloaded
         return self.get_property_or('download_books', False)
 
+    def get_download_ims_packages(self) -> bool:
+        # return a stored boolean if IMS content packages should be downloaded, on by default because they need no call
+        return self.get_property_or('download_ims_packages', True)
+
     def get_download_calendars(self) -> str:
         # return a stored boolean if calendars should be downloaded
         return self.get_property_or('download_calendars', False)

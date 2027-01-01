@@ -119,7 +119,9 @@ The second tab of the page **Courses** is **What to download**. It applies to al
 
 <img src="https://github.com/user-attachments/assets/f7ad1fc0-f482-43f1-a240-04a0379f7d8e" width="800" alt="The tab What to download. Under Course material and Activities, each option has a check box and a short explanation. Descriptions, Linked files, Calendars and Forums are ticked.">
 
-The files, folders and text pages that your teachers put into a course are always downloaded. Here you choose what you want in addition. At the beginning nothing is ticked.
+The files, folders and text pages that your teachers put into a course are always downloaded.
+The PDF of a PDF annotator arrives only if the teacher allows to save it. Here you choose what you want in addition. At the beginning only **Website packages** is ticked.
+A website package (IMS content package) is learning material that a teacher uploads as a small website. In the folder of a package, open `Table of Contents.html`.
 **Descriptions** and **Forums** are a good start. **Linked files** can be large, because videos on other websites belong to it too
 ([more about linked files](linked-files.md)). If the page says that ffmpeg is missing, [install it](ffmpeg.md) for videos in full quality. Do not forget to press **Save**.
 

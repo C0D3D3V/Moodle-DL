@@ -29,6 +29,7 @@ EMPTY_MOD_LISTINGS: dict[str, Any] = {
     'mod_data_get_databases_by_courses': {'databases': [], 'warnings': []},
     'mod_folder_get_folders_by_courses': {'folders': [], 'warnings': []},
     'mod_forum_get_forums_by_courses': [],
+    'mod_imscp_get_imscps_by_courses': {'imscps': [], 'warnings': []},
     'mod_lesson_get_lessons_by_courses': {'lessons': [], 'warnings': []},
     'mod_page_get_pages_by_courses': {'pages': [], 'warnings': []},
     'mod_quiz_get_quizzes_by_courses': {'quizzes': [], 'warnings': []},

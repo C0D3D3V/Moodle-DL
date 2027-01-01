@@ -18,7 +18,7 @@
 
 `moodle-dl` downloads all the files from your Moodle courses that are necessary for your daily study routine. You can use it [with windows and buttons](https://github.com/C0D3D3V/Moodle-DL/blob/main/docs/user/gui.md) or on the command line. Furthermore, moodle-dl can notify you about various activities on your Moodle server. Notifications can be sent to Telegram, Discord, ntfy, XMPP and Mail. The current implementation includes: 
 
-- Download files, assignments including submissions, books, calendar events, forums, workshops, lessons, quizzes, descriptions, as well as external links (OpenCast, Youtube, Sciebo, Owncloud, Kaltura, Helixmedia, Google drive,... videos/files).
+- Download files, folders, pages, website packages (IMS content packages), PDFs of the PDF annotator (if the teacher allows to save them), assignments including submissions, books, calendar events, forums, workshops, lessons, quizzes, descriptions, as well as external links (OpenCast, Youtube, Sciebo, Owncloud, Kaltura, Helixmedia, Google drive,... videos/files).
 - Notifications about all downloaded files
 - Text from your Moodle courses (like pages, descriptions or forum posts) can come with the notifications, so you can read it directly in your messaging app
 - Notifications in English and German, also about failed downloads, with the reason and what you can do

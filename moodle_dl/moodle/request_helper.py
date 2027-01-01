@@ -214,6 +214,10 @@ class RequestHelper:
         "Whether the Moodle says that it has this web service function"
         return self.offered_functions is not None and function in self.offered_functions
 
+    def lacks(self, function: str) -> bool:
+        "Whether the Moodle says that it does not have this web service function"
+        return self.offered_functions is not None and function not in self.offered_functions
+
     def lacks_activity_type(self, mod_name: str) -> bool:
         "Whether the Moodle says that it has no web service function of this type of activity"
         return self.offered_functions is not None and not any(
@@ -221,7 +225,7 @@ class RequestHelper:
         )
 
     def _report_if_not_offered(self, function: str) -> None:
-        if self.offered_functions is None or self.offers(function) or function in self._reported_functions:
+        if not self.lacks(function) or function in self._reported_functions:
             return
         self._reported_functions.add(function)
         logging.warning(
