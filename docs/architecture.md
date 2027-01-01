@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-12-30
+> **Last reviewed:** 2026-10-16 · **Last updated:** 2027-01-01
 
 Section 1 describes the code as it is. Section 2 describes where it is going; tickets refer to it.
 
@@ -24,7 +24,7 @@ moodle_dl/
   bundled_tools.py        L0  finds ffmpeg, ffprobe and a JavaScript runtime and gives their places to yt-dlp
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
-  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
+  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 6)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
@@ -67,6 +67,9 @@ moodle_dl/
     site_time_zone.py         the time zone of the Moodle, for the times of events
     mods/                     one class per activity type (assign, book, calendar, data, folder,
                               forum, lesson, page, quiz, workshop), listed in mods/__init__.py
+    course_sections.py        checks the sections of a course: refuses the answer if a place is missing, leaves out an odd text, name or folder
+    subsections.py            finds the section in which a subsection lies
+    texts_in_flat_courses.py  without folders for sections, a text stays at its place when its section gets another name
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login with a password, fetch_state(), course and file filters
@@ -156,7 +159,8 @@ and after that `gui/start_error.py` shows it.
    - after a move, `take_over_texts_before_a_move()` finds texts that differ only by the address of the Moodle;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
    - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
-     those whose entry has the instance id of the forum;
+     those whose entry has the instance id of the forum or the section name of an older version;
+   - `follow_sections_of_texts_in_flat_courses()` gives entries of texts the new name of their section, if the course has no folders for sections;
    - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
      with the same time and name;
    - `StateRecorder.changes_of_new_version()` compares with the database: new, modified, moved,
@@ -328,6 +332,8 @@ goes on in the normal browser.
   `assign_file`, `database_file`, `cookie_mod-...`, `index_mod-...`). These strings are the only typing
   of "what part of which module" a file belongs to, which is why granular options (#210) and reliable
   move detection (#186) are hard today.
+- `File.parent_section_name` is the name of the section in which a subsection lies, empty for a normal section. Compare `section_path` and show
+  `section_title`, because `section_name` alone can mean two sections. Moodle allows one level, so there is one column and no tree.
 - `File.module_id` is the course module id. Activities that are not on the course page have the section id -3. Entries of
   them with the section id -1 have the instance id and stay as they are, see `File.has_instance_id`. To match an entry with
   a listed file, compare `File.activity_key`, because the number alone can mean two activities. Correcting them would need a translation of
@@ -363,6 +369,13 @@ goes on in the normal browser.
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
   brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such
   files and folders are not renamed: the comparison accepts the longer name, and new files go into the existing folder (`existing_folders.py`).
+- **A subsection lies in the folder of its section** (`moodle/subsections.py`), as on the course page. Without a listed parent, for example a hidden one, it lies in the
+  folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
+  does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.
+- **A damaged course page** (`moodle/course_sections.py`) never moves or repeats a file. If a section, an activity, or the name, id or type of one can not be read, nothing
+  tells where its files are, so the course is left out of this run like one that Moodle refuses. An odd summary, description or address of an activity, and a file with an odd
+  name or folder, are left out alone, and no file of the course counts as deleted in this run. The same holds if an activity whose only file is its address, like an external tool,
+  has none. If the list of chapters of a book can not be read, only its table of contents is left out, and the saved one stays. A file with an odd address or type stays, so that a failed download is reported.
 - **Events with the same time and name** (`same_named_events.py`) are separate files. If nothing tells which
   one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
 - **An event is recognised by its start, its title and its id** (`event_addresses.py`), not by its file name, which holds the local time of the Moodle. The start and the id are

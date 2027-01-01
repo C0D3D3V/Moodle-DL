@@ -225,9 +225,9 @@ class Task:
             ('assign', 'book', 'data', 'folder', 'forum', 'lesson', 'page', 'quiz', 'workshop')
         ):
             return course.naming.path_of_file_in_module(
-                storage_path, course_name, file.section_name, file.module_name, file.content_filepath
+                storage_path, course_name, file.section_path, file.module_name, file.content_filepath
             )
-        return course.naming.path_of_file(storage_path, course_name, file.section_name, file.content_filepath)
+        return course.naming.path_of_file(storage_path, course_name, file.section_path, file.content_filepath)
 
     def add_token_to_url(self, url: str) -> str:
         """

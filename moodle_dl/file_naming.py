@@ -2,11 +2,16 @@
 
 import html
 import os
+import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 from moodle_dl.utils import PathTools as PT
+
+# Moodle adds this only for the Moodle app, see core_course_external::get_course_contents() at v4.5.0
+_NAME_FOR_THE_APP = re.compile(r'<span class="course-[a-z0-9_]+">(?P<name>.*)</span>', re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -94,15 +99,23 @@ class FileNaming:
             sanitized_path.insert(0, drive_or_unc + os.path.sep)
         return os.path.join(*sanitized_path)
 
+    def _folder_of_sections(self, section_names: Iterable[str]) -> Path:
+        return Path(*(self.to_valid_name(name, is_file=False) for name in section_names))
+
     def path_of_file_in_module(
-        self, storage_path: str, course_fullname: str, file_section_name: str, file_module_name: str, file_path: str
+        self,
+        storage_path: str,
+        course_fullname: str,
+        section_names: Iterable[str],
+        file_module_name: str,
+        file_path: str,
     ):
         """
         @param storage_path: The path where all files should be stored.
         @param course_fullname: The name of the course where the file is
                                 located.
-        @param file_section_name: The name of the section where the file
-                                  is located.
+        @param section_names: The names of the sections where the file
+                              is located, the outer one first.
         @param file_module_name: The name of the module where the file
                                  is located.
         @param file_path: The additional path of a file (subdirectory).
@@ -111,26 +124,26 @@ class FileNaming:
         path = str(
             Path(storage_path)
             / self.to_valid_name(course_fullname, is_file=False)
-            / self.to_valid_name(file_section_name, is_file=False)
+            / self._folder_of_sections(section_names)
             / self.to_valid_name(file_module_name, is_file=False)
             / self.sanitize_path(file_path).strip('/')
         )
         return path
 
-    def path_of_file(self, storage_path: str, course_fullname: str, file_section_name: str, file_path: str):
+    def path_of_file(self, storage_path: str, course_fullname: str, section_names: Iterable[str], file_path: str):
         """
         @param storage_path: The path where all files should be stored.
         @param course_fullname: The name of the course where the file is
                                 located.
-        @param file_section_name: The name of the section where the file
-                                  is located.
+        @param section_names: The names of the sections where the file
+                              is located, the outer one first.
         @param file_path: The additional path of a file (subdirectory).
         @return: A path where the file should be saved.
         """
         path = str(
             Path(storage_path)
             / self.to_valid_name(course_fullname, is_file=False)
-            / self.to_valid_name(file_section_name, is_file=False)
+            / self._folder_of_sections(section_names)
             / self.sanitize_path(file_path).strip('/')
         )
         return path
@@ -153,6 +166,14 @@ class FileNaming:
 
 # For names of courses that the user only reads and that become no folder: letters like umlauts stay.
 NAMING_IN_LISTS = FileNaming(restricted=False)
+
+
+def clean_section_name(name: object) -> str:
+    "@return: The name without the tag that Moodle puts around that of a subsection. Other tags are part of a name."
+    if not isinstance(name, str):
+        return ''
+    tagged = _NAME_FOR_THE_APP.fullmatch(name)
+    return tagged['name'] if tagged is not None else name
 
 
 def is_longer_cut_of(archive_name: str, name: str) -> bool:

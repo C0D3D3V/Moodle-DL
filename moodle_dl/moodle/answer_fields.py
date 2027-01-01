@@ -82,3 +82,10 @@ def _get(answer: Mapping, key: str, expected_type: type | tuple[type, ...], defa
     if isinstance(value, expected_type) or (value is None and is_null_allowed):
         return value
     raise MalformedAnswerError(f'The field {key!r} in the answer of Moodle has the wrong type.')
+
+
+class DamagedAnswerError(RuntimeError):
+    """
+    The answer as a whole is not what was asked for, so the course or the list is left out. MalformedAnswerError is for
+    an answer about one activity, and counts as a refusal of Moodle.
+    """
