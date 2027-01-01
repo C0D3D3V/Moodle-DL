@@ -17,7 +17,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.left_out_courses import tell_about_left_out_courses
-from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
+from moodle_dl.core.moved_folder import Move, MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.moved_moodle import find_noted_address, follow_moved_moodle
 from moodle_dl.core.public_courses import fetch_chosen_public_courses
 from moodle_dl.core.run_control import RunControl, RunStoppedError
@@ -284,15 +284,15 @@ class FetchWorker(_RunWorker):
         self,
         config: ConfigHelper,
         opts: MoodleDlOpts,
-        uses_files_here: bool = False,
+        accepted_move: Move | None = None,
         keeps_old_paths: bool = False,
     ) -> None:
         """
-        @param uses_files_here: The answer to a move that is not clear
+        @param accepted_move: One that is not clear, and the user has said that he wants the files here
         @param keeps_old_paths: Do not ask about a move that can wait
         """
         super().__init__(config, opts, RunControl())
-        self.uses_files_here = uses_files_here
+        self._accepted_move = accepted_move
         self.keeps_old_paths = keeps_old_paths
 
     async def do_work(self) -> None:
@@ -343,8 +343,11 @@ class FetchWorker(_RunWorker):
             return True
         if move is None:
             return True
-        if move.kind is MoveKind.CLEAR or self.uses_files_here:
-            follow(session, move)
+        # Since the answer, somebody can have chosen other folders.
+        is_accepted = self._accepted_move is not None and self._accepted_move.saved_folders == move.saved_folders
+        if move.kind is MoveKind.CLEAR or is_accepted:
+            if not follow(session, move):
+                return self._is_folder_settled(session)
             if move.is_another_place:
                 self.moved_folder_followed.emit()
             return True

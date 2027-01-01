@@ -324,7 +324,7 @@ def full_disk(monkeypatch):
     def fail(*_):
         raise OSError(28, 'No space left on device')
 
-    monkeypatch.setattr('moodle_dl.config.ConfigHelper._write', fail)
+    monkeypatch.setattr('moodle_dl.config_file.ConfigFile.replace', fail)
 
 
 def test_a_failed_save_leaves_the_page_open_with_its_error(window, answers, qtbot, full_disk):

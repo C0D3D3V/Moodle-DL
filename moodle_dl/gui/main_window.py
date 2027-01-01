@@ -175,6 +175,7 @@ class MainWindow(QMainWindow):
             page.login_needed_message.new_login_wanted.connect(self._on_new_login_wanted)
         self.download_page.course_choice_wanted.connect(self._on_course_choice_wanted)
         self.download_page.public_course_wanted.connect(self._on_public_course_wanted)
+        self.login_page.config_change_found.connect(self.download_page.invalidate)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
         self.config_page.config_saved.connect(self._show_hint_about_updates)

@@ -223,9 +223,9 @@ def test_logout_twice(workdir, fake_moodle):
 def test_a_logout_that_fails_says_why(workdir, fake_moodle):
     write_config(workdir, fake_moodle)
     fail = (
-        'from moodle_dl import config\n'
+        'from moodle_dl import config_file\n'
         'def fail(*_): raise PermissionError(13, "Permission denied", "config.json")\n'
-        'config.replace_private_file = fail\n'
+        'config_file.replace_private_file = fail\n'
     )
 
     result = run_cli('--path', str(workdir), '--logout', prepare=fail)

@@ -121,7 +121,7 @@ def test_failed_save_is_shown_in_the_hint(open_options, path_folder, workdir, mo
     def fail(_content):
         raise PermissionError('refused')
 
-    monkeypatch.setattr(page.config, '_write', fail)
+    monkeypatch.setattr(page.config._file, 'replace', fail)
 
     page.ffmpeg_hint.forget_btn.click()
 
