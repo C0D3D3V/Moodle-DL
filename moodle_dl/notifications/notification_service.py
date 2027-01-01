@@ -6,6 +6,7 @@ from typing import Any
 from moodle_dl.config import ConfigHelper
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error, describe_traceback
+from moodle_dl.left_out_courses import LeftOutCourse
 from moodle_dl.types import Course
 
 
@@ -57,7 +58,7 @@ class NotificationService(metaclass=ABCMeta):
     def wants_error_reports(cls, channel_config: dict) -> bool:
         return bool(channel_config.get('send_error_msg', cls.SENDS_ERROR_REPORTS_BY_DEFAULT))
 
-    def _sends_error_reports(self) -> bool:
+    def sends_error_reports(self) -> bool:
         return self.is_configured() and self.wants_error_reports(self.channel_config)
 
     def report_failure(self, error: Exception) -> None:
@@ -119,3 +120,7 @@ class NotificationService(metaclass=ABCMeta):
         The caller shouldn't care about if the sending was successful.
         @param failed_downloads: A list of failed Tasks.
         """
+
+    @abstractmethod
+    def notify_about_left_out_courses(self, courses: list[LeftOutCourse]) -> None:
+        "@param courses: Courses that Moodle did not give to this run"

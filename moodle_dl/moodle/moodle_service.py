@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import re
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Collection, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from urllib.parse import unquote, urlparse, urlsplit
@@ -14,9 +14,21 @@ from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ExpiredLoginError, is_fault_of_one_function
 from moodle_dl.file_comparison import take_over_texts_before_a_move
 from moodle_dl.file_naming import FileNaming
+from moodle_dl.left_out_courses import (
+    LeftOutCourse,
+    LeftOutCourseStore,
+    Reason,
+    whole_list_is_refused,
+)
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
 from moodle_dl.moodle.cookie_handler import CookieHandler
-from moodle_dl.moodle.core_handler import CoreHandler, NoAccountError
+from moodle_dl.moodle.core_handler import (
+    FIRST_VERSION_WITH_PUBLIC_COURSES,
+    CoreHandler,
+    NoAccountError,
+    is_fault_of_the_server,
+    is_refusal_of_moodle,
+)
 from moodle_dl.moodle.embedded_files import settle_embedded_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
 from moodle_dl.moodle.former_addresses import FormerAddresses
@@ -29,6 +41,7 @@ from moodle_dl.moodle.mods import (
 )
 from moodle_dl.moodle.pending_files import add_pending_files, note_files_listed_only_once
 from moodle_dl.moodle.places_of_saved_posts import use_places_of_saved_posts
+from moodle_dl.moodle.public_courses import PublicCourses, fetch_public_courses
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
@@ -53,12 +66,24 @@ _LABEL = r'[^\s\x00-,./:-@\[-^`{-\x7f]+'
 _HOST_NAME = re.compile(rf'{_LABEL}(\.{_LABEL})*\.?')
 # Moodle creates tokens with 32 letters and digits.
 _MIN_TOKEN_LENGTH = 32
+# The course is hidden, or the user would have to enrol in it first.
+_NO_ACCESS_TO_THE_COURSE = 'errorcoursecontextnotvalid'
 
 
 def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> list[Course]:
     "Courses that Moodle no longer names come last."
     places = {course.id: place for place, course in enumerate(courses)}
     return sorted(changes, key=lambda course: places.get(course.id, len(places)))
+
+
+def _describe_failed_course(course_id: int, error: Exception, is_own: bool = False, name: str = '') -> LeftOutCourse:
+    if is_fault_of_the_server(error):
+        reason = Reason.SERVER_FAILS
+    elif getattr(error, 'error_code', '') == _NO_ACCESS_TO_THE_COURSE and not is_own:
+        reason = Reason.NO_ACCESS
+    else:
+        reason = Reason.NO_CONTENT
+    return LeftOutCourse(course_id, reason, is_own, name, describe_error(error))
 
 
 async def _let_a_stop_take_effect() -> None:
@@ -72,10 +97,25 @@ class ScannedCourses:
     listed_ids: tuple[int, ...] = ()
     # With public courses, also those that Moodle did not give
     chosen_ids: tuple[int, ...] = ()
+    # The chosen ones in which the user is not enrolled, also those that Moodle did not give
+    public_ids: tuple[int, ...] = ()
+    # Those of the user first. The whole list of public courses can be one of them.
+    left_out: tuple[LeftOutCourse, ...] = ()
+    # Chosen ones that did not arrive because of a fault of the server. It can pass by itself, so no channel tells it.
+    missed: tuple[LeftOutCourse, ...] = ()
 
     @property
     def are_all_left_out(self) -> bool:
         return bool(self.listed_ids) and not self.chosen_ids
+
+    @property
+    def ids_without_an_answer(self) -> tuple[int, ...]:
+        "Of which this scan could not find out anything"
+        is_list_refused = any(course.reason is Reason.LIST_REFUSED for course in self.left_out)
+        return (*(course.course_id for course in self.missed), *(self.public_ids if is_list_refused else ()))
+
+    def with_more_left_out(self, courses: Iterable[LeftOutCourse]) -> 'ScannedCourses':
+        return replace(self, left_out=tuple(sorted((*courses, *self.left_out), key=lambda course: not course.is_own)))
 
 
 class MoodleService:
@@ -99,42 +139,113 @@ class MoodleService:
 
         return token, private_token if isinstance(private_token, str) else None
 
-    def get_courses_list(self, core_handler: CoreHandler, user_id: int, naming: FileNaming) -> list[Course]:
-        download_course_ids = self.config.get_download_course_ids()
+    def get_courses_list(
+        self, core_handler: CoreHandler, user_id: int, naming: FileNaming, ids_to_ask_alone: Collection[int] = ()
+    ) -> list[Course]:
+        """
+        Also fills scanned_courses.
+        @param ids_to_ask_alone: See fetch_public_courses()
+        @raise Exception: Also a fault of the server if it hits every chosen course
+        """
         download_public_course_ids = self.config.get_download_public_course_ids()
+        download_course_ids = self.config.get_download_course_ids() + download_public_course_ids
         dont_download_course_ids = self.config.get_dont_download_course_ids()
         course_filter_mode = self.config.get_course_filter_mode()
 
-        courses_list = core_handler.fetch_courses(user_id, naming)
-        courses = []
-        # Filter unselected courses
-        for course in courses_list:
-            if MoodleService.should_download_course(
-                course.id, download_course_ids, dont_download_course_ids, course_filter_mode
-            ):
-                courses.append(course)
+        def is_wanted(course_id: int) -> bool:
+            return MoodleService.should_download_course(
+                course_id, download_course_ids, dont_download_course_ids, course_filter_mode
+            )
+
+        listed_courses = {course.id: course for course in core_handler.fetch_courses(user_id, naming)}
+        own_courses = [course for course in listed_courses.values() if is_wanted(course.id)]
+        public_ids = tuple(
+            course_id
+            for course_id in dict.fromkeys(download_public_course_ids)
+            if course_id not in listed_courses and is_wanted(course_id)
+        )
+        public_courses, left_out = self._fetch_public_courses(core_handler, public_ids, naming, ids_to_ask_alone)
+        faults = public_courses.faults
+        if faults and not own_courses and not public_courses.shown:
+            raise next(iter(faults.values()))
 
         self.scanned_courses = ScannedCourses(
-            tuple(course.id for course in courses_list),
-            (*(course.id for course in courses), *download_public_course_ids),
+            listed_ids=tuple(listed_courses),
+            chosen_ids=(*(course.id for course in own_courses), *public_ids),
+            public_ids=public_ids,
+            left_out=left_out,
+            missed=tuple(_describe_failed_course(course_id, error) for course_id, error in faults.items()),
         )
-        return courses + self._fetch_public_courses(core_handler, download_public_course_ids, naming)
+        return own_courses + public_courses.shown
 
     def _fetch_public_courses(
-        self, core_handler: CoreHandler, course_ids: list[int], naming: FileNaming
-    ) -> list[Course]:
-        "@return: Empty if Moodle refuses or damages the list. filter_courses() keeps the files of a missing course."
+        self,
+        core_handler: CoreHandler,
+        course_ids: Collection[int],
+        naming: FileNaming,
+        ids_to_ask_alone: Collection[int],
+    ) -> tuple[PublicCourses, tuple[LeftOutCourse, ...]]:
+        "@return: Also the courses that Moodle refuses or does not show"
+        if course_ids and core_handler.version < FIRST_VERSION_WITH_PUBLIC_COURSES:
+            return PublicCourses(), (whole_list_is_refused('Public courses need Moodle 3.2 or later.'),)
         try:
             with self.recognising_expired_login():
-                return core_handler.fetch_courses_info(course_ids, naming)
+                courses = fetch_public_courses(core_handler, course_ids, naming, ids_to_ask_alone)
         except Exception as error:
-            if not isinstance(error, RuntimeError) and not is_fault_of_one_function(error):
+            if not is_refusal_of_moodle(error):
                 raise
-            logging.error(
-                'The public courses are left out of this run, and their files stay as they are: %s',
-                describe_error(error),
+            return PublicCourses(), (whole_list_is_refused(describe_error(error)),)
+        known_ids = {*(course.id for course in courses.shown), *courses.faults}
+        return courses, tuple(
+            _describe_failed_course(course_id, courses.refusals[course_id])
+            if course_id in courses.refusals
+            else LeftOutCourse(course_id, Reason.NOT_SHOWN)
+            for course_id in course_ids
+            if course_id not in known_ids
+        )
+
+    def _leave_out_failed_courses(self, courses: list[Course], errors: dict[int, Exception]) -> list[Course]:
+        """
+        @param errors: What came instead of the content, by course id
+        @raise Exception: No course has arrived, and the server has a fault or the user is enrolled in one of them.
+            Then this is no fault of single courses.
+        """
+        own_ids = set(self.scanned_courses.listed_ids)
+        failed = [
+            _describe_failed_course(course.id, errors[course.id], course.id in own_ids, course.fullname)
+            for course in courses
+            if course.id in errors
+        ]
+        if len(failed) == len(courses):
+            for course in sorted(failed, key=lambda course: course.reason is not Reason.SERVER_FAILS):
+                if course.is_own or course.reason is Reason.SERVER_FAILS:
+                    raise errors[course.course_id]
+        scanned = self.scanned_courses
+        missed = [course for course in failed if course.reason is Reason.SERVER_FAILS]
+        self.scanned_courses = replace(
+            scanned.with_more_left_out(course for course in failed if course.reason is not Reason.SERVER_FAILS),
+            missed=(*missed, *scanned.missed),
+        )
+        return [course for course in courses if course.id not in errors]
+
+    def _name_left_out_courses(self, database: StateRecorder) -> None:
+        def add_names(courses: tuple) -> tuple:
+            return tuple(
+                replace(course, name=course.name.strip() or self._find_saved_name(course.course_id, database))
+                for course in courses
             )
-            return []
+
+        scanned = self.scanned_courses
+        self.scanned_courses = replace(scanned, left_out=add_names(scanned.left_out), missed=add_names(scanned.missed))
+
+    def _find_saved_name(self, course_id: int, database: StateRecorder) -> str:
+        "@return: Empty if there is none"
+        original_name = self.config.get_options_of_course(course_id).get('original_name')
+        return (
+            self.config.get_own_name_of_course(course_id)
+            or (original_name.strip() if isinstance(original_name, str) else '')
+            or database.get_name_of_course(course_id)
+        )
 
     def connect(self) -> tuple[CoreHandler, int]:
         """
@@ -246,10 +357,19 @@ class MoodleService:
                     ' one every 6 minutes.'
                 )
 
-        courses = await wait_for_blocking_call(lambda: self.get_courses_list(core_handler, user_id, naming))
+        left_out_courses = LeftOutCourseStore(database.db_file)
+        ids_to_ask_alone = left_out_courses.load_ids_to_ask_alone()
+        courses = await wait_for_blocking_call(
+            lambda: self.get_courses_list(core_handler, user_id, naming, ids_to_ask_alone)
+        )
 
         async with request_helper.connections:
-            core_contents = await core_handler.async_load_core_contents(courses)
+            core_contents, errors = await core_handler.async_load_core_contents(
+                courses, ids_missed_last_time=left_out_courses.load_ids_with_a_fault()
+            )
+            if any(getattr(error, 'error_code', '') == REFUSED_ACCESS for error in errors.values()):
+                await wait_for_blocking_call(self.check_that_login_is_valid)
+            courses = self._leave_out_failed_courses(courses, errors)
             remembered_answers = RememberedAnswers(
                 request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
             )
@@ -298,7 +418,9 @@ class MoodleService:
             changes = add_files_with_saved_error(changes, courses, database, moodle_url)
         changes = add_pending_files(changes, courses, database, self.config, moodle_url)
         changes = self.add_options_to_courses(changes)
-        changes = self.filter_courses(changes, self.config, are_cookies_valid, courses)
+        scanned = self.scanned_courses
+        reported_ids = {course.course_id for course in scanned.left_out} | set(scanned.ids_without_an_answer)
+        changes = self.filter_courses(changes, self.config, are_cookies_valid, courses, reported_ids)
         changes = remove_files_that_would_log_a_view(
             changes, moodle_url, view_logging_mods, are_cookies_valid, database
         )
@@ -314,6 +436,7 @@ class MoodleService:
         if not keep_always_skipped:
             changes = remove_always_skipped_files(changes, always_skip_files)
 
+        self._name_left_out_courses(database)
         return _in_the_order_of_moodle(changes, courses)
 
     def add_options_to_courses(self, courses: list[Course]):
@@ -334,6 +457,7 @@ class MoodleService:
         config: ConfigHelper,
         are_cookies_valid: bool = True,
         courses_list: list[Course] = None,
+        reported_ids: Collection[int] = (),
     ) -> list[Course]:
         """
         Filters the changes course list from courses that
@@ -341,6 +465,7 @@ class MoodleService:
         @param config: ConfigHelper to obtain all the different filter configs
         @param are_cookies_valid: Whether links that need a Moodle cookie can be downloaded
         @param courses_list: A list of all courses that are available online
+        @param reported_ids: Courses that are not in courses_list, and the user hears about it in another way
         @return: filtered changes course list
         """
 
@@ -376,10 +501,12 @@ class MoodleService:
                         not_online = False
                         break
                 if not_online:
-                    logging.warning(
-                        'The course with id %d is not in the list of courses of this run. Its files stay as they are.',
-                        course.id,
-                    )
+                    if course.id not in reported_ids:
+                        logging.warning(
+                            'The course with id %d is not in the list of courses of this run. Its files stay as they'
+                            ' are.',
+                            course.id,
+                        )
                     continue
 
             course_files = []

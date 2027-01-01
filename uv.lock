@@ -1240,6 +1240,7 @@ gui = [
 dev = [
     { name = "babel" },
     { name = "import-linter" },
+    { name = "markdown-it-py" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -1280,6 +1281,7 @@ provides-extras = ["gui"]
 dev = [
     { name = "babel", specifier = ">=2.16.0" },
     { name = "import-linter", specifier = ">=2.0" },
+    { name = "markdown-it-py", specifier = ">=4.0.0" },
     { name = "pre-commit", specifier = ">=3.5.0" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-asyncio", specifier = ">=0.24.0" },

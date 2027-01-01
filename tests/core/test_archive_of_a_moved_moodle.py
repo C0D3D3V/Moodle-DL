@@ -17,6 +17,7 @@ from werkzeug import Response
 from moodle_dl import moved_database
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.core import moved_moodle
+from moodle_dl.core.left_out_courses import find_courses_for_the_hint, find_untold_courses
 from moodle_dl.core.login import CheckedLogin, save_checked_login
 from moodle_dl.core.moved_moodle import follow_moved_moodle
 from moodle_dl.core.run_control import RunControl
@@ -24,11 +25,12 @@ from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync
 from moodle_dl.database import StateRecorder
 from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run
+from moodle_dl.left_out_courses import LeftOutCourseStore
 from moodle_dl.moodle.former_addresses import AddressChange
 from moodle_dl.moved_database import change_address, load_former_addresses
 from moodle_dl.sqlite_transaction import transaction
 from tests.conftest import changed_files, load_configured, sync
-from tests.fake_moodle import resource_module, section
+from tests.fake_moodle import moodle_error, resource_module, section
 from tests.moved_moodle import many_names, parse
 
 HTTP, HTTPS = 'http://moodle.uni.example:{http_port}', 'https://moodle.uni.example:{https_port}'
@@ -347,6 +349,34 @@ def current_links(workdir):
         return connection.execute(
             "SELECT * FROM files WHERE content_type = 'description-url' AND deleted = 0 AND modified = 0;"
         ).fetchall()
+
+
+def test_a_move_keeps_what_the_user_knows_about_left_out_courses(workdir, renamed):
+    old, new = renamed
+    fill(new)
+    for site in renamed:
+        site.add_course(102, 'Broken', [])
+        site.ws['core_course_get_contents'] = lambda form, site=site: (
+            moodle_error('codingerror', 'Invalid availability text')
+            if form['courseid'] == '102'
+            else site.course_contents[int(form['courseid'])]
+        )
+    config, opts = configure(workdir, old)
+    sync(config, opts)
+    asyncio.run(plan_sync(Session(opts, config), RunControl()))
+    store = LeftOutCourseStore(str(workdir / 'moodle_state.db'))
+    store.mark_as_hidden([102])
+    store.mark_as_notified([102])
+    assert store.load_hidden_ids() == store.load_notified_ids() == {102}
+
+    follow(workdir, old, new)
+    config, opts = configure(workdir, new)
+    plan = asyncio.run(plan_sync(Session(opts, config), RunControl()))
+
+    assert plan.courses == []
+    assert [course.course_id for course in plan.scanned_courses.left_out] == [102]
+    assert find_courses_for_the_hint(plan.database, plan.scanned_courses) == []
+    assert find_untold_courses(plan.database, plan.scanned_courses) == []
 
 
 def add_assignment(site, name):

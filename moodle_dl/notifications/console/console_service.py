@@ -1,6 +1,7 @@
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error, describe_traceback
 from moodle_dl.failures import classify_failed_download
+from moodle_dl.left_out_courses import LeftOutCourse
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.run_options import format_flags_for_unencrypted_servers
 from moodle_dl.types import Course
@@ -77,3 +78,6 @@ class ConsoleService(NotificationService):
             )
 
         print('')
+
+    def notify_about_left_out_courses(self, courses: list[LeftOutCourse]) -> None:
+        "The log names them, and it stands in the terminal too."

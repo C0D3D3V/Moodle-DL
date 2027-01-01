@@ -259,6 +259,17 @@ def test_saving_does_not_make_a_flag_of_this_session_permanent(open_page, workdi
     assert page.opts.max_parallel_api_calls == 3
 
 
+def test_the_message_about_flags_is_not_read_out_at_each_opening(open_page, monkeypatch):
+    spoken = []
+    monkeypatch.setattr('moodle_dl.gui.widgets.message.announce', lambda _widget, text: spoken.append(text))
+
+    page = open_page(MainWindow.PAGE_SETTINGS, flags=['--skip-cert-verify']).settings_page
+    page._on_save()
+
+    assert page.flags_label.text().endswith('--skip-cert-verify')
+    assert spoken == ['Settings saved.']
+
+
 def test_an_option_changed_in_the_gui_replaces_its_flag(open_page):
     page = open_page(MainWindow.PAGE_SETTINGS, flags=['--max-parallel-downloads', '2']).settings_page
 

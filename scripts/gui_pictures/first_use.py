@@ -5,7 +5,7 @@ import dataclasses
 import io
 import types
 import unittest.mock
-from collections.abc import Callable, Container, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import datetime
 from pathlib import Path
 from sqlite3 import DatabaseError
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
 from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
+from gui_pictures.components import sample_of_components
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
@@ -47,6 +48,7 @@ from moodle_dl.gui.updates import Step
 from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused
 from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.sqlite_transaction import transaction
@@ -85,7 +87,7 @@ def make_pictures(out: Path, home: Path, all_dark: bool, any_font: bool) -> list
 
 
 def make_pictures_of_pages(
-    out: Path, home: Path, language: str, look: str, any_font: bool, states: Container[str]
+    out: Path, home: Path, language: str, look: str, any_font: bool, states: Collection[str]
 ) -> list[Path]:
     """
     These states in one language, as <name of the state>/<size>-<theme>.png. The theme never changes on the way, because
@@ -110,7 +112,10 @@ def make_pictures_of_pages(
             name_of_dialogs=LARGE_FONT if has_large_font else SIZE_OF_DIALOGS,
             states=states,
         )
-        first_use_with(camera).run()
+        if 'components' in states:
+            camera.take(sample_of_components(), 'components')
+        if any(state != 'components' for state in states):
+            first_use_with(camera).run()
     return camera.pictures
 
 
@@ -164,8 +169,8 @@ def _demo(
 
 class _FirstUse:
     """
-    The steps build on each other, so their order matters. A state that only the design page shows is left out if the
-    camera does not want it, so that the pictures of the guide do not depend on it.
+    The steps build on each other, so their order matters. A state that only the pictures of the pages show is left
+    out if the camera does not want it, so that the pictures of the guide do not depend on it.
     """
 
     def __init__(self, camera: Camera, site: demo_site.DemoSite, window: MainWindow, opts: MoodleDlOpts) -> None:
@@ -624,7 +629,34 @@ class _FirstUse:
             self.camera.take(self.window, 'full-scan-running')
         self._wait_for_found_files(2)
         self._wait_until_no_scan_runs()
+        self._look_at_left_out_courses()
         self._look_at_a_moved_folder()
+
+    def _look_at_left_out_courses(self) -> None:
+        own = LeftOutCourse(2184, Reason.NO_CONTENT, True, 'Linear Algebra')
+        gone = LeftOutCourse(118, Reason.NOT_SHOWN, name='History of Mathematics')
+        closed = LeftOutCourse(127, Reason.NO_ACCESS, name='Introduction to Python')
+        faulty = LeftOutCourse(2184, Reason.SERVER_FAILS, True, 'Linear Algebra')
+        for name, courses in (
+            ('own-course-left-out', [own]),
+            ('course-with-a-lasting-fault', [faulty]),
+            ('public-course-left-out', [gone]),
+            ('courses-left-out', [own, gone, closed, LeftOutCourse(4711, Reason.NOT_SHOWN)]),
+            ('public-courses-left-out', [own, whole_list_is_refused('')]),
+            ('', []),
+        ):
+            self.page.left_out_courses_message.clear()
+            self.page._left_out_courses = courses
+            self.page._show_preview()
+            if courses:
+                self.camera.take(self.window, name)
+        plan = self.page._plan
+        for missed, name in (((faulty,), 'course-with-a-fault'), ((), '')):
+            scanned_courses = dataclasses.replace(plan.scanned_courses, missed=missed)
+            self.page._plan = dataclasses.replace(plan, scanned_courses=scanned_courses)
+            self.page._show_preview()
+            if missed:
+                self.camera.take(self.window, name)
 
     def _look_at_a_moved_folder(self) -> None:
         for kind, name in ((MoveKind.TWO_PLACES, 'files-in-two-places'), (MoveKind.FEW_FILES, 'many-files-not-here')):

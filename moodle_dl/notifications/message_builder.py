@@ -17,6 +17,7 @@ from moodle_dl.failures import (
     describe_for_a_bug_report,
 )
 from moodle_dl.language import N_
+from moodle_dl.left_out_courses import LeftOutCourse, Reason
 from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind, Room
 from moodle_dl.notifications.news import Change, CourseNews, State
 
@@ -500,6 +501,119 @@ class MessageBuilder:
                 for file in shown
             ],
             more=self._more(hidden + sum(file.other_files for file in files)),
+            advice=advice,
+        )
+
+    def build_left_out_courses(self, courses: list[LeftOutCourse], room: Room) -> Message:
+        "@param courses: At least one"
+        lasting = [course for course in courses if course.reason is Reason.SERVER_FAILS]
+        others = [course for course in courses if course.reason is not Reason.SERVER_FAILS]
+        own = [course for course in others if course.is_own]
+        groups = [self._group_of_own_courses(own, room)] if own else []
+        for reason in Reason:
+            public = [course for course in others if course.reason is reason and not course.is_own]
+            if public:
+                groups.append(self._group_of_public_courses(reason, public, room))
+        if lasting:
+            groups.append(self._group_of_courses_with_a_lasting_fault(lasting, room))
+        promise = self._gettext('Your files stay. Moodle-DL tries again each time, and tells you only once.')
+        return self._create_message(
+            MessageKind.PROBLEM,
+            self._title_of_left_out_courses(courses, sum(course.is_own for course in courses)),
+            f'{groups[0].heading} {promise}',
+            groups=groups,
+            more=promise,
+        )
+
+    def _title_of_left_out_courses(self, courses: list[LeftOutCourse], number_of_own: int) -> str:
+        count = len(courses)
+        if any(course.reason is Reason.LIST_REFUSED for course in courses):
+            if number_of_own:
+                return self._gettext('Courses left out')
+            return self._gettext('Your public courses are left out')
+        if count == 1:
+            title = (
+                self._gettext('Course left out: {name}')
+                if number_of_own
+                else self._gettext('Public course left out: {name}')
+            )
+            return title.format(name=self._name_of_left_out_course(courses[0], _COURSE_IN_TITLE))
+        if number_of_own:
+            return self._ngettext('{n} course left out', '{n} courses left out', count).format(n=count)
+        return self._ngettext('{n} public course left out', '{n} public courses left out', count).format(n=count)
+
+    def _name_of_left_out_course(self, course: LeftOutCourse, max_length: int) -> str:
+        return one_line(course.name, max_length) or self._gettext('course {id}').format(id=course.course_id)
+
+    def _group_of_own_courses(self, courses: list[LeftOutCourse], room: Room) -> Group:
+        count = len(courses)
+        return self._group_of_left_out_courses(
+            self._ngettext(
+                'Moodle does not give the content of your course.',
+                'Moodle does not give the content of these courses of yours.',
+                count,
+            ),
+            courses,
+            room,
+            advice=self._ngettext(
+                'If it stays like that, open it in your browser and tell the support of your university.',
+                'If it stays like that, open them in your browser and tell the support of your university.',
+                count,
+            ),
+        )
+
+    def _group_of_courses_with_a_lasting_fault(self, courses: list[LeftOutCourse], room: Room) -> Group:
+        count = len(courses)
+        return self._group_of_left_out_courses(
+            self._ngettext(
+                'Moodle has had a problem with this course for more than a day.',
+                'Moodle has had a problem with these courses for more than a day.',
+                count,
+            ),
+            courses,
+            room,
+            advice=self._ngettext(
+                'Open it in your browser and tell the support of your university.',
+                'Open them in your browser and tell the support of your university.',
+                count,
+            ),
+        )
+
+    def _group_of_public_courses(self, reason: Reason, courses: list[LeftOutCourse], room: Room) -> Group:
+        count = len(courses)
+        if reason is Reason.LIST_REFUSED:
+            return Group(heading=self._gettext('Moodle does not answer the question about public courses.'))
+        if reason is Reason.NOT_SHOWN:
+            heading = self._ngettext(
+                'Moodle does not show it. It is gone, or you may not see it.',
+                'Moodle does not show them. They are gone, or you may not see them.',
+                count,
+            )
+        elif reason is Reason.NO_ACCESS:
+            heading = self._ngettext(
+                'Moodle does not let you see its content.', 'Moodle does not let you see their content.', count
+            )
+        else:
+            heading = self._ngettext('Moodle does not give its content.', 'Moodle does not give their content.', count)
+        return self._group_of_left_out_courses(heading, courses, room)
+
+    def _group_of_left_out_courses(
+        self, heading: str, courses: list[LeftOutCourse], room: Room, advice: str = ''
+    ) -> Group:
+        shown, hidden = _first_ones(courses, room.files_per_problem)
+        return Group(
+            heading=heading,
+            entries=[
+                Entry(
+                    self._gettext('{name} (ID {id})').format(
+                        name=one_line(course.name, _NAME_IN_LIST), id=course.course_id
+                    )
+                    if course.name
+                    else self._gettext('ID {id}').format(id=course.course_id)
+                )
+                for course in shown
+            ],
+            more=self._more(hidden),
             advice=advice,
         )
 

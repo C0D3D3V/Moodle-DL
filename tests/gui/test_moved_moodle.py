@@ -18,7 +18,7 @@ from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.moodle.former_addresses import AddressChange  # noqa: E402
 from moodle_dl.moved_database import change_address  # noqa: E402
 from tests.conftest import load_configured, make_opts, sync, write_config  # noqa: E402
-from tests.fake_moodle import TOKEN  # noqa: E402
+from tests.fake_moodle import TOKEN, moodle_error  # noqa: E402
 from tests.gui.helpers import WAIT_MS, add_course, enter_password, let_qt_finish, open_ways, shot  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, pages_that_scroll_sideways  # noqa: E402
 from tests.moved_moodle import parse  # noqa: E402
@@ -124,6 +124,29 @@ def test_a_yes_moves_the_files_with_the_next_scan(window, qtbot, archive, fake_m
     page.scan_btn.click()
     wait_for_the_scan(qtbot, page)
     assert FOLLOWED not in page.panel.details.text()
+
+
+def test_the_sentence_about_the_move_and_the_hint_about_a_course_stand_together(
+    window, qtbot, archive, fake_moodle, questions
+):
+    fake_moodle.add_course(999, 'Broken', [])
+    fake_moodle.ws['core_course_get_contents'] = lambda form: (
+        moodle_error('codingerror', 'Invalid availability text')
+        if form['courseid'] == '999'
+        else fake_moodle.course_contents[int(form['courseid'])]
+    )
+    questions[0].append('has_moved')
+
+    log_in(window, qtbot, fake_moodle)
+    wait_for_the_scan(qtbot, window.download_page)
+
+    page = window.download_page
+    assert page.panel.details.text() == (
+        f'You have all files of the other courses and options that you ticked. {FOLLOWED}'
+    )
+    assert page.left_out_courses_message.isVisible()
+    assert '"Broken"' in page.left_out_courses_message.text()
+    shot(window, 'moodle-followed-and-course-left-out')
 
 
 def press_escape(dialog):

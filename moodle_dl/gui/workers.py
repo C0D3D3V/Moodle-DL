@@ -16,6 +16,7 @@ from PySide6.QtCore import QThread, Signal
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.errors import LoginNeededError
+from moodle_dl.core.left_out_courses import tell_about_left_out_courses
 from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.moved_moodle import find_noted_address, follow_moved_moodle
 from moodle_dl.core.run_control import RunControl, RunStoppedError
@@ -179,26 +180,52 @@ def _send_to_channels(config: ConfigHelper, send: Callable[[list[NotificationSer
         logging.debug(describe_traceback(e))
 
 
-class ReportWorker(AsyncWorker):
-    "Tells the notification channels about an error that ended a run. A channel that hangs can need a minute."
+class _ChannelWorker(AsyncWorker):
+    """
+    Sends something to the notification channels, and ends between two of them when nobody waits any more. It has no run
+    lock, because a channel that hangs can need a minute, and no scan or download should wait for that.
+    """
 
-    def __init__(self, config: ConfigHelper, error: BaseException) -> None:
+    def __init__(self, config: ConfigHelper) -> None:
         super().__init__()
         self.config = config
-        self.error = error
         self._was_left = False
 
     def leave(self) -> None:
         self._was_left = True
 
     async def do_work(self) -> None:
-        _send_to_channels(self.config, self._report)
+        _send_to_channels(self.config, self._send)
 
-    def _report(self, services: list[NotificationService]) -> None:
+    def _send(self, services: list[NotificationService]) -> None:
+        raise NotImplementedError
+
+
+class ReportWorker(_ChannelWorker):
+    "Tells about an error that ended a run."
+
+    def __init__(self, config: ConfigHelper, error: BaseException) -> None:
+        super().__init__(config)
+        self.error = error
+
+    def _send(self, services: list[NotificationService]) -> None:
         for service in services:
             if self._was_left:
                 return
             report_failed_run([service], self.error)
+
+
+class LeftOutCoursesWorker(_ChannelWorker):
+    "Tells about the courses that a scan left out."
+
+    def __init__(self, config: ConfigHelper, plan: SyncPlan) -> None:
+        super().__init__(config)
+        self.plan = plan
+
+    def _send(self, services: list[NotificationService]) -> None:
+        tell_about_left_out_courses(
+            services, self.plan.database, self.plan.scanned_courses, is_stopped=lambda: self._was_left
+        )
 
 
 class _RunWorker(AsyncWorker):

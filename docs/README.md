@@ -17,6 +17,7 @@
 | [testing.md](testing.md) | Test kinds, the fake Moodle site, what every provider needs |
 | [references.md](references.md) | Moodle source, Moodle app and API documentation: where to look |
 | [moodle-api/](moodle-api/README.md) | Our notes on the web service functions, with sample responses |
+| [gui-design.md](gui-design.md) | Design guide of the GUI: rules, components, words, and the way of a change |
 | [mcp.md](mcp.md) | Design of the MCP server |
 | [../ROADMAP.md](../ROADMAP.md) | One page summary |
 | [coverage.md](coverage.md) | Every content kind a student can see, and what we do with it |

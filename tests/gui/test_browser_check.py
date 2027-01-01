@@ -2,8 +2,6 @@
 
 import asyncio
 import logging
-import os
-import subprocess
 import sys
 
 import pytest
@@ -14,7 +12,13 @@ from moodle_dl.core.login_ways import LoginWay  # noqa: E402
 from moodle_dl.gui import browser_check, login_workers  # noqa: E402
 from moodle_dl.gui.browser_check import BrowserFault, find_browser_fault  # noqa: E402
 from moodle_dl.gui.workers import AsyncWorker  # noqa: E402
-from tests.gui.helpers import ENVIRONMENT_OF_THE_BROWSER, WAIT_MS, choose_way, open_ways  # noqa: E402
+from tests.gui.helpers import (  # noqa: E402
+    ENVIRONMENT_OF_THE_BROWSER,
+    WAIT_MS,
+    choose_way,
+    open_ways,
+    run_program_with_browser,
+)
 
 pytestmark = pytest.mark.gui
 
@@ -152,7 +156,7 @@ def test_closing_the_window_ends_a_check_that_hangs(window, qtbot, fake_moodle, 
     assert processes[0].returncode is not None
 
 
-def test_a_check_whose_window_hangs_ends_without_moodle_dl():
+def test_a_check_whose_window_hangs_ends_without_moodle_dl(tmp_path):
     hangs = (
         'import time\n'
         'from moodle_dl.gui import browser_check\n'
@@ -162,42 +166,39 @@ def test_a_check_whose_window_hangs_ends_without_moodle_dl():
         'browser_check.run_browser_check()\n'
     )
 
-    ended = subprocess.run(
+    status, output = run_program_with_browser(
         [sys.executable, '-c', hangs],
-        env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
-        capture_output=True,
-        timeout=2 * WAIT_MS / 1000,
-        check=False,
+        tmp_path / 'output.txt',
+        2 * WAIT_MS / 1000,
+        **ENVIRONMENT_OF_THE_BROWSER,
     )
 
-    assert ended.returncode == 1
+    assert status == 1, output
 
 
-def test_the_check_opens_the_login_page_of_a_moodle(https_moodle):
+def test_the_check_opens_the_login_page_of_a_moodle(https_moodle, tmp_path):
     https_moodle.web_login.type_of_login = 3
 
-    ended = subprocess.run(
+    status, output = run_program_with_browser(
         [*browser_check._check_command(), https_moodle.base_url],
-        env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
-        capture_output=True,
-        timeout=browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF + WAIT_MS / 1000,
-        check=False,
+        tmp_path / 'output.txt',
+        browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF + WAIT_MS / 1000,
+        **ENVIRONMENT_OF_THE_BROWSER,
     )
 
-    assert ended.returncode == 0, ended.stderr
+    assert status == 0, output
     assert 'GET /login/index.php' in https_moodle.requests
 
 
-def test_the_check_fails_if_no_moodle_answers():
-    ended = subprocess.run(
+def test_the_check_fails_if_no_moodle_answers(tmp_path):
+    status, output = run_program_with_browser(
         [*browser_check._check_command(), 'https://127.0.0.1:1/'],
-        env=os.environ | ENVIRONMENT_OF_THE_BROWSER,
-        capture_output=True,
-        timeout=browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF + WAIT_MS / 1000,
-        check=False,
+        tmp_path / 'output.txt',
+        browser_check.SECONDS_UNTIL_THE_CHECK_ENDS_ITSELF + WAIT_MS / 1000,
+        **ENVIRONMENT_OF_THE_BROWSER,
     )
 
-    assert ended.returncode == 1
+    assert status == 1, output
 
 
 def test_a_package_calls_its_own_program(monkeypatch, tmp_path):

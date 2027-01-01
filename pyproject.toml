@@ -57,6 +57,7 @@ Tracker = "https://github.com/C0D3D3V/Moodle-DL/issues"
 dev = [
     "ruff>=0.15.0",
     "pre-commit>=3.5.0",
+    "markdown-it-py>=4.0.0",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.24.0",
     "pytest-qt>=4.4.0",
@@ -149,6 +150,7 @@ source_modules = [
     "moodle_dl.file_naming",
     "moodle_dl.http_connections",
     "moodle_dl.language",
+    "moodle_dl.left_out_courses",
     "moodle_dl.logging_setup",
     "moodle_dl.lost_output",
     "moodle_dl.moodle",
@@ -192,6 +194,7 @@ layers = [
     file_naming :
     http_connections :
     language :
+    left_out_courses :
     logging_setup :
     lost_output :
     moodle :

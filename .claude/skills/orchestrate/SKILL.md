@@ -126,10 +126,9 @@ Set the ticket (in a group, each one) to `in progress (<agent>, <date>, branch <
 
 ### 2a. A ticket that changes the GUI: first the designer
 
-Before each visible change is built, start a designer with the brief from [briefs.md](briefs.md#designer). Pass its result on, and the
-objections of the implementer back, until both agree. The agreement stands in the ticket, and only that is built; what the maintainer has to
-decide goes the usual way. A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or dialog that was
-already agreed (docs/gui-design.md section 1). When it is built, the designer compares the pages with the draft before the review starts.
+docs/gui-design.md section 1 says when a designer is needed and which way the change takes. Start the designer with the brief from
+[briefs.md](briefs.md#designer). Pass its result on, and the objections of the implementer back, until both agree. What the maintainer has to
+decide goes the usual way. A small question of an implementer goes to a designer too, with the question, the guide and one picture. When it is built, the designer compares the pages with the draft before the review starts.
 
 ### 3. Review loop
 
@@ -217,7 +216,7 @@ Then, per ticket:
 5. `git fetch --prune origin`: GitHub deletes the merged branch on `origin` by itself. Look at the CI run of `main`
    (`gh run list --branch main --limit 3`); a red run is handled like a red gate in point 2. macOS is optional: it is mostly
    not available and no reason to wait, but a red run that ran is looked at.
-6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`. The design book is not made for a single merge (step 8).
+6. If the GUI changed: the lines under "Changes to the guide" in the agreement stand in docs/gui-design.md. The page of the guide is not made for a single merge (step 8).
 
 Only then the next merge.
 
@@ -250,9 +249,8 @@ the reset instead of starting a new one.
 
 ### 8. Report
 
-If the run changed the GUI, make the design book once before the report, on `main` with `uv run python scripts/make_design_page.py`. Only make it, do not publish
-it: an artifact holds at most 512 files, and the book has 556. That stays so until the maintainer has decided about the design guide (docs/development.md
-section 8). It goes into `ui-shots/new-design`; never write into `ui-shots/design`, which holds the last complete book.
+If the run changed the GUI or docs/gui-design.md, make the page of the design guide once before the report, on `main` with
+`uv run python scripts/make_design_guide.py`, and publish it to its artifact (docs/development.md section 8). Never write into `ui-shots/design`.
 
 At the end, and when the user asks: what the orchestrator did on GitHub (comments, closed pull requests)
 and what is left for the user there, the table from step 3, fixes checked only by the orchestrator,
