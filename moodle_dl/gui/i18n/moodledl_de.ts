@@ -192,10 +192,6 @@
         <translation>Auch Fehlerberichte senden</translation>
     </message>
     <message>
-        <source>Failed files, and errors that stop a run.</source>
-        <translation>Fehlgeschlagene Dateien und Fehler, die einen Lauf beenden.</translation>
-    </message>
-    <message>
         <source>Fill in first: {}</source>
         <translation>Fülle zuerst aus: {}</translation>
     </message>
@@ -246,6 +242,10 @@
     <message>
         <source>The test message is sent...</source>
         <translation>Die Testnachricht wird gesendet...</translation>
+    </message>
+    <message>
+        <source>Failed files, courses that are left out, and errors that stop a run.</source>
+        <translation>Fehlgeschlagene Dateien, ausgelassene Kurse und Fehler, die einen Lauf beenden.</translation>
     </message>
     <message>
         <source>The test message was sent.</source>
@@ -848,6 +848,10 @@
     <message>
         <source>&quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; repeats the full one.</source>
         <translation>&quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; wiederholt den vollständigen.</translation>
+    </message>
+    <message>
+        <source>You have all files of the other courses and options that you ticked.</source>
+        <translation>Du hast alle Dateien der anderen Kurse und Optionen, die du angekreuzt hast.</translation>
     </message>
     <message>
         <source>You have all files of the courses and options that you ticked.</source>
@@ -1463,6 +1467,85 @@
     <message>
         <source>Closed</source>
         <translation>Geschlossen</translation>
+    </message>
+</context>
+<context>
+    <name>LeftOutCoursesMessage</name>
+    <message>
+        <source>Open in Moodle</source>
+        <translation>In Moodle öffnen</translation>
+    </message>
+    <message>
+        <source>Do not show again</source>
+        <translation>Nicht mehr anzeigen</translation>
+    </message>
+    <message>
+        <source>Your Moodle had a problem with the course &quot;{name}&quot;, so this scan left it out. The next scan tries it again.</source>
+        <translation>Dein Moodle hatte ein Problem mit dem Kurs &quot;{name}&quot;, deshalb hat dieser Scan ihn ausgelassen. Der nächste Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Your Moodle had a problem with these courses: {names}. This scan left them out, the next one tries them again.</source>
+        <translation>Dein Moodle hatte ein Problem mit diesen Kursen: {names}. Dieser Scan hat sie ausgelassen, der nächste versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not answer the question about public courses, so they are left out. Your files stay, and each scan tries it again.</source>
+        <translation>Moodle beantwortet die Frage nach öffentlichen Kursen nicht, deshalb werden sie ausgelassen. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with {n} courses for more than a day: {names}. Your files stay, and each scan tries it again. Open the courses in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit {n} Kursen: {names}. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne die Kurse im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with your course &quot;{name}&quot; for more than a day. Your files stay, and each scan tries it again. Open the course in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit deinem Kurs &quot;{name}&quot;. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne den Kurs im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with the public course &quot;{name}&quot; for more than a day. Your files stay, and each scan tries it again. Open the course in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit dem öffentlichen Kurs &quot;{name}&quot;. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne den Kurs im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle does not give the content of your course &quot;{name}&quot;. Your files stay, and each scan tries it again. If it stays like that, open the course in your browser and tell the support of your university.</source>
+        <translation>Moodle gibt den Inhalt deines Kurses &quot;{name}&quot; nicht heraus. Deine Dateien bleiben, und jeder Scan versucht es wieder. Wenn das so bleibt, öffne den Kurs im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle does not give the content of {n} of your courses: {names}. Your files stay, and each scan tries it again. If it stays like that, open the courses in your browser and tell the support of your university.</source>
+        <translation>Moodle gibt den Inhalt von {n} deiner Kurse nicht heraus: {names}. Deine Dateien bleiben, und jeder Scan versucht es wieder. Wenn das so bleibt, öffne die Kurse im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>{n} courses are left out: {names}. Moodle does not show them, or does not give their content. Your files stay, and each scan tries it again. If it stays like that, open the courses in your browser.</source>
+        <translation>{n} Kurse werden ausgelassen: {names}. Moodle zeigt sie nicht oder gibt ihren Inhalt nicht heraus. Deine Dateien bleiben, und jeder Scan versucht es wieder. Wenn das so bleibt, öffne die Kurse im Browser.</translation>
+    </message>
+    <message>
+        <source>{n} public courses are left out: {names}. Moodle does not show them to you, or not their content. Your files stay, and each scan tries it again.</source>
+        <translation>{n} öffentliche Kurse werden ausgelassen: {names}. Moodle zeigt sie dir nicht, oder nicht ihren Inhalt. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not show a public course with the number {id}. It is gone, or you may not see it. Your files stay, and each scan looks for it again.</source>
+        <translation>Moodle zeigt keinen öffentlichen Kurs mit der Nummer {id}. Es gibt ihn nicht mehr, oder du darfst ihn nicht sehen. Deine Dateien bleiben, und jeder Scan sucht ihn wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not show the public course &quot;{name}&quot;. It is gone, or you may not see it. Your files stay, and each scan looks for it again.</source>
+        <translation>Moodle zeigt den öffentlichen Kurs &quot;{name}&quot; nicht. Es gibt ihn nicht mehr, oder du darfst ihn nicht sehen. Deine Dateien bleiben, und jeder Scan sucht ihn wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not let you see the content of the public course &quot;{name}&quot;. Your files stay, and each scan tries it again.</source>
+        <translation>Moodle lässt dich den Inhalt des öffentlichen Kurses &quot;{name}&quot; nicht sehen. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not give the content of the public course &quot;{name}&quot;. Your files stay, and each scan tries it again.</source>
+        <translation>Moodle gibt den Inhalt des öffentlichen Kurses &quot;{name}&quot; nicht heraus. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>course {id}</source>
+        <translation>Kurs {id}</translation>
+    </message>
+    <message>
+        <source>{name} (public)</source>
+        <translation>{name} (öffentlich)</translation>
+    </message>
+    <message>
+        <source>{names} and {n} more</source>
+        <translation>{names} und {n} weitere</translation>
     </message>
 </context>
 <context>

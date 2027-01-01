@@ -154,7 +154,7 @@ courses and the forms of the channels are compared in another way, and controls 
 
 Change them where they are, and do not build a second one: `SideNavigation`, `RunPanel` (what the run does now), `SkipBar`, `CourseRow`, `ChannelList`, `ChannelPanel` (a
 new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `MissingFilesDialog`, `OldFilesDialog`, and the messages
-`LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage` and `UpdateMessage`.
+`LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage` (courses that did not arrive) and `UpdateMessage`.
 
 A window with a form or a list has a `headline` at the top, `SPACE_LARGE` around everything, the action at the lower right and a parent, and is opened with
 `run_dialog()`. It has a smallest size and is never higher than the screen, and a form stands in a `PageScroll` (a list scrolls itself), so that the buttons stay in
@@ -193,7 +193,8 @@ The token is "the key to your account", "der Schlüssel zu deinem Konto", except
 | Get update / Get update for videos | Update holen / Update für Videos holen | the update for videos is one of yt-dlp. A button or message never says so, only an info text, the log, the reason of a failed file, the names of flags and the label of the number of videos at a time do. Its version is a day |
 
 Another program of Moodle-DL in the same folder runs "somewhere else", not "in the background", because it can be an open terminal. Runs of a timer are "in the
-background".
+background". A course that does not arrive "is left out" ("wird ausgelassen"), never "failed" or "skipped", those are states of a file. A "public course" ("öffentlicher
+Kurs") is open without being enrolled, every other one is "your course" ("dein Kurs").
 
 ## 6. Pages
 
@@ -234,6 +235,9 @@ The daily page. The panel says what is going on and offers the next step. Below 
 - In a narrow window course and size move below the name, with a large font the state too. The state is never shortened, the course gives way first.
 - After a download, problems stand first in the list.
 - "Full scan..." is rare, so it stands small in the line of the title and asks before it starts. "Stop scan" does not ask, because the next scan finds everything again.
+- A hint about courses that are left out comes after each scan until "Do not show again", and then only if a course has worked in between or another one fails. A course at
+  which only the server fails stands in the panel, behind the result, and in the hint after more than a day and three scans. While one is named there, "No new files"
+  speaks only of the other courses.
 - A message about a run goes with the next scan. Its buttons are plain, because the panel has the main one. Only "Log in again" and "Restart Moodle-DL" are filled, and
   then no button of the panel is. The button for the real solution (write to the support) stands before the one for a way around it (allow the server).
 

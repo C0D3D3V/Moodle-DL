@@ -329,7 +329,7 @@ def test_a_failed_scan_stops_the_other_calls_and_closes_all_connections(workdir,
 
     def contents(form):
         if form['courseid'] == '101':
-            return {'exception': 'x', 'errorcode': 'x', 'message': 'x'}
+            return {'exception': 'x', 'errorcode': 'sitemaintenance', 'message': 'x'}
         may_answer.wait(LIMIT_SECONDS)
         return []
 

@@ -150,6 +150,7 @@ source_modules = [
     "moodle_dl.file_naming",
     "moodle_dl.http_connections",
     "moodle_dl.language",
+    "moodle_dl.left_out_courses",
     "moodle_dl.logging_setup",
     "moodle_dl.lost_output",
     "moodle_dl.moodle",
@@ -192,6 +193,7 @@ layers = [
     file_naming :
     http_connections :
     language :
+    left_out_courses :
     logging_setup :
     lost_output :
     moodle :

@@ -26,7 +26,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | Id | Content | Status | How / evidence | Ticket |
 |---|---|---|---|---|
 | COV-01 | Courses the student is enrolled in | done | `core_enrol_get_users_courses`, whitelist or blacklist; verified | |
-| COV-02 | Public courses (not enrolled) | partial | `download_public_course_ids` by id only; no search by name or category | T-026, #236 |
+| COV-02 | Public courses (not enrolled) | partial | `download_public_course_ids` by id only; no search by name or category; a course that fails is left out alone and told once | T-026, #236 |
 | COV-03 | Sections and their names, as folders | done | `core_course_get_contents`; verified | |
 | COV-04 | Section summaries and their embedded files | done | `section_summary` descriptions with `download_descriptions`; embedded files with this option or `download_links_in_descriptions` (tests, and Moodle 4.5 and 5.3); a file that Moodle does not have, or that is above `max_file_size`, is skipped and tried again in each run; a picture replaced under the same name is not noticed | |
 | COV-05 | Subsections (`mod_subsection`, Moodle 4.5+) | partial | folder names contain raw HTML and land in the course root | T-012, #252 |

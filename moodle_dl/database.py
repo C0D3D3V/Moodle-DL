@@ -299,6 +299,16 @@ class StateRecorder:
         conn.close()
         return stored_courses
 
+    def get_name_of_course(self, course_id: int) -> str:
+        "@return: The latest one, empty if the course has no files"
+        with self._transaction() as cursor:
+            cursor.execute(
+                'SELECT course_fullname FROM files WHERE course_id = ? ORDER BY file_id DESC LIMIT 1;', (course_id,)
+            )
+            row = cursor.fetchone()
+        # SQLite makes a number of a name like "2024".
+        return str(row[0]) if row else ''
+
     def get_deleted_moodle_files_on_disk(self) -> list[Course]:
         """
         Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk. If a current
