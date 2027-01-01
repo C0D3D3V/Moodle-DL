@@ -3,6 +3,7 @@
 import json
 import time
 
+from tests.conftest import changed_files
 from tests.fake_moodle import section
 
 PDF = b'%PDF-1.4 notes\n'
@@ -140,6 +141,11 @@ class Forum:
             'timecreated': max(self.written.get(number, CREATED + number), self.start_times.get(number, 0)),
             'attachments': [{**attachment, 'url': f'{self.site.base_url}webservice/pluginfile.php/{path}'}],
         }
+
+
+def ids_of_posts(changes):
+    texts = [file for file in changed_files(changes) if file.content_type == 'description']
+    return sorted(int(file.content_filename[1:].split(']')[0]) for file in texts)
 
 
 def names(workdir):

@@ -14,7 +14,7 @@ from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.types import File
 from tests.conftest import changed_files, load_configured, sync
-from tests.fake_forum import CREATED, Forum, names
+from tests.fake_forum import CREATED, Forum, ids_of_posts, names
 from tests.fake_moodle import moodle_error
 
 LISTING = 'mod_forum_get_forum_discussions'
@@ -27,27 +27,8 @@ def configured(workdir, fake_moodle):
     return load_configured(workdir, fake_moodle, download_forums=True)
 
 
-@pytest.fixture
-def wait(monkeypatch):
-    "Let the given number of seconds pass"
-    system_time = time.time
-    offset = 0
-
-    def pass_time(seconds):
-        nonlocal offset
-        offset += seconds
-
-    monkeypatch.setattr(time, 'time', lambda: system_time() + offset)
-    return pass_time
-
-
 def full_sync(config, opts):
     return sync(config, replace(opts, full_sync=True))
-
-
-def ids_of_posts(changes):
-    texts = [file for file in changed_files(changes) if file.content_type == 'description']
-    return sorted(int(file.content_filename[1:].split(']')[0]) for file in texts)
 
 
 def sync_ids(configured, run=sync):
@@ -408,23 +389,6 @@ def test_broken_newest_discussion_is_skipped_without_aborting_the_sync(fake_mood
     assert "The discussion 'Task 2' in the forum 'Questions' is skipped" in caplog.text
 
 
-def test_warning_about_a_broken_discussion_names_the_sync_that_tries_it_again(fake_moodle, configured, caplog):
-    forum = Forum(fake_moodle, 2)
-    forum.pinned = {1}
-    sync(*configured)
-    forum.add_discussion(3, CREATED + 100)
-    fail(fake_moodle, 3)
-
-    sync(*configured)
-    of_normal_sync = caplog.text
-    caplog.clear()
-    full_sync(*configured)
-
-    assert "because Moodle does not send it: " in of_normal_sync
-    assert 'The next sync tries it again' in of_normal_sync
-    assert 'The next full sync tries it again' in caplog.text
-
-
 def test_forum_of_an_excluded_section_is_not_asked_for_until_it_is_included(workdir, fake_moodle, configured):
     forum = Forum(fake_moodle, 3)
     forum.pinned = {1}
@@ -603,21 +567,23 @@ def test_two_skipped_posts_of_one_discussion_arrive_once_from_a_moodle_before_3_
     assert sync_ids(configured) == []
 
 
-def test_damaged_list_of_a_forum_costs_only_this_sync_of_the_forum(fake_moodle, configured, caplog):
+@pytest.mark.parametrize('run', [sync, full_sync])
+@pytest.mark.parametrize('answer', [{}, [], moodle_error('x', 'x'), moodle_error('requireloginerror', 'x')])
+def test_damaged_or_refused_list_costs_only_this_sync_of_the_forum(fake_moodle, configured, caplog, run, answer):
     Forum(fake_moodle, 2)
     list_discussions = fake_moodle.ws[LISTING]
-    fake_moodle.ws[LISTING] = {}
-    first = sync_ids(configured)
+    fake_moodle.ws[LISTING] = answer
+    first = sync_ids(configured, run)
     fake_moodle.ws[LISTING] = list_discussions
 
     assert first == []
-    assert "The forum 'Questions' is left for the next sync" in caplog.text
+    assert "The forum 'Questions' is left for the next run" in caplog.text
     assert sync_ids(configured) == [1, 2]
 
 
-def test_error_of_moodle_for_the_list_ends_the_run(fake_moodle, configured):
+def test_error_that_concerns_everything_ends_the_run_also_for_the_list(fake_moodle, configured):
     Forum(fake_moodle, 2)
-    fake_moodle.ws[LISTING] = moodle_error('x', 'x')
+    fake_moodle.ws[LISTING] = moodle_error('sitemaintenance', 'x')
 
     with pytest.raises(RequestRejectedError):
         sync(*configured)

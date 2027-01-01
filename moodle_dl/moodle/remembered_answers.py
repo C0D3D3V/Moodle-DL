@@ -218,12 +218,18 @@ class RememberedAnswers:
         except sqlite3.Error as err:
             logging.warning('What is known about activity %d can not be loaded: %s', module_id, err)
             return None
+        if stored is not None and stored.answer is None:
+            logging.warning(
+                'What is known about activity %d is damaged. If something is missing later, a full sync finds it.',
+                module_id,
+            )
         return (stored.answer if stored is not None else None) or {}
 
-    async def save_note(self, module_id: int, name: str, note: dict) -> None:
+    async def save_note(self, module_id: int, name: str, note: dict) -> bool:
         """
         Store what answers of Moodle told about an activity. Do not call it if load_note() returned None, because it
         replaces what is stored. A note can get lost, so a full sync must find everything without it.
+        @return: Whether it is stored
         """
         self._used_answers.add((module_id, name))
         try:
@@ -231,6 +237,8 @@ class RememberedAnswers:
             await self._run_in_store(self.store.save, module_id, name, note, 0, True)
         except sqlite3.Error as err:
             logging.warning('What is known about activity %d can not be stored: %s', module_id, err)
+            return False
+        return True
 
     async def finish_sync(self) -> None:
         if self._activities_with_refused_calls:
