@@ -68,12 +68,40 @@ def states_by_id(result):
         ('https://moodle.uni.example/m/course/view.php?idnumber=A%2F7', CourseQuestion('idnumber', 'A/7')),
         ('Calculus I/II', CourseQuestion(words='Calculus I/II')),
         ('AC/DC', CourseQuestion(words='AC/DC')),
+        ('https://www.moodle.uni.example/m/course/view.php?id=103', CourseQuestion('id', '103')),
+        ('www.moodle.uni.example./m/course/view.php?id=103', CourseQuestion('id', '103')),
+        ('course/view.php?id=103', CourseQuestion('id', '103')),
+        ('/enrol/index.php?id=103', CourseQuestion('id', '103')),
+        ('Introduction.php', CourseQuestion(words='Introduction.php')),
+        ('moodle.uni.examples', CourseQuestion(words='moodle.uni.examples')),
+        ('Token economics', CourseQuestion(words='Token economics')),
+        ('Rechtsschutzversicherungsgesellschaften', CourseQuestion(words='Rechtsschutzversicherungsgesellschaften')),
         ('Summer 2024', CourseQuestion(words='Summer 2024')),
         ('9' * 30, CourseQuestion(words='9' * 30)),
     ],
 )
 def test_what_was_typed_is_recognised(text, question):
     assert parse_question(text, SITE) == question
+
+
+@pytest.mark.parametrize(
+    ('domain', 'text'),
+    [
+        ('www.uni.example', 'https://uni.example/course/view.php?id=3'),
+        ('m\u00fcnchen.example', 'https://xn--mnchen-3ya.example/course/view.php?id=3'),
+        ('xn--mnchen-3ya.example', 'm\u00fcnchen.example/course/view.php?id=3'),
+        ('moodle', 'moodle/course/view.php?id=3'),
+        ('moodle:8080', 'http://moodle:8080/course/view.php?id=3'),
+    ],
+)
+def test_each_spelling_of_the_own_server_is_known(domain, text):
+    assert parse_question(text, MoodleURL(':' in domain, domain, '/')) == CourseQuestion('id', '3')
+
+
+def test_a_name_that_begins_like_a_short_host_is_a_name():
+    question = parse_question('Moodle-Einf\u00fchrung', MoodleURL(False, 'moodle', '/'))
+
+    assert question == CourseQuestion(words='Moodle-Einf\u00fchrung')
 
 
 @pytest.mark.parametrize(
@@ -90,6 +118,11 @@ def test_what_was_typed_is_recognised(text, question):
         'https://user:pa/ss@moodle.uni.example/m/course/view.php?id=1',
         'https://user:12/ss@moodle.uni.example/m/course/view.php?id=1',
         'https://[broken/course/view.php?id=1',
+        TOKEN_IN_ADDRESS,
+        f'wstoken {TOKEN_IN_ADDRESS}',
+        'sesskey=Ab3dE6gH1j',
+        'other.example/course?key=secret',
+        'mod/quiz/view.php?id=1',
     ],
 )
 def test_an_address_of_no_course_is_refused_without_repeating_it(text):
@@ -177,6 +210,18 @@ def test_a_number_works_although_the_search_is_refused(session, site):
         find(session, 'introduction')
 
 
+def test_a_number_works_although_the_search_fails(session, site):
+    site.ws['core_course_search_courses'] = Response('', status=500)
+
+    assert states_by_id(find(session, '103')) == {103: CourseState.CAN_BE_ADDED}
+
+
+def test_the_category_is_shown_without_marks_and_signs_that_nobody_sees(session, site):
+    site.add_to_catalogue(140, 'Drawing', 'Kunst &amp; Design\x1b[31m\n')
+
+    assert find(session, 'drawing').courses[0].category == 'Kunst & Design[31m'
+
+
 def test_an_unknown_number_finds_nothing(session):
     assert find(session, '4711').courses == ()
 
@@ -212,6 +257,12 @@ def test_without_an_answer_about_access_each_course_can_be_tried(session, site, 
 
     assert states[103] is states[120] is CourseState.UNKNOWN
     assert states[OWN_ID] is CourseState.OWN
+
+
+def test_a_public_course_that_no_run_downloads_can_be_added_again(workdir, site):
+    config, opts = load_configured(workdir, site, download_public_course_ids=[103], dont_download_course_ids=[103])
+
+    assert states_by_id(find(Session(opts, config), '103')) == {103: CourseState.CAN_BE_ADDED}
 
 
 def test_an_old_moodle_and_an_expired_login_are_told_apart(workdir, site, session):
@@ -261,12 +312,54 @@ def test_adding_and_removing_keep_everything_else(workdir, fake_moodle):
 
     place = config.remove_public_course(118)
     removed = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
-    config.add_public_course(118, place=place)
+    config.restore_public_course(118, place)
     undone = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
 
     assert removed['download_public_course_ids'] == [5, 9]
     assert undone == {**before, 'download_public_course_ids': [5, 118, 9]}
     assert removed['unknown_key'] == {'a': 1}
+
+
+def test_undo_leaves_an_unticked_own_course_unticked(workdir, fake_moodle):
+    chosen = {'download_public_course_ids': [OWN_ID, 5], 'dont_download_course_ids': [OWN_ID]}
+    config, _ = load_configured(workdir, fake_moodle, options_of_courses={}, **chosen)
+    before = (workdir / 'config.json').read_bytes()
+
+    config.restore_public_course(OWN_ID, config.remove_public_course(OWN_ID))
+
+    assert json.loads((workdir / 'config.json').read_bytes()) == json.loads(before)
+
+
+def test_a_removed_course_that_was_an_own_one_later_is_missed_when_it_vanishes(workdir, site, caplog):
+    url = site.add_file('9/mod_resource/content/1/python.pdf', b'%PDF-1.4 python\n')
+    site.course_contents[103] = [section(90, 'Week 1', [resource_module(900, 'Script', url, 'python.pdf', 16, 1)])]
+    config, opts = load_configured(workdir, site)
+    own_courses = list(site.ws['core_enrol_get_users_courses'])
+    config.add_public_course(103, 'Introduction to Python')
+    sync(config, opts)
+    config.remove_public_course(103)
+
+    site.ws['core_enrol_get_users_courses'] = [*own_courses, {'id': 103, 'fullname': 'Introduction to Python'}]
+    sync(config, opts)
+    assert not config.is_removed_public_course(103)
+    site.ws['core_enrol_get_users_courses'] = own_courses
+    sync(config, opts)
+
+    assert 'The course with id 103 is not in the list of courses' in caplog.text
+
+
+def test_a_run_goes_on_if_the_note_about_a_removed_course_can_not_be_changed(workdir, site, monkeypatch):
+    config, opts = load_configured(workdir, site)
+    config.add_public_course(OWN_ID)
+    config.remove_public_course(OWN_ID)
+
+    def fail(_ids):
+        raise OSError(28, 'No space left on device')
+
+    monkeypatch.setattr(config, 'forget_removed_public_courses', fail)
+    sync(config, opts)
+
+    assert site.calls_of('core_course_get_contents')
 
 
 def test_an_added_course_gets_the_usual_options_only_if_it_has_none(configured):
@@ -301,14 +394,14 @@ def test_the_chosen_courses_say_how_they_are_doing(workdir, session, site):
         session.config.add_public_course(course_id)
     session.config.update_options_of_course(4711, {'original_name': 'Gone'})
 
-    chosen = fetch_chosen_public_courses(session, [OWN_ID])
+    chosen = fetch_chosen_public_courses(session, {OWN_ID: 'Databases'})
 
     assert chosen.are_checked
     assert chosen.courses == (
         ChosenPublicCourse(103, 'Introduction to Python'),
         ChosenPublicCourse(120, 'Introduction to Law', ProblemOfAChosenCourse.NO_ACCESS),
         ChosenPublicCourse(4711, 'Gone', ProblemOfAChosenCourse.NOT_SHOWN),
-        ChosenPublicCourse(OWN_ID, '', ProblemOfAChosenCourse.OWN),
+        ChosenPublicCourse(OWN_ID, 'Databases', ProblemOfAChosenCourse.OWN),
     )
     assert not site.calls_of('core_course_get_contents')
 
@@ -318,10 +411,41 @@ def test_chosen_courses_stay_without_a_state_if_moodle_does_not_answer(session, 
     site.ws['core_course_get_courses_by_field'] = answer
     session.config.add_public_course(103, 'Python')
 
-    chosen = fetch_chosen_public_courses(session, [])
+    chosen = fetch_chosen_public_courses(session, {})
 
     assert chosen.courses == (ChosenPublicCourse(103, 'Python'),)
     assert not chosen.are_checked
+
+
+def test_an_old_moodle_never_says_how_the_chosen_courses_are_doing(session, site):
+    site.site_version = '2016052300'
+    session.config.add_public_course(103, 'Python')
+
+    chosen = fetch_chosen_public_courses(session, {})
+
+    assert chosen.is_moodle_too_old and not chosen.are_checked
+
+
+@pytest.mark.parametrize('course_id', [4711, 2**70])
+def test_a_damaged_database_costs_only_the_name(workdir, session, site, course_id):
+    (workdir / 'moodle_state.db').write_bytes(b'not a database' * 100)
+    session.config.add_public_course(103)
+    session.config.add_public_course(course_id)
+
+    chosen = fetch_chosen_public_courses(session, {})
+
+    assert chosen.are_checked
+    assert [(course.course_id, course.name) for course in chosen.courses] == [
+        (103, 'Introduction to Python'),
+        (course_id, ''),
+    ]
+
+
+def test_a_number_that_no_database_can_hold_has_no_name(workdir, session, site):
+    session.open_database()
+    session.config.add_public_course(2**70)
+
+    assert fetch_chosen_public_courses(session, {}).courses[0].name == ''
 
 
 @pytest.mark.parametrize('mode', ['blacklist', 'whitelist'])
@@ -350,14 +474,37 @@ def test_an_added_course_is_downloaded_once_and_its_files_stay_after_removing(wo
     assert sync(config, opts)[0] == []
 
 
-def test_without_any_chosen_course_no_activity_is_asked_for(workdir, site):
-    config, opts = load_configured(workdir, site, dont_download_course_ids=[OWN_ID], download_lessons=True)
-    config.add_public_course(103)
-    config.remove_public_course(103)
+EVERY_OPTION = dict.fromkeys(
+    (
+        'download_submissions',
+        'download_descriptions',
+        'download_links_in_descriptions',
+        'download_databases',
+        'download_forums',
+        'download_quizzes',
+        'download_lessons',
+        'download_workshops',
+        'download_books',
+        'download_calendars',
+    ),
+    True,
+)
+
+
+@pytest.mark.parametrize('are_all_refused', [False, True])
+def test_without_a_course_to_read_no_activity_is_asked_for(workdir, site, are_all_refused):
+    config, opts = load_configured(workdir, site, dont_download_course_ids=[OWN_ID], **EVERY_OPTION)
+    if are_all_refused:
+        config.add_public_course(120)
 
     sync(config, opts)
 
-    assert not [call for call in site.calls if call['wsfunction'].endswith('_by_courses')]
+    asked_about_courses = {'core_course_get_courses_by_field', 'core_course_get_contents'} if are_all_refused else set()
+    assert {call['wsfunction'] for call in site.calls} == {
+        'core_webservice_get_site_info',
+        'core_enrol_get_users_courses',
+        *asked_about_courses,
+    }
 
 
 def saved_ids(workdir):

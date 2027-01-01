@@ -1,21 +1,24 @@
 """Public courses on the page Courses, and the window that finds and adds them."""
 
 import json
+import threading
 
 import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from werkzeug import Response  # noqa: E402
 
 from moodle_dl.gui.dialogs import add_public_course_dialog as dialog_module  # noqa: E402
 from moodle_dl.gui.dialogs.add_public_course_dialog import AddPublicCourseDialog  # noqa: E402
 from moodle_dl.gui.pages import config_page as config_page_module  # noqa: E402
+from moodle_dl.gui.theme import SPACE  # noqa: E402
 from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused  # noqa: E402
 from tests.fake_moodle import moodle_error  # noqa: E402
 from tests.fake_public_courses import OWN_ID, add_catalogue  # noqa: E402
-from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
-from tests.gui.layout_checks import cut_off_texts, pages_that_scroll_sideways  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
+from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -55,6 +58,7 @@ def dialog(open_page, qtbot, monkeypatch):
 
 
 def search(qtbot, dialog, text):
+    dialog.course_input.setFocus()
     dialog.course_input.setText(text)
     qtbot.keyClick(dialog.course_input, Qt.Key.Key_Return)
     wait_for_the_answer(qtbot, dialog)
@@ -71,6 +75,27 @@ def states(dialog):
 def saved(config):
     with open(config.config_path, encoding='utf-8') as file:
         return json.load(file)
+
+
+def hold_back(site, function):
+    "@return: Set when Moodle was asked, and what lets it answer"
+    answer, was_asked, may_answer = site.ws[function], threading.Event(), threading.Event()
+
+    def answer_later(form):
+        was_asked.set()
+        may_answer.wait(WAIT_MS / 1000)
+        return answer(form)
+
+    site.ws[function] = answer_later
+    return was_asked, may_answer
+
+
+def assert_name_gets_the_room_of_the_row(row):
+    name, buttons = row.texts.itemAt(0).widget(), row._buttons
+    room = row.width() - (0 if row._are_buttons_below else buttons.width_of_one_line())
+    assert name.width() >= room - 5 * SPACE
+    if not row._are_buttons_below:
+        assert buttons.mapTo(row, QPoint(buttons.width(), 0)).x() >= row.width() - SPACE
 
 
 def assert_fits(window):
@@ -93,7 +118,51 @@ def test_each_found_course_has_a_state_and_one_button(dialog, qtbot):
     assert dialog.course_input.hasFocus() and dialog.isVisible()
     button = dialog._rows[103].action_btn
     assert button.accessibleName() == 'Add: Introduction to Python'
-    assert button.accessibleDescription().startswith('ID 103, Computer Science. You can see its content.')
+    hint = 'The arrow keys lead to the other courses.'
+    assert button.accessibleDescription() == f'ID 103, Computer Science. You can see its content. {hint}'
+    dialog._show_state_of(103)
+    assert button.accessibleDescription() == f'ID 103, Computer Science. You can see its content. {hint}'
+
+
+def test_enter_presses_the_button_with_the_focus_and_searches_from_the_field(dialog, qtbot, site):
+    search(qtbot, dialog, 'introduction')
+    row = dialog._rows[103]
+    row.action_btn.setFocus()
+    searches = len(site.calls_of('core_course_search_courses'))
+
+    qtbot.keyClick(row.action_btn, Qt.Key.Key_Return)
+    wait_for_the_answer(qtbot, dialog)
+
+    assert saved(dialog.config)['download_public_course_ids'] == [103]
+    assert dialog._rows[103] is row and row.action_btn.hasFocus()
+    assert len(site.calls_of('core_course_search_courses')) == searches
+    search(qtbot, dialog, 'introduction')
+    assert len(site.calls_of('core_course_search_courses')) == searches + 1
+
+
+@pytest.mark.parametrize('error', [moodle_error('codingerror', 'Broken'), Response('', status=403)])
+def test_a_failed_check_names_the_course_and_promises_nothing(dialog, qtbot, site, error):
+    search(qtbot, dialog, 'introduction')
+    site.ws['core_course_get_contents'] = error
+
+    dialog._rows[103].action_btn.click()
+    wait_for_the_answer(qtbot, dialog)
+
+    assert dialog.message.text().startswith(
+        '"Introduction to Python" was not added. Your Moodle has a problem at the moment. Try again later.\n'
+    )
+    assert states(dialog)[103] == ('', 'Add')
+
+
+def test_a_lost_connection_during_a_check_is_told_with_the_course(dialog, qtbot):
+    search(qtbot, dialog, '103')
+
+    dialog._show_error(ConnectionError('refused'), 'Introduction to Python')
+
+    assert dialog.message.text() == (
+        '"Introduction to Python" was not added. Moodle-DL could not reach your Moodle. Check your internet connection'
+        ' and try again.'
+    )
 
 
 def test_add_and_remove_keep_the_focus_and_are_read_out(dialog, qtbot, monkeypatch):
@@ -189,6 +258,10 @@ def test_a_refused_search_and_an_expired_login_are_explained(dialog, qtbot, site
     site.expire_login()
     search(qtbot, dialog, 'python')
     assert dialog.message.text() == 'Your login has expired. Log in again, then add the course.'
+    assert not dialog.search_btn.property('kind') and dialog.search_btn.isDefault()
+    search(qtbot, dialog, ' ')
+    assert dialog.search_btn.property('kind') == 'primary'
+    search(qtbot, dialog, 'python')
     dialog.login_btn.click()
     assert dialog.needed_login is not None and not dialog.isVisible()
 
@@ -201,11 +274,46 @@ def test_more_courses_follow_and_the_first_new_one_gets_the_focus(dialog, qtbot,
 
     dialog.more_btn.setFocus()
     dialog.more_btn.click()
+    dialog.more_btn.click()
     wait_for_the_answer(qtbot, dialog)
 
+    assert len(site.calls_of('core_course_search_courses')) == 2
     assert len(dialog._rows) == 30
     assert dialog._rows[520].action_btn.hasFocus()
     assert not dialog.more_btn.isVisible()
+
+
+def test_the_button_for_more_courses_says_that_it_works_only_while_it_does(dialog, qtbot, site, monkeypatch):
+    announced = []
+    for number in range(500, 530):
+        site.add_to_catalogue(number, f'Seminar {number}', 'Law')
+    search(qtbot, dialog, 'seminar')
+    button = dialog.more_btn
+    button.setFocus()
+    site.ws['core_course_search_courses'] = moodle_error('codingerror', 'Broken')
+    monkeypatch.setattr(dialog_module, 'announce', lambda _widget, text: announced.append(text))
+
+    button.click()
+    assert (button.text(), announced) == ('Moodle is searching...', ['Moodle is searching...'])
+    wait_for_the_answer(qtbot, dialog)
+    assert (button.text(), button.accessibleDescription()) == ('Show 20 more', '')
+    assert button.hasFocus() and len(dialog._rows) == 20
+
+    button.click()
+    search(qtbot, dialog, 'xyz')
+    assert button.text() == 'Show 20 more'
+
+
+def test_tab_leads_from_an_error_to_the_list_below_it(dialog, qtbot, site):
+    search(qtbot, dialog, 'introduction')
+    site.expire_login()
+    dialog._rows[103].action_btn.click()
+    wait_for_the_answer(qtbot, dialog)
+    dialog.login_btn.setFocus()
+
+    qtbot.keyClick(dialog.login_btn, Qt.Key.Key_Tab)
+
+    assert dialog.focusWidget() in [row.action_btn for row in dialog._rows.values()]
 
 
 def test_the_page_lists_the_public_courses_with_their_problems(open_page):
@@ -222,6 +330,50 @@ def test_the_page_lists_the_public_courses_with_their_problems(open_page):
     assert remove.accessibleDescription().startswith('ID 120, public course. Moodle does not let you see')
 
 
+@pytest.mark.parametrize('width', [800, 1400])
+def test_the_name_of_a_course_gets_the_room_of_its_row(open_page, qtbot, width):
+    page = open_page(103, 4711)
+    page.window().resize(width, 800)
+    let_qt_finish()
+
+    without_state, with_state = page.public_courses.rows
+    assert not without_state.state_label.isVisible() and with_state.state_label.isVisible()
+    assert_name_gets_the_room_of_the_row(without_state)
+    assert_name_gets_the_room_of_the_row(with_state)
+    assert without_state.remove_btn.mapTo(page, QPoint()).x() == with_state.remove_btn.mapTo(page, QPoint()).x()
+
+
+@pytest.mark.parametrize('width', [420, 780])
+def test_the_name_of_a_found_course_gets_the_room_of_its_row(dialog, qtbot, width):
+    dialog.resize(width, 560)
+    search(qtbot, dialog, 'introduction')
+    dialog._set_state(dialog._rows[118].course, dialog_module.CourseState.UNKNOWN)
+    let_qt_finish()
+
+    assert not dialog._rows[118].state_label.isVisible()
+    for row in dialog._rows.values():
+        assert_name_gets_the_room_of_the_row(row)
+
+
+def test_a_change_while_the_list_loads_stays(open_page, qtbot, site):
+    page = open_page(103, 118)
+    was_asked, may_answer = hold_back(site, 'core_course_get_courses_by_field')
+    page.fetch_btn.click()
+    qtbot.waitUntil(was_asked.is_set, timeout=WAIT_MS)
+
+    page.public_courses.row_of(118).remove_btn.click()
+    page.config.add_public_course(120, 'Introduction to Law')
+    assert page.courses_status.text() == 'Your courses are loading...'
+    may_answer.set()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    assert [row.name for row in page.public_courses.rows] == ['Introduction to Python', 'Introduction to Law']
+    assert page.removed_message.isVisible()
+    page.undo_btn.click()
+    assert saved(page.config)['download_public_course_ids'] == [103, 118, 120]
+    assert [row.course_id for row in page.public_courses.rows] == [103, 118, 120]
+
+
 def test_removing_and_undo_keep_the_order_and_unsaved_ticks(open_page, qtbot):
     page = open_page(103, 118, 120)
     page._course_checkboxes[304].click()
@@ -232,6 +384,8 @@ def test_removing_and_undo_keep_the_order_and_unsaved_ticks(open_page, qtbot):
         '"Introduction to Mathematics" is removed and not downloaded any more. Your files stay.'
     )
     assert page.public_courses.row_of(120).remove_btn.hasFocus()
+    qtbot.keyClick(page.public_courses.row_of(120).remove_btn, Qt.Key.Key_Tab)
+    assert page.undo_btn.hasFocus()
 
     page.undo_btn.click()
     assert saved(page.config)['download_public_course_ids'] == [103, 118, 120]
@@ -248,6 +402,32 @@ def test_the_last_public_course_leads_the_focus_to_the_button_for_adding(open_pa
 
     assert page.add_public_course_btn.hasFocus()
     assert page.public_courses.isHidden()
+
+
+def test_without_own_courses_the_last_public_one_can_be_put_back(open_page, site):
+    site.ws['core_enrol_get_users_courses'] = []
+    page = open_page(103)
+
+    page.public_courses.row_of(103).remove_btn.click()
+    assert page.no_courses.isVisible() and page.removed_message.isVisible()
+    assert page.add_first_public_course_btn.hasFocus()
+    shot(page.window(), 'last-public-course-removed')
+
+    page.undo_btn.click()
+    assert page.public_courses.row_of(103).remove_btn.hasFocus()
+
+
+def test_the_message_about_a_removed_course_comes_into_sight(large_font, german, open_page):
+    page = open_page(118, 4711, 103)
+    page.public_courses.row_of(103).remove_btn.setFocus()
+    let_qt_finish()
+
+    page.public_courses.row_of(103).remove_btn.click()
+    let_qt_finish()
+
+    assert is_in_sight(page.removed_message)
+    focused = page.public_courses.row_of(4711).remove_btn
+    assert focused.hasFocus() and focused.visibleRegion().boundingRect() == focused.rect()
 
 
 def test_the_arrow_keys_lead_from_the_own_to_the_public_courses(open_page, qtbot):
@@ -287,12 +467,50 @@ def test_a_refused_list_keeps_the_rows(open_page, site):
     assert page.courses_status.text().startswith('Moodle does not answer the question about public courses')
     assert page.public_courses.rows[0].state_label.text() == ''
 
+    page.config.add_public_course(118, 'Introduction to Mathematics')
+    page._show_public_courses()
+    page.public_courses.row_of(4711).remove_btn.click()
+    assert page.courses_status.text().startswith('Moodle does not answer the question about public courses')
+    page.public_courses.row_of(118).remove_btn.click()
+    assert page.courses_status.isHidden()
+
+
+def test_a_change_keeps_what_the_page_says_about_loading(open_page, qtbot, site):
+    page = open_page(103)
+    site.ws['core_enrol_get_users_courses'] = moodle_error('codingerror', 'Broken')
+    page.fetch_btn.click()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    page.public_courses.row_of(103).remove_btn.click()
+
+    assert page.courses_status.text().startswith('Your courses could not be loaded.')
+    assert page.undo_btn.hasFocus()
+
+
+def test_an_old_moodle_is_not_called_a_problem_of_the_moment(open_page, site):
+    site.site_version = '2016052300'
+    page = open_page(103)
+
+    assert page.courses_status.text() == ('Your Moodle is too old for public courses. They need Moodle 3.2 or newer.')
+
+
+def test_a_course_that_is_new_in_the_list_gets_the_focus(open_page, qtbot, site):
+    page = open_page()
+    site.ws['core_enrol_get_users_courses'].append({'id': 103, 'fullname': 'Introduction to Python'})
+
+    page._show_own_course(103)
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    assert page._course_checkboxes[103].hasFocus()
+
 
 def test_a_log_out_empties_the_list(open_page):
     page = open_page(103)
+    row = page._course_rows[304]
 
     page.forget_courses()
 
+    assert row.isHidden()
     assert page.public_courses.rows == [] and page.public_courses.isHidden()
 
 
@@ -363,4 +581,13 @@ def test_everything_fits_in_german(font, german, request, qtbot, site):
         search(qtbot, dialog, text)
         shot(dialog, f'add-public-course-{name}')
         assert_fits(dialog)
+        if name in ('none', 'many'):
+            let_qt_finish()
+            assert is_in_sight(dialog.no_results if name == 'none' else dialog._rows[500], dialog.course_input)
+    site.ws['core_course_get_contents'] = moodle_error('codingerror', 'Broken')
+    search(qtbot, dialog, 'python')
+    dialog._rows[103].action_btn.click()
+    wait_for_the_answer(qtbot, dialog)
+    shot(dialog, 'add-public-course-failed')
+    assert_fits(dialog)
     dialog.close()

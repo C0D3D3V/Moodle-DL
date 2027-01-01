@@ -39,4 +39,5 @@ Read in Moodle 4.5 (`search_courses()` in `course/externallib.php`, `get_courses
 - The answer has `total` and `courses`. The courses in which the user is enrolled are among them.
 - Nothing says whether the user can open a course. Moodle-DL asks for that with `field=ids`, and before it saves a course with `core_course_get_contents`.
 - Neither this function nor the other two log a view.
+- `field=ids` and `core_course_get_contents` go through `require_login()`, which calls `try_autoenrol()` of each enrolment plugin of the course. No plugin of Moodle itself does anything there, one from elsewhere could enrol the user.
 - A guest access with a password counts as no access, unless the user has entered the password in the Moodle app (`enrol/guest/lib.php`).

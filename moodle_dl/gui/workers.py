@@ -162,7 +162,7 @@ class FetchCoursesWorker(AsyncWorker):
         try:
             session = Session(self.opts, self.config)
             courses = fetch_courses(session)
-            public_courses = fetch_chosen_public_courses(session, [course.id for course in courses])
+            public_courses = fetch_chosen_public_courses(session, {course.id: course.fullname for course in courses})
             self.courses_fetched.emit(
                 [{'id': course.id, 'fullname': course.fullname} for course in courses], public_courses
             )

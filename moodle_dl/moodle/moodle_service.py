@@ -156,6 +156,7 @@ class MoodleService:
             )
 
         listed_courses = {course.id: course for course in core_handler.fetch_courses(user_id, naming)}
+        self._forget_removed_public_courses(listed_courses)
         own_courses = [course for course in listed_courses.values() if is_wanted(course.id)]
         public_ids = tuple(
             course_id
@@ -175,6 +176,12 @@ class MoodleService:
             missed=tuple(_describe_failed_course(course_id, error) for course_id, error in faults.items()),
         )
         return own_courses + public_courses.shown
+
+    def _forget_removed_public_courses(self, own_ids: Iterable[int]) -> None:
+        try:
+            self.config.forget_removed_public_courses(own_ids)
+        except OSError as error:
+            logging.warning('It could not be noted which public courses are your own by now: %s', describe_error(error))
 
     def _fetch_public_courses(
         self,

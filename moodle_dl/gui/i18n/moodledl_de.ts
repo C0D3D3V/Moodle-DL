@@ -148,8 +148,16 @@
         <translation>Moodle-DL konnte dein Moodle nicht erreichen. Prüfe deine Internetverbindung und suche noch einmal.</translation>
     </message>
     <message>
+        <source>&quot;{name}&quot; was not added. Moodle-DL could not reach your Moodle. Check your internet connection and try again.</source>
+        <translation>&quot;{name}&quot; wurde nicht hinzugefügt. Moodle-DL konnte dein Moodle nicht erreichen. Prüfe deine Internetverbindung und versuche es noch einmal.</translation>
+    </message>
+    <message>
         <source>Your Moodle has a problem at the moment. Search again later.</source>
         <translation>Dein Moodle hat gerade ein Problem. Suche später noch einmal.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; was not added. Your Moodle has a problem at the moment. Try again later.</source>
+        <translation>&quot;{name}&quot; wurde nicht hinzugefügt. Dein Moodle hat gerade ein Problem. Versuche es später noch einmal.</translation>
     </message>
 </context>
 <context>
@@ -619,6 +627,10 @@
     <message>
         <source>Moodle lists no course in which you are enrolled.</source>
         <translation>Moodle nennt keinen Kurs, in den du eingeschrieben bist.</translation>
+    </message>
+    <message>
+        <source>Your Moodle is too old for public courses. They need Moodle 3.2 or newer.</source>
+        <translation>Dein Moodle ist zu alt für öffentliche Kurse. Sie brauchen Moodle 3.2 oder neuer.</translation>
     </message>
     <message>
         <source>Moodle does not answer the question about public courses at the moment. They stay chosen.</source>
@@ -2586,14 +2598,6 @@
         <translation>Kurs {id}</translation>
     </message>
     <message>
-        <source>Options</source>
-        <translation>Optionen</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>Entfernen</translation>
-    </message>
-    <message>
         <source>{details}, public course</source>
         <translation>{details}, öffentlicher Kurs</translation>
     </message>
@@ -3587,6 +3591,17 @@ auf deinem Computer</translation>
     <message>
         <source>Address of the recipient (JID)</source>
         <translation>Adresse des Empfängers (JID)</translation>
+    </message>
+</context>
+<context>
+    <name>_ChosenCourseRow</name>
+    <message>
+        <source>Options</source>
+        <translation>Optionen</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Entfernen</translation>
     </message>
 </context>
 <context>

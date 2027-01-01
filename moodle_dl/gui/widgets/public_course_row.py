@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from moodle_dl.gui.icon_loader import set_label_icon
 from moodle_dl.gui.theme import SPACE_SMALL, set_kind
@@ -20,20 +20,21 @@ class PublicCourseRow(TextWithButtons):
         self.searchable_text = f'{name} (id: {course_id})'.lower()
         self.texts.addWidget(text_label(name))
         self.texts.addWidget(text_label(details, 'help'))
-        state = QHBoxLayout()
+        # Hidden as a whole. With an empty layout in its place, Qt gives the texts hardly any width.
+        self._state = QWidget()
+        state = QHBoxLayout(self._state)
+        state.setContentsMargins(0, 0, 0, 0)
         state.setSpacing(SPACE_SMALL)
         self._state_icon = QLabel()
-        self._state_icon.hide()
         state.addWidget(self._state_icon, 0, Qt.AlignmentFlag.AlignTop)
         self.state_label = text_label('', 'help')
-        self.state_label.hide()
         state.addWidget(self.state_label, 1)
-        self.texts.addLayout(state)
+        self._state.hide()
+        self.texts.addWidget(self._state)
 
     def show_state(self, icon: str, color_role: str, text: str) -> None:
         self.state_label.setText(text)
-        for label in (self._state_icon, self.state_label):
-            label.setVisible(bool(text))
+        self._state.setVisible(bool(text))
         if text:
             set_label_icon(self._state_icon, icon, color_role)
 

@@ -23,6 +23,7 @@ from moodle_dl.core.login_ways import LoginWay
 from moodle_dl.core.moved_folder import Move, MoveKind
 from moodle_dl.core.public_courses import (
     ChosenPublicCourse,
+    ChosenPublicCourses,
     CourseQuestion,
     CourseState,
     FoundCourse,
@@ -55,6 +56,7 @@ from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
 from moodle_dl.gui.updates import Step
 from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
+from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused
 from moodle_dl.moodle.login_guard import UnencryptedFileError
@@ -409,11 +411,15 @@ class _FirstUse:
 
     def _look_at_public_courses(self) -> None:
         page = self.window.config_page
-        names = {127: 'Introduction to Python', 118: 'History of Mathematics', 131: 'Introduction to Law'}
+        # The last one has no problem, as usual, and is in sight in each size.
+        names = {118: 'History of Mathematics', 131: 'Introduction to Law', 127: 'Introduction to Python'}
         problems = {118: ProblemOfAChosenCourse.NOT_SHOWN, 131: ProblemOfAChosenCourse.NO_ACCESS}
         for course_id, name in names.items():
             page.config.add_public_course(course_id, name)
-        page._show_public_courses([ChosenPublicCourse(id_, name, problems.get(id_)) for id_, name in names.items()])
+        page._known_public_courses |= {
+            id_: ChosenPublicCourse(id_, name, problems.get(id_)) for id_, name in names.items()
+        }
+        page._show_public_courses()
 
         def scroll_to_the_end() -> None:
             page.course_scroll.verticalScrollBar().setValue(page.course_scroll.verticalScrollBar().maximum())
@@ -424,6 +430,8 @@ class _FirstUse:
         for course_id in (118, 131):
             page._on_remove_public_course(course_id)
         page.on_show()
+        if self.camera.wants('only-public-courses') or self.camera.wants('last-public-course-removed'):
+            self._look_at_a_page_without_own_courses()
 
         states = [
             (127, 'Introduction to Python', 'Computer Science', CourseState.CAN_BE_ADDED),
@@ -434,6 +442,12 @@ class _FirstUse:
         question = CourseQuestion(words='introduction')
         found = SearchResult(question, tuple(FoundCourse(*state) for state in states), 143, frozenset())
         nothing = SearchResult(CourseQuestion('id', '4711'), (), 0, frozenset())
+
+        def show_failed_check(dialog: QDialog) -> None:
+            dialog._on_found(found)
+            dialog._checks[127] = WorkerSlot(dialog)
+            dialog._on_check_failed(found.courses[0], RuntimeError('The answer of the Moodle has no sections.'))
+
         for name, typed, show in (
             ('add-public-course', 'introduction', lambda dialog: dialog._on_found(found)),
             ('add-public-course-searching', 'introduction', lambda dialog: dialog._show_that_moodle_searches()),
@@ -448,6 +462,7 @@ class _FirstUse:
                 'introduction',
                 lambda dialog: dialog._show_error(ExpiredLoginError()),
             ),
+            ('add-public-course-failed', 'introduction', show_failed_check),
         ):
 
             def prepare(dialog: QDialog, typed: str = typed, show: Callable[[QDialog], None] = show) -> None:
@@ -455,6 +470,17 @@ class _FirstUse:
                 show(dialog)
 
             self.camera.take_dialog(page.add_public_course_btn.click, name, prepare)
+
+    def _look_at_a_page_without_own_courses(self) -> None:
+        page = self.window.config_page
+        own_courses = [{'id': id_, 'fullname': row.checkbox.text()} for id_, row in page._course_rows.items()]
+        page.config.add_public_course(127, 'Introduction to Python')
+        page._on_courses_fetched([], ChosenPublicCourses((ChosenPublicCourse(127, 'Introduction to Python'),)))
+        self.camera.take(self.window, 'only-public-courses')
+        page._on_remove_public_course(127)
+        self.camera.take(self.window, 'last-public-course-removed')
+        page._on_courses_fetched(own_courses, ChosenPublicCourses())
+        page.on_show()
 
     def _look_at_a_choice_without_a_course(self) -> None:
         page, config = self.window.config_page, self.window.config

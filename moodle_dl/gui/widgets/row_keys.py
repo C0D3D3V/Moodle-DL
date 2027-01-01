@@ -47,8 +47,9 @@ class RowKeys(QObject):
         self.shown_rows_changed()
 
     def describe(self, widget: QWidget, description: str) -> None:
-        "For a widget of a row whose description changes later"
-        widget.setAccessibleDescription(f'{description}. {self._hint}' if description else self._hint)
+        "For a widget of a row whose description changes later. set_rows() adds the hint to a new one."
+        is_known = any(widget in row for row in self._rows)
+        widget.setAccessibleDescription('. '.join(filter(None, (description, self._hint if is_known else ''))))
 
     def shown_rows_changed(self) -> None:
         shown = self._shown_rows()

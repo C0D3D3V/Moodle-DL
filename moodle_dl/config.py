@@ -4,7 +4,7 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from http.cookiejar import LoadError
 from pathlib import Path
 from typing import Any
@@ -369,27 +369,36 @@ class ConfigHelper:
     def is_choice_of_public_courses_readable(self) -> bool:
         return self._read_course_ids('download_public_course_ids') is not None
 
-    def add_public_course(self, course_id: int, fullname: str = '', place: int | None = None) -> None:
+    def add_public_course(self, course_id: int, fullname: str = '') -> None:
         """
         Writes at once. An unreadable list is replaced, and a copy of the file is kept.
         @param fullname: Course.fullname. Only with it, a course without options gets the ones of every new course.
-        @param place: In the list, at its end by default
         """
         if type(course_id) is not int or course_id < 1:
             raise ValueError('course_id must be a whole number above 0')
         with self.in_one_write():
-            course_ids = self.get_download_public_course_ids()
-            if course_id not in course_ids:
-                course_ids.insert(len(course_ids) if place is None else place, course_id)
-            self._save_public_course_ids(course_ids)
+            self._insert_public_course(course_id)
             left_out_ids = self.get_dont_download_course_ids()
             if course_id in left_out_ids:
                 # It would keep the course out in the mode "blacklist", and there no box could change that.
                 self.set_property('dont_download_course_ids', [id_ for id_ in left_out_ids if id_ != course_id])
-            has_options = bool(self.get_options_of_course(course_id).keys() - {_REMOVED_PUBLIC_COURSE})
-            new_options = default_options_of_course(fullname) if fullname and not has_options else {}
-            if new_options or self.is_removed_public_course(course_id):
-                self.update_options_of_course(course_id, new_options, [_REMOVED_PUBLIC_COURSE])
+            if fullname and not self.get_options_of_course(course_id):
+                self.update_options_of_course(course_id, default_options_of_course(fullname))
+
+    def restore_public_course(self, course_id: int, place: int) -> None:
+        """
+        Takes back remove_public_course(). Writes at once, and changes nothing that remove_public_course() left alone.
+        @param place: What remove_public_course() returned
+        """
+        with self.in_one_write():
+            self._insert_public_course(course_id, place)
+
+    def _insert_public_course(self, course_id: int, place: int | None = None) -> None:
+        course_ids = self.get_download_public_course_ids()
+        if course_id not in course_ids:
+            course_ids.insert(len(course_ids) if place is None else place, course_id)
+        self._save_public_course_ids(course_ids)
+        self.forget_removed_public_courses([course_id])
 
     def remove_public_course(self, course_id: int) -> int:
         """
@@ -407,6 +416,22 @@ class ConfigHelper:
     def is_removed_public_course(self, course_id: int) -> bool:
         "Whether the user knows why the course does not arrive any more, although he has files of it"
         return self.get_options_of_course(course_id).get(_REMOVED_PUBLIC_COURSE) is True
+
+    def forget_removed_public_courses(self, course_ids: Iterable[int]) -> None:
+        "For courses that are chosen again or own ones by now. If one of them vanishes, the user has to hear about it."
+        noted_ids = [course_id for course_id in course_ids if self.is_removed_public_course(course_id)]
+        if not noted_ids:
+            return
+        with self._lock:
+            all_options = dict(self.get_options_of_courses())
+            for course_id in noted_ids:
+                options = self.get_options_of_course(course_id)
+                del options[_REMOVED_PUBLIC_COURSE]
+                if options:
+                    all_options[str(course_id)] = options
+                else:
+                    del all_options[str(course_id)]
+            self.set_property('options_of_courses', all_options)
 
     def _save_public_course_ids(self, course_ids: list[int]) -> None:
         key = 'download_public_course_ids'

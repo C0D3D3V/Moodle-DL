@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
 
@@ -7,6 +5,15 @@ from moodle_dl.core.public_courses import ChosenPublicCourse, ProblemOfAChosenCo
 from moodle_dl.gui.theme import SPACE_MEDIUM, SPACE_SMALL
 from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.public_course_row import PublicCourseRow
+
+
+class _ChosenCourseRow(PublicCourseRow):
+    def __init__(self, course_id: int, name: str) -> None:
+        super().__init__(course_id, name, f'ID {course_id}')
+        self.options_btn = button(f'course_options_{course_id}', self.tr('Options'), 'sliders-horizontal', 'flat')
+        self.remove_btn = button(f'remove_public_course_{course_id}', self.tr('Remove'), 'x', 'flat')
+        for control in (self.options_btn, self.remove_btn):
+            self.add_button(control)
 
 
 class PublicCoursesList(QWidget):
@@ -18,8 +25,7 @@ class PublicCoursesList(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.courses: list[ChosenPublicCourse] = []
-        self.rows: list[PublicCourseRow] = []
+        self.rows: list[_ChosenCourseRow] = []
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -41,14 +47,10 @@ class PublicCoursesList(QWidget):
             self._rows_layout.removeWidget(row)
             row.hide()
             row.deleteLater()
-        self.courses = list(courses)
         self.rows = [self._build_row(course) for course in courses]
         self.setVisible(bool(self.rows))
 
-    def name_of(self, course: ChosenPublicCourse) -> str:
-        return course.name or self.tr('course {id}').format(id=course.course_id)
-
-    def row_of(self, course_id: int) -> PublicCourseRow | None:
+    def row_of(self, course_id: int) -> _ChosenCourseRow | None:
         return next((row for row in self.rows if row.course_id == course_id), None)
 
     def rows_of_controls(self) -> list[list[QPushButton]]:
@@ -62,17 +64,14 @@ class PublicCoursesList(QWidget):
         self.setVisible(any(matches))
         return sum(matches)
 
-    def _build_row(self, course: ChosenPublicCourse) -> PublicCourseRow:
-        course = replace(course, name=self.name_of(course))
+    def _build_row(self, course: ChosenPublicCourse) -> _ChosenCourseRow:
         course_id = course.course_id
-        row = PublicCourseRow(course_id, course.name, f'ID {course_id}')
+        name = course.name or self.tr('course {id}').format(id=course_id)
+        row = _ChosenCourseRow(course_id, name)
         row.show_state(*self._describe_problem(course.problem))
-        row.options_btn = button(f'course_options_{course_id}', self.tr('Options'), 'sliders-horizontal', 'flat')
-        row.options_btn.clicked.connect(lambda: self.options_requested.emit(course_id, course.name))
-        row.remove_btn = button(f'remove_public_course_{course_id}', self.tr('Remove'), 'x', 'flat')
+        row.options_btn.clicked.connect(lambda: self.options_requested.emit(course_id, name))
         row.remove_btn.clicked.connect(lambda: self.removal_requested.emit(course_id))
         for control in (row.options_btn, row.remove_btn):
-            row.add_button(control)
             row.name_button(control)
             description = self.tr('{details}, public course').format(details=row.details)
             control.setAccessibleDescription('. '.join(filter(None, (description, row.state_label.text().rstrip('.')))))

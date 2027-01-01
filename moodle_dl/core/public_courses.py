@@ -5,15 +5,19 @@ chosen ones are doing. ConfigHelper saves the choice. Nobody is enrolled, and no
 
 import logging
 import re
-from collections.abc import Iterable
+import sqlite3
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from pathlib import Path
+from typing import Any
 from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
 
 from moodle_dl.core.errors import LoginNeededError, RequestRejectedError
 from moodle_dl.core.moved_folder import DATABASE_NAME
+from moodle_dl.core.public_settings import plain_text
 from moodle_dl.core.session import Session
+from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error
 from moodle_dl.file_naming import NAMING_IN_LISTS
 from moodle_dl.left_out_courses import LeftOutCourseStore
@@ -25,6 +29,7 @@ from moodle_dl.moodle.core_handler import (
     is_refusal_of_moodle,
 )
 from moodle_dl.moodle.error_answers import NO_ACCESS_TO_THE_COURSE
+from moodle_dl.moodle.hosts import host_and_port, is_other_server, is_same_host
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.public_courses import fetch_public_courses
 from moodle_dl.types import MoodleURL
@@ -38,7 +43,10 @@ _PAGE_OF_A_COURSE = re.compile(rf'(.*/)({"|".join(map(re.escape, _PAGES_OF_A_COU
 _OTHER_WAYS_TO_NAME_A_COURSE = {'name': 'shortname', 'idnumber': 'idnumber'}
 # More than any id of a Moodle has
 _MOST_DIGITS = 18
-_DEFAULT_PORTS = {'http': 80, 'https': 443}
+_NO_ADDRESS_OF_A_COURSE = 'This is not the address of a course.'
+_LONGEST_CATEGORY = 200
+# A field with a secret, or a token alone. A long German word has no digit.
+_LOOKS_LIKE_A_SECRET = re.compile(r'(key|token)=|(?=[a-z]*[0-9])[a-z0-9]{32,}', re.IGNORECASE)
 
 
 class UnusableTextError(ValueError):
@@ -135,6 +143,7 @@ class ChosenPublicCourses:
     courses: tuple[ChosenPublicCourse, ...] = ()
     # False if the Moodle does not say how they are doing
     are_checked: bool = True
+    is_moodle_too_old: bool = False
 
 
 def parse_question(text: str, moodle_url: MoodleURL) -> CourseQuestion:
@@ -149,6 +158,8 @@ def parse_question(text: str, moodle_url: MoodleURL) -> CourseQuestion:
         return CourseQuestion('id', str(int(text)), text)
     if _is_address(text, moodle_url):
         return _parse_address(text, moodle_url)
+    if _LOOKS_LIKE_A_SECRET.search(text):
+        raise NoAddressOfACourseError(_NO_ADDRESS_OF_A_COURSE)
     return CourseQuestion(words=text)
 
 
@@ -166,9 +177,11 @@ def find_courses(session: Session, question: CourseQuestion) -> SearchResult:
         if question.words:
             try:
                 found, total = _search(session, core_handler, question, page=0)
-            except SearchRefusedError:
-                if not question.field:
+            except Exception as error:
+                is_known = isinstance(error, SearchRefusedError) or is_fault_of_the_server(error)
+                if not question.field or not is_known:
                     raise
+                logging.warning('The search by name did not work: %s', describe_error(error))
         named_ids = {course.id for course in named}
         others = [course for course in found if course.id not in named_ids]
         own_ids = frozenset(course.id for course in core_handler.fetch_courses(user_id, NAMING_IN_LISTS))
@@ -219,29 +232,30 @@ def check_public_course(session: Session, course: FoundCourse) -> FoundCourse:
         return replace(course, state=CourseState.CAN_BE_ADDED)
 
 
-def fetch_chosen_public_courses(session: Session, own_ids: Iterable[int]) -> ChosenPublicCourses:
+def fetch_chosen_public_courses(session: Session, own_names: Mapping[int, str]) -> ChosenPublicCourses:
     """
     Does not ask for their content, so a course can have another problem that only a scan finds.
-    @param own_ids: Of the courses in which the user is enrolled
+    @param own_names: Of the courses in which the user is enrolled, by course id
     @raise LoginNeededError:
     """
-    own_ids = set(own_ids)
     course_ids = list(dict.fromkeys(session.config.get_download_public_course_ids()))
-    asked_ids = [course_id for course_id in course_ids if course_id not in own_ids]
-    shown, answered_ids = {}, set()
+    asked_ids = [course_id for course_id in course_ids if course_id not in own_names]
+    shown, answered_ids, is_too_old = {}, set(), False
     try:
         if asked_ids:
             shown, answered_ids = _ask_for_chosen_courses(session, asked_ids)
     except LoginNeededError:
         raise
+    except OldMoodleError:
+        is_too_old = True
     except (RequestRejectedError, RuntimeError, ConnectionError, ValueError) as error:
         logging.warning('Moodle does not answer the question about public courses: %s', describe_error(error))
 
     def describe(course_id: int) -> ChosenPublicCourse:
         info = shown.get(course_id)
-        name = (info.fullname if info else '') or _find_saved_name(session, course_id)
+        name = (info.fullname if info else '') or own_names.get(course_id) or _find_saved_name(session, course_id)
         problem = None
-        if course_id in own_ids:
+        if course_id in own_names:
             problem = ProblemOfAChosenCourse.OWN
         elif course_id in answered_ids and info is None:
             problem = ProblemOfAChosenCourse.NOT_SHOWN
@@ -249,43 +263,59 @@ def fetch_chosen_public_courses(session: Session, own_ids: Iterable[int]) -> Cho
             problem = ProblemOfAChosenCourse.NO_ACCESS
         return ChosenPublicCourse(course_id, name, problem)
 
-    return ChosenPublicCourses(tuple(map(describe, course_ids)), are_checked=bool(answered_ids) or not asked_ids)
+    are_checked = bool(answered_ids) or not asked_ids
+    return ChosenPublicCourses(tuple(map(describe, course_ids)), are_checked, is_too_old)
 
 
 def _is_course_number(text: str) -> bool:
     return text.isascii() and text.isdecimal() and len(text) <= _MOST_DIGITS
 
 
-def _host_of(parts: SplitResult) -> str:
-    "@raise ValueError: The port is no number"
-    host = (parts.hostname or '').rstrip('.')
-    if ':' in host:
-        host = f'[{host}]'
-    is_special_port = parts.port is not None and parts.port != _DEFAULT_PORTS.get(parts.scheme)
-    return f'{host}:{parts.port}' if is_special_port else host
-
-
 def _is_address(text: str, moodle_url: MoodleURL) -> bool:
     if '://' in text:
         return True
-    own_host = (urlsplit(moodle_url.url_base).hostname or '').lower()
-    return len(text.split()) == 1 and (
-        '.php' in text or 'token=' in text or (bool(own_host) and text.lower().startswith(own_host))
-    )
+    return len(text.split()) == 1 and (('.php' in text and '/' in text) or _begins_with_host_of(text, moodle_url))
+
+
+def _begins_with_host_of(text: str, moodle_url: MoodleURL) -> bool:
+    return is_same_host(MoodleURL(False, re.split(r'[/:?#]', text, maxsplit=1)[0], '/'), moodle_url)
+
+
+def _complete_address(text: str, moodle_url: MoodleURL) -> str:
+    "@return: With the scheme, and with the host if only the end of an address of this Moodle was typed"
+    if '://' in text:
+        return text
+    page = text.lstrip('/')
+    if page.startswith(_PAGES_OF_A_COURSE):
+        return moodle_url.url_base + page
+    return f'{moodle_url.scheme}{text}'
+
+
+def _site_of(parts: SplitResult, path: str) -> MoodleURL:
+    """
+    Without user name and password
+    @raise ValueError: The port is no number
+    """
+    host = (parts.hostname or '').rstrip('.')
+    domain = f'[{host}]' if ':' in host else host
+    return MoodleURL(parts.scheme == 'http', domain if parts.port is None else f'{domain}:{parts.port}', path)
 
 
 def _parse_address(text: str, moodle_url: MoodleURL) -> CourseQuestion:
-    no_course = NoAddressOfACourseError('This is not the address of a course.')
+    no_course = NoAddressOfACourseError(_NO_ADDRESS_OF_A_COURSE)
     own = urlsplit(moodle_url.url_base)
     try:
-        parts = urlsplit(text if '://' in text else f'{moodle_url.scheme}{text}')
-        host = _host_of(parts)
+        parts = urlsplit(_complete_address(text, moodle_url))
+        site = _site_of(parts, parts.path)
         # The message about another server shows the host, and a token or a part of a password is none.
-        MoodleService.parse_moodle_url(f'{parts.scheme}://{host}{parts.path}')
+        MoodleService.parse_moodle_url(f'{parts.scheme}://{site.domain}{parts.path}')
+        host, own_host = host_and_port(site), host_and_port(moodle_url)
+        is_other = is_other_server(moodle_url, site)
     except ValueError:
         raise no_course from None
-    own_host = _host_of(own)
-    if host != own_host:
+    if not host or (is_other and '://' not in text and '.' not in host):
+        raise no_course
+    if is_other:
         raise AddressOfAnotherServerError(host, own_host)
     page = _PAGE_OF_A_COURSE.fullmatch(unquote(parts.path))
     if page is None:
@@ -342,6 +372,9 @@ def _describe_found_courses(
     session: Session, courses: list[CourseInfo], own_ids: Iterable[int], openable_ids: dict[int, bool]
 ) -> tuple[FoundCourse, ...]:
     added_ids = set(session.config.get_download_public_course_ids())
+    if session.config.get_course_filter_mode() == 'blacklist':
+        # No run downloads them. Adding such a course again repairs that.
+        added_ids.difference_update(session.config.get_dont_download_course_ids())
 
     def find_state(course_id: int) -> CourseState:
         if course_id in own_ids:
@@ -352,29 +385,39 @@ def _describe_found_courses(
             return CourseState.UNKNOWN
         return CourseState.CAN_BE_ADDED if openable_ids[course_id] else CourseState.NO_ACCESS
 
-    return tuple(FoundCourse(course.id, course.fullname, course.category, find_state(course.id)) for course in courses)
+    return tuple(
+        FoundCourse(course.id, course.fullname, plain_text(course.category, _LONGEST_CATEGORY), find_state(course.id))
+        for course in courses
+    )
 
 
 def _ask_for_chosen_courses(session: Session, course_ids: list[int]) -> tuple[dict[int, CourseInfo], set[int]]:
-    "@return: The shown ones, and the ids of all about which the Moodle said something. Empty if it is too old"
-    core_handler, _ = session.connect()
-    if core_handler.version < FIRST_VERSION_WITH_PUBLIC_COURSES:
-        return {}, set()
-    ids_to_ask_alone = set()
-    if _has_database(session):
-        ids_to_ask_alone = LeftOutCourseStore(session.open_database().db_file).load_ids_to_ask_alone()
+    """
+    @return: The shown ones, and the ids of all about which the Moodle said something
+    @raise OldMoodleError:
+    """
+    core_handler, _ = _connect(session)
+    ids_to_ask_alone = _read_from_database(
+        session, lambda database: LeftOutCourseStore(database.db_file).load_ids_to_ask_alone(), otherwise=set()
+    )
     with MoodleService(session.config, session.opts).recognising_expired_login():
         answer = fetch_public_courses(core_handler, course_ids, NAMING_IN_LISTS, ids_to_ask_alone)
     shown = {course.id: course for course in answer.shown}
     return shown, set(course_ids) - set(answer.faults) - set(answer.refusals)
 
 
-def _has_database(session: Session) -> bool:
-    return (Path(session.config.get_misc_files_path()) / DATABASE_NAME).is_file()
+def _read_from_database(session: Session, read: Callable[[StateRecorder], Any], otherwise: Any) -> Any:
+    "@return: `otherwise` if there is no database, or if it can not be read"
+    if not (Path(session.config.get_misc_files_path()) / DATABASE_NAME).is_file():
+        return otherwise
+    try:
+        return read(session.open_database())
+    except (RuntimeError, sqlite3.Error, OverflowError) as error:
+        logging.warning('The database could not be asked about public courses: %s', describe_error(error))
+        return otherwise
 
 
 def _find_saved_name(session: Session, course_id: int) -> str:
-    name = session.config.get_saved_name_of_course(course_id)
-    if not name and _has_database(session):
-        name = session.open_database().get_name_of_course(course_id)
-    return name
+    return session.config.get_saved_name_of_course(course_id) or _read_from_database(
+        session, lambda database: database.get_name_of_course(course_id), otherwise=''
+    )
