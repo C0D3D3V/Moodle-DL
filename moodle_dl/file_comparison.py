@@ -354,8 +354,7 @@ def files_are_moveable(file1: File, file2: File) -> bool:
 def take_over_stored_versions(stored_files: list[File], current_files: list[File]) -> set[str]:
     """
     Give current files the time and hash of the stored one if they bring nothing the student should get: a page that
-    would replace a complete one with a shorter or not newer one, and a text that only has another time. See also
-    File.is_as_complete.
+    would replace a complete one with a shorter or not newer one, and a text that only has another time.
     Call it before CourseComparison, which then finds these files unchanged.
     @return: The names of the activities whose complete page stays
     """
@@ -365,30 +364,37 @@ def take_over_stored_versions(stored_files: list[File], current_files: list[File
         stored_files_of.setdefault((stored_file.activity_key, stored_file.content_type), []).append(stored_file)
 
     for current_file in current_files:
+        stored_files_of_type = stored_files_of.get((current_file.activity_key, current_file.content_type), [])
         if current_file.is_as_complete is not None:
-            for stored_file in stored_files_of.get((current_file.activity_key, current_file.content_type), []):
-                has_same_time = current_file.content_timemodified == stored_file.content_timemodified
-                if has_same_time and current_file.is_as_complete(stored_file):
-                    current_file.hash = stored_file.hash
-                    break
+            _keep_page_that_shows_as_much(stored_files_of_type, current_file)
+        elif current_file.lacks_parts or current_file.ignores_time:
+            names_of_kept_activities |= _keep_better_or_equal_text(stored_files_of_type, current_file)
+    return names_of_kept_activities
+
+
+def _keep_page_that_shows_as_much(stored_files: list[File], current_file: File) -> None:
+    for stored_file in stored_files:
+        has_same_time = current_file.content_timemodified == stored_file.content_timemodified
+        if has_same_time and current_file.is_as_complete(stored_file):
+            current_file.hash = stored_file.hash
+            return
+
+
+def _keep_better_or_equal_text(stored_files: list[File], current_file: File) -> set[str]:
+    "@return: The name of the activity if its stored page is the better one"
+    for stored_file in stored_files:
+        if not (
+            files_have_same_type(current_file, stored_file)
+            and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
+            and _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+        ):
             continue
-        if not current_file.lacks_parts and not current_file.ignores_time:
-            continue
-        for stored_file in stored_files_of.get((current_file.activity_key, current_file.content_type), []):
-            if not (
-                files_have_same_type(current_file, stored_file)
-                and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
-                and _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
-            ):
-                continue
-            if _is_worse(current_file, stored_file):
-                names_of_kept_activities.add(stored_file.module_name)
-            elif not (current_file.ignores_time and current_file.hash == stored_file.hash):
-                continue
+        is_worse = _is_worse(current_file, stored_file)
+        if is_worse or (current_file.ignores_time and current_file.hash == stored_file.hash):
             current_file.hash = stored_file.hash
             current_file.content_timemodified = stored_file.content_timemodified
-            break
-    return names_of_kept_activities
+            return {stored_file.module_name} if is_worse else set()
+    return set()
 
 
 def take_over_texts_before_a_move(stored_files: list[File], current_files: list[File]) -> None:

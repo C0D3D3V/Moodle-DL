@@ -226,7 +226,10 @@ class File:
 
     @property
     def lacks_parts(self) -> bool:
-        "Whether a part of this HTML file was missing or old when it was built."
+        """
+        Whether a part of this HTML file was missing or old when it was built. Files with `is_as_complete` have a hash
+        with another meaning, so ask that function for them.
+        """
         return self.content_type == 'html' and self.hash not in (None, HASH_OF_COMPLETE_HTML)
 
     @property

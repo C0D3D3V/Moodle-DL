@@ -2,7 +2,7 @@
 
 import html
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from types import MappingProxyType
@@ -18,15 +18,16 @@ VOID_TAGS = frozenset(
 )
 
 # Removed with everything in them. A browser shows nothing of it either.
-_HIDDEN_TAGS = frozenset({'script', 'template', 'noembed', 'noframes'})
+_HIDDEN_TAGS = frozenset({'script', 'template', 'noembed', 'noframes', 'annotation-xml'})
 _TAGS_WITH_A_WINDOW = {'iframe': 'src', 'frame': 'src', 'embed': 'src', 'object': 'data', 'fencedframe': 'src'}
 _MEDIA_TAGS = frozenset({'audio', 'video'})
 _TAGS_OF_LINKS = frozenset({'a', 'area'})
+_CELLS = frozenset({'td', 'th'})
 
 _SVG_TAGS = frozenset(
     'svg g path rect circle ellipse line polyline polygon text tspan textpath defs clippath mask pattern symbol use'
     ' lineargradient radialgradient stop marker image desc filter feblend fecolormatrix fecomposite fedropshadow'
-    ' feflood fegaussianblur femerge femergenode feoffset'.split()
+    ' feflood fegaussianblur femerge femergenode feoffset foreignobject switch'.split()
 )
 _MATHML_TAGS = frozenset(
     'math mi mn mo ms mtext mspace mrow mfrac msqrt mroot mstyle merror mpadded mphantom mfenced menclose msub msup'
@@ -61,7 +62,8 @@ _PLAIN_ATTRIBUTES = frozenset(
     # SVG
     ' clippathunits cx cy d dx dy fr fx fy gradientunits in in2 k1 k2 k3 k4 lengthadjust markerheight markerunits'
     ' markerwidth maskcontentunits maskunits mode offset operator orient pathlength patterncontentunits patternunits'
-    ' points preserveaspectratio r refx refy result rotate rx ry spreadmethod startoffset stddeviation textlength'
+    ' points preserveaspectratio r refx refy requiredextensions requiredfeatures result rotate rx ry spreadmethod'
+    ' startoffset stddeviation systemlanguage textlength'
     ' values version viewbox x x1 x2 xmlns xmlns:xlink xml:space y y1 y2'
     # MathML
     ' accent accentunder close columnalign columnlines columnspacing columnspan depth displaystyle encoding fence form'
@@ -69,9 +71,9 @@ _PLAIN_ATTRIBUTES = frozenset(
     ' notation rowalign rowlines rowspacing rspace scriptlevel separator separators stretchy symmetric'
     ' voffset'.split()
 )
-# They can hold `url()`. Most are attributes of SVG, which a browser reads like CSS.
+# They can hold `url()`. A browser reads these attributes of SVG like CSS.
 _CSS_ATTRIBUTES = frozenset(
-    'style alignment-baseline baseline-shift clip-path clip-rule color-interpolation-filters display'
+    'alignment-baseline baseline-shift clip-path clip-rule color-interpolation-filters display'
     ' dominant-baseline fill fill-opacity fill-rule filter flood-color flood-opacity font-family font-size font-style'
     ' font-weight gradienttransform letter-spacing marker-end marker-mid marker-start mask opacity overflow paint-order'
     ' patterntransform stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap'
@@ -83,6 +85,8 @@ _ATTRIBUTES_WITH_A_SHOWN_FILE = frozenset({'src', 'poster'})
 
 _ADDRESSES_OF_LINKS = re.compile(r'(?:https?:|mailto:|tel:|#)', re.IGNORECASE)
 _MEDIA_IN_THE_PAGE = re.compile(r'\s*data:(?:image|audio|video)/', re.IGNORECASE)
+_PICTURE_IN_THE_PAGE = re.compile(r'\s*data:image/', re.IGNORECASE)
+_TEXTAREA = re.compile(r'<textarea\b[^<>]*>.*?(?:</textarea|\Z)', re.IGNORECASE | re.DOTALL)
 
 _CSS_FUNCTIONS = frozenset(
     'rgb rgba hsl hsla hwb lab lch oklab oklch color-mix calc min max clamp var attr counter counters'
@@ -94,9 +98,17 @@ _CSS_FUNCTIONS = frozenset(
     ' not is where has nth-child nth-last-child nth-of-type nth-last-of-type lang dir'.split()
 )
 _CSS_FUNCTION = re.compile(r'(?<![\w-])([\w-]*)\(')
-_CSS_ADDRESS_IN_THE_PAGE = re.compile(r'url\(\s*["\']?#[\w.:-]*["\']?\s*\)', re.IGNORECASE)
+_PREFIX_OF_BROWSER = re.compile(r'^-(?:webkit|moz|ms|o)-')
+# A picture in SVG is left out, because a filter or a mask can use it as a document.
+_CSS_ADDRESS_IN_THE_PAGE = re.compile(
+    r'url\(\s*["\']?(?:#[\w.:-]*|data:image/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=]*)["\']?\s*\)', re.IGNORECASE
+)
+_CSS_ADDRESS = re.compile(r'url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)"\'\s]*))', re.IGNORECASE)
 # A backslash can hide the name of a function.
 _UNSAFE_IN_CSS = re.compile(r'[\\\0]|@(?!media\b|supports\b|keyframes\b)', re.IGNORECASE)
+# Like `@font-face` and the `@page` and `@list` of Word
+_OTHER_AT_RULE = re.compile(r'@(?!media\b|supports\b|keyframes\b)[\w-]+[^{};@]*(?:;|\{[^{}]*\})', re.IGNORECASE)
+_CSS_BLOCK = re.compile(r'\{([^{}]*)\}')
 
 # For example `sesskey`, `wstoken` and the `key` of a login without a password
 _NAME_OF_A_SECRET = re.compile(r'\w*(?:token|key|password)', re.IGNORECASE)
@@ -213,10 +225,7 @@ def make_offline(
     @param copies: The address of an equal file that the page shows in place of this one
     """
     parser = _OfflineParser(_Addresses(site, is_own_component, copies))
-    # A browser ends this at the next ">", the parser hides everything after it or raises an error.
-    parser.feed(text.replace('<![', '<!x'))
-    parser.close()
-    parser.finish()
+    parser.read(text)
     return OfflineHtml(''.join(parser.result), list(dict.fromkeys(parser.file_urls)))
 
 
@@ -240,22 +249,21 @@ class _Addresses:
         address = self._to_absolute(address)
         file_url = self._find_file(address)
         if file_url is not None:
-            fragment = address.partition('#')[2]
-            written = self._for_browser(file_url) + (f'#{fragment}' if fragment else '')
             is_of_page = self._is_own_component(_component_of(file_url))
-            return _Target(written, file_url if is_of_page else None)
+            return _Target(self._for_browser(file_url, address), file_url if is_of_page else None)
         return _Target(self._without_secrets(address)) if _ADDRESSES_OF_LINKS.match(address) else None
 
     def find_shown_file(self, address: str) -> _Target | None:
         "@return: None for everything that is neither a file of the Moodle nor in the page itself"
         if _MEDIA_IN_THE_PAGE.match(address):
             return _Target(address.strip())
-        file_url = self._find_file(self._to_absolute(address))
+        address = self._to_absolute(address)
+        file_url = self._find_file(address)
         if file_url is None:
             return None
         copy_url = self._copies.get(parse_pluginfile_url(file_url))
         file_url = (copy_url and self._find_file(copy_url)) or file_url
-        return _Target(self._for_browser(file_url), file_url)
+        return _Target(self._for_browser(file_url, address), file_url)
 
     def is_sign_of_moodle(self, address: str) -> bool:
         "Like the flag of a question. It is no content."
@@ -265,10 +273,15 @@ class _Addresses:
     def _find_file(self, address: str) -> str | None:
         return build_download_url(self._moodle_url, address)
 
-    def _for_browser(self, file_url: str) -> str:
-        "Written from the address of the Moodle, because the one in the text can have a key or another scheme."
+    def _for_browser(self, file_url: str, address: str) -> str:
+        """
+        Written from the address of the Moodle, because the one in the text can have a key or another scheme. Of that
+        one only the fragment stays, like the page of a PDF or the time in a video.
+        """
         site = self._moodle_url.url_for_links
-        return f'{site}pluginfile.php{file_url.removeprefix(f"{site}webservice/pluginfile.php")}'
+        _, number_sign, fragment = address.partition('#')
+        path = file_url.removeprefix(f'{site}webservice/pluginfile.php')
+        return f'{site}pluginfile.php{path}{number_sign if fragment else ""}{fragment}'
 
     def _to_absolute(self, address: str) -> str:
         address = address.strip()
@@ -294,11 +307,12 @@ class _Addresses:
 
 
 class _OfflineParser(HTMLParser):
-    def __init__(self, addresses: _Addresses):
+    def __init__(self, addresses: _Addresses, is_page_of_window: bool = False):
         super().__init__(convert_charrefs=True)
         self.result: list[str] = []
         self.file_urls: list[str] = []
         self._addresses = addresses
+        self._is_page_of_window = is_page_of_window
         self._hidden_tag: str | None = None
         self._hidden_depth = 0
         self._style: list[str] | None = None
@@ -309,8 +323,12 @@ class _OfflineParser(HTMLParser):
         # Of each open <object>: where its content starts in the result, its address and the link to it
         self._objects: list[tuple[int, str, str]] = []
 
-    def finish(self) -> None:
-        "Call it after close(), because Moodle can send HTML whose last tags are not closed."
+    def read(self, text: str) -> None:
+        text = _TEXTAREA.sub(lambda field: field[0].replace('<![', '&lt;!['), text)
+        # A browser ends this at the next ">", the parser hides everything after it or raises an error.
+        self.feed(text.replace('<![', '<!x'))
+        self.close()
+        # Moodle can send HTML whose last tags are not closed.
         self._end_style()
         self._end_textarea()
         self._end_media()
@@ -343,7 +361,7 @@ class _OfflineParser(HTMLParser):
             attributes.setdefault(name, value or '')
         if tag in _TAGS_WITH_A_WINDOW:
             self._is_in_window = tag == 'iframe'
-            self._add_link_to_window(tag, attributes)
+            self._add_content_of_window(tag, attributes)
         elif tag in _ALLOWED_TAGS and not _is_secret_field(tag, attributes):
             self._is_in_textarea = tag == 'textarea'
             self._add_tag(tag, attributes)
@@ -381,11 +399,12 @@ class _OfflineParser(HTMLParser):
         self.result.append(html.escape(text, quote=False))
 
     def _end_style(self) -> None:
-        css = ''.join(self._style or [])
+        css, left_out_addresses = _select_rules(''.join(self._style or []))
         self._style = None
         # In SVG a browser finds entities and tags in it.
-        if css and _loads_nothing(css) and not re.search('[<&]', css):
+        if css and not re.search('[<&]', css):
             self.result.append(f'<style>{css}</style>')
+        self.result += [self._build_replacement(address) for address in left_out_addresses]
 
     def _end_textarea(self) -> None:
         if self._is_in_textarea:
@@ -406,27 +425,40 @@ class _OfflineParser(HTMLParser):
         if tag == 'img' and not attributes.get('src'):
             attributes['src'] = attributes.get('srcset', '').strip().partition(' ')[0].rstrip(',')
         kept = self._select_attributes(tag, attributes)
-        left_out = attributes.get('src', '') if 'src' not in kept else ''
         if tag in _MEDIA_TAGS:
             self._end_media()
             self._media_tag = tag
-        if left_out and (tag in ('source', 'track') or tag in _MEDIA_TAGS):
-            self._links_after_media.append(self._build_link(left_out, ''))
-        elif left_out:
-            # A picture, or a button with a picture
-            self.result.append(self._build_link(left_out, attributes.get('alt', '')))
-        if 'src' not in kept and (left_out or tag in ('source', 'track')) and tag not in _MEDIA_TAGS:
-            return
-        self.result.append(f'<{tag}{"".join(f" {name}={_quote(value)}" for name, value in kept.items())}>')
+        pictures_behind = [self._build_replacement(address) for address in _find_left_out_pictures_behind(attributes)]
+        if tag not in _CELLS:
+            self.result += pictures_behind
+        has_no_file = 'src' not in kept and (attributes.get('src') or tag in ('source', 'track'))
+        if has_no_file:
+            self._add_link_to_left_out_file(tag, attributes)
+        if not has_no_file or tag in _MEDIA_TAGS:
+            self.result.append(f'<{tag}{"".join(f" {name}={_quote(value)}" for name, value in kept.items())}>')
+        if tag in _CELLS:
+            self.result += pictures_behind
+
+    def _add_link_to_left_out_file(self, tag: str, attributes: dict[str, str]) -> None:
+        "Of a picture, a button with a picture, a video or a sound"
+        address = attributes.get('src', '')
+        if tag in ('source', 'track') or tag in _MEDIA_TAGS:
+            self._links_after_media.append(self._build_replacement(address))
+        else:
+            self.result.append(self._build_replacement(address, attributes.get('alt', '')))
 
     def _select_attributes(self, tag: str, attributes: dict[str, str]) -> dict[str, str]:
         "@return: Those that may stay, with the addresses for the page. The files behind them are listed."
         kept = {}
         for name, value in attributes.items():
-            if name in _PLAIN_ATTRIBUTES or name.startswith('aria-'):
+            if name in _PLAIN_ATTRIBUTES or re.fullmatch('aria-[a-z]+', name):
                 kept[name] = value
             elif name == 'name' and tag in ('a', 'map'):
                 kept[name] = value
+            elif name == 'style':
+                css, _ = _select_declarations(value)
+                if css.strip():
+                    kept[name] = css
             elif name in _CSS_ATTRIBUTES:
                 if _loads_nothing(value):
                     kept[name] = value
@@ -450,21 +482,30 @@ class _OfflineParser(HTMLParser):
         if target.file_url is not None:
             self.file_urls.append(target.file_url)
 
-    def _add_link_to_window(self, tag: str, attributes: dict[str, str]) -> None:
+    def _add_content_of_window(self, tag: str, attributes: dict[str, str]) -> None:
+        # Only one level, so that windows in windows cost neither much time nor too many nested calls
+        if tag == 'iframe' and attributes.get('srcdoc') and not self._is_page_of_window:
+            page = _OfflineParser(self._addresses, is_page_of_window=True)
+            page.read(attributes['srcdoc'])
+            self.result += page.result
+            self.file_urls += page.file_urls
+            return
         address = attributes.get(_TAGS_WITH_A_WINDOW[tag], '')
+        replacement = self._build_replacement(address, attributes.get('title', ''))
+        if tag == 'object':
+            target = self._addresses.find_shown_file(address) or self._addresses.find_link_target(address)
+            self._objects.append((len(self.result), target.address if target is not None else '', replacement))
+        else:
+            self.result.append(replacement)
+
+    def _build_replacement(self, address: str, name: str = '') -> str:
+        "@return: In place of something that the page does not show: a link, or the picture if the page itself has it"
+        if _PICTURE_IN_THE_PAGE.match(address):
+            return f'<img src={_quote(address.strip())} alt={_quote(name)}>'
         shown_file = self._addresses.find_shown_file(address)
         if shown_file is not None:
             self._list_file_of(shown_file)
             address = shown_file.address
-        link = self._build_link(address, attributes.get('title', ''))
-        if tag == 'object':
-            target = self._addresses.find_link_target(address)
-            self._objects.append((len(self.result), target.address if target is not None else '', link))
-        else:
-            self.result.append(link)
-
-    def _build_link(self, address: str, name: str) -> str:
-        "The link to something that the page does not show. Its file is listed."
         target = self._addresses.find_link_target(address)
         is_on_a_server = target is not None and re.match(r'https?://', target.address, re.IGNORECASE)
         if not is_on_a_server or self._addresses.is_sign_of_moodle(address):
@@ -473,11 +514,69 @@ class _OfflineParser(HTMLParser):
         return f'<a href={_quote(target.address)}>{html.escape(name or _name_of_target(target.address))}</a>'
 
 
+def _find_left_out_pictures_behind(attributes: dict[str, str]) -> list[str]:
+    "@return: The addresses of pictures behind the content of a tag that _select_attributes() does not keep"
+    _, addresses = _select_declarations(attributes.get('style', ''))
+    # Some write a colour into `background`.
+    return [address for address in (attributes.get('background', ''), *addresses) if '/' in address]
+
+
+def _select_rules(css: str) -> tuple[str, list[str]]:
+    "@return: The part of a style sheet that loads nothing, and the addresses in the declarations that are left out"
+    # Word writes it into a comment, for browsers without styles.
+    css = css.strip().removeprefix('<!--').removesuffix('-->')
+    if _loads_nothing(css):
+        return css, []
+    left_out_addresses = []
+
+    def select(block: re.Match) -> str:
+        declarations, addresses = _select_declarations(block[1])
+        left_out_addresses.extend(addresses)
+        return f'{{{declarations}}}'
+
+    css = _CSS_BLOCK.sub(select, _OTHER_AT_RULE.sub('', css))
+    return css if _loads_nothing(css) else '', left_out_addresses
+
+
+def _select_declarations(css: str) -> tuple[str, list[str]]:
+    "@return: The declarations that load nothing, and the addresses in the other ones"
+    if _loads_nothing(css):
+        return css, []
+    kept, left_out_addresses = [], []
+    for declaration in _split_declarations(css):
+        if _loads_nothing(declaration):
+            kept.append(declaration)
+        else:
+            left_out_addresses += [''.join(address) for address in _CSS_ADDRESS.findall(declaration)]
+    # Checked as a whole again, because a browser can split it in another way.
+    result = ';'.join(kept)
+    return result if _loads_nothing(result) else '', left_out_addresses
+
+
+def _split_declarations(css: str) -> Iterator[str]:
+    "At each semicolon outside of brackets and quotes"
+    start, depth, quote = 0, 0, ''
+    for match in re.finditer(r'[;()"\']', css):
+        sign = match[0]
+        if quote:
+            quote = '' if sign == quote else quote
+        elif sign in ('"', "'"):
+            quote = sign
+        elif sign == '(':
+            depth += 1
+        elif sign == ')':
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            yield css[start : match.start()]
+            start = match.end()
+    yield css[start:]
+
+
 def _loads_nothing(css: str) -> bool:
     "Whether it has only functions that are known to need no address. Everything else can be a new way to load a file."
     css = _CSS_ADDRESS_IN_THE_PAGE.sub(' ', css)
     return not _UNSAFE_IN_CSS.search(css) and all(
-        name == '' or name.lower() in _CSS_FUNCTIONS for name in _CSS_FUNCTION.findall(css)
+        name == '' or _PREFIX_OF_BROWSER.sub('', name.lower()) in _CSS_FUNCTIONS for name in _CSS_FUNCTION.findall(css)
     )
 
 

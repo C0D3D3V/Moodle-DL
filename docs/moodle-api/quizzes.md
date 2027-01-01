@@ -277,3 +277,5 @@ What the review has (tried on 4.5.17 and 5.3.2):
 - There are options of their own for the time right after the attempt, later, and after the quiz has closed. So the review can show more or less without
   a new `timemodified` of the attempt. The saved page is replaced if a part appears that it does not have (`find_shown_parts()` in `moodle_dl/moodle/quiz_review.py`),
   and the archive has the parts of the saved page in its hash. A page of an older version has the hash of an empty text and stays until the attempt changes.
+- Limit: of the feedback to gaps only the number of lines is known. If a teacher hides one line and shows another one at the same time, for example the right answer in place
+  of the feedback, and the quiz has only questions with gaps, the saved page stays.

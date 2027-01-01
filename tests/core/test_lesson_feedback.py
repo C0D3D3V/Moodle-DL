@@ -4,17 +4,20 @@ import json
 import re
 import sqlite3
 import threading
+from collections import Counter
 from contextlib import closing
 
 import pytest
 
 from moodle_dl.moodle.lesson_feedback import select_answered_page
+from moodle_dl.moodle.mods.lesson import LessonMod
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
 from tests.saved_pages import assert_shows_everything_offline, load_recorded
 
 USER_ATTEMPT, ANSWERS = 'mod_lesson_get_user_attempt', 'mod_lesson_get_questions_attempts'
+PAGE_DATA = 'mod_lesson_get_page_data'
 ESSAY = 10
 
 
@@ -178,6 +181,54 @@ def test_lesson_that_was_closed_at_first_gets_the_default_feedback_when_it_opens
     sync(*configured)
 
     assert 'wrong answer' in parts_of(workdir)[1, 'default']
+
+
+def names_of_calls(site):
+    "Since the last time"
+    names = Counter(call['wsfunction'] for call in site.calls)
+    site.calls.clear()
+    return names
+
+
+@pytest.mark.parametrize('reads_all_pages', [False, True])
+def test_archive_of_an_older_version_gets_the_feedback_without_reading_a_page(
+    workdir, site, configured, monkeypatch, reads_all_pages
+):
+    "Reading a page logs a view."
+    configured[0].set_property('download_all_lesson_pages', reads_all_pages)
+
+    async def get_nothing(*_args):
+        return []
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LessonMod, '_get_feedback_files', get_nothing)
+        sync(*configured)
+        assert names_of_calls(site)[PAGE_DATA] > 0
+        sync(*configured)
+        calls_of_older_version = names_of_calls(site)
+    assert not page_of(workdir).exists()
+
+    changes, failed = sync(*configured)
+    more_calls = names_of_calls(site) - calls_of_older_version
+
+    assert failed == []
+    assert_shows_everything_offline(page_of(workdir))
+    assert {(file.modified, file.deleted) for file in changed_files(changes)} == {(False, False)}
+    assert list(workdir.rglob('*_old*')) == []
+    assert more_calls == Counter({USER_ATTEMPT: 1})
+
+
+def test_user_is_told_which_feedback_a_closed_lesson_lacks(site, configured, caplog):
+    caplog.set_level('INFO')
+    sync(*configured)
+    assert 'lacks the standard texts' not in caplog.text
+    set_settings(site)
+    with closing(sqlite3.connect(configured[1].path + '/moodle_state.db')) as database, database:
+        database.execute('DELETE FROM remembered_answers')
+
+    sync(*configured)
+
+    assert 'how the lesson "Vectors" is set up' in caplog.text
 
 
 def test_second_sync_changes_nothing(site, configured):

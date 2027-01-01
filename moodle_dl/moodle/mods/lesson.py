@@ -290,6 +290,12 @@ class LessonMod(MoodleMod):
         )
         if page is None:
             return []
+        if not settings.are_known:
+            logging.info(
+                'Moodle does not say how the lesson "%s" is set up, for example because it is closed. So its page with'
+                ' the feedback lacks the standard texts that say whether an answer is right.',
+                name,
+            )
         # Moodle lists the files of a page with size and time as soon as the page is read.
         folders_of_unread_pages = [f'/page_contents/{page_id}/' for page_id in lesson.get('unread_page_ids', [])]
         file_urls = [url for url in page.file_urls if not any(folder in url for folder in folders_of_unread_pages)]

@@ -11,7 +11,7 @@ from itertools import combinations
 
 from moodle_dl.moodle.answer_fields import get_objects, get_text
 from moodle_dl.moodle.offline_page import VOID_TAGS, OfflineHtml, PageSite, build_page, make_offline
-from moodle_dl.types import HASH_OF_COMPLETE_HTML, hash_text
+from moodle_dl.types import hash_text
 
 # The places in the picture of qtype_ddimageortext. Moodle 5 has them in an attribute, older versions in a script:
 # init("question-4-8", true, {"1": {"xy": [...], "fieldname": ...}})
@@ -24,8 +24,11 @@ _COORDINATES = re.compile(r'(?<![\d.])(\d{1,6}(?:\.\d{1,20})?),\s*(\d{1,6}(?:\.\
 _FIELDS_OF_OPTIONS = ('state', 'mark', 'maxmark')
 _CLASSES_OF_OPTIONS = ('specificfeedback', 'generalfeedback', 'rightanswer', 'comment')
 _OVERALL_FEEDBACK = 'overallfeedback'
-# Whether an answer to a gap is right, its feedback, the right answer and the marks each have a line.
-_LINES_OF_GAPS = ('gap 1', 'gap 2', 'gap 3', 'gap 4')
+# Whether an answer to a gap is right, its feedback, the right answer and the marks each have a line, and a feedback can
+# have several. More lines than these count as equal.
+_LINES_OF_GAPS = tuple(f'gap {number}' for number in range(1, 41))
+# The archive has the hash of these words in this order, see describe_parts(). If one changes, the next sync replaces no
+# page, but it can no longer tell which parts the saved ones lack.
 _ALL_PARTS = (*_FIELDS_OF_OPTIONS, *_CLASSES_OF_OPTIONS, _OVERALL_FEEDBACK, *_LINES_OF_GAPS)
 _CLASS_ATTRIBUTE = re.compile(r'\bclass="([^"]*)"')
 _FEEDBACK_OF_GAP = re.compile(r'\bdata-(?:bs-)?content="([^"]*)"')
@@ -59,17 +62,23 @@ def describe_parts(shown_parts: frozenset[str]) -> str:
 
 def has_all_parts(saved_hash: str | None, shown_parts: frozenset[str]) -> bool:
     """
-    @param saved_hash: The hash of a saved page. Those of older versions do not tell what the page shows, and they count
-        as complete.
+    @param saved_hash: The hash of a saved page. Those of older and newer versions do not tell what the page shows, and
+        they count as complete.
     """
+    if saved_hash is None:
+        return False
     saved_parts = _get_parts_by_hash().get(saved_hash)
-    return saved_hash == HASH_OF_COMPLETE_HTML or (saved_parts is not None and saved_parts >= shown_parts)
+    return saved_parts is None or saved_parts >= shown_parts
 
 
 @lru_cache(maxsize=1)
 def _get_parts_by_hash() -> dict[str, frozenset[str]]:
+    parts_without_gaps = (*_FIELDS_OF_OPTIONS, *_CLASSES_OF_OPTIONS, _OVERALL_FEEDBACK)
     all_selections = (
-        frozenset(selection) for count in range(len(_ALL_PARTS) + 1) for selection in combinations(_ALL_PARTS, count)
+        frozenset((*selection, *_LINES_OF_GAPS[:lines]))
+        for count in range(len(parts_without_gaps) + 1)
+        for selection in combinations(parts_without_gaps, count)
+        for lines in range(len(_LINES_OF_GAPS) + 1)
     )
     return {hash_text(describe_parts(parts)): parts for parts in all_selections}
 

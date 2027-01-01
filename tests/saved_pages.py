@@ -36,15 +36,15 @@ class _Loads(HTMLParser):
 
     def handle_data(self, data):
         if self._is_in_style:
-            self.addresses += re.findall(r'url\(|@import', data)
+            self.addresses += [address or '@import' for address in re.findall(r'url\(\s*([^)]*)|@import', data)]
 
 
 # Everything that a page of make_offline() and build_page() can have. What loads or runs something does not belong here.
 _HARMLESS_TAGS = set(
     'html head meta title style body a abbr area audio b br button caption center cite code col colgroup div dd dl em'
-    ' dt fieldset figure filter h1 h2 h3 h4 h5 h6 hr i img input label legend li map math mi mn mo mrow mfrac mtext'
-    ' ol optgroup option p picture pre select source small span strong sub sup svg g path rect circle image text use'
-    ' table tbody td textarea tfoot th thead tr track u ul video'.split()
+    ' dt fieldset figure filter foreignobject h1 h2 h3 h4 h5 h6 hr i img input label legend li map math mi mn mo mrow'
+    ' mfrac mtext ol optgroup option p picture pre select source small span strong sub sup svg switch g path rect'
+    ' circle image text use table tbody td textarea tfoot th thead tr track u ul video'.split()
 )
 # A tag as OfflineHtml writes it, so that no browser can read it in another way
 _WRITTEN_TAG = re.compile(r'<(?:/[a-z][a-z0-9]*|[a-z][a-z0-9]*(?: [a-z][a-z0-9:-]*="[^"<>]*")*)>')

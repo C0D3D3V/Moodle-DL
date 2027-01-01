@@ -6,14 +6,15 @@ import html
 import json
 import re
 import time
+from collections import Counter
 
 import pytest
 
 from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.mods import quiz
 from moodle_dl.moodle.offline_page import OfflineHtml, PageSite, build_page
-from moodle_dl.moodle.quiz_review import build_question
-from moodle_dl.types import MoodleURL
+from moodle_dl.moodle.quiz_review import build_question, describe_parts, find_shown_parts, has_all_parts
+from moodle_dl.types import MoodleURL, hash_text
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
 from tests.fake_quiz import REVIEW, add_quiz, answered_question, attempt
@@ -96,18 +97,28 @@ def test_hidden_feedback_and_the_hidden_grade_are_not_shown(workdir, site, confi
     assert 'Question with a picture.' in page
 
 
+def names_of_calls(site):
+    "Since the last time"
+    names = Counter(call['wsfunction'] for call in site.calls)
+    site.calls.clear()
+    return names
+
+
 def test_archive_of_an_older_version_gets_only_the_pictures(workdir, site, configured, monkeypatch):
     site.ws[REVIEW]['questions'] = site.ws[REVIEW]['questions'][:1]
     with monkeypatch.context() as patch:
+        patch.setattr(quiz, 'describe_parts', lambda _parts: '')
         patch.setattr(quiz, 'list_files', lambda *_args: [])
         patch.setattr(
             quiz, 'build_attempt_page', lambda _title, questions, _feedback: f'<p>old</p>{questions[0].content.html}'
         )
         sync(*configured)
     assert site.downloads == []
+    calls_of_older_version = names_of_calls(site)
 
     changes, _ = sync(*configured)
 
+    assert names_of_calls(site) == calls_of_older_version
     assert {(file.content_type, file.modified, file.deleted) for file in changed_files(changes)} == {
         ('quiz_file', False, False)
     }
@@ -205,6 +216,50 @@ def test_right_answers_of_gaps_that_open_later_arrive(workdir, site, configured)
     sync(*configured)
 
     assert 'The correct answer is: Owl' in visible_text(page_of(workdir))
+
+
+def parts_with_feedback_of_gap(*lines):
+    content = html.escape('<br />'.join(lines))
+    text = f'<a class="feedbacktrigger" data-content="{content}">i</a>'
+    return find_shown_parts({'questions': [{'html': text}]})
+
+
+def test_right_answer_counts_also_after_a_feedback_with_many_lines():
+    feedback = ['Incorrect', 'Think of:', *(f'- hint {number}' for number in range(20)), 'Mark 0.00 out of 1.00']
+    saved_hash = hash_text(describe_parts(parts_with_feedback_of_gap(*feedback)))
+
+    assert has_all_parts(saved_hash, parts_with_feedback_of_gap(*feedback))
+    assert not has_all_parts(saved_hash, parts_with_feedback_of_gap(*feedback, 'The correct answer is: Owl'))
+
+
+def test_saved_pages_are_known_by_the_hash_that_archives_have():
+    """
+    The hash is a format of the archive. If this fails, the order or the name of a part has changed, and nothing tells
+    any more what the pages of all users show.
+    """
+    saved_hash = '0ca29918f7aa6295a1fa13a30053bfecf3ef533e'
+
+    assert has_all_parts(saved_hash, frozenset({'state', 'mark', 'rightanswer', 'gap 1', 'gap 2'}))
+    assert not has_all_parts(saved_hash, frozenset({'state', 'overallfeedback'}))
+
+
+def test_page_of_a_newer_version_counts_as_complete():
+    assert has_all_parts(hash_text('unknown'), frozenset({'state'}))
+
+
+def test_question_with_another_number_keeps_its_pictures(site, configured):
+    sync(*configured)
+    site.downloads.clear()
+    for question in site.ws[REVIEW]['questions']:
+        question['questionnumber'] = f'A{question.get("questionnumber")}'
+
+    changes, _ = sync(*configured)
+    changes_afterwards, _ = sync(*configured)
+
+    pictures = [file for file in changed_files(changes) if file.content_type == 'quiz_file']
+    assert pictures
+    assert all(file.moved for file in pictures)
+    assert (site.downloads, changed_files(changes_afterwards)) == ([], [])
 
 
 def test_page_of_an_older_version_stays_until_the_attempt_changes(workdir, site, configured, monkeypatch):

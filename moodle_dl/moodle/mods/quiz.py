@@ -10,7 +10,7 @@ from moodle_dl.moodle.answer_fields import get_objects, select_files
 from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.offline_page import OfflineHtml, list_files
 from moodle_dl.moodle.open_attempts import OPEN_STATE, AttemptNotReadError, OpenAttemptReader
-from moodle_dl.moodle.pluginfile import build_download_url
+from moodle_dl.moodle.pluginfile import PluginFile, build_download_url, parse_pluginfile_url
 from moodle_dl.moodle.quiz_list import QuizList, QuizzesOfCourse
 from moodle_dl.moodle.quiz_review import (
     SavedQuestion,
@@ -194,9 +194,6 @@ class QuizMod(MoodleMod):
             self.add_unread_part(quiz, contains, only_if_stored=partial(_can_be_page_of_open_attempt, attempt_id))
             return []
 
-        # A teacher can hide the feedback again. The page that shows its pictures stays then.
-        self.add_unread_part(quiz, partial(_is_picture_of_attempt, attempt_id))
-
         result = []
         for question, answer_files in review.questions:
             folder = f'{_get_folder(attempt_id)}question {question.number}/'
@@ -208,6 +205,10 @@ class QuizMod(MoodleMod):
             self.set_base_file_path_of_files(answer_files, folder)
             result += [*answer_files, *list_files(question.content.file_urls, answer_files, folder, 'quiz_file')]
         result += list_files(review.overall_feedback.file_urls, result, _get_folder(attempt_id), 'quiz_file')
+
+        # A teacher can hide the feedback again. The page that shows its pictures stays then.
+        shown_files = {parse_pluginfile_url(file.get('fileurl', '')) for file in result}
+        self.add_unread_part(quiz, partial(_is_picture_no_longer_shown, attempt_id, shown_files))
 
         title = f'{quiz_name} (attempt {attempt_id} {attempt_state})'
         result.append(
@@ -285,10 +286,14 @@ def _find_attempt_and_state(page: File) -> tuple[str, str] | None:
     return (found[1], found[2]) if page.content_type == 'html' and found else None
 
 
-def _is_picture_of_attempt(attempt_id: int, file: File) -> bool:
+def _is_picture_no_longer_shown(attempt_id: int, shown_files: set[PluginFile | None], file: File) -> bool:
     "Not the files that the student handed in, like `question/response_attachments`. Moodle always lists them."
     is_file_of_attempt = file.content_type == 'quiz_file' and path_starts_with(_get_folder(attempt_id), file)
-    return is_file_of_attempt and '/question/response_' not in file.content_fileurl
+    return (
+        is_file_of_attempt
+        and '/question/response_' not in file.content_fileurl
+        and parse_pluginfile_url(file.content_fileurl) not in shown_files
+    )
 
 
 def _is_as_complete(attempt_id: int, state: str, shown_parts: frozenset[str], saved_page: File) -> bool:

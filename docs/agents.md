@@ -124,6 +124,10 @@ A ticket is done when:
 - [ ] the GUI exposes it where a student would look for it, with translated strings (`tr()`) and
       updated `.ts` catalogs, and new widgets have an `objectName`;
 - [ ] it is configurable globally and per course where that makes sense, with a sensible default;
+- [ ] files that an older archive lacks arrive after an update only if a normal sync reads their source anyway. What a sync skips, because it has not changed, gets
+      them only in a full sync, and the full sync says so;
+- [ ] an update improves files that are saved already only if the user explicitly agrees. That links in saved pages lead to the local copies is upkeep
+      and needs no consent;
 - [ ] tests cover it: a fake Moodle scenario for the happy path, hostile input (missing fields, Moodle
       error objects, old Moodle versions), and the second run that must download nothing;
 - [ ] a GUI change was agreed with a designer if [gui-design.md](gui-design.md) section 1 asks for one, a new rule, word or component stands in that guide, the change has a `tests/gui` test, and you looked at its screenshots,

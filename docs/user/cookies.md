@@ -76,6 +76,8 @@ logs no view. It has only what the lesson shows you:
 - The comment of a teacher to an essay arrives after the teacher has sent it to you, which is a step of its own after grading.
 - If the lesson does not show whether an answer is right, feedback without any formatting is left out, because it can not be told
   from the standard text "That's the correct answer".
+- If the lesson was already closed when Moodle-DL saved this page for the first time, the standard texts "That's the correct answer" and "That's
+  the wrong answer" are missing, because Moodle does not say then whether the lesson shows them. They arrive if the lesson opens again.
 - If you chose several answers to one question, Moodle gives only the feedback to the first one. Of questions with pairs, it gives
   only the standard text.
 - While you still work on a lesson, each run that finds new answers replaces this page and keeps the one from before as an old

@@ -81,6 +81,38 @@ def convert(text):
         '<body background="https://evil.invalid/a.png" onload="fetch(\'https://evil.invalid\')">',
         '<new-tag src="https://evil.invalid/a.png" href="https://evil.invalid/">x</new-tag>',
         '<p new-attribute="https://evil.invalid/a.png">x</p>',
+        '<p aria-x"onload="fetch(\'https://evil.invalid\')">x</p>',
+        '<p style="color:red;background:url(\'https://evil.invalid/a;b.png\');width:1px">x</p>',
+        '<p style="a:\';background:url(https://evil.invalid/a.png);b:\'">x</p>',
+        '<p style="a:(;background:image-set(\'https://evil.invalid/a.png\' 1x);b:)">x</p>',
+        '<p style="color:red;/*;*/background:u/**/rl(https://evil.invalid/a.png)">x</p>',
+        '<p style="color:red;background:\\75rl(https://evil.invalid/a.png)">x</p>',
+        '<p style="background:-webkit-image-set(url(https://evil.invalid/a.png) 1x);color:red">x</p>',
+        '<p style="background:-webkit-image-set(\'https://evil.invalid/a.png\' 1x);color:red">x</p>',
+        '<p style="background:url(data:image/png;base64,AA),url(https://evil.invalid/a.png)">x</p>',
+        '<p style="background:url(url(data:image/png;base64,AA)https://evil.invalid/a.png)">x</p>',
+        '<p style="filter:url(\'data:image/svg+xml;base64,AA#https://evil.invalid/\')">x</p>',
+        '<table><tr><td style="background:url(https://evil.invalid/a)" background="//evil.invalid/b">x</td></table>',
+        '<style><!-- @import "https://evil.invalid/a.css"; p { background: url(//evil.invalid/a) } --></style>',
+        '<style><!-- p { color: red } --><!-- @import "https://evil.invalid/a.css"; --></style>',
+        '<style>@font-face{src:url(https://evil.invalid/a)}@im@font-face{}port "https://evil.invalid/a.css";</style>',
+        '<style>@media all { @font-face { src: url("https://evil.invalid/}a.woff") } p { color: red } }</style>',
+        '<style>p { a: "}"; background: url("https://evil.invalid/a.png") } q { color: red }</style>',
+        '<svg><switch><foreignObject><img src="https://evil.invalid/a.png"><style>@import "//evil.invalid";</style>'
+        '<iframe src="https://evil.invalid/"></iframe></foreignObject><image href="https://evil.invalid/b.png"/></switch>',
+        '<svg><foreignObject requiredExtensions="//evil.invalid"><p title="</foreignObject><img src=//evil.invalid>">',
+        '<svg><foreignObject/><textarea><p title="</textarea><img src=https://evil.invalid/a.png>">',
+        '<svg><switch><style><a title="</style><img src=https://evil.invalid/a.png>"></switch></svg>',
+        '<math><mtext><svg><foreignObject><math><mglyph><style></math><img src=https://evil.invalid/a.png></style>',
+        '<math><annotation-xml encoding="text/html"><svg><foreignObject><img src=//evil.invalid/a></math>'
+        '<img src=//evil.invalid/b>',
+        '<iframe srcdoc="<img src=https://evil.invalid/a.png><script src=https://evil.invalid/a.js></script>"></iframe>',
+        '<iframe srcdoc="&lt;iframe srcdoc=\'&amp;lt;img src=https://evil.invalid/a.png>\'>"></iframe>',
+        '<iframe srcdoc="<textarea><style><!-- <svg>" src="//evil.invalid/"></iframe><img src=//evil.invalid/a>',
+        '<object data="data:text/html,<img src=https://evil.invalid/a.png>"></object>',
+        '<embed src="data:image/png,&quot; onerror=&quot;fetch(\'https://evil.invalid\')">',
+        f'<video src="{PICTURE}#&quot; onerror=&quot;fetch(\'https://evil.invalid\')"></video>',
+        '<textarea><![CDATA[</textarea><img src=https://evil.invalid/a.png>]]></textarea>',
     ],
 )
 def test_nothing_is_loaded_from_outside(text):
@@ -88,10 +120,8 @@ def test_nothing_is_loaded_from_outside(text):
     result = convert(text)
 
     assert_every_browser_finds_the_same_tags(result.html)
-    assert {
-        address for address in find_loaded_addresses(result.html) if 'evil' in address or 'theme' in address
-    } == set()
-    assert 'view.php' not in ' '.join(find_loaded_addresses(result.html))
+    for address in find_loaded_addresses(result.html):
+        assert address.startswith(('data:image/', '#', PICTURE)), address
 
 
 def test_what_another_server_shows_becomes_a_link():
@@ -103,6 +133,96 @@ def test_what_another_server_shows_becomes_a_link():
     assert '<a href="https://other.invalid/a.png">A &lt;graph&gt;</a>' in result.html
     assert '<a href="https://video.invalid/1">video.invalid/1</a>' in result.html
     assert result.html.endswith('</video><a href="https://other.invalid/a.mp4">other.invalid/a.mp4</a>')
+
+
+RASTER = 'data:image/png;base64,AA/+A='
+
+
+def test_only_the_picture_behind_a_text_becomes_a_link():
+    "Its other styles can say where a label belongs."
+    link = f'<a href="{PICTURE}">moodle.invalid/pluginfile.php/5/question/questiontext/1/2/3/a%20b.png</a>'
+
+    for address in (PICTURE, f"'{PICTURE}'", f'&quot;{PICTURE}&quot;'):
+        result = convert(f'<div style="width:9px;background-image:url({address});color: red">x</div>')
+        assert result.html == f'{link}<div style="width:9px;color: red">x</div>'
+        assert result.file_urls == [DOWNLOAD]
+    assert convert(f'<table background="{PICTURE}"><tr><td background="{PICTURE}">x</td></tr></table>').html == (
+        f'{link}<table><tr><td>{link}x</td></tr></table>'
+    )
+    assert convert('<table background="red"><tr><td>x</td></tr></table>').html == '<table><tr><td>x</td></tr></table>'
+
+
+@pytest.mark.parametrize(
+    'css',
+    [
+        f'width:9px;background:url({RASTER});color:red',
+        f"background:url('{RASTER}') no-repeat",
+        'background:-webkit-linear-gradient(top,red,blue);color:blue',
+    ],
+)
+def test_styles_that_load_nothing_stay(css):
+    assert convert(f'<p style="{css}">x</p>').html == f'<p style="{css.replace(chr(39), "&#x27;")}">x</p>'
+
+
+def test_rules_of_a_style_sheet_stay_without_those_that_load_something():
+    word = '/* Fonts */ @font-face {font-family:a; src:url(a.woff)} td {border:1px solid} @page W {size:1cm}'
+
+    assert convert(f'<style><!-- {word} --></style>').html == '<style> /* Fonts */  td {border:1px solid}  </style>'
+    assert convert(f'<style>td {{color:red; background:url({PICTURE})}} p {{top:0}}</style>').html.startswith(
+        f'<style>td {{color:red}} p {{top:0}}</style><a href="{PICTURE}">'
+    )
+
+
+def test_label_in_a_drawing_does_not_end_it():
+    drawing = (
+        '<svg width="9"><switch><foreignobject requiredfeatures="http://www.w3.org/TR/SVG11/feature#Extensibility"'
+        ' width="5"><div>Node</div></foreignobject><text>Node</text></switch><rect width="3"></rect></svg>'
+    )
+
+    assert convert(drawing).html == drawing
+
+
+def test_picture_of_the_page_itself_is_shown_in_place_of_a_window():
+    picture = f'<img src="{RASTER}" alt="">'
+
+    assert convert(f'<object data="{RASTER}"></object><embed src="{RASTER}">').html == picture * 2
+    assert convert(f'<object data="{RASTER}">{picture}</object>').html == picture
+
+
+def test_page_in_a_window_is_part_of_the_page():
+    result = convert(f'<iframe srcdoc="<p>Text</p><img src=\'{PICTURE}\'>"></iframe><p>after</p>')
+
+    assert (result.html, result.file_urls) == (f'<p>Text</p><img src="{PICTURE}"><p>after</p>', [DOWNLOAD])
+
+
+def test_many_windows_in_windows_cost_neither_an_error_nor_much_time():
+    text = '<p>x</p>'
+    for _ in range(300):
+        text = f'<iframe srcdoc="{text.replace("&", "&amp;").replace(chr(34), "&quot;")}"></iframe>'
+        if len(text) > 1_000_000:
+            break
+
+    assert 'srcdoc' not in convert(text).html
+
+
+def test_time_of_a_video_and_page_of_a_file_stay():
+    result = convert(f'<video src="{PICTURE}#t=10,20"></video><iframe src="{PICTURE}#page=3"></iframe>')
+
+    assert f'<video src="{PICTURE}#t=10,20">' in result.html
+    assert f'<a href="{PICTURE}#page=3">' in result.html
+    assert result.file_urls == [DOWNLOAD]
+
+
+def test_formula_for_programs_is_left_out():
+    formula = '<math><semantics><mi>x</mi>{}</semantics></math>'
+
+    result = convert(formula.format('<annotation-xml encoding="MathML-Content"><ci>x</ci></annotation-xml>'))
+
+    assert result.html == formula.format('')
+
+
+def test_markup_that_was_typed_into_a_field_stays():
+    assert convert('<textarea>a <![CDATA[ b</textarea>').html == '<textarea>a &lt;![CDATA[ b</textarea>'
 
 
 def test_files_of_the_moodle_are_listed_once_and_keep_their_address():
