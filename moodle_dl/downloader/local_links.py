@@ -60,7 +60,7 @@ class LocalLinks:
         self._all_moves = database.get_moves_with_outdated_links()
         self._last_known_moves = database.get_last_moves_known_to_documents() if self._all_moves else {}
         self._moves_since: dict[int, _Moves] = {}
-        self._copies: dict[PluginFile, list[str]] | None = None
+        self._copies: dict[PluginFile, list[tuple[PluginFile, str]]] | None = None
         self._areas_of_copies: set[tuple[str, ...]] | None = None
 
     def update_documents(self) -> int:
@@ -173,11 +173,15 @@ class LocalLinks:
     def _find_copy(self, moodle_file: PluginFile | None) -> str | None:
         if moodle_file is None:
             return None
-        copies = self._get_copies()
-        paths = copies.get(moodle_file, []) + copies.get(moodle_file.without_revision(), [])
-        return next((path for path in paths if os.path.isfile(_path_for_access(path))), None)
+        copies = [
+            (copy, path)
+            for copy, path in self._get_copies().get(moodle_file.without_revision(), [])
+            if copy.is_at_least_as_new_as(moodle_file)
+        ]
+        copies.sort(key=lambda copy_and_path: copy_and_path[0] != moodle_file)
+        return next((path for _, path in copies if os.path.isfile(_path_for_access(path))), None)
 
-    def _get_copies(self) -> dict[PluginFile, list[str]]:
+    def _get_copies(self) -> dict[PluginFile, list[tuple[PluginFile, str]]]:
         if self._copies is None:
             self._copies = self._load_copies()
         return self._copies
@@ -187,23 +191,21 @@ class LocalLinks:
             self._areas_of_copies = {tuple(moodle_file.path.split('/')[:3]) for moodle_file in self._get_copies()}
         return self._areas_of_copies
 
-    def _load_copies(self) -> dict[PluginFile, list[str]]:
-        paths_of_files: dict[PluginFile, list[str]] = {}
+    def _load_copies(self) -> dict[PluginFile, list[tuple[PluginFile, str]]]:
+        "@return: The copies of all revisions with their paths, by the file without its revision"
+        copies_of_files: dict[PluginFile, list[tuple[PluginFile, str]]] = {}
         contents_of_paths: dict[str, set] = {}
         for row in self._database.get_current_files():
             path = PT.absolute_path(row.saved_to)
             moodle_file = find_copied_file(row)
             contents_of_paths.setdefault(path, set()).add(moodle_file or (row.content_type, row.content_fileurl))
             if moodle_file is not None:
-                paths_of_files.setdefault(moodle_file, []).append(path)
-                if row.content_type == 'file' and moodle_file.without_revision() != moodle_file:
-                    # An activity only lists its current revision, a text can show any.
-                    paths_of_files.setdefault(moodle_file.without_revision(), []).append(path)
+                copies_of_files.setdefault(moodle_file.without_revision(), []).append((moodle_file, path))
         # A path can belong to several entries: the user removed a file and another one took its name, or the entries
         # were stored without a download. Then nothing tells which file is there.
         return {
-            moodle_file: [path for path in paths if len(contents_of_paths[path]) == 1]
-            for moodle_file, paths in paths_of_files.items()
+            file: [(copy, path) for copy, path in copies if len(contents_of_paths[path]) == 1]
+            for file, copies in copies_of_files.items()
         }
 
 

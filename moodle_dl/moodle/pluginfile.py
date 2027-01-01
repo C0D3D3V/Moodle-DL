@@ -46,11 +46,12 @@ _MODULES_WITHOUT_COPIES = ('url', 'index_mod', 'cookie_mod')
 
 # Here the number before the path is a revision that only prevents caching. Moodle ignores it (`*_pluginfile()` in
 # mod/*/lib.php of 4.5), and the content of a page has another one than its list of files.
-_FILE_AREAS_WITH_REVISION = frozenset(
+_FILE_AREAS_WITH_IGNORED_REVISION = frozenset(
     {('mod_page', 'content'), ('mod_resource', 'content'), ('mod_folder', 'content')},
 )
 # Here each revision can have another content, and Moodle only has the files of the current one.
-_FILE_AREAS_WITH_ONE_REVISION = frozenset({('mod_imscp', 'content')})
+_FILE_AREAS_WITH_CHECKED_REVISION = frozenset({('mod_imscp', 'content')})
+_REVISION = re.compile(r'[0-9]{1,20}')
 
 
 @dataclass(frozen=True)
@@ -63,11 +64,23 @@ class PluginFile:
     path: str
 
     def without_revision(self) -> 'PluginFile':
-        "For an address that can be older than the copy, whose revision Moodle does not have anymore."
+        return self._split_revision()[0]
+
+    def is_at_least_as_new_as(self, address: 'PluginFile') -> bool:
+        "Whether a copy of this file can stand for the address. Moodle does not have the older revisions anymore."
+        file, revision = self._split_revision()
+        file_of_address, revision_of_address = address._split_revision()
+        return file == file_of_address and revision >= revision_of_address
+
+    def _split_revision(self) -> tuple['PluginFile', int]:
         segments = self.path.split('/')
-        if len(segments) < 5 or tuple(segments[1:3]) not in _FILE_AREAS_WITH_ONE_REVISION:
-            return self
-        return PluginFile(self.site, '/'.join([*segments[:3], '0', *segments[4:]]))
+        if (
+            len(segments) < 5
+            or tuple(segments[1:3]) not in _FILE_AREAS_WITH_CHECKED_REVISION
+            or not _REVISION.fullmatch(segments[3])
+        ):
+            return self, 0
+        return PluginFile(self.site, '/'.join([*segments[:3], '0', *segments[4:]])), int(segments[3])
 
 
 class FileEntry(Protocol):
@@ -123,6 +136,6 @@ def parse_pluginfile_url(url: str) -> PluginFile | None:
     segments = path.strip('/').split('/')
     if len(segments) < 4:
         return None
-    if len(segments) > 4 and tuple(segments[1:3]) in _FILE_AREAS_WITH_REVISION:
+    if len(segments) > 4 and tuple(segments[1:3]) in _FILE_AREAS_WITH_IGNORED_REVISION:
         segments[3] = '0'
     return PluginFile(site=parts.netloc.lower() + match['site_path'], path='/'.join(segments))

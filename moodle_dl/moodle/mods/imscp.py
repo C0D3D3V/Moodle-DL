@@ -96,11 +96,13 @@ class ImscpMod(MoodleMod):
             'uservisible': module.get('uservisible'),
             'files': [],
         }
-        if 'contents' not in module:
+        if 'contents' not in module and module.get('uservisible') is not True:
             # Moodle leaves it out if the student may not open the package.
             return package
 
-        contents = module['contents'] if isinstance(module['contents'], list) else [None]
+        contents = module.get('contents')
+        if not isinstance(contents, list):
+            contents = [None]
         entries = [entry for entry in contents if isinstance(entry, dict)]
         listed_files = [entry for entry in entries if entry.get('type') == 'file']
         files = [entry for entry in listed_files if _has_usable_address(entry)]
@@ -130,7 +132,7 @@ class ImscpMod(MoodleMod):
 
         address_of_path = {_path_in_package(file): file['fileurl'] for file in package['files']}
         # The addresses have the revision of the package, which changes with each upload. The paths only change if a
-        # link leads to another page. The name is left out, because a renamed package keeps its folder.
+        # link leads to another page. The name is left out, because a new name alone moves no file.
         list_with_paths = _build_list(contents_entries, {path: path for path in address_of_path})
         package['files'].append(
             {
@@ -218,10 +220,11 @@ def _find_target(href: str, target_of_path: dict[str, str]) -> str | None:
         return href
     path, _, fragment = href.partition('#')
     # A name can contain "#" and "?".
-    for possible_path in (href, path, path.partition('?')[0]):
-        for decoded_path in (possible_path, unquote(possible_path)):
-            for clean_path in (decoded_path, posixpath.normpath(decoded_path)):
-                if clean_path in target_of_path:
-                    has_fragment = fragment and possible_path != href
-                    return target_of_path[clean_path] + (f'#{quote(unquote(fragment))}' if has_fragment else '')
+    path_without_query = path.partition('?')[0]
+    # Dots after "#" or "?" are no folders, so only the path alone is normalised.
+    for possible_path in (href, path, path_without_query, posixpath.normpath(path_without_query)):
+        for clean_path in (possible_path, unquote(possible_path)):
+            if clean_path in target_of_path:
+                has_fragment = fragment and possible_path != href
+                return target_of_path[clean_path] + (f'#{quote(unquote(fragment))}' if has_fragment else '')
     return None

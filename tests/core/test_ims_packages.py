@@ -221,6 +221,120 @@ def test_page_that_a_label_links_is_requested_with_its_revision(fake_moodle, wor
     assert fake_moodle.downloads == ['/webservice/pluginfile.php/501/mod_imscp/content/3/a.html']
 
 
+def address_in_package(site, path, revision):
+    return f'{site.base_url}pluginfile.php/501/mod_imscp/content/{revision}/{path}'
+
+
+def text_with_link(address):
+    return {'id': 9, 'name': 'Text', 'modname': 'label', 'description': f'<a href="{address}">Read this</a>'}
+
+
+def page_behind_text(workdir) -> bytes:
+    text = workdir / 'Linear Algebra' / 'Week 1' / 'Text.md'
+    (link,) = re.findall(r'\]\(<?([^)>]*)', text.read_text(encoding='utf-8'))
+    return (text.parent / unquote(link)).read_bytes()
+
+
+def test_page_that_comes_back_and_fails_once_gets_no_link_to_its_old_copy(configured, fake_moodle, contents_page):
+    only_a, both = [entry('A', 'a.html')], [entry('A', 'a.html'), entry('B', 'b.html')]
+    set_modules(fake_moodle, package(fake_moodle, {'a.html': b'a', 'b.html': b'old'}, both))
+    sync(*configured)
+    set_modules(fake_moodle, package(fake_moodle, {'a.html': b'a'}, only_a, revision=2, modified=MODIFIED + 2))
+    sync(*configured)
+    third = package(fake_moodle, {'a.html': b'a', 'b.html': b'new'}, both, revision=3, modified=MODIFIED + 3)
+    set_modules(fake_moodle, third)
+    address = '/webservice/pluginfile.php/501/mod_imscp/content/3/b.html'
+    page = fake_moodle.files.pop(address)
+
+    _, failed = sync(*configured)
+    link_after_failure = links_in(contents_page)[1]
+    fake_moodle.files[address] = page
+    sync(*configured)
+
+    assert len(failed) == 1
+    assert link_after_failure.endswith('/content/3/b.html')
+    assert pages_behind_links(contents_page) == [b'a', b'new']
+
+
+@pytest.mark.parametrize('is_first_sync', [True, False])
+def test_old_address_in_a_text_leads_to_the_newer_copy_without_a_request(fake_moodle, workdir, is_first_sync):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_linked_files=True)
+    if not is_first_sync:
+        set_modules(fake_moodle, package(fake_moodle, {'a.html': b'old'}, []))
+        sync(*configured)
+        fake_moodle.files.clear()
+        fake_moodle.requests.clear()
+    text = text_with_link(address_in_package(fake_moodle, 'a.html', 1))
+    set_modules(fake_moodle, text, package(fake_moodle, {'a.html': b'new'}, [], revision=2, modified=MODIFIED + 2))
+
+    _, failed = sync(*configured)
+    second_changes, _ = sync(*configured)
+
+    assert failed == []
+    assert page_behind_text(workdir) == b'new'
+    assert changed_files(second_changes) == []
+    assert not any('/content/1/a.html' in request for request in fake_moodle.requests)
+    assert fake_moodle.downloads.count('/webservice/pluginfile.php/501/mod_imscp/content/2/a.html') == 1
+
+
+def test_old_address_in_a_text_waits_for_a_newer_copy_that_failed_once(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_linked_files=True)
+    address = address_in_package(fake_moodle, 'a.html', 1)
+    current = package(fake_moodle, {'a.html': b'new'}, [], revision=2)
+    set_modules(fake_moodle, text_with_link(address), current)
+    path = '/webservice/pluginfile.php/501/mod_imscp/content/2/a.html'
+    page = fake_moodle.files.pop(path)
+
+    sync(*configured)
+    text_after_failure = (workdir / 'Linear Algebra' / 'Week 1' / 'Text.md').read_text(encoding='utf-8')
+    fake_moodle.files[path] = page
+    sync(*configured)
+
+    assert address in text_after_failure
+    assert page_behind_text(workdir) == b'new'
+
+
+def test_exact_copy_comes_before_a_newer_one(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_linked_files=True)
+    address = fake_moodle.add_file('501/mod_imscp/content/1/a.html', b'old', 'text/html').partition('?')[0]
+    set_modules(fake_moodle, text_with_link(address))
+    sync(*configured)
+    # The text is written again, so its address is looked up again.
+    text = text_with_link(address)
+    text['description'] += '<p>More</p>'
+    set_modules(fake_moodle, text, package(fake_moodle, {'a.html': b'new'}, [], revision=2, modified=MODIFIED + 2))
+
+    sync(*configured)
+
+    assert page_behind_text(workdir) == b'old'
+
+
+@pytest.mark.parametrize(('revision', 'has_link'), [(1, True), (2, True), (3, False)])
+def test_deleted_copy_stands_only_for_addresses_that_are_not_newer(fake_moodle, workdir, revision, has_link):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True, download_linked_files=True)
+    set_modules(fake_moodle, package(fake_moodle, {'a.html': b'a', 'b.html': b'b'}, [], revision=2))
+    sync(*configured)
+    address = address_in_package(fake_moodle, 'b.html', revision)
+    current = package(fake_moodle, {'a.html': b'a'}, [], revision=3, modified=MODIFIED + 3)
+    set_modules(fake_moodle, text_with_link(address), current)
+
+    sync(*configured)
+
+    text = (workdir / 'Linear Algebra' / 'Week 1' / 'Text.md').read_text(encoding='utf-8')
+    assert (address not in text) == has_link
+    if has_link:
+        assert page_behind_text(workdir) == b'b'
+
+
+def test_dots_after_a_number_sign_lead_to_no_other_page(configured, fake_moodle, contents_page):
+    structure = [entry('A', 'a.html#/../b.html'), entry('B', 'a.html?x=/../b.html')]
+    set_modules(fake_moodle, package(fake_moodle, {'a.html': b'a', 'b.html': b'b'}, structure))
+
+    sync(*configured)
+
+    assert pages_behind_links(contents_page) == [b'a', b'a']
+
+
 def test_paths_with_dots_get_a_link(configured, fake_moodle, contents_page):
     structure = [entry('A', './a/b.html'), entry('B', 'x/../a/b.html#top'), entry('C', '../a/b.html')]
     set_modules(fake_moodle, package(fake_moodle, {'a/b.html': b'page'}, structure))
@@ -299,6 +413,10 @@ def test_damaged_list_of_files_keeps_the_saved_package(configured, fake_moodle, 
         set_modules(fake_moodle, {**good, 'contents': contents})
         changes, failed = sync(*configured)
         assert (changed_files(changes), failed) == ([], []), contents
+    without_contents = {key: value for key, value in good.items() if key != 'contents'}
+    set_modules(fake_moodle, {**without_contents, 'uservisible': True})
+    changes, _ = sync(*configured)
+    assert changed_files(changes) == []
 
     set_modules(fake_moodle, good)
     sync(*configured)
