@@ -684,16 +684,38 @@ def test_new_file_with_an_odd_address_or_type_counts_as_failed(
     assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('odd.pdf', False)]
 
 
-def test_damaged_structure_of_a_book_keeps_its_chapters_and_its_table(course, fake_moodle, workdir):
-    chapter = course.add_resource(701, 'index.html')['contents'][0]
+@pytest.mark.parametrize('title', ['One', '2024', '[]'])
+@pytest.mark.parametrize(
+    ('damage', 'warning'),
+    [
+        pytest.param(lambda contents: contents.__setitem__(0, None), 'of the course 101', id='structure is null'),
+        pytest.param(lambda contents: contents[0].update(filename=None), 'of the course 101', id='filename is null'),
+        pytest.param(lambda contents: contents[0].update(filepath=['/']), 'of the course 101', id='odd filepath'),
+        pytest.param(lambda contents: contents[0].update(filepath=None), None, id='filepath is null'),
+        pytest.param(lambda contents: contents[0].update(type=['content']), None, id='odd type'),
+    ]
+    + [
+        pytest.param(
+            lambda contents, content=content: contents[0].update(content=content),
+            'of the book 700 in the course 101',
+            id=f'content is {content}',
+        )
+        for content in [None, '', '{', '2024', '["x"]', '[{"title": 5}]', '[{"subitems": null}]']
+    ],
+)
+def test_damaged_structure_of_a_book_keeps_its_chapters_and_its_table(
+    course, fake_moodle, workdir, damage, warning, title, caplog
+):
+    chapter = {**course.add_resource(701, 'index.html')['contents'][0], 'filepath': '/701/', 'content': title}
     structure = {
         'type': 'content',
         'filename': 'structure',
         'filepath': '/',
         'fileurl': None,
-        'content': json.dumps([{'title': 'One', 'href': '701/index.html', 'level': 0, 'subitems': []}]),
+        'content': json.dumps([{'title': title, 'href': '701/index.html', 'level': 0, 'subitems': []}]),
     }
-    course.files_inside.append({'id': 700, 'name': 'Script', 'modname': 'book', 'contents': [structure, chapter]})
+    contents = [structure, chapter]
+    course.files_inside.append({'id': 700, 'name': 'Script', 'modname': 'book', 'contents': contents})
     course.show()
     fake_moodle.ws['mod_book_get_books_by_courses'] = {
         'books': [{'id': 7, 'course': 101, 'coursemodule': 700, 'name': 'Script', 'intro': ''}]
@@ -703,14 +725,12 @@ def test_damaged_structure_of_a_book_keeps_its_chapters_and_its_table(course, fa
     saved_before = files_on_disk(workdir)
     assert len([path for path in saved_before if '/Script/' in path]) == 2
 
-    structure['filename'] = None
-    sync_without_a_change(configured)
-    structure['filename'] = 'structure'
-    sync_without_a_change(configured)
-    structure['type'] = ['content']
+    damage(contents)
     sync_without_a_change(configured)
 
     assert files_on_disk(workdir) == saved_before
+    warnings = [record.getMessage() for record in caplog.records if 'can not be read' in record.getMessage()]
+    assert [warning in text for text in warnings] == ([True] if warning else [])
 
 
 @pytest.mark.parametrize(
