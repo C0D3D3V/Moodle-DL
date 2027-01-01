@@ -96,7 +96,8 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Chosen courses | `tests/core/test_chosen_courses.py` | a save keeps the choice for courses that Moodle does not list at the moment |
 | Settings of a course on the command line | `tests/cli/test_config_wizard.py` | Enter keeps every saved setting, an error of Moodle costs only the question it belongs to |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
-| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide, the design book and single pages work, a single page brings only its own pictures, every state is in the list and has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
+| Design guide | `tests/gui/test_design_guide.py` | the components that docs/gui-design.md names exist and each one of the program is named, the words and their German are those of the catalog, each page has its section, and the guide stays short enough to be read in one go |
+| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the user guide, the design guide and single pages work, a single page brings only its own pictures, every state is in the list, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
 The gate runs the tests in several processes at once, and gates of other worktrees may run at the same

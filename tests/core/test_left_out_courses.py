@@ -5,6 +5,7 @@ import contextlib
 import logging
 import shutil
 import sqlite3
+from contextlib import closing
 
 import pytest
 from werkzeug import Response
@@ -117,12 +118,12 @@ def files_on_disk(workdir):
 
 
 def deleted_files(workdir):
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         return connection.execute('SELECT content_filename FROM files WHERE deleted = 1').fetchall()
 
 
 def saved_rows(workdir):
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         return connection.execute('SELECT course_id, reason, is_notified, is_hidden FROM left_out_courses').fetchall()
 
 
@@ -372,7 +373,7 @@ def test_an_archive_with_the_files_twice_stays_as_it_is(run, site, workdir):
     [path] = workdir.rglob('101.pdf')
     copy = path.with_name('101_01.pdf')
     shutil.copy(path, copy)
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         connection.row_factory = sqlite3.Row
         row = dict(connection.execute('SELECT * FROM files WHERE content_filename = ?', ('101.pdf',)).fetchone())
         row |= {'file_id': None, 'saved_to': str(copy)}
@@ -448,7 +449,7 @@ def test_public_courses_need_a_newer_moodle(run, site):
 def test_a_run_without_a_left_out_course_does_not_touch_the_database(run, workdir):
     run()
 
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         tables = {name for (name,) in connection.execute('SELECT name FROM sqlite_master')}
         version = connection.execute('PRAGMA user_version').fetchone()
 
@@ -461,14 +462,14 @@ def test_the_new_table_needs_no_new_version_of_the_database(run, site, workdir):
     run()
     run()
 
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         assert StateRecorder._is_complete(connection.cursor())
         assert connection.execute('PRAGMA user_version').fetchone() == (StateRecorder._CURRENT_VERSION,)
 
 
 def test_a_table_that_can_not_be_used_only_repeats_the_message(run, site, workdir):
     run()
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         connection.execute('CREATE TABLE left_out_courses (something text)')
     site.refused[OWN] = BROKEN
     channel = Channel()

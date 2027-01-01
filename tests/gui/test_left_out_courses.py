@@ -2,6 +2,7 @@
 
 import sqlite3
 import threading
+from contextlib import closing
 from dataclasses import replace
 
 import pytest
@@ -267,7 +268,7 @@ def test_a_hint_that_can_not_be_noted_comes_back(window, qtbot, fake_moodle, wor
     page = window.download_page
     fake_moodle.refused.add(304)
     message = scan(qtbot, page)
-    with sqlite3.connect(workdir / 'moodle_state.db') as connection:
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
         connection.execute('DROP TABLE left_out_courses')
 
     message.hide_btn.click()

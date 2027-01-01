@@ -54,7 +54,7 @@ def option_indent() -> int:
 
 
 def text_label(text: str, kind: str = '') -> TextLabel:
-    "`kind` is title, headline, heading, label, help or empty."
+    "`kind` is title, headline, heading, label, help, muted or empty."
     label = TextLabel(text)
     if kind:
         set_kind(label, kind)

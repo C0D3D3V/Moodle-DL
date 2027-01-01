@@ -4,8 +4,6 @@ log_in_on_a_web_page.py.
 """
 
 import json
-import os
-import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -20,32 +18,36 @@ from moodle_dl.gui.web_login_view import WebLoginView  # noqa: E402
 from moodle_dl.types import MoodleURL  # noqa: E402
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN  # noqa: E402
 from tests.fake_web_login import LAUNCH_PAGE, LOGIN_PAGE, make_answer  # noqa: E402
+from tests.gui.helpers import run_program_with_browser  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
 LIMIT_SECONDS = 180
 
 
-def run_login(site, folder, *options: str, visits: tuple[str, ...] = (), **environment: str) -> tuple[dict, str]:
-    "@return: What the helper reports, and everything that the program has written"
+def run_helper(site, folder, *options: str, visits: tuple[str, ...] = (), **environment: str) -> tuple[dict, str]:
+    "@return: What the helper reports, and how it ended with everything that it has written"
     program = [sys.executable, '-m', 'tests.gui.log_in_on_a_web_page', str(folder), site.web_login.wwwroot]
-    output = folder.parent / 'output.txt'
-    # Not a pipe: a process of the browser that still runs would keep it open.
-    with output.open('w', encoding='utf-8') as output_file:
-        subprocess.run(
-            [*program, site.username, site.password, *options],
-            stdout=output_file,
-            stderr=subprocess.STDOUT,
-            env=os.environ | environment | {'VISITS': json.dumps(visits), 'PYTHONIOENCODING': 'utf-8'},
-            timeout=LIMIT_SECONDS,
-            check=False,
-        )
-    shown = output.read_text(encoding='utf-8', errors='replace')
-    reports = [json.loads(line) for line in shown.splitlines() if line.startswith('{"events"')]
+    status, output = run_program_with_browser(
+        [*program, site.username, site.password, *options],
+        folder.parent / 'output.txt',
+        LIMIT_SECONDS,
+        **environment,
+        VISITS=json.dumps(visits),
+        PYTHONIOENCODING='utf-8',
+    )
+    shown = f'The program ended with status {status} and wrote:\n{output}'
+    reports = [json.loads(line) for line in output.splitlines() if line.startswith('{"events"')]
     assert reports, shown
-    assert reports[-1]['saves_on_disk'] is False
-    assert reports[-1]['unknown_schemes'] == 'DisallowUnknownUrlSchemes'
     return reports[-1], shown
+
+
+def run_login(*args, **kwargs) -> tuple[dict, str]:
+    report, shown = run_helper(*args, **kwargs)
+    assert 'saves_on_disk' in report, f'The built-in browser was not opened. {shown}'
+    assert report['saves_on_disk'] is False
+    assert report['unknown_schemes'] == 'DisallowUnknownUrlSchemes'
+    return report, shown
 
 
 def log_in(*args, **kwargs) -> tuple[str, str]:
@@ -223,6 +225,14 @@ def test_a_browser_that_stops_leads_to_the_normal_one(fake_moodle, workdir):
 
     assert report['result'] == 'stopped', shown
     assert report['message'] == 'The built-in browser has stopped. Your normal browser works too.'
+
+
+def test_a_browser_that_does_not_start_leads_to_the_normal_one(fake_moodle, workdir):
+    report, shown = run_helper(fake_moodle, workdir, CHECK_OF_THE_BROWSER='raise SystemExit("no usable sandbox")')
+
+    assert report['result'] == 'not opened: DOES_NOT_START', shown
+    assert report['message'].startswith('The login page can not open in this window')
+    assert 'its check ended with status 1: no usable sandbox' in shown
 
 
 def test_the_login_page_of_google_gets_an_advice_as_long_as_it_is_there(fake_moodle, workdir):

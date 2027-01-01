@@ -83,8 +83,8 @@ Moodle site on the offscreen platform and can write screenshots:
 QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/md-shots uv run pytest tests/gui -q
 ```
 
-Before you change the GUI, a designer is asked, and the agreement stands in the ticket ([docs/gui-design.md](docs/gui-design.md)). A pure
-bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or dialog that was already agreed.
+Before you change the GUI, read the design guide ([docs/gui-design.md](docs/gui-design.md)): rules, components, words, and the way a change
+takes. Section 1 says when a designer has to agree first. New rules, words and components go into the guide in the same branch.
 `uv run python scripts/make_page_pictures.py <page>` shows a page of the real window in all states, languages, themes and sizes. Make only the
 pages you touch ([docs/development.md](docs/development.md) section 8).
 

@@ -5,7 +5,7 @@ import dataclasses
 import io
 import types
 import unittest.mock
-from collections.abc import Callable, Container, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import datetime
 from pathlib import Path
 from sqlite3 import DatabaseError
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
 from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
+from gui_pictures.components import sample_of_components
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
@@ -86,7 +87,7 @@ def make_pictures(out: Path, home: Path, all_dark: bool, any_font: bool) -> list
 
 
 def make_pictures_of_pages(
-    out: Path, home: Path, language: str, look: str, any_font: bool, states: Container[str]
+    out: Path, home: Path, language: str, look: str, any_font: bool, states: Collection[str]
 ) -> list[Path]:
     """
     These states in one language, as <name of the state>/<size>-<theme>.png. The theme never changes on the way, because
@@ -111,7 +112,10 @@ def make_pictures_of_pages(
             name_of_dialogs=LARGE_FONT if has_large_font else SIZE_OF_DIALOGS,
             states=states,
         )
-        first_use_with(camera).run()
+        if 'components' in states:
+            camera.take(sample_of_components(), 'components')
+        if any(state != 'components' for state in states):
+            first_use_with(camera).run()
     return camera.pictures
 
 
@@ -165,8 +169,8 @@ def _demo(
 
 class _FirstUse:
     """
-    The steps build on each other, so their order matters. A state that only the design page shows is left out if the
-    camera does not want it, so that the pictures of the guide do not depend on it.
+    The steps build on each other, so their order matters. A state that only the pictures of the pages show is left
+    out if the camera does not want it, so that the pictures of the guide do not depend on it.
     """
 
     def __init__(self, camera: Camera, site: demo_site.DemoSite, window: MainWindow, opts: MoodleDlOpts) -> None:
