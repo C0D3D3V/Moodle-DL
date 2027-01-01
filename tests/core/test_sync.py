@@ -115,6 +115,7 @@ def test_sync_only_calls_read_only_web_service_functions(workdir, fake_moodle):
         download_lessons=True,
         download_quizzes=True,
         download_calendars=True,
+        download_links_in_descriptions=True,
     )
     add_lecture_course(fake_moodle)
     event = {'id': 1, 'name': 'Exam', 'courseid': 101, 'timestart': 1_800_000_000, 'timemodified': 5}

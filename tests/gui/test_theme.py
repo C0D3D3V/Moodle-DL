@@ -310,7 +310,9 @@ def test_every_page_can_be_read_in_every_theme(window_with_courses, qtbot, every
         shot(window_with_courses, name)
         for widget in window_with_courses.findChildren(QWidget):
             is_text = isinstance(widget, (QLabel, QCheckBox, QRadioButton, QToolButton, QPushButton))
-            if is_text and widget.isVisible() and not widget.visibleRegion().isEmpty() and widget.text():
+            # The end of a page that scrolls can show less of a text than its letters need.
+            shows_a_line = widget.visibleRegion().boundingRect().height() >= widget.fontMetrics().height()
+            if is_text and widget.isVisible() and shows_a_line and widget.text():
                 value = drawn_contrast(widget, area_of_the_letters(widget))
                 if value < 4.5:
                     too_low[name, widget.text()] = round(value, 2)

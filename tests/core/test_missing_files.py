@@ -46,21 +46,11 @@ def add_every_activity(fake_moodle):
 
     toc = json.dumps([{'title': 'Chapter', 'href': '1/index.html', 'level': 0, 'subitems': []}])
     structure = {'type': 'content', 'filename': 'structure', 'filepath': '/', 'filesize': 0, 'content': toc}
-    page = fake_moodle.add_file('705/mod_imscp/content/1/a.html', b'a', 'text/html')
     fake_moodle.course_contents[101][0]['modules'] += [
         {'id': 700, 'name': 'Book', 'modname': 'book', 'contents': [structure]},
         {'id': 701, 'name': 'Quiz', 'modname': 'quiz'},
         {'id': 702, 'name': 'Workshop', 'modname': 'workshop'},
         {'id': 703, 'name': 'Database', 'modname': 'data'},
-        {
-            'id': 705,
-            'name': 'Package',
-            'modname': 'imscp',
-            'contents': [
-                {**structure, 'content': toc.replace('1/index.html', 'a.html')},
-                {'type': 'file', 'filename': 'a.html', 'filepath': '/', 'filesize': 1, 'fileurl': page},
-            ],
-        },
         # An activity of a plugin whose name only ends like that of another one
         {'id': 704, 'name': 'Notebook', 'modname': 'notebook', 'description': INTRO.format('notebook')},
     ]
@@ -69,10 +59,6 @@ def add_every_activity(fake_moodle):
         return [{'id': 1, 'course': 101, 'coursemodule': module_id, 'name': name, 'intro': INTRO.format(name)}]
 
     ws['mod_book_get_books_by_courses'] = lambda _form: {'books': one(700, 'Book')}
-    picture = {'filename': 'a.png', 'fileurl': fake_moodle.add_file('705/mod_imscp/intro/a.png', b'png')}
-    ws['mod_imscp_get_imscps_by_courses'] = lambda _form: {
-        'imscps': [{**one(705, 'Package')[0], 'introfiles': [dict(picture)]}]
-    }
     ws['mod_quiz_get_quizzes_by_courses'] = lambda _form: {'quizzes': one(701, 'Quiz')}
     ws['mod_quiz_get_user_attempts'] = {'attempts': [{'id': 5, 'state': 'finished', 'timemodified': 1}]}
     ws['mod_quiz_get_attempt_review'] = {'questions': [{'html': '<p>Question</p>'}]}
@@ -100,9 +86,27 @@ def add_every_activity(fake_moodle):
     }
 
 
+def add_package(fake_moodle):
+    toc = json.dumps([{'title': 'Page', 'href': 'a.html', 'level': 0, 'subitems': []}])
+    page = fake_moodle.add_file('705/mod_imscp/content/1/a.html', b'a', 'text/html')
+    picture = {'filename': 'a.png', 'fileurl': fake_moodle.add_file('705/mod_imscp/intro/a.png', b'png')}
+    contents = [
+        {'type': 'content', 'filename': 'structure', 'filepath': '/', 'filesize': 0, 'content': toc},
+        {'type': 'file', 'filename': 'a.html', 'filepath': '/', 'filesize': 1, 'fileurl': page},
+    ]
+    fake_moodle.course_contents[101][0]['modules'].append(
+        {'id': 705, 'name': 'Package', 'modname': 'imscp', 'contents': contents}
+    )
+    entry = {'id': 1, 'course': 101, 'coursemodule': 705, 'name': 'Package', 'intro': INTRO.format('Package')}
+    fake_moodle.ws['mod_imscp_get_imscps_by_courses'] = lambda _form: {
+        'imscps': [{**entry, 'introfiles': [dict(picture)]}]
+    }
+
+
 @pytest.fixture
 def site(fake_moodle):
     add_every_activity(fake_moodle)
+    add_package(fake_moodle)
     return fake_moodle
 
 
