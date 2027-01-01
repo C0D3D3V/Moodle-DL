@@ -9,7 +9,7 @@ How agents work with it, step by step: the `moodle-check` skill in `.claude/skil
 | `compose.yml` | web server (`moodlehq/moodle-php-apache`) and PostgreSQL |
 | `enable-https.sh` | self signed certificate for `up --https` |
 | `php/config.php` | Moodle's configuration |
-| `php/seed.php`, `php/activities.php`, `php/files.php` | the test data |
+| `php/seed.php`, `php/activities.php`, `php/reviews.php`, `php/files.php` | the test data |
 
 ## Commands
 
@@ -77,7 +77,8 @@ with `up --port N`.
 - **Every Activity: A Showcase** has every standard activity and resource. The student submitted and got
   a grade, finished a quiz, a lesson and a workshop, handed in files with the answers of a second quiz (one attempt
   is finished, one is open), answered a choice and a feedback, and wrote in forum,
-  glossary and database. Section 6 has the access cases: locked by date, hidden, stealth, completed by
+  glossary and database. Two more quizzes and two more lessons have pictures and feedback in every place a teacher can put
+  them, and in one of each the teacher hides the feedback. Section 6 has the access cases: locked by date, hidden, stealth, completed by
   viewing. Its last label links to Moodle pages that log a view or a download when they are opened.
 - **Lineare Algebra I / Übungen: "WS 26/27"** has names that are hard on a file system, and two sections
   and files with the same name.

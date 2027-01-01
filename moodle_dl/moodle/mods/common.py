@@ -7,6 +7,8 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.error_answers import CODES_OF_HIDDEN_CONTENT
+from moodle_dl.moodle.former_addresses import FormerAddresses
+from moodle_dl.moodle.offline_page import PageSite
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.moodle.saved_posts import SavedPosts
@@ -46,6 +48,7 @@ class MoodleMod(metaclass=ABCMeta):
         remembered_answers: RememberedAnswers,
         saved_posts: SavedPosts,
         naming: FileNaming,
+        former_addresses: FormerAddresses,
         is_full_sync: bool = False,
     ):
         """
@@ -64,6 +67,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.remembered_answers = remembered_answers
         self.saved_posts = saved_posts
         self.naming = naming
+        self.page_site = PageSite(request_helper.moodle_url, former_addresses)
         self.is_full_sync = is_full_sync
 
     def is_switched_on(self) -> bool:

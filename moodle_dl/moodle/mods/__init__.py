@@ -3,6 +3,7 @@ import logging
 from moodle_dl.config import ConfigHelper
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.http_connections import gather_or_cancel
+from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.mods.assign import AssignMod
 from moodle_dl.moodle.mods.book import BookMod
 from moodle_dl.moodle.mods.calendar import CalendarMod
@@ -42,6 +43,7 @@ def get_all_mods(
     remembered_answers: RememberedAnswers,
     saved_posts: SavedPosts,
     naming: FileNaming,
+    former_addresses: FormerAddresses,
     is_full_sync: bool = False,
 ) -> list[MoodleMod]:
     result = []
@@ -56,6 +58,7 @@ def get_all_mods(
                 remembered_answers,
                 saved_posts,
                 naming,
+                former_addresses,
                 is_full_sync,
             )
         )

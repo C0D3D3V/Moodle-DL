@@ -1,0 +1,220 @@
+"""The feedback to the answers in a lesson, without anything that the lesson does not show the student."""
+
+import json
+import re
+import sqlite3
+from contextlib import closing
+
+import pytest
+
+from moodle_dl.moodle.lesson_feedback import select_answered_page
+from tests.conftest import changed_files, load_configured, sync
+from tests.fake_moodle import moodle_error, section
+from tests.saved_pages import assert_shows_everything_offline, load_recorded
+
+USER_ATTEMPT, ANSWERS = 'mod_lesson_get_user_attempt', 'mod_lesson_get_questions_attempts'
+ESSAY = 10
+
+
+@pytest.fixture
+def attempts(fake_moodle):
+    "Two attempts: in the first one the answers are mostly wrong, the second one is not finished."
+    return load_recorded('lesson', fake_moodle)
+
+
+@pytest.fixture
+def site(fake_moodle, attempts):
+    fake_moodle.add_course(
+        101, 'Algebra', [section(11, 'Week 1', [{'id': 502, 'name': 'Vectors', 'modname': 'lesson'}])]
+    )
+    set_settings(fake_moodle, feedback=True, review=False)
+    fake_moodle.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': 1}
+    fake_moodle.ws['mod_lesson_get_content_pages_viewed'] = {'pages': []}
+    fake_moodle.ws[ANSWERS] = lambda form: attempts[int(form['attempt'])]['questions']
+    fake_moodle.ws[USER_ATTEMPT] = lambda form: attempts[int(form['lessonattempt'])]['attempt']
+    contents = {page['page']['id']: page['contents'] for page in attempts[0]['attempt']['answerpages']}
+
+    def page_data(form):
+        page_id = int(form['pageid'])
+        address = re.search(r'src="([^"]*)"', contents[page_id])[1]
+        path = f'/webservice/pluginfile.php/{address.partition("pluginfile.php/")[2]}'
+        size = len(fake_moodle.files[path].content)
+        file = {'filename': address.rpartition('/')[2], 'filepath': '/', 'filesize': size, 'timemodified': 5}
+        return {
+            'page': {'id': page_id, 'timecreated': 5},
+            'contentfiles': [{**file, 'fileurl': address.replace('/pluginfile.php', '/webservice/pluginfile.php')}],
+            'pagecontent': f'<form action="{fake_moodle.base_url}mod/lesson/continue.php">{contents[page_id]}</form>',
+        }
+
+    fake_moodle.ws['mod_lesson_get_page_data'] = page_data
+    return fake_moodle
+
+
+def set_settings(site, **settings):
+    lesson = {'id': 2, 'course': 101, 'coursemodule': 502, 'name': 'Vectors', 'intro': '', **settings}
+    site.ws['mod_lesson_get_lessons_by_courses'] = {'lessons': [lesson]}
+
+
+@pytest.fixture
+def configured(workdir, site):
+    return load_configured(workdir, site, download_lessons=True, language='en')
+
+
+def page_of(workdir):
+    return workdir / 'Algebra' / 'Week 1' / 'Vectors' / 'Vectors (feedback).html'
+
+
+def parts_of(workdir):
+    "The text of each question, by the number of the attempt and the title"
+    html = page_of(workdir).read_text(encoding='utf-8').partition('<body>')[2]
+    result = {}
+    for number, attempt in enumerate(html.split('<h2>')[1:], start=1):
+        for part in attempt.split('<div class="answered-page">')[1:]:
+            title = re.search('<h3>(.*?)</h3>', part)[1].removeprefix('Page ')
+            result[number, title] = ' '.join(re.sub(r'<[^>]*>', ' ', part).split())
+    return result
+
+
+def test_answers_and_feedback_of_all_attempts_are_there_offline(workdir, configured):
+    _, failed = sync(*configured)
+
+    parts = parts_of(workdir)
+    assert failed == []
+    assert_shows_everything_offline(page_of(workdir))
+    assert_shows_everything_offline(page_of(workdir).with_name('Vectors.html'))
+    assert parts[1, 'one'].endswith('Your answer Wrong B Feedback No, not B.')
+    assert parts[2, 'one'].endswith('Your answer Right A Feedback Yes, A.')
+    assert parts[1, 'more'].endswith('Your answer First Third Feedback First is right.')
+    assert parts[1, 'word'].endswith('Your answer London Feedback That is in England.')
+    assert parts[1, 'number'].endswith('Your answer 5 Feedback One too many.')
+    assert 'Your answer cat -&gt; mammal frog -&gt; mammal' in parts[1, 'pairs']
+    assert parts[1, 'default'].endswith('Feedback That&#x27;s the wrong answer')
+    assert 'Comment of the teacher, sent: 1.' in parts[1, 'essay']
+
+
+def test_what_the_lesson_does_not_show_is_left_out(workdir, site, configured):
+    sync(*configured)
+
+    html = page_of(workdir).read_text(encoding='utf-8')
+    for hidden in ('Secret', 'not reached', 'Correct response', 'Checked this one', 'entered this', 'Points earned: 0'):
+        assert hidden not in html
+    stored_answers = (workdir / 'moodle_state.db').read_bytes()
+    for hidden in (b'Secret', b'Checked this one'):
+        assert hidden not in stored_answers
+    assert not any('secret' in address or 'not-reached' in address for address in site.downloads)
+
+
+def test_comment_that_the_teacher_has_not_sent_is_left_out(workdir, site, attempts, configured):
+    sync(*configured)
+    before = parts_of(workdir)[1, 'essay without mail']
+    for answer in attempts[0]['questions']['attempts']:
+        answer['useranswer'] = answer['useranswer'].replace('s:4:"sent";i:0', 's:4:"sent";i:1')
+
+    changes, _ = sync(*configured)
+
+    assert before.endswith('Your answer My other essay.')
+    assert parts_of(workdir)[1, 'essay without mail'].endswith('Comment of the teacher, sent: 0. Points earned: 1')
+    [page] = [file for file in changed_files(changes) if file.content_type == 'html']
+    assert page.modified
+
+
+def test_student_can_not_fake_a_sent_comment(workdir, attempts, configured):
+    for answer in attempts[0]['questions']['attempts']:
+        answer['useranswer'] = re.sub(r's:22:"<p>My other essay.</p>"', 's:14:"s:4:"sent";i:1;"', answer['useranswer'])
+
+    sync(*configured)
+
+    assert 'Comment' not in parts_of(workdir)[1, 'essay without mail']
+
+
+@pytest.mark.parametrize(
+    ('settings', 'is_shown'),
+    [
+        ({'feedback': False, 'review': False}, False),
+        ({'feedback': False, 'review': True}, True),
+        ({'feedback': True, 'review': False}, True),
+        ({}, False),
+    ],
+)
+def test_default_feedback_follows_the_settings_of_the_lesson(workdir, site, configured, settings, is_shown):
+    set_settings(site, **settings)
+
+    sync(*configured)
+
+    parts = parts_of(workdir)
+    assert ('wrong answer' in parts[1, 'default']) is is_shown
+    assert 'No, not B.' in parts[1, 'one']
+
+
+def test_second_sync_changes_nothing(site, configured):
+    sync(*configured)
+    site.downloads.clear()
+
+    changes, failed = sync(*configured)
+
+    assert (changed_files(changes), failed, site.downloads) == ([], [], [])
+
+
+def test_other_language_reports_nothing(workdir, site, configured):
+    sync(*configured)
+
+    changes, _ = sync(*load_configured(workdir, site, download_lessons=True, language='de'))
+
+    assert changed_files(changes) == []
+
+
+@pytest.mark.parametrize('function', [ANSWERS, USER_ATTEMPT])
+def test_feedback_stays_while_moodle_refuses_an_attempt(workdir, site, configured, function):
+    sync(*configured)
+    answers = site.ws[function]
+    site.ws[function] = lambda form: (
+        moodle_error('unknownerror', 'Not now')
+        if '1' in (form.get('attempt'), form.get('lessonattempt'))
+        else answers(form)
+    )
+
+    changes, _ = sync(*configured)
+
+    assert changed_files(changes) == []
+
+
+def test_pictures_of_answers_stay_while_their_page_is_unread(workdir, site, attempts, configured):
+    attempts[1]['questions'] = {'attempts': []}
+    picture = re.search(r'src="([^"]*/page_answers/[^"]*)"', json.dumps(attempts[0]).replace('\\"', '"'))[1]
+    page_data = site.ws['mod_lesson_get_page_data']
+    site.ws['mod_lesson_get_page_data'] = lambda form: {**page_data(form), 'pagecontent': f'<img src="{picture}">'}
+    sync(*configured)
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as database, database:
+        database.execute('DELETE FROM remembered_answers')
+    site.ws['mod_lesson_get_page_data'] = moodle_error('lessonclosed', 'This lesson closed')
+
+    changes, _ = sync(*configured)
+
+    assert [file.content_filename for file in changed_files(changes) if file.deleted] == []
+
+
+def test_only_pages_with_an_answer_are_asked_for_feedback(workdir, site, attempts, configured):
+    attempts[1]['questions'] = {'attempts': []}
+
+    sync(*configured)
+
+    assert [call['lessonattempt'] for call in site.calls_of(USER_ATTEMPT)] == ['0']
+    assert {number for number, _ in parts_of(workdir)} == {1}
+
+
+def test_lesson_without_an_answer_has_no_page_with_feedback(workdir, attempts, configured):
+    for attempt in attempts:
+        attempt['questions'] = {'attempts': []}
+
+    sync(*configured)
+
+    assert not page_of(workdir).exists()
+
+
+def test_selecting_twice_changes_nothing(attempts):
+    for page in attempts[0]['attempt']['answerpages']:
+        selection = {'page': page['page'], **select_answered_page(page)}
+
+        assert select_answered_page(json.loads(json.dumps(selection))) == {
+            key: value for key, value in selection.items() if key != 'page'
+        }

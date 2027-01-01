@@ -68,6 +68,17 @@ Lessons you never started are not saved either way. If an older version of Moodl
 stays as it is, also if the teacher corrects a page. It is updated again when you have reached all pages, or with
 `download_all_lesson_pages`.
 
+### Your answers and the feedback
+
+Next to the lesson, a page with the ending `(feedback)` has your answers in all attempts and the feedback to them. Reading it
+logs no view. It has only what the lesson shows you:
+
+- The comment of a teacher to an essay arrives after the teacher has sent it to you, which is a step of its own after grading.
+- If the lesson does not show whether an answer is right, feedback without any formatting is left out, because it can not be told
+  from the standard text "That's the correct answer".
+- If you chose several answers to one question, Moodle gives only the feedback to the first one. Of questions with pairs, it gives
+  only the standard text.
+
 ## Exams with the Safe Exam Browser
 
 If a course has an exam that needs the Safe Exam Browser, Moodle writes "access prevented" into the log of the course when Moodle-DL reads the list of

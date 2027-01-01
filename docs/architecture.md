@@ -50,6 +50,9 @@ moodle_dl/
     former_addresses.py       writes the addresses of a Moodle that has moved in the way of today
     html_addresses.py         finds the addresses in the tags of a text
     unfinished_html.py        ends what a page starts and never ends, before it is converted
+    offline_page.py           a saved quiz or lesson loads nothing from outside: no scripts, no forms, links instead of external media
+    quiz_review.py            the page of a quiz attempt
+    lesson_feedback.py        the answers in a lesson with their feedback, without what only teachers may see
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones

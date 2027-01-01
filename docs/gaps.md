@@ -19,7 +19,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 | G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-030 |
 | G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023, T-050 |
 | G15 | Learning support: deadlines, what changed, calendar, reminders | learning | high | 45 to 75 h | T-042 to T-046 |
-| G4 | Missing content kinds | coverage | high | 90 to 145 h | T-014 to T-019, T-039 to T-041, T-053 to T-057, T-060 |
+| G4 | Missing content kinds | coverage | high | 90 to 145 h | T-014 to T-018, T-039 to T-041, T-053 to T-057, T-060 |
 | G5 | Granular download options | configuration | high | 30 to 50 h | T-010, T-047, T-048, T-058 |
 | G6 | Change detection | correctness | medium high | 10 to 18 h | T-011 |
 | G7 | Folder layout and naming | usability | medium high | 16 to 26 h | T-012, T-049 |
@@ -142,7 +142,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   `tools/moodle_instance.py`, Moodle 4.5 and 5.3).
 - **Missing:** a nightly sync against that instance in CI and a check that every web
   service function we call is `read` in Moodle's `db/services.php`.
-- **Evidence:** 3 of 61 coverage rows are verified, all against the fake site.
+- **Evidence:** 5 of 61 coverage rows are verified, all against the fake site.
 
 ## G11. Large downloads and incremental sync
 - **Missing:** size preflight for external media and a confirmation or limit for huge playlists and

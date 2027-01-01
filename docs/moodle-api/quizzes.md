@@ -264,4 +264,14 @@ If the student may not see an attempt, the error code is `noreview`, `noreviewat
 `check_review_capability()` in `mod/quiz/classes/quiz_attempt.php`). `attempterror` only says that an access rule of the quiz refuses at
 the moment, for example because of the network or the Safe Exam Browser, so a saved page stays.
 
-To finally download all quizzes you need to merge all questions into one HTML file and add a stylesheed (https://your.moodle/theme/styles.php/boost/-1/all)
+What the review has (tried on 4.5.17 and 5.3.2):
+
+- `html` of a question has the feedback, the right answer and the marks only if the review options of the quiz allow it now. `additionaldata` has the overall
+  feedback under the same condition.
+- **`grade` is always there, also if the teacher hides the marks.** Do not show it.
+- After each question come scripts of the page, and a hidden field has the `sesskey`. Both are left out.
+- The feedback to a gap of `qtype_multianswer` is in the attribute `data-content` (4.5) or `data-bs-content` (5.3) of the sign beside it. Where the student dragged a word, a picture or a marker to is only
+  in hidden fields, and the places in the picture of `qtype_ddimageortext` are in the attribute `data-place-info` in 5.3, and only in the script in 4.5.
+- Pictures have addresses like `<context>/question/questiontext/<usage>/<slot>/<item>/<name>`, those of other question types `<context>/qtype_ddmarker/bgimage/...`. They differ
+  for each attempt. Moodle gives them out while the student may see the review (`quiz_question_pluginfile()` in `mod/quiz/lib.php`), and a download logs nothing.
+
