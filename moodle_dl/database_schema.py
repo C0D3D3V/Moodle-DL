@@ -1,0 +1,254 @@
+"The tables of moodle_state.db, and the steps that bring an older database to the current version."
+
+import logging
+import sqlite3
+from functools import cache
+
+from moodle_dl.sqlite_transaction import error_code, transaction
+
+_INDEXES = {'idx_module_id': 'module_id', 'idx_course_id': 'course_id'}
+
+_TABLES_FOR_LINKS = {
+    # Relative addresses in saved documents lead to the old path until LocalLinks has updated them.
+    'moves_with_outdated_links': """
+        move_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        old_path text NOT NULL,
+        new_path text NOT NULL
+        """,
+    # A document can be updated before a move is forgotten, when a run is interrupted or another one fails.
+    'documents_with_updated_links': """
+        saved_to text PRIMARY KEY,
+        move_id integer NOT NULL
+        """,
+}
+
+
+class UnsuitableDatabaseError(sqlite3.DatabaseError):
+    "Its entries could get lost, so it stays as it is."
+
+
+def bring_up_to_date(db_file: str) -> None:
+    """
+    Creates the database if there is none. Writes nothing if all is there, so it also works in a read only folder and
+    beside a program that writes.
+    @raise RuntimeError: The database stays as it was. Its cause is the sqlite3.Error.
+    """
+    task = 'open the database'
+    try:
+        with transaction(db_file) as cursor:
+            if _is_complete(cursor):
+                return
+            task = _name_task(cursor)
+            # A plain BEGIN fails at once if another program writes, instead of waiting for it.
+            cursor.execute('BEGIN IMMEDIATE;')
+            # Another program can have done the work in the meantime.
+            if not _is_complete(cursor):
+                _complete(cursor)
+    except sqlite3.Error as error:
+        is_in_use = error_code(error) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+        reason = ', because another program is using it' if is_in_use else ''
+        raise RuntimeError(f'Could not {task}{reason}: {error}') from error
+
+
+def _is_complete(cursor: sqlite3.Cursor) -> bool:
+    version = _load_version(cursor)
+    has_all_columns = all(
+        columns <= _load_columns(cursor, table) for table, columns in _columns_of_version(CURRENT_VERSION).items()
+    )
+    if version > CURRENT_VERSION:
+        if not has_all_columns:
+            raise UnsuitableDatabaseError(
+                f'A newer Moodle-DL made it (version {version}), and this one only knows version {CURRENT_VERSION}.'
+                ' Nothing was changed. Please update Moodle-DL.'
+            )
+        return True
+    return version == CURRENT_VERSION and has_all_columns and _load_names(cursor, 'index') >= _INDEXES.keys()
+
+
+def _name_task(cursor: sqlite3.Cursor) -> str:
+    version = _load_version(cursor)
+    if version == 0 and not _load_names(cursor, 'table'):
+        return 'create the database'
+    if version < CURRENT_VERSION:
+        return f'update the database from version {version} to {CURRENT_VERSION}'
+    return 'complete the database'
+
+
+def _complete(cursor: sqlite3.Cursor) -> None:
+    "Never commit in between: the program can end at any moment."
+    version = _load_version(cursor)
+    if version == 0:
+        _create_first_files_table(cursor)
+    _check_columns_of_files(cursor, version)
+    for step in STEPS[version:]:
+        step(cursor)
+    for name, column in _INDEXES.items():
+        cursor.execute(f'CREATE INDEX IF NOT EXISTS {name} ON files ({column});')
+    _create_tables_for_links(cursor)
+    cursor.execute(f'PRAGMA user_version = {CURRENT_VERSION};')
+    if not _is_complete(cursor):
+        raise UnsuitableDatabaseError('Some of its tables lack columns. Nothing was changed.')
+    logging.debug('The database was brought from version %d to %d', version, CURRENT_VERSION)
+
+
+def _check_columns_of_files(cursor: sqlite3.Cursor, version: int) -> None:
+    """
+    A step would damage the entries of another version than its own. Up to 2.3.13, a program that ended in the middle
+    of a step could leave the changes of that step behind, but not its version.
+    """
+    table = 'old_files' if version == 3 and _load_columns(cursor, 'old_files') else 'files'
+    columns = _load_columns(cursor, table)
+    if version >= 0:
+        next_version = min(version + 1, CURRENT_VERSION)
+        too_new = _columns_of_version(CURRENT_VERSION)['files'] - _columns_of_version(next_version)['files']
+        if columns >= _columns_of_version(version)['files'] and not columns & too_new:
+            return
+    raise UnsuitableDatabaseError(f'Its tables are not those of version {version}. Nothing was changed.')
+
+
+@cache
+def _columns_of_version(version: int) -> dict[str, frozenset[str]]:
+    "@return: For each table. The tables for links have no version of their own."
+    with transaction(':memory:') as cursor:
+        _create_first_files_table(cursor)
+        for step in STEPS[:version]:
+            step(cursor)
+        _create_tables_for_links(cursor)
+        return {table: _load_columns(cursor, table) for table in ('files', *_TABLES_FOR_LINKS)}
+
+
+def _load_version(cursor: sqlite3.Cursor) -> int:
+    return cursor.execute('PRAGMA user_version;').fetchone()[0]
+
+
+def _load_names(cursor: sqlite3.Cursor, kind: str) -> set[str]:
+    "@param kind: table or index"
+    return {name for (name,) in cursor.execute('SELECT name FROM sqlite_master WHERE type = ?;', (kind,)).fetchall()}
+
+
+def _load_columns(cursor: sqlite3.Cursor, table: str) -> frozenset[str]:
+    "@return: Empty if there is no such table"
+    return frozenset(name for _, name, *_ in cursor.execute(f'PRAGMA table_info({table});').fetchall())
+
+
+def _has_rows(cursor: sqlite3.Cursor, table: str) -> bool:
+    return cursor.execute(f'SELECT EXISTS (SELECT 1 FROM {table});').fetchone() == (1,)
+
+
+def _create_tables_for_links(cursor: sqlite3.Cursor) -> None:
+    for name, columns in _TABLES_FOR_LINKS.items():
+        cursor.execute(f'CREATE TABLE IF NOT EXISTS {name} ({columns});')
+
+
+def _create_first_files_table(cursor: sqlite3.Cursor) -> None:
+    cursor.execute(
+        """CREATE TABLE IF NOT EXISTS files (
+        course_id integer NOT NULL,
+        course_fullname integer NOT NULL,
+        module_id integer NOT NULL,
+        section_name text NOT NULL,
+        module_name text NOT NULL,
+        content_filepath text NOT NULL,
+        content_filename text NOT NULL,
+        content_fileurl text NOT NULL,
+        content_filesize integer NOT NULL,
+        content_timemodified integer NOT NULL,
+        module_modname text NOT NULL,
+        content_type text NOT NULL,
+        content_isexternalfile text NOT NULL,
+        saved_to text NOT NULL,
+        time_stamp integer NOT NULL,
+        modified integer DEFAULT 0 NOT NULL,
+        deleted integer DEFAULT 0 NOT NULL,
+        notified integer DEFAULT 0 NOT NULL
+        );"""
+    )
+
+
+def _add_column(cursor: sqlite3.Cursor, name: str, declaration: str) -> None:
+    if name not in _load_columns(cursor, 'files'):
+        cursor.execute(f'ALTER TABLE files ADD COLUMN {name} {declaration};')
+
+
+def _add_hash(cursor: sqlite3.Cursor) -> None:
+    _add_column(cursor, 'hash', 'text NULL')
+
+
+def _add_moved(cursor: sqlite3.Cursor) -> None:
+    _add_column(cursor, 'moved', 'integer DEFAULT 0 NOT NULL')
+
+
+def _forget_modified(cursor: sqlite3.Cursor) -> None:
+    "Before version 3 it stood at the current entry of a changed file, since then at the one that was replaced."
+    cursor.execute('UPDATE files SET modified = 0 WHERE modified = 1;')
+
+
+def _add_file_id(cursor: sqlite3.Cursor) -> None:
+    "SQLite can not add a primary key to a table, so all entries go into a new one."
+    _make_room_for_new_files_table(cursor)
+    cursor.execute(
+        """CREATE TABLE files (
+        file_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        course_id integer NOT NULL,
+        course_fullname integer NOT NULL,
+        module_id integer NOT NULL,
+        section_name text NOT NULL,
+        module_name text NOT NULL,
+        content_filepath text NOT NULL,
+        content_filename text NOT NULL,
+        content_fileurl text NOT NULL,
+        content_filesize integer NOT NULL,
+        content_timemodified integer NOT NULL,
+        module_modname text NOT NULL,
+        content_type text NOT NULL,
+        content_isexternalfile text NOT NULL,
+        saved_to text NOT NULL,
+        hash text NULL,
+        time_stamp integer NOT NULL,
+        old_file_id integer NULL,
+        modified integer DEFAULT 0 NOT NULL,
+        moved integer DEFAULT 0 NOT NULL,
+        deleted integer DEFAULT 0 NOT NULL,
+        notified integer DEFAULT 0 NOT NULL
+        );"""
+    )
+    names = ', '.join(_load_columns(cursor, 'old_files'))
+    cursor.execute(f'INSERT INTO files ({names}) SELECT {names} FROM old_files ORDER BY rowid;')
+    cursor.execute('DROP TABLE old_files;')
+
+
+def _make_room_for_new_files_table(cursor: sqlite3.Cursor) -> None:
+    "Afterwards all entries are in old_files. Up to 2.3.13, a program that ended too early could leave both tables."
+    if {'files', 'old_files'} <= _load_names(cursor, 'table'):
+        if not _has_rows(cursor, 'old_files'):
+            cursor.execute('DROP TABLE old_files;')
+        elif not _has_rows(cursor, 'files'):
+            cursor.execute('DROP TABLE files;')
+        else:
+            raise UnsuitableDatabaseError(
+                'The tables "files" and "old_files" both have entries, and it is not clear which ones count.'
+                ' Nothing was changed.'
+            )
+    if 'files' in _load_names(cursor, 'table'):
+        cursor.execute('ALTER TABLE files RENAME TO old_files;')
+
+
+def _add_section_id(cursor: sqlite3.Cursor) -> None:
+    _add_column(cursor, 'section_id', 'integer DEFAULT 0 NOT NULL')
+
+
+def _add_parent_section_name(cursor: sqlite3.Cursor) -> None:
+    _add_column(cursor, 'parent_section_name', "text DEFAULT '' NOT NULL")
+
+
+# The place of a step is the version that it starts from. A new step may only add: an older Moodle-DL goes on with a
+# newer database if all columns that it knows are there, so none of them may get another meaning.
+STEPS = (
+    _add_hash,
+    _add_moved,
+    _forget_modified,
+    _add_file_id,
+    _add_section_id,
+    _add_parent_section_name,
+)
+CURRENT_VERSION = len(STEPS)

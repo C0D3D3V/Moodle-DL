@@ -723,7 +723,7 @@ def test_damaged_database_of_a_folder_in_its_place_is_reported_by_the_run(archiv
     result = run_cli('--path', str(archive))
 
     assert result.returncode == 1
-    assert 'Could not create database! Error: file is not a database' in result.stdout + result.stderr
+    assert 'Could not open the database: file is not a database' in result.stdout + result.stderr
 
 
 def test_new_place_for_the_database_helps_if_the_old_one_is_damaged(archive, tmp_path):
