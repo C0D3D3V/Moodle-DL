@@ -43,6 +43,7 @@ from moodle_dl.gui.widgets.row_keys import RowKeys
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchCoursesWorker
+from moodle_dl.shown_settings import ShownSettings
 
 SEEN_BY_TEACHERS = 'seen by teachers'
 
@@ -77,6 +78,7 @@ class ConfigPage(QWidget):
         self._removed_course: tuple[int, int] | None = None
         # What the page showed when it was loaded or saved last
         self._saved_options: list = []
+        self._shown_options = ShownSettings({}, {})
         self._saved_ticks: dict[int, bool] = {}
         self._is_blacklist_saved = False
 
@@ -388,6 +390,7 @@ class ConfigPage(QWidget):
         "Shows what is saved, without asking Moodle."
         self._load_current_options()
         self._saved_options = values_of_controls(self.options_tab)
+        self._shown_options = self.config.note_what_a_page_shows(self._options())
         self._show_ffmpeg_hint(is_announced=False)
         if self._course_checkboxes:
             self._load_saved_courses(list(self._course_checkboxes))
@@ -418,6 +421,10 @@ class ConfigPage(QWidget):
             or self._is_answer_unsaved()
         )
 
+    def _options(self) -> dict[str, bool]:
+        # The object name of an option is its key in config.json.
+        return {checkbox.objectName(): checkbox.isChecked() for checkbox in self.options_tab.findChildren(QCheckBox)}
+
     def _unsaved_ticks(self) -> dict[int, bool]:
         return {
             course_id: checkbox.isChecked()
@@ -443,16 +450,9 @@ class ConfigPage(QWidget):
         ).format(name)
 
     def _load_saved_courses(self, course_ids: list[int]) -> None:
-        download_ids = set(self.config.get_download_course_ids())
-        dont_download_ids = set(self.config.get_dont_download_course_ids())
         self._is_blacklist_saved = self.config.get_course_filter_mode() == 'blacklist'
-        # Otherwise nobody knows what is saved, and no course is downloaded.
-        is_readable = self.config.is_choice_of_courses_readable()
-        self._saved_ticks = {
-            course_id: is_readable
-            and (course_id not in dont_download_ids if self._is_blacklist_saved else course_id in download_ids)
-            for course_id in course_ids
-        }
+        chosen_ids = self.config.find_chosen_courses(course_ids)
+        self._saved_ticks = {course_id: course_id in chosen_ids for course_id in course_ids}
 
     def _show_choice_of_courses(self, ticks: dict[int, bool], is_blacklist: bool) -> None:
         "Without the signals of the boxes, which stand for a change by the user."
@@ -852,10 +852,9 @@ class ConfigPage(QWidget):
         self._saved_ticks = {}
 
     def _on_save(self) -> None:
-        keeps_unreadable_choice = self._keeps_unreadable_choice()
         if not self.save():
             return
-        if keeps_unreadable_choice:
+        if self._keeps_unreadable_choice():
             self.tabs.setCurrentIndex(0)
             self.save_bar.message.show_text(
                 self.tr('Your options are saved, but not a choice of courses. Tick your courses again.'), 'warning'
@@ -865,23 +864,23 @@ class ConfigPage(QWidget):
 
     def save(self) -> bool:
         """Save course selection and download options."""
-        mode, ticked = self._current_choice()
-        saves_courses = self._has_choice_to_save()
+        mode, _ = self._current_choice()
         try:
             with self.config.in_one_write():
-                if saves_courses:
-                    self.config.save_chosen_courses(list(self._course_checkboxes), ticked, mode)
-                # The object name of an option is its key in config.json.
-                for checkbox in self.options_tab.findChildren(QCheckBox):
-                    self.config.set_property(checkbox.objectName(), checkbox.isChecked())
+                if self._course_checkboxes:
+                    self.config.save_changed_choice_of_courses(
+                        {course_id: cb.isChecked() for course_id, cb in self._course_checkboxes.items()},
+                        self._saved_ticks,
+                        mode,
+                        'blacklist' if self._is_blacklist_saved else 'whitelist',
+                    )
+                self.config.save_settings_of_a_page(self._options(), self._shown_options)
         except OSError as error:
             self.save_bar.message.show_failed_save(error)
             return False
         self.removed_message.clear()
-        self._saved_options = values_of_controls(self.options_tab)
-        self._saved_ticks = {course_id: cb.isChecked() for course_id, cb in self._course_checkboxes.items()}
-        self._is_blacklist_saved = self.radio_blacklist.isChecked()
-        self._show_if_no_course_is_ticked(is_announced=False)
+        # Another program can have changed what the user left alone.
+        self.discard_changes()
         self.config_saved.emit()
         return True
 
@@ -894,6 +893,3 @@ class ConfigPage(QWidget):
         "The ticks do not show an unreadable list, so only a choice that the user made here may replace it."
         has_new_choice = bool(self._unsaved_ticks()) or self._is_answer_unsaved()
         return not has_new_choice and not self.config.is_choice_of_courses_readable()
-
-    def _has_choice_to_save(self) -> bool:
-        return bool(self._course_checkboxes) and not self._keeps_unreadable_choice()

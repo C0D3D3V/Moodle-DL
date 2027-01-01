@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from moodle_dl import config
+from moodle_dl import config_file
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.archive import delete_old_files, forget_files, load_missing_files, load_old_files
 from moodle_dl.core.courses import fetch_courses, fetch_sections
@@ -61,13 +61,13 @@ class InThisProcess(Way):
         # caplog shows the lines before the registered secrets are replaced.
         caplog.set_level(logging.DEBUG)
 
-        write = config.replace_private_file
+        write = config_file.replace_private_file
 
         def report_and_write(path, content):
             logging.debug(WRITES_THE_CONFIG)
             write(path, content)
 
-        monkeypatch.setattr(config, 'replace_private_file', report_and_write)
+        monkeypatch.setattr(config_file, 'replace_private_file', report_and_write)
         monkeypatch.setattr('moodle_dl.core.web_login.secrets.token_hex', lambda _length: PASSPORT)
         self.monkeypatch = monkeypatch
 
@@ -164,9 +164,9 @@ class CommandLine(Way):
     name = 'command line'
     asks_for_the_address = False
     REPORT_WRITES = (
-        'import moodle_dl.config as config\n'
-        'write = config.replace_private_file\n'
-        f'config.replace_private_file = lambda *args: (print({WRITES_THE_CONFIG!r}), write(*args))\n'
+        'from moodle_dl import config_file\n'
+        'write = config_file.replace_private_file\n'
+        f'config_file.replace_private_file = lambda *args: (print({WRITES_THE_CONFIG!r}), write(*args))\n'
     )
 
     def __init__(self, folder: Path):

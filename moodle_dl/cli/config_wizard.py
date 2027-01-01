@@ -122,23 +122,14 @@ class ConfigWizard:
             if add_to_final_list:
                 filtered_all_courses.append(visible_course)
 
-        # Update Public Courses IDs
-        download_public_course_ids = list(self.config.get_download_public_course_ids())
-        # Update Course settings List for all new Courses
-        options_of_courses = dict(self.config.get_options_of_courses())
-        for course in filtered_all_courses:
-            current_course_settings = options_of_courses.get(str(course.id), None)
-
-            # create default settings
-            if current_course_settings is None:
-                current_course_settings = default_options_of_course(course.fullname)
-
-                options_of_courses.update({str(course.id): current_course_settings})
-
-            if course.id not in download_public_course_ids:
-                download_public_course_ids.append(course.id)
-
         with self.config.in_one_write():
+            download_public_course_ids = self.config.get_download_public_course_ids()
+            options_of_courses = dict(self.config.get_options_of_courses())
+            for course in filtered_all_courses:
+                if options_of_courses.get(str(course.id)) is None:
+                    options_of_courses[str(course.id)] = default_options_of_course(course.fullname)
+                if course.id not in download_public_course_ids:
+                    download_public_course_ids.append(course.id)
             self.config.set_property('options_of_courses', options_of_courses)
             self.config.set_property('download_public_course_ids', download_public_course_ids)
 

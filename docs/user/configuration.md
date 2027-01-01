@@ -41,7 +41,10 @@ the preview on a locked phone.
 
 ## If config.json cannot be read
 
-A typing mistake in `config.json` makes the whole file unreadable. The next time Moodle-DL saves settings, it first
+You can change `config.json` by hand while Moodle-DL is open. A later save in the window keeps your change, except if you change the same setting there too.
+
+A typing mistake in `config.json` makes the whole file unreadable. If you make it while Moodle-DL is open, a save in the window fails, shows
+where the mistake is and leaves your file as it is. If Moodle-DL has already told you at its start or during a scan that it can not read the file, the next save first
 copies that file to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
 repair it and rename it back, or delete it.
 
@@ -50,6 +53,7 @@ It makes the same copy before it replaces a damaged part of a readable file, for
 is never overwritten.
 
 If Moodle-DL is killed while it saves, a file like `config.json.4711.tmp` can stay. It contains your token too. You can delete it.
+An empty file `config.json.lock` can stay as well. It blocks nothing, and the next save removes it.
 
 ## If the choice of courses cannot be read
 

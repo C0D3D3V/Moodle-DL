@@ -22,6 +22,7 @@ from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.row_keys import RowKeys
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchSectionsWorker
+from moodle_dl.shown_settings import ShownSettings
 
 
 class CourseOptionsDialog(QDialog):
@@ -36,6 +37,7 @@ class CourseOptionsDialog(QDialog):
         self._workers = WorkerSlot(self)
         self._section_keys = RowKeys(self, self.tr('The arrow keys lead to the other sections.'))
         self._section_checkboxes = {}
+        self._shown_ticks: dict[int, bool] = {}
 
         self.setWindowTitle(self.tr('Options for: {}').format(course_name))
         self.setMinimumSize(400, 360)
@@ -148,12 +150,20 @@ class CourseOptionsDialog(QDialog):
         self.custom_name_input.setText(self.config.get_own_name_of_course(self.course_id) or '')
         self._loaded_name = self.custom_name_input.text()
         self.cb_create_dir.setChecked(course_opts.get('create_directory_structure', True))
+        self._shown_settings = ShownSettings(self._settings(), course_opts)
         excluded = len(self.config.get_excluded_sections(self.course_id))
         if excluded:
             hint = self.tr('Left out now: {}. Load the sections to change that.').format(excluded)
         else:
             hint = self.tr('All sections are downloaded. Load them to leave some out.')
         self.sections_hint.setText(hint)
+
+    def _settings(self) -> dict[str, bool | None]:
+        return {
+            'create_directory_structure': self.cb_create_dir.isChecked(),
+            # None if the course follows the choice for all courses
+            'download_open_quiz_attempts': self.open_attempts_choice.currentData(),
+        }
 
     def _on_fetch_sections(self) -> None:
         """Fetch sections from Moodle for this course."""
@@ -202,6 +212,7 @@ class CourseOptionsDialog(QDialog):
             columns.addWidget(id_label)
             self.sections_list_layout.addWidget(row)
             self._section_checkboxes[section_id] = cb
+        self._shown_ticks = {section_id: cb.isChecked() for section_id, cb in self._section_checkboxes.items()}
         self._section_keys.set_rows([[cb] for cb in self._section_checkboxes.values()], after=self.open_attempts_choice)
 
     def _on_sections_error(self, error_msg: str) -> None:
@@ -211,26 +222,33 @@ class CourseOptionsDialog(QDialog):
 
     def _on_save(self) -> None:
         """Save per-course options to config."""
-        changes = {'create_directory_structure': self.cb_create_dir.isChecked()}
-        typed_name = self.custom_name_input.text()
-        if typed_name != self._loaded_name:
-            with suppress(ValueError):  # An unusable name changes nothing.
-                changes['overwrite_name_with'] = own_name_from(typed_name, self.course_name)
-        if self._section_checkboxes:
-            chosen_ids = [section_id for section_id, cb in self._section_checkboxes.items() if cb.isChecked()]
-            changes['excluded_sections'] = exclude_sections(
-                self.config.get_excluded_sections(self.course_id), list(self._section_checkboxes), chosen_ids
-            )
-        removed_keys = []
-        open_attempts = self.open_attempts_choice.currentData()
-        if open_attempts is None:
-            removed_keys.append('download_open_quiz_attempts')
-        else:
-            changes['download_open_quiz_attempts'] = open_attempts
         try:
-            self.config.update_options_of_course(self.course_id, changes, removed_keys)
+            with self.config.in_one_write():
+                self._save_what_the_user_changed()
         except OSError as error:
             self.sections_status.show_failed_save(error)
             bring_into_sight(self.sections_status)
             return
         self.accept()
+
+    def _save_what_the_user_changed(self) -> None:
+        changes = self._shown_settings.leave_out_changes_of_others(
+            self._settings(), self.config.get_options_of_course(self.course_id)
+        )
+        removed_keys = []
+        if changes.get('download_open_quiz_attempts', False) is None:
+            removed_keys.append('download_open_quiz_attempts')
+            del changes['download_open_quiz_attempts']
+        typed_name = self.custom_name_input.text()
+        if typed_name != self._loaded_name:
+            with suppress(ValueError):  # An unusable name changes nothing.
+                changes['overwrite_name_with'] = own_name_from(typed_name, self.course_name)
+        if self._section_checkboxes:
+            ticks = {section_id: cb.isChecked() for section_id, cb in self._section_checkboxes.items()}
+            changed_ids = [section_id for section_id, tick in ticks.items() if tick != self._shown_ticks[section_id]]
+            changes['excluded_sections'] = exclude_sections(
+                self.config.get_excluded_sections(self.course_id),
+                changed_ids,
+                [section_id for section_id in changed_ids if ticks[section_id]],
+            )
+        self.config.update_options_of_course(self.course_id, changes, removed_keys)

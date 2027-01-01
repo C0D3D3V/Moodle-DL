@@ -230,8 +230,8 @@ def follow(session: 'Session', move: Move) -> None:
     config, folder = session.config, Path(os.path.abspath(session.opts.path))
     if move.has_old_settings:
         # First, because the settings tell where the database is.
-        has_download_path = config.get_property_or('download_path') is not None
         with config.in_one_write():
+            has_download_path = config.get_property_or('download_path') is not None
             save_places(config, folder, str(move.misc_files_path), str(move.download_path) if has_download_path else '')
     # With the old path of a missing file, a later run would rename or replace files of the other folder.
     new_paths = {**move.paths_of_missing_files, **move.new_paths}

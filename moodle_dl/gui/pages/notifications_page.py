@@ -26,6 +26,7 @@ from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, on_changes_in
+from moodle_dl.shown_settings import ShownSettings
 
 DEFAULT_MAIL_PORT = 587
 
@@ -252,6 +253,7 @@ class LengthPanel(QWidget):
         self.title = self.tr('Length of messages')
         # What was loaded or saved last
         self._saved_values: list = []
+        self._shown_settings = ShownSettings({}, {})
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE)
@@ -295,6 +297,10 @@ class LengthPanel(QWidget):
         self.complete_lists.setChecked(self.config.has_complete_lists_in_notifications())
         self.complete_texts.setChecked(self.config.has_complete_texts_in_notifications())
         self._saved_values = values_of_controls(self)
+        self._shown_settings = self.config.note_what_a_page_shows(self._settings())
+
+    def _settings(self) -> dict[str, bool]:
+        return {checkbox.objectName(): checkbox.isChecked() for checkbox in (self.complete_lists, self.complete_texts)}
 
     def discard_changes(self) -> None:
         self.load()
@@ -312,14 +318,12 @@ class LengthPanel(QWidget):
 
     def save(self) -> bool:
         try:
-            with self.config.in_one_write():
-                for checkbox in (self.complete_lists, self.complete_texts):
-                    self.config.set_property(checkbox.objectName(), checkbox.isChecked())
+            self.config.save_settings_of_a_page(self._settings(), self._shown_settings)
         except OSError as error:
             self.status.show_failed_save(error)
             bring_into_sight(self.status)
             return False
-        self._saved_values = values_of_controls(self)
+        self.load()
         return True
 
 

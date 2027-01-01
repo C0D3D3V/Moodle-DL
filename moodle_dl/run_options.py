@@ -71,8 +71,8 @@ def get_saved_run_options(config: ConfigHelper) -> dict[str, Any]:
 
 def save_run_options(config: ConfigHelper, values: dict[str, Any]) -> set[str]:
     "Save the options the user chose. @return: The names of those that changed, for use_changed_run_options()"
-    previous = {**RUN_OPTION_DEFAULTS, **get_saved_run_options(config)}
     with config.in_one_write():
+        previous = {**RUN_OPTION_DEFAULTS, **get_saved_run_options(config)}
         for name, value in values.items():
             config.set_property(name, value)
     return {name for name, value in values.items() if value != previous[name]}

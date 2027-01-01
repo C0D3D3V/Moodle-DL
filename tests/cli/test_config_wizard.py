@@ -5,10 +5,12 @@ import json
 import pytest
 import readchar
 
+from moodle_dl import cli
 from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.cli.prompts import Cutie
-from moodle_dl.config import default_options_of_course, own_name_from
+from moodle_dl.config import ConfigHelper, default_options_of_course, own_name_from
 from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_WARNING
+from tests.conftest import make_opts
 from tests.fake_moodle import section
 
 ENTER, SPACE, UP, DOWN = readchar.key.ENTER, readchar.key.SPACE, readchar.key.UP, readchar.key.DOWN
@@ -377,6 +379,43 @@ def test_all_visible_courses_are_added_except_those_of_the_user(
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert saved['download_public_course_ids'] == [103]
     assert saved['options_of_courses'] == {'103': default_options_of_course('Course 103')}
+
+
+def test_adding_all_visible_courses_keeps_what_the_window_saves_meanwhile(
+    configured, two_courses, fake_moodle, workdir, monkeypatch
+):
+    config, opts = configured
+    courses = [{'id': number, 'fullname': f'Course {number}', 'visible': 1} for number in (101, 103)]
+    fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': courses}
+    window = ConfigHelper(opts)
+    window.load()
+
+    def save_in_the_window(*_, **__) -> bool:
+        window.add_public_course(7, 'Seven')
+        window.update_options_of_course(101, {'overwrite_name_with': 'Mine'})
+        return True
+
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', save_in_the_window)
+
+    ConfigWizard(config, opts).interactively_add_all_visible_courses()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['download_public_course_ids'] == [7, 103]
+    assert saved['options_of_courses']['101'] == {'overwrite_name_with': 'Mine'}
+
+
+def test_a_new_configuration_begins_without_the_old_settings(workdir, monkeypatch):
+    path = workdir / 'config.json'
+    path.write_text('{"token": "old", "download_forums": true}', encoding='utf-8')
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', lambda question, **_: 'additional' not in question)
+    monkeypatch.setattr('builtins.input', lambda *_: 'https://key@sentry.example/1')
+    monkeypatch.setattr(cli.NotificationsWizard, 'interactively_configure_all_services', lambda _wizard: None)
+    monkeypatch.setattr(cli.MoodleWizard, 'interactively_acquire_token', lambda _wizard: None)
+    opts = make_opts(workdir, '--init')
+
+    cli.init_config(ConfigHelper(opts), opts)
+
+    assert json.loads(path.read_text(encoding='utf-8')) == {'sentry_dsn': 'https://key@sentry.example/1'}
 
 
 @pytest.mark.parametrize('options', [{}, {'ffmpeg_location': '/opt/ffmpeg'}])

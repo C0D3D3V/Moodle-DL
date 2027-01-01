@@ -139,9 +139,10 @@ def is_of_another_account(session: Session, login: CheckedLogin) -> bool:
     return _is_of_the_same_account(session, login) is False
 
 
-def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | None:
+def _is_of_the_same_account(session: Session, login: CheckedLogin, may_ask: bool = True) -> bool | None:
     """
-    Asks the saved address, without a login, if only the address is another one: the Moodle can have moved.
+    @param may_ask: Whether the saved address is asked, without a login, if only the address is another one: the Moodle
+        can have moved.
     @return: None if nobody knows it: a log out removes the user, and a Moodle can be unable to confirm the account.
     """
     saved_user_id = session.config.get_property_or('userid')
@@ -165,7 +166,7 @@ def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | Non
     if not login.is_account_confirmed:
         return False
     # Another Moodle can have a user with the same id. But it does not know the random token of this one.
-    return has_same_token or _leads_to(session, saved_site, login.site)
+    return has_same_token or (may_ask and _leads_to(session, saved_site, login.site))
 
 
 def _leads_to(session: Session, saved_site: MoodleURL, new_site: MoodleURL) -> bool:
@@ -184,13 +185,19 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
     that is logged in. Servers without encryption that somebody else has allowed get no token of this account.
     @raise OldCookiesError: Nothing is saved.
     """
-    moodles_to_leave = _find_moodles_of_another_account(session, login)
-    has_foreign_permissions = _has_permissions_of_somebody_else(session, login)
-    try:
-        _remove_cookies(session, moodles_to_leave)
-    except OSError as error:
-        raise OldCookiesError(login, error) from None
+    saved_account = _read_saved_account(session)
+    # It can ask the Moodle, so not in the block, where other programs wait for the file.
+    is_same_account_as_saved = _has_permissions(session) and _is_of_the_same_account(session, login)
     with session.config.in_one_write():
+        if _read_saved_account(session) != saved_account:
+            # Another program has changed it in the meantime.
+            is_same_account_as_saved = _is_of_the_same_account(session, login, may_ask=False)
+        moodles_to_leave = _find_moodles_of_another_account(session, login)
+        has_foreign_permissions = _has_permissions(session) and is_same_account_as_saved is not True
+        try:
+            _remove_cookies(session, moodles_to_leave)
+        except OSError as error:
+            raise OldCookiesError(login, error) from None
         _note_move(session, login)
         session.config.save_login(
             login.site, login.token, login.private_token, login.user_id, login.version_of_the_moodle
@@ -235,15 +242,30 @@ def _has_only_another_spelling(session: Session, site: MoodleURL, login: Checked
     )
 
 
-def _has_permissions_of_somebody_else(session: Session, login: CheckedLogin) -> bool:
-    "Also if nobody knows whose they are. Before the first login, they are of the user who logs in now."
+def _read_saved_account(session: Session) -> dict:
+    "With everything that decides whether its permissions stay"
+    return session.config.get_properties(
+        (
+            'moodle_domain',
+            'moodle_path',
+            'use_http',
+            'token',
+            'userid',
+            'moodle_moved_from',
+            'send_token_unencrypted_to',
+        )
+    )
+
+
+def _has_permissions(session: Session) -> bool:
+    "Of somebody who was logged in. Before the first login, they are of the user who logs in now."
     has_permissions = (
         session.config.get_property_or('send_token_unencrypted_to') or session.opts.send_token_unencrypted_to
     )
     was_somebody_logged_in = any(
         session.config.get_property_or(name) is not None for name in ('moodle_domain', 'token', 'userid')
     )
-    return bool(has_permissions) and was_somebody_logged_in and _is_of_the_same_account(session, login) is not True
+    return bool(has_permissions) and was_somebody_logged_in
 
 
 def _find_moodles_of_another_account(session: Session, login: CheckedLogin) -> tuple[MoodleURL, ...]:
@@ -318,17 +340,17 @@ def log_out(session: Session) -> bool:
     @return: False if nobody was logged in. Cookies that a run left behind when it was killed are removed also then.
     @raise OSError: The login is still complete.
     """
-    try:
-        moodles = (session.config.get_moodle_URL(),)
-    except ValueError:
-        moodles = ()
-    if not session.config.get_property_or('token'):
-        _remove_late_cookies(session, moodles)
-        return False
-    _remove_cookies(session, moodles)
-    session.config.remove_login()
+    with session.config.in_one_write():
+        try:
+            moodles = (session.config.get_moodle_URL(),)
+        except ValueError:
+            moodles = ()
+        was_logged_in = bool(session.config.get_property_or('token'))
+        if was_logged_in:
+            _remove_cookies(session, moodles)
+            session.config.remove_login()
     _remove_late_cookies(session, moodles)
-    return True
+    return was_logged_in
 
 
 def _check_site(site: MoodleURL) -> None:
