@@ -17,13 +17,14 @@ class ContentsEntry:
     subentries: list['ContentsEntry']
 
 
-def parse_contents_list(structure: object) -> list[ContentsEntry]:
+def parse_contents_list(structure: object, missing_title: str = '', missing_href: str = '') -> list[ContentsEntry]:
     """
     @param structure: The `content` of the entry `structure` in the contents of the module
+    @param missing_title, missing_href: Stand for a key that Moodle did not send. A text that is empty stays empty.
     @raise MalformedAnswerError: The text is no list of entries, or it is nested too deep
     """
     try:
-        return _parse_entries(replace_lone_surrogates(json.loads(structure)))
+        return _parse_entries(replace_lone_surrogates(json.loads(structure)), missing_title, missing_href)
     except (TypeError, ValueError, RecursionError) as error:
         raise MalformedAnswerError(f'The table of contents can not be read: {error}') from None
 
@@ -34,7 +35,8 @@ def build_contents_list(
     """
     @param find_address: Gets the href of an entry. An entry without an address is shown without a link.
     @param as_in_saved_books: Books have no hash, so each change of the length would save the table of contents of every
-        book again. Their lists are not inside the entry they belong to, which is no valid HTML.
+        book again. Their lists are not inside the entry they belong to, which is no valid HTML. Their links have the
+        title as tooltip, and an empty title stays empty.
     """
     parts = ['<ol>\n']
     open_lists = [(iter(entries), '</ol>')]
@@ -54,17 +56,21 @@ def build_contents_list(
     return ''.join(parts)
 
 
-def _parse_entries(items: object) -> list[ContentsEntry]:
+def _parse_entries(items: object, missing_title: str, missing_href: str) -> list[ContentsEntry]:
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         raise TypeError('It is not a list of entries.')
     return [
-        ContentsEntry(_text_of(item, 'title'), _text_of(item, 'href'), _parse_entries(item.get('subitems', [])))
+        ContentsEntry(
+            _text_of(item, 'title', missing_title),
+            _text_of(item, 'href', missing_href),
+            _parse_entries(item.get('subitems', []), missing_title, missing_href),
+        )
         for item in items
     ]
 
 
-def _text_of(item: dict, key: str) -> str:
-    value = item.get(key, '')
+def _text_of(item: dict, key: str, missing_text: str) -> str:
+    value = item.get(key, missing_text)
     if not isinstance(value, str):
         raise TypeError(f'A {key} is not a text.')
     return value

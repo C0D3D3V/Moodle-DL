@@ -28,9 +28,23 @@ LIST_IN_SAVED_BOOKS = """<ol>
 </ol>"""
 
 
-def test_list_is_the_one_in_saved_books(fake_moodle, workdir):
+# What Moodle sends for a subchapter without a visible main chapter before it
+SUBCHAPTER_ALONE = [{'subitems': [{'title': 'Relations', 'href': '2/index.html', 'subitems': []}]}]
+SUBCHAPTER_ALONE_IN_SAVED_BOOKS = """<ol>
+<li><a title="untitled" href="%23failed">untitled</a></li>
+<ol>
+<li><a title="Relations" href="2/index.html">Relations</a></li>
+</ol></ol>"""
+
+
+@pytest.mark.parametrize(
+    ('chapters', 'expected_list'),
+    [(STRUCTURE, LIST_IN_SAVED_BOOKS), (SUBCHAPTER_ALONE, SUBCHAPTER_ALONE_IN_SAVED_BOOKS)],
+    ids=['chapters', 'subchapter alone'],
+)
+def test_list_is_the_one_in_saved_books(fake_moodle, workdir, chapters, expected_list):
     configured = load_configured(workdir, fake_moodle, download_books=True)
-    structure = {'type': 'content', 'filename': 'structure', 'filepath': '/', 'content': json.dumps(STRUCTURE)}
+    structure = {'type': 'content', 'filename': 'structure', 'filepath': '/', 'content': json.dumps(chapters)}
     book = {'id': 700, 'instance': 1, 'name': 'Book', 'modname': 'book', 'contents': [structure]}
     fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [book])])
     fake_moodle.ws['mod_book_get_books_by_courses'] = {
@@ -39,10 +53,7 @@ def test_list_is_the_one_in_saved_books(fake_moodle, workdir):
     sync(*configured)
     (saved_page,) = workdir.rglob('Table of Contents.html')
 
-    built_list = build_contents_list(parse_contents_list(json.dumps(STRUCTURE)), quote, as_in_saved_books=True)
-
-    assert built_list == LIST_IN_SAVED_BOOKS
-    assert LIST_IN_SAVED_BOOKS in saved_page.read_text(encoding='utf-8')
+    assert expected_list in saved_page.read_text(encoding='utf-8')
 
 
 def test_nested_list_is_inside_the_entry_it_belongs_to():

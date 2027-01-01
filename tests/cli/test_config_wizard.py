@@ -78,14 +78,19 @@ def test_unreached_lesson_pages_are_only_asked_for_with_lessons(
 
 def test_website_packages_are_suggested_and_can_be_refused(configured, workdir, monkeypatch):
     defaults = []
-    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', lambda _question, default_is_yes: defaults.append(default_is_yes))
+
+    def refuse(_question, default_is_yes):
+        defaults.append(default_is_yes)
+        return False
+
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', refuse)
     wizard = ConfigWizard(*configured)
 
     wizard._select_should_download_ims_packages()
-    wizard.config.set_property('download_ims_packages', False)
     wizard._select_should_download_ims_packages()
 
     assert defaults == [True, False]
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['download_ims_packages'] is False
 
 
 @pytest.mark.parametrize('wants_quizzes', [True, False])

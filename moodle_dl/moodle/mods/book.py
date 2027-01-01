@@ -115,7 +115,8 @@ class BookMod(MoodleMod):
     def _read_chapter_index(structure: dict) -> str | None:
         "@return: None if Moodle sent something else than a list of chapters"
         try:
-            chapters = parse_contents_list(structure.get('content'))
+            # Moodle sends only `subitems` for subchapters that have no visible main chapter before them.
+            chapters = parse_contents_list(structure.get('content'), missing_title='untitled', missing_href='#failed')
         except MalformedAnswerError:
             return None
         return build_contents_list(chapters, quote, as_in_saved_books=True)
