@@ -41,15 +41,23 @@ the preview on a locked phone.
 
 ## If config.json cannot be read
 
-A typing mistake in `config.json` makes the whole file unreadable. The next time Moodle-DL saves settings, it first
-copies that file to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
-repair it and rename it back, or delete it.
+You can change `config.json` by hand while Moodle-DL is open. A later save in the window keeps your change, except if you change the same setting there too.
+
+A typing mistake in `config.json` makes the whole file unreadable. If you make it while Moodle-DL is open, a save in the window fails, shows
+where the mistake is and leaves your file as it is. Correct the mistake, or log out and log in again.
+
+A login and a log out replace the unreadable file, and so does a Moodle-DL that could not read it at its start. They first
+copy it to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
+repair it and rename it back, or delete it. If Moodle-DL knew your settings from before, it writes them again, but what needs your permission is off:
+servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, and open quiz attempts.
 
 It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,
 `options_of_courses` or the settings of a channel must be an object. On Linux and macOS only you can read the copy. If saving fails, no copy stays. An older copy
 is never overwritten.
 
 If Moodle-DL is killed while it saves, a file like `config.json.4711.tmp` can stay. It contains your token too. You can delete it.
+An empty file `config.json.lock` can stay as well. The next save removes it. On a drive without locks, or if the file belongs to another
+user, that save waits for some seconds first. If it still stays, delete it while Moodle-DL is closed.
 
 ## If the choice of courses cannot be read
 

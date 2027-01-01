@@ -250,7 +250,7 @@ def logged_in(window, workdir, fake_moodle, monkeypatch, qtbot):
 
 PLACES = {
     'cookies': ('moodle_dl.moodle.cookie_file.replace_private_file', 'Cookies.txt'),
-    'config': ('moodle_dl.config.replace_private_file', 'config.json'),
+    'config': ('moodle_dl.config_file.replace_private_file', 'config.json'),
 }
 
 

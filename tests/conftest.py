@@ -15,6 +15,7 @@ from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 from werkzeug.serving import make_server
 
+from moodle_dl import censoring
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
@@ -54,6 +55,14 @@ def _connect_without_waiting_for_the_disk(*args, **kwargs) -> sqlite3.Connection
 
 # Waiting only protects from a power failure. On Windows the tests would spend most of their time on it.
 sqlite3.connect = _connect_without_waiting_for_the_disk
+
+
+@pytest.fixture(autouse=True)
+def no_secrets_of_other_tests():
+    "A token like new-token would also be censored in the texts that a later test expects."
+    censoring._secrets.clear()
+    yield
+    censoring._secrets.clear()
 
 
 @pytest.fixture(scope='session')

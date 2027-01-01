@@ -184,7 +184,7 @@ def test_the_page_says_that_a_change_was_not_written(open_notifications, monkeyp
     def fail(*_args):
         raise PermissionError(13, 'Permission denied')
 
-    monkeypatch.setattr('moodle_dl.config.ConfigHelper._write', fail)
+    monkeypatch.setattr('moodle_dl.config_file.ConfigFile.replace', fail)
     answer(True)
     said = []
     for button in (page.ntfy.pause_btn, page.ntfy.save_btn, page.ntfy.delete_btn, page.length.save_btn):

@@ -41,7 +41,9 @@ def follow_moved_folder(session: Session) -> None:
             if move.can_wait:
                 return
             raise UnclearFolderError('Moodle-DL has not started, because it is not clear which files it should use.')
-    follow(session, move)
+    if not follow(session, move):
+        follow_moved_folder(session)
+        return
     if move.is_another_place:
         logging.info('Your folder is in another place now. Moodle-DL has adjusted to that, your files are unchanged.')
 
