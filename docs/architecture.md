@@ -368,7 +368,8 @@ goes on in the normal browser.
 - **Moves on disk** (`stored_paths.py`): before a file moves, its old and new path are noted in `moves_with_outdated_links`, under the negative id of the entry. The transaction
   that stores the new path deletes the note. The next scan completes what a killed run left (`complete_interrupted_moves()`), so nothing is guessed from names.
   A file that moved to another section and is gone is downloaded again, but only if `is_out_of_reach()` finds no doubt: an error, a dead link, an empty folder,
-  or a folder of the course that has only newer files can mean that a drive is not connected. Then the move fails, and the entry keeps its path.
+  or a folder of the course that has only newer files can mean that a drive is not connected. Then the move fails, and the entry keeps its path. The same holds for the new version of a renamed page,
+  because Moodle counts the new name as a change.
 - **A new name of an activity** (`names_of_activities.py`) is no new path: the comparison finds the entry without the name. Then `is_path_outdated()` asks whether the path
   contains it, as the folder of the activity or as the name of its text or page. If so, the file moves or its new version arrives in the new folder, together with the `_old` copy.
   Names are compared after `FileNaming`, so a space more moves nothing.

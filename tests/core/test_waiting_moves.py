@@ -131,6 +131,29 @@ def test_files_that_can_not_be_reached_move_when_they_are_back(
     assert_next_syncs_do_nothing(*configured, fake_moodle)
 
 
+@pytest.mark.parametrize('out_of_reach', OUT_OF_REACH)
+def test_new_version_of_a_renamed_page_waits_for_the_old_one(configured, fake_moodle, course, workdir, out_of_reach):
+    course.add(503, course.page)
+    sync(*configured)
+    before = paths_of_entries(configured)
+
+    course.page_time += 100
+    course.rename(503, 'Renamed')
+    with out_of_reach(workdir / 'Linear Algebra'):
+        _, failed = sync(*configured)
+        assert [task.file.content_filename for task in failed] == ['Renamed']
+        assert paths_of_entries(configured) == before
+    sync(*configured)
+
+    assert set(files_on_disk(workdir)) == {
+        'Week 1/Renamed/Page intro.md',
+        'Week 1/Renamed/Renamed.html',
+        'Week 1/Renamed/Renamed_old.html',
+        'Week 1/Renamed/plot.png',
+    }
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
 def test_empty_download_folder_is_no_proof_that_files_are_gone(workdir, fake_moodle, course, tmp_path):
     downloads = tmp_path / 'drive'
     downloads.mkdir()

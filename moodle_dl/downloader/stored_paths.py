@@ -100,7 +100,8 @@ class StoredPaths:
                 # The file at the new path can be the moved one with changes of the student.
                 return PreviousPlace('' if others else path)
 
-        if file.moved and path and not is_at_old_path and self.is_out_of_reach(path, old_file.file_id):
+        gets_another_place = file.moved or file.has_renamed_activity
+        if gets_another_place and path and not is_at_old_path and self.is_out_of_reach(path, old_file.file_id):
             return PreviousPlace(has_to_wait=True)
 
         if others:

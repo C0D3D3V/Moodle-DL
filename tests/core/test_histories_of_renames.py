@@ -170,17 +170,15 @@ class History:
                 return
 
     def rename_without_the_drive(self):
-        "Pages keep their name, because a new version of a page would arrive in the empty folder."
-        activities = [activity for activity in self.activities.values() if activity['modname'] != 'page']
-        self.rename(self.random.choice(activities), self.random.choice(NAMES))
+        self.rename(self.random.choice(list(self.activities.values())), self.random.choice(NAMES))
         self.publish()
         away = self.root.with_name('away')
         self.root.rename(away)
         if self.random.random() < 0.5:
             self.root.mkdir()
         _, failed = sync(*self.configured)
-        assert failed == []
-        assert not [path for path in self.root.rglob('*') if path.is_file()]
+        # A new version of a page, or a file that would be downloaded again if it were surely gone
+        assert all('can not be found now' in str(task.status.error) for task in failed)
         shutil.rmtree(self.root, ignore_errors=True)
         away.rename(self.root)
 
