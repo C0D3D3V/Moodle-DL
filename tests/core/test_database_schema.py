@@ -7,15 +7,18 @@ import re
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, suppress
 from pathlib import Path
 
 import pytest
 
+from moodle_dl import database_schema
 from moodle_dl.database_schema import CURRENT_VERSION, STEPS, UnsuitableDatabaseError, bring_up_to_date
 from moodle_dl.failures import RunFailureKind, classify_failed_run
 from tests.old_databases import OLDER_VERSIONS, load_old_database
 from tests.other_program import OtherProgram
+from tests.waiting import LIMIT_SECONDS
 
 NEW_COLUMNS = {'hash': None, 'moved': 0, 'old_file_id': None, 'section_id': 0, 'parent_section_name': ''}
 
@@ -46,14 +49,15 @@ HALF_MADE = {
 }
 
 UNSUITABLE = {
-    # A copy made with the command .dump of SQLite forgets the version.
-    'version 4 that says 0': (4, 'PRAGMA user_version = 0;'),
+    # It could be version 2 or 3, and "modified" means something else in each.
     'version 2 that says 0': (2, 'PRAGMA user_version = 0;'),
-    'version 4 that says 6': (4, 'PRAGMA user_version = 6;'),
     'version 1 that says 3': (1, 'PRAGMA user_version = 3;'),
+    'version 3 that says 6': (3, 'PRAGMA user_version = 6;'),
     'version below 0': (0, 'PRAGMA user_version = -7;'),
     'no files': (5, 'DROP TABLE files;'),
     'another table for links': (5, 'CREATE TABLE moves_with_outdated_links (something text);'),
+    'file_id added by hand': (2, 'ALTER TABLE files ADD COLUMN file_id integer;'),
+    'section_id added by hand': (2, ADD_SECTION_ID),
     'unknown column before the new table': (3, 'ALTER TABLE files ADD COLUMN note text;'),
 }
 
@@ -79,7 +83,7 @@ def load_shape(path: Path) -> tuple[int, dict[str, str]]:
     with closing(sqlite3.connect(path)) as connection:
         created = dict(connection.execute('SELECT name, sql FROM sqlite_master;'))
         version = connection.execute('PRAGMA user_version;').fetchone()[0]
-    return version, {name: re.sub(r'\s+', ' ', sql or '') for name, sql in created.items()}
+    return version, {name: re.sub(r'\s+', ' ', sql or '').replace('"files"', 'files') for name, sql in created.items()}
 
 
 def as_current_rows(rows: list[dict], version: int) -> list[dict]:
@@ -109,6 +113,7 @@ def assert_refused(path: Path) -> str:
         bring_up_to_date(str(path))
     assert path.read_bytes() == content
     assert isinstance(caught.value.__cause__, UnsuitableDatabaseError)
+    assert str(caught.value).endswith(' Nothing was changed.')
     assert classify_failed_run(caught.value) is RunFailureKind.DATABASE
     return str(caught.value)
 
@@ -211,6 +216,90 @@ def test_a_new_database_that_an_older_release_left_half_made_is_finished(databas
     assert load_shape(database) == shape_of_a_new_database(tmp_path)
 
 
+@pytest.mark.parametrize('number', range(-1, CURRENT_VERSION + 1))
+@pytest.mark.parametrize('version', [4, 5, CURRENT_VERSION])
+def test_the_columns_count_if_the_number_is_wrong(database, tmp_path, version, number):
+    "A copy made with the command .dump of SQLite has the number 0."
+    load_old_database(database, min(version, OLDER_VERSIONS[-1]))
+    if version == CURRENT_VERSION:
+        bring_up_to_date(str(database))
+    execute(database, 'UPDATE files SET modified = 1 WHERE file_id = 2;', f'PRAGMA user_version = {number};')
+    expected = as_current_rows(load_rows(database), version)
+
+    bring_up_to_date(str(database))
+
+    assert load_rows(database) == expected
+    assert load_shape(database) == shape_of_a_new_database(tmp_path)
+
+
+@pytest.mark.parametrize('number', [0, 3, CURRENT_VERSION])
+@pytest.mark.parametrize('create_files', [CREATE_VERSION_0, CREATE_VERSION_4, None])
+def test_entries_left_in_old_files_come_back(database, tmp_path, number, create_files):
+    load_old_database(database, 5)
+    bring_up_to_date(str(database))
+    expected = load_rows(database)
+    execute(database, RENAME, *([create_files] if create_files else []), f'PRAGMA user_version = {number};')
+
+    bring_up_to_date(str(database))
+
+    assert load_rows(database) == expected
+    assert load_shape(database) == shape_of_a_new_database(tmp_path)
+
+
+@pytest.mark.parametrize('deleted', ['WHERE file_id = 1', ''])
+def test_a_copy_that_somebody_made_by_hand_is_left_alone(database, deleted):
+    load_old_database(database, 5)
+    bring_up_to_date(str(database))
+    execute(database, 'CREATE TABLE old_files AS SELECT * FROM files;', f'DELETE FROM files {deleted};')
+    content = database.read_bytes()
+
+    bring_up_to_date(str(database))
+
+    assert database.read_bytes() == content
+
+
+@pytest.mark.parametrize('version', OLDER_VERSIONS)
+@pytest.mark.parametrize(
+    'changes',
+    [
+        ('ALTER TABLE files RENAME COLUMN saved_to TO Saved_To;',),
+        ('ALTER TABLE files RENAME TO something;', 'ALTER TABLE something RENAME TO Files;'),
+    ],
+)
+def test_names_in_upper_case_are_the_same_names(database, version, changes):
+    load_old_database(database, version)
+    expected = as_current_rows(load_rows(database), version)
+    execute(database, *changes)
+
+    bring_up_to_date(str(database))
+    content = database.read_bytes()
+    bring_up_to_date(str(database))
+
+    assert [{name.lower(): value for name, value in row.items()} for row in load_rows(database)] == expected
+    assert database.read_bytes() == content
+
+
+@pytest.fixture
+def step_that_adds_a_table(monkeypatch):
+    def add_things(cursor: sqlite3.Cursor) -> None:
+        cursor.execute('CREATE TABLE IF NOT EXISTS Things (name text);')
+
+    monkeypatch.setattr(database_schema, 'STEPS', (*STEPS, add_things))
+    monkeypatch.setattr(database_schema, 'CURRENT_VERSION', CURRENT_VERSION + 1)
+    database_schema._columns_of_version.cache_clear()
+    yield
+    database_schema._columns_of_version.cache_clear()
+
+
+@pytest.mark.usefixtures('step_that_adds_a_table')
+@pytest.mark.parametrize('newer_by', [0, 1])
+def test_a_table_of_a_new_step_is_missed_without_an_entry_elsewhere(database, newer_by):
+    bring_up_to_date(str(database))
+    execute(database, 'DROP TABLE Things;', f'PRAGMA user_version = {CURRENT_VERSION + 1 + newer_by};')
+
+    assert_refused(database)
+
+
 def test_entries_in_both_tables_stay_untouched(database):
     load_old_database(database, 3, RENAME, CREATE_VERSION_4)
     names = ', '.join(load_rows(database, 'old_files')[0])
@@ -219,7 +308,8 @@ def test_entries_in_both_tables_stay_untouched(database):
     message = assert_refused(database)
 
     assert message.startswith(f'Could not update the database from version 3 to {CURRENT_VERSION}: ')
-    assert '"old_files" both have entries' in message
+    assert '"old_files" has entries too' in message
+    assert 'Please keep this file and report the problem at https://' in message
 
 
 def test_an_empty_table_beside_the_entries_is_no_obstacle(database):
@@ -260,6 +350,7 @@ def test_a_newer_database_that_lacks_something_stays_untouched(database, change)
 
     assert message.startswith('Could not open the database: A newer Moodle-DL made it')
     assert f'version {CURRENT_VERSION + 3}' in message
+    assert 'Please update Moodle-DL.' in message
 
 
 def test_a_newer_database_with_more_columns_is_used_as_it_is(database):
@@ -350,7 +441,10 @@ print(statements)
 def run_program_that_ends(path: Path, statements: int) -> subprocess.CompletedProcess:
     "@param statements: 0 to go on to the end"
     return subprocess.run(
-        [sys.executable, '-c', PROGRAM_THAT_ENDS, str(path), str(statements)], capture_output=True, text=True
+        [sys.executable, '-c', PROGRAM_THAT_ENDS, str(path), str(statements)],
+        capture_output=True,
+        text=True,
+        timeout=LIMIT_SECONDS,
     )
 
 
@@ -363,13 +457,82 @@ def test_a_process_that_ends_in_the_middle_loses_nothing(database):
     all_statements = int(run_program_that_ends(database, 0).stdout)
     assert load_rows(database) == expected
 
-    for statements in range(all_statements // 2, all_statements + 1):
+    for statements in range(1, all_statements + 1):
         database.write_bytes(content)
         assert run_program_that_ends(database, statements).returncode == 7
 
         bring_up_to_date(str(database))
 
         assert load_rows(database) == expected, f'ended after statement {statements} of {all_statements}'
+
+
+COLUMNS_COPIED_BY_2_3_13 = """course_id, course_fullname, module_id, section_name, module_name, content_filepath,
+    content_filename, content_fileurl, content_filesize, content_timemodified, module_modname, content_type,
+    content_isexternalfile, saved_to, time_stamp, modified, deleted, notified, hash, moved"""
+STEPS_OF_2_3_13 = (
+    (ADD_HASH,),
+    (ADD_MOVED,),
+    ('UPDATE files SET modified = 0 WHERE modified = 1;',),
+    (
+        RENAME,
+        CREATE_VERSION_4.replace('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'),
+        f'INSERT INTO files ({COLUMNS_COPIED_BY_2_3_13}) SELECT * FROM old_files;',
+        'DROP TABLE old_files;',
+    ),
+    (ADD_SECTION_ID,),
+)
+
+
+def open_like_2_3_13(path: Path) -> Iterator[None]:
+    "Stops before each statement, and at the end."
+    with closing(sqlite3.connect(path, timeout=0)) as connection:
+        for statement in (
+            CREATE_VERSION_0.replace('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'),
+            'CREATE INDEX IF NOT EXISTS idx_module_id ON files (module_id);',
+            'CREATE INDEX IF NOT EXISTS idx_course_id ON files (course_id);',
+        ):
+            yield
+            connection.execute(statement)
+        yield
+        version = connection.execute('PRAGMA user_version;').fetchone()[0]
+        for number, statements in enumerate(STEPS_OF_2_3_13[version:], version + 1):
+            for statement in (*statements, f'PRAGMA user_version = {number};'):
+                yield
+                connection.execute(statement)
+            connection.commit()
+    yield
+
+
+@pytest.mark.parametrize('version', [None, *OLDER_VERSIONS])
+def test_an_older_release_that_updates_at_the_same_moment_does_no_harm(database, monkeypatch, version):
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, 'connect', lambda path, timeout=0: connect(path, timeout=timeout))
+
+    def prepare() -> list[dict]:
+        database.unlink(missing_ok=True)
+        if version is None:
+            return []
+        load_old_database(database, version)
+        return as_current_rows(load_rows(database), version)
+
+    prepare()
+    all_stops = len(list(open_like_2_3_13(database)))
+
+    for stop in range(1, all_stops + 1):
+        expected = prepare()
+        with closing(open_like_2_3_13(database)) as older_release:
+            for _ in range(stop):
+                next(older_release)
+            # Each of them may fail while the other one is at work.
+            with suppress(RuntimeError):
+                bring_up_to_date(str(database))
+            with suppress(sqlite3.Error):
+                list(older_release)
+
+        bring_up_to_date(str(database))
+
+        assert load_rows(database) == expected, f'stopped at {stop} of {all_stops}'
+        assert load_shape(database)[0] == CURRENT_VERSION
 
 
 PROGRAM_THAT_WAITS_FOR_THE_DATABASE = """

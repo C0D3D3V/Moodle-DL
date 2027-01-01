@@ -5,8 +5,14 @@ import sqlite3
 from functools import cache
 
 from moodle_dl.sqlite_transaction import error_code, transaction
+from moodle_dl.version import ISSUES_URL
 
 _INDEXES = {'idx_module_id': 'module_id', 'idx_course_id': 'course_id'}
+
+# Since then, a table "old_files" is none of ours.
+_FIRST_VERSION_WITH_FILE_ID = 4
+
+_HOW_TO_REPORT = f'Please keep this file and report the problem at {ISSUES_URL}.'
 
 _TABLES_FOR_LINKS = {
     # Relative addresses in saved documents lead to the old path until LocalLinks has updated them.
@@ -36,33 +42,49 @@ def bring_up_to_date(db_file: str) -> None:
     task = 'open the database'
     try:
         with transaction(db_file) as cursor:
+            _refuse_if_too_new(cursor)
             if _is_complete(cursor):
                 return
             task = _name_task(cursor)
             # A plain BEGIN fails at once if another program writes, instead of waiting for it.
             cursor.execute('BEGIN IMMEDIATE;')
             # Another program can have done the work in the meantime.
+            _refuse_if_too_new(cursor)
             if not _is_complete(cursor):
                 _complete(cursor)
+    except UnsuitableDatabaseError as error:
+        raise RuntimeError(f'Could not {task}: {error} Nothing was changed.') from error
     except sqlite3.Error as error:
         is_in_use = error_code(error) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
         reason = ', because another program is using it' if is_in_use else ''
         raise RuntimeError(f'Could not {task}{reason}: {error}') from error
 
 
+def _refuse_if_too_new(cursor: sqlite3.Cursor) -> None:
+    version = _load_version(cursor)
+    if version > CURRENT_VERSION and not _has_all_tables(cursor):
+        raise UnsuitableDatabaseError(
+            f'A newer Moodle-DL made it (version {version}), and this one only knows version {CURRENT_VERSION}.'
+            ' Please update Moodle-DL.'
+        )
+
+
 def _is_complete(cursor: sqlite3.Cursor) -> bool:
     version = _load_version(cursor)
-    has_all_columns = all(
+    if version != CURRENT_VERSION:
+        # Nothing is added to a newer one, not even an index.
+        return version > CURRENT_VERSION
+    return (
+        _has_all_tables(cursor)
+        and _load_names(cursor, 'index') >= _INDEXES.keys()
+        and not _are_entries_in_old_files(cursor)
+    )
+
+
+def _has_all_tables(cursor: sqlite3.Cursor) -> bool:
+    return all(
         columns <= _load_columns(cursor, table) for table, columns in _columns_of_version(CURRENT_VERSION).items()
     )
-    if version > CURRENT_VERSION:
-        if not has_all_columns:
-            raise UnsuitableDatabaseError(
-                f'A newer Moodle-DL made it (version {version}), and this one only knows version {CURRENT_VERSION}.'
-                ' Nothing was changed. Please update Moodle-DL.'
-            )
-        return True
-    return version == CURRENT_VERSION and has_all_columns and _load_names(cursor, 'index') >= _INDEXES.keys()
 
 
 def _name_task(cursor: sqlite3.Cursor) -> str:
@@ -76,10 +98,10 @@ def _name_task(cursor: sqlite3.Cursor) -> str:
 
 def _complete(cursor: sqlite3.Cursor) -> None:
     "Never commit in between: the program can end at any moment."
-    version = _load_version(cursor)
-    if version == 0:
+    _clear_up_old_files(cursor)
+    if _load_version(cursor) == 0:
         _create_first_files_table(cursor)
-    _check_columns_of_files(cursor, version)
+    version = _find_version_of_files(cursor)
     for step in STEPS[version:]:
         step(cursor)
     for name, column in _INDEXES.items():
@@ -87,23 +109,52 @@ def _complete(cursor: sqlite3.Cursor) -> None:
     _create_tables_for_links(cursor)
     cursor.execute(f'PRAGMA user_version = {CURRENT_VERSION};')
     if not _is_complete(cursor):
-        raise UnsuitableDatabaseError('Some of its tables lack columns. Nothing was changed.')
+        raise UnsuitableDatabaseError(f'Some of its tables lack columns. {_HOW_TO_REPORT}')
     logging.debug('The database was brought from version %d to %d', version, CURRENT_VERSION)
 
 
-def _check_columns_of_files(cursor: sqlite3.Cursor, version: int) -> None:
+def _clear_up_old_files(cursor: sqlite3.Cursor) -> None:
+    "Up to 2.3.13, a program that ended within the step to version 4 could leave this table behind."
+    if _are_entries_in_old_files(cursor):
+        cursor.execute('DROP TABLE IF EXISTS files;')
+        cursor.execute('ALTER TABLE old_files RENAME TO files;')
+        cursor.execute(f'PRAGMA user_version = {_FIRST_VERSION_WITH_FILE_ID - 1};')
+    elif _load_version(cursor) in range(_FIRST_VERSION_WITH_FILE_ID) and _load_columns(cursor, 'old_files'):
+        if _has_rows(cursor, 'old_files'):
+            raise UnsuitableDatabaseError(
+                f'The table "old_files" has entries too, and it is not clear which ones count. {_HOW_TO_REPORT}'
+            )
+        cursor.execute('DROP TABLE old_files;')
+
+
+def _are_entries_in_old_files(cursor: sqlite3.Cursor) -> bool:
+    columns = _load_columns(cursor, 'old_files')
+    if not columns >= _columns_of_version(_FIRST_VERSION_WITH_FILE_ID - 1)['files']:
+        return False
+    # CREATE TABLE ... AS SELECT copies no primary key, so this is a copy that somebody made by hand.
+    if 'file_id' in columns and not _is_primary_key(cursor, 'old_files', 'file_id'):
+        return False
+    return not _load_columns(cursor, 'files') or not _has_rows(cursor, 'files')
+
+
+def _find_version_of_files(cursor: sqlite3.Cursor) -> int:
     """
-    A step would damage the entries of another version than its own. Up to 2.3.13, a program that ended in the middle
-    of a step could leave the changes of that step behind, but not its version.
+    The columns count more than the number in the database: a copy made with .dump has the number 0, and a 2.3.13 that
+    runs at the same time can write a lower one over ours. Without file_id only the number tells what "modified"
+    means, and the columns may be those of the next version, if 2.3.13 ended within a step.
     """
-    table = 'old_files' if version == 3 and _load_columns(cursor, 'old_files') else 'files'
-    columns = _load_columns(cursor, table)
-    if version >= 0:
-        next_version = min(version + 1, CURRENT_VERSION)
-        too_new = _columns_of_version(CURRENT_VERSION)['files'] - _columns_of_version(next_version)['files']
-        if columns >= _columns_of_version(version)['files'] and not columns & too_new:
-            return
-    raise UnsuitableDatabaseError(f'Its tables are not those of version {version}. Nothing was changed.')
+    number = _load_version(cursor)
+    columns = _load_columns(cursor, 'files')
+    if 'file_id' in columns:
+        for version in range(CURRENT_VERSION, _FIRST_VERSION_WITH_FILE_ID - 1, -1):
+            if columns >= _columns_of_version(version)['files']:
+                return version
+    elif number in range(_FIRST_VERSION_WITH_FILE_ID):
+        next_number = min(number + 1, _FIRST_VERSION_WITH_FILE_ID - 1)
+        too_new = _columns_of_version(CURRENT_VERSION)['files'] - _columns_of_version(next_number)['files']
+        if columns >= _columns_of_version(number)['files'] and not columns & too_new:
+            return number
+    raise UnsuitableDatabaseError(f'Its tables are not those of version {number}. {_HOW_TO_REPORT}')
 
 
 @cache
@@ -114,21 +165,33 @@ def _columns_of_version(version: int) -> dict[str, frozenset[str]]:
         for step in STEPS[:version]:
             step(cursor)
         _create_tables_for_links(cursor)
-        return {table: _load_columns(cursor, table) for table in ('files', *_TABLES_FOR_LINKS)}
+        return {table: _load_columns(cursor, table) for table in _load_names(cursor, 'table')}
 
 
 def _load_version(cursor: sqlite3.Cursor) -> int:
     return cursor.execute('PRAGMA user_version;').fetchone()[0]
 
 
+# SQLite takes names in upper and lower case as the same, so they are compared in lower case.
+
+
 def _load_names(cursor: sqlite3.Cursor, kind: str) -> set[str]:
-    "@param kind: table or index"
-    return {name for (name,) in cursor.execute('SELECT name FROM sqlite_master WHERE type = ?;', (kind,)).fetchall()}
+    """
+    @param kind: table or index
+    @return: Without those that SQLite makes for itself
+    """
+    statement = "SELECT lower(name) FROM sqlite_master WHERE type = ? AND name NOT LIKE 'sqlite!_%' ESCAPE '!';"
+    return {name for (name,) in cursor.execute(statement, (kind,)).fetchall()}
 
 
 def _load_columns(cursor: sqlite3.Cursor, table: str) -> frozenset[str]:
     "@return: Empty if there is no such table"
-    return frozenset(name for _, name, *_ in cursor.execute(f'PRAGMA table_info({table});').fetchall())
+    return frozenset(name.lower() for _, name, *_ in cursor.execute(f'PRAGMA table_info({table});').fetchall())
+
+
+def _is_primary_key(cursor: sqlite3.Cursor, table: str, column: str) -> bool:
+    rows = cursor.execute(f'PRAGMA table_info({table});').fetchall()
+    return any(name.lower() == column and place_in_key for _, name, *_, place_in_key in rows)
 
 
 def _has_rows(cursor: sqlite3.Cursor, table: str) -> bool:
@@ -185,7 +248,7 @@ def _forget_modified(cursor: sqlite3.Cursor) -> None:
 
 def _add_file_id(cursor: sqlite3.Cursor) -> None:
     "SQLite can not add a primary key to a table, so all entries go into a new one."
-    _make_room_for_new_files_table(cursor)
+    cursor.execute('ALTER TABLE files RENAME TO old_files;')
     cursor.execute(
         """CREATE TABLE files (
         file_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -215,22 +278,6 @@ def _add_file_id(cursor: sqlite3.Cursor) -> None:
     names = ', '.join(_load_columns(cursor, 'old_files'))
     cursor.execute(f'INSERT INTO files ({names}) SELECT {names} FROM old_files ORDER BY rowid;')
     cursor.execute('DROP TABLE old_files;')
-
-
-def _make_room_for_new_files_table(cursor: sqlite3.Cursor) -> None:
-    "Afterwards all entries are in old_files. Up to 2.3.13, a program that ended too early could leave both tables."
-    if {'files', 'old_files'} <= _load_names(cursor, 'table'):
-        if not _has_rows(cursor, 'old_files'):
-            cursor.execute('DROP TABLE old_files;')
-        elif not _has_rows(cursor, 'files'):
-            cursor.execute('DROP TABLE files;')
-        else:
-            raise UnsuitableDatabaseError(
-                'The tables "files" and "old_files" both have entries, and it is not clear which ones count.'
-                ' Nothing was changed.'
-            )
-    if 'files' in _load_names(cursor, 'table'):
-        cursor.execute('ALTER TABLE files RENAME TO old_files;')
 
 
 def _add_section_id(cursor: sqlite3.Cursor) -> None:

@@ -208,7 +208,7 @@ def test_a_complete_database_opens_in_a_read_only_folder(configured, database, w
     ('version', 'change', 'reason'),
     [
         (CURRENT_VERSION + 1, 'ALTER TABLE files RENAME COLUMN hash TO checksum;', 'A newer Moodle-DL made it'),
-        (1, 'DROP INDEX idx_module_id;', 'Its tables are not those of version 1'),
+        (1, 'ALTER TABLE files RENAME COLUMN file_id TO id;', 'Its tables are not those of version 1'),
     ],
 )
 def test_a_run_changes_nothing_in_a_database_that_it_can_not_use(
