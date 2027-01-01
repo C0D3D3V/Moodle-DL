@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-10-16 · **Last updated:** 2026-12-30
+> **Last reviewed:** 2026-10-16 · **Last updated:** 2027-01-01
 
 Section 1 describes the code as it is. Section 2 describes where it is going; tickets refer to it.
 
@@ -24,7 +24,7 @@ moodle_dl/
   bundled_tools.py        L0  finds ffmpeg, ffprobe and a JavaScript runtime and gives their places to yt-dlp
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
-  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 5)
+  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 6)
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
@@ -65,6 +65,7 @@ moodle_dl/
     site_time_zone.py         the time zone of the Moodle, for the times of events
     mods/                     one class per activity type (assign, book, calendar, data, folder,
                               forum, lesson, page, quiz, workshop), listed in mods/__init__.py
+    subsections.py            finds the section in which a subsection lies, and its name without the tag of Moodle
     result_builder.py         merges course contents and mod results into Course.files
     always_skip.py            files the user chose to never download
     moodle_service.py         login with a password, fetch_state(), course and file filters
@@ -326,6 +327,8 @@ goes on in the normal browser.
   `assign_file`, `database_file`, `cookie_mod-...`, `index_mod-...`). These strings are the only typing
   of "what part of which module" a file belongs to, which is why granular options (#210) and reliable
   move detection (#186) are hard today.
+- `File.parent_section_name` is the name of the section in which a subsection lies, empty for a normal section. Compare `section_path` and show
+  `section_title`, because `section_name` alone can mean two sections. Moodle allows one level, so there is one column and no tree.
 - `File.module_id` is the course module id. Activities that are not on the course page have the section id -3. Entries of
   them with the section id -1 have the instance id and stay as they are, see `File.has_instance_id`. To match an entry with
   a listed file, compare `File.activity_key`, because the number alone can mean two activities. Correcting them would need a translation of
@@ -361,6 +364,9 @@ goes on in the normal browser.
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
   brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such
   files and folders are not renamed: the comparison accepts the longer name, and new files go into the existing folder (`existing_folders.py`).
+- **A subsection lies in the folder of its section** (`moodle/subsections.py`), as on the course page. Without a listed parent, for example a hidden one, it lies in the
+  folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
+  does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.
 - **Events with the same time and name** (`same_named_events.py`) are separate files. If nothing tells which
   one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
 - **An event is recognised by its start, its title and its id** (`event_addresses.py`), not by its file name, which holds the local time of the Moodle. The start and the id are

@@ -16,6 +16,14 @@ There are also two settings which can be specified in the config.json `download_
 
 So you could use the `--path` option to specify in which folder the `config.json` is located and then specify within the `config.json` in which folder the files should be downloaded (`download_path`) and where the local database and other metadata should be stored (`misc_files_path`).
 
+## Folders of sections
+
+Each section of a course gets a folder. A subsection (Moodle 4.5 and later) gets one inside the folder of its section, for example `Week 1/Exercises`.
+
+Older versions saved a subsection beside the sections, in a folder like `<span class="course-mod_subsection">Exercises</span>`. The next run moves its files to
+the new place without downloading them again. Descriptions and pages are saved once more there, and the message of this run lists the old ones as deleted. They stay on your
+disk in the old folder, like saved forum posts. You can delete the old folder when you no longer need what is in it.
+
 ## Pages and pictures without internet
 
 Saved pages and descriptions show the pictures and files that Moodle-DL downloaded, also without internet. Keep the
