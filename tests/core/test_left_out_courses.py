@@ -14,6 +14,7 @@ from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.left_out_courses import LeftOutCourseStore, Reason
 from moodle_dl.moodle.core_handler import CoreHandler
@@ -69,6 +70,12 @@ def no_waiting(monkeypatch):
         monkeypatch.setattr(f'moodle_dl.moodle.{module}.sleep', lambda _seconds: None)
     sleep = asyncio.sleep
     monkeypatch.setattr(asyncio, 'sleep', lambda _seconds: sleep(0))
+
+    async def wait_for_the_end(_downloader):
+        await asyncio.Event().wait()
+
+    # It repeats itself during the downloads, and without a pause it would write thousands of lines.
+    monkeypatch.setattr(DownloadService, 'log_download_status', wait_for_the_end)
 
 
 @pytest.fixture
