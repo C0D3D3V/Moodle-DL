@@ -102,11 +102,11 @@ def _complete(cursor: sqlite3.Cursor) -> None:
     if _load_version(cursor) == 0:
         _create_first_files_table(cursor)
     version = _find_version_of_files(cursor)
+    _create_tables_for_links(cursor)
     for step in STEPS[version:]:
         step(cursor)
     for name, column in _INDEXES.items():
         cursor.execute(f'CREATE INDEX IF NOT EXISTS {name} ON files ({column});')
-    _create_tables_for_links(cursor)
     cursor.execute(f'PRAGMA user_version = {CURRENT_VERSION};')
     if not _is_complete(cursor):
         raise UnsuitableDatabaseError(f'Some of its tables or columns are missing. {_HOW_TO_REPORT}')
@@ -118,7 +118,11 @@ def _clear_up_old_files(cursor: sqlite3.Cursor) -> None:
     if _is_old_files_the_real_table(cursor):
         _bring_back_old_files(cursor)
         return
-    is_copy_made_by_hand = 'file_id' in _load_columns(cursor, 'files') and not _has_our_index(cursor, 'old_files')
+    is_copy_made_by_hand = (
+        'file_id' in _load_columns(cursor, 'files')
+        and _has_rows(cursor, 'files')
+        and not _has_our_index(cursor, 'old_files')
+    )
     is_before_file_id = _load_version(cursor) in range(_FIRST_VERSION_WITH_FILE_ID)
     if is_before_file_id and not is_copy_made_by_hand and _load_columns(cursor, 'old_files'):
         if _has_rows(cursor, 'old_files'):
@@ -129,10 +133,14 @@ def _clear_up_old_files(cursor: sqlite3.Cursor) -> None:
 
 
 def _is_old_files_the_real_table(cursor: sqlite3.Cursor) -> bool:
-    "Also if both are empty: then it is a new database that was cut off."
+    """
+    Also if both are empty: then it is a new database that was cut off.
+    A table with the key file_id can be a copy made by hand, or one that a second 2.3.13 has renamed before it had an
+    index. Entries that a release left behind count more than such a copy.
+    """
     return (
         _load_columns(cursor, 'old_files') >= _columns_of_version(_FIRST_VERSION_WITH_FILE_ID - 1)['files']
-        and _has_our_index(cursor, 'old_files')
+        and (_has_our_index(cursor, 'old_files') or _is_primary_key(cursor, 'old_files', 'file_id'))
         and not (_load_columns(cursor, 'files') and _has_rows(cursor, 'files'))
     )
 
@@ -144,7 +152,10 @@ def _bring_back_old_files(cursor: sqlite3.Cursor) -> None:
 
 
 def _has_our_index(cursor: sqlite3.Cursor, table: str) -> bool:
-    "A renamed table keeps its index. A copy made by hand can not have it, because the name is taken."
+    """
+    A renamed table keeps its index. A copy made by hand can not have it, because the name is taken. But a table of ours
+    can lack it: up to 2.3.13, the step to version 4 left the new table without one until the next start.
+    """
     return any(name.lower() == 'idx_module_id' for _, name, *_ in cursor.execute(f'PRAGMA index_list({table});'))
 
 
@@ -153,7 +164,8 @@ def _find_version_of_files(cursor: sqlite3.Cursor) -> int:
     The number in the database can be wrong: a copy made with .dump has 0, and a 2.3.13 that runs at the same time can
     write a lower one over ours. Without file_id only the number tells what "modified" means, and the columns may be
     those of the next version, if 2.3.13 ended within a step.
-    @return: Where the steps begin. Never later than the number says, because not every step adds a column to files.
+    @return: Where the steps begin. Never later than the number says, because not every step adds a column to files, but
+        at least the first version with a file_id if there is one.
     """
     number = _load_version(cursor)
     columns = _load_columns(cursor, 'files')
@@ -173,9 +185,9 @@ def _columns_of_version(version: int) -> dict[str, frozenset[str]]:
     "@return: For each table. The tables for links have no version of their own."
     with transaction(':memory:') as cursor:
         _create_first_files_table(cursor)
+        _create_tables_for_links(cursor)
         for step in STEPS[:version]:
             step(cursor)
-        _create_tables_for_links(cursor)
         return {table: _load_columns(cursor, table) for table in _load_names(cursor, 'table')}
 
 
@@ -299,9 +311,13 @@ def _add_parent_section_name(cursor: sqlite3.Cursor) -> None:
     _add_column(cursor, 'parent_section_name', "text DEFAULT '' NOT NULL")
 
 
-# The place of a step is the version that it starts from. A new step may only add: an older Moodle-DL goes on with a
-# newer database if all columns that it knows are there, so none of them may get another meaning.
-# It must do no harm if it runs again, because the number in the database can be too low.
+# The place of a step is the version that it starts from. Rules for a new step:
+# - It may add a table, or a column with a default, because an older Moodle-DL saves files without it. It may change
+#   values if an older Moodle-DL still reads them right.
+# - It must not remove or rename a table or a column, or give one another meaning, because an older Moodle-DL goes on
+#   with a newer database if all that it knows is there.
+# - It can run again, because the number in the database can be too low. So it only adds what is missing (_add_column,
+#   CREATE TABLE IF NOT EXISTS), and values that it has changed before, or that were saved since, stay as they are.
 STEPS = (
     _add_hash,
     _add_moved,

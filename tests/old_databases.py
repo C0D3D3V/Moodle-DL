@@ -7,7 +7,10 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-OLDER_VERSIONS = range(6)
+from moodle_dl.database_schema import CURRENT_VERSION
+
+# Each needs its file, also the one before a new version.
+OLDER_VERSIONS = range(CURRENT_VERSION)
 
 _FOLDER = Path(__file__).parent / 'fixtures' / 'databases'
 

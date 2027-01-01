@@ -341,12 +341,11 @@ goes on in the normal browser.
   id, and an old entry that nothing matches is not reported as deleted, because Moodle most likely still has the file.
 - The version of the database is the number of `STEPS` in `database_schema.py`. A new version needs one function and its entry there. All steps and
   the indexes are one transaction, so an end in the middle changes nothing. If all is there, opening writes nothing.
-- A new step may only add: a column never vanishes and never gets another meaning, and a new one has a default, because an older
-  release saves files without it. So an older Moodle-DL goes on with a newer database as
+- What a new step may do stands at `STEPS`. An older Moodle-DL goes on with a newer database as
   long as it finds all tables and columns that it knows. If one is missing, it writes nothing and says that a newer Moodle-DL made the database.
 - A step looks before it acts, because releases up to 2.3.13 could end in the middle of an update and leave half of it behind. Since version 4
   the columns of `files` count, if the number in the database does not fit them. If the number is too low, as in a copy made with `.dump`, the steps
-  from version 4 on run again, so each of them must allow that. Before, if the columns do not fit the number, or if `files`
+  from version 4 on run again. Before, if the columns do not fit the number, or if `files`
   and `old_files` both have entries, the database stays as it is, and the message says why.
 - Tables that are created on first use (`pending_files`, `saved_error_answers`, `remembered_answers`, `left_out_courses`, `public_courses`, `former_addresses`)
   have no part in the version, and older releases ignore them.

@@ -26,6 +26,7 @@ ADD_HASH = 'ALTER TABLE files ADD COLUMN hash text NULL;'
 ADD_MOVED = 'ALTER TABLE files ADD COLUMN moved integer DEFAULT 0 NOT NULL;'
 ADD_SECTION_ID = 'ALTER TABLE files ADD COLUMN section_id integer DEFAULT 0 NOT NULL;'
 ADD_PARENT = "ALTER TABLE files ADD COLUMN parent_section_name text DEFAULT '' NOT NULL;"
+DROP_INDEXES = ('DROP INDEX idx_module_id;', 'DROP INDEX idx_course_id;')
 RENAME = 'ALTER TABLE files RENAME TO old_files;'
 COLUMNS_OF_VERSION_0 = """course_id integer NOT NULL, course_fullname integer NOT NULL, module_id integer NOT NULL,
     section_name text NOT NULL, module_name text NOT NULL, content_filepath text NOT NULL,
@@ -232,12 +233,15 @@ def test_the_columns_count_if_the_number_is_wrong(database, tmp_path, version, n
     assert load_shape(database) == shape_of_a_new_database(tmp_path)
 
 
-@pytest.mark.parametrize('number', [0, 3, CURRENT_VERSION])
+@pytest.mark.parametrize('number', [0, 3, 5, CURRENT_VERSION])
 @pytest.mark.parametrize('create_files', [CREATE_VERSION_0, CREATE_VERSION_4, None])
-def test_entries_left_in_old_files_come_back(database, tmp_path, number, create_files):
+@pytest.mark.parametrize('has_indexes', [True, False])
+def test_entries_left_in_old_files_come_back(database, tmp_path, number, create_files, has_indexes):
     load_old_database(database, 5)
     bring_up_to_date(str(database))
     expected = load_rows(database)
+    if not has_indexes:
+        execute(database, *DROP_INDEXES)
     execute(database, RENAME, *([create_files] if create_files else []), f'PRAGMA user_version = {number};')
 
     bring_up_to_date(str(database))
@@ -263,8 +267,9 @@ def copy_by_hand(path: Path, with_key: bool) -> None:
             connection.execute('CREATE TABLE old_files AS SELECT * FROM files;')
 
 
-@pytest.mark.parametrize('with_key', [True, False])
-@pytest.mark.parametrize('deleted', ['WHERE file_id = 1', ''])
+@pytest.mark.parametrize(
+    ('deleted', 'with_key'), [('WHERE file_id = 1', True), ('WHERE file_id = 1', False), ('', False)]
+)
 def test_a_copy_that_somebody_made_by_hand_is_left_alone(current_database, deleted, with_key):
     copy_by_hand(current_database, with_key)
     execute(current_database, f'DELETE FROM files {deleted};')
@@ -273,6 +278,26 @@ def test_a_copy_that_somebody_made_by_hand_is_left_alone(current_database, delet
     bring_up_to_date(str(current_database))
 
     assert current_database.read_bytes() == content
+
+
+def test_a_copy_with_its_key_comes_back_if_files_is_empty(current_database):
+    """
+    It looks the same as entries that two 2.3.13 at the same time have left in old_files. Those count more than a copy
+    that somebody made by hand, because without them everything would be downloaded again.
+    """
+    expected = load_rows(current_database)
+    copy_by_hand(current_database, with_key=True)
+    execute(current_database, 'DELETE FROM files;')
+
+    bring_up_to_date(str(current_database))
+
+    assert load_rows(current_database) == expected
+
+
+def test_entries_in_old_files_are_not_hidden_if_nothing_tells_whose_they_are(database):
+    load_old_database(database, 3, *DROP_INDEXES, RENAME, CREATE_VERSION_4)
+
+    assert '"old_files" has entries too' in assert_refused(database)
 
 
 @pytest.mark.parametrize('with_key', [True, False])
@@ -332,6 +357,14 @@ def mark_as_notified(cursor: sqlite3.Cursor) -> None:
     cursor.execute('UPDATE files SET notified = 1;')
 
 
+def add_reason_of_a_move(cursor: sqlite3.Cursor) -> None:
+    if 'reason' not in {row[1] for row in cursor.execute('PRAGMA table_info(moves_with_outdated_links);').fetchall()}:
+        cursor.execute("ALTER TABLE moves_with_outdated_links ADD COLUMN reason text DEFAULT '' NOT NULL;")
+
+
+STEPS_WITHOUT_A_COLUMN_OF_FILES = [add_things, mark_as_notified, add_reason_of_a_move]
+
+
 @pytest.fixture
 def next_step(request, monkeypatch):
     monkeypatch.setattr(database_schema, 'STEPS', (*STEPS, request.param))
@@ -353,10 +386,12 @@ def test_a_table_of_a_new_step_is_missed_without_an_entry_elsewhere(database, ne
 def has_done(step, path: Path) -> bool:
     if step is add_things:
         return 'Things' in load_shape(path)[1]
+    if step is add_reason_of_a_move:
+        return 'reason text' in load_shape(path)[1]['moves_with_outdated_links']
     return all(row['notified'] == 1 for row in load_rows(path))
 
 
-@pytest.mark.parametrize('next_step', [add_things, mark_as_notified], indirect=True)
+@pytest.mark.parametrize('next_step', STEPS_WITHOUT_A_COLUMN_OF_FILES, indirect=True)
 @pytest.mark.parametrize('number', [0, 4, CURRENT_VERSION])
 def test_a_new_step_that_adds_no_column_runs_on_a_current_database(current_database, next_step, number):
     # Fails if the fixtures were made in the other order.
@@ -453,7 +488,8 @@ def test_a_program_that_holds_the_database_is_named_as_the_reason(database, monk
     )
 
 
-@pytest.mark.parametrize('version', OLDER_VERSIONS)
+# A later version can lack only a column, and that needs no new page. Up to version 5 the tables for links are missing.
+@pytest.mark.parametrize('version', range(6))
 def test_an_older_database_stays_as_it_was_if_the_disk_is_full(database, monkeypatch, version):
     load_old_database(database, version)
     content = database.read_bytes()
@@ -554,7 +590,7 @@ STEPS_OF_2_3_13 = (
 
 def open_like_2_3_13(path: Path) -> Iterator[None]:
     "Stops before each statement, and at the end."
-    with closing(sqlite3.connect(path)) as connection:
+    with closing(sqlite3.connect(path, timeout=0)) as connection:
         for statement in (
             CREATE_VERSION_0.replace('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'),
             'CREATE INDEX IF NOT EXISTS idx_module_id ON files (module_id);',
@@ -572,11 +608,37 @@ def open_like_2_3_13(path: Path) -> Iterator[None]:
     yield
 
 
-@pytest.mark.parametrize('next_step', [add_things, mark_as_notified], indirect=True)
+@pytest.mark.parametrize('next_step', STEPS_WITHOUT_A_COLUMN_OF_FILES, indirect=True)
 @pytest.mark.parametrize('version', [None, *OLDER_VERSIONS])
 def test_a_new_step_is_not_lost_beside_an_older_release(database, monkeypatch, next_step, version):
     for stop, _ in update_beside_2_3_13(database, monkeypatch, version):
         assert has_done(next_step, database), f'stopped before statement {stop}'
+
+
+@pytest.mark.parametrize('starts_again', [False, True])
+@pytest.mark.parametrize('version', OLDER_VERSIONS[:5])
+def test_two_older_releases_at_the_same_moment_lose_nothing(database, version, starts_again):
+    """
+    The second one updates the database while the first one stops before a statement. The first one can then take the
+    finished table, which has no index yet, for the one of version 3, and leave all entries in old_files.
+    """
+    load_old_database(database, version)
+    content = database.read_bytes()
+    expected = as_current_rows(load_rows(database), version)
+    all_stops = len(list(open_like_2_3_13(database)))
+
+    for stop in range(1, all_stops + 1):
+        database.write_bytes(content)
+        with closing(open_like_2_3_13(database)) as first:
+            for _ in range(stop):
+                next(first)
+            for release in (open_like_2_3_13(database), first, *([open_like_2_3_13(database)] if starts_again else [])):
+                with suppress(sqlite3.Error):
+                    list(release)
+
+        bring_up_to_date(str(database))
+
+        assert load_rows(database) == expected, f'stopped before statement {stop}'
 
 
 @pytest.mark.parametrize('version', [None, *OLDER_VERSIONS])
@@ -592,7 +654,7 @@ def update_beside_2_3_13(database: Path, monkeypatch, version: int | None) -> It
     @return: The statement, and the expected entries
     """
     connect = sqlite3.connect
-    monkeypatch.setattr(sqlite3, 'connect', lambda path: connect(path, timeout=0))
+    monkeypatch.setattr(sqlite3, 'connect', lambda path, timeout=0: connect(path, timeout=timeout))
 
     def prepare() -> list[dict]:
         database.unlink(missing_ok=True)
