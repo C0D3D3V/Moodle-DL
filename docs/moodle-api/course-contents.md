@@ -93,3 +93,25 @@ A return can look as follows:
 ```
 
 Files can now be downloaded by taking the URL from the `fileurl` parameter and appending the token to the URL. These are special URLs which can be reached with the help of the token without login.
+
+## Subsections
+
+Since Moodle 4.5, the activity `mod_subsection` puts a section into another one. Checked with Moodle 4.5.17 and 5.3.2, and the source of 6.0dev.
+
+- `core_course_get_contents` lists a subsection as a section of its own, after the normal ones. Its `component` is `mod_subsection`, and `itemid` is the
+  instance of the activity. Both are null for a normal section, and older versions do not send them.
+- The section above it has an activity with the `modname` `subsection`. Its `customdata` is a JSON text like `{"sectionid":"162999"}` with the id of the
+  subsection, and its `instance` is the `itemid`. After a broken restore, `customdata` can be empty or lack the id.
+- Only for the user agent of the Moodle app, `name` has a tag around it: `<span class="course-mod_subsection">Exercises</span>`
+  (`course/externallib.php`). The name inside is escaped like every other one (`&amp;`).
+- If the section above is hidden or restricted, its `modules` are empty. The subsection is then not listed, or it has no activities either.
+- With the option `excludemodules`, nothing tells in which section a subsection lies.
+- Moodle allows only one level.
+
+## Fields that can be empty
+
+Which fields a healthy Moodle can leave empty (source of 2.2, 2.9, 3.5, 4.5 and 6.0dev): `id`, `name` and `modules` of a section and `id`, `name` and `modname` of an activity are always there and never null, but a
+name can be an empty text. In `contents`, `filepath` is null for an activity `url`, and `fileurl` is null for the entry of the type `content` that describes a book or an IMS package.
+
+In the `contents` of a book, the structure comes first and is the only entry in the folder `/`. Everything of a chapter is in `/<chapter id>/`. The page of each chapter has a `content` too, with its title
+(`book_export_contents()` in `mod/book/lib.php`, source of 4.5 and 6.0dev).
