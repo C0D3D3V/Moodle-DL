@@ -18,7 +18,7 @@ from moodle_dl.file_comparison import (
 )
 from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.path_identity import PathsInUse
-from moodle_dl.sqlite_transaction import transaction
+from moodle_dl.sqlite_transaction import fits_into_database, transaction
 from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
 from moodle_dl.utils import PathTools as PT
 
@@ -299,6 +299,18 @@ class StateRecorder:
         conn.close()
         return stored_courses
 
+    def get_name_of_course(self, course_id: int) -> str:
+        "@return: The latest one, empty if the course has no files"
+        if not fits_into_database(course_id):
+            return ''
+        with self._transaction() as cursor:
+            cursor.execute(
+                'SELECT course_fullname FROM files WHERE course_id = ? ORDER BY file_id DESC LIMIT 1;', (course_id,)
+            )
+            row = cursor.fetchone()
+        # SQLite makes a number of a name like "2024".
+        return str(row[0]) if row else ''
+
     def get_deleted_moodle_files_on_disk(self) -> list[Course]:
         """
         Entries with the address of a file of Moodle that are not on Moodle anymore, but still on disk. If a current
@@ -565,7 +577,7 @@ class StateRecorder:
         "@return: Another value after each change of a file that Moodle lists. Outdated copies do not count."
         with self._transaction() as cursor:
             rows = cursor.execute(
-                """SELECT file_id, time_stamp, saved_to FROM files
+                """SELECT file_id, time_stamp, saved_to, content_fileurl FROM files
                 WHERE deleted = 0 AND modified = 0 AND moved = 0 ORDER BY file_id;"""
             )
             return hashlib.sha256('\n'.join(map(repr, rows)).encode()).hexdigest()
@@ -720,6 +732,7 @@ class StateRecorder:
             for current_course in current_courses:
                 if current_course.id == stored_course.id:
                     names_of_kept_activities |= take_over_stored_versions(stored_course.files, current_course.files)
+                    current_course.drop_unread_parts_that_do_not_count(stored_course.files)
         comparisons = self._compare_courses(stored_courses, current_courses)
 
         changed_courses = self._get_modified_files(

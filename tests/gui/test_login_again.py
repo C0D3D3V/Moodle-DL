@@ -208,7 +208,7 @@ def test_the_page_for_a_new_login_fits_into_a_small_window(request, qtbot, https
     ask_for_new_login(expired, qtbot)
     let_qt_finish()
 
-    shot(expired, f'login-again-{language}-{font}')
+    shot(expired, 'login-again')
     assert cut_off_texts(expired) + pages_that_scroll_sideways(expired) == []
 
 
@@ -326,7 +326,7 @@ def test_the_question_about_another_account_fits(request, qtbot, monkeypatch, ge
     def look(dialog):
         dialog.show()
         let_qt_finish()
-        shot(dialog, f'login-another-account-german-{font}')
+        shot(dialog, 'login-another-account-german')
         problems.append(cut_off_texts(dialog) + pages_that_scroll_sideways(dialog))
         return dialog.result()
 

@@ -3,8 +3,17 @@ from PySide6.QtWidgets import QWidget
 
 from moodle_dl.gui.accessibility import show_full_text
 from moodle_dl.gui.later import call_later
+from moodle_dl.gui.widgets.adaptive import FlowRow
 
 _ROWS_OF_A_PAGE = 10
+
+
+def _is_hidden_with_its_row(widget: QWidget) -> bool:
+    "A filter hides the parent of a row. A FlowRow only arranges the buttons inside of it."
+    parent = widget.parentWidget()
+    while isinstance(parent, FlowRow):
+        parent = parent.parentWidget()
+    return widget.isHidden() or parent.isHidden()
 
 
 class RowKeys(QObject):
@@ -25,16 +34,22 @@ class RowKeys(QObject):
 
     def set_rows(self, rows: list[list[QWidget]], after: QWidget) -> None:
         "Rows that are created later stand at the end of the Tab order, so they are moved behind the widget `after`."
+        described = {widget for row in self._rows for widget in row}
         self._rows = rows
         previous = after
         for row in rows:
             for widget in row:
-                widget.installEventFilter(self)
-                description = widget.accessibleDescription()
-                widget.setAccessibleDescription(f'{description}. {self._hint}' if description else self._hint)
+                if widget not in described:
+                    widget.installEventFilter(self)
+                    self.describe(widget, widget.accessibleDescription())
                 QWidget.setTabOrder(previous, widget)
                 previous = widget
         self.shown_rows_changed()
+
+    def describe(self, widget: QWidget, description: str) -> None:
+        "For a widget of a row whose description changes later. set_rows() adds the hint to a new one."
+        is_known = any(widget in row for row in self._rows)
+        widget.setAccessibleDescription('. '.join(filter(None, (description, self._hint if is_known else ''))))
 
     def shown_rows_changed(self) -> None:
         shown = self._shown_rows()
@@ -42,8 +57,7 @@ class RowKeys(QObject):
             self._stop_at(self._stop if self._stop in shown else shown[0])
 
     def _shown_rows(self) -> list[list[QWidget]]:
-        # A filter hides the parent of a row.
-        return [row for row in self._rows if not row[0].isHidden() and not row[0].parentWidget().isHidden()]
+        return [row for row in self._rows if not _is_hidden_with_its_row(row[0])]
 
     def _stop_at(self, current: list[QWidget]) -> None:
         self._stop = current

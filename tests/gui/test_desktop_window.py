@@ -2,6 +2,7 @@
 
 import errno
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -58,11 +59,11 @@ def options_without_a_folder() -> MoodleDlOpts:
 def start(qtbot, language_of_the_test, root_log_level):
     "Each call is one double click."
 
-    def start_window() -> DesktopWindow:
+    def start_window(**options) -> DesktopWindow:
         memory, place = FolderMemory(), WindowOfAFolder()
         last = memory.last()
         assert place.take(Path(last.path) if last else None) is Window.THIS_ONE
-        window = DesktopWindow(options_without_a_folder(), memory, place)
+        window = DesktopWindow(replace(options_without_a_folder(), **options), memory, place)
         window.closing.connect(place.leave)
         qtbot.addWidget(window)
         window.resize(800, 600)
@@ -355,6 +356,24 @@ def test_switching_shows_nothing_of_the_first_folder(
     assert FolderMemory().last().path == str(home / 'Second account')
 
 
+def test_a_flag_for_a_server_without_encryption_counts_only_for_the_first_folder(
+    start, last_folder, home, choose_in_the_system_window
+):
+    window = start(send_token_unencrypted_to=['files.uni.example'])
+    servers_in_the_first = window.opts.send_token_unencrypted_to
+
+    (home / 'second').mkdir()
+    choose_in_the_system_window(home / 'second')
+
+    window.settings_page.switch_folder_btn.click()
+    page_of(window).other_btn.click()
+    page_of(window).continue_btn.click()
+
+    assert window.opts.path == str(home / 'second')
+    assert servers_in_the_first == ['files.uni.example']
+    assert window.opts.send_token_unencrypted_to == []
+
+
 def test_way_back_to_a_used_folder(start, qtbot, fake_moodle, last_folder, home):
     add_course(fake_moodle)
     second = used_folder(home / 'Second', fake_moodle)
@@ -613,7 +632,7 @@ def test_german_pages_fit_into_a_small_window(start, german, home, choose_in_the
 
     for number, (page, message) in enumerate(folder_pages(window, home, choose_in_the_system_window)):
         let_qt_finish()
-        shot(window, f'folder-german-{font}-{number}')
+        shot(window, f'folder-german-{number}')
         assert cut_off_texts(page) == []
         assert pages_that_scroll_sideways(page) == []
         assert problems_of(page) == []
@@ -634,7 +653,7 @@ def test_german_page_of_a_lost_folder_fits(start, german, last_folder, home, req
     page.try_again_btn.click()
     let_qt_finish()
 
-    shot(window, f'folder-german-{font}-gone')
+    shot(window, 'folder-german-gone')
     assert cut_off_texts(page) == []
     assert pages_that_scroll_sideways(page) == []
     assert problems_of(page) == []

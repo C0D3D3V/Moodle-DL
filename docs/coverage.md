@@ -26,7 +26,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | Id | Content | Status | How / evidence | Ticket |
 |---|---|---|---|---|
 | COV-01 | Courses the student is enrolled in | done | `core_enrol_get_users_courses`, whitelist or blacklist; verified | |
-| COV-02 | Public courses (not enrolled) | partial | `download_public_course_ids` by id only; no search by name or category | T-026, #236 |
+| COV-02 | Public courses (not enrolled) | partial | found by name, address or number in the window and with `--add-public-course`, checked before they are saved; no browsing of categories, and no adding of many at once; a course that fails is left out alone and told once | T-026, #236 |
 | COV-03 | Sections and their names, as folders | done | `core_course_get_contents`; verified | |
 | COV-04 | Section summaries and their embedded files | done | `section_summary` descriptions with `download_descriptions`; embedded files with this option or `download_links_in_descriptions` (tests, and Moodle 4.5 and 5.3); a file that Moodle does not have, or that is above `max_file_size`, is skipped and tried again in each run; a picture replaced under the same name is not noticed | |
 | COV-05 | Subsections (`mod_subsection`, Moodle 4.5+) | partial | folder names contain raw HTML and land in the course root | T-012, #252 |
@@ -56,7 +56,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-20 | Assignment: description and attachments | done | `mod_assign_get_assignments` | |
 | COV-21 | Assignment: own submissions, feedback files, grade and comments | done | `mod_assign_get_submission_status`, optional | |
 | COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text; `--full-sync` fetches what older versions missed; new posts are found whatever discussions are pinned, starred or scheduled; answers in question and answer forums arrive when they become visible; one broken discussion aborts the forum load of a normal sync | T-005, #240 |
-| COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML, with the files of the student's answers; question media not checked; an open attempt arrives when it is finished ([quizzes.md](moodle-api/quizzes.md)) | T-019 |
+| COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML, with the files of the student's answers; question media not checked; an open attempt arrives when it is finished, or with an option of its own ([quizzes.md](moodle-api/quizzes.md)) | T-019 |
 | COV-24 | Lesson: pages and own attempts | partial | content pages the student has reached, all with an option; feedback missing | T-019, #148 |
 | COV-25 | Workshop: instructions, own submissions, assessments | done | `mod_workshop_*`, optional | |
 | COV-26 | Database (`data`): entries and files | done | `mod_data_get_entries`, optional | |

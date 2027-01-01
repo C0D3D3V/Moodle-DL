@@ -394,7 +394,7 @@ def wait_until_it_was_done(qtbot, page, work: str) -> None:
 def test_after_a_crash_on_a_drive_without_locks_the_user_can_go_on(page, qtbot, workdir, leftover, answer, work):
     start_and_wait(page, work)
     details, shown_buttons = page.panel.details.text(), buttons(page)
-    shot(page.window(), f'download-waiting-without-locks-{work}')
+    shot(page.window(), 'download-waiting-without-locks')
 
     page.go_on_btn.click()
     wait_until_it_was_done(qtbot, page, work)
@@ -493,7 +493,7 @@ def test_the_user_can_try_again_if_the_mark_can_not_be_removed(page, qtbot, work
         page.go_on_btn.click()
         details, shown_buttons = page.panel.details.text(), buttons(page)
         focus = page.window().focusWidget()
-        shot(page.window(), f'download-can-not-go-on-{work}')
+        shot(page.window(), 'download-can-not-go-on')
     page.go_on_btn.click()
     wait_until_it_was_done(qtbot, page, work)
 
@@ -738,7 +738,7 @@ def test_the_longest_texts_fit_into_a_small_window(
     monkeypatch.setattr(file_lock.LeftoverFile, 'remove', refuse)
     page.go_on_btn.click()
     let_qt_finish()
-    shot(window, f'download-can-not-go-on-{work}_german_large')
+    shot(window, 'download-can-not-go-on-german-large')
 
     assert page.panel.details.text().endswith('Versuche es gleich noch einmal.')
     assert page.stop_waiting_btn.text() == 'Nicht mehr warten'

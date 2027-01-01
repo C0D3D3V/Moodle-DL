@@ -46,5 +46,5 @@ line.
 
 ## Step 4: Report
 
-One short list: the files changed and what changed in each, anything that now needs a ticket, and, if a
+One short list: the files changed and what changed in each, proposals for a ticket (create one only if the answer approves it), and, if a
 tracked file changed, that the main checkout is dirty until the user commits.

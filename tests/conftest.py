@@ -26,10 +26,10 @@ from tests.keep_alive import KeepAliveRequestHandler
 
 
 def _serve_until_stopped(server: HTTPServer) -> None:
-    server.server.serve_forever(poll_interval=0.01)
+    server.server.serve_forever(poll_interval=0.001)
 
 
-# By default a server needs up to half a second to stop, and many tests start one of their own.
+# A server needs this interval to stop, by default half a second, and almost every test starts one of its own.
 HTTPServer.thread_target = _serve_until_stopped
 
 
@@ -59,6 +59,16 @@ sqlite3.connect = _connect_without_waiting_for_the_disk
 def httpserver_listen_address():
     # Windows tries ::1 first for localhost, which costs requests and urllib about two seconds per connection.
     return '127.0.0.1', 0
+
+
+@pytest.fixture
+def httpserver(httpserver_listen_address):
+    """
+    Each test has its own. The one of the plugin is shared by all tests, so a request that the code under test left open
+    would reach the site of the next test.
+    """
+    with HTTPServer(*httpserver_listen_address) as server:
+        yield server
 
 
 @pytest.fixture

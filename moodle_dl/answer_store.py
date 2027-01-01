@@ -97,10 +97,12 @@ class AnswerStore:
             )
 
     def delete_unused_for(self, days: int) -> None:
-        "Delete old answers of all users and sites."
+        "Delete old answers of all users and sites. The last one stays, so that no later one gets its rowid again."
         with self._transaction() as cursor:
             cursor.execute(
-                'DELETE FROM remembered_answers WHERE last_used < ?;', (int(time.time()) - days * SECONDS_PER_DAY,)
+                """DELETE FROM remembered_answers
+                WHERE last_used < ? AND rowid < (SELECT MAX(rowid) FROM remembered_answers);""",
+                (int(time.time()) - days * SECONDS_PER_DAY,),
             )
 
     def _transaction(self) -> AbstractContextManager[Cursor]:

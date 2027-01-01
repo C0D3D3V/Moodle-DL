@@ -7,6 +7,7 @@ import re
 import urllib.parse as urlparse
 
 from moodle_dl.moodle.answer_fields import get_file_size, get_file_time
+from moodle_dl.moodle.former_addresses import FormerAddresses, name_of_link
 from moodle_dl.moodle.html_addresses import decode_address, find_addresses
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
@@ -86,12 +87,23 @@ def _resolve_section_name(section: dict, section_names: dict[int, str], parent_i
     return '_'.join(parts)
 
 
+def _hash(text: str) -> str:
+    return hashlib.sha1(text.encode('utf-8')).hexdigest()
+
+
 class ResultBuilder:
     """
     Combines all fetched mod files and core course files to one result based on File objects
     """
 
-    def __init__(self, moodle_url: MoodleURL, version: int, mod_plurals: dict):
+    def __init__(
+        self,
+        moodle_url: MoodleURL,
+        version: int,
+        mod_plurals: dict,
+        former_addresses: FormerAddresses | None = None,
+    ):
+        self.former_addresses = former_addresses or FormerAddresses(moodle_url)
         self.version = version
         self.moodle_url = moodle_url
         self.mod_plurals = mod_plurals
@@ -261,6 +273,26 @@ class ResultBuilder:
 
         return description
 
+    def _identify_text(self, file: File, text: str, hash_input: str | None) -> None:
+        """
+        Set the hash of the file, and what tells its text at each former address of the Moodle.
+        @param hash_input: None for a text that is only known by its size
+        """
+        if hash_input is not None:
+            hash_input = self.filter_changing_attributes(hash_input)
+            file.hash = _hash(hash_input)
+        if not self.former_addresses:
+            return
+        decoded_text = self.filter_changing_attributes(text)
+        is_size_of_text = file.content_filesize == len(text)
+        for text_before, input_before in zip(
+            self.former_addresses.texts_before(decoded_text),
+            self.former_addresses.texts_before(hash_input or ''),
+            strict=True,
+        ):
+            size = file.content_filesize + (len(text_before) - len(decoded_text) if is_size_of_text else 0)
+            file.texts_before_a_move.append((_hash(input_before) if hash_input is not None else None, size))
+
     def _find_all_urls(self, content_html: str, has_optional_text: bool, **location) -> list[File]:
         """
         Create an entry for every file of Moodle and every link in a text.
@@ -279,7 +311,7 @@ class ResultBuilder:
         addresses += [decode_address(text) for text in re.findall(r'<a[^>]*>(http[^<]*)<\/a>', content_html)]
 
         result = []
-        for address in dict.fromkeys(addresses):
+        for address in dict.fromkeys(map(self.former_addresses.to_present_address, addresses)):
             if address == '':
                 continue
             if address.startswith('/') and not address.startswith('//'):
@@ -330,9 +362,7 @@ class ResultBuilder:
 
                 fist_guess_filename = f'embedded_{media_type} ({short_data_hash}){file_extension_guess}'
             else:
-                fist_guess_filename = url
-                if len(fist_guess_filename) > 254:
-                    fist_guess_filename = fist_guess_filename[:254]
+                fist_guess_filename = name_of_link(url)
 
             result.append(
                 File(
@@ -402,6 +432,8 @@ class ResultBuilder:
             content_filename = content.get('filename', '')
             content_filepath = content.get('filepath', '/') or '/'
             content_fileurl = content.get('fileurl', '')
+            if isinstance(content_fileurl, str):
+                content_fileurl = self.former_addresses.to_present_address(content_fileurl)
 
             content_description = content.get('description', '')
             content_html = content.get('html', '')
@@ -413,13 +445,6 @@ class ResultBuilder:
             if location['module_modname'].startswith('index_mod') and content_filename.endswith('.html'):
                 content_filename = location['module_name']
 
-            file_hash = None
-            if content_type in ('description', 'html') and not content.get('no_hash', False):
-                hashable_description = self.filter_changing_attributes(content.get('hash_input', content_description))
-                m = hashlib.sha1()
-                m.update(hashable_description.encode('utf-8'))
-                file_hash = m.hexdigest()
-
             new_file = File(
                 **location,
                 content_filepath=content_filepath,
@@ -429,10 +454,15 @@ class ResultBuilder:
                 content_timemodified=get_file_time(content),
                 content_type=content_type,
                 content_isexternalfile=content.get('isexternalfile', False),
-                file_hash=file_hash,
             )
+            if content_type in ('description', 'html'):
+                hash_input = None if content.get('no_hash', False) else content.get('hash_input', content_description)
+                self._identify_text(
+                    new_file, content_html if content_type == 'html' else content_description, hash_input
+                )
             new_file.oldest_omitted_part = content.get('oldest_omitted_part')
             new_file.ignores_time = content.get('ignores_time', False)
+            new_file.former_filenames = content.get('former_filenames', ())
 
             if content_type == 'description':
                 new_file.text_content = content_description
@@ -470,11 +500,6 @@ class ResultBuilder:
         files = []
         content_filepath = '/'
 
-        m = hashlib.sha1()
-        hashable_description = self.filter_changing_attributes(module_description)
-        m.update(hashable_description.encode('utf-8'))
-        hash_description = m.hexdigest()
-
         if location['module_modname'].startswith(('url', 'index_mod')):
             location['module_modname'] = 'url_description'
 
@@ -487,8 +512,8 @@ class ResultBuilder:
             content_timemodified=0,
             content_type='description',
             content_isexternalfile=False,
-            file_hash=hash_description,
         )
+        self._identify_text(description, module_description, module_description)
         description.text_content = module_description
         files.append(description)
 
@@ -504,10 +529,10 @@ class ResultBuilder:
     @staticmethod
     def _get_unread_parts(fetched_mods: dict[str, dict]) -> list[UnreadPart]:
         return [
-            UnreadPart(mod_name, module_id, contains)
+            UnreadPart(mod_name, module_id, contains, only_if_stored)
             for mod_name, modules in fetched_mods.items()
             for module_id, module in modules.items()
-            for contains in module.get('unread_parts', [])
+            for contains, only_if_stored in module.get('unread_parts', [])
         ]
 
     def add_files_to_courses(

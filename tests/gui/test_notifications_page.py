@@ -337,7 +337,7 @@ def test_no_entry_is_shortened(request, german, font, width, qtbot):
     page = request.getfixturevalue('open_notifications')
     page.window().resize(width, 700)
     let_qt_finish()
-    shot(page.window(), f'notifications-german-{width}-{font.replace(" ", "-")}')
+    shot(page.window(), 'notifications-german')
 
     assert spoken_entries(page)[:3] == [
         f'{name}, Aus, nicht eingerichtet' for name in ('Telegram', 'Discord', 'E-Mail')

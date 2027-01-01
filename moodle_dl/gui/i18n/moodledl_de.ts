@@ -2,6 +2,165 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="de_DE">
 <context>
+    <name>AddPublicCourseDialog</name>
+    <message>
+        <source>Add a public course</source>
+        <translation>Öffentlichen Kurs hinzufügen</translation>
+    </message>
+    <message>
+        <source>A public course is one that you can open in Moodle without being enrolled.</source>
+        <translation>Einen öffentlichen Kurs kannst du in Moodle öffnen, ohne eingeschrieben zu sein.</translation>
+    </message>
+    <message>
+        <source>Name, address or number of the course</source>
+        <translation>Name, Adresse oder Nummer des Kurses</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Suchen</translation>
+    </message>
+    <message>
+        <source>Log in again</source>
+        <translation>Neu anmelden</translation>
+    </message>
+    <message>
+        <source>The arrow keys lead to the other courses.</source>
+        <translation>Die Pfeiltasten führen zu den anderen Kursen.</translation>
+    </message>
+    <message>
+        <source>Show {n} more</source>
+        <translation>{n} weitere zeigen</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Moodle is searching...</source>
+        <translation>Moodle sucht...</translation>
+    </message>
+    <message>
+        <source>Moodle shows no course with the number {id}</source>
+        <translation>Moodle zeigt keinen Kurs mit der Nummer {id}</translation>
+    </message>
+    <message>
+        <source>It does not exist, or you may not see it. Check the address, or search for the name.</source>
+        <translation>Es gibt ihn nicht, oder du darfst ihn nicht sehen. Prüfe die Adresse, oder suche nach dem Namen.</translation>
+    </message>
+    <message>
+        <source>No course found</source>
+        <translation>Kein Kurs gefunden</translation>
+    </message>
+    <message>
+        <source>Moodle finds words from the name, the short name and the description. Or paste the address of the course from your browser.</source>
+        <translation>Moodle findet Wörter aus dem Namen, dem Kurznamen und der Beschreibung. Oder füge die Adresse des Kurses aus deinem Browser ein.</translation>
+    </message>
+    <message>
+        <source>Moodle has found {n} courses. Here are the first {m}. More words make the list shorter.</source>
+        <translation>Moodle hat {n} Kurse gefunden. Hier sind die ersten {m}. Mehr Wörter machen die Liste kürzer.</translation>
+    </message>
+    <message>
+        <source>Moodle has found 1 course.</source>
+        <translation>Moodle hat 1 Kurs gefunden.</translation>
+    </message>
+    <message>
+        <source>Moodle has found {n} courses.</source>
+        <translation>Moodle hat {n} Kurse gefunden.</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Hinzufügen</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Entfernen</translation>
+    </message>
+    <message>
+        <source>Moodle is being asked...</source>
+        <translation>Moodle wird gefragt...</translation>
+    </message>
+    <message>
+        <source>Added, the next scan finds its files</source>
+        <translation>Hinzugefügt, der nächste Scan findet seine Dateien</translation>
+    </message>
+    <message>
+        <source>You can see its content</source>
+        <translation>Du kannst seinen Inhalt sehen</translation>
+    </message>
+    <message>
+        <source>Already added</source>
+        <translation>Schon hinzugefügt</translation>
+    </message>
+    <message>
+        <source>No access without enrolling</source>
+        <translation>Kein Zugriff ohne Einschreibung</translation>
+    </message>
+    <message>
+        <source>Open in Moodle</source>
+        <translation>In Moodle öffnen</translation>
+    </message>
+    <message>
+        <source>You are enrolled in it</source>
+        <translation>Du bist eingeschrieben</translation>
+    </message>
+    <message>
+        <source>Show in my list</source>
+        <translation>In meiner Liste zeigen</translation>
+    </message>
+    <message>
+        <source>Your browser did not open. Open this address yourself: {}</source>
+        <translation>Dein Browser hat sich nicht geöffnet. Öffne diese Adresse selbst: {}</translation>
+    </message>
+    <message>
+        <source>{name} is added.</source>
+        <translation>{name} ist hinzugefügt.</translation>
+    </message>
+    <message>
+        <source>{name} is removed.</source>
+        <translation>{name} ist entfernt.</translation>
+    </message>
+    <message>
+        <source>Type a name, an address or a number.</source>
+        <translation>Gib einen Namen, eine Adresse oder eine Nummer ein.</translation>
+    </message>
+    <message>
+        <source>This address leads to {host}, but you are logged in to {moodle}. Moodle-DL can only add courses from there.</source>
+        <translation>Diese Adresse führt zu {host}, aber du bist bei {moodle} angemeldet. Moodle-DL kann nur Kurse von dort hinzufügen.</translation>
+    </message>
+    <message>
+        <source>This is not the address of a course. Open the course in your browser and copy its address. It has course/view.php in it.</source>
+        <translation>Das ist keine Adresse eines Kurses. Öffne den Kurs in deinem Browser und kopiere seine Adresse. Darin steht course/view.php.</translation>
+    </message>
+    <message>
+        <source>Your Moodle does not let Moodle-DL search. Paste the address of the course from your browser, or type its number.</source>
+        <translation>Dein Moodle lässt Moodle-DL nicht suchen. Füge die Adresse des Kurses aus deinem Browser ein, oder gib seine Nummer ein.</translation>
+    </message>
+    <message>
+        <source>Your Moodle is too old for public courses. They need Moodle 3.2 or newer.</source>
+        <translation>Dein Moodle ist zu alt für öffentliche Kurse. Sie brauchen Moodle 3.2 oder neuer.</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then add the course.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann füge den Kurs hinzu.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not reach your Moodle. Check your internet connection and search again.</source>
+        <translation>Moodle-DL konnte dein Moodle nicht erreichen. Prüfe deine Internetverbindung und suche noch einmal.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; was not added. Moodle-DL could not reach your Moodle. Check your internet connection and try again.</source>
+        <translation>&quot;{name}&quot; wurde nicht hinzugefügt. Moodle-DL konnte dein Moodle nicht erreichen. Prüfe deine Internetverbindung und versuche es noch einmal.</translation>
+    </message>
+    <message>
+        <source>Your Moodle has a problem at the moment. Search again later.</source>
+        <translation>Dein Moodle hat gerade ein Problem. Suche später noch einmal.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; was not added. Your Moodle has a problem at the moment. Try again later.</source>
+        <translation>&quot;{name}&quot; wurde nicht hinzugefügt. Dein Moodle hat gerade ein Problem. Versuche es später noch einmal.</translation>
+    </message>
+</context>
+<context>
     <name>AddressStep</name>
     <message>
         <source>Address of your Moodle</source>
@@ -192,10 +351,6 @@
         <translation>Auch Fehlerberichte senden</translation>
     </message>
     <message>
-        <source>Failed files, and errors that stop a run.</source>
-        <translation>Fehlgeschlagene Dateien und Fehler, die einen Lauf beenden.</translation>
-    </message>
-    <message>
         <source>Fill in first: {}</source>
         <translation>Fülle zuerst aus: {}</translation>
     </message>
@@ -248,6 +403,10 @@
         <translation>Die Testnachricht wird gesendet...</translation>
     </message>
     <message>
+        <source>Failed files, courses that are left out, and errors that stop a run.</source>
+        <translation>Fehlgeschlagene Dateien, ausgelassene Kurse und Fehler, die einen Lauf beenden.</translation>
+    </message>
+    <message>
         <source>The test message was sent.</source>
         <translation>Die Testnachricht wurde gesendet.</translation>
     </message>
@@ -294,6 +453,10 @@
         <translation>Speichern</translation>
     </message>
     <message>
+        <source>Add public course...</source>
+        <translation>Öffentlichen Kurs hinzufügen...</translation>
+    </message>
+    <message>
         <source>Find a course</source>
         <translation>Kurs suchen</translation>
     </message>
@@ -304,6 +467,10 @@
     <message>
         <source>The arrow keys lead to the other courses.</source>
         <translation>Die Pfeiltasten führen zu den anderen Kursen.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Rückgängig</translation>
     </message>
     <message>
         <source>Leave it out until I tick it</source>
@@ -344,6 +511,10 @@
     <message>
         <source>Quizzes</source>
         <translation>Tests</translation>
+    </message>
+    <message>
+        <source>Also open attempts</source>
+        <translation>Auch offene Versuche</translation>
     </message>
     <message>
         <source>Databases</source>
@@ -402,6 +573,14 @@
         <translation>Aktivitäten</translation>
     </message>
     <message>
+        <source>Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. Moodle-DL avoids this, but can not rule it out.</source>
+        <translation>Risiko: Ist die Zeit eines Versuchs um, kann Moodle ihn abgeben, weil Moodle-DL ihn liest. Moodle-DL vermeidet das, kann es aber nicht ausschließen.</translation>
+    </message>
+    <message>
+        <source>Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with less than ten minutes left, and all open attempts of a course that has an exam with the Safe Exam Browser. But a teacher can change the time during a scan. An attempt that is handed in stays handed in, and depending on the quiz, Moodle can also mark it as never handed in.</source>
+        <translation>Jeder Scan liest dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind, und alle offenen Versuche eines Kurses, der eine Prüfung mit dem Safe Exam Browser hat. Lehrende können die Zeit aber während eines Scans ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
+    </message>
+    <message>
         <source>Teachers see a view, and the activity may count as completed</source>
         <translation>Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten</translation>
     </message>
@@ -446,8 +625,36 @@
         <translation>Kurse erscheinen hier, sobald du in sie eingeschrieben bist.</translation>
     </message>
     <message>
+        <source>Moodle lists no course in which you are enrolled.</source>
+        <translation>Moodle nennt keinen Kurs, in den du eingeschrieben bist.</translation>
+    </message>
+    <message>
+        <source>Your Moodle is too old for public courses. They need Moodle 3.2 or newer.</source>
+        <translation>Dein Moodle ist zu alt für öffentliche Kurse. Sie brauchen Moodle 3.2 oder neuer.</translation>
+    </message>
+    <message>
+        <source>Moodle does not answer the question about public courses at the moment. They stay chosen.</source>
+        <translation>Moodle beantwortet die Frage nach öffentlichen Kursen gerade nicht. Sie bleiben ausgewählt.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read which public courses you have chosen. Add them again.</source>
+        <translation>Moodle-DL kann nicht lesen, welche öffentlichen Kurse du ausgewählt hast. Füge sie neu hinzu.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; is removed from the public courses. Now the tick in the list above decides.</source>
+        <translation>&quot;{name}&quot; ist aus den öffentlichen Kursen entfernt. Jetzt zählt, ob er oben in der Liste angekreuzt ist.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; is removed and not downloaded any more. Your files stay.</source>
+        <translation>&quot;{name}&quot; ist entfernt und wird nicht mehr heruntergeladen. Deine Dateien bleiben.</translation>
+    </message>
+    <message>
         <source>Moodle-DL can not read which courses you have chosen. Tick them again, then save.</source>
         <translation>Moodle-DL kann nicht lesen, welche Kurse du ausgewählt hast. Kreuze sie neu an und speichere.</translation>
+    </message>
+    <message>
+        <source>None of your own courses is ticked, so only the public courses are downloaded. Files that you already have stay.</source>
+        <translation>Keiner deiner eigenen Kurse ist angekreuzt, deshalb werden nur die öffentlichen Kurse heruntergeladen. Dateien, die du schon hast, bleiben.</translation>
     </message>
     <message>
         <source>No course is ticked, so none of these courses is downloaded. Files that you already have stay.</source>
@@ -563,6 +770,38 @@
     <message>
         <source>Save</source>
         <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>As for all courses (now: yes)</source>
+        <translation>Wie bei allen Kursen (jetzt: ja)</translation>
+    </message>
+    <message>
+        <source>As for all courses (now: no)</source>
+        <translation>Wie bei allen Kursen (jetzt: nein)</translation>
+    </message>
+    <message>
+        <source>Yes, in this course</source>
+        <translation>Ja, in diesem Kurs</translation>
+    </message>
+    <message>
+        <source>No, not in this course</source>
+        <translation>Nein, nicht in diesem Kurs</translation>
+    </message>
+    <message>
+        <source>Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. Moodle-DL avoids this, but can not rule it out.</source>
+        <translation>Risiko: Ist die Zeit eines Versuchs um, kann Moodle ihn abgeben, weil Moodle-DL ihn liest. Moodle-DL vermeidet das, kann es aber nicht ausschließen.</translation>
+    </message>
+    <message>
+        <source>Each scan then also reads the questions and your answers so far. Moodle-DL leaves out attempts with less than ten minutes left, and all open attempts of a course that has an exam with the Safe Exam Browser. But a teacher can change the time during a scan. An attempt that is handed in stays handed in, and depending on the quiz, Moodle can also mark it as never handed in.</source>
+        <translation>Jeder Scan liest dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind, und alle offenen Versuche eines Kurses, der eine Prüfung mit dem Safe Exam Browser hat. Lehrende können die Zeit aber während eines Scans ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
+    </message>
+    <message>
+        <source>Save open quiz attempts</source>
+        <translation>Offene Testversuche speichern</translation>
+    </message>
+    <message>
+        <source>Moodle-DL saves no quizzes at the moment. For that, tick Quizzes under What to download.</source>
+        <translation>Moodle-DL speichert gerade keine Tests. Kreuze dafür unter Welche Inhalte Tests an.</translation>
     </message>
     <message>
         <source>Left out now: {}. Load the sections to change that.</source>
@@ -766,6 +1005,14 @@
         <translation>Moodle-DL ist inzwischen auch woanders gelaufen, deshalb stimmte deine Liste nicht mehr. Dein Download hat noch nicht begonnen.</translation>
     </message>
     <message>
+        <source>Your files are getting the new address...</source>
+        <translation>Deine Dateien bekommen die neue Adresse...</translation>
+    </message>
+    <message>
+        <source>Then the scan goes on by itself.</source>
+        <translation>Danach geht der Scan von selbst weiter.</translation>
+    </message>
+    <message>
         <source>You stopped the full scan</source>
         <translation>Du hast den vollständigen Scan abgebrochen</translation>
     </message>
@@ -804,6 +1051,10 @@
     <message>
         <source>&quot;Scan again&quot; starts a normal scan, &quot;Full scan...&quot; repeats the full one.</source>
         <translation>&quot;Erneut scannen&quot; startet einen normalen Scan, &quot;Vollständiger Scan...&quot; wiederholt den vollständigen.</translation>
+    </message>
+    <message>
+        <source>You have all files of the other courses and options that you ticked.</source>
+        <translation>Du hast alle Dateien der anderen Kurse und Optionen, die du angekreuzt hast.</translation>
     </message>
     <message>
         <source>You have all files of the courses and options that you ticked.</source>
@@ -878,6 +1129,10 @@
         <translation>Dein Ordner liegt jetzt an einem anderen Ort. Moodle-DL hat sich darauf eingestellt, deine Dateien sind unverändert.</translation>
     </message>
     <message>
+        <source>Your Moodle has a new address now. Moodle-DL has adjusted to that, your files are unchanged.</source>
+        <translation>Dein Moodle hat jetzt eine neue Adresse. Moodle-DL hat sich darauf eingestellt, deine Dateien sind unverändert.</translation>
+    </message>
+    <message>
         <source>No course is ticked</source>
         <translation>Kein Kurs ist angekreuzt</translation>
     </message>
@@ -948,6 +1203,30 @@
     <message>
         <source>Do you miss something? Under Courses you choose the courses and what is downloaded from them.</source>
         <translation>Fehlt dir etwas? Unter Kurse wählst du die Kurse und was daraus heruntergeladen wird.</translation>
+    </message>
+    <message>
+        <source>Send the key to your account without encryption?</source>
+        <translation>Den Schlüssel zu deinem Konto ohne Verschlüsselung senden?</translation>
+    </message>
+    <message>
+        <source>This also holds for runs in the background, wherever your computer is then, until you remove the server in the settings. Other servers stay refused.</source>
+        <translation>Das gilt auch für Läufe im Hintergrund, egal wo dein Computer dann ist, bis du den Server in den Einstellungen entfernst. Andere Server bleiben gesperrt.</translation>
+    </message>
+    <message>
+        <source>This also holds for runs in the background, wherever your computer is then, until you remove the servers in the settings. Other servers stay refused.</source>
+        <translation>Das gilt auch für Läufe im Hintergrund, egal wo dein Computer dann ist, bis du die Server in den Einstellungen entfernst. Andere Server bleiben gesperrt.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL then loads the files from {}. Others in the same network, for example in an open Wi-Fi, can read the key. With it they can see your courses, grades and messages, and act in your name. They could also replace the files.</source>
+        <translation>Moodle-DL lädt die Dateien dann von {}. Andere im selben Netz, zum Beispiel in einem offenen WLAN, können den Schlüssel mitlesen. Damit können sie deine Kurse, Noten und Nachrichten sehen und in deinem Namen handeln. Sie könnten auch die Dateien austauschen.</translation>
+    </message>
+    <message>
+        <source>Allow and scan again</source>
+        <translation>Erlauben und erneut scannen</translation>
+    </message>
+    <message>
+        <source>Do not allow</source>
+        <translation>Nicht erlauben</translation>
     </message>
     <message>
         <source>The download stopped with an error</source>
@@ -1025,12 +1304,24 @@
         <translation>Bei {} davon musst du vorher etwas tun.</translation>
     </message>
     <message>
+        <source>Another scan does not help. Tell the support of your university that the file has no encryption. If you open it in your browser, do not log in on a page without https.</source>
+        <translation>Ein neuer Scan hilft nicht. Sag dem Support deiner Hochschule, dass die Datei keine Verschlüsselung hat. Wenn du sie im Browser öffnest, melde dich nicht auf einer Seite ohne https an.</translation>
+    </message>
+    <message>
+        <source>Another scan does not help. Tell the support of your university that the files have no encryption. If you open them in your browser, do not log in on a page without https.</source>
+        <translation>Ein neuer Scan hilft nicht. Sag dem Support deiner Hochschule, dass die Dateien keine Verschlüsselung haben. Wenn du sie im Browser öffnest, melde dich nicht auf einer Seite ohne https an.</translation>
+    </message>
+    <message>
         <source>Another scan does not help. Try to open the file in your browser. If that does not work either, ask your teacher.</source>
         <translation>Ein neuer Scan hilft hier nicht. Versuche, die Datei im Browser zu öffnen. Wenn das auch nicht geht, frag deine Lehrperson.</translation>
     </message>
     <message>
         <source>Another scan does not help. Try to open the files in your browser. If that does not work either, ask your teacher.</source>
         <translation>Ein neuer Scan hilft hier nicht. Versuche, die Dateien im Browser zu öffnen. Wenn das auch nicht geht, frag deine Lehrperson.</translation>
+    </message>
+    <message>
+        <source>Do not log in there on a page without https.</source>
+        <translation>Melde dich dort nicht auf einer Seite ohne https an.</translation>
     </message>
     <message>
         <source>You have to do something first. The reason says what is wrong.</source>
@@ -1067,6 +1358,10 @@
     <message>
         <source>Moodle-DL does not try this again by itself, because teachers see each view. You can choose it under Missing files.</source>
         <translation>Moodle-DL versucht das nicht von selbst noch einmal, weil Lehrende jeden Aufruf sehen. Du kannst es unter Fehlende Dateien auswählen.</translation>
+    </message>
+    <message>
+        <source>Hello, our Moodle ({moodle}) lists files at an address without encryption: {addresses}. So apps would have to send the login unencrypted. Could you check whether $CFG-&gt;wwwroot in the config.php of Moodle begins with https? Thank you.</source>
+        <translation>Hallo, unser Moodle ({moodle}) nennt für Dateien eine Adresse ohne Verschlüsselung: {addresses}. Apps müssten die Anmeldung deshalb unverschlüsselt senden. Könnten Sie prüfen, ob $CFG-&gt;wwwroot in der config.php von Moodle mit https beginnt? Vielen Dank.</translation>
     </message>
 </context>
 <context>
@@ -1114,6 +1409,10 @@
     <message>
         <source>Moodle-DL can not read its database, the list of what it has already downloaded. Scan again. If it keeps happening, restart the computer.</source>
         <translation>Moodle-DL kann seine Datenbank nicht lesen, die Liste der Dateien, die es schon heruntergeladen hat. Scanne erneut. Wenn es wieder passiert, starte den Computer neu.</translation>
+    </message>
+    <message>
+        <source>Your files do not have the new address yet. Nothing was changed, and you stay logged in.</source>
+        <translation>Deine Dateien haben die neue Adresse noch nicht. Es wurde nichts geändert, und du bleibst angemeldet.</translation>
     </message>
 </context>
 <context>
@@ -1382,6 +1681,89 @@
     </message>
 </context>
 <context>
+    <name>LeftOutCoursesMessage</name>
+    <message>
+        <source>Open in Moodle</source>
+        <translation>In Moodle öffnen</translation>
+    </message>
+    <message>
+        <source>Show public courses</source>
+        <translation>Öffentliche Kurse zeigen</translation>
+    </message>
+    <message>
+        <source>Do not show again</source>
+        <translation>Nicht mehr anzeigen</translation>
+    </message>
+    <message>
+        <source>Your Moodle had a problem with the course &quot;{name}&quot;, so this scan left it out. The next scan tries it again.</source>
+        <translation>Dein Moodle hatte ein Problem mit dem Kurs &quot;{name}&quot;, deshalb hat dieser Scan ihn ausgelassen. Der nächste Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Your Moodle had a problem with these courses: {names}. This scan left them out, the next one tries them again.</source>
+        <translation>Dein Moodle hatte ein Problem mit diesen Kursen: {names}. Dieser Scan hat sie ausgelassen, der nächste versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not answer the question about public courses, so they are left out. Your files stay, and each scan tries it again.</source>
+        <translation>Moodle beantwortet die Frage nach öffentlichen Kursen nicht, deshalb werden sie ausgelassen. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with {n} courses for more than a day: {names}. Your files stay, and each scan tries it again. Open the courses in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit {n} Kursen: {names}. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne die Kurse im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with your course &quot;{name}&quot; for more than a day. Your files stay, and each scan tries it again. Open the course in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit deinem Kurs &quot;{name}&quot;. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne den Kurs im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with the public course &quot;{name}&quot; for more than a day. Your files stay, and each scan tries it again. Open the course in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit dem öffentlichen Kurs &quot;{name}&quot;. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne den Kurs im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle does not give the content of your course &quot;{name}&quot;. Your files stay, and each scan tries it again. If it stays like that, open the course in your browser and tell the support of your university.</source>
+        <translation>Moodle gibt den Inhalt deines Kurses &quot;{name}&quot; nicht heraus. Deine Dateien bleiben, und jeder Scan versucht es wieder. Wenn das so bleibt, öffne den Kurs im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle does not give the content of {n} of your courses: {names}. Your files stay, and each scan tries it again. If it stays like that, open the courses in your browser and tell the support of your university.</source>
+        <translation>Moodle gibt den Inhalt von {n} deiner Kurse nicht heraus: {names}. Deine Dateien bleiben, und jeder Scan versucht es wieder. Wenn das so bleibt, öffne die Kurse im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>{n} courses are left out: {names}. Moodle does not show them, or does not give their content. Your files stay, and each scan tries it again. If it stays like that, open the courses in your browser.</source>
+        <translation>{n} Kurse werden ausgelassen: {names}. Moodle zeigt sie nicht oder gibt ihren Inhalt nicht heraus. Deine Dateien bleiben, und jeder Scan versucht es wieder. Wenn das so bleibt, öffne die Kurse im Browser.</translation>
+    </message>
+    <message>
+        <source>{n} public courses are left out: {names}. Moodle does not show them to you, or not their content. Your files stay, and each scan tries it again.</source>
+        <translation>{n} öffentliche Kurse werden ausgelassen: {names}. Moodle zeigt sie dir nicht, oder nicht ihren Inhalt. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not show a public course with the number {id}. It is gone, or you may not see it. Your files stay, and each scan looks for it again.</source>
+        <translation>Moodle zeigt keinen öffentlichen Kurs mit der Nummer {id}. Es gibt ihn nicht mehr, oder du darfst ihn nicht sehen. Deine Dateien bleiben, und jeder Scan sucht ihn wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not show the public course &quot;{name}&quot;. It is gone, or you may not see it. Your files stay, and each scan looks for it again.</source>
+        <translation>Moodle zeigt den öffentlichen Kurs &quot;{name}&quot; nicht. Es gibt ihn nicht mehr, oder du darfst ihn nicht sehen. Deine Dateien bleiben, und jeder Scan sucht ihn wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not let you see the content of the public course &quot;{name}&quot;. Your files stay, and each scan tries it again.</source>
+        <translation>Moodle lässt dich den Inhalt des öffentlichen Kurses &quot;{name}&quot; nicht sehen. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle does not give the content of the public course &quot;{name}&quot;. Your files stay, and each scan tries it again.</source>
+        <translation>Moodle gibt den Inhalt des öffentlichen Kurses &quot;{name}&quot; nicht heraus. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>course {id}</source>
+        <translation>Kurs {id}</translation>
+    </message>
+    <message>
+        <source>{name} (public)</source>
+        <translation>{name} (öffentlich)</translation>
+    </message>
+    <message>
+        <source>{names} and {n} more</source>
+        <translation>{names} und {n} weitere</translation>
+    </message>
+</context>
+<context>
     <name>LengthPanel</name>
     <message>
         <source>Name every file</source>
@@ -1563,6 +1945,38 @@
     <message>
         <source>Nothing was changed.</source>
         <translation>Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>Has your Moodle moved?</source>
+        <translation>Ist dein Moodle umgezogen?</translation>
+    </message>
+    <message>
+        <source>Another Moodle</source>
+        <translation>Anderes Moodle</translation>
+    </message>
+    <message>
+        <source>Yes, it has moved</source>
+        <translation>Ja, umgezogen</translation>
+    </message>
+    <message>
+        <source>The files in this folder are from {}. Now you are logging in at {}.</source>
+        <translation>Die Dateien in diesem Ordner sind von {}. Jetzt meldest du dich bei {} an.</translation>
+    </message>
+    <message>
+        <source>The old address already leads to the new one.</source>
+        <translation>Die alte Adresse leitet schon zur neuen.</translation>
+    </message>
+    <message>
+        <source>Has your university only given its Moodle a new address? Then Moodle-DL goes on with your files.</source>
+        <translation>Hat deine Hochschule ihrem Moodle nur eine neue Adresse gegeben? Dann macht Moodle-DL mit deinen Dateien weiter.</translation>
+    </message>
+    <message>
+        <source>Is it another Moodle, for example the archive of an old semester? Then better use a folder of its own for it, otherwise the files get mixed.</source>
+        <translation>Ist es ein anderes Moodle, zum Beispiel das Archiv eines alten Semesters? Dann nimm dafür besser einen eigenen Ordner, sonst vermischen sich die Dateien.</translation>
+    </message>
+    <message>
+        <source>Not sure? Then do not log in yet and ask the support of your university.</source>
+        <translation>Nicht sicher? Dann melde dich noch nicht an und frag den Support deiner Hochschule.</translation>
     </message>
     <message>
         <source>The folder {} belongs to another account, with its files and its choice of courses. Both would be mixed.</source>
@@ -2170,6 +2584,37 @@
     </message>
 </context>
 <context>
+    <name>PublicCoursesList</name>
+    <message>
+        <source>Public courses</source>
+        <translation>Öffentliche Kurse</translation>
+    </message>
+    <message>
+        <source>You can open them without being enrolled. Moodle-DL downloads all of them.</source>
+        <translation>Du kannst sie öffnen, ohne eingeschrieben zu sein. Moodle-DL lädt sie alle herunter.</translation>
+    </message>
+    <message>
+        <source>course {id}</source>
+        <translation>Kurs {id}</translation>
+    </message>
+    <message>
+        <source>{details}, public course</source>
+        <translation>{details}, öffentlicher Kurs</translation>
+    </message>
+    <message>
+        <source>Moodle does not show it at the moment. It is gone, or you may not see it.</source>
+        <translation>Moodle zeigt ihn gerade nicht. Es gibt ihn nicht mehr, oder du darfst ihn nicht sehen.</translation>
+    </message>
+    <message>
+        <source>Moodle does not let you see its content at the moment.</source>
+        <translation>Moodle lässt dich seinen Inhalt gerade nicht sehen.</translation>
+    </message>
+    <message>
+        <source>You are enrolled in it by now. It also stands above, and it is downloaded only once.</source>
+        <translation>Du bist inzwischen eingeschrieben. Er steht auch oben und wird nur einmal heruntergeladen.</translation>
+    </message>
+</context>
+<context>
     <name>SaveBar</name>
     <message>
         <source>Shortcut: {}</source>
@@ -2314,6 +2759,18 @@
         <translation>Zertifikate nicht prüfen</translation>
     </message>
     <message>
+        <source>This line is not a server. Write it like files.uni.example, one per line.</source>
+        <translation>Diese Zeile ist kein Server. Schreib einen Server wie files.uni.example, einen pro Zeile.</translation>
+    </message>
+    <message>
+        <source>&quot;{line}&quot; begins with https and needs no permission. For files without encryption, write only the server, like files.uni.example.</source>
+        <translation>&quot;{line}&quot; beginnt mit https und braucht keine Erlaubnis. Für Dateien ohne Verschlüsselung schreib nur den Server, zum Beispiel files.uni.example.</translation>
+    </message>
+    <message>
+        <source>&quot;{line}&quot; is not a server. Write it like files.uni.example, one per line.</source>
+        <translation>&quot;{line}&quot; ist kein Server. Schreib ihn wie files.uni.example, einen pro Zeile.</translation>
+    </message>
+    <message>
         <source>Only simple characters in file names</source>
         <translation>Nur einfache Zeichen in Dateinamen</translation>
     </message>
@@ -2332,6 +2789,34 @@
     <message>
         <source>Letters like umlauts are replaced by plain ones.</source>
         <translation>Umlaute und ähnliche Zeichen werden ersetzt.</translation>
+    </message>
+    <message>
+        <source>Saving also removes the damaged list of servers without encryption.</source>
+        <translation>Beim Speichern wird auch die beschädigte Liste der Server ohne Verschlüsselung entfernt.</translation>
+    </message>
+    <message>
+        <source>The saved list is damaged, so no server is allowed. Write the servers into the field again and save. Saving the empty field removes the list.</source>
+        <translation>Die gespeicherte Liste ist beschädigt, deshalb ist kein Server erlaubt. Schreib die Server noch einmal in das Feld und speichere. Wenn du mit leerem Feld speicherst, wird die Liste entfernt.</translation>
+    </message>
+    <message>
+        <source>It has: {}.</source>
+        <translation>Darin stehen: {}.</translation>
+    </message>
+    <message>
+        <source>The damaged list of servers without encryption was replaced.</source>
+        <translation>Die beschädigte Liste der Server ohne Verschlüsselung wurde ersetzt.</translation>
+    </message>
+    <message>
+        <source>The damaged list of servers without encryption was removed, so no server is allowed any more.</source>
+        <translation>Die beschädigte Liste der Server ohne Verschlüsselung wurde entfernt, deshalb ist kein Server mehr erlaubt.</translation>
+    </message>
+    <message>
+        <source>It also had: {}.</source>
+        <translation>Darin standen auch: {}.</translation>
+    </message>
+    <message>
+        <source>To allow a server again, write it under &quot;Servers without encryption&quot; and save.</source>
+        <translation>Um einen Server wieder zu erlauben, schreib ihn unter &quot;Server ohne Verschlüsselung&quot; und speichere.</translation>
     </message>
     <message>
         <source>Settings saved. Restart Moodle-DL to see the new language.</source>
@@ -2380,6 +2865,14 @@
     <message>
         <source>Helps to find the cause of a problem.</source>
         <translation>Hilft, die Ursache eines Problems zu finden.</translation>
+    </message>
+    <message>
+        <source>Servers without encryption</source>
+        <translation>Server ohne Verschlüsselung</translation>
+    </message>
+    <message>
+        <source>Dangerous: the key to your account is sent there, and others in the same network could read it. One server per line. Empty means none.</source>
+        <translation>Gefährlich: Dorthin wird der Schlüssel zu deinem Konto gesendet, und andere im selben Netz könnten ihn mitlesen. Ein Server pro Zeile. Leer heißt keiner.</translation>
     </message>
     <message>
         <source>Set by a command line flag for this session: {}</source>
@@ -2677,6 +3170,37 @@
     <message>
         <source>Logging in...</source>
         <translation>Anmeldung läuft...</translation>
+    </message>
+</context>
+<context>
+    <name>UnencryptedMessage</name>
+    <message>
+        <source>{servers} and {n} more</source>
+        <translation>{servers} und {n} weiteren</translation>
+    </message>
+    <message>
+        <source>Copy a text for the support</source>
+        <translation>Text für den Support kopieren</translation>
+    </message>
+    <message>
+        <source>Allow this server...</source>
+        <translation>Diesen Server erlauben...</translation>
+    </message>
+    <message>
+        <source>Allow these servers...</source>
+        <translation>Diese Server erlauben...</translation>
+    </message>
+    <message>
+        <source>1 file is at {server}, a server without encryption. To load it, Moodle-DL would have to send the key to your account there, and others in the same network could read it.</source>
+        <translation>1 Datei liegt auf {server}, einem Server ohne Verschlüsselung. Um sie zu laden, müsste Moodle-DL den Schlüssel zu deinem Konto dorthin senden, und andere im selben Netz könnten ihn mitlesen.</translation>
+    </message>
+    <message>
+        <source>{n} files are at {server}, a server without encryption. To load them, Moodle-DL would have to send the key to your account there, and others in the same network could read it.</source>
+        <translation>{n} Dateien liegen auf {server}, einem Server ohne Verschlüsselung. Um sie zu laden, müsste Moodle-DL den Schlüssel zu deinem Konto dorthin senden, und andere im selben Netz könnten ihn mitlesen.</translation>
+    </message>
+    <message>
+        <source>{n} files are at servers without encryption: {servers}. To load them, Moodle-DL would have to send the key to your account there, and others in the same network could read it.</source>
+        <translation>{n} Dateien liegen auf Servern ohne Verschlüsselung: {servers}. Um sie zu laden, müsste Moodle-DL den Schlüssel zu deinem Konto dorthin senden, und andere im selben Netz könnten ihn mitlesen.</translation>
     </message>
 </context>
 <context>
@@ -3067,6 +3591,17 @@ auf deinem Computer</translation>
     <message>
         <source>Address of the recipient (JID)</source>
         <translation>Adresse des Empfängers (JID)</translation>
+    </message>
+</context>
+<context>
+    <name>_ChosenCourseRow</name>
+    <message>
+        <source>Options</source>
+        <translation>Optionen</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Entfernen</translation>
     </message>
 </context>
 <context>

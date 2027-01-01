@@ -8,6 +8,7 @@ from typing import Any
 
 from moodle_dl.failures import classify_failed_download, find_folder_of_problem
 from moodle_dl.language import load_translations
+from moodle_dl.left_out_courses import LeftOutCourse
 from moodle_dl.logging_setup import LOG_FILE_NAME
 from moodle_dl.notifications.message import Message, Room
 from moodle_dl.notifications.message_builder import FailedFile, MessageBuilder
@@ -41,7 +42,7 @@ class RemoteNotificationService(NotificationService):
             self._send(lambda room: builder.build_changes(news, room))
 
     def notify_about_error(self, error: BaseException) -> None:
-        if not self._sends_error_reports():
+        if not self.sends_error_reports():
             return
         opts = self.config.opts
         log_path = os.path.join(opts.log_file_path, LOG_FILE_NAME) if opts.log_to_file else ''
@@ -50,7 +51,7 @@ class RemoteNotificationService(NotificationService):
         self._send(lambda _room: message)
 
     def notify_about_failed_downloads(self, failed_downloads) -> None:
-        if not self._sends_error_reports() or not failed_downloads:
+        if not self.sends_error_reports() or not failed_downloads:
             return
         files = [
             FailedFile(
@@ -63,6 +64,12 @@ class RemoteNotificationService(NotificationService):
         ]
         builder = self._create_builder()
         self._send(lambda room: builder.build_failed_downloads(files, room))
+
+    def notify_about_left_out_courses(self, courses: list[LeftOutCourse]) -> None:
+        if not self.sends_error_reports() or not courses:
+            return
+        builder = self._create_builder()
+        self._send(lambda room: builder.build_left_out_courses(courses, room))
 
     def send_test_message(self) -> None:
         "Raise an error if it does not arrive."

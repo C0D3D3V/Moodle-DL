@@ -10,11 +10,13 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QPushButton, QSt
 from moodle_dl.bundled_tools import is_ffmpeg_missing
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoginNeededError
+from moodle_dl.core.left_out_courses import close_the_hint, find_courses_for_the_hint
 from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
-from moodle_dl.failures import RunFailureKind, classify_failed_run, describe_failed_run
+from moodle_dl.core.sync import SyncPlan
+from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run, describe_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
@@ -37,14 +39,17 @@ from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import button, text_label
+from moodle_dl.gui.widgets.left_out_courses_message import LeftOutCoursesMessage
 from moodle_dl.gui.widgets.login_needed import LoginNeededMessage
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.widgets.page_scroll import page_scroll_around
+from moodle_dl.gui.widgets.page_scroll import bring_into_sight, page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
+from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage, name_servers
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
-from moodle_dl.gui.workers import DownloadWorker, FetchWorker, ReportWorker, WaitWorker
+from moodle_dl.gui.workers import DownloadWorker, FetchWorker, LeftOutCoursesWorker, ReportWorker, WaitWorker
+from moodle_dl.left_out_courses import LeftOutCourse
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.types import Course, File
 
@@ -77,6 +82,8 @@ START_KEY = 'Ctrl+D'
 
 class DownloadPage(QWidget):
     course_choice_wanted = Signal()
+    # With the id of a public course
+    public_course_wanted = Signal(object)
 
     def __init__(self, config: ConfigHelper, opts, updates: Updates) -> None:
         super().__init__()
@@ -103,7 +110,7 @@ class DownloadPage(QWidget):
         # Its own worker still sends news of an earlier run, and the download waits for that.
         self._waits_for_itself = False
         # The scan has found the folder in another place. Said once, with the result of the scan.
-        self._has_followed_folder = False
+        self._has_followed_folder = self._has_followed_moodle = False
         # The answers to a move that is not clear
         self._uses_files_here = False
         self.keeps_old_paths = False
@@ -111,10 +118,13 @@ class DownloadPage(QWidget):
         # Its actions belong to the preview, so nothing starts by itself below it.
         self._is_menu_open = False
         self._plan = None
+        # Of the last scan, without those that the user does not want to be told about again
+        self._left_out_courses: list[LeftOutCourse] = []
         # Not sent again before a scan has worked, because the user sits in front of the window.
         self._reported_failure: RunFailureKind | None = None
         # Not among the workers of the runs: nobody waits for a report.
         self._reports = WorkerSlot(self)
+        self._reports_of_left_out_courses = WorkerSlot(self)
         self._time_since_scan_start = QElapsedTimer()
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(500)
@@ -179,6 +189,14 @@ class DownloadPage(QWidget):
         layout.addWidget(self.login_message)
         self.login_needed_message = LoginNeededMessage()
         layout.addWidget(self.login_needed_message)
+        self.unencrypted_message = UnencryptedMessage()
+        self.unencrypted_message.permission_wanted.connect(self._ask_to_allow_servers)
+        layout.addWidget(self.unencrypted_message)
+        self.left_out_courses_message = LeftOutCoursesMessage()
+        self.left_out_courses_message.course_wanted.connect(self._open_course)
+        self.left_out_courses_message.public_course_wanted.connect(self.public_course_wanted)
+        self.left_out_courses_message.hide_btn.clicked.connect(self._stop_showing_left_out_courses)
+        layout.addWidget(self.left_out_courses_message)
         self.update_message = UpdateMessage(self._updates)
         self._updates.changed.connect(self._leave_main_button_to_the_restart)
         layout.addWidget(self.update_message)
@@ -305,6 +323,13 @@ class DownloadPage(QWidget):
         self._show_buttons(self.stop_scan_btn)
         self._report_state(details if self._is_list_replaced else '')
 
+    def _show_moving_to_new_address(self) -> None:
+        self.panel.show_state('loader-circle', 'accent', self.tr('Your files are getting the new address...'), '')
+        self.empty_state.show_reason(
+            'loader-circle', 'accent', self.tr('One moment'), self.tr('Then the scan goes on by itself.')
+        )
+        self._report_state()
+
     def _show_waiting_for_the_last_run(self) -> None:
         self.panel.show_state(
             'clock',
@@ -372,8 +397,12 @@ class DownloadPage(QWidget):
             self.tr('The full scan did not work') if is_full else self.tr('The scan did not work'),
             details,
         )
+        technical_cause = error.__cause__ if isinstance(error, ArchiveNotMovedError) else error
         self.empty_state.show_reason(
-            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), describe_failed_run(error)
+            'circle-alert',
+            'error',
+            self.tr('Your files on this computer are not changed'),
+            describe_failed_run(technical_cause),
         )
         self._show_list(False)
         self.progress_bar.hide()
@@ -430,7 +459,9 @@ class DownloadPage(QWidget):
                 'circle-check',
                 'success',
                 self.tr('No new files'),
-                self.tr('You have all files of the courses and options that you ticked.'),
+                self.tr('You have all files of the other courses and options that you ticked.')
+                if self._left_out_courses or self._plan.scanned_courses.missed
+                else self.tr('You have all files of the courses and options that you ticked.'),
             )
             self.empty_state.show_reason(
                 'circle-check',
@@ -481,6 +512,9 @@ class DownloadPage(QWidget):
             else:
                 headline = self._count(len(remaining), self.tr('1 file to move'), self.tr('{} files to move'))
             self.panel.show_state('download', 'accent', headline, details)
+        if self._plan.scanned_courses.missed:
+            sentence = self.left_out_courses_message.describe_missed_courses(self._plan.scanned_courses.missed)
+            self.panel.show_details(f'{self.panel.details.text()} {sentence}')
         if self._is_list_replaced:
             reason = self.tr('The list is new, because Moodle-DL has also run somewhere else.')
             self.panel.show_details(f'{self.panel.details.text()} {reason}')
@@ -489,6 +523,14 @@ class DownloadPage(QWidget):
                 'Your folder is in another place now. Moodle-DL has adjusted to that, your files are unchanged.'
             )
             self.panel.show_details(f'{self.panel.details.text()} {sentence}')
+        if self._has_followed_moodle:
+            sentence = self.tr(
+                'Your Moodle has a new address now. Moodle-DL has adjusted to that, your files are unchanged.'
+            )
+            self.panel.show_details(f'{self.panel.details.text()} {sentence}')
+        if self.left_out_courses_message.isHidden():
+            # Only the end of a scan reads it out loud.
+            self.left_out_courses_message.show_courses(self._left_out_courses, is_announced=False)
         self._show_list(self._preview_model.rowCount() > 0)
         self._offer_scan(is_first=False, is_next_step=False)
         next_steps = [self.start_btn] if remaining else [self.choose_courses_btn] if is_no_course_chosen else []
@@ -562,7 +604,7 @@ class DownloadPage(QWidget):
         """
         if self._phase in (Phase.PREVIEW, Phase.DOWNLOADING, Phase.NOTIFYING, Phase.DONE):
             # The list before has said it.
-            self._has_followed_folder = False
+            self._has_followed_folder = self._has_followed_moodle = False
         if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD):
             # It begins with the new login.
             self.login_needed_message.clear()
@@ -586,7 +628,7 @@ class DownloadPage(QWidget):
         self._skipped_this_time.clear()
         self._is_list_replaced = False
         if self._phase in (Phase.PREVIEW, Phase.DONE):
-            self._has_followed_folder = False
+            self._has_followed_folder = self._has_followed_moodle = False
         self._scan(is_full)
 
     def _scan(self, is_full: bool) -> None:
@@ -597,6 +639,9 @@ class DownloadPage(QWidget):
         self._is_outdated = False
         self.login_needed_message.clear()
         self.browser_message.clear()
+        self._withdraw(self.unencrypted_message)
+        self._withdraw(self.left_out_courses_message)
+        self._left_out_courses = []
         self.update_message.withdraw()
         self._is_full_scan = is_full
         self._has_skipped_files = False
@@ -630,6 +675,8 @@ class DownloadPage(QWidget):
             ),
             {
                 'moved_folder_followed': self._on_moved_folder_followed,
+                'moved_moodle_found': self._show_moving_to_new_address,
+                'moved_moodle_followed': self._on_moved_moodle_followed,
                 'move_is_unclear': self._on_move_unclear,
                 'fetch_finished': self._on_fetch_finished,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
@@ -640,8 +687,8 @@ class DownloadPage(QWidget):
         )
 
     def _drop_scan(self) -> None:
-        "The paths in the database can already lead to the new folder, and the next scan would not notice that."
-        self._workers.drop(still_heard=('moved_folder_followed',))
+        "The database can already have the new folder or address, and the next scan would not notice that."
+        self._workers.drop(still_heard=('moved_folder_followed', 'moved_moodle_followed'))
 
     def _is_second_click(self) -> bool:
         "Of a double click that started the scan: a button that stops it now stands in the same place."
@@ -686,18 +733,27 @@ class DownloadPage(QWidget):
         self._uses_files_here = False
         self._reported_failure = None
         self._plan = plan
+        self._report_left_out_courses(plan)
         self.unsetCursor()
         if self._is_outdated:
             self._scan(self._is_full_scan)
             return
         self._phase = Phase.PREVIEW
+        self._left_out_courses = find_courses_for_the_hint(plan.database, plan.scanned_courses)
         self._preview_model.set_data(courses, self.config.get_always_skip_files())
         self._skip_again()
         self._show_preview()
         self._report_state(self.panel.details.text())
+        if self.left_out_courses_message.isVisible():
+            announce(self, self.left_out_courses_message.text())
 
     def _on_moved_folder_followed(self) -> None:
         self._has_followed_folder = True
+
+    def _on_moved_moodle_followed(self, has_changed: bool) -> None:
+        self._has_followed_moodle = self._has_followed_moodle or has_changed
+        if self._phase == Phase.SCANNING:
+            self._show_scanning()
 
     def _on_move_unclear(self, move: Move) -> None:
         self.unsetCursor()
@@ -737,14 +793,25 @@ class DownloadPage(QWidget):
             self._reports.start(ReportWorker(self.config, error), {})
         self._reported_failure = kind
 
+    def _report_left_out_courses(self, plan: SyncPlan) -> None:
+        # A second one would send the same again. What it can not tell comes after the next scan.
+        if not self._reports_of_left_out_courses.is_running and plan.scanned_courses.left_out:
+            self._reports_of_left_out_courses.start(LeftOutCoursesWorker(self.config, plan), {})
+
     def _on_open_moodle(self) -> None:
-        address = self.config.get_moodle_URL().url_for_links
+        self._open_in_the_browser(self.config.get_moodle_URL().url_for_links)
+
+    def _open_course(self, course_id: int) -> None:
+        self._open_in_the_browser(f'{self.config.get_moodle_URL().url_for_links}course/view.php?id={course_id}')
+
+    def _open_in_the_browser(self, address: str) -> None:
         if open_link(address):
             self.browser_message.clear()
         else:
             self.browser_message.show_text(
                 self.tr('Your browser did not open. Open this address yourself: {}').format(address), 'error'
             )
+            bring_into_sight(self.browser_message)
 
     def _on_login_needed(self, reason: LoginNeededError) -> None:
         "Of a scan, or of a download whose result is shown next"
@@ -762,6 +829,13 @@ class DownloadPage(QWidget):
             self._reported_failure = classify_failed_run(reason)
         if had_focus:
             self.login_needed_message.new_login_btn.setFocus()
+
+    def _stop_showing_left_out_courses(self) -> None:
+        close_the_hint(self._plan.database, self._left_out_courses)
+        self._left_out_courses = []
+        self.left_out_courses_message.clear()
+        [*_, last_button] = [run_button for run_button in self._run_buttons if not run_button.isHidden()]
+        last_button.setFocus()
 
     def _skip_again(self) -> None:
         "The user did not ask for a scan because of another run, so it does not undo what he has skipped."
@@ -871,6 +945,8 @@ class DownloadPage(QWidget):
             return
 
         self._phase = Phase.DOWNLOADING
+        self._withdraw(self.left_out_courses_message)
+        self.browser_message.clear()
         self._is_cancelled = False
         self._is_scan_wanted_after_download = False
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
@@ -975,8 +1051,55 @@ class DownloadPage(QWidget):
         self._offer_scan(is_first=False, is_next_step=is_scan_worth_it and self.login_needed_message.isHidden())
         self._show_buttons(self.scan_btn)
         if not self._is_cancelled:
+            if self.login_needed_message.isHidden():
+                self.unencrypted_message.offer(
+                    self._task_model.servers_to_allow(), self.config.get_moodle_URL().url_for_links
+                )
             self.update_message.offer(self._task_model.count_failed_videos())
             self._leave_main_button_to_the_restart()
+
+    def _ask_to_allow_servers(self, servers: list[str]) -> None:
+        servers = list(dict.fromkeys([*servers, *self.config.get_servers_of_a_damaged_list()]))
+        if len(servers) == 1:
+            how_long = self.tr(
+                'This also holds for runs in the background, wherever your computer is then, until you remove the'
+                ' server in the settings. Other servers stay refused.'
+            )
+        else:
+            how_long = self.tr(
+                'This also holds for runs in the background, wherever your computer is then, until you remove the'
+                ' servers in the settings. Other servers stay refused.'
+            )
+        named_servers = name_servers(servers)
+        if not confirm(
+            self,
+            self.tr('Send the key to your account without encryption?'),
+            self.tr(
+                'Moodle-DL then loads the files from {}. Others in the same network, for example in an open Wi-Fi, can'
+                ' read the key. With it they can see your courses, grades and messages, and act in your name. They'
+                ' could also replace the files.'
+            ).format(named_servers)
+            + '\n\n'
+            + how_long,
+            action=self.tr('Allow and scan again'),
+            keep=self.tr('Do not allow'),
+            is_dangerous=True,
+            details='' if named_servers == ', '.join(servers) else '\n'.join(servers),
+        ):
+            return
+        try:
+            self.config.allow_servers_without_encryption(servers)
+        except OSError as error:
+            self.unencrypted_message.show_failed_save(error)
+            return
+        self._scan_for_the_user(is_full=False)
+
+    def _withdraw(self, message: Message) -> None:
+        focused = self.window().focusWidget()
+        if focused is not None and message.isAncestorOf(focused):
+            # Hands the focus on like a button of the panel, see _show_buttons().
+            self.panel.setFocus()
+        message.clear()
 
     def _leave_main_button_to_the_restart(self) -> None:
         "A scan before the restart would still use the old part for videos."
@@ -1169,6 +1292,7 @@ class DownloadPage(QWidget):
         "The window closes or the user logs out. Everything ends as soon as possible, without waiting for it."
         self._workers.leave()
         self._reports.leave()
+        self._reports_of_left_out_courses.leave()
 
     def log_out(self) -> None:
         "The next login can belong to somebody else, so nothing of this one stays on the page."
@@ -1187,12 +1311,15 @@ class DownloadPage(QWidget):
         self._plan = None
         self._skipped_this_time.clear()
         self._is_list_replaced = False
-        self._has_followed_folder = False
+        self._has_followed_folder = self._has_followed_moodle = False
         self._uses_files_here = False
         self._preview_model.set_data([], [])
         self._reported_failure = None
         self.login_message.clear()
         self.login_needed_message.clear()
         self.browser_message.clear()
+        self._withdraw(self.unencrypted_message)
+        self._withdraw(self.left_out_courses_message)
+        self._left_out_courses = []
         self.update_message.withdraw()
         self._show_idle()

@@ -5,7 +5,7 @@ import dataclasses
 import io
 import types
 import unittest.mock
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import datetime
 from pathlib import Path
 from sqlite3 import DatabaseError
@@ -14,12 +14,22 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 
-from gui_pictures import THEMES, demo_site
-from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, DesignCamera, GuideCamera
+from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
+from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
+from gui_pictures.components import sample_of_components
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
 from moodle_dl.core.moved_folder import Move, MoveKind
+from moodle_dl.core.public_courses import (
+    ChosenPublicCourse,
+    ChosenPublicCourses,
+    CourseQuestion,
+    CourseState,
+    FoundCourse,
+    ProblemOfAChosenCourse,
+    SearchResult,
+)
 from moodle_dl.core.public_settings import IdentityProvider, TypeOfLogin
 from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
@@ -46,16 +56,18 @@ from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
 from moodle_dl.gui.updates import Step
 from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
+from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused
+from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.sqlite_transaction import transaction
-from moodle_dl.types import MoodleDlOpts
+from moodle_dl.types import MoodleDlOpts, TaskState
 from tests.conftest import make_opts
 from tests.gui.fake_browser import FakeWebLoginView
 
 FONT, FONT_SIZE = 'Noto Sans', 10
 WINDOW_SIZE = 960, 640
-DESIGN_SIZES = {'wide': (1080, 720), 'small': (800, 600)}
 LARGE_FONT_FACTOR = 2
 DAY_OF_THE_LAST_LOOK = datetime(2026, 12, 22)
 NEW_VERSION = '99.0.0'
@@ -84,21 +96,36 @@ def make_pictures(out: Path, home: Path, all_dark: bool, any_font: bool) -> list
     return camera.pictures
 
 
-def make_design_pictures(out: Path, home: Path, language: str, has_large_font: bool, any_font: bool) -> list[Path]:
+def make_pictures_of_pages(
+    out: Path, home: Path, language: str, look: str, any_font: bool, states: Collection[str]
+) -> list[Path]:
     """
-    All states in one language, as <name of the state>/<size>-<theme>.png. The large font is only shown in the small
-    window and the light theme, because there texts are cut first.
+    These states in one language, as <name of the state>/<size>-<theme>.png. The theme never changes on the way, because
+    Qt needs one or two seconds for that.
+
+    @param look: A theme or LARGE_FONT, which is only shown in the small window and the light theme, because there texts
+        are cut first.
     """
-    if has_large_font:
-        themes, sizes, name_of_dialogs = {'light': LIGHT}, {'large': DESIGN_SIZES['small']}, 'large'
-    else:
-        themes = dict(zip(THEMES, (LIGHT, DARK, high_contrast_colors(high_contrast_system())), strict=True))
-        sizes, name_of_dialogs = DESIGN_SIZES, 'dialog'
+    has_large_font = look == LARGE_FONT
+    name_of_theme = 'light' if has_large_font else look
+    colors = {'light': LIGHT, 'dark': DARK, 'contrast': high_contrast_colors(high_contrast_system())}[name_of_theme]
     with _demo(home, language, LARGE_FONT_FACTOR if has_large_font else 1, any_font) as (app, workdir, first_use_with):
-        camera = DesignCamera(
-            app, install_theme(app), out, workdir, themes=themes, sizes=sizes, name_of_dialogs=name_of_dialogs
+        theme = install_theme(app)
+        theme.use(colors)
+        camera = PageCamera(
+            app,
+            theme,
+            out,
+            workdir,
+            name_of_theme=name_of_theme,
+            sizes={LARGE_FONT: PAGE_SIZES['small']} if has_large_font else PAGE_SIZES,
+            name_of_dialogs=LARGE_FONT if has_large_font else SIZE_OF_DIALOGS,
+            states=states,
         )
-        first_use_with(camera).run()
+        if 'components' in states:
+            camera.take(sample_of_components(), 'components')
+        if any(state != 'components' for state in states):
+            first_use_with(camera).run()
     return camera.pictures
 
 
@@ -146,12 +173,14 @@ def _demo(
             for window in windows:
                 window.close()
             AsyncWorker.wait_for_running(SECONDS_FOR_A_STEP)
+            # Otherwise Qt writes them when the process ends, and makes the removed folder again.
+            gui_settings.QSettings().sync()
 
 
 class _FirstUse:
     """
-    The steps build on each other, so their order matters. A state that only the design page shows is left out if the
-    camera does not want it, so that the pictures of the guide do not depend on it.
+    The steps build on each other, so their order matters. A state that only the pictures of the pages show is left
+    out if the camera does not want it, so that the pictures of the guide do not depend on it.
     """
 
     def __init__(self, camera: Camera, site: demo_site.DemoSite, window: MainWindow, opts: MoodleDlOpts) -> None:
@@ -299,6 +328,13 @@ class _FirstUse:
             self.camera.take_dialog(
                 lambda: page._ask_about_another_account(login, print, print), 'login-another-account'
             )
+        if self.camera.wants('login-moodle-moved'):
+            self.show_ways()
+            login = CheckedLogin(parse_address(SHOWN_ADDRESS), '', None, 1, 1, True, 'Robin Example')
+            old_site = parse_address('https://moodle.old-uni.example/')
+            self.camera.take_dialog(
+                lambda: page._ask_about_former_moodle(login, old_site, True, print, print), 'login-moodle-moved'
+            )
 
     def look_at_the_logins_in_a_browser(self) -> None:
         "Without web pages, which would not be drawn here."
@@ -364,12 +400,87 @@ class _FirstUse:
             self.camera.take(self.window, 'courses-no-match')
             page.course_filter_input.clear()
 
+        self._look_at_public_courses()
+
         def leave_out_a_section(dialog: QDialog) -> None:
             dialog.load_sections_btn.click()
             self.camera.wait_until(lambda: dialog.findChild(QCheckBox, 'section_218404') is not None, 'the sections')
             dialog.findChild(QCheckBox, 'section_218404').setChecked(False)
 
         self.camera.take_dialog(self._find('course_options_2184').click, 'course-options', leave_out_a_section)
+
+    def _look_at_public_courses(self) -> None:
+        page = self.window.config_page
+        # The last one has no problem, as usual, and is in sight in each size.
+        names = {118: 'History of Mathematics', 131: 'Introduction to Law', 127: 'Introduction to Python'}
+        problems = {118: ProblemOfAChosenCourse.NOT_SHOWN, 131: ProblemOfAChosenCourse.NO_ACCESS}
+        for course_id, name in names.items():
+            page.config.add_public_course(course_id, name)
+        page._known_public_courses |= {
+            id_: ChosenPublicCourse(id_, name, problems.get(id_)) for id_, name in names.items()
+        }
+        page._show_public_courses()
+
+        def scroll_to_the_end() -> None:
+            page.course_scroll.verticalScrollBar().setValue(page.course_scroll.verticalScrollBar().maximum())
+
+        self.camera.take(self.window, 'public-courses', scroll_to_the_end)
+        page._on_remove_public_course(127)
+        self.camera.take(self.window, 'public-course-removed')
+        for course_id in (118, 131):
+            page._on_remove_public_course(course_id)
+        page.on_show()
+        if self.camera.wants('only-public-courses') or self.camera.wants('last-public-course-removed'):
+            self._look_at_a_page_without_own_courses()
+
+        states = [
+            (127, 'Introduction to Python', 'Computer Science', CourseState.CAN_BE_ADDED),
+            (118, 'Introduction to Mathematics for Students of Economics', 'Mathematics', CourseState.ADDED),
+            (131, 'Introduction to Law', 'Law', CourseState.NO_ACCESS),
+            (2184, 'Introduction to Linear Algebra', 'Mathematics', CourseState.OWN),
+        ]
+        question = CourseQuestion(words='introduction')
+        found = SearchResult(question, tuple(FoundCourse(*state) for state in states), 143, frozenset())
+        nothing = SearchResult(CourseQuestion('id', '4711'), (), 0, frozenset())
+
+        def show_failed_check(dialog: QDialog) -> None:
+            dialog._on_found(found)
+            dialog._checks[127] = WorkerSlot(dialog)
+            dialog._on_check_failed(found.courses[0], RuntimeError('The answer of the Moodle has no sections.'))
+
+        for name, typed, show in (
+            ('add-public-course', 'introduction', lambda dialog: dialog._on_found(found)),
+            ('add-public-course-searching', 'introduction', lambda dialog: dialog._show_that_moodle_searches()),
+            ('add-public-course-none', '4711', lambda dialog: dialog._on_found(nothing)),
+            (
+                'add-public-course-other-server',
+                'https://other.example/course/view.php?id=3',
+                lambda dialog: dialog._on_search(),
+            ),
+            (
+                'add-public-course-login-expired',
+                'introduction',
+                lambda dialog: dialog._show_error(ExpiredLoginError()),
+            ),
+            ('add-public-course-failed', 'introduction', show_failed_check),
+        ):
+
+            def prepare(dialog: QDialog, typed: str = typed, show: Callable[[QDialog], None] = show) -> None:
+                dialog.course_input.setText(typed)
+                show(dialog)
+
+            self.camera.take_dialog(page.add_public_course_btn.click, name, prepare)
+
+    def _look_at_a_page_without_own_courses(self) -> None:
+        page = self.window.config_page
+        own_courses = [{'id': id_, 'fullname': row.checkbox.text()} for id_, row in page._course_rows.items()]
+        page.config.add_public_course(127, 'Introduction to Python')
+        page._on_courses_fetched([], ChosenPublicCourses((ChosenPublicCourse(127, 'Introduction to Python'),)))
+        self.camera.take(self.window, 'only-public-courses')
+        page._on_remove_public_course(127)
+        self.camera.take(self.window, 'last-public-course-removed')
+        page._on_courses_fetched(own_courses, ChosenPublicCourses())
+        page.on_show()
 
     def _look_at_a_choice_without_a_course(self) -> None:
         page, config = self.window.config_page, self.window.config
@@ -524,6 +635,19 @@ class _FirstUse:
             self.camera.take(self.window, 'download-login-expired')
             self.page.login_needed_message.clear()
             self.page._on_notify_done()
+        if self.camera.wants('server-without-encryption'):
+            self._look_at_a_server_without_encryption()
+
+    def _look_at_a_server_without_encryption(self) -> None:
+        server = 'files.uni.example'
+        [task] = [task for task in self.page._task_model._tasks if task.status.state is TaskState.FAILED]
+        refusal = UnencryptedFileError(server, is_led=False, server_to_allow=server)
+        with unittest.mock.patch.object(task.status, 'error', refusal):
+            self.page._on_notify_done()
+            self.camera.take(self.window, 'server-without-encryption')
+            self.camera.take_dialog(self.page.unencrypted_message.allow_btn.click, 'allow-unencrypted-server')
+        self.page.unencrypted_message.clear()
+        self.page._on_notify_done()
 
     def look_at_states_without_files(self) -> None:
         if not self.camera.wants('scan-failed'):
@@ -590,7 +714,34 @@ class _FirstUse:
             self.camera.take(self.window, 'full-scan-running')
         self._wait_for_found_files(2)
         self._wait_until_no_scan_runs()
+        self._look_at_left_out_courses()
         self._look_at_a_moved_folder()
+
+    def _look_at_left_out_courses(self) -> None:
+        own = LeftOutCourse(2184, Reason.NO_CONTENT, True, 'Linear Algebra')
+        gone = LeftOutCourse(118, Reason.NOT_SHOWN, name='History of Mathematics')
+        closed = LeftOutCourse(127, Reason.NO_ACCESS, name='Introduction to Python')
+        faulty = LeftOutCourse(2184, Reason.SERVER_FAILS, True, 'Linear Algebra')
+        for name, courses in (
+            ('own-course-left-out', [own]),
+            ('course-with-a-lasting-fault', [faulty]),
+            ('public-course-left-out', [gone]),
+            ('courses-left-out', [own, gone, closed, LeftOutCourse(4711, Reason.NOT_SHOWN)]),
+            ('public-courses-left-out', [own, whole_list_is_refused('')]),
+            ('', []),
+        ):
+            self.page.left_out_courses_message.clear()
+            self.page._left_out_courses = courses
+            self.page._show_preview()
+            if courses:
+                self.camera.take(self.window, name)
+        plan = self.page._plan
+        for missed, name in (((faulty,), 'course-with-a-fault'), ((), '')):
+            scanned_courses = dataclasses.replace(plan.scanned_courses, missed=missed)
+            self.page._plan = dataclasses.replace(plan, scanned_courses=scanned_courses)
+            self.page._show_preview()
+            if missed:
+                self.camera.take(self.window, name)
 
     def _look_at_a_moved_folder(self) -> None:
         for kind, name in ((MoveKind.TWO_PLACES, 'files-in-two-places'), (MoveKind.FEW_FILES, 'many-files-not-here')):
@@ -613,6 +764,10 @@ class _FirstUse:
         self.page._show_preview()
         self.camera.take(self.window, 'folder-followed')
         self.page._has_followed_folder = False
+        self.page._has_followed_moodle = True
+        self.page._show_preview()
+        self.camera.take(self.window, 'moodle-followed')
+        self.page._has_followed_moodle = False
         plan = self.page._plan
         files = [file for course in self.page._preview_model.get_remaining_courses() for file in course.files]
         self.page._plan = dataclasses.replace(plan, files_to_move=tuple(files))
@@ -787,6 +942,14 @@ class _FirstUse:
         page.misc_path_input.setText(self.window.config.get_misc_files_path())
         page.save_btn.click()
         self.camera.take(self.window, 'settings-end', lambda: scroll_bar.setValue(scroll_bar.maximum()))
+        page.unencrypted_servers_input.setPlainText('files.uni.example\nhttps://moodle.uni.example')
+        page.save_btn.click()
+        self.camera.take(
+            self.window,
+            'settings-wrong-server',
+            lambda: scroll_bar.setValue(scroll_bar.maximum()),
+            focused=page.unencrypted_servers_input,
+        )
         scroll_bar.setValue(0)
         self._leave_out_the_invented_folder(self.window)
         self.opts.command_line_options['verbose'] = True

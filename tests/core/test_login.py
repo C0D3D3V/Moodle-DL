@@ -6,6 +6,7 @@ import logging
 
 import pytest
 
+from moodle_dl.config import ConfigHelper
 from moodle_dl.core.login import (
     OldCookiesError,
     RefusedTokenError,
@@ -297,7 +298,6 @@ def test_the_same_token_is_the_same_account(session, cookies):
 
 
 def test_a_new_configuration_in_an_old_folder_removes_the_cookies(workdir, fake_moodle, cookies):
-    from moodle_dl.config import ConfigHelper
     from moodle_dl.core.site_check import check_site
 
     write_config(workdir, fake_moodle)
@@ -337,6 +337,105 @@ def test_an_account_that_the_moodle_does_not_confirm_counts_as_another_one(sessi
     log_in_with_token(session, session.config.get_moodle_URL(), OTHER_TOKEN)
 
     assert cookies.read_text(encoding='utf-8') == HEADER + OTHER_COOKIES
+
+
+# --- Servers without encryption that the user before has allowed ---
+
+SERVERS = 'send_token_unencrypted_to'
+
+
+@pytest.fixture
+def allowed(session):
+    session.config.set_property(SERVERS, ['files.uni.example'])
+    session.opts.send_token_unencrypted_to = ['flag.uni.example']
+    return session
+
+
+def allowed_servers(session, workdir):
+    return saved(workdir).get(SERVERS), session.opts.send_token_unencrypted_to
+
+
+def test_a_new_login_of_the_same_account_keeps_the_allowed_servers(allowed, workdir, fake_moodle):
+    fake_moodle.accepted_tokens = {OTHER_TOKEN}
+
+    log_in_with_token(allowed, allowed.config.get_moodle_URL(), OTHER_TOKEN)
+
+    assert allowed_servers(allowed, workdir) == (['files.uni.example'], ['flag.uni.example'])
+
+
+@pytest.mark.parametrize('logs_out_first', [False, True])
+def test_somebody_else_gets_no_allowed_servers(
+    allowed, workdir, caplog, monkeypatch, log_in_as_somebody_else, logs_out_first
+):
+    if logs_out_first:
+        log_out(allowed)
+    written = []
+    write = ConfigHelper._write
+    monkeypatch.setattr(
+        ConfigHelper, '_write', lambda config, content: written.append(json.loads(content)) or write(config, content)
+    )
+
+    log_in_as_somebody_else()
+
+    # The new token never stands beside the servers.
+    assert [SERVERS in content for content in written] == [False]
+    assert allowed_servers(allowed, workdir) == (None, [])
+    assert 'No server without encryption is allowed any more' in caplog.text
+
+
+def test_an_account_that_nobody_confirms_gets_no_allowed_servers(allowed, workdir, fake_moodle):
+    fake_moodle.accepted_tokens = {OTHER_TOKEN}
+    fake_moodle.ws['core_webservice_get_site_info'] = moodle_error('codingerror', 'Broken')
+
+    log_in_with_token(allowed, allowed.config.get_moodle_URL(), OTHER_TOKEN)
+
+    assert allowed_servers(allowed, workdir) == (None, [])
+
+
+def test_the_same_number_at_another_moodle_gets_no_allowed_servers(allowed, workdir):
+    site = allowed.config.get_moodle_URL()
+    allowed.config.set_property('moodle_domain', '127.0.0.1:1')
+    allowed.config.set_property('token', OTHER_TOKEN)
+
+    log_in_with_token(allowed, site, TOKEN)
+
+    assert allowed_servers(allowed, workdir) == (None, [])
+
+
+@pytest.mark.parametrize('left', ['token', 'userid'])
+def test_a_damaged_login_was_a_login_of_somebody(allowed, workdir, left):
+    site = allowed.config.get_moodle_URL()
+    allowed.config.set_property('userid', OTHER_USER)
+    for key in {'moodle_domain', 'moodle_path', 'token', 'userid'} - {left}:
+        allowed.config.remove_property(key)
+
+    log_in_with_token(allowed, site, TOKEN)
+
+    assert allowed_servers(allowed, workdir) == (None, [])
+
+
+def test_the_first_login_keeps_what_was_allowed_before_it(allowed, workdir):
+    site = allowed.config.get_moodle_URL()
+    allowed.config.remove_login()
+    for key in ('moodle_domain', 'moodle_path'):
+        allowed.config.remove_property(key)
+
+    log_in_with_token(allowed, site, TOKEN)
+
+    assert allowed_servers(allowed, workdir) == (['files.uni.example'], ['flag.uni.example'])
+
+
+def test_a_login_that_can_not_be_saved_leaves_the_allowed_servers(
+    allowed, workdir, monkeypatch, log_in_as_somebody_else
+):
+    before = saved(workdir)
+    monkeypatch.setattr('moodle_dl.config.replace_private_file', fail)
+
+    with pytest.raises(PermissionError):
+        log_in_as_somebody_else()
+
+    assert saved(workdir) == before
+    assert allowed.opts.send_token_unencrypted_to == ['flag.uni.example']
 
 
 # --- A run that goes on in another thread or program ---

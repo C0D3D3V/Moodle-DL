@@ -35,13 +35,16 @@ class TextWithButtons(QFrame):
         set_label_icon(self._icon, icon, color_role, self._icon_size)
 
     def _place_buttons(self) -> None:
-        room = self.width() - self._icon_size - self._buttons.width_of_one_line() - 4 * SPACE
+        width_of_icon = 0 if self._icon.isHidden() else self._icon_size + SPACE
+        room = self.width() - width_of_icon - self._buttons.width_of_one_line() - 3 * SPACE
         are_below = room < _LETTERS_BESIDE_THE_BUTTONS * self.fontMetrics().averageCharWidth()
         if are_below == self._are_buttons_below:
             return
         self._are_buttons_below = are_below
         if are_below:
-            self._layout.addWidget(self._buttons, 1, 0, 1, 3)
+            # A hidden icon leaves no column, but buttons across its column would open one.
+            first_column = 1 if self._icon.isHidden() else 0
+            self._layout.addWidget(self._buttons, 1, first_column, 1, 3 - first_column)
         else:
             self._layout.addWidget(self._buttons, 0, 2)
 

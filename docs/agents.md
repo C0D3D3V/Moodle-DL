@@ -30,7 +30,8 @@ lands, use the CLI.
 
 ## 3. Verifying GUI work
 
-Before a change of the GUI is built, a designer agrees with it. Which bug fix needs none: [gui-design.md](gui-design.md) section 1.
+Before a change of the GUI is built, a designer agrees with it. The way it takes, and which bug fix needs none: [gui-design.md](gui-design.md) section 1. That guide also has
+the rules, components and words for every screen: read it before you change one.
 
 Look at the result of every GUI change:
 
@@ -39,6 +40,8 @@ Look at the result of every GUI change:
 2. Assert on widget state and on the files and config the action produced.
 3. Call `shot(main_window, '<name>')` for every state you changed, run with
    `QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=<dir>` and open the PNGs.
+4. Look at the touched pages in all states, languages, themes and sizes: `uv run python scripts/make_page_pictures.py <page>`
+   ([development.md](development.md) section 8).
 
 Screenshots you commit show only Moodle-DL with fake data ([AGENTS.md](../AGENTS.md) section 2).
 
@@ -110,6 +113,7 @@ Don't block on choices you can make yourself:
   - spending money, publishing, releasing, anything on GitHub beyond the pushes AGENTS.md section 6
     allows;
   - destructive git operations (anything [AGENTS.md](../AGENTS.md) section 6 rule 6 lists);
+  - a new ticket. Work that fits the topic of the running ticket is done there, if nothing speaks against it;
   - anything AGENTS.md leaves unclear.
 
 ## 7. Definition of Done
@@ -122,7 +126,7 @@ A ticket is done when:
 - [ ] it is configurable globally and per course where that makes sense, with a sensible default;
 - [ ] tests cover it: a fake Moodle scenario for the happy path, hostile input (missing fields, Moodle
       error objects, old Moodle versions), and the second run that must download nothing;
-- [ ] a GUI change was agreed with a designer if [gui-design.md](gui-design.md) section 1 asks for one, has a `tests/gui` test, and you looked at its screenshots,
+- [ ] a GUI change was agreed with a designer if [gui-design.md](gui-design.md) section 1 asks for one, a new rule, word or component stands in that guide, the change has a `tests/gui` test, and you looked at its screenshots,
       also after an action with a long error text;
 - [ ] all gates pass (`uv run python scripts/ci.py`);
 - [ ] a fresh agent reviewed the branch (`ticket-review`); Blocker and Important findings are fixed or

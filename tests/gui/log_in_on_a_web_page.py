@@ -5,7 +5,8 @@ JavaScript plays the user, who first visits the addresses in VISITS (a JSON list
 and then types. After a warning, the user clicks on AFTER_THE_WARNING, if it is given. With END_THE_BROWSER, the process
 that shows the pages ends in place of a login.
 With ACCEPT_HTTP, the user goes on without encryption when asked, and the program ends on the page that follows.
-HOST_OF_GOOGLE takes the place of the real one.
+HOST_OF_GOOGLE takes the place of the real one, and the code in CHECK_OF_THE_BROWSER that of the check whether the
+browser starts. If this check fails, the program ends with the page that the user sees then.
 """
 
 import json
@@ -27,9 +28,12 @@ from moodle_dl.gui import browser_check, web_login_view  # noqa: E402
 from moodle_dl.gui.pages.login_page import LoginPage  # noqa: E402
 from tests.conftest import make_opts  # noqa: E402
 
-LIMIT_SECONDS = 60
 # A slow computer is no failure here.
-browser_check.LIMIT_SECONDS = LIMIT_SECONDS
+browser_check.LIMIT_SECONDS = 60
+# Longer, so that a check that hangs is reported with what it wrote
+LIMIT_SECONDS = 2 * browser_check.LIMIT_SECONDS
+if 'CHECK_OF_THE_BROWSER' in os.environ:
+    browser_check._check_command = lambda: [sys.executable, '-c', os.environ['CHECK_OF_THE_BROWSER']]
 web_login_view._LOGIN_OF_GOOGLE = os.environ.get('HOST_OF_GOOGLE', web_login_view._LOGIN_OF_GOOGLE)
 
 LOG_IN = '''
@@ -140,6 +144,15 @@ def main(folder: str, address: str, user: str, password: str, *options: str) -> 
         report['message'] = page.normal_browser.reason.text()
         end('stopped', 6)
 
+    on_browser_checked = page._on_built_in_browser_checked
+
+    def end_without_the_browser(web_login, fault) -> None:
+        on_browser_checked(web_login, fault)
+        if fault is not None:
+            report['message'] = page.normal_browser.reason.text()
+            end(f'not opened: {fault.name}', 7)
+
+    page._on_built_in_browser_checked = end_without_the_browser
     open_browser = page.built_in_browser.open
 
     def open_browser_and_listen(web_login, accept_any_certificate) -> None:

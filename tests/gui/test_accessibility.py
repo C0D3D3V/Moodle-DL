@@ -125,6 +125,7 @@ TAB_ORDER_OF_PAGES = {
         # The arrow keys lead to the other courses.
         'course_303',
         'course_options_303',
+        'add_public_course',
         'download_new_courses',
         'save_courses_and_options',
     ],
@@ -139,6 +140,8 @@ TAB_ORDER_OF_PAGES = {
         'download_calendars',
         'download_forums',
         'download_quizzes',
+        # Works although its option can not be ticked yet.
+        'info_download_open_quiz_attempts',
         'download_databases',
         'download_workshops',
         'download_submissions',
@@ -172,6 +175,7 @@ TAB_ORDER_OF_PAGES = {
         'allow_insecure_ssl',
         'use_all_ciphers',
         'skip_cert_verify',
+        'send_token_unencrypted_to',
         'verbose',
         'save_settings',
     ],
@@ -319,6 +323,8 @@ def dialog(request, qtbot, window_with_courses):
             [
                 'overwrite_name_with',
                 'create_directory_structure',
+                'info_download_open_quiz_attempts',
+                'download_open_quiz_attempts',
                 'section_31',
                 'load_sections',
                 'cancel',
@@ -481,7 +487,7 @@ def test_after_a_failed_login_the_field_the_button_and_the_reason_are_in_sight(
     qtbot.waitUntil(lambda: is_whole(step.password_input), timeout=WAIT_MS)
     qtbot.waitUntil(lambda: is_whole(step.login_btn), timeout=WAIT_MS)
     qtbot.waitUntil(lambda: is_whole(step.password_message), timeout=WAIT_MS)
-    shot(main_window, f'login-error-german-{size[0]}')
+    shot(main_window, 'login-error-german')
 
 
 @pytest.mark.parametrize('font', ['normal font', 'large font'])
@@ -495,7 +501,7 @@ def test_texts_are_not_cut_off_at_800_x_600(request, language, name_of_the_cours
     problems = {}
     for name in open_every_page(main_window, qtbot):
         let_qt_finish()
-        shot(main_window, f'{name}-{language}-{font.replace(" ", "-")}')
+        shot(main_window, name)
         found = cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
         if found:
             problems[name] = found
@@ -539,7 +545,7 @@ def test_dialog_with_many_failed_files_fits_on_a_small_screen(request, german, f
     def look(dialog):
         dialog.show()
         let_qt_finish()
-        shot(dialog, f'dialog-failed-{font.replace(" ", "-")}')
+        shot(dialog, 'dialog-failed')
         sizes.append(dialog.size())
         assert cut_off_texts(dialog) == []
         assert dialog.details.toPlainText().count('\n') == 199

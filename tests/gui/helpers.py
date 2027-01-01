@@ -1,7 +1,10 @@
 import os
 import re
+import subprocess
 import time
 from pathlib import Path
+
+import pytest
 
 from moodle_dl.core.login_ways import LoginWay
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, resource_module, section
@@ -17,6 +20,33 @@ ENVIRONMENT_OF_THE_BROWSER = {
     'QTWEBENGINE_DISABLE_SANDBOX': '1',
 }
 LENGTH_OF_A_PIECE = 8
+
+
+def run_program_with_browser(
+    command: list[str], output: Path, limit_seconds: float, **environment: str
+) -> tuple[int, str]:
+    """
+    @param output: A new file for everything that the program writes
+    @return: The status of its end, and what it has written
+    """
+    # Not a pipe: a process of the browser that still runs would keep it open.
+    with output.open('wb') as file:
+        try:
+            status = subprocess.run(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=file,
+                stderr=subprocess.STDOUT,
+                env=os.environ | environment,
+                timeout=limit_seconds,
+                check=False,
+            ).returncode
+        except subprocess.TimeoutExpired:
+            status = None
+    written = output.read_text(encoding='utf-8', errors='replace')
+    if status is None:
+        pytest.fail(f'The program did not end in {limit_seconds} seconds and was stopped. It wrote:\n{written}')
+    return status, written
 
 
 def open_ways(login_page, qtbot, address: str, accepts_http: bool = True) -> None:
@@ -90,9 +120,13 @@ def let_qt_finish() -> None:
 
 
 def shot(widget, name: str) -> None:
+    "As <name>.png, or <name>-<case>.png in a test with several cases, so that each picture has one test that takes it."
     target = os.environ.get('MOODLE_DL_UI_SHOTS')
     if target:
         Path(target).mkdir(parents=True, exist_ok=True)
+        case = re.search(r'\[(.*)\]', os.environ['PYTEST_CURRENT_TEST'])
+        if case:
+            name += '-' + re.sub(r'\W+', '-', case[1]).strip('-')
         let_qt_finish()
         widget.grab().save(str(Path(target) / f'{name}.png'))
 

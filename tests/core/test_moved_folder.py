@@ -702,9 +702,11 @@ def test_logout_in_a_copy_with_a_damaged_database_leaves_the_first_folder_alone(
     assert 'MoodleSession' not in (copy / 'Cookies.txt').read_text(encoding='utf-8')
 
 
-def test_locked_database_of_a_copy_does_not_lead_to_the_first_folder(archive, tmp_path):
+def test_locked_database_of_a_copy_does_not_lead_to_the_first_folder(archive, tmp_path, monkeypatch):
     change_config(archive, misc_files_path=str(archive))
     copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, 'connect', lambda *args, **options: connect(*args, **(options | {'timeout': 0.1})))
 
     with contextlib.closing(sqlite3.connect(copy / 'moodle_state.db')) as other_program:
         other_program.execute('BEGIN EXCLUSIVE')

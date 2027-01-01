@@ -16,7 +16,10 @@ from PySide6.QtCore import QThread, Signal
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.errors import LoginNeededError
+from moodle_dl.core.left_out_courses import tell_about_left_out_courses
 from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
+from moodle_dl.core.moved_moodle import find_noted_address, follow_moved_moodle
+from moodle_dl.core.public_courses import fetch_chosen_public_courses
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
@@ -146,7 +149,8 @@ class AsyncWorker(QThread):
 class FetchCoursesWorker(AsyncWorker):
     """Fetches the list of courses available to the user."""
 
-    courses_fetched = Signal(list)
+    # The own ones, and the ChosenPublicCourses
+    courses_fetched = Signal(list, object)
     login_needed = Signal(object)  # emits the LoginNeededError
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
@@ -156,8 +160,12 @@ class FetchCoursesWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         try:
-            courses = fetch_courses(Session(self.opts, self.config))
-            self.courses_fetched.emit([{'id': course.id, 'fullname': course.fullname} for course in courses])
+            session = Session(self.opts, self.config)
+            courses = fetch_courses(session)
+            public_courses = fetch_chosen_public_courses(session, {course.id: course.fullname for course in courses})
+            self.courses_fetched.emit(
+                [{'id': course.id, 'fullname': course.fullname} for course in courses], public_courses
+            )
         except LoginNeededError as e:
             logging.error('%s', describe_error(e))
             self.login_needed.emit(e)
@@ -178,26 +186,52 @@ def _send_to_channels(config: ConfigHelper, send: Callable[[list[NotificationSer
         logging.debug(describe_traceback(e))
 
 
-class ReportWorker(AsyncWorker):
-    "Tells the notification channels about an error that ended a run. A channel that hangs can need a minute."
+class _ChannelWorker(AsyncWorker):
+    """
+    Sends something to the notification channels, and ends between two of them when nobody waits any more. It has no run
+    lock, because a channel that hangs can need a minute, and no scan or download should wait for that.
+    """
 
-    def __init__(self, config: ConfigHelper, error: BaseException) -> None:
+    def __init__(self, config: ConfigHelper) -> None:
         super().__init__()
         self.config = config
-        self.error = error
         self._was_left = False
 
     def leave(self) -> None:
         self._was_left = True
 
     async def do_work(self) -> None:
-        _send_to_channels(self.config, self._report)
+        _send_to_channels(self.config, self._send)
 
-    def _report(self, services: list[NotificationService]) -> None:
+    def _send(self, services: list[NotificationService]) -> None:
+        raise NotImplementedError
+
+
+class ReportWorker(_ChannelWorker):
+    "Tells about an error that ended a run."
+
+    def __init__(self, config: ConfigHelper, error: BaseException) -> None:
+        super().__init__(config)
+        self.error = error
+
+    def _send(self, services: list[NotificationService]) -> None:
         for service in services:
             if self._was_left:
                 return
             report_failed_run([service], self.error)
+
+
+class LeftOutCoursesWorker(_ChannelWorker):
+    "Tells about the courses that a scan left out."
+
+    def __init__(self, config: ConfigHelper, plan: SyncPlan) -> None:
+        super().__init__(config)
+        self.plan = plan
+
+    def _send(self, services: list[NotificationService]) -> None:
+        tell_about_left_out_courses(
+            services, self.plan.database, self.plan.scanned_courses, is_stopped=lambda: self._was_left
+        )
 
 
 class _RunWorker(AsyncWorker):
@@ -238,6 +272,10 @@ class FetchWorker(_RunWorker):
     folder_is_busy = Signal(object)
     # The paths in the database lead to the new place now. The scan goes on.
     moved_folder_followed = Signal()
+    # The archive gets the new address of the Moodle now. Then the scan goes on, and the second one tells whether
+    # something was changed.
+    moved_moodle_found = Signal()
+    moved_moodle_followed = Signal(bool)
     # The user has to decide first, so nothing was done. Emits the Move.
     move_is_unclear = Signal(object)
     login_needed = Signal(object)  # emits the LoginNeededError
@@ -263,6 +301,9 @@ class FetchWorker(_RunWorker):
             with run_lock(session):
                 if not self._is_folder_settled(session):
                     return
+                if find_noted_address(self.config) is not None:
+                    self.moved_moodle_found.emit()
+                    self.moved_moodle_followed.emit(follow_moved_moodle(session))
                 logging.info('Checking for changes...')
                 plan = await plan_sync(session, self.control, keep_always_skipped=True)
                 plan = replace(plan, files_to_move=find_files_to_move(session, plan))
@@ -341,9 +382,8 @@ class DownloadWorker(_RunWorker):
         session = Session(self.opts, self.config)
         try:
             with run_lock(session):
-                needed_login, failed_tasks = find_needed_login(
-                    session, await download(session, self.plan, self.control)
-                )
+                failed_tasks = await download(session, self.plan, self.control)
+                needed_login, failed_tasks = await find_needed_login(session, failed_tasks, self.control)
                 if needed_login is not None:
                     logging.error('%s', describe_error(needed_login))
                     self.login_needed.emit(needed_login)
@@ -403,6 +443,25 @@ class TestMessageWorker(AsyncWorker):
             self.test_successful.emit()
         except Exception as e:
             self.test_failed.emit(describe_error(e))
+
+
+class PublicCourseWorker(AsyncWorker):
+    "One question of the window for public courses. It saves nothing."
+
+    done = Signal(object)
+    failed = Signal(object)  # emits the error
+
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, ask: Callable[[Session], object]) -> None:
+        super().__init__()
+        self._session = Session(opts, config)
+        self._ask = ask
+
+    async def do_work(self) -> None:
+        self.done.emit(self._ask(self._session))
+
+    def _show_error(self, error: Exception) -> None:
+        _log_error(error)
+        self.failed.emit(error)
 
 
 class FetchSectionsWorker(AsyncWorker):

@@ -17,8 +17,10 @@ from moodle_dl.config import UnreadableChoiceError
 from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError, PartlyDownloadedActivityError
 from moodle_dl.failures import DownloadFailureKind, MovedMoodleError, RunFailureKind, UnencryptedMoodleError
 from moodle_dl.file_naming import FileNaming
+from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused
 from moodle_dl.main import get_parser
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
+from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import BadStatusError, RequestRejectedError
 from moodle_dl.notifications import REMOTE_SERVICES, get_service_class, send_test_message
 from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter
@@ -270,6 +272,133 @@ def test_failed_downloads(send, channel, language, title, texts):
     assert has_sign == (channel != 'mail')
 
 
+OWN = LeftOutCourse(101, Reason.NO_CONTENT, True, 'Algebra')
+SECOND_OWN = LeftOutCourse(102, Reason.NO_CONTENT, True, 'Databases')
+GONE = LeftOutCourse(103, Reason.NOT_SHOWN, name='History')
+SECOND_GONE = LeftOutCourse(4711, Reason.NOT_SHOWN)
+CLOSED = LeftOutCourse(104, Reason.NO_ACCESS, name='Python')
+DAMAGED = LeftOutCourse(105, Reason.NO_CONTENT, name='Logic')
+FAULTY = LeftOutCourse(106, Reason.SERVER_FAILS, True, 'Physics')
+FAULTY_PUBLIC = LeftOutCourse(107, Reason.SERVER_FAILS, name='Chemistry')
+LIST = whole_list_is_refused('It broke')
+TITLES_OF_LEFT_OUT_COURSES = [
+    ([OWN], 'Course left out: Algebra', 'Kurs ausgelassen: Algebra'),
+    ([OWN, SECOND_OWN], '2 courses left out', '2 Kurse ausgelassen'),
+    ([OWN, GONE, CLOSED], '3 courses left out', '3 Kurse ausgelassen'),
+    ([OWN, LIST], 'Courses left out', 'Kurse ausgelassen'),
+    ([GONE], 'Public course left out: History', 'Öffentlicher Kurs ausgelassen: History'),
+    ([SECOND_GONE], 'Public course left out: course 4711', 'Öffentlicher Kurs ausgelassen: Kurs 4711'),
+    ([GONE, CLOSED], '2 public courses left out', '2 öffentliche Kurse ausgelassen'),
+    ([FAULTY], 'Course left out: Physics', 'Kurs ausgelassen: Physics'),
+    ([FAULTY_PUBLIC], 'Public course left out: Chemistry', 'Öffentlicher Kurs ausgelassen: Chemistry'),
+    ([FAULTY, LIST], 'Courses left out', 'Kurse ausgelassen'),
+    ([LIST], 'Your public courses are left out', 'Deine öffentlichen Kurse werden ausgelassen'),
+]
+
+
+@all_channels
+@pytest.mark.parametrize(('courses', 'title_en', 'title_de'), TITLES_OF_LEFT_OUT_COURSES)
+def test_left_out_courses(send, channel, courses, title_en, title_de):
+    english = send(channel, 'left_out_courses', courses)
+    german = send(channel, 'left_out_courses', courses, language='de')
+
+    assert title_en in english.title
+    assert title_de in german.title
+    assert english.text.count('Your files stay. ') == 1
+    assert 'sagt es dir nur einmal.' in german.text
+    for course in courses:
+        if course.reason is not Reason.LIST_REFUSED:
+            assert f'ID {course.course_id}' in english.text
+    if not any(not course.is_own for course in courses):
+        assert 'public' not in english.title.lower() + english.text.lower()
+        assert 'öffentlich' not in german.title.lower() + german.text.lower()
+
+
+def test_a_notification_says_how_to_remove_one_public_course_but_not_the_whole_list(send):
+    advice = 'If you do not want it any more, remove it in Moodle-DL under Courses, or run moodle-dl'
+
+    assert f'{advice} --remove-public-course 103.' in send('xmpp', 'left_out_courses', [GONE]).text
+    for courses in ([OWN], [whole_list_is_refused('')]):
+        assert '--remove-public-course' not in send('xmpp', 'left_out_courses', courses).text
+
+
+def test_left_out_courses_stand_below_their_reason(send):
+    sent = send('xmpp', 'left_out_courses', [OWN, SECOND_OWN, GONE, SECOND_GONE, CLOSED, DAMAGED])
+
+    assert [line.strip('*') for line in sent.text.splitlines()[1:] if line] == [
+        'Moodle does not give the content of these courses of yours.',
+        '- Algebra (ID 101)',
+        '- Databases (ID 102)',
+        'If it stays like that, open them in your browser and tell the support of your university.',
+        'Moodle does not show them. They are gone, or you may not see them.',
+        '- History (ID 103)',
+        '- ID 4711',
+        'Moodle does not let you see its content.',
+        '- Python (ID 104)',
+        'Moodle does not give its content.',
+        '- Logic (ID 105)',
+        'If you do not want them any more, remove them in Moodle-DL under Courses, or run moodle-dl'
+        ' --remove-public-course NUMBER.',
+        'Your files stay. Moodle-DL tries again each time, and tells you only once.',
+    ]
+
+
+@pytest.mark.parametrize(
+    ('courses', 'language', 'heading', 'advice'),
+    [
+        (
+            [FAULTY],
+            'en',
+            'Moodle has had a problem with this course for more than a day.',
+            'Open it in your browser and tell the support of your university.',
+        ),
+        (
+            [FAULTY, FAULTY_PUBLIC],
+            'en',
+            'Moodle has had a problem with these courses for more than a day.',
+            'Open them in your browser and tell the support of your university.',
+        ),
+        (
+            [FAULTY],
+            'de',
+            'Moodle hat seit mehr als einem Tag ein Problem mit diesem Kurs.',
+            'Öffne ihn im Browser und sag dem Support deiner Hochschule Bescheid.',
+        ),
+        (
+            [FAULTY, FAULTY_PUBLIC],
+            'de',
+            'Moodle hat seit mehr als einem Tag ein Problem mit diesen Kursen.',
+            'Öffne sie im Browser und sag dem Support deiner Hochschule Bescheid.',
+        ),
+    ],
+)
+def test_own_and_public_courses_with_a_lasting_fault_stand_together(send, courses, language, heading, advice):
+    sent = send('xmpp', 'left_out_courses', courses, language=language)
+
+    names = [f'- {course.name} (ID {course.course_id})' for course in courses]
+    assert [line.strip('*') for line in sent.text.splitlines()[1:] if line][:-1] == [heading, *names, advice]
+
+
+@all_channels
+def test_hundreds_of_left_out_courses_are_one_message(send, channel):
+    courses = [
+        LeftOutCourse(number, reason, is_own, HOSTILE_NAMES[number % len(HOSTILE_NAMES)])
+        for number, (reason, is_own) in enumerate(
+            [(Reason.NO_CONTENT, True), (Reason.NOT_SHOWN, False), (Reason.NO_ACCESS, False)] * 100, start=1
+        )
+    ]
+
+    sent = send(channel, 'left_out_courses', courses)
+
+    assert sent.count == 1
+    check_limits(channel, sent)
+    assert 'more' in sent.text
+
+
+def test_a_channel_without_error_reports_hears_nothing_about_left_out_courses(send):
+    assert send('telegram', 'left_out_courses', [OWN], channel_options={'send_error_msg': False}) is None
+
+
 RETRY = 'Moodle-DL tries again next time.'
 NOTHING_TO_DO = 'You do not have to do anything.'
 
@@ -350,6 +479,45 @@ def test_a_moodle_that_has_moved_is_named_with_the_way_on(send, language, button
     text = send('mail', 'error', MovedMoodleError('learn.example'), language=language).text
 
     assert all(part in text for part in ('learn.example', button, 'moodle-dl --new-token'))
+
+
+@all_channels
+@pytest.mark.parametrize(
+    ('language', 'support', 'other_way', 'way_for_some'),
+    [
+        (
+            'en',
+            'Tell the support of your university. If you open the file in your browser, do not log in on a page without'
+            ' https.',
+            'Moodle-DL can load it all the same, but then others could read the key to your account.',
+            'Moodle-DL can load some of these files all the same, but then others could read the key to your account.',
+        ),
+        (
+            'de',
+            'Sag dem Support deiner Hochschule Bescheid. Wenn du die Datei im Browser öffnest, melde dich nicht auf'
+            ' einer Seite ohne https an.',
+            'Moodle-DL kann sie trotzdem laden, aber dann könnten andere den Schlüssel zu deinem Konto mitlesen.',
+            'Moodle-DL kann einen Teil dieser Dateien trotzdem laden, aber dann könnten andere den Schlüssel zu deinem'
+            ' Konto mitlesen.',
+        ),
+    ],
+)
+def test_only_a_file_whose_server_can_be_allowed_names_the_option(
+    send, channel, language, support, other_way, way_for_some
+):
+    tasks = [
+        failed_task('a.pdf', UnencryptedFileError('files.example', is_led=True)),
+        failed_task('b.pdf', UnencryptedFileError('files.example', is_led=False, server_to_allow='files.example')),
+    ]
+
+    sent = [send(channel, 'failed_downloads', some, language=language).text for some in (tasks[:1], tasks[1:], tasks)]
+
+    texts = [' '.join(html.unescape(text).split()) for text in sent]
+    assert [text.count(support) for text in texts] == [1, 1, 1]
+    assert [text.count(other_way) for text in texts] == [0, 1, 0]
+    assert [text.count(way_for_some) for text in texts] == [0, 0, 1]
+    assert ['--send-token-unencrypted-to' in text for text in texts] == [False, True, True]
+    assert all('files.example' not in text for text in texts)
 
 
 def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send):

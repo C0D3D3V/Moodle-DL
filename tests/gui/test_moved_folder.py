@@ -50,7 +50,7 @@ def archive(workdir, fake_moodle) -> Path:
 
 
 @pytest.fixture
-def answers(monkeypatch):
+def answers(monkeypatch, request):
     "The names of the buttons that the user presses, one for each question. Collects the texts of the questions."
     pending, questions = [], []
 
@@ -60,7 +60,7 @@ def answers(monkeypatch):
         questions.append((dialog.accessibleName(), dialog.accessibleDescription()))
         assert dialog.focusWidget().objectName() == 'keep'
         assert cut_off_texts(dialog) == []
-        shot(dialog, f'moved-folder-question-{len(questions)}')
+        shot(dialog, f'moved-folder-question-{len(questions)}-{request.function.__name__}')
         answer = pending.pop(0)
         if callable(answer):
             answer = answer()
